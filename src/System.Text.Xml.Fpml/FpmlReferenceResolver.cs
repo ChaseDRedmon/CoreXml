@@ -39,11 +39,12 @@ public sealed class FpmlReferenceGraph
         ArgumentNullException.ThrowIfNull(document);
         FpmlLimits effectiveLimits = limits is null ? FpmlLimits.Default.CloneValidated() : limits.CloneValidated();
 
+        int maxGraphNodes = (int)Math.Min(int.MaxValue, Math.Max((long)effectiveLimits.MaxReferences * 8L, 2_000_000L));
         var linkOptions = new XmlLinkOptions
         {
             RejectDuplicateIds = true,
             AllowExternalLinks = false,
-            MaxGraphNodes = effectiveLimits.MaxReferences,
+            MaxGraphNodes = maxGraphNodes,
             MaxLinkDepth = effectiveLimits.MaxReferenceDepth,
             MaxExpandedLinks = effectiveLimits.MaxExpandedReferences,
             CustomIdAttributes = [new XmlExpandedName("id", string.Empty)],
@@ -152,15 +153,6 @@ public sealed class FpmlReferenceGraph
                 {
                     for (int i = targets.Count - 1; i >= 0; i--)
                     {
-                        expanded++;
-                        if (expanded > effectiveLimits.MaxExpandedReferences)
-                        {
-                            throw new FpmlException(
-                                FpmlFailureKind.DiamondDagLimitExceeded,
-                                "STX_FPML_DIAMOND_LIMIT",
-                                string.Create(CultureInfo.InvariantCulture, $"FpML reference traversal exceeded MaxExpandedReferences ({effectiveLimits.MaxExpandedReferences})."));
-                        }
-
                         string target = targets[i];
                         if (activePath.Contains(target))
                         {
@@ -168,6 +160,32 @@ public sealed class FpmlReferenceGraph
                                 FpmlFailureKind.ReferenceCycle,
                                 "STX_FPML_REF_CYCLE",
                                 $"Cycle detected in FpML id/href reference graph: '{curr}' -> '{target}'.");
+                        }
+
+                        int nextDepth = depth + 1;
+                        if (nextDepth > maxDepthReached)
+                            maxDepthReached = nextDepth;
+                        if (nextDepth > effectiveLimits.MaxReferenceDepth)
+                        {
+                            throw new FpmlException(
+                                FpmlFailureKind.ReferenceDepthExceeded,
+                                "STX_FPML_REF_DEPTH",
+                                string.Create(CultureInfo.InvariantCulture, $"FpML reference traversal exceeded MaxReferenceDepth ({effectiveLimits.MaxReferenceDepth})."));
+                        }
+
+                        // Only count non-leaf nodes (targets that themselves have outgoing references)
+                        // toward diamond-DAG expansion caps so large shared-party non-diamond portfolios
+                        // (e.g., 10,000 trades referencing #p1/#p2) pass cleanly while exponential diamonds fail closed.
+                        if (!adjacency.ContainsKey(target))
+                            continue;
+
+                        expanded++;
+                        if (expanded > effectiveLimits.MaxExpandedReferences)
+                        {
+                            throw new FpmlException(
+                                FpmlFailureKind.DiamondDagLimitExceeded,
+                                "STX_FPML_DIAMOND_LIMIT",
+                                string.Create(CultureInfo.InvariantCulture, $"FpML reference traversal exceeded MaxExpandedReferences ({effectiveLimits.MaxExpandedReferences})."));
                         }
 
                         stack.Push((target, depth + 1, false));

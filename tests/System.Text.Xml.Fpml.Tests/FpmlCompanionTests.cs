@@ -246,4 +246,43 @@ public sealed class FpmlCompanionTests
             compiledSchema: compiled);
         Assert.Equal(FpmlVersion.V514, ok.Version);
     }
+
+    [Fact]
+    public void Regression_SubMaxDecimal_NonNumericNotional_LargeSharedPartyPortfolio_And_DupHeaderFields()
+    {
+        // 1. >28-digit notional below decimal.MaxValue keeps RawAmount with null Amount (no silent rounding).
+        string highPrec = ValidSwap514.Replace("100000000000000000.12345678", "1.00000000000000000000000000009", StringComparison.Ordinal);
+        FpmlMessage hpMsg = FpmlEnvelopeReader.Parse(highPrec);
+        Assert.Null(hpMsg.Trades[0].Notional?.Amount);
+        Assert.Equal("1.00000000000000000000000000009", hpMsg.Trades[0].Notional?.RawAmount);
+
+        // 2. Non-numeric notional triggers FPML-NOT-1 violation instead of throwing XPath cast exception.
+        string badNotional = ValidSwap514.Replace("100000000000000000.12345678", "NOT-A-NUMBER", StringComparison.Ordinal);
+        FpmlRuleValidationResult badRes = FpmlRulePack.CreateCore514Pack().Validate(Encoding.UTF8.GetBytes(badNotional));
+        Assert.False(badRes.IsValid);
+        Assert.Contains(badRes.Violations, v => string.Equals(v.RuleId, "FPML-NOT-1", StringComparison.Ordinal));
+
+        // 3. Large non-diamond shared-party portfolio (6,000 trades, 12,000 leaf refs > default MaxExpandedReferences=10,000) succeeds.
+        var sb = new StringBuilder(6_000 * 120);
+        sb.Append("""<dataDocument xmlns="http://www.fpml.org/FpML-5/recordkeeping" fpmlVersion="5-14">""");
+        sb.Append("""<party id="p1"><partyId>A</partyId></party><party id="p2"><partyId>B</partyId></party>""");
+        for (int i = 0; i < 6_000; i++)
+            sb.Append(CultureInfo.InvariantCulture, $"<trade id=\"t{i}\"><payer href=\"#p1\"/><receiver href=\"#p2\"/></trade>");
+        sb.Append("</dataDocument>");
+        using (XmlDocument portfolio = XmlDocument.Parse(sb.ToString()))
+        {
+            FpmlReferenceGraph graph = FpmlReferenceGraph.Build(portfolio);
+            Assert.Equal(6_002, graph.IdCount);
+            Assert.Equal(12_000, graph.Summary.ReferenceCount);
+        }
+
+        // 4. Duplicate correlationId rejected, malformed XML wrapped in FpmlException.
+        const string dupCorr = """
+            <dataDocument xmlns="http://www.fpml.org/FpML-5/recordkeeping" fpmlVersion="5-14">
+              <header><messageId>M1</messageId><sentBy>A</sentBy><creationTimestamp>2025-01-01T00:00:00Z</creationTimestamp><correlationId>C1</correlationId><correlationId>C2</correlationId></header>
+            </dataDocument>
+            """;
+        Assert.Equal(FpmlFailureKind.DuplicateId, Assert.Throws<FpmlException>(() => FpmlEnvelopeReader.Parse(dupCorr)).FailureKind);
+        Assert.Equal(FpmlFailureKind.InvalidEnvelope, Assert.Throws<FpmlException>(() => FpmlRulePack.CreateCore514Pack().Validate("<broken"u8)).FailureKind);
+    }
 }

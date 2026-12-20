@@ -136,6 +136,134 @@ public sealed class XbrlTaxonomyAndDtsTests
         IReadOnlyList<XLinkArc> domainMembers = dts.GetEffectiveArcs(XbrlNamespaces.ArcRoleDomainMember);
         Assert.Single(domainMembers);
         Assert.Equal("emea", domainMembers[0].To);
+
+        // Regression (#1): XdtSchema.FromDts MUST consume dts.EffectiveDefinitionArcs so cross-linkbase prohibition removes APAC.
+        XdtSchema xdt = XdtSchema.FromDts(dts);
+        var geoAxis = new XmlExpandedName("GeoAxis", TaxNs);
+        var emea = new XmlExpandedName("EMEA", TaxNs);
+        var apac = new XmlExpandedName("APAC", TaxNs);
+        Assert.True(xdt.Dimensions.ContainsKey(geoAxis));
+        Assert.Contains(emea, xdt.Dimensions[geoAxis].AllowedMembers!);
+        Assert.DoesNotContain(apac, xdt.Dimensions[geoAxis].AllowedMembers!);
+    }
+
+    [Fact]
+    public void XdtFromDts_CapturesTypedDomainRef_And_AppliesDefaultWithoutDomainArc()
+    {
+        const string typedXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                       xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+                       xmlns:link="http://www.xbrl.org/2003/linkbase"
+                       xmlns:xlink="http://www.w3.org/1999/xlink"
+                       targetNamespace="urn:stx:test:tax" elementFormDefault="qualified">
+              <xs:annotation><xs:appinfo>
+                <link:linkbaseRef xlink:type="simple" xlink:href="def.xml"/>
+              </xs:appinfo></xs:annotation>
+              <xs:element name="TypedAxis" id="t_axis" abstract="true" xbrldt:typedDomainRef="#t_dom"/>
+              <xs:element name="TypedDomain" id="t_dom" type="xs:string"/>
+              <xs:element name="SimpleAxis" id="s_axis" abstract="true"/>
+              <xs:element name="DefMem" id="s_def" abstract="true"/>
+            </xs:schema>
+            """;
+        const string typedDef = """
+            <link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink">
+              <link:definitionLink xlink:type="extended" xlink:role="http://www.xbrl.org/2003/role/link">
+                <link:loc xlink:type="locator" xlink:href="entry.xsd#s_axis" xlink:label="ax"/>
+                <link:loc xlink:type="locator" xlink:href="entry.xsd#s_def" xlink:label="df"/>
+                <link:definitionArc xlink:type="arc" xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-default" xlink:from="ax" xlink:to="df"/>
+              </link:definitionLink>
+            </link:linkbase>
+            """;
+
+        using MemoryStream zipStream = CreateZipPackage(z =>
+        {
+            AddTextEntry(z, "demo-pkg/META-INF/taxonomyPackage.xml", ValidMetadataXml);
+            AddTextEntry(z, "demo-pkg/META-INF/catalog.xml", ValidCatalogXml);
+            AddTextEntry(z, "demo-pkg/tax/entry.xsd", typedXsd);
+            AddTextEntry(z, "demo-pkg/tax/def.xml", typedDef);
+        });
+
+        using XbrlTaxonomyPackageReader pkg = XbrlTaxonomyPackageReader.Open(zipStream);
+        XbrlDts dts = XbrlDtsLoader.LoadFromPackage(pkg);
+        XdtSchema xdt = XdtSchema.FromDts(dts);
+
+        var typedAxis = new XmlExpandedName("TypedAxis", TaxNs);
+        var simpleAxis = new XmlExpandedName("SimpleAxis", TaxNs);
+        Assert.True(xdt.Dimensions[typedAxis].IsTyped);
+        Assert.Equal(new XmlExpandedName("TypedDomain", TaxNs), xdt.Dimensions[typedAxis].TypedDomainElement);
+        Assert.Equal(new XmlExpandedName("DefMem", TaxNs), xdt.Dimensions[simpleAxis].DefaultMember);
+    }
+
+    [Fact]
+    public void TaxonomyPackage_CatalogExactUri_NoTrailingSlashRewrite_And_GroupBase()
+    {
+        const string catalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="http://example.invalid/exact/a.xsd" uri="../tax/a.xsd"/>
+              <group xml:base="../tax/">
+                <rewriteURI uriStartString="http://example.invalid/notrail" rewritePrefix="."/>
+              </group>
+            </catalog>
+            """;
+
+        using MemoryStream zipStream = CreateZipPackage(z =>
+        {
+            AddTextEntry(z, "demo-pkg/META-INF/taxonomyPackage.xml", ValidMetadataXml);
+            AddTextEntry(z, "demo-pkg/META-INF/catalog.xml", catalogXml);
+            AddTextEntry(z, "demo-pkg/tax/a.xsd", CoreXsd);
+            AddTextEntry(z, "demo-pkg/tax/entry.xsd", CoreXsd);
+        });
+
+        using XbrlTaxonomyPackageReader pkg = XbrlTaxonomyPackageReader.Open(zipStream);
+        // Exact <uri> matches exact key only, never a.xsd.extra.
+        Assert.True(pkg.TryResolveResource("http://example.invalid/exact/a.xsd", out string resolvedA, out _));
+        Assert.Equal("demo-pkg/tax/a.xsd", resolvedA);
+        Assert.False(pkg.TryResolveResource("http://example.invalid/exact/a.xsd.extra", out _, out _));
+
+        // No-trailing-slash <rewriteURI> resolves leading slash cleanly and exact prefix returns false cleanly.
+        Assert.True(pkg.TryResolveResource("http://example.invalid/notrail/entry.xsd", out string resolvedEntry, out _));
+        Assert.Equal("demo-pkg/tax/entry.xsd", resolvedEntry);
+        Assert.False(pkg.TryResolveResource("http://example.invalid/notrail", out _, out _));
+
+        // Virtual catalog resolver returns NotMapped (never throws) on unmapped remote key.
+        CatalogRestrictedResolver resolver = pkg.CreateCatalogResolver();
+        Assert.NotEqual(CatalogResolutionStatus.Resolved, resolver.ResolveUriBytes("https://evil.invalid/x.xsd", out _, out _));
+    }
+
+    [Fact]
+    public void TaxonomyPackage_DuplicateLanguages_And_LexicalSymlinkDotDot_Rejected()
+    {
+        const string dupLangMeta = """
+            <tp:taxonomyPackage xmlns:tp="http://xbrl.org/2016/taxonomy-package">
+              <tp:identifier>urn:dup</tp:identifier>
+              <tp:name>Dup</tp:name>
+              <tp:entryPoints><tp:entryPoint><tp:name>EP</tp:name>
+                <tp:languages><tp:language>en</tp:language></tp:languages>
+                <tp:languages><tp:language>de</tp:language></tp:languages>
+              </tp:entryPoint></tp:entryPoints>
+            </tp:taxonomyPackage>
+            """;
+
+        using MemoryStream zipStream = CreateZipPackage(z => AddTextEntry(z, "demo-pkg/META-INF/taxonomyPackage.xml", dupLangMeta));
+        Assert.Equal(XbrlFailureKind.DuplicateDefinition, Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream)).FailureKind);
+
+        string tmpDir = Path.Combine(Path.GetTempPath(), "stx-xbrl-symdir-" + Guid.NewGuid().ToString("N"));
+        string realDir = Path.Combine(tmpDir, "real");
+        string symDir = Path.Combine(tmpDir, "symdir");
+        Directory.CreateDirectory(realDir);
+        string realZip = Path.Combine(tmpDir, "pkg.zip");
+        File.WriteAllBytes(realZip, []);
+        try
+        {
+            Directory.CreateSymbolicLink(symDir, realDir);
+            string trickyPath = Path.Combine(symDir, "..", "pkg.zip");
+            Assert.Equal(XbrlFailureKind.PathViolation, Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.OpenFile(trickyPath)).FailureKind);
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir))
+                Directory.Delete(tmpDir, recursive: true);
+        }
     }
 
     [Fact]

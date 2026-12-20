@@ -105,7 +105,7 @@ public sealed class FpmlRulePack
                 "FPML-NOT-1",
                 "Notional initialValue/amount must be a strictly positive exact decimal.",
                 "//f:notionalStepSchedule/f:initialValue | //f:notional/f:amount",
-                "xs:decimal(normalize-space(string(.))) gt 0"),
+                "normalize-space(string(.)) castable as xs:decimal and xs:decimal(normalize-space(string(.))) gt 0"),
             new(
                 "FPML-CCY-1",
                 "Currency codes must be 3-letter uppercase ISO 4217 codes.",
@@ -173,15 +173,31 @@ public sealed class FpmlRulePack
             throw new FpmlException(FpmlFailureKind.LimitExceeded, "STX_FPML_DOC_TOO_LARGE", "FpML document exceeds MaxDocumentBytes.");
 
         FpmlGuards.ThrowIfDtd(utf8Xml);
-        using XmlDocument doc = XmlDocument.Parse(
-            utf8Xml,
-            new XmlDocumentOptions
+        XmlDocument doc;
+        try
+        {
+            doc = XmlDocument.Parse(
+                utf8Xml,
+                new XmlDocumentOptions
+                {
+                    MaxDocumentBytes = effectiveLimits.MaxDocumentBytes,
+                    ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = effectiveLimits.MaxDepth },
+                });
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or XmlProcessingException)
+        {
+            if (ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase) ||
+                ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase))
             {
-                MaxDocumentBytes = effectiveLimits.MaxDocumentBytes,
-                ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = effectiveLimits.MaxDepth },
-            });
+                throw new FpmlException(FpmlFailureKind.DtdProhibited, "STX_FPML_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited in FpML documents.", ex);
+            }
+            throw new FpmlException(FpmlFailureKind.InvalidEnvelope, "STX_FPML_INVALID_XML", $"Failed to parse FpML document: {ex.Message}", ex);
+        }
 
-        _ = FpmlReferenceGraph.Build(doc, effectiveLimits);
-        return Validate(doc, xpathOptions);
+        using (doc)
+        {
+            _ = FpmlReferenceGraph.Build(doc, effectiveLimits);
+            return Validate(doc, xpathOptions);
+        }
     }
 }

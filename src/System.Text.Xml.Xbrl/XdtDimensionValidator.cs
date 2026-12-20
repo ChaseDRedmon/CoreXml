@@ -60,11 +60,11 @@ public sealed class XdtSchema
         PrimaryItemRules = primaryItemRules ?? throw new ArgumentNullException(nameof(primaryItemRules));
     }
 
-    /// <summary>Constructs an <see cref="XdtSchema"/> from definition linkbases inside a loaded <see cref="XbrlDts"/>.</summary>
+    /// <summary>Constructs an <see cref="XdtSchema"/> from effective cross-linkbase definition arcs inside a loaded <see cref="XbrlDts"/>.</summary>
     public static XdtSchema FromDts(XbrlDts dts, XbrlLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(dts);
-        XbrlLimits effectiveLimits = limits is null ? XbrlLimits.Default.CloneValidated() : limits.CloneValidated();
+        _ = limits?.CloneValidated();
 
         var dims = new Dictionary<XmlExpandedName, XdtDimensionDefinition>();
         var allowedMap = new Dictionary<XmlExpandedName, HashSet<XmlExpandedName>>();
@@ -74,108 +74,83 @@ public sealed class XdtSchema
         var hcDims = new Dictionary<XmlExpandedName, HashSet<XmlExpandedName>>();
         var rawPrimaryRules = new List<(XmlExpandedName Concept, bool IsAll, string ContextElement, bool Closed, XmlExpandedName HypercubeName)>();
 
-        foreach ((string uri, byte[] bytes) in dts.LinkbasePayloads)
+        // Index concept schema IDs and pre-register any typed dimensions declared via xbrldt:typedDomainRef.
+        var conceptById = new Dictionary<string, XmlExpandedName>(StringComparer.Ordinal);
+        foreach (XbrlConceptInfo info in dts.Concepts.Values)
         {
-            using XmlDocument doc = XbrlGuards.ParseDocumentStrict(bytes, effectiveLimits, uri);
-            foreach (XmlElementView ext in doc.RootElement.EnumerateElements("definitionLink", XbrlNamespaces.Link))
+            if (!string.IsNullOrEmpty(info.SchemaId))
+                conceptById.TryAdd(info.SchemaId, info.Name);
+        }
+
+        foreach (XbrlConceptInfo info in dts.Concepts.Values)
+        {
+            if (!string.IsNullOrEmpty(info.TypedDomainRef))
             {
-                var labelToName = new Dictionary<string, XmlExpandedName>(StringComparer.Ordinal);
-                foreach (XmlElementView loc in ext.EnumerateElements("loc", XbrlNamespaces.Link))
-                {
-                    string? label = loc.GetAttribute("label", XbrlNamespaces.XLink);
-                    string? href = loc.GetAttribute("href", XbrlNamespaces.XLink);
-                    if (string.IsNullOrEmpty(label) || string.IsNullOrEmpty(href))
-                        continue;
-
-                    int hash = href.IndexOf('#', StringComparison.Ordinal);
-                    string fragment = hash >= 0 ? href[(hash + 1)..] : href;
-                    // Match concept by local fragment id or prefix_local fallback.
-                    XmlExpandedName matched = ResolveConceptFragment(dts, fragment);
-                    labelToName[label] = matched;
-                }
-
-                // Resolve arc overrides within this definitionLink via XLinkGraph semantics (priority + prohibition).
-                var effectiveArcs = new Dictionary<(string From, string To, string ArcRole), (int Priority, int Order, bool Prohibited, string? ContextElement, bool Closed)>();
-                int ord = 0;
-                foreach (XmlElementView arc in ext.EnumerateElements("definitionArc", XbrlNamespaces.Link))
-                {
-                    string? from = arc.GetAttribute("from", XbrlNamespaces.XLink);
-                    string? to = arc.GetAttribute("to", XbrlNamespaces.XLink);
-                    string? arcrole = arc.GetAttribute("arcrole", XbrlNamespaces.XLink);
-                    if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to) || string.IsNullOrEmpty(arcrole))
-                        continue;
-
-                    int prio = 0;
-                    string? prioAttr = arc.GetAttribute("priority");
-                    if (!string.IsNullOrEmpty(prioAttr) && int.TryParse(prioAttr, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int p))
-                        prio = p;
-                    bool prohibited = string.Equals(arc.GetAttribute("use"), "prohibited", StringComparison.Ordinal);
-                    string ctxElem = arc.GetAttribute("contextElement", XbrlNamespaces.Xbrldt) ?? "segment";
-                    bool closed = string.Equals(arc.GetAttribute("closed", XbrlNamespaces.Xbrldt), "true", StringComparison.Ordinal);
-
-                    var key = (from, to, arcrole);
-                    int myOrd = ord++;
-                    if (!effectiveArcs.TryGetValue(key, out var existing) || prio > existing.Priority || (prio == existing.Priority && myOrd >= existing.Order))
-                        effectiveArcs[key] = (prio, myOrd, prohibited, ctxElem, closed);
-                }
-
-                foreach (var kv in effectiveArcs)
-                {
-                    if (kv.Value.Prohibited) continue;
-                    if (!labelToName.TryGetValue(kv.Key.From, out XmlExpandedName? fromName) ||
-                        !labelToName.TryGetValue(kv.Key.To, out XmlExpandedName? toName))
-                    {
-                        continue;
-                    }
-
-                    switch (kv.Key.ArcRole)
-                    {
-                        case XbrlNamespaces.ArcRoleHypercubeDimension:
-                            if (!hcDims.TryGetValue(fromName, out HashSet<XmlExpandedName>? set))
-                            {
-                                set = [];
-                                hcDims[fromName] = set;
-                            }
-                            set.Add(toName);
-                            dims.TryAdd(toName, new XdtDimensionDefinition(toName, IsTyped: false));
-                            break;
-                        case XbrlNamespaces.ArcRoleAll:
-                            rawPrimaryRules.Add((fromName, true, kv.Value.ContextElement ?? "segment", kv.Value.Closed, toName));
-                            break;
-                        case XbrlNamespaces.ArcRoleNotAll:
-                            rawPrimaryRules.Add((fromName, false, kv.Value.ContextElement ?? "segment", kv.Value.Closed, toName));
-                            break;
-                        case XbrlNamespaces.ArcRoleDimensionDomain:
-                            if (!allowedMap.TryGetValue(fromName, out HashSet<XmlExpandedName>? mems))
-                            {
-                                mems = [];
-                                allowedMap[fromName] = mems;
-                            }
-                            mems.Add(toName);
-                            if (!domainToDim.TryGetValue(toName, out List<XmlExpandedName>? dimList))
-                            {
-                                dimList = [];
-                                domainToDim[toName] = dimList;
-                            }
-                            dimList.Add(fromName);
-                            break;
-                        case XbrlNamespaces.ArcRoleDomainMember:
-                            if (!domainChildren.TryGetValue(fromName, out List<XmlExpandedName>? ch))
-                            {
-                                ch = [];
-                                domainChildren[fromName] = ch;
-                            }
-                            ch.Add(toName);
-                            break;
-                        case XbrlNamespaces.ArcRoleDimensionDefault:
-                            defaultMap[fromName] = toName;
-                            break;
-                    }
-                }
+                XmlExpandedName domainElem = ResolveConceptHref(dts, conceptById, info.TypedDomainRef);
+                dims[info.Name] = new XdtDimensionDefinition(info.Name, IsTyped: true, TypedDomainElement: domainElem);
             }
         }
 
-        // Expand domain-member hierarchies transitively with cycle guard.
+        // Consume dts.EffectiveDefinitionArcs directly so cross-linkbase priority overrides and use="prohibited" apply.
+        IReadOnlyList<XbrlResolvedDefinitionArc> effectiveArcs = dts.EffectiveDefinitionArcs;
+        for (int i = 0; i < effectiveArcs.Count; i++)
+        {
+            XbrlResolvedDefinitionArc entry = effectiveArcs[i];
+            XmlExpandedName fromName = ResolveConceptHref(dts, conceptById, entry.FromHref);
+            XmlExpandedName toName = ResolveConceptHref(dts, conceptById, entry.ToHref);
+
+            switch (entry.ArcRole)
+            {
+                case XbrlNamespaces.ArcRoleHypercubeDimension:
+                    if (!hcDims.TryGetValue(fromName, out HashSet<XmlExpandedName>? set))
+                    {
+                        set = [];
+                        hcDims[fromName] = set;
+                    }
+                    set.Add(toName);
+                    if (!dims.ContainsKey(toName))
+                    {
+                        XbrlConceptInfo? dimInfo = dts.GetConcept(toName);
+                        bool isTyped = !string.IsNullOrEmpty(dimInfo?.TypedDomainRef);
+                        XmlExpandedName? typedDom = isTyped ? ResolveConceptHref(dts, conceptById, dimInfo!.TypedDomainRef!) : null;
+                        dims[toName] = new XdtDimensionDefinition(toName, IsTyped: isTyped, TypedDomainElement: typedDom);
+                    }
+                    break;
+                case XbrlNamespaces.ArcRoleAll:
+                    rawPrimaryRules.Add((fromName, true, entry.ContextElement ?? "segment", entry.Closed, toName));
+                    break;
+                case XbrlNamespaces.ArcRoleNotAll:
+                    rawPrimaryRules.Add((fromName, false, entry.ContextElement ?? "segment", entry.Closed, toName));
+                    break;
+                case XbrlNamespaces.ArcRoleDimensionDomain:
+                    if (!allowedMap.TryGetValue(fromName, out HashSet<XmlExpandedName>? mems))
+                    {
+                        mems = [];
+                        allowedMap[fromName] = mems;
+                    }
+                    mems.Add(toName);
+                    if (!domainToDim.TryGetValue(toName, out List<XmlExpandedName>? dimList))
+                    {
+                        dimList = [];
+                        domainToDim[toName] = dimList;
+                    }
+                    dimList.Add(fromName);
+                    break;
+                case XbrlNamespaces.ArcRoleDomainMember:
+                    if (!domainChildren.TryGetValue(fromName, out List<XmlExpandedName>? ch))
+                    {
+                        ch = [];
+                        domainChildren[fromName] = ch;
+                    }
+                    ch.Add(toName);
+                    break;
+                case XbrlNamespaces.ArcRoleDimensionDefault:
+                    defaultMap[fromName] = toName;
+                    break;
+            }
+        }
+
+        // Expand domain-member hierarchies transitively with cycle guard (only across effective non-prohibited arcs).
         foreach (KeyValuePair<XmlExpandedName, List<XmlExpandedName>> kv in domainToDim)
         {
             var stack = new Stack<XmlExpandedName>();
@@ -195,10 +170,21 @@ public sealed class XdtSchema
             }
         }
 
+        // Apply allowed members and defaults across ALL dimensions (including dimensions without dimension-domain arcs).
         foreach (KeyValuePair<XmlExpandedName, HashSet<XmlExpandedName>> kv in allowedMap)
         {
-            defaultMap.TryGetValue(kv.Key, out XmlExpandedName? defMem);
-            dims[kv.Key] = new XdtDimensionDefinition(kv.Key, IsTyped: false, kv.Value, defMem);
+            if (dims.TryGetValue(kv.Key, out XdtDimensionDefinition? existing))
+                dims[kv.Key] = existing with { AllowedMembers = kv.Value };
+            else
+                dims[kv.Key] = new XdtDimensionDefinition(kv.Key, IsTyped: false, AllowedMembers: kv.Value);
+        }
+
+        foreach (KeyValuePair<XmlExpandedName, XmlExpandedName> kv in defaultMap)
+        {
+            if (dims.TryGetValue(kv.Key, out XdtDimensionDefinition? existing))
+                dims[kv.Key] = existing with { DefaultMember = kv.Value };
+            else
+                dims[kv.Key] = new XdtDimensionDefinition(kv.Key, IsTyped: false, DefaultMember: kv.Value);
         }
 
         var hypercubes = new Dictionary<XmlExpandedName, XdtHypercube>();
@@ -212,6 +198,15 @@ public sealed class XdtSchema
         }
 
         return new XdtSchema(dims, hypercubes, primaryRules);
+    }
+
+    private static XmlExpandedName ResolveConceptHref(XbrlDts dts, Dictionary<string, XmlExpandedName> conceptById, string href)
+    {
+        int hash = href.IndexOf('#', StringComparison.Ordinal);
+        string fragment = hash >= 0 ? href[(hash + 1)..] : href;
+        if (conceptById.TryGetValue(fragment, out XmlExpandedName? exactById))
+            return exactById;
+        return ResolveConceptFragment(dts, fragment);
     }
 
     private static XmlExpandedName ResolveConceptFragment(XbrlDts dts, string fragment)
@@ -340,9 +335,13 @@ public static class XdtDimensionValidator
             if (!rulesByConcept.TryGetValue(fact.Name, out List<XdtPrimaryItemRule>? rules))
                 continue;
 
-            var ctxDimSet = new HashSet<XmlExpandedName>();
-            foreach (XbrlDimensionMember d in ctx.AllDimensions)
-                ctxDimSet.Add(d.Dimension);
+            var segDimSet = new HashSet<XmlExpandedName>();
+            foreach (XbrlDimensionMember d in ctx.Entity.SegmentDimensions)
+                segDimSet.Add(d.Dimension);
+
+            var scenDimSet = new HashSet<XmlExpandedName>();
+            foreach (XbrlDimensionMember d in ctx.ScenarioDimensions)
+                scenDimSet.Add(d.Dimension);
 
             var allRules = rules.Where(static r => r.IsAll).ToList();
             var notAllRules = rules.Where(static r => !r.IsAll).ToList();
@@ -352,7 +351,7 @@ public static class XdtDimensionValidator
                 bool matchedAnyAll = false;
                 foreach (XdtPrimaryItemRule allRule in allRules)
                 {
-                    if (MatchesHypercube(allRule.Hypercube, ctxDimSet, schema.Dimensions, out _))
+                    if (MatchesHypercube(allRule, segDimSet, scenDimSet, schema.Dimensions, out _))
                     {
                         matchedAnyAll = true;
                         break;
@@ -362,7 +361,7 @@ public static class XdtDimensionValidator
                 if (!matchedAnyAll)
                 {
                     XdtPrimaryItemRule primary = allRules[0];
-                    _ = MatchesHypercube(primary.Hypercube, ctxDimSet, schema.Dimensions, out string reason);
+                    _ = MatchesHypercube(primary, segDimSet, scenDimSet, schema.Dimensions, out string reason);
                     findings.Add(new XdtValidationFinding(
                         "STX_XDT_ALL_HYPERCUBE",
                         ctx.Id,
@@ -374,7 +373,7 @@ public static class XdtDimensionValidator
 
             foreach (XdtPrimaryItemRule notAllRule in notAllRules)
             {
-                if (MatchesHypercube(notAllRule.Hypercube, ctxDimSet, schema.Dimensions, out _))
+                if (MatchesHypercube(notAllRule, segDimSet, scenDimSet, schema.Dimensions, out _))
                 {
                     findings.Add(new XdtValidationFinding(
                         "STX_XDT_NOT_ALL_HYPERCUBE",
@@ -390,17 +389,31 @@ public static class XdtDimensionValidator
     }
 
     private static bool MatchesHypercube(
-        XdtHypercube hypercube,
-        HashSet<XmlExpandedName> contextDims,
+        XdtPrimaryItemRule rule,
+        HashSet<XmlExpandedName> segmentDims,
+        HashSet<XmlExpandedName> scenarioDims,
         IReadOnlyDictionary<XmlExpandedName, XdtDimensionDefinition> definitions,
         out string reason)
     {
         reason = string.Empty;
+        bool isScenario = string.Equals(rule.ContextElement, "scenario", StringComparison.Ordinal);
+        HashSet<XmlExpandedName> targetDims = isScenario ? scenarioDims : segmentDims;
+        HashSet<XmlExpandedName> otherDims = isScenario ? segmentDims : scenarioDims;
+        XdtHypercube hypercube = rule.Hypercube;
         var hcDimSet = new HashSet<XmlExpandedName>(hypercube.Dimensions);
+
+        foreach (XmlExpandedName wrongContainerDim in otherDims)
+        {
+            if (hcDimSet.Contains(wrongContainerDim))
+            {
+                reason = $"Dimension '{wrongContainerDim.Name}' must appear in '{rule.ContextElement}', not '{(isScenario ? "segment" : "scenario")}'.";
+                return false;
+            }
+        }
 
         if (hypercube.Closed)
         {
-            foreach (XmlExpandedName present in contextDims)
+            foreach (XmlExpandedName present in targetDims)
             {
                 if (!hcDimSet.Contains(present))
                 {
@@ -412,11 +425,11 @@ public static class XdtDimensionValidator
 
         foreach (XmlExpandedName required in hypercube.Dimensions)
         {
-            if (contextDims.Contains(required))
+            if (targetDims.Contains(required))
                 continue;
             if (definitions.TryGetValue(required, out XdtDimensionDefinition? def) && def.DefaultMember is not null)
                 continue;
-            reason = $"Missing required dimension '{required.Name}'.";
+            reason = $"Missing required dimension '{required.Name}' in '{rule.ContextElement}'.";
             return false;
         }
 

@@ -16,7 +16,7 @@ NativeAOT-compatible (`IsAotCompatible=true`) XBRL companion library for `System
 - **Exact-Decimal Instance Reader & Writer (`XbrlInstanceReader`, `XbrlInstanceWriter`):** Streaming UTF-8 reader and writer preserving exact lexical decimal values (with zero binary `float`/`double` rounding), units, periods, contexts, dimensions, and footnotes. Refuses DTD/XXE payloads.
 - **XBRL Dimensions 1.0 (`XdtDimensionValidator`):** Validates explicit and typed dimensions against `all` and `notAll` hypercubes (open and closed), domain membership, and default members.
 - **Inline XBRL 1.1 (`InlineXbrlExtractor`):** Extracts `ix:nonFraction` and `ix:nonNumeric` facts with cycle- and depth-guarded `continuedAt` chains, `ix:exclude` handling, `escape="true"`, exact decimal `sign`/`scale`, common `ixt` format transforms, and mandatory `xml:lang` checks on `ix:nonNumeric`.
-- **OIM 1.0 Conversion (`OimConverter`):** Lossless `xBRL-XML` <-> `xBRL-JSON` and `xBRL-CSV` conversion built directly on `Utf8JsonWriter`/`Utf8JsonReader` with zero reflection or dynamic code.
+- **OIM 1.0 Conversion (`OimConverter`):** Lossless `xBRL-XML` <-> `xBRL-JSON` and `xBRL-CSV` conversion built directly on `Utf8JsonWriter`/`Utf8JsonReader` with zero reflection or dynamic code. Note: `xBRL-CSV` intentionally preserves raw leading `-`, `+`, and `=` characters for lossless OIM interchange (no silent spreadsheet-formula rewriting).
 - **Formula 1.0 & Table Linkbase 1.0 Subset (`XbrlFormulaEvaluator`, `XbrlTableRenderer`):** Evaluates value, existence, and consistency assertions and renders tabular views using `System.Text.Xml.XPath2` with exact `xs:decimal` arithmetic.
 
 ## Documentation

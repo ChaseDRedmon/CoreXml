@@ -222,10 +222,14 @@ public static class FpmlEnvelopeReader
                         creationTimestamp = tsText.Trim();
                         break;
                     case "correlationId":
+                        if (correlationId is not null)
+                            throw new FpmlException(FpmlFailureKind.DuplicateId, "STX_FPML_DUP_CORR_ID", "Duplicate header/correlationId element.");
                         hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string corrText);
                         correlationId = corrText.Trim();
                         break;
                     case "conversationId":
+                        if (conversationId is not null)
+                            throw new FpmlException(FpmlFailureKind.DuplicateId, "STX_FPML_DUP_CONV_ID", "Duplicate header/conversationId element.");
                         hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string convText);
                         conversationId = convText.Trim();
                         break;
@@ -663,6 +667,8 @@ public static class FpmlEnvelopeReader
                         notional = n;
                         break;
                     case "initialValue":
+                        if (rawRate is not null)
+                            throw new FpmlException(FpmlFailureKind.DuplicateId, "STX_FPML_DUP_RATE", "Duplicate initialValue inside rate schedule.");
                         hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string rv);
                         string trimmedRate = rv.Trim();
                         if (!FpmlGuards.IsValidLexicalDecimal(trimmedRate))
@@ -702,6 +708,7 @@ public static class FpmlEnvelopeReader
         string? currency = null;
         string rawAmount = string.Empty;
         decimal? amount = null;
+        bool sawAmount = false;
 
         while (hasToken && !(reader.TokenType == XmlTokenType.EndElement && reader.CurrentDepth == exitDepth))
         {
@@ -713,11 +720,16 @@ public static class FpmlEnvelopeReader
 
                 if (string.Equals(local, "currency", StringComparison.Ordinal))
                 {
+                    if (currency is not null)
+                        throw new FpmlException(FpmlFailureKind.DuplicateId, "STX_FPML_DUP_CURRENCY", "Duplicate currency element inside notional.");
                     hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string c);
                     currency = c.Trim();
                 }
                 else if (local is "initialValue" or "amount")
                 {
+                    if (sawAmount)
+                        throw new FpmlException(FpmlFailureKind.DuplicateId, "STX_FPML_DUP_AMOUNT", "Duplicate amount/initialValue element inside notional.");
+                    sawAmount = true;
                     hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string a);
                     string trimmed = a.Trim();
                     if (!FpmlGuards.IsValidLexicalDecimal(trimmed))

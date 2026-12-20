@@ -19,7 +19,7 @@ System.Text.Xml.Xbrl.XbrlConceptInfo
 System.Text.Xml.Xbrl.XbrlConceptInfo.<Clone>$() -> System.Text.Xml.Xbrl.XbrlConceptInfo!
 System.Text.Xml.Xbrl.XbrlConceptInfo.Balance.get -> string?
 System.Text.Xml.Xbrl.XbrlConceptInfo.Balance.init -> void
-System.Text.Xml.Xbrl.XbrlConceptInfo.Deconstruct(out System.Text.Xml.XmlExpandedName! Name, out string? TypeName, out string? SubstitutionGroup, out string? PeriodType, out string? Balance, out bool IsAbstract, out bool IsNillable) -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.Deconstruct(out System.Text.Xml.XmlExpandedName! Name, out string? TypeName, out string? SubstitutionGroup, out string? PeriodType, out string? Balance, out bool IsAbstract, out bool IsNillable, out string? SchemaId, out string? TypedDomainRef) -> void
 System.Text.Xml.Xbrl.XbrlConceptInfo.Equals(System.Text.Xml.Xbrl.XbrlConceptInfo? other) -> bool
 System.Text.Xml.Xbrl.XbrlConceptInfo.IsAbstract.get -> bool
 System.Text.Xml.Xbrl.XbrlConceptInfo.IsAbstract.init -> void
@@ -29,11 +29,15 @@ System.Text.Xml.Xbrl.XbrlConceptInfo.Name.get -> System.Text.Xml.XmlExpandedName
 System.Text.Xml.Xbrl.XbrlConceptInfo.Name.init -> void
 System.Text.Xml.Xbrl.XbrlConceptInfo.PeriodType.get -> string?
 System.Text.Xml.Xbrl.XbrlConceptInfo.PeriodType.init -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.SchemaId.get -> string?
+System.Text.Xml.Xbrl.XbrlConceptInfo.SchemaId.init -> void
 System.Text.Xml.Xbrl.XbrlConceptInfo.SubstitutionGroup.get -> string?
 System.Text.Xml.Xbrl.XbrlConceptInfo.SubstitutionGroup.init -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.TypedDomainRef.get -> string?
+System.Text.Xml.Xbrl.XbrlConceptInfo.TypedDomainRef.init -> void
 System.Text.Xml.Xbrl.XbrlConceptInfo.TypeName.get -> string?
 System.Text.Xml.Xbrl.XbrlConceptInfo.TypeName.init -> void
-System.Text.Xml.Xbrl.XbrlConceptInfo.XbrlConceptInfo(System.Text.Xml.XmlExpandedName! Name, string? TypeName, string? SubstitutionGroup, string? PeriodType, string? Balance, bool IsAbstract, bool IsNillable) -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.XbrlConceptInfo(System.Text.Xml.XmlExpandedName! Name, string? TypeName, string? SubstitutionGroup, string? PeriodType, string? Balance, bool IsAbstract, bool IsNillable, string? SchemaId = null, string? TypedDomainRef = null) -> void
 override System.Text.Xml.Xbrl.XbrlConceptInfo.Equals(object? obj) -> bool
 override System.Text.Xml.Xbrl.XbrlConceptInfo.GetHashCode() -> int
 override System.Text.Xml.Xbrl.XbrlConceptInfo.ToString() -> string!

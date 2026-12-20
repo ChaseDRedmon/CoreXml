@@ -64,13 +64,31 @@ public static class OimConverter
         writer.WritePropertyName("facts");
         writer.WriteStartObject();
 
+        var emittedKeys = new HashSet<string>(instance.Facts.Count + instance.Footnotes.Count, StringComparer.Ordinal);
+        int synthFactIdx = 0;
+
         for (int i = 0; i < instance.Facts.Count; i++)
         {
             XbrlFact fact = instance.Facts[i];
             if (fact.Kind == XbrlFactKind.Tuple)
                 continue;
 
-            string factKey = fact.Id ?? string.Create(CultureInfo.InvariantCulture, $"f{i + 1}");
+            string factKey;
+            if (fact.Id is not null)
+            {
+                if (!emittedKeys.Add(fact.Id))
+                    throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_DUP_KEY", $"Duplicate xBRL-JSON fact key '{fact.Id}'.");
+                factKey = fact.Id;
+            }
+            else
+            {
+                do
+                {
+                    synthFactIdx++;
+                    factKey = string.Create(CultureInfo.InvariantCulture, $"f{synthFactIdx}");
+                }
+                while (!emittedKeys.Add(factKey));
+            }
             writer.WritePropertyName(factKey);
             writer.WriteStartObject();
 
@@ -100,10 +118,26 @@ public static class OimConverter
                 writer.WriteString("stxContextId", ctx.Id);
                 writer.WriteString("entity", string.Concat(ctx.Entity.Scheme, "|", ctx.Entity.Identifier));
                 writer.WriteString("period", ctx.Period.ToOimString());
+                List<string>? scenarioDimNames = null;
                 foreach (XbrlDimensionMember dim in ctx.Entity.SegmentDimensions)
                     WriteJsonDimension(writer, dim, uriToPrefix, isSegment: true);
                 foreach (XbrlDimensionMember dim in ctx.ScenarioDimensions)
+                {
                     WriteJsonDimension(writer, dim, uriToPrefix, isSegment: false);
+                    if (!dim.IsTyped)
+                    {
+                        scenarioDimNames ??= [];
+                        scenarioDimNames.Add(FormatQName(dim.Dimension, uriToPrefix));
+                    }
+                }
+                if (scenarioDimNames is not null)
+                {
+                    writer.WritePropertyName("stxScenarioDims");
+                    writer.WriteStartArray();
+                    foreach (string sDim in scenarioDimNames)
+                        writer.WriteStringValue(sDim);
+                    writer.WriteEndArray();
+                }
             }
 
             if (fact.UnitRef is not null && instance.Units.TryGetValue(fact.UnitRef, out XbrlUnit? unit))
@@ -138,6 +172,8 @@ public static class OimConverter
         // Emit footnotes as OIM footnote objects preserving text, lang, and role losslessly.
         foreach (XbrlFootnote fn in instance.Footnotes.Values)
         {
+            if (!emittedKeys.Add(fn.Id))
+                throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_DUP_KEY", $"Footnote id '{fn.Id}' collides with an existing fact key in xBRL-JSON.");
             writer.WritePropertyName(fn.Id);
             writer.WriteStartObject();
             writer.WriteString("value", fn.Text);
@@ -260,29 +296,42 @@ public static class OimConverter
                 string? decimals = null;
                 if (obj.TryGetProperty("decimals", out JsonElement decElem))
                 {
-                    decimals = decElem.ValueKind == JsonValueKind.Number
-                        ? decElem.GetRawText()
-                        : decElem.GetString();
+                    decimals = decElem.ValueKind switch
+                    {
+                        JsonValueKind.Number => decElem.GetRawText(),
+                        JsonValueKind.String => decElem.GetString(),
+                        _ => throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_BAD_DECIMALS", $"Fact '{factId}' has invalid decimals JSON type '{decElem.ValueKind}'."),
+                    };
                 }
-                string? precision = obj.TryGetProperty("precision", out JsonElement precElem) ? precElem.GetString() : null;
+                string? precision = obj.TryGetProperty("precision", out JsonElement precElem) ? RequireJsonString(precElem, "precision", factId) : null;
                 bool isEscaped = obj.TryGetProperty("stxEscaped", out JsonElement escElem) && escElem.ValueKind == JsonValueKind.True;
 
                 if (!obj.TryGetProperty("dimensions", out JsonElement dimsElem) || dimsElem.ValueKind != JsonValueKind.Object)
                     throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_NO_DIMS", $"Fact '{factId}' requires dimensions object.");
 
-                if (!dimsElem.TryGetProperty("concept", out JsonElement conceptElem) || conceptElem.GetString() is not { Length: > 0 } conceptStr)
+                if (!dimsElem.TryGetProperty("concept", out JsonElement conceptElem) || RequireJsonString(conceptElem, "concept", factId) is not { Length: > 0 } conceptStr)
                     throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_NO_CONCEPT", $"Fact '{factId}' requires concept dimension.");
 
                 XmlExpandedName conceptName = XbrlGuards.ResolveQName(conceptStr, namespaces, useDefaultNamespace: false);
-                string? lang = dimsElem.TryGetProperty("language", out JsonElement langElem) ? langElem.GetString() : null;
-                string? ctxIdHint = dimsElem.TryGetProperty("stxContextId", out JsonElement cidElem) ? cidElem.GetString() : null;
-                string? unitIdHint = dimsElem.TryGetProperty("stxUnitId", out JsonElement uidElem) ? uidElem.GetString() : null;
+                string? lang = dimsElem.TryGetProperty("language", out JsonElement langElem) ? RequireJsonString(langElem, "language", factId) : null;
+                string? ctxIdHint = dimsElem.TryGetProperty("stxContextId", out JsonElement cidElem) ? RequireJsonString(cidElem, "stxContextId", factId) : null;
+                string? unitIdHint = dimsElem.TryGetProperty("stxUnitId", out JsonElement uidElem) ? RequireJsonString(uidElem, "stxUnitId", factId) : null;
 
-                string entityStr = dimsElem.TryGetProperty("entity", out JsonElement entElem) ? entElem.GetString() ?? string.Empty : string.Empty;
+                string entityStr = dimsElem.TryGetProperty("entity", out JsonElement entElem) ? RequireJsonString(entElem, "entity", factId) : string.Empty;
                 ParseEntityOim(entityStr, out string scheme, out string identifier);
 
-                string periodStr = dimsElem.TryGetProperty("period", out JsonElement perElem) ? perElem.GetString() ?? string.Empty : string.Empty;
+                string periodStr = dimsElem.TryGetProperty("period", out JsonElement perElem) ? RequireJsonString(perElem, "period", factId) : string.Empty;
                 XbrlPeriod period = ParsePeriodOim(periodStr);
+
+                HashSet<string>? explicitScenarioDims = null;
+                if (dimsElem.TryGetProperty("stxScenarioDims", out JsonElement scenListElem))
+                {
+                    if (scenListElem.ValueKind != JsonValueKind.Array)
+                        throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_BAD_SCEN_DIMS", $"Fact '{factId}' stxScenarioDims must be an array.");
+                    explicitScenarioDims = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (JsonElement item in scenListElem.EnumerateArray())
+                        explicitScenarioDims.Add(RequireJsonString(item, "stxScenarioDims[]", factId));
+                }
 
                 var segDims = new List<XbrlDimensionMember>();
                 var scenDims = new List<XbrlDimensionMember>();
@@ -290,29 +339,30 @@ public static class OimConverter
 
                 foreach (JsonProperty dp in dimsElem.EnumerateObject())
                 {
-                    if (dp.Name is "concept" or "entity" or "period" or "language" or "stxContextId" or "stxUnitId")
+                    if (dp.Name is "concept" or "entity" or "period" or "language" or "stxContextId" or "stxUnitId" or "stxScenarioDims")
                         continue;
                     if (string.Equals(dp.Name, "unit", StringComparison.Ordinal))
                     {
-                        unitStr = dp.Value.GetString();
+                        unitStr = RequireJsonString(dp.Value, "unit", factId);
                         continue;
                     }
 
                     XmlExpandedName dimName = XbrlGuards.ResolveQName(dp.Name, namespaces, useDefaultNamespace: false);
                     if (dp.Value.ValueKind == JsonValueKind.Object)
                     {
-                        string? tElem = dp.Value.TryGetProperty("element", out JsonElement te) ? te.GetString() : null;
-                        string? tNs = dp.Value.TryGetProperty("namespace", out JsonElement tn) ? tn.GetString() : null;
-                        string? tVal = dp.Value.TryGetProperty("value", out JsonElement tv) ? tv.GetString() : null;
+                        string? tElem = dp.Value.TryGetProperty("element", out JsonElement te) ? RequireJsonString(te, "element", factId) : null;
+                        string? tNs = dp.Value.TryGetProperty("namespace", out JsonElement tn) ? RequireJsonString(tn, "namespace", factId) : null;
+                        string? tVal = dp.Value.TryGetProperty("value", out JsonElement tv) ? RequireJsonString(tv, "value", factId) : null;
                         bool isSeg = dp.Value.TryGetProperty("segment", out JsonElement sg) && sg.ValueKind == JsonValueKind.True;
                         var member = new XbrlDimensionMember(dimName, IsTyped: true, TypedMemberElementName: tElem, TypedMemberValue: tVal, TypedMemberNamespaceUri: tNs);
                         (isSeg ? segDims : scenDims).Add(member);
                     }
                     else
                     {
-                        string memStr = dp.Value.GetString() ?? string.Empty;
+                        string memStr = RequireJsonString(dp.Value, dp.Name, factId);
                         XmlExpandedName memName = XbrlGuards.ResolveQName(memStr, namespaces, useDefaultNamespace: false);
-                        segDims.Add(new XbrlDimensionMember(dimName, IsTyped: false, ExplicitMember: memName));
+                        bool isScenario = explicitScenarioDims is not null && explicitScenarioDims.Contains(dp.Name);
+                        (isScenario ? scenDims : segDims).Add(new XbrlDimensionMember(dimName, IsTyped: false, ExplicitMember: memName));
                     }
                 }
 
@@ -587,10 +637,12 @@ public static class OimConverter
 
             string? id = cols[0].Length == 0 ? null : cols[0];
             XmlExpandedName concept = XbrlGuards.ResolveQName(cols[1], namespaces, useDefaultNamespace: false);
-            XbrlFactKind kind = Enum.Parse<XbrlFactKind>(cols[2], ignoreCase: false);
+            if (!Enum.TryParse<XbrlFactKind>(cols[2], ignoreCase: false, out XbrlFactKind kind))
+                throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_BAD_FACT_KIND", string.Create(CultureInfo.InvariantCulture, $"Invalid xBRL-CSV fact kind '{cols[2]}' on row {r + 1}."));
             string scheme = cols[3];
             string identifier = cols[4];
-            XbrlPeriodKind pKind = Enum.Parse<XbrlPeriodKind>(cols[5], ignoreCase: false);
+            if (!Enum.TryParse<XbrlPeriodKind>(cols[5], ignoreCase: false, out XbrlPeriodKind pKind))
+                throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_BAD_PERIOD_KIND", string.Create(CultureInfo.InvariantCulture, $"Invalid xBRL-CSV period kind '{cols[5]}' on row {r + 1}."));
             XbrlPeriod period = pKind switch
             {
                 XbrlPeriodKind.Instant => new XbrlPeriod(pKind, Instant: cols[6]),
@@ -851,12 +903,20 @@ public static class OimConverter
         sb.Append('"');
     }
 
+    private static string RequireJsonString(JsonElement elem, string propertyName, string factId)
+    {
+        if (elem.ValueKind != JsonValueKind.String)
+            throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_BAD_JSON_TYPE", $"Fact '{factId}' property '{propertyName}' must be a JSON string, got '{elem.ValueKind}'.");
+        return elem.GetString() ?? string.Empty;
+    }
+
     private static List<List<string>> ParseRfc4180Csv(string csv, int maxRows)
     {
         var rows = new List<List<string>>();
         var row = new List<string>(17);
         var field = new StringBuilder();
         bool inQuotes = false;
+        bool afterClosingQuote = false;
 
         for (int i = 0; i < csv.Length; i++)
         {
@@ -873,11 +933,36 @@ public static class OimConverter
                     else
                     {
                         inQuotes = false;
+                        afterClosingQuote = true;
                     }
                 }
                 else
                 {
                     field.Append(c);
+                }
+            }
+            else if (afterClosingQuote)
+            {
+                if (c == ',')
+                {
+                    afterClosingQuote = false;
+                    row.Add(field.ToString());
+                    field.Clear();
+                }
+                else if (c is '\r' or '\n')
+                {
+                    afterClosingQuote = false;
+                    if (c == '\r' && i + 1 < csv.Length && csv[i + 1] == '\n') i++;
+                    row.Add(field.ToString());
+                    field.Clear();
+                    rows.Add(row);
+                    if (rows.Count > maxRows + 1)
+                        throw new XbrlException(XbrlFailureKind.LimitExceeded, "STX_OIM_CSV_ROWS", "xBRL-CSV exceeded MaxCsvRows.");
+                    row = new List<string>(17);
+                }
+                else
+                {
+                    throw new XbrlException(XbrlFailureKind.OimError, "STX_OIM_CSV_QUOTE", "Unexpected character after closing quote in CSV field.");
                 }
             }
             else

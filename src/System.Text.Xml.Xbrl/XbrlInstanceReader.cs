@@ -356,6 +356,7 @@ public static class XbrlInstanceReader
         if (string.IsNullOrWhiteSpace(id))
             throw new XbrlException(XbrlFailureKind.InvalidInstance, "STX_XBRL_CTX_NO_ID", "xbrli:context requires non-empty id attribute.");
 
+        bool sawEntity = false;
         string? scheme = null;
         string? identifier = null;
         var segmentDims = new List<XbrlDimensionMember>();
@@ -372,10 +373,15 @@ public static class XbrlInstanceReader
                 {
                     if (string.Equals(local, "entity", StringComparison.Ordinal))
                     {
+                        if (sawEntity)
+                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_ENTITY", $"Duplicate xbrli:entity in context '{id}'.");
+                        sawEntity = true;
                         hasToken = ReadEntityBody(ref reader, hasToken, childExit, nsScope, globalNamespaces, attrScratch, sb, segmentDims, out scheme, out identifier);
                     }
                     else if (string.Equals(local, "period", StringComparison.Ordinal))
                     {
+                        if (period is not null)
+                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_PERIOD", $"Duplicate xbrli:period in context '{id}'.");
                         hasToken = ReadPeriodBody(ref reader, hasToken, childExit, nsScope, globalNamespaces, attrScratch, sb, out period);
                     }
                     else if (string.Equals(local, "scenario", StringComparison.Ordinal))
@@ -483,18 +489,26 @@ public static class XbrlInstanceReader
                     switch (local)
                     {
                         case "instant":
+                            if (instant is not null)
+                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_INSTANT", "Duplicate xbrli:instant in context period.");
                             hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string instText);
                             instant = instText.Trim();
                             break;
                         case "startDate":
+                            if (start is not null)
+                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_STARTDATE", "Duplicate xbrli:startDate in context period.");
                             hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string sText);
                             start = sText.Trim();
                             break;
                         case "endDate":
+                            if (end is not null)
+                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_ENDDATE", "Duplicate xbrli:endDate in context period.");
                             hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string eText);
                             end = eText.Trim();
                             break;
                         case "forever":
+                            if (forever)
+                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_FOREVER", "Duplicate xbrli:forever in context period.");
                             forever = true;
                             hasToken = SkipBodyToEnd(ref reader, hasToken, childExit, nsScope);
                             break;
@@ -513,6 +527,10 @@ public static class XbrlInstanceReader
                 hasToken = reader.Read();
             }
         }
+
+        int periodForms = (forever ? 1 : 0) + (instant is not null ? 1 : 0) + ((start is not null || end is not null) ? 1 : 0);
+        if (periodForms > 1)
+            throw new XbrlException(XbrlFailureKind.InvalidInstance, "STX_XBRL_MIXED_PERIOD", "xbrli:period cannot combine forever, instant, and startDate/endDate.");
 
         if (forever)
             period = new XbrlPeriod(XbrlPeriodKind.Forever);
@@ -762,6 +780,17 @@ public static class XbrlInstanceReader
         if (isNumeric && !isNil && unitRef is null)
             throw new XbrlException(XbrlFailureKind.InvalidInstance, "STX_XBRL_NO_UNIT", $"Numeric fact '{local}' requires unitRef.");
 
+        if (decimals is not null && !string.Equals(decimals, "INF", StringComparison.Ordinal) &&
+            !int.TryParse(decimals, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _))
+        {
+            throw new XbrlException(XbrlFailureKind.InvalidFormat, "STX_XBRL_BAD_DECIMALS", $"Fact '{local}' has invalid decimals attribute '{decimals}'.");
+        }
+        if (precision is not null && !string.Equals(precision, "INF", StringComparison.Ordinal) &&
+            (!int.TryParse(precision, NumberStyles.None, CultureInfo.InvariantCulture, out int precInt) || precInt < 0))
+        {
+            throw new XbrlException(XbrlFailureKind.InvalidFormat, "STX_XBRL_BAD_PRECISION", $"Fact '{local}' has invalid precision attribute '{precision}'.");
+        }
+
         decimal? decVal = null;
         if (isNumeric && !isNil)
         {
@@ -843,7 +872,8 @@ public static class XbrlInstanceReader
                             string? fnRole = FindAttr(attrScratch, XbrlNamespaces.XLink, "role", nsScope);
                             hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string fnText);
                             string keyId = fnId ?? fnLabel ?? string.Create(CultureInfo.InvariantCulture, $"fn_{footnotes.Count}");
-                            footnotes[keyId] = new XbrlFootnote(keyId, fnLang, fnRole, fnText);
+                            if (!footnotes.TryAdd(keyId, new XbrlFootnote(keyId, fnLang, fnRole, fnText)))
+                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_FOOTNOTE", $"Duplicate footnote id '{keyId}'.");
                             if (!string.IsNullOrEmpty(fnLabel))
                             {
                                 if (!fnLabels.TryGetValue(fnLabel, out List<string>? list))

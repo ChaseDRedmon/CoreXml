@@ -36,7 +36,8 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
     private readonly XmlZipPackageReader _zip;
     private readonly XbrlLimits _limits;
     private readonly Dictionary<string, string> _canonicalEntries;
-    private readonly Dictionary<string, string> _rewriteCatalogMap;
+    private readonly Dictionary<string, string> _exactUriMap;
+    private readonly Dictionary<string, string> _rewriteUriMap;
     private bool _disposed;
 
     /// <summary>Gets the unique top-level package root folder name (without trailing slash).</summary>
@@ -58,7 +59,8 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
         XbrlTaxonomyPackageMetadata metadata,
         XmlCatalog catalog,
         Dictionary<string, string> canonicalEntries,
-        Dictionary<string, string> rewriteCatalogMap)
+        Dictionary<string, string> exactUriMap,
+        Dictionary<string, string> rewriteUriMap)
     {
         _zip = zip;
         _limits = limits;
@@ -66,7 +68,8 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
         Metadata = metadata;
         Catalog = catalog;
         _canonicalEntries = canonicalEntries;
-        _rewriteCatalogMap = rewriteCatalogMap;
+        _exactUriMap = exactUriMap;
+        _rewriteUriMap = rewriteUriMap;
     }
 
     /// <summary>Opens a Taxonomy Package 1.0 ZIP archive from <paramref name="filePath"/> after symlink/reparse checks.</summary>
@@ -206,7 +209,8 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
 
         string catalogEntryPath = packageRoot + "/META-INF/catalog.xml";
         XmlCatalog catalog = XmlCatalog.Empty;
-        var rewriteCatalogMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var exactUriMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var rewriteUriMap = new Dictionary<string, string>(StringComparer.Ordinal);
         if (canonicalEntries.ContainsKey(catalogEntryPath))
         {
             byte[] catalogBytes = ReadEntryBytesInternal(zip, catalogEntryPath);
@@ -228,10 +232,10 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                 throw new XbrlException(XbrlFailureKind.InvalidPackage, "STX_XBRL_INVALID_CATALOG", $"Failed to parse '{catalogEntryPath}': {ex.Message}", ex);
             }
 
-            ParseCatalogMappingsForVirtualRewrite(catalogBytes, limits, packageRoot, catalogEntryPath, rewriteCatalogMap);
+            ParseCatalogMappingsForVirtualRewrite(catalogBytes, limits, packageRoot, catalogEntryPath, exactUriMap, rewriteUriMap);
         }
 
-        return new XbrlTaxonomyPackageReader(zip, limits, packageRoot, metadata, catalog, canonicalEntries, rewriteCatalogMap);
+        return new XbrlTaxonomyPackageReader(zip, limits, packageRoot, metadata, catalog, canonicalEntries, exactUriMap, rewriteUriMap);
     }
 
     private static XbrlTaxonomyPackageMetadata ParseMetadata(ReadOnlySpan<byte> utf8Bytes, XbrlLimits limits, string entryPath)
@@ -326,6 +330,8 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
             var docs = new List<string>();
             var langs = new List<string>();
 
+            bool sawLanguages = false;
+
             foreach (XmlElementView child in ep.EnumerateElements())
             {
                 if (!string.Equals(child.NamespaceUri, XbrlNamespaces.TaxonomyPackage, StringComparison.Ordinal))
@@ -357,6 +363,9 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                         docs.Add(href.Trim());
                         break;
                     case "languages":
+                        if (sawLanguages)
+                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_EP_LANGS", "Duplicate tp:languages inside tp:entryPoint.");
+                        sawLanguages = true;
                         foreach (XmlElementView lang in child.EnumerateElements("language", XbrlNamespaces.TaxonomyPackage))
                             langs.Add(lang.GetInnerText().Trim());
                         break;
@@ -375,18 +384,42 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
         XbrlLimits limits,
         string packageRoot,
         string catalogEntryPath,
-        Dictionary<string, string> rewriteMap)
+        Dictionary<string, string> exactUriMap,
+        Dictionary<string, string> rewriteUriMap)
     {
         using XmlDocument doc = XbrlGuards.ParseDocumentStrict(catalogBytes, limits, catalogEntryPath);
         string metaInfDir = packageRoot + "/META-INF";
         string requiredPrefix = packageRoot + "/";
+        ParseCatalogContainer(doc.RootElement, metaInfDir, requiredPrefix, exactUriMap, rewriteUriMap);
+    }
 
-        foreach (XmlElementView child in doc.RootElement.EnumerateElements())
+    private static void ParseCatalogContainer(
+        XmlElementView container,
+        string currentBaseDir,
+        string requiredPrefix,
+        Dictionary<string, string> exactUriMap,
+        Dictionary<string, string> rewriteUriMap)
+    {
+        string? containerBase = container.GetAttribute("base", XbrlNamespaces.Xml);
+        string effectiveBaseDir = currentBaseDir;
+        if (!string.IsNullOrWhiteSpace(containerBase))
+        {
+            if (XbrlGuards.IsRemoteOrUncUri(containerBase))
+                throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "STX_XBRL_CATALOG_BASE_REMOTE", $"Catalog xml:base '{containerBase}' cannot reference a remote or absolute URI.");
+            effectiveBaseDir = XbrlGuards.NormalizeRelativePackagePath(containerBase.TrimEnd('/'), currentBaseDir);
+            XbrlGuards.EnsureContainedWithinPrefix(effectiveBaseDir + "/", requiredPrefix);
+        }
+
+        foreach (XmlElementView child in container.EnumerateElements())
         {
             if (!string.Equals(child.NamespaceUri, XbrlNamespaces.Catalog, StringComparison.Ordinal))
                 continue;
 
-            if (string.Equals(child.LocalName, "rewriteURI", StringComparison.Ordinal))
+            if (string.Equals(child.LocalName, "group", StringComparison.Ordinal))
+            {
+                ParseCatalogContainer(child, effectiveBaseDir, requiredPrefix, exactUriMap, rewriteUriMap);
+            }
+            else if (string.Equals(child.LocalName, "rewriteURI", StringComparison.Ordinal))
             {
                 string? start = child.GetAttribute("uriStartString");
                 string? prefix = child.GetAttribute("rewritePrefix");
@@ -394,7 +427,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                     continue;
                 if (XbrlGuards.IsRemoteOrUncUri(prefix))
                     throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "STX_XBRL_CATALOG_REMOTE", $"Catalog rewritePrefix '{prefix}' cannot reference a remote or absolute URI.");
-                if (!rewriteMap.TryAdd(start, ResolveCatalogTarget(prefix, metaInfDir, requiredPrefix)))
+                if (!rewriteUriMap.TryAdd(start, ResolveCatalogTarget(prefix, effectiveBaseDir, requiredPrefix)))
                     throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_REWRITE", $"Duplicate catalog rewriteURI '{start}'.");
             }
             else if (string.Equals(child.LocalName, "uri", StringComparison.Ordinal))
@@ -405,7 +438,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                     continue;
                 if (XbrlGuards.IsRemoteOrUncUri(uri))
                     throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "STX_XBRL_CATALOG_REMOTE", $"Catalog uri target '{uri}' cannot reference a remote or absolute URI.");
-                if (!rewriteMap.TryAdd(name, ResolveCatalogTarget(uri, metaInfDir, requiredPrefix)))
+                if (!exactUriMap.TryAdd(name, ResolveCatalogTarget(uri, effectiveBaseDir, requiredPrefix)))
                     throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_URI_MAP", $"Duplicate catalog uri mapping '{name}'.");
             }
         }
@@ -473,17 +506,17 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
     {
         mappedPackagePath = string.Empty;
 
-        // Exact uri mapping first.
-        if (_rewriteCatalogMap.TryGetValue(logicalUri, out string? exact) && (exact.Length == 0 || exact[^1] != '/'))
+        // Exact <uri> mapping only — never prefix-matches unrelated URIs such as a.xsd.extra.
+        if (_exactUriMap.TryGetValue(logicalUri, out string? exact))
         {
-            mappedPackagePath = exact;
-            return true;
+            mappedPackagePath = exact.TrimEnd('/');
+            return mappedPackagePath.Length > 0;
         }
 
-        // Longest rewriteURI prefix match.
+        // Longest <rewriteURI> prefix match.
         string? bestKey = null;
         string? bestPrefix = null;
-        foreach (KeyValuePair<string, string> kv in _rewriteCatalogMap)
+        foreach (KeyValuePair<string, string> kv in _rewriteUriMap)
         {
             if (logicalUri.StartsWith(kv.Key, StringComparison.Ordinal))
             {
@@ -500,6 +533,29 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
             string suffix = logicalUri[bestKey.Length..];
             if (XbrlGuards.HasControlCharacters(suffix))
                 throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_CTRL_CHAR", "Mapped URI suffix contains control characters.");
+
+            if (suffix.Length == 0)
+            {
+                string candidateExact = bestPrefix.TrimEnd('/');
+                if (_canonicalEntries.ContainsKey(candidateExact))
+                {
+                    mappedPackagePath = candidateExact;
+                    return true;
+                }
+                return false;
+            }
+
+            // When uriStartString omits a trailing slash (e.g., "http://example.invalid/tax"),
+            // strip exactly one leading slash from suffix (e.g., "/entry.xsd" -> "entry.xsd") while rejecting "//".
+            if (suffix.Length > 0 && suffix[0] == '/' && (bestKey.Length == 0 || bestKey[^1] != '/'))
+            {
+                if (suffix.Length > 1 && suffix[1] == '/')
+                    return false;
+                suffix = suffix[1..];
+                if (suffix.Length == 0)
+                    return false;
+            }
+
             string combined = XbrlGuards.NormalizeRelativePackagePath(suffix, bestPrefix.TrimEnd('/'));
             XbrlGuards.EnsureContainedWithinPrefix(combined, PackageRoot);
             mappedPackagePath = combined;
@@ -519,9 +575,15 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
     private bool TryResolveVirtualKey(string virtualKey, out byte[] bytes)
     {
         bytes = [];
+        if (string.IsNullOrWhiteSpace(virtualKey) || XbrlGuards.HasControlCharacters(virtualKey))
+            return false;
+
         string key = virtualKey.TrimStart('/');
         if (key.StartsWith("urn:stx:xbrl:pkg/", StringComparison.Ordinal))
             key = key["urn:stx:xbrl:pkg/".Length..];
+
+        if (XbrlGuards.IsRemoteOrUncUri(key) || key.Contains('\\', StringComparison.Ordinal))
+            return false;
 
         // Resolve relative catalog targets against META-INF when XmlCatalog returns raw relative paths.
         if (_canonicalEntries.ContainsKey(key))
@@ -530,11 +592,18 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
             return true;
         }
 
-        string metaRelative = XbrlGuards.NormalizeRelativePackagePath(key, PackageRoot + "/META-INF");
-        if (metaRelative.StartsWith(PackageRoot + "/", StringComparison.Ordinal) && _canonicalEntries.ContainsKey(metaRelative))
+        try
         {
-            bytes = ReadEntryBytesInternal(_zip, metaRelative);
-            return true;
+            string metaRelative = XbrlGuards.NormalizeRelativePackagePath(key, PackageRoot + "/META-INF");
+            if (metaRelative.StartsWith(PackageRoot + "/", StringComparison.Ordinal) && _canonicalEntries.ContainsKey(metaRelative))
+            {
+                bytes = ReadEntryBytesInternal(_zip, metaRelative);
+                return true;
+            }
+        }
+        catch (XbrlException)
+        {
+            return false;
         }
 
         return false;

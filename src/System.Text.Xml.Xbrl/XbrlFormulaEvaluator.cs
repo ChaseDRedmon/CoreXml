@@ -145,7 +145,15 @@ public static class XbrlFormulaEvaluator
                 continue;
 
             evaluated++;
-            bool passed = expr.EvaluateBoolean(evalDoc.RootNode, ctx);
+            bool passed;
+            try
+            {
+                passed = expr.EvaluateBoolean(evalDoc.RootNode, ctx);
+            }
+            catch (Exception ex) when (ex is XmlXPathException or FormatException)
+            {
+                throw new XbrlException(XbrlFailureKind.FormulaError, "STX_XBRL_FORMULA_EVAL", $"Failed to evaluate formula '{assertion.Id}': {ex.Message}", ex);
+            }
             if (!passed && allPassed)
             {
                 allPassed = false;
@@ -173,7 +181,15 @@ public static class XbrlFormulaEvaluator
             count += c;
         }
         ctx.SetVariable("count", XdmSequence.Singleton(XdmItem.FromInteger(count)));
-        bool passed = expr.EvaluateBoolean(evalDoc.RootNode, ctx);
+        bool passed;
+        try
+        {
+            passed = expr.EvaluateBoolean(evalDoc.RootNode, ctx);
+        }
+        catch (Exception ex) when (ex is XmlXPathException or FormatException)
+        {
+            throw new XbrlException(XbrlFailureKind.FormulaError, "STX_XBRL_FORMULA_EVAL", $"Failed to evaluate formula '{assertion.Id}': {ex.Message}", ex);
+        }
         results.Add(new XbrlFormulaResult(assertion.Id, assertion.Kind, passed, count, assertion.Message));
     }
 
@@ -215,7 +231,15 @@ public static class XbrlFormulaEvaluator
             if (!boundAll) continue;
 
             evaluated++;
-            decimal computed = expr.EvaluateDecimal(evalDoc.RootNode, ctx);
+            decimal computed;
+            try
+            {
+                computed = expr.EvaluateDecimal(evalDoc.RootNode, ctx);
+            }
+            catch (Exception ex) when (ex is XmlXPathException or FormatException)
+            {
+                throw new XbrlException(XbrlFailureKind.FormulaError, "STX_XBRL_FORMULA_EVAL", $"Failed to evaluate formula '{assertion.Id}': {ex.Message}", ex);
+            }
             if (Math.Abs(computed - reported) > assertion.Tolerance && allPassed)
             {
                 allPassed = false;
@@ -282,6 +306,7 @@ public static class XbrlTableRenderer
         XmlXPath2Options opts = xpathOptions ?? XmlXPath2Options.Default;
         XmlXPathDocument evalDoc = XmlXPathDocument.Create(s_emptyEvalDoc);
         var cells = new List<XbrlTableCell>(rows.Count * columns.Count);
+        var compiledExprCache = new Dictionary<string, XmlXPath2Expression>(StringComparer.Ordinal);
 
         foreach (XbrlTableRuleNode row in rows)
         {
@@ -294,10 +319,30 @@ public static class XbrlTableRenderer
                 XbrlFact? matched = FindMatchingFact(instance, concept, periodFilter, row.ExplicitDimensionFilters, col.ExplicitDimensionFilters);
                 if (exprStr is not null && matched is not null)
                 {
-                    XmlXPath2Expression expr = XmlXPath2Expression.Compile(exprStr, namespaces, opts);
+                    if (!compiledExprCache.TryGetValue(exprStr, out XmlXPath2Expression? expr))
+                    {
+                        try
+                        {
+                            expr = XmlXPath2Expression.Compile(exprStr, namespaces, opts);
+                        }
+                        catch (Exception ex) when (ex is XmlXPathException or FormatException)
+                        {
+                            throw new XbrlException(XbrlFailureKind.FormulaError, "STX_XBRL_TABLE_COMPILE", $"Failed to compile table expression '{exprStr}': {ex.Message}", ex);
+                        }
+                        compiledExprCache[exprStr] = expr;
+                    }
+
                     var ctx = new XmlXPath2Context { Options = opts };
                     ctx.SetVariable("value", matched.DecimalValue is decimal dv ? XdmSequence.Singleton(XdmItem.FromDecimal(dv)) : XdmSequence.Singleton(XdmItem.FromString(matched.RawValue)));
-                    XdmSequence seq = expr.Evaluate(evalDoc.RootNode, ctx);
+                    XdmSequence seq;
+                    try
+                    {
+                        seq = expr.Evaluate(evalDoc.RootNode, ctx);
+                    }
+                    catch (Exception ex) when (ex is XmlXPathException or FormatException)
+                    {
+                        throw new XbrlException(XbrlFailureKind.FormulaError, "STX_XBRL_TABLE_EVAL", $"Failed to evaluate table expression '{exprStr}': {ex.Message}", ex);
+                    }
                     string? raw = seq.IsEmpty ? null : seq[0].StringValue;
                     decimal? dec = raw is not null && XbrlGuards.TryParseExactDecimal(raw, out decimal pd) ? pd : null;
                     cells.Add(new XbrlTableCell(row.Id, col.Id, raw, dec, matched.Id));

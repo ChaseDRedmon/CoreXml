@@ -14,7 +14,19 @@ public sealed record XbrlConceptInfo(
     string? PeriodType,
     string? Balance,
     bool IsAbstract,
-    bool IsNillable);
+    bool IsNillable,
+    string? SchemaId = null,
+    string? TypedDomainRef = null);
+
+/// <summary>Represents a resolved, effective non-prohibited XBRL definition arc.</summary>
+internal sealed record XbrlResolvedDefinitionArc(
+    string ExtendedLinkRole,
+    string ArcRole,
+    string FromHref,
+    string ToHref,
+    string? ContextElement,
+    bool Closed,
+    XLinkArc Arc);
 
 /// <summary>Describes an XBRL linkbase reference (<c>link:linkbaseRef</c>).</summary>
 public sealed record XbrlLinkbaseRef(
@@ -30,6 +42,7 @@ public sealed class XbrlDts
     private readonly List<XLinkExtendedLink> _extendedLinks;
     private readonly List<XLinkArc> _rawArcs;
     private readonly List<XLinkArc> _effectiveArcs;
+    private readonly List<XbrlResolvedDefinitionArc> _effectiveDefinitionArcs;
 
     /// <summary>Gets the entry point URIs used to discover this DTS.</summary>
     public IReadOnlyList<string> EntryPointUris { get; }
@@ -49,6 +62,9 @@ public sealed class XbrlDts
     /// <summary>Gets all effective non-prohibited XLink arcs after override and prohibition resolution.</summary>
     public IReadOnlyList<XLinkArc> EffectiveArcs => _effectiveArcs;
 
+    /// <summary>Gets all effective non-prohibited definition arcs (post cross-linkbase override/prohibition).</summary>
+    internal IReadOnlyList<XbrlResolvedDefinitionArc> EffectiveDefinitionArcs => _effectiveDefinitionArcs;
+
     /// <summary>Gets the loaded raw linkbase XML documents indexed by resolved URI (disposed when caller is done if needed).</summary>
     internal IReadOnlyList<(string Uri, byte[] Bytes)> LinkbasePayloads { get; }
 
@@ -63,6 +79,7 @@ public sealed class XbrlDts
         List<XLinkExtendedLink> extendedLinks,
         List<XLinkArc> rawArcs,
         List<XLinkArc> effectiveArcs,
+        List<XbrlResolvedDefinitionArc> effectiveDefinitionArcs,
         IReadOnlyList<(string Uri, byte[] Bytes)> linkbasePayloads,
         XmlCompiledSchema? compiledSchema)
     {
@@ -73,6 +90,7 @@ public sealed class XbrlDts
         _extendedLinks = extendedLinks;
         _rawArcs = rawArcs;
         _effectiveArcs = effectiveArcs;
+        _effectiveDefinitionArcs = effectiveDefinitionArcs;
         LinkbasePayloads = linkbasePayloads;
         CompiledSchema = compiledSchema;
     }
@@ -119,12 +137,14 @@ public static class XbrlDtsLoader
         XbrlLimits effectiveLimits = limits is null ? XbrlLimits.Default.CloneValidated() : limits.CloneValidated();
 
         var entryPoints = new List<string>();
+        bool fromMetadata = false;
         if (!string.IsNullOrWhiteSpace(entryPointUri))
         {
             entryPoints.Add(entryPointUri);
         }
         else
         {
+            fromMetadata = true;
             foreach (XbrlTaxonomyEntryPoint ep in package.Metadata.EntryPoints)
                 entryPoints.AddRange(ep.Documents);
         }
@@ -132,9 +152,11 @@ public static class XbrlDtsLoader
         if (entryPoints.Count == 0)
             throw new XbrlException(XbrlFailureKind.InvalidTaxonomy, "STX_XBRL_NO_ENTRYPOINT", "No taxonomy entry point was supplied or declared.");
 
+        // Per Taxonomy Package 1.0 §3.1.4, relative entryPointDocument/@href values resolve against META-INF/.
+        string defaultBaseDir = fromMetadata ? package.PackageRoot + "/META-INF" : package.PackageRoot;
         return LoadCore(
             entryPoints,
-            (uri, baseUri) => ResolveFromPackage(package, uri, baseUri),
+            (uri, baseUri) => ResolveFromPackage(package, uri, baseUri, defaultBaseDir),
             effectiveLimits,
             compileXsd);
     }
@@ -167,7 +189,8 @@ public static class XbrlDtsLoader
     private static (string ResolvedKey, ReadOnlyMemory<byte> Bytes) ResolveFromPackage(
         XbrlTaxonomyPackageReader package,
         string rawUri,
-        string? baseUri)
+        string? baseUri,
+        string defaultBaseDir)
     {
         if (XbrlGuards.HasControlCharacters(rawUri))
             throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_CTRL_CHAR", "Reference URI contains control characters.");
@@ -184,8 +207,8 @@ public static class XbrlDtsLoader
                 $"Unmapped remote taxonomy reference '{rawUri}' is prohibited (zero network I/O).");
         }
 
-        // Resolve relative references against the referring document's package path.
-        string baseDir = baseUri is null ? package.PackageRoot : XbrlGuards.GetDirectoryName(baseUri);
+        // Resolve relative references against the referring document's package path (or defaultBaseDir for entry points).
+        string baseDir = baseUri is null ? defaultBaseDir : XbrlGuards.GetDirectoryName(baseUri);
         string candidate = XbrlGuards.NormalizeRelativePackagePath(rawUri, baseDir);
         XbrlGuards.EnsureContainedWithinPrefix(candidate, package.PackageRoot);
         if (package.TryResolveResource(candidate, out resolved, out bytes))
@@ -317,7 +340,6 @@ public static class XbrlDtsLoader
                 {
                     schemaSet.Add(targetNs.Length == 0 ? null : targetNs, ownedBytes, resolvedKey);
                     schemaByLocation![resolvedKey] = ownedBytes;
-                    schemaByLocation[rawUri] = ownedBytes;
                     if (targetNs.Length > 0)
                         schemaByNamespace!.TryAdd(targetNs, ownedBytes);
                 }
@@ -339,7 +361,7 @@ public static class XbrlDtsLoader
             }
         }
 
-        List<XLinkArc> effectiveArcs = ResolveCrossLinkbaseOverrides(allResolvedArcs);
+        List<XLinkArc> effectiveArcs = ResolveCrossLinkbaseOverrides(allResolvedArcs, out List<XbrlResolvedDefinitionArc> effectiveDefinitionArcs);
 
         XmlCompiledSchema? compiledSchema = null;
         if (schemaSet is not null)
@@ -352,7 +374,7 @@ public static class XbrlDtsLoader
             compiledSchema = schemaSet.Compile(new XmlSchemaCompilationOptions { Resolver = dictResolver });
         }
 
-        return new XbrlDts(entryPointUris, loadedDocs, concepts, linkbaseRefs, extendedLinks, rawArcs, effectiveArcs, linkbasePayloads, compiledSchema);
+        return new XbrlDts(entryPointUris, loadedDocs, concepts, linkbaseRefs, extendedLinks, rawArcs, effectiveArcs, effectiveDefinitionArcs, linkbasePayloads, compiledSchema);
     }
 
     private static void CheckSchemaLocationAttributes(
@@ -416,7 +438,9 @@ public static class XbrlDtsLoader
                             child.GetAttribute("periodType", XbrlNamespaces.Xbrli),
                             child.GetAttribute("balance", XbrlNamespaces.Xbrli),
                             string.Equals(child.GetAttribute("abstract"), "true", StringComparison.Ordinal),
-                            string.Equals(child.GetAttribute("nillable"), "true", StringComparison.Ordinal));
+                            string.Equals(child.GetAttribute("nillable"), "true", StringComparison.Ordinal),
+                            child.GetAttribute("id"),
+                            child.GetAttribute("typedDomainRef", XbrlNamespaces.Xbrldt));
                         if (!concepts.TryAdd(expanded, info))
                         {
                             throw new XbrlException(
@@ -447,6 +471,7 @@ public static class XbrlDtsLoader
     }
 
     private sealed record ResolvedArcEntry(
+        string ExtendedLinkLocalName,
         string ExtendedLinkRole,
         string ArcRole,
         string FromKey,
@@ -454,6 +479,8 @@ public static class XbrlDtsLoader
         int Priority,
         int GlobalOrder,
         bool IsProhibited,
+        string? ContextElement,
+        bool Closed,
         XLinkArc Arc);
 
     private static void ParseLinkbase(
@@ -472,11 +499,32 @@ public static class XbrlDtsLoader
 
         XLinkGraph graph = XLinkGraph.Parse(doc, linkOptions);
 
-        // Reuse XLinkGraph.ResolveArcOverrides for per-linkbase resolution, and also track
-        // equivalent (role, arcrole, fromHref, toHref) keys so cross-linkbase overrides/prohibitions work cleanly.
+        // Capture extended-link local name plus XDT attributes (contextElement, closed) per document-order extended link/arc.
+        var extLocalNames = new List<string>(graph.ExtendedLinks.Count);
+        var xdtAttrsByExt = new List<List<(string? ContextElement, bool Closed)>>(graph.ExtendedLinks.Count);
+        foreach (XmlElementView child in doc.RootElement.EnumerateElements())
+        {
+            if (!string.Equals(child.GetAttribute("type", XbrlNamespaces.XLink), "extended", StringComparison.Ordinal))
+                continue;
+            extLocalNames.Add(child.LocalName);
+            var arcAttrs = new List<(string? ContextElement, bool Closed)>();
+            foreach (XmlElementView arcEl in child.EnumerateElements())
+            {
+                if (!string.Equals(arcEl.GetAttribute("type", XbrlNamespaces.XLink), "arc", StringComparison.Ordinal))
+                    continue;
+                arcAttrs.Add((
+                    arcEl.GetAttribute("contextElement", XbrlNamespaces.Xbrldt),
+                    string.Equals(arcEl.GetAttribute("closed", XbrlNamespaces.Xbrldt), "true", StringComparison.Ordinal)));
+            }
+            xdtAttrsByExt.Add(arcAttrs);
+        }
+
+        // Track equivalent (extLinkLocalName, role, arcrole, fromHref, toHref) keys so cross-linkbase overrides/prohibitions work cleanly.
         for (int e = 0; e < graph.ExtendedLinks.Count; e++)
         {
             XLinkExtendedLink ext = graph.ExtendedLinks[e];
+            string extLocal = e < extLocalNames.Count ? extLocalNames[e] : string.Empty;
+            List<(string? ContextElement, bool Closed)>? arcAttrs = e < xdtAttrsByExt.Count ? xdtAttrsByExt[e] : null;
             extendedLinks.Add(ext);
             rawArcs.AddRange(ext.Arcs);
 
@@ -503,15 +551,14 @@ public static class XbrlDtsLoader
                 targets.Add(currentUri + "#res:" + res.Label);
             }
 
-            // Call XLinkGraph.ResolveArcOverrides on the extended link itself first.
-            IReadOnlyList<XLinkArc> perLinkEffective = ext.ResolveArcOverrides(isProhibited: linkOptions.IsArcProhibited);
-            _ = perLinkEffective;
-
-            foreach (XLinkArc arc in ext.Arcs)
+            for (int a = 0; a < ext.Arcs.Count; a++)
             {
+                XLinkArc arc = ext.Arcs[a];
                 int priority = arc.Priority ?? 0;
                 bool prohibited = string.Equals(arc.Use, "prohibited", StringComparison.Ordinal);
                 int order = nextGlobalOrder++;
+                string? ctxElement = arcAttrs is not null && a < arcAttrs.Count ? arcAttrs[a].ContextElement : null;
+                bool closed = arcAttrs is not null && a < arcAttrs.Count && arcAttrs[a].Closed;
 
                 List<string> fromTargets = !string.IsNullOrEmpty(arc.From) && labelToTarget.TryGetValue(arc.From, out List<string>? ft) ? ft : [arc.From ?? string.Empty];
                 List<string> toTargets = !string.IsNullOrEmpty(arc.To) && labelToTarget.TryGetValue(arc.To, out List<string>? tt) ? tt : [arc.To ?? string.Empty];
@@ -521,6 +568,7 @@ public static class XbrlDtsLoader
                     for (int ti = 0; ti < toTargets.Count; ti++)
                     {
                         resolvedEntries.Add(new ResolvedArcEntry(
+                            extLocal,
                             ext.Role ?? string.Empty,
                             arc.ArcRole ?? string.Empty,
                             fromTargets[fi],
@@ -528,6 +576,8 @@ public static class XbrlDtsLoader
                             priority,
                             order,
                             prohibited,
+                            ctxElement,
+                            closed,
                             arc));
                     }
                 }
@@ -535,16 +585,17 @@ public static class XbrlDtsLoader
         }
     }
 
-    private static List<XLinkArc> ResolveCrossLinkbaseOverrides(List<ResolvedArcEntry> entries)
+    private static List<XLinkArc> ResolveCrossLinkbaseOverrides(List<ResolvedArcEntry> entries, out List<XbrlResolvedDefinitionArc> effectiveDefinitionArcs)
     {
+        effectiveDefinitionArcs = [];
         if (entries.Count == 0)
             return [];
 
-        var winners = new Dictionary<(string Role, string ArcRole, string From, string To), ResolvedArcEntry>();
+        var winners = new Dictionary<(string ExtLocal, string Role, string ArcRole, string From, string To), ResolvedArcEntry>();
         for (int i = 0; i < entries.Count; i++)
         {
             ResolvedArcEntry entry = entries[i];
-            var key = (entry.ExtendedLinkRole, entry.ArcRole, entry.FromKey, entry.ToKey);
+            var key = (entry.ExtendedLinkLocalName, entry.ExtendedLinkRole, entry.ArcRole, entry.FromKey, entry.ToKey);
             if (!winners.TryGetValue(key, out ResolvedArcEntry? existing) ||
                 entry.Priority > existing.Priority ||
                 (entry.Priority == existing.Priority && entry.GlobalOrder >= existing.GlobalOrder))
@@ -563,7 +614,21 @@ public static class XbrlDtsLoader
         winningList.Sort(static (a, b) => a.GlobalOrder.CompareTo(b.GlobalOrder));
         var result = new List<XLinkArc>(winningList.Count);
         for (int i = 0; i < winningList.Count; i++)
-            result.Add(winningList[i].Arc);
+        {
+            ResolvedArcEntry w = winningList[i];
+            result.Add(w.Arc);
+            if (string.Equals(w.ExtendedLinkLocalName, "definitionLink", StringComparison.Ordinal))
+            {
+                effectiveDefinitionArcs.Add(new XbrlResolvedDefinitionArc(
+                    w.ExtendedLinkRole,
+                    w.ArcRole,
+                    w.FromKey,
+                    w.ToKey,
+                    w.ContextElement,
+                    w.Closed,
+                    w.Arc));
+            }
+        }
         return result;
     }
 }

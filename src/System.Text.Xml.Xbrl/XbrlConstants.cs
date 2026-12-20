@@ -411,7 +411,10 @@ internal static class XbrlGuards
         if (string.IsNullOrWhiteSpace(path) || HasControlCharacters(path))
             throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_INVALID_FILE", "File path is empty or contains control characters.");
 
-        // Check FileAttributes and LinkTarget on the entry itself without gating on File.Exists so dangling symlinks are rejected.
+        // Check raw lexical path segments BEFORE Path.GetFullPath collapses "symlink_dir/../real.zip".
+        CheckLexicalSymlinkSegments(path);
+
+        // Check FileAttributes and LinkTarget on the resolved entry and ancestors without gating on File.Exists.
         string full = Path.GetFullPath(path);
         var fileInfo = new FileInfo(full);
         if (fileInfo.LinkTarget is not null)
@@ -430,26 +433,152 @@ internal static class XbrlGuards
         }
     }
 
+    private static void CheckLexicalSymlinkSegments(string rawPath)
+    {
+        var prefix = new StringBuilder(rawPath.Length);
+        bool isAbsolute = Path.IsPathRooted(rawPath);
+        if (isAbsolute && rawPath.Length > 0 && rawPath[0] is '/' or '\\')
+            prefix.Append(rawPath[0]);
+
+        string[] segments = rawPath.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < segments.Length; i++)
+        {
+            string seg = segments[i];
+            if (string.Equals(seg, "..", StringComparison.Ordinal))
+                break; // All preceding segments already checked; stop before lexical collapse.
+            if (string.Equals(seg, ".", StringComparison.Ordinal))
+                continue;
+
+            if (prefix.Length > 0 && prefix[^1] is not ('/' or '\\'))
+                prefix.Append(Path.DirectorySeparatorChar);
+            prefix.Append(seg);
+
+            string current = prefix.ToString();
+            if (i == 0 && seg.Length == 2 && char.IsAsciiLetter(seg[0]) && seg[1] == ':')
+                continue;
+
+            var di = new DirectoryInfo(current);
+            if (di.LinkTarget is not null || (di.Attributes != (FileAttributes)(-1) && di.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+                throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_SYMLINK_DIR", $"Symlinked path segment '{current}' is prohibited.");
+
+            var fi = new FileInfo(current);
+            if (fi.LinkTarget is not null || (fi.Attributes != (FileAttributes)(-1) && fi.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+                throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_SYMLINK", $"Symlinked path segment '{current}' is prohibited.");
+        }
+    }
+
     internal static bool TryParseExactDecimal(ReadOnlySpan<char> lexical, out decimal value)
     {
         value = 0m;
         ReadOnlySpan<char> trimmed = lexical.Trim();
-        if (trimmed.IsEmpty)
+        if (trimmed.IsEmpty || !IsValidLexicalDecimal(trimmed))
             return false;
 
         try
         {
-            return decimal.TryParse(
+            if (!decimal.TryParse(
                 trimmed,
                 NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent,
                 CultureInfo.InvariantCulture,
-                out value);
+                out decimal candidate))
+            {
+                return false;
+            }
+
+            // Reject silent System.Decimal rounding on >28-digit values below decimal.MaxValue
+            // by verifying canonical normalized equality against candidate.ToString().
+            string roundTripped = candidate.ToString(CultureInfo.InvariantCulture);
+            if (!TryNormalizeCanonicalDecimal(trimmed, out string inputSig, out long inputScale, out bool inputNeg) ||
+                !TryNormalizeCanonicalDecimal(roundTripped, out string rtSig, out long rtScale, out bool rtNeg))
+            {
+                return false;
+            }
+
+            if (inputNeg != rtNeg || inputScale != rtScale || !string.Equals(inputSig, rtSig, StringComparison.Ordinal))
+                return false;
+
+            value = candidate;
+            return true;
         }
         catch (OverflowException)
         {
             value = 0m;
             return false;
         }
+    }
+
+    private static bool TryNormalizeCanonicalDecimal(ReadOnlySpan<char> s, out string digits, out long scale, out bool negative)
+    {
+        digits = "0";
+        scale = 0;
+        negative = false;
+        int i = 0;
+        if (i < s.Length && s[i] is '+' or '-')
+        {
+            negative = s[i] == '-';
+            i++;
+        }
+
+        int eIdx = s[i..].IndexOfAny('e', 'E');
+        ReadOnlySpan<char> mantissa = eIdx >= 0 ? s.Slice(i, eIdx) : s[i..];
+        long exponent = 0;
+        if (eIdx >= 0)
+        {
+            if (!long.TryParse(s[(i + eIdx + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent))
+                return false;
+        }
+
+        var sb = new StringBuilder(mantissa.Length);
+        int fracLen = 0;
+        bool sawDot = false;
+        for (int k = 0; k < mantissa.Length; k++)
+        {
+            char c = mantissa[k];
+            if (c == '.')
+            {
+                if (sawDot) return false;
+                sawDot = true;
+            }
+            else if (char.IsAsciiDigit(c))
+            {
+                sb.Append(c);
+                if (sawDot) fracLen++;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        int start = 0;
+        while (start < sb.Length && sb[start] == '0') start++;
+        if (start == sb.Length)
+        {
+            digits = "0";
+            scale = 0;
+            negative = false;
+            return true;
+        }
+
+        int end = sb.Length - 1;
+        int trailingZeros = 0;
+        while (end > start && sb[end] == '0')
+        {
+            end--;
+            trailingZeros++;
+        }
+
+        try
+        {
+            scale = checked(exponent - fracLen + trailingZeros);
+        }
+        catch (OverflowException)
+        {
+            return false;
+        }
+
+        digits = sb.ToString(start, end - start + 1);
+        return true;
     }
 
     internal static bool IsValidLexicalDecimal(ReadOnlySpan<char> lexical)

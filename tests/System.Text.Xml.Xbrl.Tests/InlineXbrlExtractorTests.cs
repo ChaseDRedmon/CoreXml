@@ -130,4 +130,43 @@ public sealed class InlineXbrlExtractorTests
         XbrlException ex = Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(dtd));
         Assert.Equal(XbrlFailureKind.DtdProhibited, ex.FailureKind);
     }
+
+    [Fact]
+    public void Extract_EmptyScale_DoubleNegative_NestedExclude_BadIxtNs_And_MixedPeriod()
+    {
+        const string header = """
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL" xmlns:ixt="http://www.xbrl.org/inlineXBRL/transformation/2020-02-12" xmlns:bad="urn:not-ixt" xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:eg="urn:stx:eg" xml:lang="en">
+              <body><ix:header><ix:resources>
+                <xbrli:context id="c1"><xbrli:entity><xbrli:identifier scheme="s">1</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2025-01-01</xbrli:instant></xbrli:period></xbrli:context>
+                <xbrli:unit id="u1"><xbrli:measure>iso4217:USD</xbrli:measure></xbrli:unit>
+              </ix:resources></ix:header>
+            """;
+
+        // Empty scaled nonFraction must fail instead of extracting 0m.
+        string emptyScale = header + """<ix:nonFraction name="eg:A" contextRef="c1" unitRef="u1" decimals="0" scale="3"/></body></html>""";
+        Assert.Equal(XbrlFailureKind.InvalidFormat, Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(emptyScale)).FailureKind);
+
+        // sign="-" combined with already-negative value must fail.
+        string doubleNeg = header + """<ix:nonFraction name="eg:A" contextRef="c1" unitRef="u1" decimals="0" sign="-">-123</ix:nonFraction></body></html>""";
+        Assert.Equal(XbrlFailureKind.InvalidFormat, Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(doubleNeg)).FailureKind);
+
+        // Unknown ixt namespace must fail.
+        string badNs = header + """<ix:nonFraction name="eg:A" contextRef="c1" unitRef="u1" decimals="0" format="bad:numdotdecimal">10</ix:nonFraction></body></html>""";
+        Assert.Equal(XbrlFailureKind.InvalidFormat, Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(badNs)).FailureKind);
+
+        // Nested ix:exclude inside child element under escape="true" must be stripped.
+        string nestedExclude = header + """<ix:nonNumeric name="eg:P" contextRef="c1" escape="true"><div>keep <ix:exclude>drop</ix:exclude>end</div></ix:nonNumeric></body></html>""";
+        XbrlInstance inst = InlineXbrlExtractor.Extract(nestedExclude);
+        Assert.Equal("<div>keep end</div>", inst.Facts[0].RawValue);
+
+        // Mixed forever + instant period in iXBRL context must fail.
+        const string mixedPeriod = """
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL" xmlns:xbrli="http://www.xbrl.org/2003/instance" xml:lang="en">
+              <body><ix:header><ix:resources>
+                <xbrli:context id="c1"><xbrli:entity><xbrli:identifier scheme="s">1</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:forever/><xbrli:instant>2025-01-01</xbrli:instant></xbrli:period></xbrli:context>
+              </ix:resources></ix:header></body>
+            </html>
+            """;
+        Assert.Equal(XbrlFailureKind.InvalidInstance, Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(mixedPeriod)).FailureKind);
+    }
 }
