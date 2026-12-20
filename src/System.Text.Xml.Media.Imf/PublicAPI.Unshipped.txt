@@ -1,0 +1,353 @@
+#nullable enable
+System.Text.Xml.Media.Imf.ImfAssetEntry
+System.Text.Xml.Media.Imf.ImfAssetEntry.Chunks.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfChunk!>!
+System.Text.Xml.Media.Imf.ImfAssetEntry.Chunks.init -> void
+System.Text.Xml.Media.Imf.ImfAssetEntry.<Clone>$() -> System.Text.Xml.Media.Imf.ImfAssetEntry!
+System.Text.Xml.Media.Imf.ImfAssetEntry.Deconstruct(out string! Id, out bool IsPackingList, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfChunk!>! Chunks) -> void
+System.Text.Xml.Media.Imf.ImfAssetEntry.Equals(System.Text.Xml.Media.Imf.ImfAssetEntry? other) -> bool
+override System.Text.Xml.Media.Imf.ImfAssetEntry.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfAssetEntry.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfAssetEntry.Id.get -> string!
+System.Text.Xml.Media.Imf.ImfAssetEntry.Id.init -> void
+System.Text.Xml.Media.Imf.ImfAssetEntry.ImfAssetEntry(string! Id, bool IsPackingList, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfChunk!>! Chunks) -> void
+System.Text.Xml.Media.Imf.ImfAssetEntry.IsPackingList.get -> bool
+System.Text.Xml.Media.Imf.ImfAssetEntry.IsPackingList.init -> void
+override System.Text.Xml.Media.Imf.ImfAssetEntry.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfAssetEntry.operator !=(System.Text.Xml.Media.Imf.ImfAssetEntry? left, System.Text.Xml.Media.Imf.ImfAssetEntry? right) -> bool
+static System.Text.Xml.Media.Imf.ImfAssetEntry.operator ==(System.Text.Xml.Media.Imf.ImfAssetEntry? left, System.Text.Xml.Media.Imf.ImfAssetEntry? right) -> bool
+System.Text.Xml.Media.Imf.ImfAssetMap
+System.Text.Xml.Media.Imf.ImfAssetMap.AnnotationText.get -> string?
+System.Text.Xml.Media.Imf.ImfAssetMap.AnnotationText.init -> void
+System.Text.Xml.Media.Imf.ImfAssetMap.Assets.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfAssetEntry!>!
+System.Text.Xml.Media.Imf.ImfAssetMap.Assets.init -> void
+System.Text.Xml.Media.Imf.ImfAssetMap.<Clone>$() -> System.Text.Xml.Media.Imf.ImfAssetMap!
+System.Text.Xml.Media.Imf.ImfAssetMap.Creator.get -> string!
+System.Text.Xml.Media.Imf.ImfAssetMap.Creator.init -> void
+System.Text.Xml.Media.Imf.ImfAssetMap.Deconstruct(out string! Id, out string? AnnotationText, out string! Creator, out int VolumeCount, out System.DateTimeOffset? IssueDate, out string! Issuer, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfAssetEntry!>! Assets) -> void
+System.Text.Xml.Media.Imf.ImfAssetMap.Equals(System.Text.Xml.Media.Imf.ImfAssetMap? other) -> bool
+override System.Text.Xml.Media.Imf.ImfAssetMap.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfAssetMap.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfAssetMap.Id.get -> string!
+System.Text.Xml.Media.Imf.ImfAssetMap.Id.init -> void
+System.Text.Xml.Media.Imf.ImfAssetMap.ImfAssetMap(string! Id, string? AnnotationText, string! Creator, int VolumeCount, System.DateTimeOffset? IssueDate, string! Issuer, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfAssetEntry!>! Assets) -> void
+System.Text.Xml.Media.Imf.ImfAssetMap.IssueDate.get -> System.DateTimeOffset?
+System.Text.Xml.Media.Imf.ImfAssetMap.IssueDate.init -> void
+System.Text.Xml.Media.Imf.ImfAssetMap.Issuer.get -> string!
+System.Text.Xml.Media.Imf.ImfAssetMap.Issuer.init -> void
+override System.Text.Xml.Media.Imf.ImfAssetMap.ToString() -> string!
+System.Text.Xml.Media.Imf.ImfAssetMap.VolumeCount.get -> int
+System.Text.Xml.Media.Imf.ImfAssetMap.VolumeCount.init -> void
+static System.Text.Xml.Media.Imf.ImfAssetMap.operator !=(System.Text.Xml.Media.Imf.ImfAssetMap? left, System.Text.Xml.Media.Imf.ImfAssetMap? right) -> bool
+static System.Text.Xml.Media.Imf.ImfAssetMap.operator ==(System.Text.Xml.Media.Imf.ImfAssetMap? left, System.Text.Xml.Media.Imf.ImfAssetMap? right) -> bool
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.ActualBase64.get -> string?
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.ActualBase64.init -> void
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.AssetId.get -> string!
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.AssetId.init -> void
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.BytesHashed.get -> long
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.BytesHashed.init -> void
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.<Clone>$() -> System.Text.Xml.Media.Imf.ImfAssetVerificationResult!
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.Deconstruct(out string! AssetId, out bool IsValid, out bool IsLegacyNonCryptographicCheck, out string? FailureReason, out long BytesHashed, out string! ExpectedBase64, out string? ActualBase64) -> void
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.Equals(System.Text.Xml.Media.Imf.ImfAssetVerificationResult? other) -> bool
+override System.Text.Xml.Media.Imf.ImfAssetVerificationResult.Equals(object? obj) -> bool
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.ExpectedBase64.get -> string!
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.ExpectedBase64.init -> void
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.FailureReason.get -> string?
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.FailureReason.init -> void
+override System.Text.Xml.Media.Imf.ImfAssetVerificationResult.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.ImfAssetVerificationResult(string! AssetId, bool IsValid, bool IsLegacyNonCryptographicCheck, string? FailureReason, long BytesHashed, string! ExpectedBase64, string? ActualBase64) -> void
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.IsLegacyNonCryptographicCheck.get -> bool
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.IsLegacyNonCryptographicCheck.init -> void
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.IsValid.get -> bool
+System.Text.Xml.Media.Imf.ImfAssetVerificationResult.IsValid.init -> void
+override System.Text.Xml.Media.Imf.ImfAssetVerificationResult.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfAssetVerificationResult.operator !=(System.Text.Xml.Media.Imf.ImfAssetVerificationResult? left, System.Text.Xml.Media.Imf.ImfAssetVerificationResult? right) -> bool
+static System.Text.Xml.Media.Imf.ImfAssetVerificationResult.operator ==(System.Text.Xml.Media.Imf.ImfAssetVerificationResult? left, System.Text.Xml.Media.Imf.ImfAssetVerificationResult? right) -> bool
+System.Text.Xml.Media.Imf.ImfChunk
+System.Text.Xml.Media.Imf.ImfChunk.<Clone>$() -> System.Text.Xml.Media.Imf.ImfChunk!
+System.Text.Xml.Media.Imf.ImfChunk.Deconstruct(out string! Path, out int VolumeIndex, out long? Offset, out long? Length) -> void
+System.Text.Xml.Media.Imf.ImfChunk.Equals(System.Text.Xml.Media.Imf.ImfChunk? other) -> bool
+override System.Text.Xml.Media.Imf.ImfChunk.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfChunk.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfChunk.ImfChunk(string! Path, int VolumeIndex = 1, long? Offset = null, long? Length = null) -> void
+System.Text.Xml.Media.Imf.ImfChunk.Length.get -> long?
+System.Text.Xml.Media.Imf.ImfChunk.Length.init -> void
+System.Text.Xml.Media.Imf.ImfChunk.Offset.get -> long?
+System.Text.Xml.Media.Imf.ImfChunk.Offset.init -> void
+System.Text.Xml.Media.Imf.ImfChunk.Path.get -> string!
+System.Text.Xml.Media.Imf.ImfChunk.Path.init -> void
+override System.Text.Xml.Media.Imf.ImfChunk.ToString() -> string!
+System.Text.Xml.Media.Imf.ImfChunk.VolumeIndex.get -> int
+System.Text.Xml.Media.Imf.ImfChunk.VolumeIndex.init -> void
+static System.Text.Xml.Media.Imf.ImfChunk.operator !=(System.Text.Xml.Media.Imf.ImfChunk? left, System.Text.Xml.Media.Imf.ImfChunk? right) -> bool
+static System.Text.Xml.Media.Imf.ImfChunk.operator ==(System.Text.Xml.Media.Imf.ImfChunk? left, System.Text.Xml.Media.Imf.ImfChunk? right) -> bool
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.AnnotationText.get -> string?
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.AnnotationText.init -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.<Clone>$() -> System.Text.Xml.Media.Imf.ImfCompositionPlaylist!
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.ContentOriginator.get -> string?
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.ContentOriginator.init -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.ContentTitle.get -> string!
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.ContentTitle.init -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Creator.get -> string!
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Creator.init -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Deconstruct(out string! Id, out string? AnnotationText, out System.DateTimeOffset? IssueDate, out string! Issuer, out string! Creator, out string! ContentTitle, out string? ContentOriginator, out string! EditRate, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfSegment!>! Segments, out bool HasXmlSignature) -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.EditRate.get -> string!
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.EditRate.init -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Equals(System.Text.Xml.Media.Imf.ImfCompositionPlaylist? other) -> bool
+override System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfCompositionPlaylist.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.HasXmlSignature.get -> bool
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.HasXmlSignature.init -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Id.get -> string!
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Id.init -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.ImfCompositionPlaylist(string! Id, string? AnnotationText, System.DateTimeOffset? IssueDate, string! Issuer, string! Creator, string! ContentTitle, string? ContentOriginator, string! EditRate, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfSegment!>! Segments, bool HasXmlSignature) -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.IssueDate.get -> System.DateTimeOffset?
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.IssueDate.init -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Issuer.get -> string!
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Issuer.init -> void
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Segments.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfSegment!>!
+System.Text.Xml.Media.Imf.ImfCompositionPlaylist.Segments.init -> void
+override System.Text.Xml.Media.Imf.ImfCompositionPlaylist.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfCompositionPlaylist.operator !=(System.Text.Xml.Media.Imf.ImfCompositionPlaylist? left, System.Text.Xml.Media.Imf.ImfCompositionPlaylist? right) -> bool
+static System.Text.Xml.Media.Imf.ImfCompositionPlaylist.operator ==(System.Text.Xml.Media.Imf.ImfCompositionPlaylist? left, System.Text.Xml.Media.Imf.ImfCompositionPlaylist? right) -> bool
+System.Text.Xml.Media.Imf.ImfDigestResult
+System.Text.Xml.Media.Imf.ImfDigestResult.Algorithm.get -> System.Text.Xml.Media.Imf.ImfHashAlgorithm
+System.Text.Xml.Media.Imf.ImfDigestResult.Algorithm.init -> void
+System.Text.Xml.Media.Imf.ImfDigestResult.Base64Digest.get -> string!
+System.Text.Xml.Media.Imf.ImfDigestResult.Base64Digest.init -> void
+System.Text.Xml.Media.Imf.ImfDigestResult.BytesHashed.get -> long
+System.Text.Xml.Media.Imf.ImfDigestResult.BytesHashed.init -> void
+System.Text.Xml.Media.Imf.ImfDigestResult.<Clone>$() -> System.Text.Xml.Media.Imf.ImfDigestResult!
+System.Text.Xml.Media.Imf.ImfDigestResult.Deconstruct(out System.Text.Xml.Media.Imf.ImfHashAlgorithm Algorithm, out System.ReadOnlyMemory<byte> Digest, out string! Base64Digest, out long BytesHashed) -> void
+System.Text.Xml.Media.Imf.ImfDigestResult.Digest.get -> System.ReadOnlyMemory<byte>
+System.Text.Xml.Media.Imf.ImfDigestResult.Digest.init -> void
+System.Text.Xml.Media.Imf.ImfDigestResult.Equals(System.Text.Xml.Media.Imf.ImfDigestResult? other) -> bool
+override System.Text.Xml.Media.Imf.ImfDigestResult.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfDigestResult.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfDigestResult.ImfDigestResult(System.Text.Xml.Media.Imf.ImfHashAlgorithm Algorithm, System.ReadOnlyMemory<byte> Digest, string! Base64Digest, long BytesHashed) -> void
+override System.Text.Xml.Media.Imf.ImfDigestResult.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfDigestResult.operator !=(System.Text.Xml.Media.Imf.ImfDigestResult? left, System.Text.Xml.Media.Imf.ImfDigestResult? right) -> bool
+static System.Text.Xml.Media.Imf.ImfDigestResult.operator ==(System.Text.Xml.Media.Imf.ImfDigestResult? left, System.Text.Xml.Media.Imf.ImfDigestResult? right) -> bool
+System.Text.Xml.Media.Imf.ImfException
+System.Text.Xml.Media.Imf.ImfException.ErrorCode.get -> string!
+System.Text.Xml.Media.Imf.ImfException.ImfException(string! errorCode, string! message, System.Exception? innerException = null) -> void
+System.Text.Xml.Media.Imf.ImfHashAlgorithm
+System.Text.Xml.Media.Imf.ImfHashAlgorithm.Sha256 = 0 -> System.Text.Xml.Media.Imf.ImfHashAlgorithm
+System.Text.Xml.Media.Imf.ImfHashAlgorithm.Sha384 = 1 -> System.Text.Xml.Media.Imf.ImfHashAlgorithm
+System.Text.Xml.Media.Imf.ImfHashAlgorithm.Sha512 = 2 -> System.Text.Xml.Media.Imf.ImfHashAlgorithm
+System.Text.Xml.Media.Imf.ImfIntegrityVerifier
+static System.Text.Xml.Media.Imf.ImfIntegrityVerifier.ComputeAssetDigest(System.IO.Stream! stream, System.Text.Xml.Media.Imf.ImfHashAlgorithm algorithm = System.Text.Xml.Media.Imf.ImfHashAlgorithm.Sha256, System.Text.Xml.Media.Imf.ImfOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.Media.Imf.ImfDigestResult!
+static System.Text.Xml.Media.Imf.ImfIntegrityVerifier.ComputeAssetDigestAsync(System.IO.Stream! stream, System.Text.Xml.Media.Imf.ImfHashAlgorithm algorithm = System.Text.Xml.Media.Imf.ImfHashAlgorithm.Sha256, System.Text.Xml.Media.Imf.ImfOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Media.Imf.ImfDigestResult!>
+static System.Text.Xml.Media.Imf.ImfIntegrityVerifier.VerifyLegacySha1BitRotNonCryptographic(System.IO.Stream! stream, string! expectedBase64Sha1, bool acknowledgeNonCryptographicUse, System.Text.Xml.Media.Imf.ImfOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> bool
+static System.Text.Xml.Media.Imf.ImfIntegrityVerifier.VerifyPackingList(string! impRootDirectory, System.Text.Xml.Media.Imf.ImfAssetMap! assetMap, System.Text.Xml.Media.Imf.ImfPackingList! pkl, System.Text.Xml.Media.Imf.ImfOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.Media.Imf.ImfPackageVerificationReport!
+static System.Text.Xml.Media.Imf.ImfIntegrityVerifier.VerifyPackingListAsset(string! impRootDirectory, System.Text.Xml.Media.Imf.ImfAssetMap! assetMap, System.Text.Xml.Media.Imf.ImfPackingListAsset! pklAsset, System.Text.Xml.Media.Imf.ImfOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Text.Xml.Media.Imf.ImfAssetVerificationResult!
+System.Text.Xml.Media.Imf.ImfOplMacro
+System.Text.Xml.Media.Imf.ImfOplMacro.<Clone>$() -> System.Text.Xml.Media.Imf.ImfOplMacro!
+System.Text.Xml.Media.Imf.ImfOplMacro.Deconstruct(out string! Name, out string! Kind, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Parameters) -> void
+System.Text.Xml.Media.Imf.ImfOplMacro.Equals(System.Text.Xml.Media.Imf.ImfOplMacro? other) -> bool
+override System.Text.Xml.Media.Imf.ImfOplMacro.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfOplMacro.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfOplMacro.ImfOplMacro(string! Name, string! Kind, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Parameters) -> void
+System.Text.Xml.Media.Imf.ImfOplMacro.Kind.get -> string!
+System.Text.Xml.Media.Imf.ImfOplMacro.Kind.init -> void
+System.Text.Xml.Media.Imf.ImfOplMacro.Name.get -> string!
+System.Text.Xml.Media.Imf.ImfOplMacro.Name.init -> void
+System.Text.Xml.Media.Imf.ImfOplMacro.Parameters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+System.Text.Xml.Media.Imf.ImfOplMacro.Parameters.init -> void
+override System.Text.Xml.Media.Imf.ImfOplMacro.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfOplMacro.operator !=(System.Text.Xml.Media.Imf.ImfOplMacro? left, System.Text.Xml.Media.Imf.ImfOplMacro? right) -> bool
+static System.Text.Xml.Media.Imf.ImfOplMacro.operator ==(System.Text.Xml.Media.Imf.ImfOplMacro? left, System.Text.Xml.Media.Imf.ImfOplMacro? right) -> bool
+System.Text.Xml.Media.Imf.ImfOptions
+System.Text.Xml.Media.Imf.ImfOptions.AllowLegacySha1BitRotCheck.get -> bool
+System.Text.Xml.Media.Imf.ImfOptions.AllowLegacySha1BitRotCheck.init -> void
+System.Text.Xml.Media.Imf.ImfOptions.<Clone>$() -> System.Text.Xml.Media.Imf.ImfOptions!
+System.Text.Xml.Media.Imf.ImfOptions.Equals(System.Text.Xml.Media.Imf.ImfOptions? other) -> bool
+override System.Text.Xml.Media.Imf.ImfOptions.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfOptions.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfOptions.HashBufferBytes.get -> int
+System.Text.Xml.Media.Imf.ImfOptions.HashBufferBytes.init -> void
+System.Text.Xml.Media.Imf.ImfOptions.ImfOptions() -> void
+System.Text.Xml.Media.Imf.ImfOptions.MaxAssets.get -> int
+System.Text.Xml.Media.Imf.ImfOptions.MaxAssets.init -> void
+System.Text.Xml.Media.Imf.ImfOptions.MaxDepth.get -> int
+System.Text.Xml.Media.Imf.ImfOptions.MaxDepth.init -> void
+System.Text.Xml.Media.Imf.ImfOptions.MaxXmlBytes.get -> int
+System.Text.Xml.Media.Imf.ImfOptions.MaxXmlBytes.init -> void
+override System.Text.Xml.Media.Imf.ImfOptions.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfOptions.Default.get -> System.Text.Xml.Media.Imf.ImfOptions!
+static System.Text.Xml.Media.Imf.ImfOptions.operator !=(System.Text.Xml.Media.Imf.ImfOptions? left, System.Text.Xml.Media.Imf.ImfOptions? right) -> bool
+static System.Text.Xml.Media.Imf.ImfOptions.operator ==(System.Text.Xml.Media.Imf.ImfOptions? left, System.Text.Xml.Media.Imf.ImfOptions? right) -> bool
+System.Text.Xml.Media.Imf.ImfOutputProfileList
+System.Text.Xml.Media.Imf.ImfOutputProfileList.AnnotationText.get -> string?
+System.Text.Xml.Media.Imf.ImfOutputProfileList.AnnotationText.init -> void
+System.Text.Xml.Media.Imf.ImfOutputProfileList.<Clone>$() -> System.Text.Xml.Media.Imf.ImfOutputProfileList!
+System.Text.Xml.Media.Imf.ImfOutputProfileList.CompositionPlaylistId.get -> string!
+System.Text.Xml.Media.Imf.ImfOutputProfileList.CompositionPlaylistId.init -> void
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Creator.get -> string!
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Creator.init -> void
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Deconstruct(out string! Id, out string? AnnotationText, out string! CompositionPlaylistId, out System.DateTimeOffset? IssueDate, out string! Issuer, out string! Creator, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfOplMacro!>! Macros) -> void
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Equals(System.Text.Xml.Media.Imf.ImfOutputProfileList? other) -> bool
+override System.Text.Xml.Media.Imf.ImfOutputProfileList.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfOutputProfileList.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Id.get -> string!
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Id.init -> void
+System.Text.Xml.Media.Imf.ImfOutputProfileList.ImfOutputProfileList(string! Id, string? AnnotationText, string! CompositionPlaylistId, System.DateTimeOffset? IssueDate, string! Issuer, string! Creator, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfOplMacro!>! Macros) -> void
+System.Text.Xml.Media.Imf.ImfOutputProfileList.IssueDate.get -> System.DateTimeOffset?
+System.Text.Xml.Media.Imf.ImfOutputProfileList.IssueDate.init -> void
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Issuer.get -> string!
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Issuer.init -> void
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Macros.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfOplMacro!>!
+System.Text.Xml.Media.Imf.ImfOutputProfileList.Macros.init -> void
+override System.Text.Xml.Media.Imf.ImfOutputProfileList.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfOutputProfileList.operator !=(System.Text.Xml.Media.Imf.ImfOutputProfileList? left, System.Text.Xml.Media.Imf.ImfOutputProfileList? right) -> bool
+static System.Text.Xml.Media.Imf.ImfOutputProfileList.operator ==(System.Text.Xml.Media.Imf.ImfOutputProfileList? left, System.Text.Xml.Media.Imf.ImfOutputProfileList? right) -> bool
+System.Text.Xml.Media.Imf.ImfPackage
+System.Text.Xml.Media.Imf.ImfPackage.AssetMap.get -> System.Text.Xml.Media.Imf.ImfAssetMap!
+System.Text.Xml.Media.Imf.ImfPackage.CompositionPlaylists.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfCompositionPlaylist!>!
+System.Text.Xml.Media.Imf.ImfPackage.ImfPackage(string! rootDirectory, System.Text.Xml.Media.Imf.ImfVolumeIndex! volumeIndex, System.Text.Xml.Media.Imf.ImfAssetMap! assetMap, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfPackingList!>! packingLists, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfCompositionPlaylist!>! compositionPlaylists, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfOutputProfileList!>! outputProfileLists) -> void
+System.Text.Xml.Media.Imf.ImfPackage.OutputProfileLists.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfOutputProfileList!>!
+System.Text.Xml.Media.Imf.ImfPackage.PackingLists.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfPackingList!>!
+System.Text.Xml.Media.Imf.ImfPackage.RootDirectory.get -> string!
+System.Text.Xml.Media.Imf.ImfPackage.VolumeIndex.get -> System.Text.Xml.Media.Imf.ImfVolumeIndex!
+System.Text.Xml.Media.Imf.ImfPackageReader
+static System.Text.Xml.Media.Imf.ImfPackageReader.ReadAssetMap(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Media.Imf.ImfOptions? options = null) -> System.Text.Xml.Media.Imf.ImfAssetMap!
+static System.Text.Xml.Media.Imf.ImfPackageReader.ReadCompositionPlaylist(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Media.Imf.ImfOptions? options = null) -> System.Text.Xml.Media.Imf.ImfCompositionPlaylist!
+static System.Text.Xml.Media.Imf.ImfPackageReader.ReadOutputProfileList(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Media.Imf.ImfOptions? options = null) -> System.Text.Xml.Media.Imf.ImfOutputProfileList!
+static System.Text.Xml.Media.Imf.ImfPackageReader.ReadPackage(string! impRootDirectory, System.Text.Xml.Media.Imf.ImfOptions? options = null) -> System.Text.Xml.Media.Imf.ImfPackage!
+static System.Text.Xml.Media.Imf.ImfPackageReader.ReadPackingList(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Media.Imf.ImfOptions? options = null) -> System.Text.Xml.Media.Imf.ImfPackingList!
+static System.Text.Xml.Media.Imf.ImfPackageReader.ReadVolumeIndex(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Media.Imf.ImfOptions? options = null) -> System.Text.Xml.Media.Imf.ImfVolumeIndex!
+static System.Text.Xml.Media.Imf.ImfPackageReader.ResolveAssetPath(string! impRootDirectory, string! relativePath) -> string!
+System.Text.Xml.Media.Imf.ImfPackageVerificationReport
+System.Text.Xml.Media.Imf.ImfPackageVerificationReport.AllValid.get -> bool
+System.Text.Xml.Media.Imf.ImfPackageVerificationReport.PackingListId.get -> string!
+System.Text.Xml.Media.Imf.ImfPackageVerificationReport.Results.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfAssetVerificationResult!>!
+System.Text.Xml.Media.Imf.ImfPackageVerificationReport.UsedLegacyNonCryptographicHash.get -> bool
+System.Text.Xml.Media.Imf.ImfPackageVerificationReport.ImfPackageVerificationReport(string! packingListId, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfAssetVerificationResult!>! results) -> void
+System.Text.Xml.Media.Imf.ImfPackingList
+System.Text.Xml.Media.Imf.ImfPackingList.AnnotationText.get -> string?
+System.Text.Xml.Media.Imf.ImfPackingList.AnnotationText.init -> void
+System.Text.Xml.Media.Imf.ImfPackingList.Assets.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfPackingListAsset!>!
+System.Text.Xml.Media.Imf.ImfPackingList.Assets.init -> void
+System.Text.Xml.Media.Imf.ImfPackingList.<Clone>$() -> System.Text.Xml.Media.Imf.ImfPackingList!
+System.Text.Xml.Media.Imf.ImfPackingList.Creator.get -> string!
+System.Text.Xml.Media.Imf.ImfPackingList.Creator.init -> void
+System.Text.Xml.Media.Imf.ImfPackingList.Deconstruct(out string! Id, out string? AnnotationText, out System.DateTimeOffset? IssueDate, out string! Issuer, out string! Creator, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfPackingListAsset!>! Assets, out bool HasXmlSignature) -> void
+System.Text.Xml.Media.Imf.ImfPackingList.Equals(System.Text.Xml.Media.Imf.ImfPackingList? other) -> bool
+override System.Text.Xml.Media.Imf.ImfPackingList.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfPackingList.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfPackingList.HasXmlSignature.get -> bool
+System.Text.Xml.Media.Imf.ImfPackingList.HasXmlSignature.init -> void
+System.Text.Xml.Media.Imf.ImfPackingList.Id.get -> string!
+System.Text.Xml.Media.Imf.ImfPackingList.Id.init -> void
+System.Text.Xml.Media.Imf.ImfPackingList.ImfPackingList(string! Id, string? AnnotationText, System.DateTimeOffset? IssueDate, string! Issuer, string! Creator, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfPackingListAsset!>! Assets, bool HasXmlSignature) -> void
+System.Text.Xml.Media.Imf.ImfPackingList.IssueDate.get -> System.DateTimeOffset?
+System.Text.Xml.Media.Imf.ImfPackingList.IssueDate.init -> void
+System.Text.Xml.Media.Imf.ImfPackingList.Issuer.get -> string!
+System.Text.Xml.Media.Imf.ImfPackingList.Issuer.init -> void
+override System.Text.Xml.Media.Imf.ImfPackingList.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfPackingList.operator !=(System.Text.Xml.Media.Imf.ImfPackingList? left, System.Text.Xml.Media.Imf.ImfPackingList? right) -> bool
+static System.Text.Xml.Media.Imf.ImfPackingList.operator ==(System.Text.Xml.Media.Imf.ImfPackingList? left, System.Text.Xml.Media.Imf.ImfPackingList? right) -> bool
+System.Text.Xml.Media.Imf.ImfPackingListAsset
+System.Text.Xml.Media.Imf.ImfPackingListAsset.AnnotationText.get -> string?
+System.Text.Xml.Media.Imf.ImfPackingListAsset.AnnotationText.init -> void
+System.Text.Xml.Media.Imf.ImfPackingListAsset.<Clone>$() -> System.Text.Xml.Media.Imf.ImfPackingListAsset!
+System.Text.Xml.Media.Imf.ImfPackingListAsset.Deconstruct(out string! Id, out string? AnnotationText, out string! HashBase64, out string! HashAlgorithmUri, out long Size, out string! MimeType, out string? OriginalFileName) -> void
+System.Text.Xml.Media.Imf.ImfPackingListAsset.Equals(System.Text.Xml.Media.Imf.ImfPackingListAsset? other) -> bool
+override System.Text.Xml.Media.Imf.ImfPackingListAsset.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfPackingListAsset.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfPackingListAsset.HashAlgorithmUri.get -> string!
+System.Text.Xml.Media.Imf.ImfPackingListAsset.HashAlgorithmUri.init -> void
+System.Text.Xml.Media.Imf.ImfPackingListAsset.HashBase64.get -> string!
+System.Text.Xml.Media.Imf.ImfPackingListAsset.HashBase64.init -> void
+System.Text.Xml.Media.Imf.ImfPackingListAsset.Id.get -> string!
+System.Text.Xml.Media.Imf.ImfPackingListAsset.Id.init -> void
+System.Text.Xml.Media.Imf.ImfPackingListAsset.ImfPackingListAsset(string! Id, string? AnnotationText, string! HashBase64, string! HashAlgorithmUri, long Size, string! MimeType, string? OriginalFileName) -> void
+System.Text.Xml.Media.Imf.ImfPackingListAsset.MimeType.get -> string!
+System.Text.Xml.Media.Imf.ImfPackingListAsset.MimeType.init -> void
+System.Text.Xml.Media.Imf.ImfPackingListAsset.OriginalFileName.get -> string?
+System.Text.Xml.Media.Imf.ImfPackingListAsset.OriginalFileName.init -> void
+System.Text.Xml.Media.Imf.ImfPackingListAsset.Size.get -> long
+System.Text.Xml.Media.Imf.ImfPackingListAsset.Size.init -> void
+override System.Text.Xml.Media.Imf.ImfPackingListAsset.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfPackingListAsset.operator !=(System.Text.Xml.Media.Imf.ImfPackingListAsset? left, System.Text.Xml.Media.Imf.ImfPackingListAsset? right) -> bool
+static System.Text.Xml.Media.Imf.ImfPackingListAsset.operator ==(System.Text.Xml.Media.Imf.ImfPackingListAsset? left, System.Text.Xml.Media.Imf.ImfPackingListAsset? right) -> bool
+System.Text.Xml.Media.Imf.ImfResource
+System.Text.Xml.Media.Imf.ImfResource.<Clone>$() -> System.Text.Xml.Media.Imf.ImfResource!
+System.Text.Xml.Media.Imf.ImfResource.Deconstruct(out string! Id, out string? TrackFileId, out long IntrinsicDuration, out long EntryPoint, out long SourceDuration, out string? EditRate) -> void
+System.Text.Xml.Media.Imf.ImfResource.EditRate.get -> string?
+System.Text.Xml.Media.Imf.ImfResource.EditRate.init -> void
+System.Text.Xml.Media.Imf.ImfResource.EntryPoint.get -> long
+System.Text.Xml.Media.Imf.ImfResource.EntryPoint.init -> void
+System.Text.Xml.Media.Imf.ImfResource.Equals(System.Text.Xml.Media.Imf.ImfResource? other) -> bool
+override System.Text.Xml.Media.Imf.ImfResource.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfResource.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfResource.Id.get -> string!
+System.Text.Xml.Media.Imf.ImfResource.Id.init -> void
+System.Text.Xml.Media.Imf.ImfResource.ImfResource(string! Id, string? TrackFileId, long IntrinsicDuration, long EntryPoint, long SourceDuration, string? EditRate) -> void
+System.Text.Xml.Media.Imf.ImfResource.IntrinsicDuration.get -> long
+System.Text.Xml.Media.Imf.ImfResource.IntrinsicDuration.init -> void
+override System.Text.Xml.Media.Imf.ImfResource.ToString() -> string!
+System.Text.Xml.Media.Imf.ImfResource.SourceDuration.get -> long
+System.Text.Xml.Media.Imf.ImfResource.SourceDuration.init -> void
+System.Text.Xml.Media.Imf.ImfResource.TrackFileId.get -> string?
+System.Text.Xml.Media.Imf.ImfResource.TrackFileId.init -> void
+static System.Text.Xml.Media.Imf.ImfResource.operator !=(System.Text.Xml.Media.Imf.ImfResource? left, System.Text.Xml.Media.Imf.ImfResource? right) -> bool
+static System.Text.Xml.Media.Imf.ImfResource.operator ==(System.Text.Xml.Media.Imf.ImfResource? left, System.Text.Xml.Media.Imf.ImfResource? right) -> bool
+System.Text.Xml.Media.Imf.ImfSegment
+System.Text.Xml.Media.Imf.ImfSegment.<Clone>$() -> System.Text.Xml.Media.Imf.ImfSegment!
+System.Text.Xml.Media.Imf.ImfSegment.Deconstruct(out string! Id, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfSequence!>! Sequences) -> void
+System.Text.Xml.Media.Imf.ImfSegment.Equals(System.Text.Xml.Media.Imf.ImfSegment? other) -> bool
+override System.Text.Xml.Media.Imf.ImfSegment.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfSegment.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfSegment.Id.get -> string!
+System.Text.Xml.Media.Imf.ImfSegment.Id.init -> void
+System.Text.Xml.Media.Imf.ImfSegment.ImfSegment(string! Id, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfSequence!>! Sequences) -> void
+System.Text.Xml.Media.Imf.ImfSegment.Sequences.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfSequence!>!
+System.Text.Xml.Media.Imf.ImfSegment.Sequences.init -> void
+override System.Text.Xml.Media.Imf.ImfSegment.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfSegment.operator !=(System.Text.Xml.Media.Imf.ImfSegment? left, System.Text.Xml.Media.Imf.ImfSegment? right) -> bool
+static System.Text.Xml.Media.Imf.ImfSegment.operator ==(System.Text.Xml.Media.Imf.ImfSegment? left, System.Text.Xml.Media.Imf.ImfSegment? right) -> bool
+System.Text.Xml.Media.Imf.ImfSequence
+System.Text.Xml.Media.Imf.ImfSequence.<Clone>$() -> System.Text.Xml.Media.Imf.ImfSequence!
+System.Text.Xml.Media.Imf.ImfSequence.Deconstruct(out string! TrackId, out string! Kind, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfResource!>! Resources) -> void
+System.Text.Xml.Media.Imf.ImfSequence.Equals(System.Text.Xml.Media.Imf.ImfSequence? other) -> bool
+override System.Text.Xml.Media.Imf.ImfSequence.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfSequence.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfSequence.ImfSequence(string! TrackId, string! Kind, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfResource!>! Resources) -> void
+System.Text.Xml.Media.Imf.ImfSequence.Kind.get -> string!
+System.Text.Xml.Media.Imf.ImfSequence.Kind.init -> void
+System.Text.Xml.Media.Imf.ImfSequence.Resources.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Media.Imf.ImfResource!>!
+System.Text.Xml.Media.Imf.ImfSequence.Resources.init -> void
+System.Text.Xml.Media.Imf.ImfSequence.TrackId.get -> string!
+System.Text.Xml.Media.Imf.ImfSequence.TrackId.init -> void
+override System.Text.Xml.Media.Imf.ImfSequence.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfSequence.operator !=(System.Text.Xml.Media.Imf.ImfSequence? left, System.Text.Xml.Media.Imf.ImfSequence? right) -> bool
+static System.Text.Xml.Media.Imf.ImfSequence.operator ==(System.Text.Xml.Media.Imf.ImfSequence? left, System.Text.Xml.Media.Imf.ImfSequence? right) -> bool
+System.Text.Xml.Media.Imf.ImfVolumeIndex
+System.Text.Xml.Media.Imf.ImfVolumeIndex.<Clone>$() -> System.Text.Xml.Media.Imf.ImfVolumeIndex!
+System.Text.Xml.Media.Imf.ImfVolumeIndex.Deconstruct(out int Index, out string! RootPath) -> void
+System.Text.Xml.Media.Imf.ImfVolumeIndex.Equals(System.Text.Xml.Media.Imf.ImfVolumeIndex? other) -> bool
+override System.Text.Xml.Media.Imf.ImfVolumeIndex.Equals(object? obj) -> bool
+override System.Text.Xml.Media.Imf.ImfVolumeIndex.GetHashCode() -> int
+System.Text.Xml.Media.Imf.ImfVolumeIndex.Index.get -> int
+System.Text.Xml.Media.Imf.ImfVolumeIndex.Index.init -> void
+System.Text.Xml.Media.Imf.ImfVolumeIndex.ImfVolumeIndex(int Index, string! RootPath) -> void
+System.Text.Xml.Media.Imf.ImfVolumeIndex.RootPath.get -> string!
+System.Text.Xml.Media.Imf.ImfVolumeIndex.RootPath.init -> void
+override System.Text.Xml.Media.Imf.ImfVolumeIndex.ToString() -> string!
+static System.Text.Xml.Media.Imf.ImfVolumeIndex.operator !=(System.Text.Xml.Media.Imf.ImfVolumeIndex? left, System.Text.Xml.Media.Imf.ImfVolumeIndex? right) -> bool
+static System.Text.Xml.Media.Imf.ImfVolumeIndex.operator ==(System.Text.Xml.Media.Imf.ImfVolumeIndex? left, System.Text.Xml.Media.Imf.ImfVolumeIndex? right) -> bool
+System.Text.Xml.Media.Imf.ImfVerifiedDocument<T>
+System.Text.Xml.Media.Imf.ImfVerifiedDocument<T>.Dispose() -> void
+System.Text.Xml.Media.Imf.ImfVerifiedDocument<T>.Document.get -> T
+System.Text.Xml.Media.Imf.ImfVerifiedDocument<T>.ImfVerifiedDocument(T document, System.Text.Xml.Cryptography.VerifiedXmlSelection! selection) -> void
+System.Text.Xml.Media.Imf.ImfVerifiedDocument<T>.Selection.get -> System.Text.Xml.Cryptography.VerifiedXmlSelection!
+System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy
+System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy.EvaluateSigner(System.Security.Cryptography.X509Certificates.X509Certificate2! verifiedCertificate, System.Text.Xml.Cryptography.XmlSignatureAlgorithm algorithm, int minimumRsaKeySizeBits) -> System.Text.Xml.Cryptography.XmlTrustDecision!
+System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy.MinimumRsaKeySizeBits.get -> int
+System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy.ResolveCandidateCertificates(System.Text.Xml.Cryptography.XmlSignerHint! untrustedHint) -> System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>!
+System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy.SmpteSt4302TrustPolicy(System.Collections.Generic.IEnumerable<System.Security.Cryptography.X509Certificates.X509Certificate2!>! trustedCertificates, System.TimeProvider? timeProvider = null, System.TimeSpan? clockSkew = null, bool enforceValidityWindow = true, bool requireDigitalSignatureKeyUsage = true, int minimumRsaKeySizeBits = 2048) -> void
+System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy.SmpteSt4302TrustPolicy(System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! innerPolicy, int minimumRsaKeySizeBits = 2048) -> void
+static System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy.VerifySignedCompositionPlaylist(System.ReadOnlySpan<byte> signedCplUtf8, System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XmlVerificationOptions? verificationOptions = null, System.Text.Xml.Media.Imf.ImfOptions? imfOptions = null) -> System.Text.Xml.Media.Imf.ImfVerifiedDocument<System.Text.Xml.Media.Imf.ImfCompositionPlaylist!>!
+static System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy.VerifySignedPackingList(System.ReadOnlySpan<byte> signedPklUtf8, System.Text.Xml.Media.Imf.SmpteSt4302TrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XmlVerificationOptions? verificationOptions = null, System.Text.Xml.Media.Imf.ImfOptions? imfOptions = null) -> System.Text.Xml.Media.Imf.ImfVerifiedDocument<System.Text.Xml.Media.Imf.ImfPackingList!>!
