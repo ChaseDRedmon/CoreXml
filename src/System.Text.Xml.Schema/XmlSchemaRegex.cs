@@ -1,23 +1,54 @@
 using System.Globalization;
-using System.Text;
 using System.Text.RegularExpressions;
 
-namespace System.Text.Xml.Schema.Datatypes;
+namespace System.Text.Xml.Schema;
 
 /// <summary>
-/// Translates W3C XML Schema 1.0 regular expressions into linear-time .NET
-/// <see cref="RegexOptions.NonBacktracking"/> expressions (immune to catastrophic ReDoS and 100% NativeAOT-safe).
+/// Translates and compiles W3C XML Schema 1.0 regular expressions (<c>xs:pattern</c>) into linear-time .NET
+/// <see cref="RegexOptions.NonBacktracking"/> expressions that are NativeAOT-compatible and immune to catastrophic backtracking.
 /// </summary>
-internal static class XsdRegexTranslator
+public static class XmlSchemaRegex
 {
-    // XML 1.0 NameStartChar (\i) and NameChar (\c) approximations in .NET regex character classes
+    // XML 1.0 NameStartChar (\i) and NameChar (\c) approximations in .NET regex character classes.
     private const string InitialNameCharClass = @":A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD";
     private const string NameCharClass = InitialNameCharClass + @"\-\.0-9\u00B7\u0300-\u036F\u203F-\u2040";
     private const string XmlSpaceClass = @"\x20\x09\x0A\x0D";
 
-    internal static Regex Compile(string xsdPattern, int maxPatternLength, TimeSpan timeout)
+    private static readonly TimeSpan DefaultMatchTimeout = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Compiles a W3C XML Schema 1.0 <c>xs:pattern</c> regular expression into a linear-time
+    /// <see cref="RegexOptions.NonBacktracking"/> <see cref="Regex"/> instance.
+    /// </summary>
+    /// <param name="xsdPattern">The XSD 1.0 regular expression pattern to compile.</param>
+    /// <param name="maxPatternLength">The maximum permitted length of <paramref name="xsdPattern"/>. Must be greater than zero.</param>
+    /// <param name="matchTimeout">
+    /// The match timeout to apply to the compiled <see cref="Regex"/>, or <see langword="null"/> to use the 250 ms default.
+    /// Must be positive or equal to <see cref="Regex.InfiniteMatchTimeout"/>.
+    /// </param>
+    /// <returns>A compiled, culture-invariant, non-backtracking <see cref="Regex"/> anchored to the full input string.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="xsdPattern"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maxPatternLength"/> is less than or equal to zero, or <paramref name="matchTimeout"/> is non-positive
+    /// and not equal to <see cref="Regex.InfiniteMatchTimeout"/>.
+    /// </exception>
+    /// <exception cref="XmlSchemaException">
+    /// <paramref name="xsdPattern"/> exceeds <paramref name="maxPatternLength"/> (<see cref="XmlSchemaErrorCode.LimitExceeded"/>),
+    /// contains an unterminated Unicode property escape, or is invalid or unsupported by
+    /// <see cref="RegexOptions.NonBacktracking"/> (<see cref="XmlSchemaErrorCode.SchemaCompileError"/>).
+    /// </exception>
+    public static Regex Compile(string xsdPattern, int maxPatternLength = 4096, TimeSpan? matchTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(xsdPattern);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPatternLength);
+        if (matchTimeout is { } t && t <= TimeSpan.Zero && t != Regex.InfiniteMatchTimeout)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(matchTimeout),
+                matchTimeout,
+                "Match timeout must be positive or Regex.InfiniteMatchTimeout.");
+        }
+
         if (xsdPattern.Length > maxPatternLength)
         {
             throw new XmlSchemaException(
@@ -25,12 +56,13 @@ internal static class XsdRegexTranslator
                 XmlSchemaErrorCode.LimitExceeded);
         }
 
-        string translated = Translate(xsdPattern);
+        TimeSpan effectiveTimeout = matchTimeout ?? DefaultMatchTimeout;
+        string translated = TranslateToDotNetPattern(xsdPattern);
         try
         {
-            return new Regex(translated, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, timeout);
+            return new Regex(translated, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, effectiveTimeout);
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
         {
             throw new XmlSchemaException(
                 $"Invalid XSD xs:pattern '{xsdPattern}': {ex.Message}",
@@ -39,19 +71,31 @@ internal static class XsdRegexTranslator
         }
     }
 
-    internal static string Translate(string pattern)
+    /// <summary>
+    /// Translates a W3C XML Schema 1.0 <c>xs:pattern</c> regular expression into an equivalent
+    /// implicitly anchored (<c>\A(?:...)\z</c>) .NET regular expression string.
+    /// </summary>
+    /// <param name="xsdPattern">The XSD 1.0 regular expression pattern to translate.</param>
+    /// <returns>The translated .NET regular expression pattern.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="xsdPattern"/> is <see langword="null"/>.</exception>
+    /// <exception cref="XmlSchemaException">
+    /// <paramref name="xsdPattern"/> contains an unterminated Unicode property escape (<c>\p{...</c> or <c>\P{...</c>).
+    /// </exception>
+    public static string TranslateToDotNetPattern(string xsdPattern)
     {
-        var sb = new StringBuilder(pattern.Length + 16);
+        ArgumentNullException.ThrowIfNull(xsdPattern);
+
+        var sb = new StringBuilder(xsdPattern.Length + 16);
         sb.Append(@"\A(?:");
         bool inCharClass = false;
         int charClassDepth = 0;
 
-        for (int i = 0; i < pattern.Length; i++)
+        for (int i = 0; i < xsdPattern.Length; i++)
         {
-            char c = pattern[i];
-            if (c == '\\' && i + 1 < pattern.Length)
+            char c = xsdPattern[i];
+            if (c == '\\' && i + 1 < xsdPattern.Length)
             {
-                char next = pattern[++i];
+                char next = xsdPattern[++i];
                 switch (next)
                 {
                     case 'i':
@@ -87,12 +131,17 @@ internal static class XsdRegexTranslator
                         break;
                     case 'p' or 'P':
                         sb.Append('\\').Append(next);
-                        if (i + 1 < pattern.Length && pattern[i + 1] == '{')
+                        if (i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '{')
                         {
-                            int close = pattern.AsSpan(i + 1).IndexOf('}');
+                            int close = xsdPattern.AsSpan(i + 1).IndexOf('}');
                             if (close < 0)
-                                throw new XmlSchemaException($"Unterminated Unicode property escape in xs:pattern '{pattern}'.");
-                            string prop = pattern.Substring(i + 2, close - 1);
+                            {
+                                throw new XmlSchemaException(
+                                    $"Unterminated Unicode property escape in xs:pattern '{xsdPattern}'.",
+                                    XmlSchemaErrorCode.SchemaCompileError);
+                            }
+
+                            string prop = xsdPattern.Substring(i + 2, close - 1);
                             sb.Append('{').Append(MapUnicodeProperty(prop)).Append('}');
                             i += close + 1;
                         }
@@ -126,14 +175,14 @@ internal static class XsdRegexTranslator
 
             if (!inCharClass && c == '.')
             {
-                // XSD '.' matches any char except \r and \n
+                // XSD '.' matches any char except \r and \n.
                 sb.Append(@"[^\r\n]");
                 continue;
             }
 
             if (!inCharClass && c is '^' or '$')
             {
-                // In XSD 1.0 regex, ^ and $ outside [...] are literal characters (anchoring is always implicit)
+                // In XSD 1.0 regex, ^ and $ outside [...] are literal characters (anchoring is always implicit).
                 sb.Append('\\').Append(c);
                 continue;
             }
