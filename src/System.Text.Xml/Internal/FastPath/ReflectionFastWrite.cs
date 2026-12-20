@@ -529,7 +529,7 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    private static bool TryGetEligiblePlan(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastWritePlan? plan)
+    internal static bool TryGetEligiblePlan(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastWritePlan? plan)
     {
         plan = null;
         if (value is null ||
@@ -886,7 +886,8 @@ internal static partial class ReflectionFastWrite
         // For source-generated MetadataContext (no ClrProperty), extract the exact target getter MethodInfo
         // directly from the static delegate's IL (`static o => ((T)o).Prop`) so hand-written XmlSerializerContext
         // custom lambdas and [XmlIgnore]/shadowed properties can never be bypassed or misbound.
-        if (p.Get.Target is not null) return null;
+        if (p.Get.Target is not null && !IsStatelessCompilerLambdaTarget(p.Get.Target)) return null;
+        if (p.Get.Method.IsStatic != (p.Get.Target is null) || p.Get.GetInvocationList().Length != 1) return null;
         MethodInfo? calledGetter = TryExtractDirectAutoGetter(p.Get.Method, ownerType, p.PropertyType);
         if (calledGetter is null || !calledGetter.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
             return null;
@@ -898,6 +899,14 @@ internal static partial class ReflectionFastWrite
         return null;
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolveAutoProperty.")]
+    private static bool IsStatelessCompilerLambdaTarget(object target)
+    {
+        Type t = target.GetType();
+        return t.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) &&
+               t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length == 0;
+    }
+
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolveAutoProperty.")]
     private static MethodInfo? TryExtractDirectAutoGetter(MethodInfo delMethod, Type ownerType, Type propType, bool valueAttribute = false)
     {
@@ -907,7 +916,7 @@ internal static partial class ReflectionFastWrite
         int i = 0;
         while (i < il.Length && il[i] == 0x00) i++; // nop
         // Static lambdas can be emitted as cached methods on the compiler's singleton.
-        byte argument = valueAttribute && !delMethod.IsStatic ? (byte)0x03 : (byte)0x02;
+        byte argument = !delMethod.IsStatic ? (byte)0x03 : (byte)0x02;
         if (i >= il.Length || il[i++] != argument) return null;
         if (i + 5 > il.Length || il[i++] != 0x74) return null; // castclass T
         int castToken = BitConverter.ToInt32(il, i); i += 4;

@@ -183,7 +183,7 @@ public static partial class XmlSerializer
             {
                 return contextStreamingTask!;
             }
-            if (Internal.ReflectionFastWrite.TryGetStreamingPlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
+            if (Internal.ReflectionFastWrite.TryGetEligiblePlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
             {
                 if (!options.WriteIndented && fastPlan!.CanPrecompute)
                 {
@@ -209,8 +209,11 @@ public static partial class XmlSerializer
                         return Task.FromException(ex);
                     }
                 }
-                return Internal.ReflectionFastWrite.WriteStreamingRootAsync(
-                    fastPlan!, value, options, new PipeWriterSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
+                if (!fastPlan!.HasTextProp)
+                {
+                    return Internal.ReflectionFastWrite.WriteStreamingRootAsync(
+                        fastPlan!, value, options, new PipeWriterSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
+                }
             }
             if (Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
                 value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
@@ -273,7 +276,7 @@ public static partial class XmlSerializer
                     return Task.FromException(ex);
                 }
             }
-            if (Internal.ReflectionFastWrite.TryGetStreamingPlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
+            if (Internal.ReflectionFastWrite.TryGetEligiblePlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
             {
                 if (!options.WriteIndented && fastPlan!.CanPrecompute)
                 {
@@ -319,8 +322,12 @@ public static partial class XmlSerializer
                     if (TryStartContextPipeStreamAsync(streamingContext, type, value, utf8Xml, cancellationToken, out Task? contextTask))
                         return contextTask!;
                 }
-                return Internal.ReflectionFastWrite.WriteStreamingRootAsync(
-                    fastPlan!, value, options, new PooledStreamSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
+                if (!fastPlan!.HasTextProp)
+                {
+                    return Internal.ReflectionFastWrite.WriteStreamingRootAsync(
+                        fastPlan!, value, options, new PooledStreamSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
+                }
+                return WriteRootStreamingAsync(new PooledStreamSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
             }
             if (rootInfo is null &&
                 options.TypeInfoResolver is XmlSerializerContext collectionContext &&

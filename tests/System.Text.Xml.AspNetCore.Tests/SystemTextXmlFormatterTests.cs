@@ -353,6 +353,38 @@ public class SystemTextXmlFormatterTests
     }
 
     [Fact]
+    public async Task OutputFormatter_FlatXmlTextSourceGen_MatchesBytes_AndCancelsOnRequestAborted()
+    {
+        var formatter = new SystemTextXmlOutputFormatter(new SystemTextXmlOptions(TestAspNetCoreXmlContext.Default));
+        var model = new GeneratedCompactHelloModel { Message = "Hello, ASP.NET!" };
+        byte[] expected = XmlSerializer.SerializeToUtf8Bytes(model, TestAspNetCoreXmlContext.Default);
+
+        var responseBody = new MemoryStream();
+        var httpContext = new DefaultHttpContext();
+        httpContext.Response.Body = responseBody;
+        var writeContext = new OutputFormatterWriteContext(httpContext, (_, _) => new StringWriter(), typeof(GeneratedCompactHelloModel), model)
+        {
+            ContentType = "application/xml"
+        };
+
+        await formatter.WriteResponseBodyAsync(writeContext, Encoding.UTF8);
+        Assert.Equal(expected, responseBody.ToArray());
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var abortedBody = new MemoryStream();
+        var abortedHttp = new DefaultHttpContext { RequestAborted = cts.Token };
+        abortedHttp.Response.Body = abortedBody;
+        var abortedContext = new OutputFormatterWriteContext(abortedHttp, (_, _) => new StringWriter(), typeof(GeneratedCompactHelloModel), model)
+        {
+            ContentType = "application/xml"
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => formatter.WriteResponseBodyAsync(abortedContext, Encoding.UTF8));
+        Assert.Empty(abortedBody.ToArray());
+    }
+
+    [Fact]
     public async Task OutputFormatter_UsesXmlSerializerContext_AndDeclinesUnregisteredTypes()
     {
         var formatter = new SystemTextXmlOutputFormatter(new SystemTextXmlOptions(TestAspNetCoreXmlContext.Default));
@@ -781,5 +813,13 @@ public sealed class GeneratedFlatModel
     public int Code { get; set; }
 }
 
+[XmlRoot("CompactHello")]
+public sealed class GeneratedCompactHelloModel
+{
+    [XmlText]
+    public string Message { get; set; } = "";
+}
+
 [XmlSerializable(typeof(GeneratedFlatModel))]
+[XmlSerializable(typeof(GeneratedCompactHelloModel))]
 public partial class TestAspNetCoreXmlContext : XmlSerializerContext;
