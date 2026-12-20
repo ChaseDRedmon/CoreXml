@@ -185,7 +185,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         string neRefPeName) =>
         ResolveCore(request, trailingEntities, neRefPeName);
 
-    internal static bool TryResolveCatalogBytes(
+    internal static CatalogResolutionStatus ResolveCatalogBytes(
         CatalogExternalResourceResolver catalogResolver,
         XmlExternalResourceRequest request,
         out ReadOnlyMemory<byte> bytes,
@@ -194,20 +194,24 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         string systemId = ResolveCandidateSystemId(request.BaseUri, request.SystemId);
         CatalogRestrictedResolver restricted = catalogResolver.Resolver;
 
-        if (restricted.TryResolveExternalBytes(request.PublicId, systemId, out bytes, out resolvedUri))
+        CatalogResolutionStatus status = restricted.ResolveExternalBytes(request.PublicId, systemId, out bytes, out resolvedUri);
+        if (status != CatalogResolutionStatus.NotMapped)
         {
-            return true;
+            return status;
         }
 
-        if (!string.Equals(systemId, request.SystemId, StringComparison.Ordinal) &&
-            restricted.TryResolveExternalBytes(request.PublicId, request.SystemId, out bytes, out resolvedUri))
+        if (!string.Equals(systemId, request.SystemId, StringComparison.Ordinal))
         {
-            return true;
+            status = restricted.ResolveExternalBytes(request.PublicId, request.SystemId, out bytes, out resolvedUri);
+            if (status != CatalogResolutionStatus.NotMapped)
+            {
+                return status;
+            }
         }
 
         bytes = default;
         resolvedUri = null;
-        return false;
+        return CatalogResolutionStatus.NotMapped;
     }
 
     private XmlExternalResource? ResolveCore(
@@ -230,12 +234,13 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
 
         if (_hasExplicitMappings)
         {
-            if (TryResolveCatalogBytes(_resolver, request, out ReadOnlyMemory<byte> bytes, out string? resolvedUri))
+            CatalogResolutionStatus status = ResolveCatalogBytes(_resolver, request, out ReadOnlyMemory<byte> bytes, out string? resolvedUri);
+            if (status == CatalogResolutionStatus.Resolved)
             {
                 return WrapResource(bytes, resolvedUri!, trailingEntities, neRefPeName);
             }
 
-            if (IsMappedTargetMissing(_resolver, request))
+            if (status == CatalogResolutionStatus.MappedNotFound)
             {
                 return null;
             }
@@ -256,40 +261,6 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         {
             return null;
         }
-    }
-
-    private static bool IsMappedTargetMissing(CatalogExternalResourceResolver catalogResolver, XmlExternalResourceRequest request)
-    {
-        string systemId = ResolveCandidateSystemId(request.BaseUri, request.SystemId);
-        CatalogRestrictedResolver restricted = catalogResolver.Resolver;
-        XmlCatalog catalog = restricted.Catalog;
-
-        if (catalog.TryResolveExternal(request.PublicId, systemId, out _))
-        {
-            return true;
-        }
-
-        if (!string.Equals(systemId, request.SystemId, StringComparison.Ordinal) &&
-            catalog.TryResolveExternal(request.PublicId, request.SystemId, out _))
-        {
-            return true;
-        }
-
-        // Also handle lazy/unlinked catalogs where XmlCatalog.TryResolveExternal has no external loader.
-        if (!string.IsNullOrEmpty(systemId) &&
-            restricted.ResolveSystemBytes(systemId, out _, out _) == CatalogResolutionStatus.MappedNotFound)
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrEmpty(request.SystemId) &&
-            !string.Equals(systemId, request.SystemId, StringComparison.Ordinal) &&
-            restricted.ResolveSystemBytes(request.SystemId, out _, out _) == CatalogResolutionStatus.MappedNotFound)
-        {
-            return true;
-        }
-
-        return false;
     }
 
     private static XmlExternalResource WrapResource(

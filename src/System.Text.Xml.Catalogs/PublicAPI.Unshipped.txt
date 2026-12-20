@@ -23,6 +23,7 @@ System.Text.Xml.Catalogs.CatalogRestrictedResolver.CatalogRestrictedResolver(Sys
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.CatalogRestrictedResolver(System.Text.Xml.Catalogs.XmlCatalog! catalog, string! rootDirectory, System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> void
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.IsVirtual.get -> bool
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.Options.get -> System.Text.Xml.Catalogs.XmlCatalogOptions!
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveExternalBytes(string? publicId, string? systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> System.Text.Xml.Catalogs.CatalogResolutionStatus
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveResource(string! targetUri) -> System.ReadOnlyMemory<byte>
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveSystemBytes(string! systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> System.Text.Xml.Catalogs.CatalogResolutionStatus
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveUriBytes(string! uri, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> System.Text.Xml.Catalogs.CatalogResolutionStatus

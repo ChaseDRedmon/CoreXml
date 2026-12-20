@@ -393,6 +393,199 @@ public sealed class CatalogIntegrationTests
         }
     }
 
+    [Fact]
+    public void ResolveExternalBytes_Classifies_Unlinked_Delegate_And_NextCatalog_Virtual()
+    {
+        const string rootCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+              <delegatePublic publicIdStartString="-//DEL-PUB//" catalog="sub/delegate-pub.xml"/>
+              <delegateSystem systemIdStartString="http://delegated.invalid/sys/" catalog="sub/delegate-sys.xml"/>
+              <group prefer="system">
+                <public publicId="-//SYS-PREF//DTD X//EN" uri="dtd/ok.dtd"/>
+              </group>
+              <nextCatalog catalog="sub/next.xml"/>
+            </catalog>
+            """;
+        const string delegatePubXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <public publicId="-//DEL-PUB//DTD Ok//EN" uri="../dtd/ok.dtd"/>
+              <public publicId="-//DEL-PUB//DTD Missing//EN" uri="../dtd/missing-pub.dtd"/>
+            </catalog>
+            """;
+        const string delegateSysXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <system systemId="http://delegated.invalid/sys/ok.dtd" uri="../dtd/ok.dtd"/>
+              <system systemId="http://delegated.invalid/sys/missing.dtd" uri="../dtd/missing-sys.dtd"/>
+            </catalog>
+            """;
+        const string nextCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <public publicId="-//NEXT-PUB//DTD Ok//EN" uri="../dtd/ok.dtd"/>
+              <public publicId="-//NEXT-PUB//DTD Missing//EN" uri="../dtd/missing-next-pub.dtd"/>
+            </catalog>
+            """;
+
+        byte[] okBytes = Encoding.UTF8.GetBytes("<!ATTLIST r k CDATA \"ok\">");
+        var virtualFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["sub/delegate-pub.xml"] = Encoding.UTF8.GetBytes(delegatePubXml),
+            ["sub/delegate-sys.xml"] = Encoding.UTF8.GetBytes(delegateSysXml),
+            ["sub/next.xml"] = Encoding.UTF8.GetBytes(nextCatalogXml),
+            ["dtd/ok.dtd"] = okBytes,
+        };
+
+        int dtdFetchCount = 0;
+        XmlCatalog root = XmlCatalog.Parse(rootCatalogXml);
+        var resolver = new CatalogRestrictedResolver(
+            root,
+            key =>
+            {
+                if (key.StartsWith("dtd/", StringComparison.Ordinal))
+                    dtdFetchCount++;
+                return virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null;
+            });
+
+        // Empty / null inputs -> NotMapped
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes(null, null, out ReadOnlyMemory<byte> bytes, out string? resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes(string.Empty, string.Empty, out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.False(resolver.TryResolveExternalBytes(null, string.Empty, out _, out _));
+
+        // Resolved via unlinked delegatePublic (single fetch)
+        dtdFetchCount = 0;
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Ok//EN", "http://unmapped.invalid/x.dtd", out bytes, out resolved));
+        Assert.Equal(1, dtdFetchCount);
+        Assert.Equal(okBytes, bytes.ToArray());
+        Assert.Equal("dtd/ok.dtd", resolved);
+        Assert.True(resolver.TryResolveExternalBytes("-//DEL-PUB//DTD Ok//EN", "http://unmapped.invalid/x.dtd", out _, out string? tryResolved));
+        Assert.Equal("dtd/ok.dtd", tryResolved);
+
+        // Resolved via unlinked delegateSystem and nextCatalog (publicId-only)
+        dtdFetchCount = 0;
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes(null, "http://delegated.invalid/sys/ok.dtd", out bytes, out resolved));
+        Assert.Equal(1, dtdFetchCount);
+        Assert.Equal(okBytes, bytes.ToArray());
+        Assert.Equal("dtd/ok.dtd", resolved);
+
+        dtdFetchCount = 0;
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Ok//EN", null, out bytes, out resolved));
+        Assert.Equal(1, dtdFetchCount);
+        Assert.Equal(okBytes, bytes.ToArray());
+        Assert.Equal("dtd/ok.dtd", resolved);
+
+        // MappedNotFound via unlinked delegatePublic (publicId-only), delegateSystem, and nextCatalog (publicId-only)
+        dtdFetchCount = 0;
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", null, out bytes, out resolved));
+        Assert.Equal(1, dtdFetchCount);
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.False(resolver.TryResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", null, out _, out _));
+
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", "http://unmapped.invalid/x.dtd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes(null, "http://delegated.invalid/sys/missing.dtd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", null, out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.False(resolver.TryResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", null, out _, out _));
+
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", "http://unmapped.invalid/y.dtd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+
+        // NotMapped (including prefer="system" suppressing public entry when systemId is supplied, and unmatched child catalog)
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes("-//SYS-PREF//DTD X//EN", "http://unmapped.invalid/x.dtd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes("-//SYS-PREF//DTD X//EN", null, out bytes, out resolved));
+        Assert.Equal("dtd/ok.dtd", resolved);
+
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Unmapped//EN", null, out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes("-//OTHER//DTD Unmapped//EN", "http://other.invalid/unmapped.dtd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResolveExternalBytes_Classifies_Unlinked_And_Respects_PrivacySafeDiagnostics_Filesystem(bool privacySafe)
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            string subDir = Path.Combine(tempDir, "sub");
+            string dtdDir = Path.Combine(tempDir, "dtd");
+            Directory.CreateDirectory(subDir);
+            Directory.CreateDirectory(dtdDir);
+
+            File.WriteAllText(Path.Combine(subDir, "delegate-pub.xml"), """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <public publicId="-//DEL-PUB//DTD Ok//EN" uri="../dtd/ok.dtd"/>
+                  <public publicId="-//DEL-PUB//DTD Missing//EN" uri="../dtd/missing-pub.dtd"/>
+                </catalog>
+                """);
+            File.WriteAllText(Path.Combine(subDir, "next.xml"), """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <public publicId="-//NEXT-PUB//DTD Missing//EN" uri="../dtd/missing-next.dtd"/>
+                </catalog>
+                """);
+            string okPath = Path.Combine(dtdDir, "ok.dtd");
+            File.WriteAllText(okPath, "<!ATTLIST r k CDATA \"ok\">");
+
+            XmlCatalog root = XmlCatalog.Parse("""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+                  <delegatePublic publicIdStartString="-//DEL-PUB//" catalog="sub/delegate-pub.xml"/>
+                  <nextCatalog catalog="sub/next.xml"/>
+                </catalog>
+                """);
+
+            var resolver = new CatalogRestrictedResolver(
+                root,
+                tempDir,
+                new XmlCatalogOptions { PrivacySafeDiagnostics = privacySafe });
+
+            Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Ok//EN", "http://unmapped.invalid/ok.dtd", out ReadOnlyMemory<byte> bytes, out string? resolved));
+            Assert.Equal("<!ATTLIST r k CDATA \"ok\">", Encoding.UTF8.GetString(bytes.Span));
+            if (privacySafe)
+            {
+                Assert.Equal("dtd/ok.dtd", resolved);
+                Assert.DoesNotContain(tempDir, resolved, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal(Path.GetFullPath(okPath), resolved);
+            }
+
+            Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", null, out bytes, out resolved));
+            Assert.True(bytes.IsEmpty);
+            Assert.Null(resolved);
+
+            Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", null, out bytes, out resolved));
+            Assert.True(bytes.IsEmpty);
+            Assert.Null(resolved);
+
+            Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes("-//OTHER//DTD Missing//EN", "http://unmapped.invalid/missing.dtd", out bytes, out resolved));
+            Assert.True(bytes.IsEmpty);
+            Assert.Null(resolved);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static string CreateTempDir()
     {
         string path = Path.Combine(Path.GetTempPath(), $"stx-cat-{Guid.NewGuid():N}");
