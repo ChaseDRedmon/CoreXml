@@ -1,0 +1,300 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Xml.Geospatial.Kml;
+using System.Text.Xml.Linking;
+using Xunit;
+
+namespace SystemTextXml.Geospatial.Kml.Tests;
+
+public sealed class KmlKmzTests
+{
+    private const string SampleKml = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2" hint="target=earth">
+          <Document id="doc-1">
+            <name>Synthetic KML</name>
+            <Folder id="fld-1">
+              <name>Layer</name>
+              <Placemark id="pm-1">
+                <name>Peak</name>
+                <ExtendedData>
+                  <Data name="elevation_class"><displayName>Class</displayName><value>alpine</value></Data>
+                </ExtendedData>
+                <Point><coordinates>-121.7567,45.1234,1842.5</coordinates></Point>
+              </Placemark>
+              <Placemark id="pm-2">
+                <name>Poly</name>
+                <Polygon>
+                  <outerBoundaryIs>
+                    <LinearRing><coordinates>-122,45 -121,45 -121,46 -122,46 -122,45</coordinates></LinearRing>
+                  </outerBoundaryIs>
+                </Polygon>
+              </Placemark>
+              <Placemark id="pm-3">
+                <name>GxTrack</name>
+                <gx:Track>
+                  <gx:altitudeMode>clampToSeaFloor</gx:altitudeMode>
+                  <when>2026-05-01T08:00:00Z</when>
+                  <when>2026-05-01T08:05:00Z</when>
+                  <gx:coord>-121.75 45.12 1800</gx:coord>
+                  <gx:coord>-121.74 45.13 1850</gx:coord>
+                </gx:Track>
+              </Placemark>
+            </Folder>
+          </Document>
+        </kml>
+        """;
+
+    [Fact]
+    public void Kml_RoundTrip_PreservesFeaturesPolygonAndGxTrack()
+    {
+        KmlDocument doc = KmlReader.Read(SampleKml);
+        Assert.Equal("target=earth", doc.Hint);
+        KmlContainer root = Assert.IsType<KmlContainer>(doc.Feature);
+        Assert.True(root.IsDocument);
+        KmlContainer folder = Assert.IsType<KmlContainer>(root.Features[0]);
+        Assert.Equal(3, folder.Features.Count);
+
+        var pmTrack = Assert.IsType<KmlPlacemark>(folder.Features[2]);
+        var gxTrack = Assert.IsType<KmlGxTrack>(pmTrack.Geometry);
+        Assert.True(gxTrack.IsGxAltitudeMode);
+        Assert.Equal("clampToSeaFloor", gxTrack.AltitudeMode);
+        Assert.Equal(2, gxTrack.Coordinates.Count);
+
+        byte[] written = KmlWriter.WriteToUtf8Bytes(doc);
+        KmlDocument rt = KmlReader.Read(written);
+        KmlContainer rtRoot = Assert.IsType<KmlContainer>(rt.Feature);
+        var rtFolder = Assert.IsType<KmlContainer>(rtRoot.Features[0]);
+        var rtPm1 = Assert.IsType<KmlPlacemark>(rtFolder.Features[0]);
+        Assert.Equal("alpine", rtPm1.ExtendedData[0].Value);
+        var rtPt = Assert.IsType<KmlPoint>(rtPm1.Geometry);
+        Assert.Equal(-121.7567, rtPt.Coordinate.Longitude, 6);
+        Assert.Equal(45.1234, rtPt.Coordinate.Latitude, 6);
+        Assert.Equal(1842.5, rtPt.Coordinate.Altitude);
+    }
+
+    [Fact]
+    public void NetworkLink_DeniedByDefault_PreventsSsrf()
+    {
+        const string ssrfKml = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink>
+                <name>Evil</name>
+                <Link><href>http://169.254.169.254/latest/meta-data/</href></Link>
+              </NetworkLink>
+            </kml>
+            """;
+
+        KmlException ex = Assert.Throws<KmlException>(() => KmlReader.Read(ssrfKml));
+        Assert.Equal(KmlFailureKind.NetworkLinkDenied, ex.FailureKind);
+    }
+
+    [Fact]
+    public void NetworkLink_AllowlistedPolicy_AllowsOnlyAllowlistedHost()
+    {
+        using var allowlist = new AllowlistedLinkResolverPolicy(allowedHosts: ["tiles.example.com"]);
+        var options = new KmlOptions { LinkPolicy = new KmlLinkPolicy(allowlist) };
+
+        const string allowedKml = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink><Link><href>https://tiles.example.com/layer.kml</href></Link></NetworkLink>
+            </kml>
+            """;
+        KmlDocument doc = KmlReader.Read(allowedKml, options);
+        var net = Assert.IsType<KmlNetworkLink>(doc.Feature);
+        Assert.Equal("https://tiles.example.com/layer.kml", net.Href);
+
+        const string blockedMetadata = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink><Link><href>http://127.0.0.1/admin</href></Link></NetworkLink>
+            </kml>
+            """;
+        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(blockedMetadata, options)).FailureKind);
+    }
+
+    [Fact]
+    public void NetworkLink_AllowsSameDocumentFragment()
+    {
+        const string kml = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink><Link><href>#local-layer</href></Link></NetworkLink>
+            </kml>
+            """;
+        KmlDocument doc = KmlReader.Read(kml);
+        Assert.Equal("#local-layer", Assert.IsType<KmlNetworkLink>(doc.Feature).Href);
+    }
+
+    [Fact]
+    public void Kmz_RoundTrip_SelectsDocKmlAndResources()
+    {
+        KmlDocument doc = KmlReader.Read(SampleKml);
+        byte[] iconBytes = [0x89, 0x50, 0x4E, 0x47, 0x01, 0x02];
+        using var ms = new MemoryStream();
+        using (KmzPackageWriter writer = KmzPackageWriter.Create(ms, leaveOpen: true))
+        {
+            writer.WriteMainKml(doc);
+            writer.AddResource("files/icon.png", iconBytes);
+            writer.Finish();
+        }
+
+        ms.Position = 0;
+        using KmzPackageReader reader = KmzPackageReader.Open(ms, leaveOpen: true);
+        Assert.Equal("doc.kml", reader.MainKmlEntryPath);
+        KmlDocument readBack = reader.ReadMainKml();
+        Assert.IsType<KmlContainer>(readBack.Feature);
+        Assert.Equal(iconBytes, reader.TryReadResourceBytes("files/icon.png"));
+    }
+
+    [Fact]
+    public void Kmz_RejectsZipSlipDuplicateSymlinkAndCompressionBomb()
+    {
+        // 1. ZIP-slip
+        using (var slipStream = CreateZip(("doc.kml", Encoding.UTF8.GetBytes("<kml xmlns=\"http://www.opengis.net/kml/2.2\"/>"), 0), ("../evil.txt", "x"u8.ToArray(), 0)))
+        {
+            Assert.Equal(KmlFailureKind.InvalidArchive, Assert.Throws<KmlException>(() => KmzPackageReader.Open(slipStream)).FailureKind);
+        }
+
+        // 2. Duplicate entry
+        using (var dupStream = CreateZip(("doc.kml", "<kml xmlns=\"http://www.opengis.net/kml/2.2\"/>"u8.ToArray(), 0), ("doc.kml", "<kml xmlns=\"http://www.opengis.net/kml/2.2\"/>"u8.ToArray(), 0)))
+        {
+            Assert.Equal(KmlFailureKind.InvalidArchive, Assert.Throws<KmlException>(() => KmzPackageReader.Open(dupStream)).FailureKind);
+        }
+
+        // 3. Symlink entry (Unix S_IFLNK = 0xA000 shifted by 16)
+        const uint symlinkAttr = 0xA000u << 16;
+        using (var symStream = CreateZip(("doc.kml", "<kml xmlns=\"http://www.opengis.net/kml/2.2\"/>"u8.ToArray(), 0), ("link", "/etc/passwd"u8.ToArray(), symlinkAttr)))
+        {
+            Assert.Equal(KmlFailureKind.InvalidArchive, Assert.Throws<KmlException>(() => KmzPackageReader.Open(symStream)).FailureKind);
+        }
+
+        // 4. Compression-ratio bomb
+        byte[] zeros = new byte[256 * 1024];
+        using (var bombStream = CreateZip(("doc.kml", zeros, 0)))
+        {
+            var opts = new KmzPackageOptions
+            {
+                ZipLimits = new System.Text.Xml.Packaging.Zip.XmlZipPackageLimits
+                {
+                    MaxCompressionRatio = 5.0,
+                    MaxEntryBytes = 1024 * 1024,
+                    MaxTotalBytes = 1024 * 1024,
+                },
+            };
+            using KmzPackageReader kmz = KmzPackageReader.Open(bombStream, opts);
+            Assert.Equal(KmlFailureKind.InvalidArchive, Assert.Throws<KmlException>(() => kmz.ReadMainKml()).FailureKind);
+        }
+    }
+
+    [Fact]
+    public void Kml_RejectsDtdAndOutOfBoundsCoordinates()
+    {
+        const string dtd = "<!DOCTYPE kml><kml xmlns=\"http://www.opengis.net/kml/2.2\"/>";
+        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(dtd)).FailureKind);
+
+        const string badCoord = "<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Placemark><Point><coordinates>190,10</coordinates></Point></Placemark></kml>";
+        Assert.Equal(KmlFailureKind.InvalidCoordinate, Assert.Throws<KmlException>(() => KmlReader.Read(badCoord)).FailureKind);
+    }
+
+    [Fact]
+    public void NetworkLink_RejectsDuplicateLinkHrefAndWhitespaceOnlyHref()
+    {
+        const string dupLink = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink>
+                <Link><href>http://169.254.169.254/latest/meta-data/</href></Link>
+                <Link><href>#local</href></Link>
+              </NetworkLink>
+            </kml>
+            """;
+        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(dupLink)).FailureKind);
+
+        const string dupHref = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink>
+                <Link>
+                  <href>http://169.254.169.254/</href>
+                  <href>#local</href>
+                </Link>
+              </NetworkLink>
+            </kml>
+            """;
+        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(dupHref)).FailureKind);
+
+        const string dupAllowedLinks = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink>
+                <Link><href>#a</href></Link>
+                <Link><href>#b</href></Link>
+              </NetworkLink>
+            </kml>
+            """;
+        Assert.Equal(KmlFailureKind.InvalidStructure, Assert.Throws<KmlException>(() => KmlReader.Read(dupAllowedLinks)).FailureKind);
+
+        const string wsHref = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink><Link><href>   </href></Link></NetworkLink>
+            </kml>
+            """;
+        Assert.Equal(KmlFailureKind.InvalidStructure, Assert.Throws<KmlException>(() => KmlReader.Read(wsHref)).FailureKind);
+    }
+
+    private sealed class StubLinkResolver : IXmlLinkResolver
+    {
+        public bool TryResolve(XmlLinkRequest request, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlLinkResource? resource)
+        {
+            resource = null;
+            return false;
+        }
+
+        public ValueTask<XmlLinkResource?> ResolveAsync(XmlLinkRequest request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<XmlLinkResource?>(null);
+    }
+
+    [Theory]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("data:text/xml,<kml/>")]
+    [InlineData("javascript:alert(1)")]
+    public void NetworkLink_RejectsProhibitedSchemesEvenWithCustomResolver(string href)
+    {
+        var policy = new KmlLinkPolicy(new StubLinkResolver());
+        Assert.False(policy.Evaluate(href).IsAllowed);
+        string kml = $"<kml xmlns=\"http://www.opengis.net/kml/2.2\"><NetworkLink><Link><href>{href.Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal)}</href></Link></NetworkLink></kml>";
+        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(kml, new KmlOptions { LinkPolicy = policy })).FailureKind);
+    }
+
+    [Fact]
+    public void Kml_SkipsUnknownElementsWithoutTruncatingFeatures()
+    {
+        const string kml = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <Document>
+                <UnknownTag><Inner/></UnknownTag>
+                <Placemark><name>First</name><Point><coordinates>1,2</coordinates></Point></Placemark>
+                <Placemark><name>Second</name><Point><coordinates>3,4</coordinates></Point></Placemark>
+              </Document>
+            </kml>
+            """;
+        KmlDocument doc = KmlReader.Read(kml);
+        KmlContainer root = Assert.IsType<KmlContainer>(doc.Feature);
+        Assert.Equal(2, root.Features.Count);
+        Assert.Equal("Second", root.Features[1].Name);
+    }
+
+    private static MemoryStream CreateZip(params (string Name, byte[] Data, uint ExternalAttributes)[] entries)
+    {
+        var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach ((string name, byte[] data, uint attrs) in entries)
+            {
+                ZipArchiveEntry entry = zip.CreateEntry(name, CompressionLevel.SmallestSize);
+                if (attrs != 0)
+                    entry.ExternalAttributes = unchecked((int)attrs);
+                using Stream s = entry.Open();
+                s.Write(data);
+            }
+        }
+        ms.Position = 0;
+        return ms;
+    }
+}

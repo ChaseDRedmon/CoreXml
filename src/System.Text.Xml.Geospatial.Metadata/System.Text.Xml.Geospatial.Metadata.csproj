@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>NativeAOT-compatible ISO 19115-3 (2023 schemas.isotc211.org and legacy standards.iso.org) and ISO 19139 (gmd) metadata reader and validator with offline OASIS Catalog XSD validation and in-process INSPIRE Schematron xpath2 validation on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;geospatial;iso19115;iso19139;gmd;inspire;schematron;xpath2;catalog;aot</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Catalogs/System.Text.Xml.Catalogs.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Schematron/System.Text.Xml.Schematron.csproj" />
+    <ProjectReference Include="../System.Text.Xml.XPath2/System.Text.Xml.XPath2.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>
