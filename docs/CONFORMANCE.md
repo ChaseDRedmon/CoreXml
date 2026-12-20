@@ -7,6 +7,8 @@
 > - `tests/System.Text.Xml.Conformance.Tests` (**318/318** passing on `net10.0` & `net11.0`, `2020cc54`)
 > - `tests/System.Text.Xml.Tests` (unfiltered **10,349/10,349** on `net10.0` and **10,391/10,391** on `net11.0` against pinned `corpus/w3c-20130923/xmlconf`, `2020cc54`)
 >
+> **S3 Schema & Query Companions:** Optional companion packages add a bounded W3C XPath 2.0 evaluator with opt-in XPath 3.1 subset and Schematron `xpath2`/`xpath3` query binding (`System.Text.Xml.XPath2`), ISO/IEC 19757-2 RELAX NG (`.rng`/`.rnc`) and Part 4 NVDL validation (`System.Text.Xml.RelaxNg`), and an opt-in catalog-jailed DTD Infoset adapter (`System.Text.Xml.DtdInfoset`). Core `System.Text.Xml` defaults remain `AllowDtd = false`; W3C XSD 1.1 (`#965`) remains deferred. These companions cover bounded subsets and do not imply full W3C/ISO certification or general AOT safety.
+>
 > The historical sections below document the earlier `xmlts20130923.zip` / `System.Xml` comparison baseline (`conformance-step2-summary.json`, `1398 pass / 320 mismatch / 867 not-run`) and initial parser-independence design notes prior to the owned-engine migration and XML 1.1 support.
 
 ## Historical Specification Profiles (Baseline Context)

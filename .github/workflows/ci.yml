@@ -46,7 +46,7 @@ jobs:
         run: |
           dotnet restore System.Text.Xml.slnx
           dotnet restore System.Text.Xml.CoreWCF.slnx
-      - name: Test all S1 and S2 companion suites on net10.0 and net11.0
+      - name: Test all S1, S2, and S3 companion suites on net10.0 and net11.0
         shell: bash
         run: |
           set -euo pipefail
@@ -63,6 +63,9 @@ jobs:
             tests/System.Text.Xml.Saml2.Tests/System.Text.Xml.Saml2.Tests.csproj
             tests/System.Text.Xml.As4.Tests/System.Text.Xml.As4.Tests.csproj
             tests/System.Text.Xml.Iso20022.Tests/System.Text.Xml.Iso20022.Tests.csproj
+            tests/System.Text.Xml.XPath2.Tests/System.Text.Xml.XPath2.Tests.csproj
+            tests/System.Text.Xml.RelaxNg.Tests/System.Text.Xml.RelaxNg.Tests.csproj
+            tests/System.Text.Xml.DtdInfoset.Tests/System.Text.Xml.DtdInfoset.Tests.csproj
           )
           for tfm in net10.0 net11.0; do
             for proj in "${suites[@]}"; do
