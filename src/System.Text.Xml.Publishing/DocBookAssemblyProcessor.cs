@@ -208,20 +208,24 @@ public static class DocBookAssemblyProcessor
             using XmlDocument doc = XmlDocument.Parse(expanded, new Utf8XmlReaderOptions(), (int)Math.Min(opts.MaxOutputBytes, int.MaxValue));
             if (doc.RootElement.NamespaceUriEquals(DocBookNamespace) && doc.RootElement.LocalNameEquals("assembly"u8))
             {
-                ValidateAssembly(doc.RootElement, includeResolver.Resolver, diagnostics);
+                ValidateAssembly(doc.RootElement, opts.BaseUri, includeResolver.Resolver, diagnostics);
             }
         }
 
-        RelaxNgSchema rngSchema = opts.RelaxNgSchema ?? DefaultRelaxNgSchema;
-        RelaxNgValidationResult rngResult = rngSchema.Validate(expanded);
-        for (int i = 0; i < rngResult.Diagnostics.Count; i++)
+        RelaxNgValidationResult? rngResult = null;
+        if (opts.RelaxNgSchema is not null || opts.NvdlSchema is null)
         {
-            RelaxNgDiagnostic d = rngResult.Diagnostics[i];
-            diagnostics.Add(new PublishingDiagnostic(
-                d.Severity == RelaxNgSeverity.Error ? PublishingDiagnosticSeverity.Error : PublishingDiagnosticSeverity.Warning,
-                $"DOCBOOK_RNG_{d.ErrorCode}",
-                d.Message,
-                d.Path));
+            RelaxNgSchema rngSchema = opts.RelaxNgSchema ?? DefaultRelaxNgSchema;
+            rngResult = rngSchema.Validate(expanded);
+            for (int i = 0; i < rngResult.Diagnostics.Count; i++)
+            {
+                RelaxNgDiagnostic d = rngResult.Diagnostics[i];
+                diagnostics.Add(new PublishingDiagnostic(
+                    d.Severity == RelaxNgSeverity.Error ? PublishingDiagnosticSeverity.Error : PublishingDiagnosticSeverity.Warning,
+                    $"DOCBOOK_RNG_{d.ErrorCode}",
+                    d.Message,
+                    d.Path));
+            }
         }
 
         NvdlValidationResult? nvdlResult = null;
@@ -244,6 +248,7 @@ public static class DocBookAssemblyProcessor
 
     private static void ValidateAssembly(
         XmlElementView assemblyRoot,
+        string baseUri,
         CatalogRestrictedResolver resolver,
         List<PublishingDiagnostic> diagnostics)
     {
@@ -267,15 +272,29 @@ public static class DocBookAssemblyProcessor
                 string? fileref = res.GetAttribute("fileref");
                 if (!string.IsNullOrWhiteSpace(fileref))
                 {
-                    if (!PublishingPathGuard.TryResolveVirtualReference(null, fileref, 1024, out string? norm, out _, out string? err, out PublishingFailureKind fk))
+                    if (!PublishingPathGuard.TryResolveVirtualReference(baseUri, fileref, 1024, out string? norm, out _, out string? err, out PublishingFailureKind fk))
                     {
                         diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, $"DOCBOOK_ASSEMBLY_{fk}", $"Invalid resource fileref '{fileref}': {err}", id));
                         continue;
                     }
 
-                    if (!resolver.TryResolveUriBytes(norm, out _, out _))
+                    try
                     {
-                        diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "DOCBOOK_ASSEMBLY_MISSING_RESOURCE", $"Assembly resource '{id}' fileref '{fileref}' could not be resolved offline.", id));
+                        if (!resolver.TryResolveUriBytes(norm, out _, out _))
+                        {
+                            diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "DOCBOOK_ASSEMBLY_MISSING_RESOURCE", $"Assembly resource '{id}' fileref '{fileref}' could not be resolved offline.", id));
+                        }
+                    }
+                    catch (XmlCatalogException ex)
+                    {
+                        PublishingFailureKind catFk = ex.FailureKind switch
+                        {
+                            XmlCatalogFailureKind.NetworkSchemeProhibited => PublishingFailureKind.NetworkSchemeProhibited,
+                            XmlCatalogFailureKind.PathTraversal or XmlCatalogFailureKind.SymlinkEscape or XmlCatalogFailureKind.UncPathProhibited => PublishingFailureKind.PathTraversal,
+                            XmlCatalogFailureKind.DtdProhibited => PublishingFailureKind.DtdProhibited,
+                            _ => PublishingFailureKind.UnresolvedReference,
+                        };
+                        diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, $"DOCBOOK_ASSEMBLY_{catFk}", $"Assembly resource '{id}' fileref '{fileref}' rejected: {ex.Message}", id));
                     }
                 }
             }

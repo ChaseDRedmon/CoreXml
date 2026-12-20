@@ -202,7 +202,7 @@ public static class PublishingProfileValidator
             AllowInternalSubset = false,
             MaxCharactersInDocument = maxDocumentBytes,
             MaxCharactersFromEntities = maxCharactersFromEntities,
-            MaxOutputBytes = maxDocumentBytes * 2,
+            MaxOutputBytes = (int)Math.Min((long)maxDocumentBytes * 2, int.MaxValue),
             MaxDepth = 128,
         };
 

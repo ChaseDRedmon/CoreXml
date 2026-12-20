@@ -575,7 +575,7 @@ public sealed class DitaMapResolver
                     MaxDepth = _options.MaxDepth + 32,
                     MaxCharactersInDocument = _options.MaxDocumentBytes,
                     MaxCharactersFromEntities = _options.MaxCharactersFromEntities,
-                    MaxOutputBytes = _options.MaxDocumentBytes * 2,
+                    MaxOutputBytes = (int)Math.Min((long)_options.MaxDocumentBytes * 2, int.MaxValue),
                     BaseUri = uri,
                 };
 
@@ -584,9 +584,24 @@ public sealed class DitaMapResolver
                     DtdInfosetDocument infoset = DtdInfosetReader.Parse(utf8Bytes, dtdOpts);
                     return (infoset.Document, infoset);
                 }
-                catch (FormatException ex)
+                catch (XmlCatalogException ex)
                 {
-                    throw new PublishingException(PublishingFailureKind.InvalidXml, $"Failed to parse DITA document '{uri}' with DTD Infoset: {ex.Message}", uri, ex);
+                    PublishingFailureKind fk = ex.FailureKind switch
+                    {
+                        XmlCatalogFailureKind.NetworkSchemeProhibited => PublishingFailureKind.NetworkSchemeProhibited,
+                        XmlCatalogFailureKind.PathTraversal or XmlCatalogFailureKind.SymlinkEscape or XmlCatalogFailureKind.UncPathProhibited => PublishingFailureKind.PathTraversal,
+                        XmlCatalogFailureKind.DtdProhibited => PublishingFailureKind.DtdProhibited,
+                        _ => PublishingFailureKind.UnresolvedReference,
+                    };
+                    throw new PublishingException(fk, $"Rejected DITA DTD resource for '{uri}': {ex.Message}", uri, ex);
+                }
+                catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+                {
+                    PublishingFailureKind fk = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
+                        || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
+                        ? PublishingFailureKind.DtdProhibited
+                        : PublishingFailureKind.InvalidXml;
+                    throw new PublishingException(fk, $"Failed to parse DITA document '{uri}' with DTD Infoset: {ex.Message}", uri, ex);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -747,12 +762,18 @@ public sealed class DitaMapResolver
                 string? href = el.GetAttribute("href");
                 string? keyref = el.GetAttribute("keyref");
 
+                bool hrefIsNormalized = false;
                 if (string.IsNullOrEmpty(href) && !string.IsNullOrEmpty(keyref))
                 {
                     if (childScope.TryResolve(keyref, out DitaKeyDefinition? kdef) && kdef is not null)
+                    {
                         href = kdef.ResolvedUri;
+                        hrefIsNormalized = true;
+                    }
                     else
+                    {
                         Diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Warning, "DITA_UNRESOLVED_KEYREF", $"Unresolved keyref '{keyref}'.", currentDocUri));
+                    }
                 }
 
                 // Pure keydef resource-only entries don't emit rendered topics.
@@ -761,7 +782,8 @@ public sealed class DitaMapResolver
 
                 if (!string.IsNullOrEmpty(href) && string.Equals(format, "ditamap", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!PublishingPathGuard.TryResolveVirtualReference(currentDocUri, href, 1024, out string? subMapUri, out _, out string? err, out PublishingFailureKind fk))
+                    string? refBase = hrefIsNormalized ? null : currentDocUri;
+                    if (!PublishingPathGuard.TryResolveVirtualReference(refBase, href, 1024, out string? subMapUri, out _, out string? err, out PublishingFailureKind fk))
                         throw new PublishingException(fk, $"Invalid submap href '{href}': {err}", currentDocUri);
 
                     if (!activeMaps.Add(subMapUri))
@@ -789,7 +811,8 @@ public sealed class DitaMapResolver
                     if (topics.Count >= _options.MaxTopics)
                         throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"Resolved topic count exceeded MaxTopics ({_options.MaxTopics})."), currentDocUri);
 
-                    if (!PublishingPathGuard.TryResolveVirtualReference(currentDocUri, href, 1024, out string? topicUri, out _, out string? err, out PublishingFailureKind fk))
+                    string? refBase = hrefIsNormalized ? null : currentDocUri;
+                    if (!PublishingPathGuard.TryResolveVirtualReference(refBase, href, 1024, out string? topicUri, out _, out string? err, out PublishingFailureKind fk))
                         throw new PublishingException(fk, $"Invalid topic href '{href}': {err}", currentDocUri);
 
                     int beforeExpansions = ConrefExpansions;
@@ -850,6 +873,7 @@ public sealed class DitaMapResolver
             if (!string.IsNullOrWhiteSpace(conkeyref) || !string.IsNullOrWhiteSpace(conref))
             {
                 string? targetRef = conref;
+                bool targetIsNormalized = false;
                 if (!string.IsNullOrWhiteSpace(conkeyref))
                 {
                     int slash = conkeyref.IndexOf('/', StringComparison.Ordinal);
@@ -868,9 +892,10 @@ public sealed class DitaMapResolver
                         : (string.IsNullOrEmpty(existingTopicId)
                             ? $"{baseTarget}#{elementId}"
                             : $"{baseTarget}#{existingTopicId}/{elementId}");
+                    targetIsNormalized = true;
                 }
 
-                ExpandConref(targetRef!, currentUri, activeScope, depth + 1, activeRefs, ref title, output);
+                ExpandConref(targetRef!, currentUri, activeScope, depth + 1, activeRefs, ref title, output, targetIsNormalized);
                 return;
             }
 
@@ -918,7 +943,8 @@ public sealed class DitaMapResolver
             int depth,
             HashSet<string> activeRefs,
             ref string? title,
-            StringBuilder output)
+            StringBuilder output,
+            bool targetIsNormalized = false)
         {
             if (depth > _options.MaxDepth)
                 throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA conref recursion depth exceeded MaxDepth ({_options.MaxDepth})."), currentUri);
@@ -927,7 +953,8 @@ public sealed class DitaMapResolver
             if (ConrefExpansions > _options.MaxConrefExpansions)
                 throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA conref expansion count exceeded MaxConrefExpansions ({_options.MaxConrefExpansions})."), currentUri);
 
-            if (!PublishingPathGuard.TryResolveVirtualReference(currentUri, targetRef, 1024, out string? targetUri, out string? fragment, out string? err, out PublishingFailureKind fk))
+            string? refBase = targetIsNormalized ? null : currentUri;
+            if (!PublishingPathGuard.TryResolveVirtualReference(refBase, targetRef, 1024, out string? targetUri, out string? fragment, out string? err, out PublishingFailureKind fk))
                 throw new PublishingException(fk, $"Invalid DITA conref target '{targetRef}': {err}", currentUri);
 
             string canonicalRefKey = $"{targetUri}#{fragment ?? string.Empty}";

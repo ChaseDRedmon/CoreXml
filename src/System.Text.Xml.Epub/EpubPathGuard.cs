@@ -37,7 +37,7 @@ internal static class EpubPathGuard
 
     public static bool TryNormalizeContainerPath(string? rawPath, int maxPathLength, [NotNullWhen(true)] out string? normalizedPath, out string? errorReason)
     {
-        return TryResolveRelativePath(baseDirectory: string.Empty, rawPath, maxPathLength, out normalizedPath, out _, out errorReason);
+        return TryResolveRelativePath(baseDirectory: string.Empty, rawPath, maxPathLength, out normalizedPath, out _, out errorReason, allowFragment: false);
     }
 
     public static bool TryResolveRelativePath(
@@ -46,7 +46,8 @@ internal static class EpubPathGuard
         int maxPathLength,
         [NotNullWhen(true)] out string? normalizedPath,
         out string? fragment,
-        out string? errorReason)
+        out string? errorReason,
+        bool allowFragment = true)
     {
         normalizedPath = null;
         fragment = null;
@@ -74,6 +75,12 @@ internal static class EpubPathGuard
         int hashIndex = rawReference.IndexOf('#', StringComparison.Ordinal);
         if (hashIndex >= 0)
         {
+            if (!allowFragment)
+            {
+                errorReason = "Fragment identifiers are not permitted in this path reference.";
+                return false;
+            }
+
             fragment = rawReference[(hashIndex + 1)..];
             pathPart = rawReference[..hashIndex];
         }

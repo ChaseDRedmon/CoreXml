@@ -654,9 +654,8 @@ public static class EpubValidator
                     return;
                 }
 
-                string? encMethodUri = null;
-                string? cipherRefUri = null;
-                int cipherRefCount = 0;
+                var directEncMethods = new List<string>(1);
+                var cipherRefs = new List<string>(1);
 
                 foreach (XmlElementView sub in el.EnumerateDescendants())
                 {
@@ -668,7 +667,7 @@ public static class EpubValidator
                             parent.NamespaceUriEquals(EpubConstants.XmlEncNamespace) &&
                             parent.LocalNameEquals("EncryptedData"u8))
                         {
-                            encMethodUri = alg;
+                            directEncMethods.Add(alg ?? string.Empty);
                         }
                         else if (!string.IsNullOrEmpty(alg))
                         {
@@ -684,89 +683,137 @@ public static class EpubValidator
                     }
                     else if (sub.LocalNameEquals("CipherReference"u8) && sub.NamespaceUriEquals(EpubConstants.XmlEncNamespace))
                     {
-                        cipherRefCount++;
-                        if (cipherRefCount > 1)
-                        {
-                            diagnostics.Add(new EpubDiagnostic(
-                                EpubSeverity.Error,
-                                "EPUB_ENC_DUPLICATE_CIPHER_REF",
-                                "EncryptedData contains multiple CipherReference elements.",
-                                EpubConstants.EncryptionPath));
-                        }
-                        cipherRefUri ??= sub.GetAttribute("URI");
+                        cipherRefs.Add(sub.GetAttribute("URI") ?? string.Empty);
                     }
                 }
 
-                if (string.IsNullOrWhiteSpace(cipherRefUri))
+                if (cipherRefs.Count == 0)
                 {
                     diagnostics.Add(new EpubDiagnostic(
                         EpubSeverity.Error,
                         "EPUB_ENC_MISSING_CIPHER_REF",
                         "EncryptedData is missing required CipherReference/@URI.",
                         EpubConstants.EncryptionPath));
-                    continue;
                 }
-
-                if (!EpubPathGuard.TryNormalizeContainerPath(cipherRefUri, package.Limits.ZipLimits.MaxPathLength, out string? targetPath, out string? reason))
+                else if (cipherRefs.Count > 1)
                 {
                     diagnostics.Add(new EpubDiagnostic(
                         EpubSeverity.Error,
-                        "EPUB_ENC_INVALID_TARGET",
-                        $"EncryptedData CipherReference '{cipherRefUri}' is invalid: {reason}",
-                        EpubConstants.EncryptionPath));
-                    continue;
-                }
-
-                if (!seenCipherRefs.Add(targetPath))
-                {
-                    diagnostics.Add(new EpubDiagnostic(
-                        EpubSeverity.Error,
-                        "EPUB_ENC_DUPLICATE_TARGET",
-                        $"Duplicate EncryptedData descriptor targeting '{targetPath}'.",
+                        "EPUB_ENC_DUPLICATE_CIPHER_REF",
+                        "EncryptedData contains multiple CipherReference elements.",
                         EpubConstants.EncryptionPath));
                 }
 
-                // Never decrypt or allow encryption descriptors targeting OCF metadata files.
-                if (EpubPathGuard.IsForbiddenEncryptionTarget(targetPath))
+                string? primaryTargetPath = null;
+                bool anyValidNonForbiddenTarget = false;
+                for (int i = 0; i < cipherRefs.Count; i++)
                 {
-                    diagnostics.Add(new EpubDiagnostic(
-                        EpubSeverity.Error,
-                        "EPUB_ENC_FORBIDDEN_TARGET",
-                        $"Forbidden encryption descriptor targeting OCF control file '{targetPath}'. mimetype, META-INF/container.xml, and META-INF/encryption.xml must never be encrypted or decrypted.",
-                        targetPath));
+                    string cipherRefUri = cipherRefs[i];
+                    if (string.IsNullOrWhiteSpace(cipherRefUri))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_ENC_MISSING_CIPHER_REF",
+                            "EncryptedData is missing required CipherReference/@URI.",
+                            EpubConstants.EncryptionPath));
+                        continue;
+                    }
+
+                    if (!EpubPathGuard.TryNormalizeContainerPath(cipherRefUri, package.Limits.ZipLimits.MaxPathLength, out string? targetPath, out string? reason))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_ENC_INVALID_TARGET",
+                            $"EncryptedData CipherReference '{cipherRefUri}' is invalid: {reason}",
+                            EpubConstants.EncryptionPath));
+                        continue;
+                    }
+
+                    if (!seenCipherRefs.Add(targetPath))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_ENC_DUPLICATE_TARGET",
+                            $"Duplicate EncryptedData descriptor targeting '{targetPath}'.",
+                            EpubConstants.EncryptionPath));
+                    }
+
+                    // Never decrypt or allow encryption descriptors targeting OCF metadata files.
+                    if (EpubPathGuard.IsForbiddenEncryptionTarget(targetPath))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_ENC_FORBIDDEN_TARGET",
+                            $"Forbidden encryption descriptor targeting OCF control file '{targetPath}'. mimetype, META-INF/container.xml, and META-INF/encryption.xml must never be encrypted or decrypted.",
+                            targetPath));
+                        continue;
+                    }
+
+                    primaryTargetPath ??= targetPath;
+                    anyValidNonForbiddenTarget = true;
+                }
+
+                string algReportTarget = primaryTargetPath ?? EpubConstants.EncryptionPath;
+                if (directEncMethods.Count == 0)
+                {
+                    if (anyValidNonForbiddenTarget)
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_ENC_MISSING_ALGORITHM",
+                            $"EncryptedData targeting '{algReportTarget}' is missing EncryptionMethod/@Algorithm.",
+                            algReportTarget));
+                    }
                     continue;
                 }
 
+                if (directEncMethods.Count > 1)
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_ENC_DUPLICATE_ALGORITHM",
+                        $"EncryptedData targeting '{algReportTarget}' contains multiple direct EncryptionMethod elements.",
+                        algReportTarget));
+
+                    for (int i = 0; i < directEncMethods.Count; i++)
+                    {
+                        CheckAlgorithmUri(directEncMethods[i], "content encryption", algReportTarget, isFontObfuscationAllowed: false, diagnostics);
+                    }
+                    continue;
+                }
+
+                string encMethodUri = directEncMethods[0];
                 if (string.IsNullOrEmpty(encMethodUri))
                 {
                     diagnostics.Add(new EpubDiagnostic(
                         EpubSeverity.Error,
                         "EPUB_ENC_MISSING_ALGORITHM",
-                        $"EncryptedData targeting '{targetPath}' is missing EncryptionMethod/@Algorithm.",
-                        targetPath));
+                        $"EncryptedData targeting '{algReportTarget}' is missing EncryptionMethod/@Algorithm.",
+                        algReportTarget));
                     continue;
                 }
 
-                if (string.Equals(encMethodUri, EpubFontDeobfuscator.IdpfAlgorithmUri, StringComparison.Ordinal) ||
-                    string.Equals(encMethodUri, EpubFontDeobfuscator.AdobeAlgorithmUri, StringComparison.Ordinal))
+                if (anyValidNonForbiddenTarget &&
+                    (string.Equals(encMethodUri, EpubFontDeobfuscator.IdpfAlgorithmUri, StringComparison.Ordinal) ||
+                     string.Equals(encMethodUri, EpubFontDeobfuscator.AdobeAlgorithmUri, StringComparison.Ordinal)))
                 {
                     diagnostics.Add(new EpubDiagnostic(
                         EpubSeverity.Information,
                         "EPUB_FONT_OBFUSCATION_DETECTED",
-                        $"Entry '{targetPath}' uses non-cryptographic font obfuscation ({encMethodUri}). This is reversible de-obfuscation masking, not encryption.",
-                        targetPath));
-                    if (!IsManifestFontItem(targetPath, manifestById))
+                        $"Entry '{algReportTarget}' uses non-cryptographic font obfuscation ({encMethodUri}). This is reversible de-obfuscation masking, not encryption.",
+                        algReportTarget));
+                    if (!IsManifestFontItem(algReportTarget, manifestById))
                     {
                         diagnostics.Add(new EpubDiagnostic(
                             EpubSeverity.Warning,
                             "EPUB_FONT_OBFUSCATION_NON_FONT",
-                            $"Non-cryptographic font obfuscation ({encMethodUri}) was applied to '{targetPath}', which does not have a font media type in the manifest.",
-                            targetPath));
+                            $"Non-cryptographic font obfuscation ({encMethodUri}) was applied to '{algReportTarget}', which does not have a font media type in the manifest.",
+                            algReportTarget));
                     }
                     continue;
                 }
 
-                CheckAlgorithmUri(encMethodUri, "content encryption", targetPath, isFontObfuscationAllowed: false, diagnostics);
+                CheckAlgorithmUri(encMethodUri, "content encryption", algReportTarget, isFontObfuscationAllowed: false, diagnostics);
             }
         }
     }
@@ -965,7 +1012,22 @@ public static class EpubValidator
                     boundResources.Add(XmlDetachedResource.FromBinary(rawUri, payload));
                 }
 
-                byte[] signatureUtf8 = sig.RawUtf8Span.ToArray();
+                byte[] signatureUtf8;
+                try
+                {
+                    signatureUtf8 = SerializeElementWithInScopeNamespaces(sig, package.Limits.MaxXmlBytes, maxDepth: 128);
+                }
+                catch (XmlProcessingException ex)
+                {
+                    string code = ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded ? "EPUB_SIG_LIMIT" : "EPUB_SIG_INVALID_XML";
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        code,
+                        string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} could not be serialized with in-scope namespaces: {ex.Message}"),
+                        EpubConstants.SignaturesPath));
+                    continue;
+                }
+
                 try
                 {
                     var verifyOptions = new XmlVerificationOptions
@@ -1206,18 +1268,34 @@ public static class EpubValidator
                             inlineSvgIndex++;
                             if (sanitizer is not null)
                             {
-                                ReadOnlySpan<byte> rawSvg = el.RawUtf8Span;
-                                if (rawSvg.Length > package.Limits.MaxSvgBytes)
+                                string svgKey = string.Create(CultureInfo.InvariantCulture, $"{item.ResolvedPath}#svg{inlineSvgIndex}");
+                                byte[] inlineSvgBytes;
+                                try
                                 {
-                                    diagnostics.Add(new EpubDiagnostic(
-                                        EpubSeverity.Error,
-                                        "EPUB_SVG_LIMIT",
-                                        string.Create(CultureInfo.InvariantCulture, $"Inline SVG #{inlineSvgIndex} exceeded MaxSvgBytes ({package.Limits.MaxSvgBytes})."),
-                                        item.ResolvedPath));
+                                    inlineSvgBytes = SerializeElementWithInScopeNamespaces(el, package.Limits.MaxSvgBytes, maxDepth: 128);
+                                }
+                                catch (XmlProcessingException ex)
+                                {
+                                    if (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+                                    {
+                                        diagnostics.Add(new EpubDiagnostic(
+                                            EpubSeverity.Error,
+                                            "EPUB_SVG_LIMIT",
+                                            string.Create(CultureInfo.InvariantCulture, $"Inline SVG #{inlineSvgIndex} exceeded MaxSvgBytes ({package.Limits.MaxSvgBytes})."),
+                                            item.ResolvedPath));
+                                    }
+                                    else
+                                    {
+                                        diagnostics.Add(new EpubDiagnostic(
+                                            EpubSeverity.Error,
+                                            "EPUB_SVG_SANITIZATION_FAILED",
+                                            string.Create(CultureInfo.InvariantCulture, $"Inline SVG #{inlineSvgIndex} could not be serialized with in-scope namespaces: {ex.Message}"),
+                                            svgKey));
+                                    }
                                     continue;
                                 }
 
-                                SanitizeSvgBytes(sanitizer, rawSvg, string.Create(CultureInfo.InvariantCulture, $"{item.ResolvedPath}#svg{inlineSvgIndex}"), sanitizedSvgs, diagnostics);
+                                SanitizeSvgBytes(sanitizer, inlineSvgBytes, svgKey, sanitizedSvgs, diagnostics);
                             }
                         }
                     }
@@ -1226,6 +1304,29 @@ public static class EpubValidator
         }
 
         return requiresDownstreamCsp;
+    }
+
+    private static byte[] SerializeElementWithInScopeNamespaces(XmlElementView element, long maxDocumentBytes, int maxDepth)
+    {
+        using var buffer = new XmlPooledBufferWriter(256);
+        using (var writer = new Utf8XmlWriter(
+            buffer,
+            new XmlWriterOptions
+            {
+                MaxDepth = maxDepth,
+                MaxNameLength = 4096,
+                MaxAttributes = 4096,
+                MaxNamespaceDeclarations = 4096,
+                MaxDocumentBytes = maxDocumentBytes,
+                NamespaceMode = true,
+                LexicalMode = true,
+            }))
+        {
+            element.WriteTo(writer);
+            writer.Complete();
+        }
+
+        return buffer.ToArray();
     }
 
     private static void SanitizeSvgBytes(

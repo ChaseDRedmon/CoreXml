@@ -496,7 +496,7 @@ public sealed class EpubPackage : IDisposable
                 {
                     resolved = href;
                 }
-                else if (!EpubPathGuard.TryResolveRelativePath(opfDir, href, limits.ZipLimits.MaxPathLength, out string? norm, out _, out string? reason))
+                else if (!EpubPathGuard.TryResolveRelativePath(opfDir, href, limits.ZipLimits.MaxPathLength, out string? norm, out _, out string? reason, allowFragment: false))
                 {
                     diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_MANIFEST_INVALID_HREF", $"Manifest item '{id}' has invalid href '{href}': {reason}", opfPath));
                 }

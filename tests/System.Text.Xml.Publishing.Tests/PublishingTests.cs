@@ -117,6 +117,86 @@ public sealed class PublishingTests
     }
 
     [Fact]
+    public void OnixFeedReader_RejectsDuplicateSingletons_EmptyRequiredFields_AndHandlesSplitLargeTokens()
+    {
+        // Duplicate ProductFormFeatureValue (09 inaccessible -> 03 accessible) must NOT flip MeetsEaaBaseline.
+        const string dupFeatureVal = """
+            <ONIXMessage release="3.1">
+              <Product>
+                <RecordReference>R-1</RecordReference>
+                <DescriptiveDetail>
+                  <ProductFormFeature>
+                    <ProductFormFeatureType>09</ProductFormFeatureType>
+                    <ProductFormFeatureValue>09</ProductFormFeatureValue>
+                    <ProductFormFeatureValue>03</ProductFormFeatureValue>
+                  </ProductFormFeature>
+                </DescriptiveDetail>
+              </Product>
+            </ONIXMessage>
+            """;
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(dupFeatureVal)))
+        using (var reader = OnixFeedReader.Open(ms))
+        {
+            PublishingException ex = Assert.Throws<PublishingException>(() => reader.TryReadNextProduct(out _));
+            Assert.Equal(PublishingFailureKind.DuplicateDefinition, ex.FailureKind);
+        }
+
+        // Duplicate RecordReference, NotificationType, ProductForm, PublishingStatus, SenderName.
+        string[] dupCases =
+        [
+            "<ONIXMessage release=\"3.1\"><Product><RecordReference>A</RecordReference><RecordReference>B</RecordReference></Product></ONIXMessage>",
+            "<ONIXMessage release=\"3.1\"><Product><RecordReference>A</RecordReference><NotificationType>03</NotificationType><NotificationType>05</NotificationType></Product></ONIXMessage>",
+            "<ONIXMessage release=\"3.1\"><Product><RecordReference>A</RecordReference><DescriptiveDetail><ProductForm>EA</ProductForm><ProductForm>BB</ProductForm></DescriptiveDetail></Product></ONIXMessage>",
+            "<ONIXMessage release=\"3.1\"><Product><RecordReference>A</RecordReference><PublishingDetail><PublishingStatus>04</PublishingStatus><PublishingStatus>07</PublishingStatus></PublishingDetail></Product></ONIXMessage>",
+            "<ONIXMessage release=\"3.1\"><Header><Sender><SenderName>One</SenderName><SenderName>Two</SenderName></Sender></Header></ONIXMessage>",
+        ];
+        foreach (string xml in dupCases)
+        {
+            using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+            using var reader = OnixFeedReader.Open(ms);
+            PublishingException ex = Assert.Throws<PublishingException>(() => reader.TryReadNextProduct(out _));
+            Assert.Equal(PublishingFailureKind.DuplicateDefinition, ex.FailureKind);
+        }
+
+        // Empty / self-closing / whitespace-only required elements rejected on EndElement.
+        string[] emptyCases =
+        [
+            "<ONIXMessage release=\"3.1\"><Product><RecordReference/></Product></ONIXMessage>",
+            "<ONIXMessage release=\"3.1\"><Product><RecordReference>   </RecordReference></Product></ONIXMessage>",
+            "<ONIXMessage release=\"3.1\"><Product/></ONIXMessage>",
+            "<ONIXMessage release=\"3.1\"><Product><RecordReference>A</RecordReference><ProductIdentifier><ProductIDType>15</ProductIDType><IDValue/></ProductIdentifier></Product></ONIXMessage>",
+            "<ONIXMessage release=\"3.1\"><Product><RecordReference>A</RecordReference><DescriptiveDetail><ProductFormFeature><ProductFormFeatureType/></ProductFormFeature></DescriptiveDetail></Product></ONIXMessage>",
+        ];
+        foreach (string xml in emptyCases)
+        {
+            using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+            using var reader = OnixFeedReader.Open(ms);
+            PublishingException ex = Assert.Throws<PublishingException>(() => reader.TryReadNextProduct(out _));
+            Assert.Equal(PublishingFailureKind.InvalidProfile, ex.FailureKind);
+        }
+
+        // Split-token partial-read stream: BufferSize=4096, max chunk=173 bytes, >3200-byte token.
+        string longTitle = new('T', 3600);
+        string longDesc = new('D', 3400);
+        string splitXml =
+            $"<ONIXMessage release=\"3.1\"><Product><RecordReference>SPLIT-1</RecordReference>"
+            + $"<DescriptiveDetail><TitleDetail><TitleElement><TitleText>{longTitle}</TitleText></TitleElement></TitleDetail>"
+            + $"<ProductFormFeature><ProductFormFeatureType>09</ProductFormFeatureType><ProductFormFeatureValue>00</ProductFormFeatureValue>"
+            + $"<ProductFormFeatureDescription>{longDesc}</ProductFormFeatureDescription></ProductFormFeature>"
+            + "</DescriptiveDetail></Product></ONIXMessage>";
+        using (var chunked = new ChunkedReadStream(Encoding.UTF8.GetBytes(splitXml), maxChunkBytes: 173))
+        using (var reader = OnixFeedReader.Open(chunked, new OnixFeedReaderOptions { BufferSize = 4096 }))
+        {
+            Assert.True(reader.TryReadNextProduct(out OnixProductRecord? rec));
+            Assert.NotNull(rec);
+            Assert.Equal("SPLIT-1", rec!.RecordReference);
+            Assert.Equal(longTitle, rec.Title);
+            Assert.Equal(longDesc, rec.FormFeatures[0].FeatureDescription);
+            Assert.False(reader.TryReadNextProduct(out _));
+        }
+    }
+
+    [Fact]
     public void DitaElementClassifier_MatchesExactTokensOnly()
     {
         Assert.True(DitaElementClassifier.HasClass("- topic/p ", "topic/p"));
@@ -281,6 +361,53 @@ public sealed class PublishingTests
     }
 
     [Fact]
+    public void DitaMapResolver_CrossDirectoryKeydefSubmapAndConkeyref_DoNotDoublePrependDirectory()
+    {
+        var content = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["main.ditamap"] = """
+                <map title="Root">
+                  <keydef keys="commonTopic" href="shared/common.dita#common"/>
+                  <keydef keys="subTopic" href="topics/ch1/t1.dita"/>
+                  <keydef keys="ext" href="https://evil.example/ext.dita" scope="external"/>
+                  <topicref href="sub/sub.ditamap" format="ditamap"/>
+                </map>
+                """u8.ToArray(),
+            ["sub/sub.ditamap"] = """
+                <map title="Sub">
+                  <topicref keyref="subTopic"/>
+                </map>
+                """u8.ToArray(),
+            ["shared/common.dita"] = """
+                <topic id="common"><title>Common</title><body><p id="note">Shared cross-dir text</p></body></topic>
+                """u8.ToArray(),
+            ["topics/ch1/t1.dita"] = """
+                <topic id="t1"><title>Chapter 1</title><body><p conkeyref="commonTopic/note"/></body></topic>
+                """u8.ToArray(),
+        };
+
+        var resolver = new DitaMapResolver(uri => content.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? b : null);
+        DitaResolvedMap map = resolver.Resolve("main.ditamap");
+        Assert.Single(map.Topics);
+        Assert.Equal("topics/ch1/t1.dita", map.Topics[0].ResolvedUri);
+        Assert.Contains("Shared cross-dir text", map.Topics[0].ResolvedText, StringComparison.Ordinal);
+
+        // External keydef referenced as topicref must still fail with NetworkSchemeProhibited.
+        var extContent = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["main.ditamap"] = """
+                <map>
+                  <keydef keys="ext" href="https://evil.example/ext.dita" scope="external"/>
+                  <topicref keyref="ext"/>
+                </map>
+                """u8.ToArray(),
+        };
+        var extResolver = new DitaMapResolver(uri => extContent.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? b : null);
+        PublishingException exNet = Assert.Throws<PublishingException>(() => extResolver.Resolve("main.ditamap"));
+        Assert.Equal(PublishingFailureKind.NetworkSchemeProhibited, exNet.FailureKind);
+    }
+
+    [Fact]
     public void DocBookAssemblyProcessor_OfflineXInclude_RelaxNg_Nvdl_AndAssemblyChecks()
     {
         const string catalogXml = """
@@ -321,7 +448,22 @@ public sealed class PublishingTests
 
         DocBookProcessResult ok = DocBookAssemblyProcessor.Process(bookXml, resolver, new DocBookProcessOptions { NvdlSchema = nvdl });
         Assert.True(ok.IsValid, string.Join("; ", ok.Diagnostics));
+        Assert.Null(ok.RelaxNgResult);
+        Assert.NotNull(ok.NvdlResult);
         Assert.Contains("Hello DocBook 5.2.", Encoding.UTF8.GetString(ok.ExpandedUtf8Bytes), StringComparison.Ordinal);
+
+        // Valid assembly with resource/@fileref resolved relative to opts.BaseUri directory.
+        byte[] relAssemblyXml = """
+            <assembly xmlns="http://docbook.org/ns/docbook" version="5.2">
+              <resources>
+                <resource xml:id="r1" fileref="ch1.xml"/>
+              </resources>
+              <structure>
+                <module resourceref="r1"/>
+              </structure>
+            </assembly>
+            """u8.ToArray();
+        Assert.True(DocBookAssemblyProcessor.Process(relAssemblyXml, resolver, new DocBookProcessOptions { BaseUri = "chapters/assembly.xml" }).IsValid);
 
         // Valid assembly.
         byte[] assemblyXml = """
@@ -420,5 +562,33 @@ public sealed class PublishingTests
         byte[] dtdInput = "<!DOCTYPE resource [<!ENTITY x \"bad\">]><resource xmlns=\"http://datacite.org/schema/kernel-4\"/>"u8.ToArray();
         PublishingException ex = Assert.Throws<PublishingException>(() => PublishingProfileValidator.Validate(dtdInput, PublishingProfileKind.DataCite46));
         Assert.Equal(PublishingFailureKind.DtdProhibited, ex.FailureKind);
+    }
+
+    private sealed class ChunkedReadStream(byte[] data, int maxChunkBytes) : Stream
+    {
+        private int _pos;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => data.Length;
+        public override long Position { get => _pos; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            int remaining = data.Length - _pos;
+            if (remaining <= 0)
+                return 0;
+
+            int toCopy = Math.Min(Math.Min(count, maxChunkBytes), remaining);
+            Buffer.BlockCopy(data, _pos, buffer, offset, toCopy);
+            _pos += toCopy;
+            return toCopy;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

@@ -341,6 +341,13 @@ public sealed class OnixFeedReader : IDisposable
         string? sentDateTime = null;
         string? defaultLang = null;
         string? defaultCcy = null;
+        bool seenSender = false;
+        bool seenSenderName = false;
+        bool seenContactName = false;
+        bool seenEmail = false;
+        bool seenSentDateTime = false;
+        bool seenDefaultLang = false;
+        bool seenDefaultCcy = false;
 
         while (NextToken())
         {
@@ -353,6 +360,7 @@ public sealed class OnixFeedReader : IDisposable
             int childDepth = _currentDepth;
             if (LocalNameEquals("Sender"u8) || LocalNameEquals("sender"u8))
             {
+                ThrowIfDuplicate(ref seenSender, "Sender");
                 while (NextToken())
                 {
                     if (_tokenType == XmlTokenType.EndElement && _currentDepth < childDepth)
@@ -360,21 +368,39 @@ public sealed class OnixFeedReader : IDisposable
                     if (_tokenType != XmlTokenType.StartElement)
                         continue;
                     if (LocalNameEquals("SenderName"u8) || LocalNameEquals("x298"u8))
-                        senderName ??= ReadSimpleText(_currentDepth);
+                    {
+                        ThrowIfDuplicate(ref seenSenderName, "SenderName");
+                        senderName = ReadSimpleText(_currentDepth);
+                    }
                     else if (LocalNameEquals("ContactName"u8) || LocalNameEquals("x299"u8))
-                        contactName ??= ReadSimpleText(_currentDepth);
+                    {
+                        ThrowIfDuplicate(ref seenContactName, "ContactName");
+                        contactName = ReadSimpleText(_currentDepth);
+                    }
                     else if (LocalNameEquals("EmailAddress"u8) || LocalNameEquals("j272"u8))
-                        email ??= ReadSimpleText(_currentDepth);
+                    {
+                        ThrowIfDuplicate(ref seenEmail, "EmailAddress");
+                        email = ReadSimpleText(_currentDepth);
+                    }
                     else
                         SkipElementBody(_currentDepth);
                 }
             }
             else if (LocalNameEquals("SentDateTime"u8) || LocalNameEquals("x307"u8))
-                sentDateTime ??= ReadSimpleText(_currentDepth);
+            {
+                ThrowIfDuplicate(ref seenSentDateTime, "SentDateTime");
+                sentDateTime = ReadSimpleText(_currentDepth);
+            }
             else if (LocalNameEquals("DefaultLanguageOfText"u8) || LocalNameEquals("m184"u8))
-                defaultLang ??= ReadSimpleText(_currentDepth);
+            {
+                ThrowIfDuplicate(ref seenDefaultLang, "DefaultLanguageOfText");
+                defaultLang = ReadSimpleText(_currentDepth);
+            }
             else if (LocalNameEquals("DefaultCurrencyCode"u8) || LocalNameEquals("m186"u8))
-                defaultCcy ??= ReadSimpleText(_currentDepth);
+            {
+                ThrowIfDuplicate(ref seenDefaultCcy, "DefaultCurrencyCode");
+                defaultCcy = ReadSimpleText(_currentDepth);
+            }
             else
                 SkipElementBody(_currentDepth);
         }
@@ -390,6 +416,10 @@ public sealed class OnixFeedReader : IDisposable
         string? productForm = null;
         string? title = null;
         string? pubStatus = null;
+        bool seenRecordRef = false;
+        bool seenNotifType = false;
+        bool seenDescriptiveDetail = false;
+        bool seenPublishingDetail = false;
         List<OnixProductIdentifier>? ids = null;
         List<OnixProductFormFeature>? features = null;
 
@@ -403,10 +433,12 @@ public sealed class OnixFeedReader : IDisposable
 
             if (LocalNameEquals("RecordReference"u8) || LocalNameEquals("a001"u8))
             {
+                ThrowIfDuplicate(ref seenRecordRef, "RecordReference");
                 recordRef = ReadSimpleText(_currentDepth);
             }
             else if (LocalNameEquals("NotificationType"u8) || LocalNameEquals("a002"u8))
             {
+                ThrowIfDuplicate(ref seenNotifType, "NotificationType");
                 notifType = ReadSimpleText(_currentDepth);
             }
             else if (LocalNameEquals("ProductIdentifier"u8) || LocalNameEquals("productidentifier"u8))
@@ -415,16 +447,25 @@ public sealed class OnixFeedReader : IDisposable
             }
             else if (LocalNameEquals("DescriptiveDetail"u8) || LocalNameEquals("descriptivedetail"u8))
             {
+                ThrowIfDuplicate(ref seenDescriptiveDetail, "DescriptiveDetail");
                 ReadDescriptiveDetail(_currentDepth, ref composition, ref productForm, ref title, ref features);
             }
             else if (LocalNameEquals("PublishingDetail"u8) || LocalNameEquals("publishingdetail"u8))
             {
+                ThrowIfDuplicate(ref seenPublishingDetail, "PublishingDetail");
                 ReadPublishingDetail(_currentDepth, ref pubStatus);
             }
             else
             {
                 SkipElementBody(_currentDepth);
             }
+        }
+
+        if (!seenRecordRef || string.IsNullOrWhiteSpace(recordRef))
+        {
+            throw new PublishingException(
+                PublishingFailureKind.InvalidProfile,
+                "ONIX <Product> is missing a non-empty <RecordReference> element.");
         }
 
         return CreateProduct(
@@ -442,6 +483,8 @@ public sealed class OnixFeedReader : IDisposable
     {
         string? idType = null;
         string? idValue = null;
+        bool seenIdType = false;
+        bool seenIdValue = false;
 
         while (NextToken())
         {
@@ -451,19 +494,36 @@ public sealed class OnixFeedReader : IDisposable
                 continue;
 
             if (LocalNameEquals("ProductIDType"u8) || LocalNameEquals("b221"u8))
+            {
+                ThrowIfDuplicate(ref seenIdType, "ProductIDType");
                 idType = ReadSimpleText(_currentDepth);
+            }
             else if (LocalNameEquals("IDValue"u8) || LocalNameEquals("b244"u8))
+            {
+                ThrowIfDuplicate(ref seenIdValue, "IDValue");
                 idValue = ReadSimpleText(_currentDepth);
+            }
             else
                 SkipElementBody(_currentDepth);
         }
 
-        if (idType is not null && idValue is not null)
+        if (!seenIdType || string.IsNullOrWhiteSpace(idType))
         {
-            ids ??= new List<OnixProductIdentifier>(2);
-            if (ids.Count < _options.MaxItemsPerProduct)
-                ids.Add(new OnixProductIdentifier(idType, idValue));
+            throw new PublishingException(
+                PublishingFailureKind.InvalidProfile,
+                "ONIX <ProductIdentifier> is missing a non-empty <ProductIDType> element.");
         }
+
+        if (!seenIdValue || string.IsNullOrWhiteSpace(idValue))
+        {
+            throw new PublishingException(
+                PublishingFailureKind.InvalidProfile,
+                "ONIX <ProductIdentifier> is missing a non-empty <IDValue> element.");
+        }
+
+        ids ??= new List<OnixProductIdentifier>(2);
+        if (ids.Count < _options.MaxItemsPerProduct)
+            ids.Add(new OnixProductIdentifier(idType, idValue));
     }
 
     private void ReadDescriptiveDetail(
@@ -473,6 +533,9 @@ public sealed class OnixFeedReader : IDisposable
         ref string? title,
         ref List<OnixProductFormFeature>? features)
     {
+        bool seenComposition = false;
+        bool seenProductForm = false;
+
         while (NextToken())
         {
             if (_tokenType == XmlTokenType.EndElement && _currentDepth < d)
@@ -482,10 +545,12 @@ public sealed class OnixFeedReader : IDisposable
 
             if (LocalNameEquals("ProductComposition"u8) || LocalNameEquals("b333"u8))
             {
+                ThrowIfDuplicate(ref seenComposition, "ProductComposition");
                 composition = ReadSimpleText(_currentDepth);
             }
             else if (LocalNameEquals("ProductForm"u8) || LocalNameEquals("b012"u8))
             {
+                ThrowIfDuplicate(ref seenProductForm, "ProductForm");
                 productForm = ReadSimpleText(_currentDepth);
             }
             else if (LocalNameEquals("TitleDetail"u8) || LocalNameEquals("titledetail"u8))
@@ -539,6 +604,9 @@ public sealed class OnixFeedReader : IDisposable
         string? fType = null;
         string? fVal = null;
         string? fDesc = null;
+        bool seenType = false;
+        bool seenVal = false;
+        bool seenDesc = false;
 
         while (NextToken())
         {
@@ -548,25 +616,40 @@ public sealed class OnixFeedReader : IDisposable
                 continue;
 
             if (LocalNameEquals("ProductFormFeatureType"u8) || LocalNameEquals("b334"u8))
+            {
+                ThrowIfDuplicate(ref seenType, "ProductFormFeatureType");
                 fType = ReadSimpleText(_currentDepth);
+            }
             else if (LocalNameEquals("ProductFormFeatureValue"u8) || LocalNameEquals("b335"u8))
+            {
+                ThrowIfDuplicate(ref seenVal, "ProductFormFeatureValue");
                 fVal = ReadSimpleText(_currentDepth);
+            }
             else if (LocalNameEquals("ProductFormFeatureDescription"u8) || LocalNameEquals("b336"u8))
+            {
+                ThrowIfDuplicate(ref seenDesc, "ProductFormFeatureDescription");
                 fDesc = ReadSimpleText(_currentDepth);
+            }
             else
                 SkipElementBody(_currentDepth);
         }
 
-        if (fType is not null)
+        if (!seenType || string.IsNullOrWhiteSpace(fType))
         {
-            features ??= new List<OnixProductFormFeature>(4);
-            if (features.Count < _options.MaxItemsPerProduct)
-                features.Add(new OnixProductFormFeature(fType, fVal, fDesc));
+            throw new PublishingException(
+                PublishingFailureKind.InvalidProfile,
+                "ONIX <ProductFormFeature> is missing a non-empty <ProductFormFeatureType> element.");
         }
+
+        features ??= new List<OnixProductFormFeature>(4);
+        if (features.Count < _options.MaxItemsPerProduct)
+            features.Add(new OnixProductFormFeature(fType, fVal, fDesc));
     }
 
     private void ReadPublishingDetail(int d, ref string? pubStatus)
     {
+        bool seenPubStatus = false;
+
         while (NextToken())
         {
             if (_tokenType == XmlTokenType.EndElement && _currentDepth < d)
@@ -575,10 +658,25 @@ public sealed class OnixFeedReader : IDisposable
                 continue;
 
             if (LocalNameEquals("PublishingStatus"u8) || LocalNameEquals("b394"u8))
+            {
+                ThrowIfDuplicate(ref seenPubStatus, "PublishingStatus");
                 pubStatus = ReadSimpleText(_currentDepth);
+            }
             else
                 SkipElementBody(_currentDepth);
         }
+    }
+
+    private static void ThrowIfDuplicate(ref bool seen, string elementName)
+    {
+        if (seen)
+        {
+            throw new PublishingException(
+                PublishingFailureKind.DuplicateDefinition,
+                $"Duplicate ONIX <{elementName}> element is prohibited.");
+        }
+
+        seen = true;
     }
 
     private string ReadSimpleText(int elemDepth)

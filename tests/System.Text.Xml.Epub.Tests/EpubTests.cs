@@ -246,6 +246,154 @@ public sealed class EpubTests
     }
 
     [Fact]
+    public void EncryptionXml_DuplicateEncryptionMethodAndSecondForbiddenCipherRef_RejectedFailClosed()
+    {
+        // Legacy algorithm followed by font obfuscation URI must NOT bypass legacy DRM rejection.
+        const string dupMethodXml = """
+            <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">
+                <EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/>
+                <EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>
+                <CipherData><CipherReference URI="EPUB/ch1.xhtml"/></CipherData>
+              </EncryptedData>
+            </encryption>
+            """;
+
+        using (MemoryStream stream = BuildBasicEpub(extraEntries: new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["META-INF/encryption.xml"] = Encoding.UTF8.GetBytes(dupMethodXml),
+        }))
+        {
+            using EpubPackage pkg = EpubPackage.Open(stream);
+            EpubValidationResult result = EpubValidator.Validate(pkg);
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_ENC_DUPLICATE_ALGORITHM", StringComparison.Ordinal));
+            Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_DRM_LEGACY_ALGORITHM_REJECTED", StringComparison.Ordinal));
+        }
+
+        // Duplicate CipherReference where the SECOND target is forbidden META-INF/container.xml.
+        const string dupCipherRefXml = """
+            <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">
+                <EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/>
+                <CipherData>
+                  <CipherReference URI="EPUB/ch1.xhtml"/>
+                  <CipherReference URI="META-INF/container.xml"/>
+                </CipherData>
+              </EncryptedData>
+            </encryption>
+            """;
+
+        using (MemoryStream stream = BuildBasicEpub(extraEntries: new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["META-INF/encryption.xml"] = Encoding.UTF8.GetBytes(dupCipherRefXml),
+        }))
+        {
+            using EpubPackage pkg = EpubPackage.Open(stream);
+            EpubValidationResult result = EpubValidator.Validate(pkg);
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_ENC_DUPLICATE_CIPHER_REF", StringComparison.Ordinal));
+            Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_ENC_FORBIDDEN_TARGET", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task SignaturesXml_AncestorDeclaredDsPrefix_VerifiesCleanly()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using RSA rsa = RSA.Create(2048);
+        var req = new CertificateRequest("CN=epub-prefix.example.invalid", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 cert = req.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+
+        byte[] opfBytes = Encoding.UTF8.GetBytes(DefaultOpf);
+        string digestB64 = Convert.ToBase64String(SHA256.HashData(opfBytes));
+        string certB64 = Convert.ToBase64String(cert.RawData);
+
+        // Canonical exclusive form of <ds:SignedInfo> with ds prefix declared ONLY on <signatures>.
+        string signedInfoInner =
+            "<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"></ds:CanonicalizationMethod>"
+            + "<ds:SignatureMethod Algorithm=\"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256\"></ds:SignatureMethod>"
+            + "<ds:Reference URI=\"EPUB/package.opf\">"
+            + "<ds:DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"></ds:DigestMethod>"
+            + $"<ds:DigestValue>{digestB64}</ds:DigestValue>"
+            + "</ds:Reference>";
+        string canonicalSignedInfo =
+            $"<ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">{signedInfoInner}</ds:SignedInfo>";
+        string sigValB64 = Convert.ToBase64String(rsa.SignData(Encoding.UTF8.GetBytes(canonicalSignedInfo), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+
+        string sigContainer =
+            "<signatures xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">"
+            + "<ds:Signature>"
+            + $"<ds:SignedInfo>{signedInfoInner}</ds:SignedInfo>"
+            + $"<ds:SignatureValue>{sigValB64}</ds:SignatureValue>"
+            + $"<ds:KeyInfo><ds:X509Data><ds:X509Certificate>{certB64}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>"
+            + "</ds:Signature>"
+            + "</signatures>";
+
+        using MemoryStream stream = BuildEpub(entries =>
+        {
+            entries["META-INF/container.xml"] = Encoding.UTF8.GetBytes(DefaultContainerXml);
+            entries["META-INF/signatures.xml"] = Encoding.UTF8.GetBytes(sigContainer);
+            entries["EPUB/package.opf"] = opfBytes;
+            entries["EPUB/nav.xhtml"] = Encoding.UTF8.GetBytes(DefaultNav);
+            entries["EPUB/ch1.xhtml"] = Encoding.UTF8.GetBytes(DefaultChapter);
+            entries["EPUB/ch1.smil"] = Encoding.UTF8.GetBytes(DefaultSmil);
+            entries["EPUB/audio/ch1.mp3"] = [0x49, 0x44, 0x33, 0x03];
+        });
+
+        using EpubPackage pkg = EpubPackage.Open(stream);
+        EpubValidationResult ok = await EpubValidator.ValidateAsync(pkg, new EpubValidationOptions
+        {
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert]),
+        });
+        Assert.True(ok.IsValid, string.Join("; ", ok.Diagnostics));
+        Assert.Equal(1, ok.VerifiedSignatureCount);
+    }
+
+    [Fact]
+    public void SvgSanitizer_InlineSvgWithAncestorDeclaredSvgAndXlinkPrefixes_StripsUnsafeContent()
+    {
+        const string xhtmlWithAncestorPrefixes = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml"
+                  xmlns:svg="http://www.w3.org/2000/svg"
+                  xmlns:xlink="http://www.w3.org/1999/xlink"
+                  xml:lang="en">
+              <head><title>Prefixed SVG</title></head>
+              <body>
+                <svg:svg viewBox="0 0 10 10">
+                  <svg:script>alert(1)</svg:script>
+                  <svg:a xlink:href="javascript:alert(2)"><svg:circle cx="5" cy="5" r="4"/></svg:a>
+                </svg:svg>
+              </body>
+            </html>
+            """;
+
+        using MemoryStream stream = BuildBasicEpub(chapterOverride: xhtmlWithAncestorPrefixes);
+        using EpubPackage pkg = EpubPackage.Open(stream);
+        EpubValidationResult result = EpubValidator.Validate(pkg);
+
+        Assert.True(result.IsValid, string.Join("; ", result.Diagnostics));
+        Assert.True(result.SanitizedSvgs.TryGetValue("EPUB/ch1.xhtml#svg1", out var report));
+        Assert.True(report.StrippedElementCount >= 1);
+        Assert.True(report.BlockedUriCount >= 1);
+        Assert.DoesNotContain(result.Diagnostics, d => string.Equals(d.Code, "EPUB_SVG_SANITIZATION_FAILED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Opf_ManifestHrefWithFragment_Rejected()
+    {
+        string fragOpf = DefaultOpf.Replace("href=\"ch1.xhtml\"", "href=\"ch1.xhtml#sec1\"", StringComparison.Ordinal);
+        using MemoryStream stream = BuildBasicEpub(opfOverride: fragOpf);
+        using EpubPackage pkg = EpubPackage.Open(stream);
+        EpubValidationResult result = EpubValidator.Validate(pkg);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_MANIFEST_INVALID_HREF", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void SignaturesXml_Sha1DigestAndRsaSha1_RejectedFailClosed()
     {
         const string legacySig = """
@@ -417,12 +565,6 @@ public sealed class EpubTests
         Assert.Equal(EpubFailureKind.InvalidMimetype, exMime.FailureKind);
 
         // 2. ZIP-slip entry.
-        var zipSlip = new MemoryStream();
-        using (var writer = XmlZipPackageWriter.Create(zipSlip, leaveOpen: true))
-        {
-            writer.WriteStoredFirstEntry("application/epub+zip");
-            writer.AddEntry("META-INF/container.xml", Encoding.UTF8.GetBytes(DefaultContainerXml));
-        }
         using (var raw = new MemoryStream())
         {
             BuildZipWithRawEntryName("../escape.xhtml", Encoding.UTF8.GetBytes("x"), raw);
