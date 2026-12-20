@@ -540,16 +540,20 @@ public sealed class TtmlDocument
             {
                 ParseMetadata(ref reader, ref hasCurrent, ns, ref attrBag, ref state);
             }
+            else if (local.SequenceEqual("resources"u8) && IsTtmlNs(ns, prefix))
+            {
+                ParseResources(ref reader, ref hasCurrent, ns, ref attrBag, ref state);
+            }
             else if (local.SequenceEqual("font"u8))
             {
                 state.HasFontElement = true;
                 if (!string.IsNullOrEmpty(attrBag.Src))
                     state.ExternalFonts.Add(attrBag.Src);
-                SkipElementBody(ref reader, ref hasCurrent, ns, ref attrBag, ref state);
+                SkipElementBody(ref reader, ref hasCurrent, ns, ref attrBag, ref state, scanFonts: true);
             }
             else
             {
-                SkipElementBody(ref reader, ref hasCurrent, ns, ref attrBag, ref state);
+                SkipElementBody(ref reader, ref hasCurrent, ns, ref attrBag, ref state, scanFonts: true);
             }
 
             ns.PopScope();
@@ -586,6 +590,49 @@ public sealed class TtmlDocument
                     state.HasFontElement = true;
                     if (!string.IsNullOrEmpty(attrBag.Src))
                         state.ExternalFonts.Add(attrBag.Src);
+                }
+                else if (local.SequenceEqual("source"u8) && !string.IsNullOrEmpty(attrBag.Src))
+                {
+                    state.ExternalFonts.Add(attrBag.Src);
+                }
+                depth++;
+                continue;
+            }
+            if (reader.TokenType == XmlTokenType.EndElement)
+            {
+                depth--;
+                if (depth > 0)
+                    ns.PopScope();
+            }
+            hasCurrent = reader.Read();
+        }
+    }
+
+    private static void ParseResources(
+        ref Utf8XmlReader reader,
+        ref bool hasCurrent,
+        Utf8XmlNamespaceResolver ns,
+        ref AttributeBag attrBag,
+        ref ParseState state)
+    {
+        int depth = 1;
+        while (depth > 0 && hasCurrent)
+        {
+            if (reader.TokenType == XmlTokenType.StartElement)
+            {
+                ReadOnlySpan<byte> local = reader.LocalNameSpan;
+                ns.PushScope();
+                hasCurrent = ReadAttributes(ref reader, ns, ref attrBag);
+                TrackGlobalAttrFlags(in attrBag, ref state);
+                if (local.SequenceEqual("font"u8))
+                {
+                    state.HasFontElement = true;
+                    if (!string.IsNullOrEmpty(attrBag.Src))
+                        state.ExternalFonts.Add(attrBag.Src);
+                }
+                else if (local.SequenceEqual("source"u8) && !string.IsNullOrEmpty(attrBag.Src))
+                {
+                    state.ExternalFonts.Add(attrBag.Src);
                 }
                 depth++;
                 continue;
@@ -933,8 +980,8 @@ public sealed class TtmlDocument
         List<TtmlSpan>? spans = null;
 
         int depth = 1;
-        // Stack tracks active span style/space only when spans actually exist.
-        SpanFrame topFrame = new(cueStyle, cueSpace, IsSpan: false);
+        // Stack tracks each span frame's exact open depth so nested unknown elements never leak styles.
+        SpanFrame topFrame = new(cueStyle, cueSpace, IsSpan: false, OpenDepth: 1);
         Stack<SpanFrame>? spanStack = null;
 
         while (depth > 0 && hasCurrent)
@@ -984,7 +1031,7 @@ public sealed class TtmlDocument
                     spanStack.Push(topFrame);
                     IReadOnlyDictionary<string, string> childStyle = CombineStyles(topFrame.Styles, attrBag.StyleIds, attrBag.TtsStyles, ref state);
                     bool childSpace = ResolvePreserveSpace(attrBag.XmlSpace, topFrame.PreserveSpace);
-                    topFrame = new SpanFrame(childStyle, childSpace, IsSpan: true);
+                    topFrame = new SpanFrame(childStyle, childSpace, IsSpan: true, OpenDepth: depth + 1);
                 }
 
                 depth++;
@@ -996,7 +1043,7 @@ public sealed class TtmlDocument
                 if (depth > 0)
                 {
                     ns.PopScope();
-                    if (spanStack is not null && spanStack.Count > 0 && depth <= spanStack.Count)
+                    if (spanStack is not null && spanStack.Count > 0 && depth < topFrame.OpenDepth)
                         topFrame = spanStack.Pop();
                 }
             }
@@ -1453,16 +1500,31 @@ public sealed class TtmlDocument
         ref bool hasCurrent,
         Utf8XmlNamespaceResolver ns,
         ref AttributeBag attrBag,
-        ref ParseState state)
+        ref ParseState state,
+        bool scanFonts = false)
     {
         int depth = 1;
         while (depth > 0 && hasCurrent)
         {
             if (reader.TokenType == XmlTokenType.StartElement)
             {
+                ReadOnlySpan<byte> local = reader.LocalNameSpan;
                 ns.PushScope();
                 hasCurrent = ReadAttributes(ref reader, ns, ref attrBag);
                 TrackGlobalAttrFlags(in attrBag, ref state);
+                if (scanFonts)
+                {
+                    if (local.SequenceEqual("font"u8))
+                    {
+                        state.HasFontElement = true;
+                        if (!string.IsNullOrEmpty(attrBag.Src))
+                            state.ExternalFonts.Add(attrBag.Src);
+                    }
+                    else if (local.SequenceEqual("source"u8) && !string.IsNullOrEmpty(attrBag.Src))
+                    {
+                        state.ExternalFonts.Add(attrBag.Src);
+                    }
+                }
                 depth++;
                 continue;
             }
@@ -1510,7 +1572,7 @@ public sealed class TtmlDocument
             throw new ArgumentOutOfRangeException(nameof(options), "MaxBase64Bytes cannot be negative.");
     }
 
-    private readonly record struct SpanFrame(IReadOnlyDictionary<string, string> Styles, bool PreserveSpace, bool IsSpan);
+    private readonly record struct SpanFrame(IReadOnlyDictionary<string, string> Styles, bool PreserveSpace, bool IsSpan, int OpenDepth);
 
     private struct AttributeBag(int maxAttributes)
     {

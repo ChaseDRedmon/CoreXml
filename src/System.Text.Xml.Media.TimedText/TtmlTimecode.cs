@@ -280,10 +280,38 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
     {
         Int128 ld = Denominator == 0 ? 1 : Denominator;
         Int128 rd = other.Denominator == 0 ? 1 : other.Denominator;
-        Int128 g = Gcd(ld, rd);
-        Int128 lhs = Numerator * (rd / g);
-        Int128 rhs = other.Numerator * (ld / g);
-        return lhs.CompareTo(rhs);
+        int signL = Numerator.CompareTo(0);
+        int signR = other.Numerator.CompareTo(0);
+        if (signL != signR)
+            return signL.CompareTo(signR);
+        if (signL == 0)
+            return 0;
+
+        int mag = ComparePositiveRationals(AbsToUInt128(Numerator), AbsToUInt128(ld), AbsToUInt128(other.Numerator), AbsToUInt128(rd));
+        return signL > 0 ? mag : -mag;
+    }
+
+    private static UInt128 AbsToUInt128(Int128 v) =>
+        v < 0 ? unchecked((UInt128)(-(v + 1)) + 1) : (UInt128)v;
+
+    private static int ComparePositiveRationals(UInt128 a, UInt128 b, UInt128 c, UInt128 d)
+    {
+        while (true)
+        {
+            UInt128 q1 = a / b;
+            UInt128 q2 = c / d;
+            if (q1 != q2)
+                return q1.CompareTo(q2);
+            UInt128 r1 = a % b;
+            UInt128 r2 = c % d;
+            if (r1 == 0 && r2 == 0)
+                return 0;
+            if (r1 == 0)
+                return -1;
+            if (r2 == 0)
+                return 1;
+            (a, b, c, d) = (d, r2, b, r1);
+        }
     }
 
     /// <inheritdoc/>
@@ -370,26 +398,36 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
             return false;
         }
 
-        // Offset-time expression ending in metric: h, m, s, ms, f, t
-        if (span.EndsWith("ms", StringComparison.Ordinal))
-            return TryParseOffset(span[..^2], 1, 1000, context, isFrames: false, isTicks: false, out result, out errorCode, out errorMessage);
-
-        char last = span[^1];
-        if (last is 'h' or 'm' or 's' or 'f' or 't')
+        try
         {
-            return last switch
-            {
-                'h' => TryParseOffset(span[..^1], 3600, 1, context, false, false, out result, out errorCode, out errorMessage),
-                'm' => TryParseOffset(span[..^1], 60, 1, context, false, false, out result, out errorCode, out errorMessage),
-                's' => TryParseOffset(span[..^1], 1, 1, context, false, false, out result, out errorCode, out errorMessage),
-                'f' => TryParseOffset(span[..^1], 1, 1, context, true, false, out result, out errorCode, out errorMessage),
-                't' => TryParseOffset(span[..^1], 1, 1, context, false, true, out result, out errorCode, out errorMessage),
-                _ => false,
-            };
-        }
+            // Offset-time expression ending in metric: h, m, s, ms, f, t
+            if (span.EndsWith("ms", StringComparison.Ordinal))
+                return TryParseOffset(span[..^2], 1, 1000, context, isFrames: false, isTicks: false, out result, out errorCode, out errorMessage);
 
-        // Clock-time expression: HH:MM:SS[.frac] or HH:MM:SS[:;]FF[.SF]
-        return TryParseClockTime(span, context, out result, out errorCode, out errorMessage);
+            char last = span[^1];
+            if (last is 'h' or 'm' or 's' or 'f' or 't')
+            {
+                return last switch
+                {
+                    'h' => TryParseOffset(span[..^1], 3600, 1, context, false, false, out result, out errorCode, out errorMessage),
+                    'm' => TryParseOffset(span[..^1], 60, 1, context, false, false, out result, out errorCode, out errorMessage),
+                    's' => TryParseOffset(span[..^1], 1, 1, context, false, false, out result, out errorCode, out errorMessage),
+                    'f' => TryParseOffset(span[..^1], 1, 1, context, true, false, out result, out errorCode, out errorMessage),
+                    't' => TryParseOffset(span[..^1], 1, 1, context, false, true, out result, out errorCode, out errorMessage),
+                    _ => false,
+                };
+            }
+
+            // Clock-time expression: HH:MM:SS[.frac] or HH:MM:SS[:;]FF[.SF]
+            return TryParseClockTime(span, context, out result, out errorCode, out errorMessage);
+        }
+        catch (OverflowException)
+        {
+            result = Zero;
+            errorCode = "TTML_TIMECODE_OVERFLOW";
+            errorMessage = $"TTML time expression '{span.ToString()}' overflows exact rational bounds.";
+            return false;
+        }
     }
 
     private static bool TryParseOffset(
@@ -443,18 +481,11 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         errorCode = null;
         errorMessage = null;
 
-        if (span.Length < 8 || span[2] != ':' || span[5] != ':')
-        {
-            errorCode = "TTML_INVALID_CLOCK_TIME";
-            errorMessage = $"Invalid TTML clock time expression '{span.ToString()}'.";
-            return false;
-        }
-
         int colonIdx = span.IndexOf(':');
         if (colonIdx < 2 || !TryParseNonNegativeLong(span[..colonIdx], out long hh))
         {
             errorCode = "TTML_INVALID_CLOCK_TIME";
-            errorMessage = "Invalid hours component in TTML clock time.";
+            errorMessage = $"Invalid TTML clock time expression '{span.ToString()}'.";
             return false;
         }
 

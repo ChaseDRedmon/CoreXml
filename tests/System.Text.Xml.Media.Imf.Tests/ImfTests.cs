@@ -297,4 +297,83 @@ public sealed class ImfTests
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
+
+    [Fact]
+    public void Regression_ExtensionElements_DanglingSymlink_PrefixConfusion_MultiChunk_AndDtd()
+    {
+        string root = CreateTempDir();
+        string sibling = root + "2";
+        Directory.CreateDirectory(sibling);
+        try
+        {
+            // #2: Unknown extension elements inside AssetList must not truncate later PKL/ASSETMAP entries.
+            byte[] pklXml = Encoding.UTF8.GetBytes("""
+                <PackingList xmlns="http://www.smpte-ra.org/schemas/2067-2/2020/PKL">
+                  <Id>urn:uuid:11111111-1111-1111-1111-111111111111</Id>
+                  <AssetList>
+                    <Asset><Id>urn:uuid:a1</Id><Hash>AAAA</Hash><Size>1</Size><Type>application/mxf</Type></Asset>
+                    <VendorExt><Nested>ignore</Nested></VendorExt>
+                    <Asset><Id>urn:uuid:a2</Id><Hash>BBBB</Hash><Size>2</Size><Type>application/mxf</Type></Asset>
+                  </AssetList>
+                </PackingList>
+                """);
+            ImfPackingList pkl = ImfPackageReader.ReadPackingList(pklXml);
+            Assert.Equal(2, pkl.Assets.Count);
+            Assert.Equal("urn:uuid:a2", pkl.Assets[1].Id);
+
+            byte[] amXml = Encoding.UTF8.GetBytes("""
+                <AssetMap xmlns="http://www.smpte-ra.org/schemas/429-9/2007/AM">
+                  <Id>urn:uuid:00000000-0000-0000-0000-000000000000</Id>
+                  <AssetList>
+                    <Asset><Id>urn:uuid:a1</Id><ChunkList><Chunk><Path>c1.bin</Path></Chunk></ChunkList></Asset>
+                    <Extension><Child/></Extension>
+                    <Asset><Id>urn:uuid:a2</Id><ChunkList><Chunk><Path>c2.bin</Path></Chunk></ChunkList></Asset>
+                  </AssetList>
+                </AssetMap>
+                """);
+            ImfAssetMap am = ImfPackageReader.ReadAssetMap(amXml);
+            Assert.Equal(2, am.Assets.Count);
+
+            // #6 & #10: Dangling symlink rejected + sibling prefix confusion (/imp vs /imp2) rejected.
+            string dangling = Path.Combine(root, "dangling.mxf");
+            File.CreateSymbolicLink(dangling, Path.Combine(sibling, "does-not-exist.mxf"));
+            Assert.Equal("IMF_SYMLINK_REJECTED",
+                Assert.Throws<ImfException>(() => ImfPackageReader.ResolveAssetPath(root, "dangling.mxf")).ErrorCode);
+            string siblingName = Path.GetFileName(sibling);
+            Assert.Throws<ImfException>(() => ImfPackageReader.ResolveAssetPath(root, $"../{siblingName}/x.mxf"));
+
+            // #7: Multi-chunk Offset/Length fixity hashing, malformed Base64, and SHA-1 size check.
+            File.WriteAllBytes(Path.Combine(root, "chunk1.bin"), Encoding.ASCII.GetBytes("XXHELLO"));
+            File.WriteAllBytes(Path.Combine(root, "chunk2.bin"), Encoding.ASCII.GetBytes("WORLDZZ"));
+            byte[] expectedCombined = Encoding.ASCII.GetBytes("HELLOWORLD");
+            string sha256B64 = Convert.ToBase64String(SHA256.HashData(expectedCombined));
+            var multiMap = new ImfAssetMap("am", null, "c", 1, null, "i", [
+                new ImfAssetEntry("multi", false, [new ImfChunk("chunk1.bin", 1, Offset: 2, Length: 5), new ImfChunk("chunk2.bin", 1, Offset: 0, Length: 5)]),
+            ]);
+            var multiPklAsset = new ImfPackingListAsset("multi", null, sha256B64, "http://www.w3.org/2001/04/xmlenc#sha256", 10, "application/octet-stream", null);
+            ImfAssetVerificationResult multiOk = ImfIntegrityVerifier.VerifyPackingListAsset(root, multiMap, multiPklAsset);
+            Assert.True(multiOk.IsValid);
+            Assert.Equal(10, multiOk.BytesHashed);
+
+            var badB64Asset = multiPklAsset with { HashBase64 = "!!!not-base64!!!" };
+            Assert.Equal("IMF_INVALID_HASH_BASE64", ImfIntegrityVerifier.VerifyPackingListAsset(root, multiMap, badB64Asset).FailureReason);
+
+#pragma warning disable CA5350 // Intentional test of legacy SHA-1 size check enforcement.
+            string sha1B64 = Convert.ToBase64String(SHA1.HashData(expectedCombined));
+#pragma warning restore CA5350
+            var sha1WrongSize = new ImfPackingListAsset("multi", null, sha1B64, "http://www.w3.org/2000/09/xmldsig#sha1", 99, "application/octet-stream", null);
+            ImfAssetVerificationResult sha1SizeRes = ImfIntegrityVerifier.VerifyPackingListAsset(root, multiMap, sha1WrongSize, new ImfOptions { AllowLegacySha1BitRotCheck = true });
+            Assert.False(sha1SizeRes.IsValid);
+            Assert.Equal("IMF_SIZE_MISMATCH", sha1SizeRes.FailureReason);
+
+            // #9 & #10: DTD/XXE refused with ImfException (IMF_MALFORMED_XML).
+            byte[] dtdXml = Encoding.UTF8.GetBytes("<!DOCTYPE PackingList [<!ENTITY e \"x\">]><PackingList/>");
+            Assert.Equal("IMF_MALFORMED_XML", Assert.Throws<ImfException>(() => ImfPackageReader.ReadPackingList(dtdXml)).ErrorCode);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(sibling, recursive: true);
+        }
+    }
 }

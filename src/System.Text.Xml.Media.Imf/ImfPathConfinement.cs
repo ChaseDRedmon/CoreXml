@@ -58,36 +58,35 @@ internal static class ImfPathConfinement
         if (!combined.StartsWith(canonicalRootWithSep, comp))
             throw new ImfException("IMF_PATH_ESCAPE", $"IMP asset path '{relativePath}' escapes the canonical IMP root directory.");
 
-        // Walk every component below the root to block symlink / reparse point escapes.
+        // Walk every component below the root to block symlink / reparse point escapes (including dangling symlinks).
         string current = canonicalRootWithSep.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         for (int i = 0; i < segments.Length; i++)
         {
             current = Path.Combine(current, segments[i]);
             bool isLeaf = i == segments.Length - 1;
-            if (isLeaf)
-            {
-                if (File.Exists(current))
-                {
-                    var fi = new FileInfo(current);
-                    if (fi.LinkTarget is not null || fi.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        throw new ImfException("IMF_SYMLINK_REJECTED", $"IMP asset path '{relativePath}' resolves to a symbolic link or reparse point.");
-                }
-                else if (Directory.Exists(current))
-                {
-                    var di = new DirectoryInfo(current);
-                    if (di.LinkTarget is not null || di.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        throw new ImfException("IMF_SYMLINK_REJECTED", $"IMP asset path '{relativePath}' resolves to a symlinked directory.");
-                }
-            }
-            else if (Directory.Exists(current))
-            {
-                var di = new DirectoryInfo(current);
-                if (di.LinkTarget is not null || di.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    throw new ImfException("IMF_SYMLINK_REJECTED", $"IMP asset path '{relativePath}' traverses a symbolic link or reparse point directory.");
-            }
+            RejectIfSymlinkOrReparsePoint(current, relativePath, isLeaf);
         }
 
         return combined;
+    }
+
+    private static void RejectIfSymlinkOrReparsePoint(string fullPath, string relativePath, bool isLeaf)
+    {
+        // FileInfo.LinkTarget / Attributes work on dangling symlinks without requiring File.Exists/Directory.Exists.
+        var fi = new FileInfo(fullPath);
+        if (fi.LinkTarget is not null)
+        {
+            string kind = isLeaf ? "symbolic link or reparse point" : "symbolic link or reparse point directory";
+            throw new ImfException("IMF_SYMLINK_REJECTED", $"IMP asset path '{relativePath}' resolves to a {kind}.");
+        }
+
+        var di = new DirectoryInfo(fullPath);
+        if (di.LinkTarget is not null)
+            throw new ImfException("IMF_SYMLINK_REJECTED", $"IMP asset path '{relativePath}' traverses a symbolic link or reparse point directory.");
+
+        FileAttributes attrs = fi.Attributes;
+        if (attrs != (FileAttributes)(-1) && attrs.HasFlag(FileAttributes.ReparsePoint))
+            throw new ImfException("IMF_SYMLINK_REJECTED", $"IMP asset path '{relativePath}' resolves to a symbolic link or reparse point.");
     }
 
     internal static string EnsureTrailingSeparator(string path) =>

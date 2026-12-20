@@ -217,19 +217,36 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
         if (utf8.Length > opts.MaxDocumentBytes)
             throw new XmlLinkingException(XmlLinkingFailureKind.LimitExceeded, "DASH_XLINK_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"Remote DASH target '{uri}' exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."), uri);
 
-        // Remote XLink target may be either a standalone <Period> fragment or an <MPD> wrapping Periods.
-        string text = System.Text.Encoding.UTF8.GetString(utf8).TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
-        if (text.StartsWith("<Period", StringComparison.Ordinal) || text.Contains("<Period ", StringComparison.Ordinal) && !text.Contains("<MPD", StringComparison.Ordinal))
-        {
-            string wrapped = $"<MPD xmlns=\"{DashMpd.MpdNamespace}\" type=\"static\">{text}</MPD>";
-            return DashMpdReader.Read(wrapped, opts);
-        }
-
         try
         {
+            // Inspect root element via Utf8XmlReader so XML prologs/comments/declarations are skipped cleanly.
+            var peekReader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
+            {
+                SkipComments = true,
+                SkipProcessingInstructions = true,
+                SkipWhitespace = true,
+                MaxDepth = Math.Max(1, opts.MaxDepth),
+                MaxAttributes = Math.Max(1, opts.MaxAttributesPerElement),
+            }));
+            while (peekReader.Read() && peekReader.TokenType != XmlTokenType.StartElement) { }
+
+            if (peekReader.TokenType == XmlTokenType.StartElement && peekReader.LocalNameSpan.SequenceEqual("Period"u8))
+            {
+                int rootStartByte = checked((int)peekReader.TokenStartIndex);
+                ReadOnlySpan<byte> periodSlice = utf8[rootStartByte..];
+                ReadOnlySpan<byte> prefix = "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"static\">"u8;
+                ReadOnlySpan<byte> suffix = "</MPD>"u8;
+                byte[] wrapped = new byte[prefix.Length + periodSlice.Length + suffix.Length];
+                prefix.CopyTo(wrapped);
+                periodSlice.CopyTo(wrapped.AsSpan(prefix.Length));
+                suffix.CopyTo(wrapped.AsSpan(prefix.Length + periodSlice.Length));
+                DashLimits wrapperOpts = opts with { MaxDocumentBytes = Math.Max(opts.MaxDocumentBytes, wrapped.Length) };
+                return DashMpdReader.Read(wrapped, wrapperOpts);
+            }
+
             return DashMpdReader.Read(utf8, opts);
         }
-        catch (DashException ex)
+        catch (Exception ex) when (ex is DashException or XmlProcessingException)
         {
             throw new XmlLinkingException(XmlLinkingFailureKind.InvalidDocument, "DASH_XLINK_INVALID_TARGET", $"Invalid remote DASH target '{uri}': {ex.Message}", uri, ex);
         }

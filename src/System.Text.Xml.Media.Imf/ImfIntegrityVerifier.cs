@@ -143,32 +143,115 @@ public static class ImfIntegrityVerifier
         if (entry is null || entry.Chunks.Count == 0)
             return new ImfAssetVerificationResult(pklAsset.Id, false, false, "IMF_ASSET_MISSING_FROM_ASSETMAP", 0, pklAsset.HashBase64, null);
 
-        string resolvedPath = ImfPathConfinement.ResolveUnderCanonicalRoot(rootWithSep, entry.Chunks[0].Path);
-        if (!File.Exists(resolvedPath))
-            return new ImfAssetVerificationResult(pklAsset.Id, false, false, "IMF_ASSET_FILE_NOT_FOUND", 0, pklAsset.HashBase64, null);
+        // Confine every chunk path before opening any file.
+        string[] resolvedPaths = new string[entry.Chunks.Count];
+        for (int c = 0; c < entry.Chunks.Count; c++)
+        {
+            ImfChunk chunk = entry.Chunks[c];
+            if (chunk.Offset < 0 || chunk.Length < 0)
+                return new ImfAssetVerificationResult(pklAsset.Id, false, false, "IMF_INVALID_CHUNK_RANGE", 0, pklAsset.HashBase64, null);
+            resolvedPaths[c] = ImfPathConfinement.ResolveUnderCanonicalRoot(rootWithSep, chunk.Path);
+            if (!File.Exists(resolvedPaths[c]))
+                return new ImfAssetVerificationResult(pklAsset.Id, false, false, "IMF_ASSET_FILE_NOT_FOUND", 0, pklAsset.HashBase64, null);
+        }
 
+        byte[] expected;
         bool isLegacySha1 = string.Equals(pklAsset.HashAlgorithmUri, Sha1Uri, StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            expected = Convert.FromBase64String(pklAsset.HashBase64.Trim());
+        }
+        catch (FormatException)
+        {
+            return new ImfAssetVerificationResult(pklAsset.Id, false, isLegacySha1, "IMF_INVALID_HASH_BASE64", 0, pklAsset.HashBase64, null);
+        }
+
+        int bufSize = Math.Clamp(opts.HashBufferBytes, 4096, 16 * 1024 * 1024);
         if (isLegacySha1)
         {
             if (!opts.AllowLegacySha1BitRotCheck)
                 return new ImfAssetVerificationResult(pklAsset.Id, false, true, "IMF_SHA1_REJECTED_BY_DEFAULT", 0, pklAsset.HashBase64, null);
 
-            using FileStream fsLegacy = new(resolvedPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.SequentialScan);
-            bool ok = VerifyLegacySha1BitRotNonCryptographic(fsLegacy, pklAsset.HashBase64, acknowledgeNonCryptographicUse: true, opts, cancellationToken);
-            return new ImfAssetVerificationResult(pklAsset.Id, ok, true, ok ? null : "IMF_HASH_MISMATCH", fsLegacy.Length, pklAsset.HashBase64, null);
+#pragma warning disable CA5350 // Explicitly isolated opt-in non-cryptographic SHA-1 bit-rot verification.
+            using var legacyHasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+#pragma warning restore CA5350
+            long legacyBytes = FeedChunks(resolvedPaths, entry.Chunks, legacyHasher, bufSize, out bool legacyShortRead, cancellationToken);
+            if (legacyShortRead || (pklAsset.Size >= 0 && legacyBytes != pklAsset.Size))
+                return new ImfAssetVerificationResult(pklAsset.Id, false, true, "IMF_SIZE_MISMATCH", legacyBytes, pklAsset.HashBase64, null);
+
+            byte[] legacyActual = legacyHasher.GetHashAndReset();
+            bool ok = CryptographicOperations.FixedTimeEquals(legacyActual, expected);
+            return new ImfAssetVerificationResult(pklAsset.Id, ok, true, ok ? null : "IMF_HASH_MISMATCH", legacyBytes, pklAsset.HashBase64, Convert.ToBase64String(legacyActual));
         }
 
         if (!TryParseCryptoAlgorithm(pklAsset.HashAlgorithmUri, out ImfHashAlgorithm alg))
             return new ImfAssetVerificationResult(pklAsset.Id, false, false, "IMF_UNSUPPORTED_HASH_ALGORITHM", 0, pklAsset.HashBase64, null);
 
-        using FileStream fs = new(resolvedPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.SequentialScan);
-        ImfDigestResult digest = ComputeAssetDigest(fs, alg, opts, cancellationToken);
-        if (pklAsset.Size >= 0 && digest.BytesHashed != pklAsset.Size)
-            return new ImfAssetVerificationResult(pklAsset.Id, false, false, "IMF_SIZE_MISMATCH", digest.BytesHashed, pklAsset.HashBase64, digest.Base64Digest);
+        using IncrementalHash hasher = IncrementalHash.CreateHash(ToHashAlgorithmName(alg));
+        long totalBytes = FeedChunks(resolvedPaths, entry.Chunks, hasher, bufSize, out bool shortRead, cancellationToken);
+        byte[] actual = hasher.GetHashAndReset();
+        string actualBase64 = Convert.ToBase64String(actual);
+        if (shortRead || (pklAsset.Size >= 0 && totalBytes != pklAsset.Size))
+            return new ImfAssetVerificationResult(pklAsset.Id, false, false, "IMF_SIZE_MISMATCH", totalBytes, pklAsset.HashBase64, actualBase64);
 
-        byte[] expected = Convert.FromBase64String(pklAsset.HashBase64.Trim());
-        bool match = CryptographicOperations.FixedTimeEquals(digest.Digest.Span, expected);
-        return new ImfAssetVerificationResult(pklAsset.Id, match, false, match ? null : "IMF_HASH_MISMATCH", digest.BytesHashed, pklAsset.HashBase64, digest.Base64Digest);
+        bool match = CryptographicOperations.FixedTimeEquals(actual, expected);
+        return new ImfAssetVerificationResult(pklAsset.Id, match, false, match ? null : "IMF_HASH_MISMATCH", totalBytes, pklAsset.HashBase64, actualBase64);
+    }
+
+    private static long FeedChunks(
+        string[] resolvedPaths,
+        IReadOnlyList<ImfChunk> chunks,
+        IncrementalHash hasher,
+        int bufSize,
+        out bool shortRead,
+        CancellationToken cancellationToken)
+    {
+        shortRead = false;
+        long totalBytes = 0;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufSize);
+        try
+        {
+            for (int c = 0; c < chunks.Count; c++)
+            {
+                ImfChunk chunk = chunks[c];
+                using FileStream fs = new(resolvedPaths[c], FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.SequentialScan);
+                if (chunk.Offset is { } offset)
+                {
+                    if (offset > fs.Length)
+                    {
+                        shortRead = true;
+                        return totalBytes;
+                    }
+                    fs.Seek(offset, SeekOrigin.Begin);
+                }
+
+                long? remaining = chunk.Length;
+                while (remaining is null || remaining.Value > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int toRead = remaining is null ? bufSize : (int)Math.Min(bufSize, remaining.Value);
+                    int read = fs.Read(buffer, 0, toRead);
+                    if (read <= 0)
+                    {
+                        if (remaining is { } rem && rem > 0)
+                        {
+                            shortRead = true;
+                            return totalBytes;
+                        }
+                        break;
+                    }
+                    hasher.AppendData(buffer.AsSpan(0, read));
+                    totalBytes += read;
+                    if (remaining is { } remAfter)
+                        remaining = remAfter - read;
+                }
+            }
+            return totalBytes;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     /// <summary>Verifies all assets listed in a Packing List under strict canonical IMP root confinement.</summary>

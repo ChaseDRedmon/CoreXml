@@ -258,4 +258,63 @@ public sealed class TimedTextTests
             SmpteTtReader.Read(xml, new TtmlOptions { MaxBase64Bytes = 4 }));
         Assert.Equal("SMPTE_IMAGE_TOO_LARGE", ex.ErrorCode);
     }
+
+    [Fact]
+    public void Regression_ResourcesFont_Overflow_SpanLeak_LongHours_AndDtd()
+    {
+        // #1: <head><resources><font><source src="..."/></font></resources></head>
+        const string resourcesFontXml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttp="http://www.w3.org/ns/ttml#parameter"
+                xml:lang="en"
+                ttp:timeBase="media">
+              <head>
+                <resources>
+                  <font familyName="Custom"><source src="https://attacker.invalid/font.woff2"/></font>
+                </resources>
+              </head>
+              <body><div><p begin="0s" end="1s">hi</p></div></body>
+            </tt>
+            """;
+        TtmlValidationResult imscRes = ImscProfileValidator.Validate(Encoding.UTF8.GetBytes(resourcesFontXml), ImscProfile.Imsc12Text);
+        Assert.False(imscRes.IsValid);
+        Assert.Contains(imscRes.Issues, i => string.Equals(i.Code, "IMSC_FONT_ELEMENT_FORBIDDEN", StringComparison.Ordinal));
+        Assert.Contains(imscRes.Issues, i => string.Equals(i.Code, "IMSC_EXTERNAL_FONT_FORBIDDEN", StringComparison.Ordinal));
+        Assert.False(EbuTtdValidator.Validate(Encoding.UTF8.GetBytes(resourcesFontXml)).IsValid);
+
+        // #4: Overflow returns false from TryParse, throws TtmlFormatException from Parse, and CompareTo never wraps.
+        string huge = new string('9', 45) + "s";
+        Assert.False(TtmlTimecode.TryParse(huge, out _));
+        Assert.Equal("TTML_TIMECODE_OVERFLOW", Assert.Throws<TtmlFormatException>(() => TtmlTimecode.Parse(huge)).ErrorCode);
+        TtmlTimecode bigA = TtmlTimecode.FromRational(Int128.MaxValue, 3);
+        TtmlTimecode bigB = TtmlTimecode.FromRational(Int128.MaxValue, 2);
+        Assert.True(bigA < bigB);
+        Assert.True(-bigB < -bigA);
+
+        // #5: Nested unknown element around <span> must not leak style/xml:space to following siblings.
+        const string nestedSpanXml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:tts="http://www.w3.org/ns/ttml#styling"
+                xmlns:ttp="http://www.w3.org/ns/ttml#parameter"
+                xml:lang="en"
+                ttp:timeBase="media">
+              <body><div><p begin="0s" end="1s"><note><span tts:color="red" xml:space="preserve">hi</span></note>after</p></div></body>
+            </tt>
+            """;
+        TtmlDocument nestedDoc = TtmlDocument.Parse(nestedSpanXml);
+        TtmlSpan afterSpan = nestedDoc.Cues[0].Spans[^1];
+        Assert.Equal("after", afterSpan.Text);
+        Assert.False(afterSpan.PreserveSpace);
+        Assert.False(afterSpan.ComputedStyles.ContainsKey("color"));
+
+        // #9: 3+ digit hours parse consistently.
+        TtmlTimecode h100 = TtmlTimecode.Parse("100:00:00", TtmlTimecodeContext.Pal25);
+        Assert.Equal(TimeSpan.FromHours(100).TotalSeconds, (double)h100.Numerator / (double)h100.Denominator);
+        TtmlTimecode h1234 = TtmlTimecode.Parse("1234:59:59:24", TtmlTimecodeContext.Pal25);
+        Assert.Equal("1234:59:59:24", h1234.FormatClockTime(TtmlTimecodeContext.Pal25));
+
+        // #10: DTD/XXE refused fail-closed.
+        const string dtdXml = "<!DOCTYPE tt [<!ENTITY x \"boom\">]><tt xmlns=\"http://www.w3.org/ns/ttml\"><body/></tt>";
+        Assert.Throws<TtmlFormatException>(() => TtmlDocument.Parse(dtdXml));
+    }
 }

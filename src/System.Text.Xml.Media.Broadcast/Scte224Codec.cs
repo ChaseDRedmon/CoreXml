@@ -236,6 +236,7 @@ public static class Scte224Codec
 
             if (local.SequenceEqual("AltId"u8))
             {
+                EnsureItemLimit(mp.AltIds.Count, opts);
                 mp.AltIds.Add(BroadcastXmlHelper.ReadElementTextAfterAttrs(ref reader, ref hasCurrent));
             }
             else if (local.SequenceEqual("MatchSignal"u8))
@@ -246,11 +247,20 @@ public static class Scte224Codec
                 while (hasCurrent)
                 {
                     if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-                    if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("Assert"u8))
+                    if (reader.TokenType == XmlTokenType.StartElement)
                     {
+                        ReadOnlySpan<byte> ml = reader.LocalNameSpan;
                         ns.PushScope();
                         hasCurrent = BroadcastXmlHelper.ReadAttrs(ref reader, ns, attrs, opts.MaxAttributesPerElement);
-                        assertions.Add(BroadcastXmlHelper.ReadElementTextAfterAttrs(ref reader, ref hasCurrent));
+                        if (ml.SequenceEqual("Assert"u8))
+                        {
+                            EnsureItemLimit(assertions.Count, opts);
+                            assertions.Add(BroadcastXmlHelper.ReadElementTextAfterAttrs(ref reader, ref hasCurrent));
+                        }
+                        else
+                        {
+                            BroadcastXmlHelper.SkipBodyAfterAttrs(ref reader, ref hasCurrent);
+                        }
                         ns.PopScope();
                         continue;
                     }
@@ -263,12 +273,20 @@ public static class Scte224Codec
                 while (hasCurrent)
                 {
                     if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-                    if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("Policy"u8))
+                    if (reader.TokenType == XmlTokenType.StartElement)
                     {
+                        ReadOnlySpan<byte> al = reader.LocalNameSpan;
                         ns.PushScope();
                         hasCurrent = BroadcastXmlHelper.ReadAttrs(ref reader, ns, attrs, opts.MaxAttributesPerElement);
-                        string? href = BroadcastXmlHelper.FindAttr(attrs, "xlink:href") ?? BroadcastXmlHelper.FindAttr(attrs, "href");
-                        if (!string.IsNullOrEmpty(href)) mp.ApplyPolicies.Add(href);
+                        if (al.SequenceEqual("Policy"u8))
+                        {
+                            string? href = BroadcastXmlHelper.FindAttr(attrs, "xlink:href") ?? BroadcastXmlHelper.FindAttr(attrs, "href");
+                            if (!string.IsNullOrEmpty(href))
+                            {
+                                EnsureItemLimit(mp.ApplyPolicies.Count, opts);
+                                mp.ApplyPolicies.Add(href);
+                            }
+                        }
                         BroadcastXmlHelper.SkipBodyAfterAttrs(ref reader, ref hasCurrent);
                         ns.PopScope();
                         continue;
@@ -306,6 +324,7 @@ public static class Scte224Codec
             ns.PushScope();
             hasCurrent = BroadcastXmlHelper.ReadAttrs(ref reader, ns, attrs, opts.MaxAttributesPerElement);
             string val = BroadcastXmlHelper.ReadElementTextAfterAttrs(ref reader, ref hasCurrent);
+            EnsureItemLimit(aud.Entries.Count, opts);
             aud.Entries.Add(new Scte224AudienceEntry(type, val));
             ns.PopScope();
         }
@@ -356,6 +375,7 @@ public static class Scte224Codec
                         BroadcastXmlHelper.SkipBodyAfterAttrs(ref reader, ref hasCurrent);
                     ns.PopScope();
                 }
+                EnsureItemLimit(pol.ViewingPolicies.Count, opts);
                 pol.ViewingPolicies.Add(new Scte224ViewingPolicy(audRef, action, content));
             }
             else

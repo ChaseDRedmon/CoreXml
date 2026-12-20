@@ -147,7 +147,7 @@ public static class DashMpdPatcher
                     throw new DashException("DASH_INVALID_PATCH_OP", "Patch operation requires non-empty @sel attribute.");
 
                 string? textValue = null;
-                DashSegmentTimelineEntry? segEntry = null;
+                List<DashSegmentTimelineEntry>? segEntries = null;
                 var sb = new StringBuilder();
                 int depth = 1;
                 while (depth > 0 && hasCurrent)
@@ -170,7 +170,8 @@ public static class DashMpdPatcher
                             }
                             if (d is null)
                                 throw new DashException("DASH_MISSING_DURATION", "Patch <S> entry requires @d.");
-                            segEntry = new DashSegmentTimelineEntry(t, d.Value, r, k);
+                            segEntries ??= [];
+                            segEntries.Add(new DashSegmentTimelineEntry(t, d.Value, r, k));
                             depth++;
                             continue;
                         }
@@ -190,7 +191,22 @@ public static class DashMpdPatcher
                 if (sb.Length > 0)
                     textValue = sb.ToString();
 
-                ops.Add(new DashPatchOperation(kind.Value, sel, pos, type, textValue, segEntry));
+                if (segEntries is { Count: > 0 })
+                {
+                    // Reverse for prepend/after so insertion order matches document order.
+                    bool reverseOrder = string.Equals(pos, "prepend", StringComparison.Ordinal) || string.Equals(pos, "after", StringComparison.Ordinal);
+                    for (int sIdx = 0; sIdx < segEntries.Count; sIdx++)
+                    {
+                        if (ops.Count >= opts.MaxPatchOperations)
+                            throw new DashException("DASH_LIMIT_PATCH_OPS", string.Create(CultureInfo.InvariantCulture, $"Patch operation count exceeds MaxPatchOperations ({opts.MaxPatchOperations})."));
+                        int srcIdx = reverseOrder ? segEntries.Count - 1 - sIdx : sIdx;
+                        ops.Add(new DashPatchOperation(kind.Value, sel, pos, type, textValue, segEntries[srcIdx]));
+                    }
+                }
+                else
+                {
+                    ops.Add(new DashPatchOperation(kind.Value, sel, pos, type, textValue, null));
+                }
             }
 
             ns.PopScope();
@@ -212,8 +228,8 @@ public static class DashMpdPatcher
         if (patch.Operations.Count > opts.MaxPatchOperations)
             throw new DashException("DASH_LIMIT_PATCH_OPS", string.Create(CultureInfo.InvariantCulture, $"Patch operation count ({patch.Operations.Count}) exceeds MaxPatchOperations ({opts.MaxPatchOperations})."));
 
-        if (patch.OriginalPublishTime is { } expected && mpd.PublishTime is { } actual && expected.ToUniversalTime() != actual.ToUniversalTime())
-            throw new DashException("DASH_PATCH_PUBLISH_TIME_MISMATCH", $"Patch originalPublishTime '{expected:O}' does not match MPD publishTime '{actual:O}'.");
+        if (patch.OriginalPublishTime is { } expected && (mpd.PublishTime is not { } actual || expected.ToUniversalTime() != actual.ToUniversalTime()))
+            throw new DashException("DASH_PATCH_PUBLISH_TIME_MISMATCH", string.Create(CultureInfo.InvariantCulture, $"Patch originalPublishTime '{expected:O}' does not match MPD publishTime '{mpd.PublishTime:O}'."));
 
         DashMpd target = CloneMpd(mpd);
         for (int i = 0; i < patch.Operations.Count; i++)
@@ -233,7 +249,7 @@ public static class DashMpdPatcher
     private static void ApplyOperation(DashMpd mpd, DashPatchOperation op)
     {
         string sel = op.Selector.Trim();
-        if (!sel.StartsWith("/MPD", StringComparison.Ordinal))
+        if (!sel.StartsWith("/MPD", StringComparison.Ordinal) || (sel.Length > 4 && sel[4] != '/'))
             throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
 
         string rest = sel[4..];
@@ -243,9 +259,12 @@ public static class DashMpdPatcher
             return;
         }
 
-        if (rest.StartsWith("/Period", StringComparison.Ordinal))
+        if (rest.Length > 1 && rest[0] == '/')
         {
-            string afterPeriod = ParseStep(rest[1..], out string? periodId, out int? periodIdx);
+            string afterPeriod = ParseStep(rest[1..], out string periodName, out string? periodId, out int? periodIdx);
+            if (!string.Equals(periodName, "Period", StringComparison.Ordinal))
+                throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
+
             DashPeriod? period = FindPeriod(mpd.Periods, periodId, periodIdx);
             if (period is null)
                 throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target Period not found for '{sel}'.");
@@ -262,23 +281,30 @@ public static class DashMpdPatcher
                 return;
             }
 
-            if (afterPeriod.StartsWith("/AdaptationSet", StringComparison.Ordinal))
+            if (afterPeriod.Length > 1 && afterPeriod[0] == '/')
             {
-                string afterSet = ParseStep(afterPeriod[1..], out string? setId, out int? setIdx);
+                string afterSet = ParseStep(afterPeriod[1..], out string setName, out string? setId, out int? setIdx);
+                if (!string.Equals(setName, "AdaptationSet", StringComparison.Ordinal))
+                    throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
+
                 DashAdaptationSet? set = FindAdaptationSet(period.AdaptationSets, setId, setIdx);
                 if (set is null)
                     throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target AdaptationSet not found for '{sel}'.");
 
-                if (afterSet.StartsWith("/SegmentTemplate/SegmentTimeline", StringComparison.Ordinal))
+                if (afterSet.StartsWith("/SegmentTemplate/SegmentTimeline", StringComparison.Ordinal) &&
+                    (afterSet.Length == "/SegmentTemplate/SegmentTimeline".Length || afterSet["/SegmentTemplate/SegmentTimeline".Length] == '/'))
                 {
                     DashSegmentTemplate st = set.SegmentTemplate ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", "AdaptationSet has no SegmentTemplate.");
                     ApplyTimelineOp(st.SegmentTimeline, afterSet["/SegmentTemplate/SegmentTimeline".Length..], op);
                     return;
                 }
 
-                if (afterSet.StartsWith("/Representation", StringComparison.Ordinal))
+                if (afterSet.Length > 1 && afterSet[0] == '/')
                 {
-                    string afterRep = ParseStep(afterSet[1..], out string? repId, out int? repIdx);
+                    string afterRep = ParseStep(afterSet[1..], out string repName, out string? repId, out int? repIdx);
+                    if (!string.Equals(repName, "Representation", StringComparison.Ordinal))
+                        throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
+
                     DashRepresentation? rep = FindRepresentation(set.Representations, repId, repIdx);
                     if (rep is null)
                         throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target Representation not found for '{sel}'.");
@@ -289,7 +315,8 @@ public static class DashMpdPatcher
                         return;
                     }
 
-                    if (afterRep.StartsWith("/SegmentTemplate/SegmentTimeline", StringComparison.Ordinal))
+                    if (afterRep.StartsWith("/SegmentTemplate/SegmentTimeline", StringComparison.Ordinal) &&
+                        (afterRep.Length == "/SegmentTemplate/SegmentTimeline".Length || afterRep["/SegmentTemplate/SegmentTimeline".Length] == '/'))
                     {
                         DashSegmentTemplate st = rep.SegmentTemplate ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", "Representation has no SegmentTemplate.");
                         ApplyTimelineOp(st.SegmentTimeline, afterRep["/SegmentTemplate/SegmentTimeline".Length..], op);
@@ -356,7 +383,9 @@ public static class DashMpdPatcher
         switch (attr)
         {
             case "publishTime":
-                mpd.PublishTime = DateTimeOffset.Parse(val, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+                if (!DateTimeOffset.TryParse(val, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
+                    throw new DashException("DASH_INVALID_PATCH_ATTR", $"Invalid publishTime '{val}'.");
+                mpd.PublishTime = dto;
                 break;
             case "minimumUpdatePeriod":
                 mpd.MinimumUpdatePeriod = DashDuration.Parse(val);
@@ -401,7 +430,7 @@ public static class DashMpdPatcher
         else rep.ExtraAttributes[attr] = val;
     }
 
-    private static string ParseStep(string stepAndRest, out string? id, out int? oneBasedIndex)
+    private static string ParseStep(string stepAndRest, out string elementName, out string? id, out int? oneBasedIndex)
     {
         id = null;
         oneBasedIndex = null;
@@ -410,6 +439,7 @@ public static class DashMpdPatcher
         string rest = nextSlash >= 0 ? stepAndRest[nextSlash..] : string.Empty;
 
         int bracket = step.IndexOf('[', StringComparison.Ordinal);
+        elementName = bracket >= 0 ? step[..bracket] : step;
         if (bracket >= 0 && step.Length > bracket + 1 && step[^1] == ']')
         {
             string pred = step[(bracket + 1)..^1];

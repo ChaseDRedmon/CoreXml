@@ -27,13 +27,26 @@ public static class DashMpdWriter
         writer.StartElement("MPD");
         writer.Attribute("xmlns", mpd.NamespaceUri);
 
-        bool needsXLink = false;
-        for (int i = 0; i < mpd.Periods.Count; i++)
+        bool needsXLink = HasXLinkPrefix(mpd.ExtraAttributes);
+        for (int i = 0; !needsXLink && i < mpd.Periods.Count; i++)
         {
-            if (mpd.Periods[i].XLinkHref is not null || mpd.Periods[i].XLinkActuate is not null)
+            DashPeriod p = mpd.Periods[i];
+            if (p.XLinkHref is not null || p.XLinkActuate is not null || HasXLinkPrefix(p.ExtraAttributes))
             {
                 needsXLink = true;
                 break;
+            }
+            for (int a = 0; !needsXLink && a < p.AdaptationSets.Count; a++)
+            {
+                DashAdaptationSet s = p.AdaptationSets[a];
+                if (HasXLinkPrefix(s.ExtraAttributes) || (s.SegmentTemplate is { } scanAst && HasXLinkPrefix(scanAst.ExtraAttributes)))
+                    needsXLink = true;
+                for (int r = 0; !needsXLink && r < s.Representations.Count; r++)
+                {
+                    DashRepresentation rep = s.Representations[r];
+                    if (HasXLinkPrefix(rep.ExtraAttributes) || (rep.SegmentTemplate is { } scanRst && HasXLinkPrefix(scanRst.ExtraAttributes)))
+                        needsXLink = true;
+                }
             }
         }
         if (needsXLink)
@@ -184,5 +197,15 @@ public static class DashMpdWriter
     {
         foreach ((string k, string v) in extras)
             writer.Attribute(k, v);
+    }
+
+    private static bool HasXLinkPrefix(IDictionary<string, string> extras)
+    {
+        foreach (string key in extras.Keys)
+        {
+            if (key.StartsWith("xlink:", StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 }

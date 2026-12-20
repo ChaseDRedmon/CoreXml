@@ -195,4 +195,62 @@ public sealed class DashTests
         public ValueTask<XmlLinkResource?> ResolveAsync(XmlLinkRequest request, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(TryResolve(request, out XmlLinkResource? res) ? res : null);
     }
+
+    [Fact]
+    public void Regression_XLinkProlog_DurationOverflowDup_PatchGuards_XLinkNs_AndDtd()
+    {
+        // #3: Remote <Period> with XML declaration resolves cleanly even at exact MaxDocumentBytes, and malformed wraps as XmlLinkingException.
+        byte[] remotePeriod = Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?><!-- prolog --><Period id=\"p-prolog\" duration=\"PT10S\"/>");
+        var resolver = new DictionaryLinkResolver(new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["https://cdn.example.invalid/prolog.xml"] = remotePeriod,
+            ["https://cdn.example.invalid/bad.xml"] = Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><Period duration=\"NOT_A_DURATION\"/>"),
+        });
+        var policy = new DashXLinkPolicy(resolver, allowExternalLinks: true);
+        var mpd = new DashMpd { Periods = [new DashPeriod { XLinkHref = "https://cdn.example.invalid/prolog.xml" }] };
+        DashMpd resolved = policy.ResolvePeriodXLinks(mpd, limits: new DashLimits { MaxDocumentBytes = remotePeriod.Length });
+        Assert.Single(resolved.Periods);
+        Assert.Equal("p-prolog", resolved.Periods[0].Id);
+
+        var badMpd = new DashMpd { Periods = [new DashPeriod { XLinkHref = "https://cdn.example.invalid/bad.xml" }] };
+        Assert.Equal(XmlLinkingFailureKind.InvalidDocument,
+            Assert.Throws<XmlLinkingException>(() => policy.ResolvePeriodXLinks(badMpd)).FailureKind);
+
+        // #4 & #9: DashDuration overflow, CompareTo, and duplicate units.
+        string huge = "PT" + new string('9', 45) + "S";
+        Assert.False(DashDuration.TryParse(huge, out _));
+        Assert.Equal("DASH_DURATION_OVERFLOW", Assert.Throws<DashException>(() => DashDuration.Parse(huge)).ErrorCode);
+        Assert.True(DashDuration.FromRational(Int128.MaxValue, 3) < DashDuration.FromRational(Int128.MaxValue, 2));
+        Assert.False(DashDuration.TryParse("PT1S2S", out _));
+        Assert.False(DashDuration.TryParse("P1D2D", out _));
+
+        // #9: Patcher guards (null publishTime mismatch, step boundary, multi-<S>, invalid publishTime) & Writer xmlns:xlink from ExtraAttributes.
+        var nullPublishMpd = new DashMpd
+        {
+            Periods = [new DashPeriod { Id = "p1", AdaptationSets = [new DashAdaptationSet { Id = "a1", SegmentTemplate = new DashSegmentTemplate { Timescale = 1000 } }] }],
+        };
+        byte[] mismatchPatch = Encoding.UTF8.GetBytes("<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\" originalPublishTime=\"2026-01-01T00:00:10Z\"/>");
+        Assert.Equal("DASH_PATCH_PUBLISH_TIME_MISMATCH",
+            Assert.Throws<DashException>(() => DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(mismatchPatch))).ErrorCode);
+
+        byte[] badStepPatch = Encoding.UTF8.GetBytes("<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\"><replace sel=\"/MPD/PeriodFoo/@id\">x</replace></Patch>");
+        Assert.Equal("DASH_PATCH_SELECTOR_UNSUPPORTED",
+            Assert.Throws<DashException>(() => DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(badStepPatch))).ErrorCode);
+
+        byte[] multiSPatch = Encoding.UTF8.GetBytes("<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\"><add sel=\"/MPD/Period[@id='p1']/AdaptationSet[@id='a1']/SegmentTemplate/SegmentTimeline\" pos=\"append\"><S t=\"0\" d=\"100\"/><S d=\"200\"/></add></Patch>");
+        DashMpd afterMulti = DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(multiSPatch));
+        Assert.Equal(2, afterMulti.Periods[0].AdaptationSets[0].SegmentTemplate!.SegmentTimeline.Count);
+
+        byte[] badDatePatch = Encoding.UTF8.GetBytes("<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\"><replace sel=\"/MPD/@publishTime\">not-a-date</replace></Patch>");
+        Assert.Equal("DASH_INVALID_PATCH_ATTR",
+            Assert.Throws<DashException>(() => DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(badDatePatch))).ErrorCode);
+
+        var extraXLinkMpd = new DashMpd();
+        extraXLinkMpd.ExtraAttributes["xlink:title"] = "demo";
+        string serialized = DashMpdWriter.WriteToString(extraXLinkMpd);
+        Assert.Contains("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", serialized, StringComparison.Ordinal);
+
+        // #10: DTD/XXE refused fail-closed.
+        Assert.Throws<DashException>(() => DashMpdReader.Read("<!DOCTYPE MPD [<!ENTITY e \"x\">]><MPD/>"));
+    }
 }

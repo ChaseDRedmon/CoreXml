@@ -235,16 +235,19 @@ public static class EbuCoreCodec
 
             if (local.SequenceEqual("title"u8))
             {
+                EnsureItemLimit(meta.Titles.Count, opts);
                 string? typeLabel = BroadcastXmlHelper.FindAttr(attrs, "typeLabel");
                 meta.Titles.Add(ReadNestedLocalizedText(ref reader, ref hasCurrent, ns, attrs, "title"u8, typeLabel, opts));
             }
             else if (local.SequenceEqual("description"u8))
             {
+                EnsureItemLimit(meta.Descriptions.Count, opts);
                 string? typeLabel = BroadcastXmlHelper.FindAttr(attrs, "typeLabel");
                 meta.Descriptions.Add(ReadNestedLocalizedText(ref reader, ref hasCurrent, ns, attrs, "description"u8, typeLabel, opts));
             }
             else if (local.SequenceEqual("identifier"u8))
             {
+                EnsureItemLimit(meta.Identifiers.Count, opts);
                 string? typeLabel = BroadcastXmlHelper.FindAttr(attrs, "typeLabel");
                 string? formatLabel = BroadcastXmlHelper.FindAttr(attrs, "formatLabel");
                 string val = ReadFirstChildText(ref reader, ref hasCurrent, ns, attrs, opts);
@@ -252,14 +255,17 @@ public static class EbuCoreCodec
             }
             else if (local.SequenceEqual("creator"u8))
             {
+                EnsureItemLimit(meta.Creators.Count, opts);
                 meta.Creators.Add(ReadCreator(ref reader, ref hasCurrent, ns, attrs, opts));
             }
             else if (local.SequenceEqual("language"u8))
             {
+                EnsureItemLimit(meta.Languages.Count, opts);
                 meta.Languages.Add(ReadFirstChildText(ref reader, ref hasCurrent, ns, attrs, opts));
             }
             else if (local.SequenceEqual("rights"u8))
             {
+                EnsureItemLimit(meta.Rights.Count, opts);
                 meta.Rights.Add(ReadFirstChildText(ref reader, ref hasCurrent, ns, attrs, opts));
             }
             else if (local.SequenceEqual("date"u8))
@@ -267,11 +273,13 @@ public static class EbuCoreCodec
                 while (hasCurrent)
                 {
                     if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-                    if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("created"u8))
+                    if (reader.TokenType == XmlTokenType.StartElement)
                     {
                         ns.PushScope();
+                        ReadOnlySpan<byte> dl = reader.LocalNameSpan;
                         hasCurrent = BroadcastXmlHelper.ReadAttrs(ref reader, ns, attrs, opts.MaxAttributesPerElement);
-                        meta.DateCreated = BroadcastXmlHelper.FindAttr(attrs, "startDate");
+                        if (dl.SequenceEqual("created"u8))
+                            meta.DateCreated = BroadcastXmlHelper.FindAttr(attrs, "startDate");
                         BroadcastXmlHelper.SkipBodyAfterAttrs(ref reader, ref hasCurrent);
                         ns.PopScope();
                         continue;
@@ -281,6 +289,7 @@ public static class EbuCoreCodec
             }
             else if (local.SequenceEqual("format"u8))
             {
+                EnsureItemLimit(meta.Formats.Count, opts);
                 meta.Formats.Add(ReadFormat(ref reader, ref hasCurrent, ns, attrs, BroadcastXmlHelper.FindAttr(attrs, "formatId"), opts));
             }
             else
@@ -306,12 +315,20 @@ public static class EbuCoreCodec
         while (hasCurrent)
         {
             if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-            if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual(childLocal))
+            if (reader.TokenType == XmlTokenType.StartElement)
             {
+                ReadOnlySpan<byte> cl = reader.LocalNameSpan;
                 ns.PushScope();
                 hasCurrent = BroadcastXmlHelper.ReadAttrs(ref reader, ns, attrs, opts.MaxAttributesPerElement);
-                lang ??= BroadcastXmlHelper.FindAttr(attrs, "xml:lang");
-                value = BroadcastXmlHelper.ReadElementTextAfterAttrs(ref reader, ref hasCurrent);
+                if (cl.SequenceEqual(childLocal))
+                {
+                    lang ??= BroadcastXmlHelper.FindAttr(attrs, "xml:lang");
+                    value = BroadcastXmlHelper.ReadElementTextAfterAttrs(ref reader, ref hasCurrent);
+                }
+                else
+                {
+                    BroadcastXmlHelper.SkipBodyAfterAttrs(ref reader, ref hasCurrent);
+                }
                 ns.PopScope();
                 continue;
             }
@@ -441,5 +458,11 @@ public static class EbuCoreCodec
             ns.PopScope();
         }
         return new EbuCoreFormat(formatId, duration, mime, vw, vh, vfr, vcodec, ach, asr, acodec);
+    }
+
+    private static void EnsureItemLimit(int current, BroadcastOptions opts)
+    {
+        if (current >= opts.MaxItems)
+            throw new BroadcastException("EBUCORE_LIMIT_ITEMS", string.Create(CultureInfo.InvariantCulture, $"EBUCore item count exceeds MaxItems ({opts.MaxItems})."));
     }
 }

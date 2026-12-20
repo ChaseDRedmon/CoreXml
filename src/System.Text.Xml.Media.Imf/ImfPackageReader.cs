@@ -60,7 +60,7 @@ public static class ImfPackageReader
             else if (firstPath.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
             {
                 byte[] xmlBytes = ReadBoundedFile(firstPath, opts.MaxXmlBytes);
-                string? rootLocal = PeekRootLocalName(xmlBytes);
+                string? rootLocal = PeekRootLocalName(xmlBytes, opts.MaxDepth);
                 if (string.Equals(rootLocal, "CompositionPlaylist", StringComparison.Ordinal))
                     cpls.Add(ReadCompositionPlaylist(xmlBytes, opts));
                 else if (string.Equals(rootLocal, "OutputProfileList", StringComparison.Ordinal))
@@ -78,25 +78,37 @@ public static class ImfPackageReader
     {
         ImfOptions opts = options ?? ImfOptions.Default;
         EnsureBounded(utf8Xml.Length, opts);
-        var reader = CreateReader(utf8Xml, opts);
-        if (!MoveToRoot(ref reader, "VolumeIndex"u8))
-            throw new ImfException("IMF_INVALID_VOLINDEX", "Expected root <VolumeIndex> element.");
-
-        int index = 1;
-        bool hasCurrent = SkipStartAttrs(ref reader);
-        while (hasCurrent)
+        try
         {
-            if (reader.TokenType == XmlTokenType.EndElement) break;
-            if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("Index"u8))
+            var reader = CreateReader(utf8Xml, opts);
+            if (!MoveToRoot(ref reader, "VolumeIndex"u8))
+                throw new ImfException("IMF_INVALID_VOLINDEX", "Expected root <VolumeIndex> element.");
+
+            int index = 1;
+            bool hasCurrent = SkipStartAttrs(ref reader);
+            while (hasCurrent)
             {
-                string text = ReadElementText(ref reader, ref hasCurrent);
-                if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out index))
-                    throw new ImfException("IMF_INVALID_VOLINDEX", $"Invalid VolumeIndex <Index> value '{text}'.");
-                continue;
+                if (reader.TokenType == XmlTokenType.EndElement) break;
+                if (reader.TokenType == XmlTokenType.StartElement)
+                {
+                    if (reader.LocalNameSpan.SequenceEqual("Index"u8))
+                    {
+                        string text = ReadElementText(ref reader, ref hasCurrent);
+                        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out index))
+                            throw new ImfException("IMF_INVALID_VOLINDEX", $"Invalid VolumeIndex <Index> value '{text}'.");
+                        continue;
+                    }
+                    SkipBody(ref reader, ref hasCurrent);
+                    continue;
+                }
+                hasCurrent = reader.Read();
             }
-            hasCurrent = reader.Read();
+            return new ImfVolumeIndex(index, ".");
         }
-        return new ImfVolumeIndex(index, ".");
+        catch (XmlProcessingException ex)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", $"Malformed VOLINDEX XML: {ex.Message}", ex);
+        }
     }
 
     /// <summary>Parses a SMPTE <c>ASSETMAP</c> document from UTF-8 bytes.</summary>
@@ -104,52 +116,64 @@ public static class ImfPackageReader
     {
         ImfOptions opts = options ?? ImfOptions.Default;
         EnsureBounded(utf8Xml.Length, opts);
-        var reader = CreateReader(utf8Xml, opts);
-        if (!MoveToRoot(ref reader, "AssetMap"u8))
-            throw new ImfException("IMF_INVALID_ASSETMAP", "Expected root <AssetMap> element.");
-
-        string id = string.Empty, creator = string.Empty, issuer = string.Empty;
-        string? annotation = null;
-        int volumeCount = 1;
-        DateTimeOffset? issueDate = null;
-        var assets = new List<ImfAssetEntry>();
-
-        bool hasCurrent = SkipStartAttrs(ref reader);
-        while (hasCurrent)
+        try
         {
-            if (reader.TokenType == XmlTokenType.EndElement) break;
-            if (reader.TokenType != XmlTokenType.StartElement) { hasCurrent = reader.Read(); continue; }
+            var reader = CreateReader(utf8Xml, opts);
+            if (!MoveToRoot(ref reader, "AssetMap"u8))
+                throw new ImfException("IMF_INVALID_ASSETMAP", "Expected root <AssetMap> element.");
 
-            ReadOnlySpan<byte> local = reader.LocalNameSpan;
-            if (local.SequenceEqual("Id"u8)) id = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("AnnotationText"u8)) annotation = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("Creator"u8)) creator = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("Issuer"u8)) issuer = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("VolumeCount"u8)) volumeCount = ParseInt(ReadElementText(ref reader, ref hasCurrent), "VolumeCount");
-            else if (local.SequenceEqual("IssueDate"u8)) issueDate = ParseDate(ReadElementText(ref reader, ref hasCurrent));
-            else if (local.SequenceEqual("AssetList"u8))
+            string id = string.Empty, creator = string.Empty, issuer = string.Empty;
+            string? annotation = null;
+            int volumeCount = 1;
+            DateTimeOffset? issueDate = null;
+            var assets = new List<ImfAssetEntry>();
+
+            bool hasCurrent = SkipStartAttrs(ref reader);
+            while (hasCurrent)
             {
-                hasCurrent = reader.Read();
-                while (hasCurrent)
+                if (reader.TokenType == XmlTokenType.EndElement) break;
+                if (reader.TokenType != XmlTokenType.StartElement) { hasCurrent = reader.Read(); continue; }
+
+                ReadOnlySpan<byte> local = reader.LocalNameSpan;
+                if (local.SequenceEqual("Id"u8)) id = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("AnnotationText"u8)) annotation = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("Creator"u8)) creator = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("Issuer"u8)) issuer = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("VolumeCount"u8)) volumeCount = ParseInt(ReadElementText(ref reader, ref hasCurrent), "VolumeCount");
+                else if (local.SequenceEqual("IssueDate"u8)) issueDate = ParseDate(ReadElementText(ref reader, ref hasCurrent));
+                else if (local.SequenceEqual("AssetList"u8))
                 {
-                    if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-                    if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("Asset"u8))
+                    hasCurrent = SkipStartAttrs(ref reader);
+                    while (hasCurrent)
                     {
-                        if (assets.Count >= opts.MaxAssets)
-                            throw new ImfException("IMF_LIMIT_ASSETS", string.Create(CultureInfo.InvariantCulture, $"ASSETMAP asset count exceeds MaxAssets ({opts.MaxAssets})."));
-                        assets.Add(ReadAssetMapEntry(ref reader, ref hasCurrent));
-                        continue;
+                        if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
+                        if (reader.TokenType == XmlTokenType.StartElement)
+                        {
+                            if (reader.LocalNameSpan.SequenceEqual("Asset"u8))
+                            {
+                                if (assets.Count >= opts.MaxAssets)
+                                    throw new ImfException("IMF_LIMIT_ASSETS", string.Create(CultureInfo.InvariantCulture, $"ASSETMAP asset count exceeds MaxAssets ({opts.MaxAssets})."));
+                                assets.Add(ReadAssetMapEntry(ref reader, ref hasCurrent));
+                                continue;
+                            }
+                            SkipBody(ref reader, ref hasCurrent);
+                            continue;
+                        }
+                        hasCurrent = reader.Read();
                     }
-                    hasCurrent = reader.Read();
+                }
+                else
+                {
+                    SkipBody(ref reader, ref hasCurrent);
                 }
             }
-            else
-            {
-                SkipBody(ref reader, ref hasCurrent);
-            }
-        }
 
-        return new ImfAssetMap(id, annotation, creator, volumeCount, issueDate, issuer, assets);
+            return new ImfAssetMap(id, annotation, creator, volumeCount, issueDate, issuer, assets);
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", $"Malformed ASSETMAP XML: {ex.Message}", ex);
+        }
     }
 
     /// <summary>Parses a SMPTE Packing List (<c>PKL</c>) document from UTF-8 bytes.</summary>
@@ -157,52 +181,64 @@ public static class ImfPackageReader
     {
         ImfOptions opts = options ?? ImfOptions.Default;
         EnsureBounded(utf8Xml.Length, opts);
-        var reader = CreateReader(utf8Xml, opts);
-        if (!MoveToRoot(ref reader, "PackingList"u8))
-            throw new ImfException("IMF_INVALID_PKL", "Expected root <PackingList> element.");
-
-        string id = string.Empty, creator = string.Empty, issuer = string.Empty;
-        string? annotation = null;
-        DateTimeOffset? issueDate = null;
-        bool hasSig = false;
-        var assets = new List<ImfPackingListAsset>();
-
-        bool hasCurrent = SkipStartAttrs(ref reader);
-        while (hasCurrent)
+        try
         {
-            if (reader.TokenType == XmlTokenType.EndElement) break;
-            if (reader.TokenType != XmlTokenType.StartElement) { hasCurrent = reader.Read(); continue; }
+            var reader = CreateReader(utf8Xml, opts);
+            if (!MoveToRoot(ref reader, "PackingList"u8))
+                throw new ImfException("IMF_INVALID_PKL", "Expected root <PackingList> element.");
 
-            ReadOnlySpan<byte> local = reader.LocalNameSpan;
-            if (local.SequenceEqual("Id"u8)) id = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("AnnotationText"u8)) annotation = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("Creator"u8)) creator = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("Issuer"u8)) issuer = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("IssueDate"u8)) issueDate = ParseDate(ReadElementText(ref reader, ref hasCurrent));
-            else if (local.SequenceEqual("Signature"u8)) { hasSig = true; SkipBody(ref reader, ref hasCurrent); }
-            else if (local.SequenceEqual("AssetList"u8))
+            string id = string.Empty, creator = string.Empty, issuer = string.Empty;
+            string? annotation = null;
+            DateTimeOffset? issueDate = null;
+            bool hasSig = false;
+            var assets = new List<ImfPackingListAsset>();
+
+            bool hasCurrent = SkipStartAttrs(ref reader);
+            while (hasCurrent)
             {
-                hasCurrent = reader.Read();
-                while (hasCurrent)
+                if (reader.TokenType == XmlTokenType.EndElement) break;
+                if (reader.TokenType != XmlTokenType.StartElement) { hasCurrent = reader.Read(); continue; }
+
+                ReadOnlySpan<byte> local = reader.LocalNameSpan;
+                if (local.SequenceEqual("Id"u8)) id = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("AnnotationText"u8)) annotation = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("Creator"u8)) creator = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("Issuer"u8)) issuer = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("IssueDate"u8)) issueDate = ParseDate(ReadElementText(ref reader, ref hasCurrent));
+                else if (local.SequenceEqual("Signature"u8)) { hasSig = true; SkipBody(ref reader, ref hasCurrent); }
+                else if (local.SequenceEqual("AssetList"u8))
                 {
-                    if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-                    if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("Asset"u8))
+                    hasCurrent = SkipStartAttrs(ref reader);
+                    while (hasCurrent)
                     {
-                        if (assets.Count >= opts.MaxAssets)
-                            throw new ImfException("IMF_LIMIT_ASSETS", string.Create(CultureInfo.InvariantCulture, $"PKL asset count exceeds MaxAssets ({opts.MaxAssets})."));
-                        assets.Add(ReadPklAsset(ref reader, ref hasCurrent));
-                        continue;
+                        if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
+                        if (reader.TokenType == XmlTokenType.StartElement)
+                        {
+                            if (reader.LocalNameSpan.SequenceEqual("Asset"u8))
+                            {
+                                if (assets.Count >= opts.MaxAssets)
+                                    throw new ImfException("IMF_LIMIT_ASSETS", string.Create(CultureInfo.InvariantCulture, $"PKL asset count exceeds MaxAssets ({opts.MaxAssets})."));
+                                assets.Add(ReadPklAsset(ref reader, ref hasCurrent));
+                                continue;
+                            }
+                            SkipBody(ref reader, ref hasCurrent);
+                            continue;
+                        }
+                        hasCurrent = reader.Read();
                     }
-                    hasCurrent = reader.Read();
+                }
+                else
+                {
+                    SkipBody(ref reader, ref hasCurrent);
                 }
             }
-            else
-            {
-                SkipBody(ref reader, ref hasCurrent);
-            }
-        }
 
-        return new ImfPackingList(id, annotation, issueDate, issuer, creator, assets, hasSig);
+            return new ImfPackingList(id, annotation, issueDate, issuer, creator, assets, hasSig);
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", $"Malformed PKL XML: {ex.Message}", ex);
+        }
     }
 
     /// <summary>Parses a SMPTE Composition Playlist (<c>CPL</c>) document from UTF-8 bytes.</summary>
@@ -210,53 +246,65 @@ public static class ImfPackageReader
     {
         ImfOptions opts = options ?? ImfOptions.Default;
         EnsureBounded(utf8Xml.Length, opts);
-        var reader = CreateReader(utf8Xml, opts);
-        if (!MoveToRoot(ref reader, "CompositionPlaylist"u8))
-            throw new ImfException("IMF_INVALID_CPL", "Expected root <CompositionPlaylist> element.");
-
-        string id = string.Empty, creator = string.Empty, issuer = string.Empty, contentTitle = string.Empty, editRate = "24 1";
-        string? annotation = null, originator = null;
-        DateTimeOffset? issueDate = null;
-        bool hasSig = false;
-        var segments = new List<ImfSegment>();
-
-        bool hasCurrent = SkipStartAttrs(ref reader);
-        while (hasCurrent)
+        try
         {
-            if (reader.TokenType == XmlTokenType.EndElement) break;
-            if (reader.TokenType != XmlTokenType.StartElement) { hasCurrent = reader.Read(); continue; }
+            var reader = CreateReader(utf8Xml, opts);
+            if (!MoveToRoot(ref reader, "CompositionPlaylist"u8))
+                throw new ImfException("IMF_INVALID_CPL", "Expected root <CompositionPlaylist> element.");
 
-            ReadOnlySpan<byte> local = reader.LocalNameSpan;
-            if (local.SequenceEqual("Id"u8)) id = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("AnnotationText"u8)) annotation = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("Creator"u8)) creator = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("Issuer"u8)) issuer = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("ContentTitle"u8)) contentTitle = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("ContentOriginator"u8)) originator = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("EditRate"u8)) editRate = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("IssueDate"u8)) issueDate = ParseDate(ReadElementText(ref reader, ref hasCurrent));
-            else if (local.SequenceEqual("Signature"u8)) { hasSig = true; SkipBody(ref reader, ref hasCurrent); }
-            else if (local.SequenceEqual("SegmentList"u8))
+            string id = string.Empty, creator = string.Empty, issuer = string.Empty, contentTitle = string.Empty, editRate = "24 1";
+            string? annotation = null, originator = null;
+            DateTimeOffset? issueDate = null;
+            bool hasSig = false;
+            var segments = new List<ImfSegment>();
+
+            bool hasCurrent = SkipStartAttrs(ref reader);
+            while (hasCurrent)
             {
-                hasCurrent = reader.Read();
-                while (hasCurrent)
+                if (reader.TokenType == XmlTokenType.EndElement) break;
+                if (reader.TokenType != XmlTokenType.StartElement) { hasCurrent = reader.Read(); continue; }
+
+                ReadOnlySpan<byte> local = reader.LocalNameSpan;
+                if (local.SequenceEqual("Id"u8)) id = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("AnnotationText"u8)) annotation = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("Creator"u8)) creator = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("Issuer"u8)) issuer = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("ContentTitle"u8)) contentTitle = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("ContentOriginator"u8)) originator = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("EditRate"u8)) editRate = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("IssueDate"u8)) issueDate = ParseDate(ReadElementText(ref reader, ref hasCurrent));
+                else if (local.SequenceEqual("Signature"u8)) { hasSig = true; SkipBody(ref reader, ref hasCurrent); }
+                else if (local.SequenceEqual("SegmentList"u8))
                 {
-                    if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-                    if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("Segment"u8))
+                    hasCurrent = SkipStartAttrs(ref reader);
+                    while (hasCurrent)
                     {
-                        segments.Add(ReadSegment(ref reader, ref hasCurrent));
-                        continue;
+                        if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
+                        if (reader.TokenType == XmlTokenType.StartElement)
+                        {
+                            if (reader.LocalNameSpan.SequenceEqual("Segment"u8))
+                            {
+                                segments.Add(ReadSegment(ref reader, ref hasCurrent));
+                                continue;
+                            }
+                            SkipBody(ref reader, ref hasCurrent);
+                            continue;
+                        }
+                        hasCurrent = reader.Read();
                     }
-                    hasCurrent = reader.Read();
+                }
+                else
+                {
+                    SkipBody(ref reader, ref hasCurrent);
                 }
             }
-            else
-            {
-                SkipBody(ref reader, ref hasCurrent);
-            }
-        }
 
-        return new ImfCompositionPlaylist(id, annotation, issueDate, issuer, creator, contentTitle, originator, editRate, segments, hasSig);
+            return new ImfCompositionPlaylist(id, annotation, issueDate, issuer, creator, contentTitle, originator, editRate, segments, hasSig);
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", $"Malformed CPL XML: {ex.Message}", ex);
+        }
     }
 
     /// <summary>Parses a SMPTE Output Profile List (<c>OPL</c>) document from UTF-8 bytes.</summary>
@@ -264,49 +312,61 @@ public static class ImfPackageReader
     {
         ImfOptions opts = options ?? ImfOptions.Default;
         EnsureBounded(utf8Xml.Length, opts);
-        var reader = CreateReader(utf8Xml, opts);
-        if (!MoveToRoot(ref reader, "OutputProfileList"u8))
-            throw new ImfException("IMF_INVALID_OPL", "Expected root <OutputProfileList> element.");
-
-        string id = string.Empty, cplId = string.Empty, issuer = string.Empty, creator = string.Empty;
-        string? annotation = null;
-        DateTimeOffset? issueDate = null;
-        var macros = new List<ImfOplMacro>();
-
-        bool hasCurrent = SkipStartAttrs(ref reader);
-        while (hasCurrent)
+        try
         {
-            if (reader.TokenType == XmlTokenType.EndElement) break;
-            if (reader.TokenType != XmlTokenType.StartElement) { hasCurrent = reader.Read(); continue; }
+            var reader = CreateReader(utf8Xml, opts);
+            if (!MoveToRoot(ref reader, "OutputProfileList"u8))
+                throw new ImfException("IMF_INVALID_OPL", "Expected root <OutputProfileList> element.");
 
-            ReadOnlySpan<byte> local = reader.LocalNameSpan;
-            if (local.SequenceEqual("Id"u8)) id = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("AnnotationText"u8)) annotation = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("CompositionPlaylistId"u8)) cplId = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("Issuer"u8)) issuer = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("Creator"u8)) creator = ReadElementText(ref reader, ref hasCurrent);
-            else if (local.SequenceEqual("IssueDate"u8)) issueDate = ParseDate(ReadElementText(ref reader, ref hasCurrent));
-            else if (local.SequenceEqual("MacroList"u8))
+            string id = string.Empty, cplId = string.Empty, issuer = string.Empty, creator = string.Empty;
+            string? annotation = null;
+            DateTimeOffset? issueDate = null;
+            var macros = new List<ImfOplMacro>();
+
+            bool hasCurrent = SkipStartAttrs(ref reader);
+            while (hasCurrent)
             {
-                hasCurrent = reader.Read();
-                while (hasCurrent)
+                if (reader.TokenType == XmlTokenType.EndElement) break;
+                if (reader.TokenType != XmlTokenType.StartElement) { hasCurrent = reader.Read(); continue; }
+
+                ReadOnlySpan<byte> local = reader.LocalNameSpan;
+                if (local.SequenceEqual("Id"u8)) id = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("AnnotationText"u8)) annotation = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("CompositionPlaylistId"u8)) cplId = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("Issuer"u8)) issuer = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("Creator"u8)) creator = ReadElementText(ref reader, ref hasCurrent);
+                else if (local.SequenceEqual("IssueDate"u8)) issueDate = ParseDate(ReadElementText(ref reader, ref hasCurrent));
+                else if (local.SequenceEqual("MacroList"u8))
                 {
-                    if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-                    if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("Macro"u8))
+                    hasCurrent = SkipStartAttrs(ref reader);
+                    while (hasCurrent)
                     {
-                        macros.Add(ReadOplMacro(ref reader, ref hasCurrent));
-                        continue;
+                        if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
+                        if (reader.TokenType == XmlTokenType.StartElement)
+                        {
+                            if (reader.LocalNameSpan.SequenceEqual("Macro"u8))
+                            {
+                                macros.Add(ReadOplMacro(ref reader, ref hasCurrent));
+                                continue;
+                            }
+                            SkipBody(ref reader, ref hasCurrent);
+                            continue;
+                        }
+                        hasCurrent = reader.Read();
                     }
-                    hasCurrent = reader.Read();
+                }
+                else
+                {
+                    SkipBody(ref reader, ref hasCurrent);
                 }
             }
-            else
-            {
-                SkipBody(ref reader, ref hasCurrent);
-            }
-        }
 
-        return new ImfOutputProfileList(id, annotation, cplId, issueDate, issuer, creator, macros);
+            return new ImfOutputProfileList(id, annotation, cplId, issueDate, issuer, creator, macros);
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", $"Malformed OPL XML: {ex.Message}", ex);
+        }
     }
 
     private static ImfAssetEntry ReadAssetMapEntry(ref Utf8XmlReader reader, ref bool hasCurrent)
@@ -329,13 +389,18 @@ public static class ImfPackageReader
             }
             else if (local.SequenceEqual("ChunkList"u8))
             {
-                hasCurrent = reader.Read();
+                hasCurrent = SkipStartAttrs(ref reader);
                 while (hasCurrent)
                 {
                     if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-                    if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("Chunk"u8))
+                    if (reader.TokenType == XmlTokenType.StartElement)
                     {
-                        chunks.Add(ReadChunk(ref reader, ref hasCurrent));
+                        if (reader.LocalNameSpan.SequenceEqual("Chunk"u8))
+                        {
+                            chunks.Add(ReadChunk(ref reader, ref hasCurrent));
+                            continue;
+                        }
+                        SkipBody(ref reader, ref hasCurrent);
                         continue;
                     }
                     hasCurrent = reader.Read();
@@ -414,7 +479,7 @@ public static class ImfPackageReader
             if (local.SequenceEqual("Id"u8)) id = ReadElementText(ref reader, ref hasCurrent);
             else if (local.SequenceEqual("SequenceList"u8))
             {
-                hasCurrent = reader.Read();
+                hasCurrent = SkipStartAttrs(ref reader);
                 while (hasCurrent)
                 {
                     if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
@@ -445,13 +510,18 @@ public static class ImfPackageReader
             if (local.SequenceEqual("TrackId"u8)) trackId = ReadElementText(ref reader, ref hasCurrent);
             else if (local.SequenceEqual("ResourceList"u8))
             {
-                hasCurrent = reader.Read();
+                hasCurrent = SkipStartAttrs(ref reader);
                 while (hasCurrent)
                 {
                     if (reader.TokenType == XmlTokenType.EndElement) { hasCurrent = reader.Read(); break; }
-                    if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("Resource"u8))
+                    if (reader.TokenType == XmlTokenType.StartElement)
                     {
-                        resources.Add(ReadResource(ref reader, ref hasCurrent));
+                        if (reader.LocalNameSpan.SequenceEqual("Resource"u8))
+                        {
+                            resources.Add(ReadResource(ref reader, ref hasCurrent));
+                            continue;
+                        }
+                        SkipBody(ref reader, ref hasCurrent);
                         continue;
                     }
                     hasCurrent = reader.Read();
@@ -561,12 +631,19 @@ public static class ImfPackageReader
         }
     }
 
-    private static string? PeekRootLocalName(ReadOnlySpan<byte> utf8Xml)
+    private static string? PeekRootLocalName(ReadOnlySpan<byte> utf8Xml, int maxDepth)
     {
-        var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(s_readerOptions));
-        // Peek does not throw on trailing garbage; check root local name.
-        while (reader.Read() && reader.TokenType != XmlTokenType.StartElement) { }
-        return reader.TokenType == XmlTokenType.StartElement ? Encoding.UTF8.GetString(reader.LocalNameSpan) : null;
+        try
+        {
+            var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(s_readerOptions with { MaxDepth = Math.Max(1, maxDepth) }));
+            // Peek throws ImfException on malformed/DTD XML.
+            while (reader.Read() && reader.TokenType != XmlTokenType.StartElement) { }
+            return reader.TokenType == XmlTokenType.StartElement ? Encoding.UTF8.GetString(reader.LocalNameSpan) : null;
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", $"Malformed IMF XML: {ex.Message}", ex);
+        }
     }
 
     private static string FindManifestFile(string rootWithSep, string primary, string fallback)

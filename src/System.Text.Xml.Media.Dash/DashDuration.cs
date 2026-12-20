@@ -227,8 +227,38 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
     {
         Int128 ld = SecondsDenominator == 0 ? 1 : SecondsDenominator;
         Int128 rd = other.SecondsDenominator == 0 ? 1 : other.SecondsDenominator;
-        Int128 g = Gcd(ld, rd);
-        return (SecondsNumerator * (rd / g)).CompareTo(other.SecondsNumerator * (ld / g));
+        int signL = SecondsNumerator.CompareTo(0);
+        int signR = other.SecondsNumerator.CompareTo(0);
+        if (signL != signR)
+            return signL.CompareTo(signR);
+        if (signL == 0)
+            return 0;
+
+        int mag = ComparePositiveRationals(AbsToUInt128(SecondsNumerator), AbsToUInt128(ld), AbsToUInt128(other.SecondsNumerator), AbsToUInt128(rd));
+        return signL > 0 ? mag : -mag;
+    }
+
+    private static UInt128 AbsToUInt128(Int128 v) =>
+        v < 0 ? unchecked((UInt128)(-(v + 1)) + 1) : (UInt128)v;
+
+    private static int ComparePositiveRationals(UInt128 a, UInt128 b, UInt128 c, UInt128 d)
+    {
+        while (true)
+        {
+            UInt128 q1 = a / b;
+            UInt128 q2 = c / d;
+            if (q1 != q2)
+                return q1.CompareTo(q2);
+            UInt128 r1 = a % b;
+            UInt128 r2 = c % d;
+            if (r1 == 0 && r2 == 0)
+                return 0;
+            if (r1 == 0)
+                return -1;
+            if (r2 == 0)
+                return 1;
+            (a, b, c, d) = (d, r2, b, r1);
+        }
     }
 
     /// <inheritdoc/>
@@ -310,155 +340,166 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
         }
         i++;
 
-        bool inTime = false;
-        bool sawComponent = false;
-        Int128 wholeSeconds = 0;
-        Int128 fracNum = 0;
-        Int128 fracDen = 1;
-
-        while (i < s.Length)
+        try
         {
-            if (s[i] == 'T')
+            bool inTime = false;
+            bool sawComponent = false;
+            bool seenW = false, seenD = false, seenH = false, seenM = false, seenS = false;
+            Int128 wholeSeconds = 0;
+            Int128 fracNum = 0;
+            Int128 fracDen = 1;
+
+            while (i < s.Length)
             {
-                if (inTime || i + 1 >= s.Length)
+                if (s[i] == 'T')
                 {
-                    code = "DASH_INVALID_DURATION";
-                    message = $"Invalid 'T' separator in ISO 8601 duration '{s.ToString()}'.";
-                    return false;
-                }
-                inTime = true;
-                i++;
-                continue;
-            }
-
-            int numStart = i;
-            while (i < s.Length && (uint)(s[i] - '0') <= 9)
-                i++;
-            if (i == numStart)
-            {
-                code = "DASH_INVALID_DURATION";
-                message = $"Expected numeric value in ISO 8601 duration '{s.ToString()}'.";
-                return false;
-            }
-
-            Int128 intPart = 0;
-            for (int j = numStart; j < i; j++)
-                checked { intPart = intPart * 10 + (s[j] - '0'); }
-
-            bool hasFrac = false;
-            Int128 localFracNum = 0;
-            Int128 localFracDen = 1;
-            if (i < s.Length && s[i] is '.' or ',')
-            {
-                hasFrac = true;
-                i++;
-                int fracStart = i;
-                while (i < s.Length && (uint)(s[i] - '0') <= 9)
-                {
-                    checked
+                    if (inTime || i + 1 >= s.Length)
                     {
-                        localFracNum = localFracNum * 10 + (s[i] - '0');
-                        localFracDen *= 10;
+                        code = "DASH_INVALID_DURATION";
+                        message = $"Invalid 'T' separator in ISO 8601 duration '{s.ToString()}'.";
+                        return false;
                     }
+                    inTime = true;
                     i++;
+                    continue;
                 }
-                if (i == fracStart)
+
+                int numStart = i;
+                while (i < s.Length && (uint)(s[i] - '0') <= 9)
+                    i++;
+                if (i == numStart)
                 {
                     code = "DASH_INVALID_DURATION";
-                    message = "Fractional component in ISO 8601 duration must contain digits.";
+                    message = $"Expected numeric value in ISO 8601 duration '{s.ToString()}'.";
                     return false;
+                }
+
+                Int128 intPart = 0;
+                for (int j = numStart; j < i; j++)
+                    checked { intPart = intPart * 10 + (s[j] - '0'); }
+
+                bool hasFrac = false;
+                Int128 localFracNum = 0;
+                Int128 localFracDen = 1;
+                if (i < s.Length && s[i] is '.' or ',')
+                {
+                    hasFrac = true;
+                    i++;
+                    int fracStart = i;
+                    while (i < s.Length && (uint)(s[i] - '0') <= 9)
+                    {
+                        checked
+                        {
+                            localFracNum = localFracNum * 10 + (s[i] - '0');
+                            localFracDen *= 10;
+                        }
+                        i++;
+                    }
+                    if (i == fracStart)
+                    {
+                        code = "DASH_INVALID_DURATION";
+                        message = "Fractional component in ISO 8601 duration must contain digits.";
+                        return false;
+                    }
+                }
+
+                if (i >= s.Length)
+                {
+                    code = "DASH_INVALID_DURATION";
+                    message = "Missing unit designator in ISO 8601 duration.";
+                    return false;
+                }
+
+                char unit = s[i++];
+                sawComponent = true;
+
+                checked
+                {
+                    if (!inTime)
+                    {
+                        if (hasFrac)
+                        {
+                            code = "DASH_INVALID_DURATION";
+                            message = "Fractional values are only supported on seconds.";
+                            return false;
+                        }
+                        switch (unit)
+                        {
+                            case 'W':
+                                if (seenW) { code = "DASH_INVALID_DURATION"; message = "Duplicate 'W' unit in ISO 8601 duration."; return false; }
+                                seenW = true;
+                                wholeSeconds += intPart * 604_800;
+                                break;
+                            case 'D':
+                                if (seenD) { code = "DASH_INVALID_DURATION"; message = "Duplicate 'D' unit in ISO 8601 duration."; return false; }
+                                seenD = true;
+                                wholeSeconds += intPart * 86_400;
+                                break;
+                            case 'Y':
+                            case 'M':
+                                code = "DASH_AMBIGUOUS_CALENDAR_UNIT";
+                                message = $"Exact rational DashDuration rejects ambiguous calendar unit '{unit}'.";
+                                return false;
+                            default:
+                                code = "DASH_INVALID_DURATION";
+                                message = $"Unexpected date unit '{unit}' in ISO 8601 duration.";
+                                return false;
+                        }
+                    }
+                    else
+                    {
+                        switch (unit)
+                        {
+                            case 'H':
+                                if (seenH) { code = "DASH_INVALID_DURATION"; message = "Duplicate 'H' unit in ISO 8601 duration."; return false; }
+                                if (hasFrac) { code = "DASH_INVALID_DURATION"; message = "Fractional hours are not supported."; return false; }
+                                seenH = true;
+                                wholeSeconds += intPart * 3_600;
+                                break;
+                            case 'M':
+                                if (seenM) { code = "DASH_INVALID_DURATION"; message = "Duplicate 'M' unit in ISO 8601 duration."; return false; }
+                                if (hasFrac) { code = "DASH_INVALID_DURATION"; message = "Fractional minutes are not supported."; return false; }
+                                seenM = true;
+                                wholeSeconds += intPart * 60;
+                                break;
+                            case 'S':
+                                if (seenS) { code = "DASH_INVALID_DURATION"; message = "Duplicate 'S' unit in ISO 8601 duration."; return false; }
+                                seenS = true;
+                                wholeSeconds += intPart;
+                                fracNum = localFracNum;
+                                fracDen = localFracDen;
+                                break;
+                            default:
+                                code = "DASH_INVALID_DURATION";
+                                message = $"Unexpected time unit '{unit}' in ISO 8601 duration.";
+                                return false;
+                        }
+                    }
                 }
             }
 
-            if (i >= s.Length)
+            if (!sawComponent)
             {
                 code = "DASH_INVALID_DURATION";
-                message = "Missing unit designator in ISO 8601 duration.";
+                message = $"ISO 8601 duration '{s.ToString()}' contains no components.";
                 return false;
             }
-
-            char unit = s[i++];
-            sawComponent = true;
 
             checked
             {
-                if (!inTime)
-                {
-                    if (hasFrac)
-                    {
-                        code = "DASH_INVALID_DURATION";
-                        message = "Fractional values are only supported on seconds.";
-                        return false;
-                    }
-                    switch (unit)
-                    {
-                        case 'W':
-                            wholeSeconds += intPart * 604_800;
-                            break;
-                        case 'D':
-                            wholeSeconds += intPart * 86_400;
-                            break;
-                        case 'Y':
-                        case 'M':
-                            code = "DASH_AMBIGUOUS_CALENDAR_UNIT";
-                            message = $"Exact rational DashDuration rejects ambiguous calendar unit '{unit}'.";
-                            return false;
-                        default:
-                            code = "DASH_INVALID_DURATION";
-                            message = $"Unexpected date unit '{unit}' in ISO 8601 duration.";
-                            return false;
-                    }
-                }
-                else
-                {
-                    switch (unit)
-                    {
-                        case 'H':
-                            if (hasFrac)
-                            {
-                                code = "DASH_INVALID_DURATION";
-                                message = "Fractional hours are not supported.";
-                                return false;
-                            }
-                            wholeSeconds += intPart * 3_600;
-                            break;
-                        case 'M':
-                            if (hasFrac)
-                            {
-                                code = "DASH_INVALID_DURATION";
-                                message = "Fractional minutes are not supported.";
-                                return false;
-                            }
-                            wholeSeconds += intPart * 60;
-                            break;
-                        case 'S':
-                            wholeSeconds += intPart;
-                            fracNum = localFracNum;
-                            fracDen = localFracDen;
-                            break;
-                        default:
-                            code = "DASH_INVALID_DURATION";
-                            message = $"Unexpected time unit '{unit}' in ISO 8601 duration.";
-                            return false;
-                    }
-                }
+                Int128 num = wholeSeconds * fracDen + fracNum;
+                if (negative)
+                    num = -num;
+                result = FromRational(num, fracDen);
+                return true;
             }
         }
-
-        if (!sawComponent)
+        catch (OverflowException)
         {
-            code = "DASH_INVALID_DURATION";
-            message = $"ISO 8601 duration '{s.ToString()}' contains no components.";
+            result = Zero;
+            code = "DASH_DURATION_OVERFLOW";
+            message = $"ISO 8601 duration '{s.ToString()}' overflows exact rational bounds.";
             return false;
-        }
-
-        checked
-        {
-            Int128 num = wholeSeconds * fracDen + fracNum;
-            if (negative)
-                num = -num;
-            result = FromRational(num, fracDen);
-            return true;
         }
     }
 }

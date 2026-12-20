@@ -162,4 +162,45 @@ public sealed class BroadcastTests
         Assert.Equal("SCTE224_LIMIT_ITEMS",
             Assert.Throws<BroadcastException>(() => Scte224Codec.Read(xml, new BroadcastOptions { MaxItems = 1 })).ErrorCode);
     }
+
+    [Fact]
+    public void Regression_Broadcast_MaxItems_UnknownChildren_AndDtd()
+    {
+        // #8: EBUCore MaxItems enforced and unknown child inside <date> does not break out early.
+        const string ebuMulti = """
+            <ebuCoreMain xmlns="urn:ebu:metadata-schema:ebucore" xmlns:dc="http://purl.org/dc/elements/1.1/">
+              <coreMetadata>
+                <title><dc:title>One</dc:title></title>
+                <title><dc:title>Two</dc:title></title>
+                <date><ext>ignored</ext><created startDate="2026-02-02"/></date>
+              </coreMetadata>
+            </ebuCoreMain>
+            """;
+        EbuCoreDocument ebu = EbuCoreCodec.Read(ebuMulti);
+        Assert.Equal("2026-02-02", ebu.CoreMetadata.DateCreated);
+        Assert.Equal("EBUCORE_LIMIT_ITEMS",
+            Assert.Throws<BroadcastException>(() => EbuCoreCodec.Read(ebuMulti, new BroadcastOptions { MaxItems = 1 })).ErrorCode);
+
+        // #8: SCTE 224 unknown children in MatchSignal/Apply + nested MaxItems.
+        const string scteExt = """
+            <Media xmlns="https://www.scte.org/schemas/224" xmlns:xlink="http://www.w3.org/1999/xlink" id="m">
+              <MediaPoint id="mp1">
+                <AltId>a1</AltId>
+                <AltId>a2</AltId>
+                <MatchSignal match="ALL"><Ext/><Assert>x1</Assert></MatchSignal>
+                <Apply><Ext/><Policy xlink:href="p1"/></Apply>
+              </MediaPoint>
+            </Media>
+            """;
+        Scte224Media media = Scte224Codec.Read(scteExt);
+        Assert.Equal(["x1"], media.MediaPoints[0].MatchSignal!.Assertions);
+        Assert.Equal(["p1"], media.MediaPoints[0].ApplyPolicies);
+        Assert.Equal("SCTE224_LIMIT_ITEMS",
+            Assert.Throws<BroadcastException>(() => Scte224Codec.Read(scteExt, new BroadcastOptions { MaxItems = 1 })).ErrorCode);
+
+        // #10: DTD/XXE refused fail-closed.
+        Assert.Throws<BroadcastException>(() => EbuCoreCodec.Read("<!DOCTYPE ebuCoreMain [<!ENTITY x \"1\">]><ebuCoreMain/>"));
+        Assert.Throws<BroadcastException>(() => BxfCodec.Read("<!DOCTYPE BxfMessage [<!ENTITY x \"1\">]><BxfMessage/>"));
+        Assert.Throws<BroadcastException>(() => Scte224Codec.Read("<!DOCTYPE Media [<!ENTITY x \"1\">]><Media/>"));
+    }
 }
