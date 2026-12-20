@@ -50,6 +50,10 @@
     <StxGeospatialKmlAssembly Condition="'$(StxGeospatialKmlAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Geospatial.Kml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Geospatial.Kml.dll</StxGeospatialKmlAssembly>
     <StxGeospatialGmlAssembly Condition="'$(StxGeospatialGmlAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Geospatial.Gml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Geospatial.Gml.dll</StxGeospatialGmlAssembly>
     <StxGeospatialMetadataAssembly Condition="'$(StxGeospatialMetadataAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Geospatial.Metadata/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Geospatial.Metadata.dll</StxGeospatialMetadataAssembly>
+    <StxMediaTimedTextAssembly Condition="'$(StxMediaTimedTextAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Media.TimedText/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Media.TimedText.dll</StxMediaTimedTextAssembly>
+    <StxMediaDashAssembly Condition="'$(StxMediaDashAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Media.Dash/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Media.Dash.dll</StxMediaDashAssembly>
+    <StxMediaImfAssembly Condition="'$(StxMediaImfAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Media.Imf/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Media.Imf.dll</StxMediaImfAssembly>
+    <StxMediaBroadcastAssembly Condition="'$(StxMediaBroadcastAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Media.Broadcast/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Media.Broadcast.dll</StxMediaBroadcastAssembly>
     <StxCompressionAssembly Condition="'$(TargetFramework)' == 'net11.0' and '$(StxCompressionAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Compression/bin/$(StxLibraryConfiguration)/net11.0/System.Text.Xml.Compression.dll</StxCompressionAssembly>
     <!-- Strict zero-warning trim & NativeAOT gate for all AOT-compatible source-generated packages. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -106,6 +110,10 @@
     <Reference Include="System.Text.Xml.Geospatial.Kml" HintPath="$(StxGeospatialKmlAssembly)" />
     <Reference Include="System.Text.Xml.Geospatial.Gml" HintPath="$(StxGeospatialGmlAssembly)" />
     <Reference Include="System.Text.Xml.Geospatial.Metadata" HintPath="$(StxGeospatialMetadataAssembly)" />
+    <Reference Include="System.Text.Xml.Media.TimedText" HintPath="$(StxMediaTimedTextAssembly)" />
+    <Reference Include="System.Text.Xml.Media.Dash" HintPath="$(StxMediaDashAssembly)" />
+    <Reference Include="System.Text.Xml.Media.Imf" HintPath="$(StxMediaImfAssembly)" />
+    <Reference Include="System.Text.Xml.Media.Broadcast" HintPath="$(StxMediaBroadcastAssembly)" />
     <Reference Include="System.Text.Xml.Compression" HintPath="$(StxCompressionAssembly)" Condition="'$(TargetFramework)' == 'net11.0'" />
     <Analyzer Include="$(StxGeneratorAssembly)" />
     <Analyzer Include="$(StxAnalyzerAssembly)" />
@@ -123,6 +131,7 @@
     <Compile Include="Cases/aot-gate-s4-4.cs" />
     <Compile Include="Cases/aot-gate-s4-5.cs" />
     <Compile Include="Cases/aot-gate-s4-6.cs" />
+    <Compile Include="Cases/aot-gate-s4-7.cs" />
   </ItemGroup>
   <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />
@@ -166,6 +175,10 @@
     <Error Condition="!Exists('$(StxGeospatialKmlAssembly)')" Text="Selected System.Text.Xml.Geospatial.Kml DLL is missing." />
     <Error Condition="!Exists('$(StxGeospatialGmlAssembly)')" Text="Selected System.Text.Xml.Geospatial.Gml DLL is missing." />
     <Error Condition="!Exists('$(StxGeospatialMetadataAssembly)')" Text="Selected System.Text.Xml.Geospatial.Metadata DLL is missing." />
+    <Error Condition="!Exists('$(StxMediaTimedTextAssembly)')" Text="Selected System.Text.Xml.Media.TimedText DLL is missing." />
+    <Error Condition="!Exists('$(StxMediaDashAssembly)')" Text="Selected System.Text.Xml.Media.Dash DLL is missing." />
+    <Error Condition="!Exists('$(StxMediaImfAssembly)')" Text="Selected System.Text.Xml.Media.Imf DLL is missing." />
+    <Error Condition="!Exists('$(StxMediaBroadcastAssembly)')" Text="Selected System.Text.Xml.Media.Broadcast DLL is missing." />
     <Error Condition="'$(TargetFramework)' == 'net11.0' and !Exists('$(StxCompressionAssembly)')" Text="Selected System.Text.Xml.Compression DLL is missing." />
   </Target>
 </Project>

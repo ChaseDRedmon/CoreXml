@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="'$(EnableNet11Benchmarks)' == 'true'">net11.0</TargetFramework>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <DefaultItemExcludes>$(DefaultItemExcludes);.bdn/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/System.Text.Xml.Media.TimedText/System.Text.Xml.Media.TimedText.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Media.Dash/System.Text.Xml.Media.Dash.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Media.Imf/System.Text.Xml.Media.Imf.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Media.Broadcast/System.Text.Xml.Media.Broadcast.csproj" />
+  </ItemGroup>
+</Project>
