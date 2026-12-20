@@ -34,10 +34,12 @@
     <Project Path="src/System.Text.Xml.Fpml/System.Text.Xml.Fpml.csproj" />
     <Project Path="src/System.Text.Xml.Iso20022/System.Text.Xml.Iso20022.csproj" />
     <Project Path="src/System.Text.Xml.LegalDocML/System.Text.Xml.LegalDocML.csproj" />
+    <Project Path="src/System.Text.Xml.Manufacturing/System.Text.Xml.Manufacturing.csproj" />
     <Project Path="src/System.Text.Xml.Niem/System.Text.Xml.Niem.csproj" />
     <Project Path="src/System.Text.Xml.Packaging.Asic/System.Text.Xml.Packaging.Asic.csproj" />
     <Project Path="src/System.Text.Xml.Packaging.Zip/System.Text.Xml.Packaging.Zip.csproj" />
     <Project Path="src/System.Text.Xml.Publishing/System.Text.Xml.Publishing.csproj" />
+    <Project Path="src/System.Text.Xml.S1000D/System.Text.Xml.S1000D.csproj" />
     <Project Path="src/System.Text.Xml.Saml2/System.Text.Xml.Saml2.csproj" />
     <Project Path="src/System.Text.Xml.RelaxNg/System.Text.Xml.RelaxNg.csproj" />
     <Project Path="src/System.Text.Xml.ReliableMessaging/System.Text.Xml.ReliableMessaging.csproj" />
@@ -69,7 +71,9 @@
     <Project Path="tests/System.Text.Xml.Fpml.Tests/System.Text.Xml.Fpml.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Iso20022.Tests/System.Text.Xml.Iso20022.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.LegalDocML.Tests/System.Text.Xml.LegalDocML.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Manufacturing.Tests/System.Text.Xml.Manufacturing.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Niem.Tests/System.Text.Xml.Niem.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.S1000D.Tests/System.Text.Xml.S1000D.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Saml2.Tests/System.Text.Xml.Saml2.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj" />
     <Project Path="tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj" />
@@ -93,6 +97,7 @@
     <Project Path="tests/System.Text.Xml.Xbrl.Tests/System.Text.Xml.Xbrl.Tests.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/System.Text.Xml.AerospaceManufacturing.Benchmarks/System.Text.Xml.AerospaceManufacturing.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.XAdES.Benchmarks/System.Text.Xml.XAdES.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Saml2.Benchmarks/System.Text.Xml.Saml2.Benchmarks.csproj" />

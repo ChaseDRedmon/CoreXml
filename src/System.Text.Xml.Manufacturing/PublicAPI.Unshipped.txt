@@ -1,0 +1,342 @@
+#nullable enable
+System.Text.Xml.Manufacturing.Ipc2581BomItem
+System.Text.Xml.Manufacturing.Ipc2581BomItem.<Clone>$() -> System.Text.Xml.Manufacturing.Ipc2581BomItem!
+System.Text.Xml.Manufacturing.Ipc2581BomItem.Category.get -> string?
+System.Text.Xml.Manufacturing.Ipc2581BomItem.Category.init -> void
+System.Text.Xml.Manufacturing.Ipc2581BomItem.Deconstruct(out string? OemDesignNumberRef, out string? Description, out decimal Quantity, out string? Category, out int RefDesCount) -> void
+System.Text.Xml.Manufacturing.Ipc2581BomItem.Description.get -> string?
+System.Text.Xml.Manufacturing.Ipc2581BomItem.Description.init -> void
+System.Text.Xml.Manufacturing.Ipc2581BomItem.Equals(System.Text.Xml.Manufacturing.Ipc2581BomItem? other) -> bool
+System.Text.Xml.Manufacturing.Ipc2581BomItem.Ipc2581BomItem(string? OemDesignNumberRef, string? Description, decimal Quantity, string? Category, int RefDesCount) -> void
+System.Text.Xml.Manufacturing.Ipc2581BomItem.OemDesignNumberRef.get -> string?
+System.Text.Xml.Manufacturing.Ipc2581BomItem.OemDesignNumberRef.init -> void
+System.Text.Xml.Manufacturing.Ipc2581BomItem.Quantity.get -> decimal
+System.Text.Xml.Manufacturing.Ipc2581BomItem.Quantity.init -> void
+System.Text.Xml.Manufacturing.Ipc2581BomItem.RefDesCount.get -> int
+System.Text.Xml.Manufacturing.Ipc2581BomItem.RefDesCount.init -> void
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.<Clone>$() -> System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement!
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Category.get -> string?
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Category.init -> void
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Deconstruct(out string! Id, out string? Severity, out string? Category, out string? MeasurementMode, out bool IsRevCEnhanced) -> void
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Equals(System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement? other) -> bool
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Id.get -> string!
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Id.init -> void
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Ipc2581DfxMeasurement(string! Id, string? Severity, string? Category, string? MeasurementMode, bool IsRevCEnhanced) -> void
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.IsRevCEnhanced.get -> bool
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.IsRevCEnhanced.init -> void
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.MeasurementMode.get -> string?
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.MeasurementMode.init -> void
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Severity.get -> string?
+System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Severity.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Net
+System.Text.Xml.Manufacturing.Ipc2581Net.<Clone>$() -> System.Text.Xml.Manufacturing.Ipc2581Net!
+System.Text.Xml.Manufacturing.Ipc2581Net.Deconstruct(out string! Name, out int PinRefCount) -> void
+System.Text.Xml.Manufacturing.Ipc2581Net.Equals(System.Text.Xml.Manufacturing.Ipc2581Net? other) -> bool
+System.Text.Xml.Manufacturing.Ipc2581Net.Ipc2581Net(string! Name, int PinRefCount) -> void
+System.Text.Xml.Manufacturing.Ipc2581Net.Name.get -> string!
+System.Text.Xml.Manufacturing.Ipc2581Net.Name.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Net.PinRefCount.get -> int
+System.Text.Xml.Manufacturing.Ipc2581Net.PinRefCount.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Reader
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.Ipc2581ReaderOptions() -> void
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxBufferBytes.get -> int
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxBufferBytes.set -> void
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxDepth.get -> int
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.MaxDepth.set -> void
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnBomItem.get -> System.Action<System.Text.Xml.Manufacturing.Ipc2581BomItem!>?
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnBomItem.set -> void
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnDfxMeasurement.get -> System.Action<System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement!>?
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnDfxMeasurement.set -> void
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnNet.get -> System.Action<System.Text.Xml.Manufacturing.Ipc2581Net!>?
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnNet.set -> void
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnStackupLayer.get -> System.Action<System.Text.Xml.Manufacturing.Ipc2581StackupLayer!>?
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.OnStackupLayer.set -> void
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.PrivacySafeDiagnostics.get -> bool
+System.Text.Xml.Manufacturing.Ipc2581ReaderOptions.PrivacySafeDiagnostics.set -> void
+System.Text.Xml.Manufacturing.Ipc2581Revision
+System.Text.Xml.Manufacturing.Ipc2581Revision.RevB = 2 -> System.Text.Xml.Manufacturing.Ipc2581Revision
+System.Text.Xml.Manufacturing.Ipc2581Revision.RevC = 3 -> System.Text.Xml.Manufacturing.Ipc2581Revision
+System.Text.Xml.Manufacturing.Ipc2581Revision.Unknown = 0 -> System.Text.Xml.Manufacturing.Ipc2581Revision
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.<Clone>$() -> System.Text.Xml.Manufacturing.Ipc2581StackupLayer!
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Deconstruct(out string! Name, out string? LayerFunction, out string? Side, out string? Polarity, out decimal? Thickness) -> void
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Equals(System.Text.Xml.Manufacturing.Ipc2581StackupLayer? other) -> bool
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Ipc2581StackupLayer(string! Name, string? LayerFunction, string? Side, string? Polarity, decimal? Thickness) -> void
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.LayerFunction.get -> string?
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.LayerFunction.init -> void
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Name.get -> string!
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Name.init -> void
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Polarity.get -> string?
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Polarity.init -> void
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Side.get -> string?
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Side.init -> void
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Thickness.get -> decimal?
+System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Thickness.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary
+System.Text.Xml.Manufacturing.Ipc2581Summary.<Clone>$() -> System.Text.Xml.Manufacturing.Ipc2581Summary!
+System.Text.Xml.Manufacturing.Ipc2581Summary.BomItemCount.get -> long
+System.Text.Xml.Manufacturing.Ipc2581Summary.BomItemCount.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.Deconstruct(out System.Text.Xml.Manufacturing.Ipc2581Revision Revision, out long TotalBytesRead, out long BomItemCount, out decimal TotalBomQuantity, out long RefDesCount, out long StackupLayerCount, out long LogicalNetCount, out long PinRefCount, out long DfxMeasurementCount, out long RevCDfxEnhancedCount, out System.Collections.Generic.IReadOnlyDictionary<string!, long>! DfxSeverityCounts) -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.DfxMeasurementCount.get -> long
+System.Text.Xml.Manufacturing.Ipc2581Summary.DfxMeasurementCount.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.DfxSeverityCounts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, long>!
+System.Text.Xml.Manufacturing.Ipc2581Summary.DfxSeverityCounts.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.Equals(System.Text.Xml.Manufacturing.Ipc2581Summary? other) -> bool
+System.Text.Xml.Manufacturing.Ipc2581Summary.Ipc2581Summary(System.Text.Xml.Manufacturing.Ipc2581Revision Revision, long TotalBytesRead, long BomItemCount, decimal TotalBomQuantity, long RefDesCount, long StackupLayerCount, long LogicalNetCount, long PinRefCount, long DfxMeasurementCount, long RevCDfxEnhancedCount, System.Collections.Generic.IReadOnlyDictionary<string!, long>! DfxSeverityCounts) -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.LogicalNetCount.get -> long
+System.Text.Xml.Manufacturing.Ipc2581Summary.LogicalNetCount.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.PinRefCount.get -> long
+System.Text.Xml.Manufacturing.Ipc2581Summary.PinRefCount.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.RefDesCount.get -> long
+System.Text.Xml.Manufacturing.Ipc2581Summary.RefDesCount.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.RevCDfxEnhancedCount.get -> long
+System.Text.Xml.Manufacturing.Ipc2581Summary.RevCDfxEnhancedCount.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.Revision.get -> System.Text.Xml.Manufacturing.Ipc2581Revision
+System.Text.Xml.Manufacturing.Ipc2581Summary.Revision.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.StackupLayerCount.get -> long
+System.Text.Xml.Manufacturing.Ipc2581Summary.StackupLayerCount.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.TotalBomQuantity.get -> decimal
+System.Text.Xml.Manufacturing.Ipc2581Summary.TotalBomQuantity.init -> void
+System.Text.Xml.Manufacturing.Ipc2581Summary.TotalBytesRead.get -> long
+System.Text.Xml.Manufacturing.Ipc2581Summary.TotalBytesRead.init -> void
+System.Text.Xml.Manufacturing.ManufacturingException
+System.Text.Xml.Manufacturing.ManufacturingException.FailureCode.get -> string!
+System.Text.Xml.Manufacturing.ManufacturingException.FailureKind.get -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingException.ManufacturingException(System.Text.Xml.Manufacturing.ManufacturingFailureKind failureKind, string! failureCode, string! message, System.Exception? innerException = null) -> void
+System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.CyclicReferenceDetected = 7 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.DtdProhibited = 2 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.DuplicateElement = 4 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.GraphAmplificationLimitExceeded = 8 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.InvalidPackage = 9 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.InvalidValue = 12 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.InvalidXml = 1 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.LimitExceeded = 3 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.MissingRequiredContent = 5 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.NumericPrecisionExceeded = 6 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.PathTraversalBlocked = 10 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.SpillIoFailure = 13 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.Unspecified = 0 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.ManufacturingFailureKind.UnsupportedVersion = 11 -> System.Text.Xml.Manufacturing.ManufacturingFailureKind
+System.Text.Xml.Manufacturing.QifCharacteristic
+System.Text.Xml.Manufacturing.QifCharacteristic.<Clone>$() -> System.Text.Xml.Manufacturing.QifCharacteristic!
+System.Text.Xml.Manufacturing.QifCharacteristic.Deconstruct(out string! Id, out string! Name, out decimal? NominalValue, out decimal? MeasuredValue, out decimal? TolerancePlus, out decimal? ToleranceMinus, out string? Status) -> void
+System.Text.Xml.Manufacturing.QifCharacteristic.Equals(System.Text.Xml.Manufacturing.QifCharacteristic? other) -> bool
+System.Text.Xml.Manufacturing.QifCharacteristic.Id.get -> string!
+System.Text.Xml.Manufacturing.QifCharacteristic.Id.init -> void
+System.Text.Xml.Manufacturing.QifCharacteristic.MeasuredValue.get -> decimal?
+System.Text.Xml.Manufacturing.QifCharacteristic.MeasuredValue.init -> void
+System.Text.Xml.Manufacturing.QifCharacteristic.Name.get -> string!
+System.Text.Xml.Manufacturing.QifCharacteristic.Name.init -> void
+System.Text.Xml.Manufacturing.QifCharacteristic.NominalValue.get -> decimal?
+System.Text.Xml.Manufacturing.QifCharacteristic.NominalValue.init -> void
+System.Text.Xml.Manufacturing.QifCharacteristic.QifCharacteristic(string! Id, string! Name, decimal? NominalValue, decimal? MeasuredValue, decimal? TolerancePlus, decimal? ToleranceMinus, string? Status) -> void
+System.Text.Xml.Manufacturing.QifCharacteristic.Status.get -> string?
+System.Text.Xml.Manufacturing.QifCharacteristic.Status.init -> void
+System.Text.Xml.Manufacturing.QifCharacteristic.ToleranceMinus.get -> decimal?
+System.Text.Xml.Manufacturing.QifCharacteristic.ToleranceMinus.init -> void
+System.Text.Xml.Manufacturing.QifCharacteristic.TolerancePlus.get -> decimal?
+System.Text.Xml.Manufacturing.QifCharacteristic.TolerancePlus.init -> void
+System.Text.Xml.Manufacturing.QifDocumentOptions
+System.Text.Xml.Manufacturing.QifDocumentOptions.MaxBufferBytes.get -> int
+System.Text.Xml.Manufacturing.QifDocumentOptions.MaxBufferBytes.set -> void
+System.Text.Xml.Manufacturing.QifDocumentOptions.MaxCharacteristics.get -> long
+System.Text.Xml.Manufacturing.QifDocumentOptions.MaxCharacteristics.set -> void
+System.Text.Xml.Manufacturing.QifDocumentOptions.MaxDepth.get -> int
+System.Text.Xml.Manufacturing.QifDocumentOptions.MaxDepth.set -> void
+System.Text.Xml.Manufacturing.QifDocumentOptions.OnCharacteristic.get -> System.Action<System.Text.Xml.Manufacturing.QifCharacteristic!>?
+System.Text.Xml.Manufacturing.QifDocumentOptions.OnCharacteristic.set -> void
+System.Text.Xml.Manufacturing.QifDocumentOptions.PrivacySafeDiagnostics.get -> bool
+System.Text.Xml.Manufacturing.QifDocumentOptions.PrivacySafeDiagnostics.set -> void
+System.Text.Xml.Manufacturing.QifDocumentOptions.QifDocumentOptions() -> void
+System.Text.Xml.Manufacturing.QifDocumentReader
+System.Text.Xml.Manufacturing.QifDocumentSummary
+System.Text.Xml.Manufacturing.QifDocumentSummary.<Clone>$() -> System.Text.Xml.Manufacturing.QifDocumentSummary!
+System.Text.Xml.Manufacturing.QifDocumentSummary.CharacteristicCount.get -> long
+System.Text.Xml.Manufacturing.QifDocumentSummary.CharacteristicCount.init -> void
+System.Text.Xml.Manufacturing.QifDocumentSummary.Deconstruct(out string! Version, out string? QpId, out System.Text.Xml.Manufacturing.QifHeader? Header, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Manufacturing.QifUnitInfo!>! Units, out long CharacteristicCount, out long PassCount, out long FailCount) -> void
+System.Text.Xml.Manufacturing.QifDocumentSummary.Equals(System.Text.Xml.Manufacturing.QifDocumentSummary? other) -> bool
+System.Text.Xml.Manufacturing.QifDocumentSummary.FailCount.get -> long
+System.Text.Xml.Manufacturing.QifDocumentSummary.FailCount.init -> void
+System.Text.Xml.Manufacturing.QifDocumentSummary.Header.get -> System.Text.Xml.Manufacturing.QifHeader?
+System.Text.Xml.Manufacturing.QifDocumentSummary.Header.init -> void
+System.Text.Xml.Manufacturing.QifDocumentSummary.PassCount.get -> long
+System.Text.Xml.Manufacturing.QifDocumentSummary.PassCount.init -> void
+System.Text.Xml.Manufacturing.QifDocumentSummary.QifDocumentSummary(string! Version, string? QpId, System.Text.Xml.Manufacturing.QifHeader? Header, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Manufacturing.QifUnitInfo!>! Units, long CharacteristicCount, long PassCount, long FailCount) -> void
+System.Text.Xml.Manufacturing.QifDocumentSummary.QpId.get -> string?
+System.Text.Xml.Manufacturing.QifDocumentSummary.QpId.init -> void
+System.Text.Xml.Manufacturing.QifDocumentSummary.Units.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Manufacturing.QifUnitInfo!>!
+System.Text.Xml.Manufacturing.QifDocumentSummary.Units.init -> void
+System.Text.Xml.Manufacturing.QifDocumentSummary.Version.get -> string!
+System.Text.Xml.Manufacturing.QifDocumentSummary.Version.init -> void
+System.Text.Xml.Manufacturing.QifHeader
+System.Text.Xml.Manufacturing.QifHeader.<Clone>$() -> System.Text.Xml.Manufacturing.QifHeader!
+System.Text.Xml.Manufacturing.QifHeader.Application.get -> string?
+System.Text.Xml.Manufacturing.QifHeader.Application.init -> void
+System.Text.Xml.Manufacturing.QifHeader.Author.get -> string?
+System.Text.Xml.Manufacturing.QifHeader.Author.init -> void
+System.Text.Xml.Manufacturing.QifHeader.CreationDate.get -> System.DateTimeOffset?
+System.Text.Xml.Manufacturing.QifHeader.CreationDate.init -> void
+System.Text.Xml.Manufacturing.QifHeader.Deconstruct(out string? Application, out string? Author, out string? Organization, out string? Description, out System.DateTimeOffset? CreationDate) -> void
+System.Text.Xml.Manufacturing.QifHeader.Description.get -> string?
+System.Text.Xml.Manufacturing.QifHeader.Description.init -> void
+System.Text.Xml.Manufacturing.QifHeader.Equals(System.Text.Xml.Manufacturing.QifHeader? other) -> bool
+System.Text.Xml.Manufacturing.QifHeader.Organization.get -> string?
+System.Text.Xml.Manufacturing.QifHeader.Organization.init -> void
+System.Text.Xml.Manufacturing.QifHeader.QifHeader(string? Application, string? Author, string? Organization, string? Description, System.DateTimeOffset? CreationDate) -> void
+System.Text.Xml.Manufacturing.QifUnitInfo
+System.Text.Xml.Manufacturing.QifUnitInfo.<Clone>$() -> System.Text.Xml.Manufacturing.QifUnitInfo!
+System.Text.Xml.Manufacturing.QifUnitInfo.ConversionFactor.get -> decimal?
+System.Text.Xml.Manufacturing.QifUnitInfo.ConversionFactor.init -> void
+System.Text.Xml.Manufacturing.QifUnitInfo.Deconstruct(out string! Kind, out string! UnitName, out decimal? ConversionFactor) -> void
+System.Text.Xml.Manufacturing.QifUnitInfo.Equals(System.Text.Xml.Manufacturing.QifUnitInfo? other) -> bool
+System.Text.Xml.Manufacturing.QifUnitInfo.Kind.get -> string!
+System.Text.Xml.Manufacturing.QifUnitInfo.Kind.init -> void
+System.Text.Xml.Manufacturing.QifUnitInfo.QifUnitInfo(string! Kind, string! UnitName, decimal? ConversionFactor) -> void
+System.Text.Xml.Manufacturing.QifUnitInfo.UnitName.get -> string!
+System.Text.Xml.Manufacturing.QifUnitInfo.UnitName.init -> void
+System.Text.Xml.Manufacturing.StepEntityInfo
+System.Text.Xml.Manufacturing.StepEntityInfo.<Clone>$() -> System.Text.Xml.Manufacturing.StepEntityInfo!
+System.Text.Xml.Manufacturing.StepEntityInfo.Deconstruct(out string! Id, out string! EntityType, out System.Collections.Generic.IReadOnlyList<string!>! References) -> void
+System.Text.Xml.Manufacturing.StepEntityInfo.EntityType.get -> string!
+System.Text.Xml.Manufacturing.StepEntityInfo.EntityType.init -> void
+System.Text.Xml.Manufacturing.StepEntityInfo.Equals(System.Text.Xml.Manufacturing.StepEntityInfo? other) -> bool
+System.Text.Xml.Manufacturing.StepEntityInfo.Id.get -> string!
+System.Text.Xml.Manufacturing.StepEntityInfo.Id.init -> void
+System.Text.Xml.Manufacturing.StepEntityInfo.References.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Manufacturing.StepEntityInfo.References.init -> void
+System.Text.Xml.Manufacturing.StepEntityInfo.StepEntityInfo(string! Id, string! EntityType, System.Collections.Generic.IReadOnlyList<string!>! References) -> void
+System.Text.Xml.Manufacturing.StepGraphTraversalResult
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.<Clone>$() -> System.Text.Xml.Manufacturing.StepGraphTraversalResult!
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.Deconstruct(out int NodesVisited, out int EdgesTraversed, out int MaxDepthReached) -> void
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.EdgesTraversed.get -> int
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.EdgesTraversed.init -> void
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.Equals(System.Text.Xml.Manufacturing.StepGraphTraversalResult? other) -> bool
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.MaxDepthReached.get -> int
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.MaxDepthReached.init -> void
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.NodesVisited.get -> int
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.NodesVisited.init -> void
+System.Text.Xml.Manufacturing.StepGraphTraversalResult.StepGraphTraversalResult(int NodesVisited, int EdgesTraversed, int MaxDepthReached) -> void
+System.Text.Xml.Manufacturing.StepXmlHeader
+System.Text.Xml.Manufacturing.StepXmlHeader.<Clone>$() -> System.Text.Xml.Manufacturing.StepXmlHeader!
+System.Text.Xml.Manufacturing.StepXmlHeader.Author.get -> string?
+System.Text.Xml.Manufacturing.StepXmlHeader.Author.init -> void
+System.Text.Xml.Manufacturing.StepXmlHeader.Authorization.get -> string?
+System.Text.Xml.Manufacturing.StepXmlHeader.Authorization.init -> void
+System.Text.Xml.Manufacturing.StepXmlHeader.Deconstruct(out string? Name, out string? TimeStamp, out string? Author, out string? Organization, out string? PreprocessorVersion, out string? OriginatingSystem, out string? Authorization) -> void
+System.Text.Xml.Manufacturing.StepXmlHeader.Equals(System.Text.Xml.Manufacturing.StepXmlHeader? other) -> bool
+System.Text.Xml.Manufacturing.StepXmlHeader.Name.get -> string?
+System.Text.Xml.Manufacturing.StepXmlHeader.Name.init -> void
+System.Text.Xml.Manufacturing.StepXmlHeader.Organization.get -> string?
+System.Text.Xml.Manufacturing.StepXmlHeader.Organization.init -> void
+System.Text.Xml.Manufacturing.StepXmlHeader.OriginatingSystem.get -> string?
+System.Text.Xml.Manufacturing.StepXmlHeader.OriginatingSystem.init -> void
+System.Text.Xml.Manufacturing.StepXmlHeader.PreprocessorVersion.get -> string?
+System.Text.Xml.Manufacturing.StepXmlHeader.PreprocessorVersion.init -> void
+System.Text.Xml.Manufacturing.StepXmlHeader.StepXmlHeader(string? Name, string? TimeStamp, string? Author, string? Organization, string? PreprocessorVersion, string? OriginatingSystem, string? Authorization) -> void
+System.Text.Xml.Manufacturing.StepXmlHeader.TimeStamp.get -> string?
+System.Text.Xml.Manufacturing.StepXmlHeader.TimeStamp.init -> void
+System.Text.Xml.Manufacturing.StepXmlIndex
+System.Text.Xml.Manufacturing.StepXmlIndex.Dispose() -> void
+System.Text.Xml.Manufacturing.StepXmlIndex.EntityCount.get -> long
+System.Text.Xml.Manufacturing.StepXmlIndex.HasSpilled.get -> bool
+System.Text.Xml.Manufacturing.StepXmlIndex.Header.get -> System.Text.Xml.Manufacturing.StepXmlHeader?
+System.Text.Xml.Manufacturing.StepXmlIndex.ReferenceCount.get -> long
+System.Text.Xml.Manufacturing.StepXmlIndex.SpillBytesWritten.get -> long
+System.Text.Xml.Manufacturing.StepXmlIndex.SpillFileCount.get -> int
+System.Text.Xml.Manufacturing.StepXmlIndex.TraverseReferences(string! rootId, int maxDepth = 64, int maxVisits = 100000) -> System.Text.Xml.Manufacturing.StepGraphTraversalResult!
+System.Text.Xml.Manufacturing.StepXmlIndex.TryGetEntity(string! id, out System.Text.Xml.Manufacturing.StepEntityInfo? entity) -> bool
+System.Text.Xml.Manufacturing.StepXmlIndex.UosNamespaceUri.get -> string!
+System.Text.Xml.Manufacturing.StepXmlReader
+System.Text.Xml.Manufacturing.StepXmlReaderOptions
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.BuildReferenceIndex.get -> bool
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.BuildReferenceIndex.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.InMemoryRefThreshold.get -> int
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.InMemoryRefThreshold.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxBufferBytes.get -> int
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxBufferBytes.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxDepth.get -> int
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxDepth.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxEntities.get -> long
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxEntities.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxHeaderFieldLength.get -> int
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxHeaderFieldLength.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxReferencesPerEntity.get -> int
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxReferencesPerEntity.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxSpillBytes.get -> long
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.MaxSpillBytes.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.OnEntity.get -> System.Action<System.Text.Xml.Manufacturing.StepEntityInfo!>?
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.OnEntity.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.PrivacySafeDiagnostics.get -> bool
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.PrivacySafeDiagnostics.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.SpillDirectory.get -> string?
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.SpillDirectory.set -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.StepXmlReaderOptions() -> void
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.ZipLimits.get -> System.Text.Xml.Packaging.Zip.XmlZipPackageLimits!
+System.Text.Xml.Manufacturing.StepXmlReaderOptions.ZipLimits.set -> void
+override System.Text.Xml.Manufacturing.Ipc2581BomItem.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.Ipc2581BomItem.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.Ipc2581BomItem.ToString() -> string!
+override System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.ToString() -> string!
+override System.Text.Xml.Manufacturing.Ipc2581Net.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.Ipc2581Net.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.Ipc2581Net.ToString() -> string!
+override System.Text.Xml.Manufacturing.Ipc2581StackupLayer.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.Ipc2581StackupLayer.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.Ipc2581StackupLayer.ToString() -> string!
+override System.Text.Xml.Manufacturing.Ipc2581Summary.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.Ipc2581Summary.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.Ipc2581Summary.ToString() -> string!
+override System.Text.Xml.Manufacturing.QifCharacteristic.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.QifCharacteristic.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.QifCharacteristic.ToString() -> string!
+override System.Text.Xml.Manufacturing.QifDocumentSummary.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.QifDocumentSummary.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.QifDocumentSummary.ToString() -> string!
+override System.Text.Xml.Manufacturing.QifHeader.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.QifHeader.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.QifHeader.ToString() -> string!
+override System.Text.Xml.Manufacturing.QifUnitInfo.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.QifUnitInfo.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.QifUnitInfo.ToString() -> string!
+override System.Text.Xml.Manufacturing.StepEntityInfo.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.StepEntityInfo.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.StepEntityInfo.ToString() -> string!
+override System.Text.Xml.Manufacturing.StepGraphTraversalResult.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.StepGraphTraversalResult.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.StepGraphTraversalResult.ToString() -> string!
+override System.Text.Xml.Manufacturing.StepXmlHeader.Equals(object? obj) -> bool
+override System.Text.Xml.Manufacturing.StepXmlHeader.GetHashCode() -> int
+override System.Text.Xml.Manufacturing.StepXmlHeader.ToString() -> string!
+static System.Text.Xml.Manufacturing.Ipc2581BomItem.operator !=(System.Text.Xml.Manufacturing.Ipc2581BomItem? left, System.Text.Xml.Manufacturing.Ipc2581BomItem? right) -> bool
+static System.Text.Xml.Manufacturing.Ipc2581BomItem.operator ==(System.Text.Xml.Manufacturing.Ipc2581BomItem? left, System.Text.Xml.Manufacturing.Ipc2581BomItem? right) -> bool
+static System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.operator !=(System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement? left, System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement? right) -> bool
+static System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement.operator ==(System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement? left, System.Text.Xml.Manufacturing.Ipc2581DfxMeasurement? right) -> bool
+static System.Text.Xml.Manufacturing.Ipc2581Net.operator !=(System.Text.Xml.Manufacturing.Ipc2581Net? left, System.Text.Xml.Manufacturing.Ipc2581Net? right) -> bool
+static System.Text.Xml.Manufacturing.Ipc2581Net.operator ==(System.Text.Xml.Manufacturing.Ipc2581Net? left, System.Text.Xml.Manufacturing.Ipc2581Net? right) -> bool
+static System.Text.Xml.Manufacturing.Ipc2581Reader.Read(System.IO.Stream! stream, System.Text.Xml.Manufacturing.Ipc2581ReaderOptions? options = null) -> System.Text.Xml.Manufacturing.Ipc2581Summary!
+static System.Text.Xml.Manufacturing.Ipc2581StackupLayer.operator !=(System.Text.Xml.Manufacturing.Ipc2581StackupLayer? left, System.Text.Xml.Manufacturing.Ipc2581StackupLayer? right) -> bool
+static System.Text.Xml.Manufacturing.Ipc2581StackupLayer.operator ==(System.Text.Xml.Manufacturing.Ipc2581StackupLayer? left, System.Text.Xml.Manufacturing.Ipc2581StackupLayer? right) -> bool
+static System.Text.Xml.Manufacturing.Ipc2581Summary.operator !=(System.Text.Xml.Manufacturing.Ipc2581Summary? left, System.Text.Xml.Manufacturing.Ipc2581Summary? right) -> bool
+static System.Text.Xml.Manufacturing.Ipc2581Summary.operator ==(System.Text.Xml.Manufacturing.Ipc2581Summary? left, System.Text.Xml.Manufacturing.Ipc2581Summary? right) -> bool
+static System.Text.Xml.Manufacturing.QifCharacteristic.operator !=(System.Text.Xml.Manufacturing.QifCharacteristic? left, System.Text.Xml.Manufacturing.QifCharacteristic? right) -> bool
+static System.Text.Xml.Manufacturing.QifCharacteristic.operator ==(System.Text.Xml.Manufacturing.QifCharacteristic? left, System.Text.Xml.Manufacturing.QifCharacteristic? right) -> bool
+static System.Text.Xml.Manufacturing.QifDocumentReader.Read(System.IO.Stream! stream, System.Text.Xml.Manufacturing.QifDocumentOptions? options = null) -> System.Text.Xml.Manufacturing.QifDocumentSummary!
+static System.Text.Xml.Manufacturing.QifDocumentSummary.operator !=(System.Text.Xml.Manufacturing.QifDocumentSummary? left, System.Text.Xml.Manufacturing.QifDocumentSummary? right) -> bool
+static System.Text.Xml.Manufacturing.QifDocumentSummary.operator ==(System.Text.Xml.Manufacturing.QifDocumentSummary? left, System.Text.Xml.Manufacturing.QifDocumentSummary? right) -> bool
+static System.Text.Xml.Manufacturing.QifHeader.operator !=(System.Text.Xml.Manufacturing.QifHeader? left, System.Text.Xml.Manufacturing.QifHeader? right) -> bool
+static System.Text.Xml.Manufacturing.QifHeader.operator ==(System.Text.Xml.Manufacturing.QifHeader? left, System.Text.Xml.Manufacturing.QifHeader? right) -> bool
+static System.Text.Xml.Manufacturing.QifUnitInfo.operator !=(System.Text.Xml.Manufacturing.QifUnitInfo? left, System.Text.Xml.Manufacturing.QifUnitInfo? right) -> bool
+static System.Text.Xml.Manufacturing.QifUnitInfo.operator ==(System.Text.Xml.Manufacturing.QifUnitInfo? left, System.Text.Xml.Manufacturing.QifUnitInfo? right) -> bool
+static System.Text.Xml.Manufacturing.StepEntityInfo.operator !=(System.Text.Xml.Manufacturing.StepEntityInfo? left, System.Text.Xml.Manufacturing.StepEntityInfo? right) -> bool
+static System.Text.Xml.Manufacturing.StepEntityInfo.operator ==(System.Text.Xml.Manufacturing.StepEntityInfo? left, System.Text.Xml.Manufacturing.StepEntityInfo? right) -> bool
+static System.Text.Xml.Manufacturing.StepGraphTraversalResult.operator !=(System.Text.Xml.Manufacturing.StepGraphTraversalResult? left, System.Text.Xml.Manufacturing.StepGraphTraversalResult? right) -> bool
+static System.Text.Xml.Manufacturing.StepGraphTraversalResult.operator ==(System.Text.Xml.Manufacturing.StepGraphTraversalResult? left, System.Text.Xml.Manufacturing.StepGraphTraversalResult? right) -> bool
+static System.Text.Xml.Manufacturing.StepXmlHeader.operator !=(System.Text.Xml.Manufacturing.StepXmlHeader? left, System.Text.Xml.Manufacturing.StepXmlHeader? right) -> bool
+static System.Text.Xml.Manufacturing.StepXmlHeader.operator ==(System.Text.Xml.Manufacturing.StepXmlHeader? left, System.Text.Xml.Manufacturing.StepXmlHeader? right) -> bool
+static System.Text.Xml.Manufacturing.StepXmlReader.ReadStpx(System.IO.Stream! stream, System.Text.Xml.Manufacturing.StepXmlReaderOptions? options = null) -> System.Text.Xml.Manufacturing.StepXmlIndex!
+static System.Text.Xml.Manufacturing.StepXmlReader.ReadStpxz(System.IO.Stream! stream, System.Text.Xml.Manufacturing.StepXmlReaderOptions? options = null, bool leaveOpen = false) -> System.Text.Xml.Manufacturing.StepXmlIndex!
