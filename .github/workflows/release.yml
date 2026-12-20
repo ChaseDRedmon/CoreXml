@@ -49,7 +49,7 @@ jobs:
           cargo build --locked --release --manifest-path tools/stx-workflow/Cargo.toml
           dotnet build System.Text.Xml.slnx -c Release
           tools/stx-workflow/target/release/stx-workflow verify-packages "$RUNNER_TEMP/verify-release" --configuration Release --consumer-configuration Release
-      - name: Pack all 27 packable packages (24 net10.0;net11.0 + Compression net11.0 + 2 Roslyn analyzers)
+      - name: Pack all 50 packable packages (47 net10.0;net11.0 + Compression net11.0 + 2 Roslyn analyzers)
         shell: bash
         env:
           PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
@@ -89,6 +89,29 @@ jobs:
             src/System.Text.Xml.XPath2/System.Text.Xml.XPath2.csproj
             src/System.Text.Xml.RelaxNg/System.Text.Xml.RelaxNg.csproj
             src/System.Text.Xml.DtdInfoset/System.Text.Xml.DtdInfoset.csproj
+            src/System.Text.Xml.Xbrl/System.Text.Xml.Xbrl.csproj
+            src/System.Text.Xml.Fpml/System.Text.Xml.Fpml.csproj
+            src/System.Text.Xml.EInvoicing/System.Text.Xml.EInvoicing.csproj
+            src/System.Text.Xml.TaxFiling/System.Text.Xml.TaxFiling.csproj
+            src/System.Text.Xml.LegalDocML/System.Text.Xml.LegalDocML.csproj
+            src/System.Text.Xml.Niem/System.Text.Xml.Niem.csproj
+            src/System.Text.Xml.CodeLists/System.Text.Xml.CodeLists.csproj
+            src/System.Text.Xml.Wsdl/System.Text.Xml.Wsdl.csproj
+            src/System.Text.Xml.ReliableMessaging/System.Text.Xml.ReliableMessaging.csproj
+            src/System.Text.Xml.Epub/System.Text.Xml.Epub.csproj
+            src/System.Text.Xml.Publishing/System.Text.Xml.Publishing.csproj
+            src/System.Text.Xml.S1000D/System.Text.Xml.S1000D.csproj
+            src/System.Text.Xml.Manufacturing/System.Text.Xml.Manufacturing.csproj
+            src/System.Text.Xml.Geospatial.Gpx/System.Text.Xml.Geospatial.Gpx.csproj
+            src/System.Text.Xml.Geospatial.Kml/System.Text.Xml.Geospatial.Kml.csproj
+            src/System.Text.Xml.Geospatial.Gml/System.Text.Xml.Geospatial.Gml.csproj
+            src/System.Text.Xml.Geospatial.Metadata/System.Text.Xml.Geospatial.Metadata.csproj
+            src/System.Text.Xml.Media.TimedText/System.Text.Xml.Media.TimedText.csproj
+            src/System.Text.Xml.Media.Dash/System.Text.Xml.Media.Dash.csproj
+            src/System.Text.Xml.Media.Imf/System.Text.Xml.Media.Imf.csproj
+            src/System.Text.Xml.Media.Broadcast/System.Text.Xml.Media.Broadcast.csproj
+            src/System.Text.Xml.BuildTools/System.Text.Xml.BuildTools.csproj
+            src/System.Text.Xml.Localization/System.Text.Xml.Localization.csproj
           )
           for proj in "${projects[@]}"; do
             dotnet pack "$proj" -c Release -o "$out" "${ver_args[@]}"
@@ -109,8 +132,8 @@ jobs:
           net11_only_ids = {"System.Text.Xml.Compression"}
           errors = []
 
-          if len(nupkgs) != 27:
-              errors.append(f"Expected 27 .nupkg files, found {len(nupkgs)}: {nupkgs}")
+          if len(nupkgs) != 50:
+              errors.append(f"Expected 50 .nupkg files, found {len(nupkgs)}: {nupkgs}")
 
           expected_snupkgs = set()
           seen_ids = set()
