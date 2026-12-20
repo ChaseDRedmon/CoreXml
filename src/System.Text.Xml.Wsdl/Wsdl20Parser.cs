@@ -262,24 +262,21 @@ internal static class Wsdl20Parser
                 throw new WsdlException("WSDL 2.0 import depth exceeded MaxImportDepth.", WsdlFailureKind.LimitExceeded, location);
 
             string resolvedKey = WsdlParsingSupport.ResolveRelativeVirtualUri(_documentUri, location);
-            if (_budget.ActiveUris.Contains(location) || _budget.ActiveUris.Contains(resolvedKey))
+            if (_budget.ActiveUris.Contains(resolvedKey))
                 throw new WsdlException($"Cyclic WSDL 2.0 import/include detected: '{location}'.", WsdlFailureKind.CyclicImport, location);
 
-            if (_budget.LoadedUris.Contains(location) || _budget.LoadedUris.Contains(resolvedKey))
+            if (_budget.LoadedUris.Contains(resolvedKey))
                 return;
 
             ReadOnlyMemory<byte> imported = WsdlParsingSupport.ResolveOfflineDocument(location, _documentUri, _budget);
-            _budget.ActiveUris.Add(location);
             _budget.ActiveUris.Add(resolvedKey);
             try
             {
                 ParseDocument(imported.Span, resolvedKey, _importDepth + 1, isRoot: false, _budget, _builder);
-                _budget.LoadedUris.Add(location);
                 _budget.LoadedUris.Add(resolvedKey);
             }
             finally
             {
-                _budget.ActiveUris.Remove(location);
                 _budget.ActiveUris.Remove(resolvedKey);
             }
         }

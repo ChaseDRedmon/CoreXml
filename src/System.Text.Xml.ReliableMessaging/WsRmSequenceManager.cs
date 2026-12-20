@@ -374,8 +374,12 @@ public sealed class WsRmSequenceManager
             if (entry.State == WsRmSequenceState.Terminated)
                 throw new WsRmException($"Sequence '{identifier}' is terminated.", WsRmFailureKind.SequenceTerminated);
 
+            var candidate = new List<WsRmMessageRange>(entry.OutboundAcked);
             for (int i = 0; i < acknowledgement.AcknowledgementRanges.Count; i++)
-                MergeRange(entry.OutboundAcked, acknowledgement.AcknowledgementRanges[i], _limits.MaxAcknowledgementRanges);
+                MergeRange(candidate, acknowledgement.AcknowledgementRanges[i], _limits.MaxAcknowledgementRanges);
+
+            entry.OutboundAcked.Clear();
+            entry.OutboundAcked.AddRange(candidate);
         }
     }
 
@@ -430,6 +434,9 @@ public sealed class WsRmSequenceManager
         lock (_gate)
         {
             SequenceEntry entry = GetRequiredEntry(identifier);
+            if (entry.State == WsRmSequenceState.Terminated)
+                throw new WsRmException($"Sequence '{identifier}' is already terminated.", WsRmFailureKind.SequenceTerminated);
+
             if (lastMessageNumber is not null)
                 entry.LastMessageNumber = lastMessageNumber;
 
@@ -599,6 +606,14 @@ public sealed class WsRmSequenceManager
 
     private void EnsureActiveCapacity()
     {
+        long maxRetained = Math.Min((long)_limits.MaxActiveSequences * 4L, 1_000_000L);
+        if (_sequences.Count >= maxRetained)
+        {
+            throw new WsRmException(
+                string.Create(CultureInfo.InvariantCulture, $"Retained sequence count reached cap ({maxRetained}); call RemoveSequence to release terminated entries."),
+                WsRmFailureKind.LimitExceeded);
+        }
+
         int active = 0;
         foreach (SequenceEntry e in _sequences.Values)
         {

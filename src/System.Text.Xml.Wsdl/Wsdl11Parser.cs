@@ -284,24 +284,21 @@ internal static class Wsdl11Parser
                 throw new WsdlException("WSDL 1.1 import depth exceeded MaxImportDepth.", WsdlFailureKind.LimitExceeded, location);
 
             string resolvedKey = WsdlParsingSupport.ResolveRelativeVirtualUri(_documentUri, location);
-            if (_budget.ActiveUris.Contains(location) || _budget.ActiveUris.Contains(resolvedKey))
+            if (_budget.ActiveUris.Contains(resolvedKey))
                 throw new WsdlException($"Cyclic WSDL 1.1 import detected: '{location}'.", WsdlFailureKind.CyclicImport, location);
 
-            if (_budget.LoadedUris.Contains(location) || _budget.LoadedUris.Contains(resolvedKey))
+            if (_budget.LoadedUris.Contains(resolvedKey))
                 return;
 
             ReadOnlyMemory<byte> importedBytes = WsdlParsingSupport.ResolveOfflineDocument(location, _documentUri, _budget);
-            _budget.ActiveUris.Add(location);
             _budget.ActiveUris.Add(resolvedKey);
             try
             {
                 ParseDocument(importedBytes.Span, resolvedKey, _importDepth + 1, isRoot: false, _budget, _builder);
-                _budget.LoadedUris.Add(location);
                 _budget.LoadedUris.Add(resolvedKey);
             }
             finally
             {
-                _budget.ActiveUris.Remove(location);
                 _budget.ActiveUris.Remove(resolvedKey);
             }
         }
@@ -547,6 +544,8 @@ internal static class Wsdl11Parser
             WsdlQName portTypeQName = bType is not null ? WsdlParsingSupport.ParseQName(bType, _ns, _localTargetNs) : default;
             WsdlSoapVersion soapVersion = WsdlSoapVersion.Soap11;
             WsdlBindingStyle bindingStyle = WsdlBindingStyle.Document;
+            bool seenSoapBinding = false;
+            bool sawRpcBindingStyle = false;
             string? transport = null;
             var operations = new List<Wsdl11BindingOperation>();
 
@@ -570,6 +569,10 @@ internal static class Wsdl11Parser
 
                 if (IsSoapBinding(prefix, out WsdlSoapVersion detectedVer) && local.SequenceEqual("binding"u8))
                 {
+                    if (seenSoapBinding)
+                        throw new WsdlException($"WSDL 1.1 binding '{bName}' contains duplicate <soap:binding> elements.", WsdlFailureKind.InvalidDocument, _documentUri);
+
+                    seenSoapBinding = true;
                     soapVersion = detectedVer;
                     while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
                     {
@@ -578,7 +581,11 @@ internal static class Wsdl11Parser
                         if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
                             WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
                         else if (ap.IsEmpty && al.SequenceEqual("style"u8))
+                        {
                             bindingStyle = ParseStyle(_reader.GetString());
+                            if (bindingStyle == WsdlBindingStyle.Rpc)
+                                sawRpcBindingStyle = true;
+                        }
                         else if (ap.IsEmpty && al.SequenceEqual("transport"u8))
                             transport = _reader.GetString();
                     }
@@ -598,7 +605,9 @@ internal static class Wsdl11Parser
                 _ns.PopScope();
             }
 
-            if (bindingStyle == WsdlBindingStyle.Rpc && !_budget.Options.AllowRpcLiteral && !_budget.Options.AllowRpcEncoded)
+            // Enforce RPC style after operation bodies so RPC/Encoded reports RpcEncodedProhibited while
+            // duplicate <soap:binding> elements still cannot override an earlier style="rpc".
+            if (sawRpcBindingStyle && !_budget.Options.AllowRpcLiteral && !_budget.Options.AllowRpcEncoded)
             {
                 throw new WsdlException(
                     $"WSDL 1.1 binding '{bName}' uses unsupported RPC style (only Document/Literal is enabled by default).",
@@ -633,6 +642,7 @@ internal static class Wsdl11Parser
             }
 
             string? soapAction = null;
+            bool seenSoapOperation = false;
             WsdlBindingStyle opStyle = defaultStyle;
             WsdlBodyUse inputUse = WsdlBodyUse.Literal;
             WsdlBodyUse outputUse = WsdlBodyUse.Literal;
@@ -660,6 +670,10 @@ internal static class Wsdl11Parser
 
                 if (IsSoapBinding(prefix, out _) && local.SequenceEqual("operation"u8))
                 {
+                    if (seenSoapOperation)
+                        throw new WsdlException($"WSDL 1.1 operation '{opName}' contains duplicate <soap:operation> elements.", WsdlFailureKind.InvalidDocument, _documentUri);
+
+                    seenSoapOperation = true;
                     while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
                     {
                         ReadOnlySpan<byte> ap = _reader.PrefixSpan;
@@ -745,6 +759,7 @@ internal static class Wsdl11Parser
             WsdlBindingStyle opStyle,
             string? opName)
         {
+            bool seenBody = false;
             while (_hasCurrent)
             {
                 if (_reader.TokenType == XmlTokenType.EndElement)
@@ -765,6 +780,10 @@ internal static class Wsdl11Parser
 
                 if (IsSoapBinding(prefix, out _) && local.SequenceEqual("body"u8))
                 {
+                    if (seenBody)
+                        throw new WsdlException($"WSDL 1.1 operation '{opName}' contains duplicate <soap:body> elements.", WsdlFailureKind.InvalidDocument, _documentUri);
+
+                    seenBody = true;
                     WsdlBodyUse use = WsdlBodyUse.Literal;
                     string? encStyle = null;
                     while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
@@ -779,10 +798,10 @@ internal static class Wsdl11Parser
                             encStyle = _reader.GetString();
                     }
 
-                    if (use == WsdlBodyUse.Encoded && !_budget.Options.AllowRpcEncoded)
+                    if ((use == WsdlBodyUse.Encoded || !string.IsNullOrEmpty(encStyle)) && !_budget.Options.AllowRpcEncoded)
                     {
                         throw new WsdlException(
-                            $"WSDL 1.1 operation '{opName}' (style={opStyle}) uses prohibited use=\"encoded\".",
+                            $"WSDL 1.1 operation '{opName}' (style={opStyle}) uses prohibited SOAP encoding.",
                             WsdlFailureKind.RpcEncodedProhibited,
                             _documentUri);
                     }
@@ -800,12 +819,72 @@ internal static class Wsdl11Parser
 
                     WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
                 }
+                else if (IsSoapBinding(prefix, out _) && local.SequenceEqual("header"u8))
+                {
+                    ParseHeaderUse(opName);
+                }
                 else
                 {
                     AdvancePastAttributes();
                     WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
                 }
 
+                _ns.PopScope();
+            }
+        }
+
+        private void ParseHeaderUse(string? opName)
+        {
+            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+            {
+                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
+                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
+                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
+                    WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
+                else if (ap.IsEmpty && al.SequenceEqual("use"u8) && ParseUse(_reader.GetString()) == WsdlBodyUse.Encoded && !_budget.Options.AllowRpcEncoded)
+                    throw new WsdlException($"WSDL 1.1 SOAP header in operation '{opName}' uses prohibited use=\"encoded\".", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                else if (ap.IsEmpty && al.SequenceEqual("encodingStyle"u8) && !string.IsNullOrEmpty(_reader.GetString()) && !_budget.Options.AllowRpcEncoded)
+                    throw new WsdlException($"WSDL 1.1 SOAP header in operation '{opName}' uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+            }
+
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    return;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+
+                if (IsSoapBinding(prefix, out _) && local.SequenceEqual("headerfault"u8))
+                {
+                    while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+                    {
+                        ReadOnlySpan<byte> ap = _reader.PrefixSpan;
+                        ReadOnlySpan<byte> al = _reader.LocalNameSpan;
+                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
+                            WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
+                        else if (ap.IsEmpty && al.SequenceEqual("use"u8) && ParseUse(_reader.GetString()) == WsdlBodyUse.Encoded && !_budget.Options.AllowRpcEncoded)
+                            throw new WsdlException($"WSDL 1.1 SOAP headerfault in operation '{opName}' uses prohibited use=\"encoded\".", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                        else if (ap.IsEmpty && al.SequenceEqual("encodingStyle"u8) && !string.IsNullOrEmpty(_reader.GetString()) && !_budget.Options.AllowRpcEncoded)
+                            throw new WsdlException($"WSDL 1.1 SOAP headerfault in operation '{opName}' uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                    }
+                }
+                else
+                {
+                    AdvancePastAttributes();
+                }
+
+                WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
                 _ns.PopScope();
             }
         }
@@ -840,6 +919,8 @@ internal static class Wsdl11Parser
                             WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
                         else if (ap.IsEmpty && al.SequenceEqual("use"u8) && ParseUse(_reader.GetString()) == WsdlBodyUse.Encoded && !_budget.Options.AllowRpcEncoded)
                             throw new WsdlException($"WSDL 1.1 fault in operation '{opName}' uses prohibited use=\"encoded\".", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                        else if (ap.IsEmpty && al.SequenceEqual("encodingStyle"u8) && !string.IsNullOrEmpty(_reader.GetString()) && !_budget.Options.AllowRpcEncoded)
+                            throw new WsdlException($"WSDL 1.1 fault in operation '{opName}' uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
                     }
                 }
                 else

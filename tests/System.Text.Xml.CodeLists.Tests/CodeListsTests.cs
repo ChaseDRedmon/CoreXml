@@ -350,4 +350,73 @@ public sealed class CodeListsTests
             () => CvaCompiler.Compile(selfBytes, tables, new CvaOptions { IncludeResolver = u => string.Equals(u, "self.cva", StringComparison.Ordinal) ? selfBytes : null }));
         Assert.Equal(CodeListsFailureKind.CompilationError, cycleEx.FailureKind);
     }
+
+    [Fact]
+    public void CodeLists_rejects_unindexed_key_duplicate_valuelist_out_of_order_rows_and_duplicate_values()
+    {
+        CodeListTable currencies = GenericodeReader.Read(CurrencyGenericode);
+        var tables = new Dictionary<string, CodeListTable>(StringComparer.Ordinal) { ["cur.gc"] = currencies };
+
+        // Non-<Key> column ('name') referenced as CVA ValueList key must fail closed at compile time.
+        const string badKeyCva = """
+            <cva:ContextValueAssociation xmlns:cva="http://docs.oasis-open.org/codelist/ns/ContextValueAssociation/1.0/" xmlns:cbc="urn:ubl:cbc">
+              <ValueLists><ValueList xml:id="cur" uri="cur.gc" key="name"/></ValueLists>
+              <Contexts><Context item="cbc:CurrencyCode" values="cur"/></Contexts>
+            </cva:ContextValueAssociation>
+            """;
+        Assert.Equal(CodeListsFailureKind.CompilationError, Assert.Throws<CodeListsException>(() => CvaCompiler.Compile(badKeyCva, tables)).FailureKind);
+
+        // Duplicate ValueList xml:id rejected.
+        const string dupListCva = """
+            <cva:ContextValueAssociation xmlns:cva="http://docs.oasis-open.org/codelist/ns/ContextValueAssociation/1.0/" xmlns:cbc="urn:ubl:cbc">
+              <ValueLists>
+                <ValueList xml:id="cur" uri="cur.gc"/>
+                <ValueList xml:id="cur" uri="cur.gc"/>
+              </ValueLists>
+              <Contexts/>
+            </cva:ContextValueAssociation>
+            """;
+        Assert.Equal(CodeListsFailureKind.CompilationError, Assert.Throws<CodeListsException>(() => CvaCompiler.Compile(dupListCva, tables)).FailureKind);
+
+        // Union item expression normalization across both branches.
+        const string unionCva = """
+            <cva:ContextValueAssociation xmlns:cva="http://docs.oasis-open.org/codelist/ns/ContextValueAssociation/1.0/" xmlns:cbc="urn:ubl:cbc">
+              <ValueLists><ValueList xml:id="cur" uri="cur.gc"/></ValueLists>
+              <Contexts><Context item="cbc:PrimaryCurrency | cbc:SecondaryCurrency" values="cur"/></Contexts>
+            </cva:ContextValueAssociation>
+            """;
+        var unionValidator = new CvaValidator(CvaCompiler.Compile(unionCva, tables));
+        CvaValidationResult unionRes = unionValidator.Validate("<r xmlns:cbc=\"urn:ubl:cbc\"><cbc:PrimaryCurrency>EUR</cbc:PrimaryCurrency><cbc:SecondaryCurrency>BAD</cbc:SecondaryCurrency></r>");
+        Assert.False(unionRes.IsValid);
+        Assert.Equal(2, unionRes.NodesChecked);
+        Assert.Single(unionRes.Violations);
+        Assert.Equal("BAD", unionRes.Violations[0].CodeValue);
+
+        // Out-of-order SimpleCodeList before ColumnSet rejected.
+        const string outOfOrderGc = """
+            <gc:CodeList xmlns:gc="http://docs.oasis-open.org/codelist/ns/genericode/1.0/">
+              <SimpleCodeList><Row><Value ColumnRef="code"><SimpleValue>USD</SimpleValue></Value></Row></SimpleCodeList>
+              <ColumnSet><Column Id="code" Use="required"><ShortName>Code</ShortName></Column></ColumnSet>
+            </gc:CodeList>
+            """;
+        Assert.Equal(CodeListsFailureKind.InvalidDocument, Assert.Throws<CodeListsException>(() => GenericodeReader.Read(outOfOrderGc)).FailureKind);
+
+        // Duplicate Value ColumnRef within one Row rejected.
+        const string dupValGc = """
+            <gc:CodeList xmlns:gc="http://docs.oasis-open.org/codelist/ns/genericode/1.0/">
+              <ColumnSet><Column Id="code" Use="required"><ShortName>Code</ShortName></Column></ColumnSet>
+              <SimpleCodeList>
+                <Row>
+                  <Value ColumnRef="code"><SimpleValue>USD</SimpleValue></Value>
+                  <Value ColumnRef="code"><SimpleValue>EUR</SimpleValue></Value>
+                </Row>
+              </SimpleCodeList>
+            </gc:CodeList>
+            """;
+        Assert.Equal(CodeListsFailureKind.InvalidDocument, Assert.Throws<CodeListsException>(() => GenericodeReader.Read(dupValGc)).FailureKind);
+
+        // MaxBytes == long.MaxValue does not overflow in Stream overload.
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(CurrencyGenericode));
+        Assert.Equal(3, GenericodeReader.Read(stream, new CodeListOptions { MaxBytes = long.MaxValue }).RowCount);
+    }
 }

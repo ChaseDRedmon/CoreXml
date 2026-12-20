@@ -224,6 +224,23 @@ public static class CvaCompiler
     private static string NormalizeItemExpression(string item, bool hasScope)
     {
         string trimmed = item.Trim();
+        if (trimmed.Contains('|', StringComparison.Ordinal))
+        {
+            List<string> branches = SplitTopLevelUnion(trimmed);
+            if (branches.Count > 1)
+            {
+                for (int i = 0; i < branches.Count; i++)
+                    branches[i] = NormalizeSingleItemBranch(branches[i], hasScope);
+                return string.Join(" | ", branches);
+            }
+        }
+
+        return NormalizeSingleItemBranch(trimmed, hasScope);
+    }
+
+    private static string NormalizeSingleItemBranch(string branch, bool hasScope)
+    {
+        string trimmed = branch.Trim();
         if (trimmed.Length > 0 && trimmed[0] is '/' or '.')
             return trimmed;
 
@@ -236,6 +253,45 @@ public static class CvaCompiler
             return trimmed;
 
         return ".//" + trimmed;
+    }
+
+    private static List<string> SplitTopLevelUnion(string expression)
+    {
+        var parts = new List<string>();
+        int start = 0;
+        int bracketDepth = 0;
+        int parenDepth = 0;
+        char quote = '\0';
+
+        for (int i = 0; i < expression.Length; i++)
+        {
+            char c = expression[i];
+            if (quote != '\0')
+            {
+                if (c == quote)
+                    quote = '\0';
+                continue;
+            }
+
+            if (c is '\'' or '"')
+                quote = c;
+            else if (c == '[')
+                bracketDepth++;
+            else if (c == ']' && bracketDepth > 0)
+                bracketDepth--;
+            else if (c == '(')
+                parenDepth++;
+            else if (c == ')' && parenDepth > 0)
+                parenDepth--;
+            else if (c == '|' && bracketDepth == 0 && parenDepth == 0)
+            {
+                parts.Add(expression[start..i]);
+                start = i + 1;
+            }
+        }
+
+        parts.Add(expression[start..]);
+        return parts;
     }
 
     private sealed class RawContext
@@ -574,14 +630,31 @@ public static class CvaCompiler
             if (string.IsNullOrEmpty(uri))
                 throw new CodeListsException($"CVA <ValueList xml:id=\"{id}\"> is missing required 'uri' attribute.", CodeListsFailureKind.InvalidDocument);
 
-            CodeListTable? table = _state.Resolver(uri) ?? _state.Resolver(id);
+            if (_state.ValueLists.ContainsKey(id))
+                throw new CodeListsException($"Duplicate CVA <ValueList xml:id=\"{id}\"> declaration.", CodeListsFailureKind.CompilationError);
+
+            CodeListTable? table = _state.Resolver(uri);
             if (table is null)
                 throw new CodeListsException($"Could not resolve genericode table for ValueList '{id}' (uri='{uri}').", CodeListsFailureKind.CompilationError);
 
-            if (key is not null && !table.TryGetColumnIndex(key.AsSpan(), out _))
-                throw new CodeListsException($"ValueList '{id}' specifies unknown key column '{key}'.", CodeListsFailureKind.CompilationError);
+            if (key is not null && !IsIndexedKeyColumn(table, key))
+                throw new CodeListsException($"ValueList '{id}' specifies key column '{key}' which is not an indexed <Key> column.", CodeListsFailureKind.CompilationError);
 
-            _state.ValueLists[id] = new CvaValueList(id, uri, key, table);
+            _state.ValueLists.Add(id, new CvaValueList(id, uri, key, table));
+        }
+
+        private static bool IsIndexedKeyColumn(CodeListTable table, string keyColumnId)
+        {
+            if (string.Equals(table.PrimaryKeyColumnId, keyColumnId, StringComparison.Ordinal))
+                return true;
+
+            for (int i = 0; i < table.KeyColumnIds.Count; i++)
+            {
+                if (string.Equals(table.KeyColumnIds[i], keyColumnId, StringComparison.Ordinal))
+                    return true;
+            }
+
+            return false;
         }
 
         private void ParseContexts()

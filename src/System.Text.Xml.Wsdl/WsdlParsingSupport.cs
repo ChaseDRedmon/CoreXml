@@ -197,8 +197,8 @@ internal static class WsdlParsingSupport
         {
             writer.StartElement(schemaName);
 
-            // Emit inherited namespace declarations so the captured <xs:schema> compiles standalone.
-            for (int i = 0; i < ns.BindingCount; i++)
+            // Emit inherited namespace declarations innermost-first so shadowed bindings win.
+            for (int i = ns.BindingCount - 1; i >= 0; i--)
             {
                 ns.GetBinding(i, out _, out ReadOnlySpan<byte> pUtf8, out ReadOnlySpan<byte> uUtf8);
                 string prefix = Encoding.UTF8.GetString(pUtf8);
@@ -272,29 +272,53 @@ internal static class WsdlParsingSupport
         {
             var reader = new Utf8XmlReader(utf8Xsd, isFinalBlock: true, new Utf8XmlReaderState(readerOpts));
             bool hasCurrent = false;
-            while (ReadNext(ref reader, ref hasCurrent, schemaDoc.SourceUri))
+            _ = ReadNext(ref reader, ref hasCurrent, schemaDoc.SourceUri);
+            int depth = 0;
+            while (hasCurrent)
             {
-                if (reader.TokenType != XmlTokenType.StartElement)
+                if (reader.TokenType == XmlTokenType.EndElement)
+                {
+                    if (depth > 0)
+                    {
+                        ns.PopScope();
+                        depth--;
+                    }
+                    _ = ReadNext(ref reader, ref hasCurrent, schemaDoc.SourceUri);
                     continue;
+                }
 
-                ReadOnlySpan<byte> local = reader.LocalNameSpan;
-                bool isImport = local.SequenceEqual("import"u8);
-                bool isInclude = local.SequenceEqual("include"u8);
-                if (!isImport && !isInclude)
+                if (reader.TokenType != XmlTokenType.StartElement)
+                {
+                    _ = ReadNext(ref reader, ref hasCurrent, schemaDoc.SourceUri);
                     continue;
+                }
+
+                ns.PushScope();
+                depth++;
+                ReadOnlySpan<byte> elemPrefix = reader.PrefixSpan;
+                ReadOnlySpan<byte> local = reader.LocalNameSpan;
+                bool isImportOrInclude = local.SequenceEqual("import"u8) || local.SequenceEqual("include"u8);
 
                 string? targetNs = null;
                 string? schemaLoc = null;
                 while (ReadNext(ref reader, ref hasCurrent, schemaDoc.SourceUri) && reader.TokenType == XmlTokenType.Attribute)
                 {
-                    if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("namespace"u8))
+                    ReadOnlySpan<byte> ap = reader.PrefixSpan;
+                    ReadOnlySpan<byte> al = reader.LocalNameSpan;
+                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> declared))
+                        DeclareNamespace(ns, declared, ref reader, schemaDoc.SourceUri);
+                    else if (isImportOrInclude && ap.IsEmpty && al.SequenceEqual("namespace"u8))
                         targetNs = reader.GetString();
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("schemaLocation"u8))
+                    else if (isImportOrInclude && ap.IsEmpty && al.SequenceEqual("schemaLocation"u8))
                         schemaLoc = reader.GetString();
                 }
 
-                if (!string.IsNullOrWhiteSpace(schemaLoc))
+                if (isImportOrInclude && !string.IsNullOrWhiteSpace(schemaLoc) &&
+                    ns.TryLookupNamespace(elemPrefix, isAttribute: false, out ReadOnlySpan<byte> elemNs) &&
+                    elemNs.SequenceEqual(XmlSchemaNsUtf8))
+                {
                     refs.Add((targetNs, schemaLoc));
+                }
             }
         }
 
@@ -302,29 +326,23 @@ internal static class WsdlParsingSupport
         {
             (string? targetNs, string schemaLoc) = refs[i];
             string resolvedKey = ResolveRelativeVirtualUri(schemaDoc.SourceUri, schemaLoc);
-            if (budget.ActiveUris.Contains(schemaLoc) || budget.ActiveUris.Contains(resolvedKey) ||
-                budget.LoadedUris.Contains(schemaLoc) || budget.LoadedUris.Contains(resolvedKey))
-            {
+            if (budget.ActiveUris.Contains(resolvedKey) || budget.LoadedUris.Contains(resolvedKey))
                 continue;
-            }
 
             if (!TryResolveOfflineSchema(targetNs, schemaLoc, schemaDoc.SourceUri, budget, out ReadOnlyMemory<byte> refBytes))
                 continue;
 
             budget.ChargeDocument(refBytes.Length, resolvedKey);
-            budget.ActiveUris.Add(schemaLoc);
             budget.ActiveUris.Add(resolvedKey);
             try
             {
                 var childDoc = new WsdlSchemaDocument(targetNs, resolvedKey, refBytes);
                 budget.Schemas.Add(childDoc);
-                budget.LoadedUris.Add(schemaLoc);
                 budget.LoadedUris.Add(resolvedKey);
                 CollectReferencedSchemas(childDoc, importDepth + 1, budget);
             }
             finally
             {
-                budget.ActiveUris.Remove(schemaLoc);
                 budget.ActiveUris.Remove(resolvedKey);
             }
         }

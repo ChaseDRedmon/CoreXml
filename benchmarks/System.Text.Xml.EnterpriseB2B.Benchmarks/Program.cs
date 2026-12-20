@@ -148,6 +148,9 @@ internal static class Program
         using System.Text.Xml.Dom.XmlDocument ublDom = System.Text.Xml.Dom.XmlDocument.Parse(ublDocBytes);
         XmlXPathDocument ublXPathDoc = XmlXPathDocument.Create(ublDom);
 
+        // Pre-parse XPathDocument and pre-compile XPath expressions for apples-to-apples System.Xml baseline.
+        XPathNavigator baseUblNav = CreateBaselineUblNavigator(ublDocBytes, out XPathExpression baseDocCurExpr, out XPathExpression baseLineCurExpr);
+
         // Pre-verify equivalence vs System.Xml baseline
         if (tbl100.RowCount != base100.Count || tbl10k.RowCount != base10k.Count || tbl100k.RowCount != base100k.Count)
             throw new InvalidOperationException("Genericode row count mismatch vs System.Xml baseline.");
@@ -159,7 +162,7 @@ internal static class Program
 
         CvaValidationResult cva1Res = cva1.Validate(ublXPathDoc);
         CvaValidationResult cva2Res = cva2.Validate(ublXPathDoc);
-        int baseUblChecked = ValidateUblBaseline(ublDocBytes, base10k);
+        int baseUblChecked = ValidateUblBaseline(baseUblNav, baseDocCurExpr, baseLineCurExpr, base10k);
         if (!cva1Res.IsValid || !cva2Res.IsValid || cva1Res.NodesChecked != baseUblChecked || cva2Res.NodesChecked != baseUblChecked)
             throw new InvalidOperationException($"CVA verification mismatch: cva1={cva1Res.NodesChecked}, cva2={cva2Res.NodesChecked}, base={baseUblChecked}");
 
@@ -215,7 +218,7 @@ internal static class Program
 
         RunScenario("ubl24_cva_batch", "stx_cva_xpath10", 400, ublDocBytes.Length, () => cva1.Validate(ublXPathDoc));
         RunScenario("ubl24_cva_batch", "stx_cva_xpath20", 400, ublDocBytes.Length, () => cva2.Validate(ublXPathDoc));
-        RunScenario("ubl24_cva_batch", "sysxml_xpath_nav", 400, ublDocBytes.Length, () => ValidateUblBaseline(ublDocBytes, base10k));
+        RunScenario("ubl24_cva_batch", "sysxml_xpath_nav", 400, ublDocBytes.Length, () => ValidateUblBaseline(baseUblNav, baseDocCurExpr, baseLineCurExpr, base10k));
 
         RunScenario("wsdl_dto_roundtrip", "stx_sourcegen_ser_deser", 5_000, stxOrderBytes.Length, () =>
         {
@@ -393,7 +396,10 @@ internal static class Program
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    private static int ValidateUblBaseline(byte[] utf8, HashSet<string> validCodes)
+    private static XPathNavigator CreateBaselineUblNavigator(
+        byte[] utf8,
+        out XPathExpression docCurExpr,
+        out XPathExpression lineCurExpr)
     {
         using var ms = new MemoryStream(utf8, writable: false);
         using var reader = XmlReader.Create(ms, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
@@ -403,9 +409,21 @@ internal static class Program
         mgr.AddNamespace("inv", UblNsInv);
         mgr.AddNamespace("cac", UblNsCac);
         mgr.AddNamespace("cbc", UblNsCbc);
+        docCurExpr = nav.Compile("//cbc:DocumentCurrencyCode");
+        docCurExpr.SetContext(mgr);
+        lineCurExpr = nav.Compile("//cac:InvoiceLine//cbc:LineExtensionAmount/@currencyID");
+        lineCurExpr.SetContext(mgr);
+        return nav;
+    }
 
+    private static int ValidateUblBaseline(
+        XPathNavigator nav,
+        XPathExpression docCurExpr,
+        XPathExpression lineCurExpr,
+        HashSet<string> validCodes)
+    {
         int count = 0;
-        XPathNodeIterator docCur = nav.Select("//cbc:DocumentCurrencyCode", mgr);
+        XPathNodeIterator docCur = nav.Select(docCurExpr);
         while (docCur.MoveNext())
         {
             count++;
@@ -413,7 +431,7 @@ internal static class Program
                 throw new InvalidOperationException("Baseline currency invalid.");
         }
 
-        XPathNodeIterator lineCur = nav.Select("//cac:InvoiceLine//cbc:LineExtensionAmount/@currencyID", mgr);
+        XPathNodeIterator lineCur = nav.Select(lineCurExpr);
         while (lineCur.MoveNext())
         {
             count++;

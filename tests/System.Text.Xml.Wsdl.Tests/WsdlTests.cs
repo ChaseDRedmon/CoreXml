@@ -372,4 +372,169 @@ public sealed class WsdlTests
             string.Join(Environment.NewLine, result.Diagnostics) + Environment.NewLine +
             "--- SOURCE ---" + Environment.NewLine + generated.SourceCode);
     }
+
+    [Fact]
+    public void Wsdl11_blocks_duplicate_soap_elements_header_encoding_fault_encoding_and_late_rpc_binding()
+    {
+        const string dupBinding = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
+              <wsdl:portType name="P"><wsdl:operation name="Op"/></wsdl:portType>
+              <wsdl:binding name="B" type="tns:P">
+                <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+              </wsdl:binding>
+            </wsdl:definitions>
+            """;
+        Assert.Equal(WsdlFailureKind.InvalidDocument, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(dupBinding)).FailureKind);
+
+        const string dupOpOverride = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
+              <wsdl:portType name="P"><wsdl:operation name="Op"/></wsdl:portType>
+              <wsdl:binding name="B" type="tns:P">
+                <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                <wsdl:operation name="Op">
+                  <soap:operation style="rpc" soapAction="urn:a"/>
+                  <soap:operation style="document" soapAction="urn:b"/>
+                </wsdl:operation>
+              </wsdl:binding>
+            </wsdl:definitions>
+            """;
+        Assert.Equal(WsdlFailureKind.InvalidDocument, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(dupOpOverride)).FailureKind);
+
+        const string opRpcLiteral = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
+              <wsdl:portType name="P"><wsdl:operation name="Op"/></wsdl:portType>
+              <wsdl:binding name="B" type="tns:P">
+                <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                <wsdl:operation name="Op">
+                  <soap:operation style="rpc" soapAction="urn:a"/>
+                </wsdl:operation>
+              </wsdl:binding>
+            </wsdl:definitions>
+            """;
+        Assert.Equal(WsdlFailureKind.UnsupportedBindingStyle, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(opRpcLiteral)).FailureKind);
+
+        const string dupBodyOverride = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
+              <wsdl:portType name="P"><wsdl:operation name="Op"/></wsdl:portType>
+              <wsdl:binding name="B" type="tns:P">
+                <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                <wsdl:operation name="Op">
+                  <wsdl:input>
+                    <soap:body use="literal" encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"/>
+                    <soap:body use="literal"/>
+                  </wsdl:input>
+                </wsdl:operation>
+              </wsdl:binding>
+            </wsdl:definitions>
+            """;
+        Assert.Equal(WsdlFailureKind.RpcEncodedProhibited, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(dupBodyOverride)).FailureKind);
+
+        const string headerEncoded = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
+              <wsdl:portType name="P"><wsdl:operation name="Op"/></wsdl:portType>
+              <wsdl:binding name="B" type="tns:P">
+                <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                <wsdl:operation name="Op">
+                  <wsdl:input>
+                    <soap:header message="tns:H" part="h" use="encoded"/>
+                    <soap:body use="literal"/>
+                  </wsdl:input>
+                </wsdl:operation>
+              </wsdl:binding>
+            </wsdl:definitions>
+            """;
+        Assert.Equal(WsdlFailureKind.RpcEncodedProhibited, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(headerEncoded)).FailureKind);
+
+        const string faultEncodingStyle = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
+              <wsdl:portType name="P"><wsdl:operation name="Op"/></wsdl:portType>
+              <wsdl:binding name="B" type="tns:P">
+                <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                <wsdl:operation name="Op">
+                  <wsdl:fault name="F">
+                    <soap:fault name="F" use="literal" encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"/>
+                  </wsdl:fault>
+                </wsdl:operation>
+              </wsdl:binding>
+            </wsdl:definitions>
+            """;
+        Assert.Equal(WsdlFailureKind.RpcEncodedProhibited, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(faultEncodingStyle)).FailureKind);
+
+        const string lateRpcBinding = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
+              <wsdl:portType name="P"><wsdl:operation name="Op"/></wsdl:portType>
+              <wsdl:binding name="B" type="tns:P">
+                <wsdl:operation name="Op"><wsdl:input><soap:body use="literal"/></wsdl:input></wsdl:operation>
+                <soap:binding style="rpc" transport="http://schemas.xmlsoap.org/soap/http"/>
+              </wsdl:binding>
+            </wsdl:definitions>
+            """;
+        Assert.Equal(WsdlFailureKind.UnsupportedBindingStyle, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(lateRpcBinding)).FailureKind);
+    }
+
+    [Fact]
+    public void Wsdl_preserves_shadowed_inner_namespaces_skips_extensions_and_dedups_relative_paths()
+    {
+        // Shadowed namespace prefix: inner binding on <wsdl:types> must win over outer binding on <wsdl:definitions>.
+        const string shadowedNsWsdl = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                              xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                              xmlns:p="urn:outer"
+                              xmlns:ext="urn:test:ext"
+                              targetNamespace="urn:inner">
+              <ext:Meta><wsdl:portType name="Ignored"/></ext:Meta>
+              <wsdl:types xmlns:p="urn:inner">
+                <xs:schema targetNamespace="urn:inner" elementFormDefault="qualified">
+                  <xs:complexType name="InnerType"><xs:sequence><xs:element name="val" type="xs:string"/></xs:sequence></xs:complexType>
+                  <xs:element name="InnerElem" type="p:InnerType"/>
+                </xs:schema>
+              </wsdl:types>
+              <wsdl:portType name="RealPT"><wsdl:operation name="RealOp"/></wsdl:portType>
+            </wsdl:definitions>
+            """;
+        Wsdl11Document shadowed = Wsdl11Document.Parse(shadowedNsWsdl);
+        Assert.NotNull(shadowed.CompiledSchema);
+        Assert.Single(shadowed.PortTypes);
+        Assert.Equal("RealPT", shadowed.PortTypes[0].Name);
+
+        // Two WSDLs in different directories importing relative sibling 'common.xsd' must both load distinctly.
+        const string xsdA = "<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" targetNamespace=\"urn:a\"><xs:element name=\"A\" type=\"xs:string\"/></xs:schema>";
+        const string xsdB = "<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" targetNamespace=\"urn:b\"><xs:element name=\"B\" type=\"xs:string\"/></xs:schema>";
+        const string wsdlB = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:b">
+              <wsdl:types><xs:schema targetNamespace="urn:b:w"><xs:import namespace="urn:b" schemaLocation="common.xsd"/></xs:schema></wsdl:types>
+            </wsdl:definitions>
+            """;
+        const string wsdlA = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:a">
+              <wsdl:import namespace="urn:b" location="sub/service.wsdl"/>
+              <wsdl:types><xs:schema targetNamespace="urn:a:w"><xs:import namespace="urn:a" schemaLocation="common.xsd"/></xs:schema></wsdl:types>
+            </wsdl:definitions>
+            """;
+        var vfs = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["a/common.xsd"] = Encoding.UTF8.GetBytes(xsdA),
+            ["a/sub/common.xsd"] = Encoding.UTF8.GetBytes(xsdB),
+            ["a/sub/service.wsdl"] = Encoding.UTF8.GetBytes(wsdlB),
+        };
+        var resolver = new CatalogRestrictedResolver(XmlCatalog.Empty, key => vfs.TryGetValue(key, out byte[]? b) ? b : null);
+        Wsdl11Document multi = Wsdl11Document.Parse(wsdlA, new WsdlParseOptions { Resolver = resolver }, "a/service.wsdl");
+        Assert.Equal(4, multi.Schemas.Count);
+
+        // WSDL 2.0 DTD refusal and unknown child skipping.
+        Assert.Equal(
+            WsdlFailureKind.DtdProhibited,
+            Assert.Throws<WsdlException>(() => Wsdl20Document.Parse("<!DOCTYPE d [<!ENTITY x 'y'>]><wsdl:description xmlns:wsdl=\"http://www.w3.org/ns/wsdl\"/>")).FailureKind);
+
+        const string wsdl20WithExt = """
+            <wsdl:description xmlns:wsdl="http://www.w3.org/ns/wsdl" xmlns:ext="urn:ext" targetNamespace="urn:v2">
+              <ext:Custom><wsdl:interface name="Fake"/></ext:Custom>
+              <wsdl:interface name="Real"><wsdl:operation name="Op"/></wsdl:interface>
+            </wsdl:description>
+            """;
+        Wsdl20Document w2 = Wsdl20Document.Parse(wsdl20WithExt);
+        Assert.Single(w2.Interfaces);
+        Assert.Equal("Real", w2.Interfaces[0].Name);
+    }
 }

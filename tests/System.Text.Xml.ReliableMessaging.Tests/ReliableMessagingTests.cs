@@ -32,19 +32,22 @@ public sealed class ReliableMessagingTests
         var close = new WsRmCloseSequence("urn:uuid:seq-1", 7);
         var terminate = new WsRmTerminateSequence("urn:uuid:seq-1", 7);
 
-        byte[] bundleBytes = WsRmHeaderCodec.SerializeHeaderSet(
-            new WsRmHeaderSet(Sequence: seq, SequenceAcknowledgements: [ack], AckRequested: ackReq, CloseSequence: close, TerminateSequence: terminate),
+        byte[] headerBundleBytes = WsRmHeaderCodec.SerializeHeaderSet(
+            new WsRmHeaderSet(Sequence: seq, SequenceAcknowledgements: [ack], AckRequested: ackReq),
             wrapInSoap12Header: true);
-        WsRmHeaderSet parsedBundle = WsRmHeaderCodec.Parse(bundleBytes);
-        Assert.Equal(seq, parsedBundle.Sequence);
-        Assert.NotNull(parsedBundle.SequenceAcknowledgements);
-        Assert.Single(parsedBundle.SequenceAcknowledgements);
-        Assert.Equal(ack.AcknowledgementRanges, parsedBundle.SequenceAcknowledgements[0].AcknowledgementRanges);
-        Assert.Equal(ack.Nacks, parsedBundle.SequenceAcknowledgements[0].Nacks);
-        Assert.True(parsedBundle.SequenceAcknowledgements[0].Final);
-        Assert.Equal(ackReq, parsedBundle.AckRequested);
-        Assert.Equal(close, parsedBundle.CloseSequence);
-        Assert.Equal(terminate, parsedBundle.TerminateSequence);
+        WsRmHeaderSet parsedHeaderBundle = WsRmHeaderCodec.Parse(headerBundleBytes);
+        Assert.Equal(seq, parsedHeaderBundle.Sequence);
+        Assert.NotNull(parsedHeaderBundle.SequenceAcknowledgements);
+        Assert.Single(parsedHeaderBundle.SequenceAcknowledgements);
+        Assert.Equal(ack.AcknowledgementRanges, parsedHeaderBundle.SequenceAcknowledgements[0].AcknowledgementRanges);
+        Assert.Equal(ack.Nacks, parsedHeaderBundle.SequenceAcknowledgements[0].Nacks);
+        Assert.True(parsedHeaderBundle.SequenceAcknowledgements[0].Final);
+        Assert.Equal(ackReq, parsedHeaderBundle.AckRequested);
+
+        WsRmHeaderSet parsedClose = WsRmHeaderCodec.Parse(WsRmHeaderCodec.SerializeCloseSequence(close));
+        Assert.Equal(close, parsedClose.CloseSequence);
+        WsRmHeaderSet parsedTerm = WsRmHeaderCodec.Parse(WsRmHeaderCodec.SerializeTerminateSequence(terminate));
+        Assert.Equal(terminate, parsedTerm.TerminateSequence);
     }
 
     [Fact]
@@ -171,5 +174,61 @@ public sealed class ReliableMessagingTests
 
         Assert.Equal(Enumerable.Range(1, count).Select(i => (ulong)i), delivered);
         Assert.Equal((ulong)count, manager.GetSnapshot("concurrent-seq").HighestContiguous);
+    }
+
+    [Fact]
+    public void SequenceManager_and_codec_reject_retained_overflow_double_terminate_duplicates_and_body_headers()
+    {
+        var limits = new WsRmLimits { MaxActiveSequences = 2, MaxAcknowledgementRanges = 2 };
+        var mgr = new WsRmSequenceManager(limits);
+
+        // Repeated create + terminate without RemoveSequence must hit retained cap (4 * MaxActiveSequences = 8).
+        for (int i = 0; i < 8; i++)
+        {
+            string id = $"s-{i}";
+            mgr.CreateSequence(id);
+            mgr.RecordInboundMessage(id, 1);
+            WsRmSequenceAcknowledgement final = mgr.TerminateSequence(id, lastMessageNumber: 1);
+            Assert.True(final.Final);
+            // Second terminate must fail rather than overwriting LastMessageNumber or wiping final ack.
+            Assert.Equal(WsRmFailureKind.SequenceTerminated, Assert.Throws<WsRmException>(() => mgr.TerminateSequence(id, lastMessageNumber: 99)).FailureKind);
+        }
+        Assert.Equal(WsRmFailureKind.LimitExceeded, Assert.Throws<WsRmException>(() => mgr.CreateSequence("s-overflow")).FailureKind);
+        Assert.True(mgr.RemoveSequence("s-0"));
+        mgr.CreateSequence("s-reclaimed");
+
+        // Atomic ApplyAcknowledgement: if range 2 exceeds MaxAcknowledgementRanges, range 1 must not be committed.
+        mgr.RecordInboundMessage("s-reclaimed", 1);
+        mgr.ApplyAcknowledgement("s-reclaimed", new WsRmSequenceAcknowledgement("s-reclaimed", [new WsRmMessageRange(1, 1)], []));
+        Assert.Equal(
+            WsRmFailureKind.LimitExceeded,
+            Assert.Throws<WsRmException>(() => mgr.ApplyAcknowledgement(
+                "s-reclaimed",
+                new WsRmSequenceAcknowledgement("s-reclaimed", [new WsRmMessageRange(3, 3), new WsRmMessageRange(5, 5)], []))).FailureKind);
+        Assert.False(mgr.IsOutboundAcknowledged("s-reclaimed", 3));
+
+        // <None/> combined with ranges or Nacks rejected on both write and parse.
+        var badNone = new WsRmSequenceAcknowledgement("s1", [new WsRmMessageRange(1, 1)], [], None: true);
+        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.SerializeSequenceAcknowledgement(badNone)).FailureKind);
+        const string badNoneXml = """
+            <wsrm:SequenceAcknowledgement xmlns:wsrm="http://docs.oasis-open.org/ws-rx/wsrm/200702">
+              <wsrm:Identifier>s1</wsrm:Identifier>
+              <wsrm:None/>
+              <wsrm:AcknowledgementRange Lower="1" Upper="1"/>
+            </wsrm:SequenceAcknowledgement>
+            """;
+        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(badNoneXml)).FailureKind);
+
+        // Duplicate Identifier and LastMsgNumber rejected.
+        const string dupAckId = "<wsrm:SequenceAcknowledgement xmlns:wsrm=\"http://docs.oasis-open.org/ws-rx/wsrm/200702\"><wsrm:Identifier>a</wsrm:Identifier><wsrm:Identifier>b</wsrm:Identifier><wsrm:None/></wsrm:SequenceAcknowledgement>";
+        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(dupAckId)).FailureKind);
+        const string dupLast = "<wsrm:CloseSequence xmlns:wsrm=\"http://docs.oasis-open.org/ws-rx/wsrm/200702\"><wsrm:Identifier>a</wsrm:Identifier><wsrm:LastMsgNumber>1</wsrm:LastMsgNumber><wsrm:LastMsgNumber>2</wsrm:LastMsgNumber></wsrm:CloseSequence>";
+        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(dupLast)).FailureKind);
+
+        // wsrm:Sequence inside s:Body rejected; duplicate s:Header rejected.
+        const string seqInBody = "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:wsrm=\"http://docs.oasis-open.org/ws-rx/wsrm/200702\"><s:Body><wsrm:Sequence><wsrm:Identifier>s</wsrm:Identifier><wsrm:MessageNumber>1</wsrm:MessageNumber></wsrm:Sequence></s:Body></s:Envelope>";
+        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(seqInBody)).FailureKind);
+        const string dupSoapHeader = "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header/><s:Header/></s:Envelope>";
+        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(dupSoapHeader)).FailureKind);
     }
 }

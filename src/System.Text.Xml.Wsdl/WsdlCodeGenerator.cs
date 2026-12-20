@@ -71,8 +71,11 @@ public static class WsdlCodeGenerator
             for (int o = 0; o < binding.Operations.Count; o++)
             {
                 Wsdl11BindingOperation op = binding.Operations[o];
-                if (op.InputUse == WsdlBodyUse.Encoded || op.OutputUse == WsdlBodyUse.Encoded)
+                if (op.InputUse == WsdlBodyUse.Encoded || op.OutputUse == WsdlBodyUse.Encoded ||
+                    !string.IsNullOrEmpty(op.InputEncodingStyle) || !string.IsNullOrEmpty(op.OutputEncodingStyle))
+                {
                     throw new WsdlException($"Code generation refuses RPC/Encoded operation '{op.Name}'.", WsdlFailureKind.RpcEncodedProhibited, document.DocumentUri);
+                }
                 if (op.Style != WsdlBindingStyle.Document)
                     throw new WsdlException($"Code generation supports Document/Literal operations only; operation '{op.Name}' uses style '{op.Style}'.", WsdlFailureKind.UnsupportedBindingStyle, document.DocumentUri);
             }
@@ -347,6 +350,9 @@ public static class WsdlCodeGenerator
 
             foreach (ClientOp op in ops)
             {
+                if (op.SoapAction.Contains('\r', StringComparison.Ordinal) || op.SoapAction.Contains('\n', StringComparison.Ordinal))
+                    throw new WsdlException($"Operation '{op.RawName}' contains prohibited CR/LF characters in SOAPAction.", WsdlFailureKind.InvalidDocument);
+
                 string methodName = WsdlIdentifierSanitizer.MakeUnique(
                     WsdlIdentifierSanitizer.SanitizePascalCase(op.RawName, "Invoke") + "Async",
                     usedOpNames,

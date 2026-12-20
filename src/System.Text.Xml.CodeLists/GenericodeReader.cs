@@ -75,7 +75,6 @@ public static class GenericodeReader
         ArgumentNullException.ThrowIfNull(utf8Stream);
         CodeListOptions opts = (options ?? new CodeListOptions()).ValidateAndClone();
 
-        long maxRead = opts.MaxBytes + 1;
         using var ms = new MemoryStream();
         byte[] buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
         try
@@ -84,14 +83,14 @@ public static class GenericodeReader
             int read;
             while ((read = utf8Stream.Read(buffer, 0, buffer.Length)) > 0)
             {
-                total += read;
-                if (total > opts.MaxBytes || total >= maxRead)
+                if (read > opts.MaxBytes - total)
                 {
                     throw new CodeListsException(
                         string.Create(CultureInfo.InvariantCulture, $"Genericode stream exceeds MaxBytes ({opts.MaxBytes})."),
                         CodeListsFailureKind.LimitExceeded);
                 }
 
+                total += read;
                 ms.Write(buffer, 0, read);
             }
 
@@ -203,6 +202,9 @@ public static class GenericodeReader
                 }
                 else if (local.SequenceEqual("SimpleCodeList"u8))
                 {
+                    if (_columns.Count == 0)
+                        throw new CodeListsException("Genericode <SimpleCodeList> appeared before <ColumnSet> column definitions.", CodeListsFailureKind.InvalidDocument);
+
                     EnsureColumnIndexFrozen();
                     AdvancePastAttributes();
                     ParseSimpleCodeList();
@@ -639,6 +641,7 @@ public static class GenericodeReader
 
             int rowIndex = _rows.Count;
             string?[] values = new string?[_columns.Count];
+            bool[] seenColumns = new bool[_columns.Count];
             int valuesSeen = 0;
 
             while (_hasCurrent)
@@ -687,6 +690,10 @@ public static class GenericodeReader
                     string? cellValue = ParseValueBody();
                     if (colIdx >= 0 && cellValue is not null)
                     {
+                        if (seenColumns[colIdx])
+                            throw new CodeListsException("Duplicate <Value> for the same ColumnRef within a genericode <Row>.", CodeListsFailureKind.InvalidDocument);
+
+                        seenColumns[colIdx] = true;
                         values[colIdx] = cellValue;
                         _perColumnIndexes[colIdx].TryAdd(cellValue, rowIndex);
                     }
