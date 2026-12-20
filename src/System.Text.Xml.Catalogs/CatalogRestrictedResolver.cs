@@ -241,6 +241,44 @@ public sealed class CatalogRestrictedResolver
     }
 
     /// <summary>
+    /// Resolves an external identifier (public ID and/or system ID) via the catalog (including unlinked
+    /// <c>delegate*</c> and <c>nextCatalog</c> documents) respecting OASIS <c>prefer</c> semantics and loads its
+    /// bytes through the security containment boundary in a single pass.
+    /// Throws <see cref="XmlCatalogException"/> on security policy, cycle, depth, or quota violations.
+    /// </summary>
+    /// <param name="publicId">The optional public identifier to resolve.</param>
+    /// <param name="systemId">The optional system identifier to resolve.</param>
+    /// <param name="bytes">The loaded resource bytes when <see cref="CatalogResolutionStatus.Resolved"/> is returned; otherwise <see langword="default"/>.</param>
+    /// <param name="resolvedUri">The resolved URI (or virtual key; local host paths are suppressed when <see cref="XmlCatalogOptions.PrivacySafeDiagnostics"/> is <see langword="true"/>) when resolved; otherwise <see langword="null"/>.</param>
+    /// <returns>
+    /// <see cref="CatalogResolutionStatus.NotMapped"/> if no catalog entry matched the external identifier,
+    /// <see cref="CatalogResolutionStatus.MappedNotFound"/> if a catalog entry matched but the target resource does not exist,
+    /// or <see cref="CatalogResolutionStatus.Resolved"/> if the resource bytes were loaded.
+    /// </returns>
+    public CatalogResolutionStatus ResolveExternalBytes(
+        string? publicId,
+        string? systemId,
+        out ReadOnlyMemory<byte> bytes,
+        out string? resolvedUri)
+    {
+        if (string.IsNullOrEmpty(publicId) && string.IsNullOrEmpty(systemId))
+        {
+            bytes = default;
+            resolvedUri = null;
+            return CatalogResolutionStatus.NotMapped;
+        }
+
+        if (!Catalog.TryResolveExternalWithLoader(publicId, systemId, _lazyCatalogLoader, out string? mappedUri))
+        {
+            bytes = default;
+            resolvedUri = null;
+            return CatalogResolutionStatus.NotMapped;
+        }
+
+        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
+    }
+
+    /// <summary>
     /// Attempts to resolve an external identifier (public ID and/or system ID) via the catalog respecting OASIS
     /// <c>prefer</c> semantics and loads its bytes through the security containment boundary.
     /// </summary>
@@ -248,24 +286,8 @@ public sealed class CatalogRestrictedResolver
         string? publicId,
         string? systemId,
         out ReadOnlyMemory<byte> bytes,
-        [NotNullWhen(true)] out string? resolvedUri)
-    {
-        if (string.IsNullOrEmpty(publicId) && string.IsNullOrEmpty(systemId))
-        {
-            bytes = default;
-            resolvedUri = null;
-            return false;
-        }
-
-        if (!Catalog.TryResolveExternalWithLoader(publicId, systemId, _lazyCatalogLoader, out string? mappedUri))
-        {
-            bytes = default;
-            resolvedUri = null;
-            return false;
-        }
-
-        return TryLoadMapped(mappedUri, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved && resolvedUri is not null;
-    }
+        [NotNullWhen(true)] out string? resolvedUri) =>
+        ResolveExternalBytes(publicId, systemId, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved && resolvedUri is not null;
 
     private CatalogResolutionStatus TryLoadMapped(
         string mappedUri,

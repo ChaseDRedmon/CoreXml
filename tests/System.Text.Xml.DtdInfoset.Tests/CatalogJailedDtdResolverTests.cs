@@ -300,6 +300,60 @@ public sealed class CatalogJailedDtdResolverTests
     }
 
     [Fact]
+    public void FromCatalog_UnlinkedDelegatePublicAndNextCatalogMissingTarget_ReturnsNullInsteadOfSchemeError()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "stx-dtd-lazy-pub-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            File.WriteAllText(
+                Path.Combine(tempDir, "del-pub.xml"),
+                """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <public publicId="-//DEL-PUB//DTD Missing//EN" uri="dtd/missing-del-pub.dtd"/>
+                </catalog>
+                """,
+                Encoding.UTF8);
+            File.WriteAllText(
+                Path.Combine(tempDir, "next-pub.xml"),
+                """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <public publicId="-//NEXT-PUB//DTD Missing//EN" uri="dtd/missing-next-pub.dtd"/>
+                </catalog>
+                """,
+                Encoding.UTF8);
+
+            // XmlCatalog.Parse without externalCatalogLoader leaves del-pub.xml and next-pub.xml unlinked.
+            XmlCatalog unlinked = XmlCatalog.Parse(
+                """
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+                  <delegatePublic publicIdStartString="-//DEL-PUB//" catalog="del-pub.xml"/>
+                  <nextCatalog catalog="next-pub.xml"/>
+                </catalog>
+                """u8);
+
+            CatalogJailedDtdResolver resolver = CatalogJailedDtdResolver.FromCatalog(unlinked, tempDir, redactFilePaths: true);
+            Assert.Null(resolver.Resolve(new XmlExternalResourceRequest(
+                XmlExternalResourceKind.ExternalDtdSubset,
+                entityName: null,
+                publicId: "-//DEL-PUB//DTD Missing//EN",
+                systemId: "http://unmapped.invalid/missing.dtd")));
+            Assert.Null(resolver.Resolve(new XmlExternalResourceRequest(
+                XmlExternalResourceKind.ExternalDtdSubset,
+                entityName: null,
+                publicId: "-//NEXT-PUB//DTD Missing//EN",
+                systemId: "http://unmapped.invalid/missing.dtd")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void DiamondSharedSubCatalog_CompilesWithoutCycle_AndDelegateSystemMissSuppressesDelegatePublic()
     {
         byte[] rootCatalog = """

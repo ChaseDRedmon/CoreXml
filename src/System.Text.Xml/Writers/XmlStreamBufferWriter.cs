@@ -161,7 +161,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
             _highWaterMark = 0;
         }
 
-        await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await _stream.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
     }
 
     /// <summary>
