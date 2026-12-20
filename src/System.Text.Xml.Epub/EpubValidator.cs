@@ -1,0 +1,1451 @@
+using System.Globalization;
+using System.Text.Xml.Cryptography;
+using System.Text.Xml.Dom;
+using System.Text.Xml.Linking;
+using System.Text.Xml.Svg.Sanitizer;
+
+namespace System.Text.Xml.Epub;
+
+/// <summary>
+/// Validates EPUB 3.3 packages across OCF 3.3, OPF 3.x manifest/spine/fallbacks, XHTML5 Nav TOC,
+/// SMIL 3.0 Media Overlays (blocking external SSRF via <see cref="System.Text.Xml.Linking"/>),
+/// <c>META-INF/encryption.xml</c> (fail-closed legacy DRM rejection and forbidden target protection),
+/// <c>META-INF/signatures.xml</c> (modern XMLDSig verification via <see cref="System.Text.Xml.Cryptography"/>),
+/// embedded SVG sanitization (via <see cref="SvgSanitizer"/>), and Accessibility 1.1 / EU EAA checks.
+/// </summary>
+public static class EpubValidator
+{
+    private static readonly HashSet<string> CoreMediaTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "application/xhtml+xml",
+        "image/svg+xml",
+        "application/smil+xml",
+        "text/css",
+        "text/javascript",
+        "application/javascript",
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "font/ttf",
+        "font/otf",
+        "font/woff",
+        "font/woff2",
+        "application/vnd.ms-opentype",
+        "application/font-woff",
+        "audio/mpeg",
+        "audio/mp4",
+        "audio/ogg",
+    };
+
+    private static readonly HashSet<string> SpineCoreMediaTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "application/xhtml+xml",
+        "image/svg+xml",
+    };
+
+    /// <summary>
+    /// Gets the default modern detached multi-reference XMLDSig profile for EPUB <c>META-INF/signatures.xml</c>.
+    /// Permits RSA-SHA256/384/512, RSA-PSS-SHA256, and ECDSA-SHA256/384/512 with SHA-256/384/512 digests only.
+    /// Legacy SHA-1, MD5, AES-CBC, and RSA-PKCS1-v1.5 algorithms are rejected fail-closed.
+    /// </summary>
+    public static XmlSignatureProfile DefaultSignatureProfile { get; } = new(
+        name: "stx-epub33-modern-detached/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaSha256,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+            XmlSignatureAlgorithm.RsaPssSha256,
+            XmlSignatureAlgorithm.EcdsaSha256,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+        ],
+        allowedDigestAlgorithms:
+        [
+            XmlDigestAlgorithm.Sha256,
+            XmlDigestAlgorithm.Sha384,
+            XmlDigestAlgorithm.Sha512,
+        ],
+        allowedCanonicalizationAlgorithms:
+        [
+            XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+            XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
+        ],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 2048,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: false,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true);
+
+    /// <summary>Synchronously validates an opened <see cref="EpubPackage"/>.</summary>
+    public static EpubValidationResult Validate(EpubPackage package, EpubValidationOptions? options = null)
+    {
+        return ValidateAsync(package, options, CancellationToken.None).AsTask().GetAwaiter().GetResult();
+    }
+
+    /// <summary>Asynchronously validates an opened <see cref="EpubPackage"/>.</summary>
+    public static async ValueTask<EpubValidationResult> ValidateAsync(
+        EpubPackage package,
+        EpubValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        EpubValidationOptions opts = options ?? new EpubValidationOptions();
+        EpubPackageLimits limits = package.Limits;
+        var diagnostics = new List<EpubDiagnostic>();
+        diagnostics.AddRange(package.ContainerDiagnostics);
+        diagnostics.AddRange(package.PackageDocument.ParseDiagnostics);
+
+        var sanitizedSvgs = new Dictionary<string, SvgSanitizationReport>(StringComparer.Ordinal);
+        bool requiresDownstreamCsp = false;
+        int verifiedSignatures = 0;
+
+        // 1. Verify OCF stored-first mimetype invariant.
+        try
+        {
+            package.ZipReader.ValidateStoredFirstEntry(EpubConstants.MediaType);
+        }
+        catch (Exception ex)
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OCF_INVALID_MIMETYPE", ex.Message, EpubConstants.MimetypePath));
+        }
+
+        // 2. Validate OPF 3.x package document, manifest, fallbacks, spine.
+        (Dictionary<string, EpubManifestItem> manifestById, EpubManifestItem? navItem) =
+            ValidateOpf(package, opts, diagnostics);
+
+        // 3. Validate XHTML5 Navigation Document.
+        (bool hasValidNavToc, bool hasNavTitle) =
+            ValidateNavigationDocument(package, navItem, opts, diagnostics);
+
+        // 4. Validate SMIL 3.0 Media Overlays (SSRF-hardened).
+        ValidateMediaOverlays(package, manifestById, opts, diagnostics);
+
+        // 5. Validate META-INF/encryption.xml (fail-closed legacy DRM & forbidden target protection).
+        ValidateEncryptionXml(package, manifestById, diagnostics);
+
+        // 6. Validate & verify META-INF/signatures.xml using System.Text.Xml.Cryptography.
+        verifiedSignatures = await ValidateSignaturesXmlAsync(package, opts, diagnostics, cancellationToken).ConfigureAwait(false);
+
+        // 7. Validate & sanitize XHTML5 / SVG content documents.
+        if (opts.ValidateContentDocuments)
+        {
+            requiresDownstreamCsp = ValidateAndSanitizeContentDocuments(package, manifestById, opts, sanitizedSvgs, diagnostics);
+        }
+        else
+        {
+            foreach (EpubManifestItem item in manifestById.Values)
+            {
+                if (IsActiveMarkupMediaType(item.MediaType))
+                {
+                    requiresDownstreamCsp = true;
+                    break;
+                }
+            }
+        }
+
+        if (requiresDownstreamCsp)
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Information,
+                "EPUB_CONTENT_REQUIRES_DOWNSTREAM_CSP",
+                "Package contains XHTML5, MathML, or SVG content. Downstream renderers must apply HTML/SVG sanitization and a restrictive Content Security Policy (CSP).",
+                package.RootfilePath));
+        }
+
+        // 8. Build EPUB Accessibility 1.1 / EU EAA report.
+        EpubAccessibilityReport a11y = BuildAccessibilityReport(package.PackageDocument, hasValidNavToc, hasNavTitle, opts.RequireAccessibilityCertification);
+        if (opts.RequireAccessibilityMetadata && !a11y.IsConformant)
+        {
+            for (int i = 0; i < a11y.MissingRequirements.Count; i++)
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_A11Y_MISSING_REQUIREMENT",
+                    a11y.MissingRequirements[i],
+                    package.RootfilePath));
+            }
+        }
+
+        return new EpubValidationResult(diagnostics, a11y, sanitizedSvgs, verifiedSignatures, requiresDownstreamCsp);
+    }
+
+    private static (Dictionary<string, EpubManifestItem> ById, EpubManifestItem? NavItem) ValidateOpf(
+        EpubPackage package,
+        EpubValidationOptions opts,
+        List<EpubDiagnostic> diagnostics)
+    {
+        EpubPackageDocument opf = package.PackageDocument;
+        if (!opf.Version.StartsWith("3.", StringComparison.Ordinal))
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_OPF_UNSUPPORTED_VERSION",
+                $"OPF package version '{opf.Version}' is not EPUB 3.x.",
+                opf.Path));
+        }
+
+        if (string.IsNullOrWhiteSpace(opf.UniqueIdentifierId))
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_OPF_MISSING_UNIQUE_ID",
+                "OPF <package> is missing required 'unique-identifier' attribute.",
+                opf.Path));
+        }
+        else if (string.IsNullOrWhiteSpace(opf.UniqueIdentifierValue))
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_OPF_UNRESOLVED_UNIQUE_ID",
+                $"No non-empty <dc:identifier id=\"{opf.UniqueIdentifierId}\"> matched unique-identifier.",
+                opf.Path));
+        }
+
+        var byId = new Dictionary<string, EpubManifestItem>(StringComparer.Ordinal);
+        var seenResolvedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var navItems = new List<EpubManifestItem>();
+
+        foreach (EpubManifestItem item in opf.Manifest)
+        {
+            if (string.IsNullOrWhiteSpace(item.Id))
+            {
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_MANIFEST_MISSING_ID", "Manifest <item> is missing required 'id' attribute.", opf.Path));
+                continue;
+            }
+
+            if (!byId.TryAdd(item.Id, item))
+            {
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_MANIFEST_DUPLICATE_ID", $"Duplicate manifest item id '{item.Id}'.", opf.Path));
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(item.MediaType))
+            {
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_MANIFEST_MISSING_MEDIATYPE", $"Manifest item '{item.Id}' is missing required 'media-type' attribute.", opf.Path));
+            }
+
+            if (item.HasProperty("nav"))
+                navItems.Add(item);
+
+            if (string.IsNullOrEmpty(item.ResolvedPath))
+                continue;
+
+            if (EpubPathGuard.LooksLikeExternalUri(item.Href, out Uri? externalUri))
+            {
+                ValidateExternalUri($"manifest item '{item.Id}'", item.Href, externalUri, opts.LinkPolicy, opf.Path, diagnostics);
+                continue;
+            }
+
+            if (!seenResolvedPaths.Add(item.ResolvedPath))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_MANIFEST_DUPLICATE_HREF",
+                    $"Manifest item '{item.Id}' resolves to duplicate container path '{item.ResolvedPath}' (exact or ASCII case collision).",
+                    opf.Path));
+            }
+
+            if (!package.EntryExists(item.ResolvedPath))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_MANIFEST_MISSING_ENTRY",
+                    $"Manifest item '{item.Id}' references missing archive entry '{item.ResolvedPath}'.",
+                    item.ResolvedPath));
+            }
+        }
+
+        // Validate fallback chains for cycles, missing targets, and bounded depth.
+        foreach (EpubManifestItem item in byId.Values)
+        {
+            if (!string.IsNullOrEmpty(item.FallbackId))
+            {
+                ValidateFallbackChain(item, byId, package.Limits.MaxFallbackDepth, requireSpineCoreMediaType: false, opf.Path, diagnostics);
+            }
+
+            if (!string.IsNullOrEmpty(item.MediaOverlayId))
+            {
+                if (!byId.TryGetValue(item.MediaOverlayId, out EpubManifestItem? moItem))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_MANIFEST_MISSING_MEDIA_OVERLAY",
+                        $"Manifest item '{item.Id}' references unknown media-overlay '{item.MediaOverlayId}'.",
+                        opf.Path));
+                }
+                else if (!string.Equals(moItem.MediaType, "application/smil+xml", StringComparison.OrdinalIgnoreCase))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_MANIFEST_INVALID_MEDIA_OVERLAY_TYPE",
+                        $"Media-overlay item '{moItem.Id}' has media-type '{moItem.MediaType}' instead of 'application/smil+xml'.",
+                        opf.Path));
+                }
+            }
+        }
+
+        // Validate nav document count.
+        EpubManifestItem? navItem = null;
+        if (navItems.Count == 0)
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MISSING_NAV", "EPUB 3.x manifest must contain exactly one item with properties='nav'.", opf.Path));
+        }
+        else if (navItems.Count > 1)
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MULTIPLE_NAV", string.Create(CultureInfo.InvariantCulture, $"EPUB 3.x manifest contains {navItems.Count} items with properties='nav'; exactly one is permitted."), opf.Path));
+            navItem = navItems[0];
+        }
+        else
+        {
+            navItem = navItems[0];
+            if (!string.Equals(navItem.MediaType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
+            {
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_NAV_INVALID_MEDIATYPE", $"Navigation document '{navItem.Id}' must have media-type 'application/xhtml+xml'.", navItem.ResolvedPath));
+            }
+        }
+
+        // Validate spine.
+        if (opf.Spine.Count == 0)
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SPINE_EMPTY", "OPF <spine> must contain at least one <itemref>.", opf.Path));
+        }
+
+        var seenSpineIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (EpubSpineItem spineItem in opf.Spine)
+        {
+            if (string.IsNullOrWhiteSpace(spineItem.IdRef))
+            {
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SPINE_MISSING_IDREF", "Spine <itemref> is missing required 'idref' attribute.", opf.Path));
+                continue;
+            }
+
+            if (!seenSpineIds.Add(spineItem.IdRef))
+            {
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SPINE_DUPLICATE_IDREF", $"Duplicate spine idref '{spineItem.IdRef}'.", opf.Path));
+                continue;
+            }
+
+            if (!byId.TryGetValue(spineItem.IdRef, out EpubManifestItem? target))
+            {
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SPINE_UNKNOWN_IDREF", $"Spine idref '{spineItem.IdRef}' does not match any manifest item.", opf.Path));
+                continue;
+            }
+
+            if (!SpineCoreMediaTypes.Contains(target.MediaType))
+            {
+                ValidateFallbackChain(target, byId, package.Limits.MaxFallbackDepth, requireSpineCoreMediaType: true, opf.Path, diagnostics);
+            }
+        }
+
+        return (byId, navItem);
+    }
+
+    private static void ValidateFallbackChain(
+        EpubManifestItem start,
+        Dictionary<string, EpubManifestItem> byId,
+        int maxDepth,
+        bool requireSpineCoreMediaType,
+        string opfPath,
+        List<EpubDiagnostic> diagnostics)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal) { start.Id };
+        EpubManifestItem current = start;
+        int depth = 0;
+
+        while (!string.IsNullOrEmpty(current.FallbackId))
+        {
+            depth++;
+            if (depth > maxDepth)
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_MANIFEST_FALLBACK_DEPTH",
+                    string.Create(CultureInfo.InvariantCulture, $"Fallback chain starting at '{start.Id}' exceeded MaxFallbackDepth ({maxDepth})."),
+                    opfPath));
+                return;
+            }
+
+            if (!visited.Add(current.FallbackId))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_MANIFEST_FALLBACK_CYCLE",
+                    $"Fallback cycle detected involving manifest item '{current.FallbackId}'.",
+                    opfPath));
+                return;
+            }
+
+            if (!byId.TryGetValue(current.FallbackId, out EpubManifestItem? next))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_MANIFEST_MISSING_FALLBACK",
+                    $"Manifest item '{current.Id}' references unknown fallback '{current.FallbackId}'.",
+                    opfPath));
+                return;
+            }
+
+            current = next;
+        }
+
+        if (requireSpineCoreMediaType && !SpineCoreMediaTypes.Contains(current.MediaType))
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_SPINE_NON_CORE_MEDIATYPE",
+                $"Spine item '{start.Id}' (media-type '{start.MediaType}') does not fall back to a spine core media type (application/xhtml+xml or image/svg+xml).",
+                opfPath));
+        }
+        else if (!requireSpineCoreMediaType && !CoreMediaTypes.Contains(current.MediaType))
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Warning,
+                "EPUB_MANIFEST_NON_CORE_FALLBACK_END",
+                $"Fallback chain for '{start.Id}' ends at non-core media type '{current.MediaType}'.",
+                opfPath));
+        }
+    }
+
+    private static (bool HasValidNavToc, bool HasNavTitle) ValidateNavigationDocument(
+        EpubPackage package,
+        EpubManifestItem? navItem,
+        EpubValidationOptions opts,
+        List<EpubDiagnostic> diagnostics)
+    {
+        if (navItem is null || string.IsNullOrEmpty(navItem.ResolvedPath) || !package.EntryExists(navItem.ResolvedPath))
+            return (false, false);
+
+        XmlDocument doc;
+        try
+        {
+            doc = package.ReadXmlDocument(navItem.ResolvedPath);
+        }
+        catch (EpubException ex)
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_NAV_INVALID_XML", ex.Message, navItem.ResolvedPath));
+            return (false, false);
+        }
+
+        using (doc)
+        {
+            XmlElementView root = doc.RootElement;
+            if (!root.LocalNameEquals("html"u8) || !root.NamespaceUriEquals(EpubConstants.XhtmlNamespace))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_NAV_INVALID_ROOT",
+                    $"Navigation document root must be <html xmlns='{EpubConstants.XhtmlNamespace}'>.",
+                    navItem.ResolvedPath));
+                return (false, false);
+            }
+
+            bool hasTitle = false;
+            bool hasToc = false;
+            int navLinks = 0;
+            string navDir = EpubPathGuard.GetDirectory(navItem.ResolvedPath);
+
+            foreach (XmlElementView el in root.EnumerateDescendants())
+            {
+                if (el.NamespaceUriEquals(EpubConstants.XhtmlNamespace) && el.LocalNameEquals("title"u8))
+                {
+                    if (!string.IsNullOrWhiteSpace(el.GetInnerText()))
+                        hasTitle = true;
+                }
+
+                if (el.NamespaceUriEquals(EpubConstants.XhtmlNamespace) && el.LocalNameEquals("nav"u8))
+                {
+                    string? epubType = el.GetAttribute("type", EpubConstants.EpubOpsNamespace);
+                    if (HasToken(epubType, "toc"))
+                    {
+                        hasToc = true;
+                        bool hasList = false;
+                        foreach (XmlElementView desc in el.EnumerateDescendants())
+                        {
+                            if (desc.NamespaceUriEquals(EpubConstants.XhtmlNamespace) && desc.LocalNameEquals("ol"u8))
+                                hasList = true;
+
+                            if (desc.NamespaceUriEquals(EpubConstants.XhtmlNamespace) && desc.LocalNameEquals("a"u8))
+                            {
+                                navLinks++;
+                                if (navLinks > package.Limits.MaxNavItems)
+                                {
+                                    diagnostics.Add(new EpubDiagnostic(
+                                        EpubSeverity.Error,
+                                        "EPUB_NAV_LIMIT",
+                                        string.Create(CultureInfo.InvariantCulture, $"Navigation links exceeded MaxNavItems ({package.Limits.MaxNavItems})."),
+                                        navItem.ResolvedPath));
+                                    return (hasToc && hasList, hasTitle);
+                                }
+
+                                string? href = desc.GetAttribute("href");
+                                ValidateReferenceLink("nav TOC link", href, navDir, allowFragmentOnly: true, package, opts.LinkPolicy, navItem.ResolvedPath, diagnostics);
+                            }
+                        }
+
+                        if (!hasList)
+                        {
+                            diagnostics.Add(new EpubDiagnostic(
+                                EpubSeverity.Error,
+                                "EPUB_NAV_MISSING_OL",
+                                "Navigation <nav epub:type=\"toc\"> must contain an <ol> list.",
+                                navItem.ResolvedPath));
+                            hasToc = false;
+                        }
+                    }
+                }
+            }
+
+            if (!hasToc)
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_NAV_MISSING_TOC",
+                    "Navigation document is missing <nav epub:type=\"toc\"> with an <ol> list.",
+                    navItem.ResolvedPath));
+            }
+
+            return (hasToc, hasTitle);
+        }
+    }
+
+    private static void ValidateMediaOverlays(
+        EpubPackage package,
+        Dictionary<string, EpubManifestItem> manifestById,
+        EpubValidationOptions opts,
+        List<EpubDiagnostic> diagnostics)
+    {
+        foreach (EpubManifestItem item in manifestById.Values)
+        {
+            if (!string.Equals(item.MediaType, "application/smil+xml", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (string.IsNullOrEmpty(item.ResolvedPath) || !package.EntryExists(item.ResolvedPath))
+                continue;
+
+            XmlDocument doc;
+            try
+            {
+                doc = package.ReadXmlDocument(item.ResolvedPath);
+            }
+            catch (EpubException ex)
+            {
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SMIL_INVALID_XML", ex.Message, item.ResolvedPath));
+                continue;
+            }
+
+            using (doc)
+            {
+                XmlElementView root = doc.RootElement;
+                if (!root.LocalNameEquals("smil"u8) || !root.NamespaceUriEquals(EpubConstants.SmilNamespace))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_SMIL_INVALID_ROOT",
+                        $"SMIL root must be <smil xmlns='{EpubConstants.SmilNamespace}'>.",
+                        item.ResolvedPath));
+                    continue;
+                }
+
+                string? version = root.GetAttribute("version");
+                if (!string.Equals(version, "3.0", StringComparison.Ordinal))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_SMIL_INVALID_VERSION",
+                        $"SMIL version is '{version ?? "<missing>"}'; expected '3.0'.",
+                        item.ResolvedPath));
+                }
+
+                string smilDir = EpubPathGuard.GetDirectory(item.ResolvedPath);
+                int nodeCount = 0;
+                foreach (XmlElementView el in root.EnumerateDescendants(includeSelf: false))
+                {
+                    nodeCount++;
+                    if (nodeCount > package.Limits.MaxSmilNodes)
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_SMIL_LIMIT",
+                            string.Create(CultureInfo.InvariantCulture, $"SMIL element count exceeded MaxSmilNodes ({package.Limits.MaxSmilNodes})."),
+                            item.ResolvedPath));
+                        break;
+                    }
+
+                    string? textRef = el.GetAttribute("textref", EpubConstants.EpubOpsNamespace);
+                    if (!string.IsNullOrEmpty(textRef))
+                    {
+                        ValidateReferenceLink("SMIL epub:textref", textRef, smilDir, allowFragmentOnly: false, package, opts.LinkPolicy, item.ResolvedPath, diagnostics);
+                    }
+
+                    if (el.NamespaceUriEquals(EpubConstants.SmilNamespace) &&
+                        (el.LocalNameEquals("text"u8) || el.LocalNameEquals("audio"u8)))
+                    {
+                        string? src = el.GetAttribute("src");
+                        if (string.IsNullOrWhiteSpace(src))
+                        {
+                            diagnostics.Add(new EpubDiagnostic(
+                                EpubSeverity.Error,
+                                "EPUB_SMIL_MISSING_SRC",
+                                $"SMIL <{el.LocalName}> element is missing required 'src' attribute.",
+                                item.ResolvedPath));
+                            continue;
+                        }
+
+                        ValidateReferenceLink($"SMIL <{el.LocalName}> src", src, smilDir, allowFragmentOnly: false, package, opts.LinkPolicy, item.ResolvedPath, diagnostics);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void ValidateEncryptionXml(
+        EpubPackage package,
+        Dictionary<string, EpubManifestItem> manifestById,
+        List<EpubDiagnostic> diagnostics)
+    {
+        if (!package.EntryExists(EpubConstants.EncryptionPath))
+            return;
+
+        XmlDocument doc;
+        try
+        {
+            doc = package.ReadXmlDocument(EpubConstants.EncryptionPath);
+        }
+        catch (EpubException ex)
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_ENC_INVALID_XML", ex.Message, EpubConstants.EncryptionPath));
+            return;
+        }
+
+        using (doc)
+        {
+            XmlElementView root = doc.RootElement;
+            if (!root.LocalNameEquals("encryption"u8) || !root.NamespaceUriEquals(EpubConstants.ContainerNamespace))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_ENC_INVALID_ROOT",
+                    $"Expected <encryption xmlns='{EpubConstants.ContainerNamespace}'>.",
+                    EpubConstants.EncryptionPath));
+                return;
+            }
+
+            var seenCipherRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int encCount = 0;
+
+            foreach (XmlElementView el in root.EnumerateDescendants())
+            {
+                if (!el.NamespaceUriEquals(EpubConstants.XmlEncNamespace) || !el.LocalNameEquals("EncryptedData"u8))
+                    continue;
+
+                encCount++;
+                if (encCount > package.Limits.MaxEncryptedDataEntries)
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_ENC_LIMIT",
+                        string.Create(CultureInfo.InvariantCulture, $"EncryptedData count exceeded MaxEncryptedDataEntries ({package.Limits.MaxEncryptedDataEntries})."),
+                        EpubConstants.EncryptionPath));
+                    return;
+                }
+
+                string? encMethodUri = null;
+                string? cipherRefUri = null;
+                int cipherRefCount = 0;
+
+                foreach (XmlElementView sub in el.EnumerateDescendants())
+                {
+                    if (sub.LocalNameEquals("EncryptionMethod"u8) &&
+                        (sub.NamespaceUriEquals(EpubConstants.XmlEncNamespace) || sub.NamespaceUriEquals(EpubConstants.XmlEnc11Namespace)))
+                    {
+                        string? alg = sub.GetAttribute("Algorithm");
+                        if (sub.Parent is { } parent &&
+                            parent.NamespaceUriEquals(EpubConstants.XmlEncNamespace) &&
+                            parent.LocalNameEquals("EncryptedData"u8))
+                        {
+                            encMethodUri = alg;
+                        }
+                        else if (!string.IsNullOrEmpty(alg))
+                        {
+                            CheckAlgorithmUri(alg, "key encryption", EpubConstants.EncryptionPath, isFontObfuscationAllowed: false, diagnostics);
+                        }
+                    }
+                    else if (sub.LocalNameEquals("DigestMethod"u8) &&
+                             (sub.NamespaceUriEquals(EpubConstants.XmlDsigNamespace) || sub.NamespaceUriEquals(EpubConstants.XmlEncNamespace)))
+                    {
+                        string? alg = sub.GetAttribute("Algorithm");
+                        if (!string.IsNullOrEmpty(alg))
+                            CheckAlgorithmUri(alg, "encryption digest", EpubConstants.EncryptionPath, isFontObfuscationAllowed: false, diagnostics);
+                    }
+                    else if (sub.LocalNameEquals("CipherReference"u8) && sub.NamespaceUriEquals(EpubConstants.XmlEncNamespace))
+                    {
+                        cipherRefCount++;
+                        if (cipherRefCount > 1)
+                        {
+                            diagnostics.Add(new EpubDiagnostic(
+                                EpubSeverity.Error,
+                                "EPUB_ENC_DUPLICATE_CIPHER_REF",
+                                "EncryptedData contains multiple CipherReference elements.",
+                                EpubConstants.EncryptionPath));
+                        }
+                        cipherRefUri ??= sub.GetAttribute("URI");
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(cipherRefUri))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_ENC_MISSING_CIPHER_REF",
+                        "EncryptedData is missing required CipherReference/@URI.",
+                        EpubConstants.EncryptionPath));
+                    continue;
+                }
+
+                if (!EpubPathGuard.TryNormalizeContainerPath(cipherRefUri, package.Limits.ZipLimits.MaxPathLength, out string? targetPath, out string? reason))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_ENC_INVALID_TARGET",
+                        $"EncryptedData CipherReference '{cipherRefUri}' is invalid: {reason}",
+                        EpubConstants.EncryptionPath));
+                    continue;
+                }
+
+                if (!seenCipherRefs.Add(targetPath))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_ENC_DUPLICATE_TARGET",
+                        $"Duplicate EncryptedData descriptor targeting '{targetPath}'.",
+                        EpubConstants.EncryptionPath));
+                }
+
+                // Never decrypt or allow encryption descriptors targeting OCF metadata files.
+                if (EpubPathGuard.IsForbiddenEncryptionTarget(targetPath))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_ENC_FORBIDDEN_TARGET",
+                        $"Forbidden encryption descriptor targeting OCF control file '{targetPath}'. mimetype, META-INF/container.xml, and META-INF/encryption.xml must never be encrypted or decrypted.",
+                        targetPath));
+                    continue;
+                }
+
+                if (string.IsNullOrEmpty(encMethodUri))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_ENC_MISSING_ALGORITHM",
+                        $"EncryptedData targeting '{targetPath}' is missing EncryptionMethod/@Algorithm.",
+                        targetPath));
+                    continue;
+                }
+
+                if (string.Equals(encMethodUri, EpubFontDeobfuscator.IdpfAlgorithmUri, StringComparison.Ordinal) ||
+                    string.Equals(encMethodUri, EpubFontDeobfuscator.AdobeAlgorithmUri, StringComparison.Ordinal))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Information,
+                        "EPUB_FONT_OBFUSCATION_DETECTED",
+                        $"Entry '{targetPath}' uses non-cryptographic font obfuscation ({encMethodUri}). This is reversible de-obfuscation masking, not encryption.",
+                        targetPath));
+                    if (!IsManifestFontItem(targetPath, manifestById))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Warning,
+                            "EPUB_FONT_OBFUSCATION_NON_FONT",
+                            $"Non-cryptographic font obfuscation ({encMethodUri}) was applied to '{targetPath}', which does not have a font media type in the manifest.",
+                            targetPath));
+                    }
+                    continue;
+                }
+
+                CheckAlgorithmUri(encMethodUri, "content encryption", targetPath, isFontObfuscationAllowed: false, diagnostics);
+            }
+        }
+    }
+
+    private static async ValueTask<int> ValidateSignaturesXmlAsync(
+        EpubPackage package,
+        EpubValidationOptions opts,
+        List<EpubDiagnostic> diagnostics,
+        CancellationToken cancellationToken)
+    {
+        if (!package.EntryExists(EpubConstants.SignaturesPath))
+            return 0;
+
+        XmlDocument doc;
+        try
+        {
+            doc = package.ReadXmlDocument(EpubConstants.SignaturesPath);
+        }
+        catch (EpubException ex)
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SIG_INVALID_XML", ex.Message, EpubConstants.SignaturesPath));
+            return 0;
+        }
+
+        using (doc)
+        {
+            XmlElementView root = doc.RootElement;
+            if (!root.LocalNameEquals("signatures"u8) || !root.NamespaceUriEquals(EpubConstants.ContainerNamespace))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_SIG_INVALID_ROOT",
+                    $"Expected <signatures xmlns='{EpubConstants.ContainerNamespace}'>.",
+                    EpubConstants.SignaturesPath));
+                return 0;
+            }
+
+            XmlSignatureProfile profile = opts.SignatureProfile ?? DefaultSignatureProfile;
+            int sigCount = 0;
+            int verifiedCount = 0;
+
+            foreach (XmlElementView sig in root.EnumerateElements())
+            {
+                if (!sig.NamespaceUriEquals(EpubConstants.XmlDsigNamespace) || !sig.LocalNameEquals("Signature"u8))
+                    continue;
+
+                sigCount++;
+                if (sigCount > package.Limits.MaxSignatures)
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_SIG_LIMIT",
+                        string.Create(CultureInfo.InvariantCulture, $"Signature count exceeded MaxSignatures ({package.Limits.MaxSignatures})."),
+                        EpubConstants.SignaturesPath));
+                    return verifiedCount;
+                }
+
+                bool algValid = true;
+                var refUris = new List<string>();
+                var seenRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (XmlElementView sub in sig.EnumerateDescendants())
+                {
+                    if (sub.NamespaceUriEquals(EpubConstants.XmlDsigNamespace))
+                    {
+                        if (sub.LocalNameEquals("SignatureMethod"u8))
+                        {
+                            string? alg = sub.GetAttribute("Algorithm");
+                            if (!CheckAlgorithmUri(alg, "signature", EpubConstants.SignaturesPath, isFontObfuscationAllowed: false, diagnostics, profile))
+                                algValid = false;
+                        }
+                        else if (sub.LocalNameEquals("DigestMethod"u8))
+                        {
+                            string? alg = sub.GetAttribute("Algorithm");
+                            if (!CheckAlgorithmUri(alg, "digest", EpubConstants.SignaturesPath, isFontObfuscationAllowed: false, diagnostics, profile))
+                                algValid = false;
+                        }
+                        else if (sub.LocalNameEquals("CanonicalizationMethod"u8))
+                        {
+                            string? alg = sub.GetAttribute("Algorithm");
+                            if (string.IsNullOrEmpty(alg) || !profile.IsCanonicalizationAlgorithmAllowed(alg, out _))
+                            {
+                                diagnostics.Add(new EpubDiagnostic(
+                                    EpubSeverity.Error,
+                                    "EPUB_SIG_UNSUPPORTED_ALGORITHM",
+                                    $"Canonicalization algorithm '{alg ?? "<missing>"}' is not permitted by profile '{profile.Name}'.",
+                                    EpubConstants.SignaturesPath));
+                                algValid = false;
+                            }
+                        }
+                        else if (sub.LocalNameEquals("Transform"u8))
+                        {
+                            string? alg = sub.GetAttribute("Algorithm");
+                            if (!string.IsNullOrEmpty(alg) && IsLegacyOrWeakAlgorithmUri(alg))
+                            {
+                                diagnostics.Add(new EpubDiagnostic(
+                                    EpubSeverity.Error,
+                                    "EPUB_DRM_LEGACY_ALGORITHM_REJECTED",
+                                    $"Legacy or weak transform algorithm '{alg}' is rejected fail-closed.",
+                                    EpubConstants.SignaturesPath));
+                                algValid = false;
+                            }
+                        }
+                        else if (sub.LocalNameEquals("Reference"u8))
+                        {
+                            string? uri = sub.GetAttribute("URI");
+                            if (string.IsNullOrEmpty(uri))
+                            {
+                                diagnostics.Add(new EpubDiagnostic(
+                                    EpubSeverity.Error,
+                                    "EPUB_SIG_EMPTY_REFERENCE",
+                                    "XMLDSig <Reference> in META-INF/signatures.xml is missing a non-empty URI.",
+                                    EpubConstants.SignaturesPath));
+                                algValid = false;
+                                continue;
+                            }
+
+                            if (!EpubPathGuard.TryNormalizeContainerPath(uri, package.Limits.ZipLimits.MaxPathLength, out string? norm, out string? reason))
+                            {
+                                diagnostics.Add(new EpubDiagnostic(
+                                    EpubSeverity.Error,
+                                    "EPUB_SIG_INVALID_REFERENCE",
+                                    $"XMLDSig reference '{uri}' is invalid: {reason}",
+                                    EpubConstants.SignaturesPath));
+                                algValid = false;
+                                continue;
+                            }
+
+                            if (string.Equals(norm, EpubConstants.SignaturesPath, StringComparison.OrdinalIgnoreCase))
+                            {
+                                diagnostics.Add(new EpubDiagnostic(
+                                    EpubSeverity.Error,
+                                    "EPUB_SIG_SELF_REFERENCE",
+                                    "XMLDSig reference must not target META-INF/signatures.xml directly.",
+                                    EpubConstants.SignaturesPath));
+                                algValid = false;
+                                continue;
+                            }
+
+                            if (!seenRefs.Add(norm))
+                            {
+                                diagnostics.Add(new EpubDiagnostic(
+                                    EpubSeverity.Error,
+                                    "EPUB_SIG_DUPLICATE_REFERENCE",
+                                    string.Create(CultureInfo.InvariantCulture, $"Duplicate XMLDSig reference '{norm}' in signature #{sigCount}."),
+                                    EpubConstants.SignaturesPath));
+                                algValid = false;
+                                continue;
+                            }
+
+                            if (!package.EntryExists(norm))
+                            {
+                                diagnostics.Add(new EpubDiagnostic(
+                                    EpubSeverity.Error,
+                                    "EPUB_SIG_MISSING_TARGET",
+                                    $"XMLDSig reference '{norm}' does not exist in the EPUB archive.",
+                                    norm));
+                                algValid = false;
+                                continue;
+                            }
+
+                            refUris.Add(uri);
+                        }
+                    }
+                }
+
+                if (!algValid || refUris.Count == 0)
+                {
+                    if (refUris.Count == 0)
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_SIG_NO_REFERENCES",
+                            string.Create(CultureInfo.InvariantCulture, $"XMLDSig signature #{sigCount} contains zero valid references."),
+                            EpubConstants.SignaturesPath));
+                    }
+                    continue;
+                }
+
+                if (opts.SignerTrustPolicy is null)
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_SIG_TRUST_POLICY_MISSING",
+                        string.Create(CultureInfo.InvariantCulture, $"META-INF/signatures.xml contains signature #{sigCount}, but no SignerTrustPolicy was configured. Failing closed."),
+                        EpubConstants.SignaturesPath));
+                    continue;
+                }
+
+                var boundResources = new List<XmlDetachedResource>(refUris.Count);
+                for (int i = 0; i < refUris.Count; i++)
+                {
+                    string rawUri = refUris[i];
+                    _ = EpubPathGuard.TryNormalizeContainerPath(rawUri, package.Limits.ZipLimits.MaxPathLength, out string? norm, out _);
+                    byte[] payload = package.ReadEntryBytes(norm!);
+                    boundResources.Add(XmlDetachedResource.FromBinary(rawUri, payload));
+                }
+
+                byte[] signatureUtf8 = sig.RawUtf8Span.ToArray();
+                try
+                {
+                    var verifyOptions = new XmlVerificationOptions
+                    {
+                        Profile = profile,
+                    };
+                    using VerifiedXmlSignatureBundle verified = await XmlStreamingSignature.VerifyDetachedAsync(
+                        signatureUtf8,
+                        boundResources,
+                        opts.SignerTrustPolicy,
+                        verifyOptions,
+                        cancellationToken).ConfigureAwait(false);
+                    verifiedCount++;
+                }
+                catch (XmlSecurityException ex)
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_SIG_VERIFICATION_FAILED",
+                        string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} failed cryptographic verification ({ex.FailureCode}): {ex.Message}"),
+                        EpubConstants.SignaturesPath));
+                }
+            }
+
+            if (sigCount == 0)
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_SIG_EMPTY_CONTAINER",
+                    "META-INF/signatures.xml contains zero <ds:Signature> elements.",
+                    EpubConstants.SignaturesPath));
+            }
+
+            return verifiedCount;
+        }
+    }
+
+    private static bool CheckAlgorithmUri(
+        string? algUri,
+        string role,
+        string entryPath,
+        bool isFontObfuscationAllowed,
+        List<EpubDiagnostic> diagnostics,
+        XmlSignatureProfile? signatureProfile = null)
+    {
+        if (string.IsNullOrEmpty(algUri))
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_ALG_MISSING",
+                $"Missing {role} algorithm URI.",
+                entryPath));
+            return false;
+        }
+
+        if (isFontObfuscationAllowed &&
+            (string.Equals(algUri, EpubFontDeobfuscator.IdpfAlgorithmUri, StringComparison.Ordinal) ||
+             string.Equals(algUri, EpubFontDeobfuscator.AdobeAlgorithmUri, StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        if (IsLegacyOrWeakAlgorithmUri(algUri))
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_DRM_LEGACY_ALGORITHM_REJECTED",
+                $"Legacy or weak {role} algorithm '{algUri}' (AES-CBC, SHA-1, RSA-PKCS1-v1.5, 3DES, or MD5) is rejected fail-closed.",
+                entryPath));
+            return false;
+        }
+
+        if (signatureProfile is not null)
+        {
+            if (string.Equals(role, "signature", StringComparison.Ordinal))
+            {
+                if (!signatureProfile.IsSignatureAlgorithmAllowed(algUri, out _))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_SIG_UNSUPPORTED_ALGORITHM",
+                        $"Signature algorithm '{algUri}' is not permitted by profile '{signatureProfile.Name}'.",
+                        entryPath));
+                    return false;
+                }
+                return true;
+            }
+
+            if (string.Equals(role, "digest", StringComparison.Ordinal))
+            {
+                if (!signatureProfile.IsDigestAlgorithmAllowed(algUri, out _))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_SIG_UNSUPPORTED_ALGORITHM",
+                        $"Digest algorithm '{algUri}' is not permitted by profile '{signatureProfile.Name}'.",
+                        entryPath));
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        if (string.Equals(role, "content encryption", StringComparison.Ordinal))
+        {
+            if (!XmlSecurityAlgorithmUris.TryParseContentEncryptionAlgorithm(algUri, out _))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_ENC_UNSUPPORTED_ALGORITHM",
+                    $"Unsupported content encryption algorithm '{algUri}'. Only modern AEAD profiles (AES-128-GCM / AES-256-GCM) are recognized.",
+                    entryPath));
+                return false;
+            }
+            return true;
+        }
+
+        if (string.Equals(role, "key encryption", StringComparison.Ordinal))
+        {
+            if (!XmlSecurityAlgorithmUris.TryParseKeyManagementAlgorithm(algUri, digestMethodUri: null, mgfUri: null, out _) &&
+                !string.Equals(algUri, XmlSecurityAlgorithmUris.RsaOaep11, StringComparison.Ordinal) &&
+                !string.Equals(algUri, XmlSecurityAlgorithmUris.EcdhEs, StringComparison.Ordinal) &&
+                !string.Equals(algUri, XmlSecurityAlgorithmUris.Aes256KeyWrap, StringComparison.Ordinal) &&
+                !string.Equals(algUri, XmlSecurityAlgorithmUris.Aes128KeyWrap, StringComparison.Ordinal))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_ENC_UNSUPPORTED_ALGORITHM",
+                    $"Unsupported key management algorithm '{algUri}'.",
+                    entryPath));
+                return false;
+            }
+            return true;
+        }
+
+        if (string.Equals(role, "encryption digest", StringComparison.Ordinal))
+        {
+            if (!XmlSecurityAlgorithmUris.TryParseDigestAlgorithm(algUri, out _))
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_ENC_UNSUPPORTED_ALGORITHM",
+                    $"Unsupported digest algorithm '{algUri}'.",
+                    entryPath));
+                return false;
+            }
+            return true;
+        }
+
+        return true;
+    }
+
+    private static bool IsLegacyOrWeakAlgorithmUri(string uri)
+    {
+        return uri.Contains("aes128-cbc", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("aes192-cbc", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("aes256-cbc", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("tripledes", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("rsa-1_5", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("#sha1", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("-sha1", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("md5", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("hmac-sha1", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("dsa-sha1", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("ecdsa-sha1", StringComparison.OrdinalIgnoreCase)
+            || uri.Contains("rsa-sha1", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool ValidateAndSanitizeContentDocuments(
+        EpubPackage package,
+        Dictionary<string, EpubManifestItem> manifestById,
+        EpubValidationOptions opts,
+        Dictionary<string, SvgSanitizationReport> sanitizedSvgs,
+        List<EpubDiagnostic> diagnostics)
+    {
+        bool requiresDownstreamCsp = false;
+        SvgSanitizer? sanitizer = opts.SanitizeEmbeddedSvg
+            ? (opts.SvgSanitizerOptions is null ? new SvgSanitizer() : new SvgSanitizer(opts.SvgSanitizerOptions))
+            : null;
+
+        foreach (EpubManifestItem item in manifestById.Values)
+        {
+            if (string.IsNullOrEmpty(item.ResolvedPath) || !package.EntryExists(item.ResolvedPath))
+                continue;
+
+            if (string.Equals(item.MediaType, "image/svg+xml", StringComparison.OrdinalIgnoreCase))
+            {
+                requiresDownstreamCsp = true;
+                byte[] svgBytes;
+                try
+                {
+                    svgBytes = EpubPackage.ReadBoundedEntryBytes(package.ZipReader, item.ResolvedPath, package.Limits.MaxSvgBytes);
+                }
+                catch (EpubException ex)
+                {
+                    diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SVG_READ_FAILED", ex.Message, item.ResolvedPath));
+                    continue;
+                }
+
+                if (sanitizer is not null)
+                {
+                    SanitizeSvgBytes(sanitizer, svgBytes, item.ResolvedPath, sanitizedSvgs, diagnostics);
+                }
+            }
+            else if (string.Equals(item.MediaType, "application/mathml+xml", StringComparison.OrdinalIgnoreCase))
+            {
+                requiresDownstreamCsp = true;
+                try
+                {
+                    using XmlDocument mathDoc = package.ReadXmlDocument(item.ResolvedPath);
+                }
+                catch (EpubException ex)
+                {
+                    diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_MATHML_INVALID_XML", ex.Message, item.ResolvedPath));
+                }
+            }
+            else if (string.Equals(item.MediaType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
+            {
+                requiresDownstreamCsp = true;
+                XmlDocument doc;
+                try
+                {
+                    doc = package.ReadXmlDocument(item.ResolvedPath);
+                }
+                catch (EpubException ex)
+                {
+                    diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_XHTML_INVALID_XML", ex.Message, item.ResolvedPath));
+                    continue;
+                }
+
+                using (doc)
+                {
+                    int inlineSvgIndex = 0;
+                    foreach (XmlElementView el in doc.RootElement.EnumerateDescendants(includeSelf: true))
+                    {
+                        if (el.NamespaceUriEquals(EpubConstants.SvgNamespace) && el.LocalNameEquals("svg"u8))
+                        {
+                            inlineSvgIndex++;
+                            if (sanitizer is not null)
+                            {
+                                ReadOnlySpan<byte> rawSvg = el.RawUtf8Span;
+                                if (rawSvg.Length > package.Limits.MaxSvgBytes)
+                                {
+                                    diagnostics.Add(new EpubDiagnostic(
+                                        EpubSeverity.Error,
+                                        "EPUB_SVG_LIMIT",
+                                        string.Create(CultureInfo.InvariantCulture, $"Inline SVG #{inlineSvgIndex} exceeded MaxSvgBytes ({package.Limits.MaxSvgBytes})."),
+                                        item.ResolvedPath));
+                                    continue;
+                                }
+
+                                SanitizeSvgBytes(sanitizer, rawSvg, string.Create(CultureInfo.InvariantCulture, $"{item.ResolvedPath}#svg{inlineSvgIndex}"), sanitizedSvgs, diagnostics);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return requiresDownstreamCsp;
+    }
+
+    private static void SanitizeSvgBytes(
+        SvgSanitizer sanitizer,
+        ReadOnlySpan<byte> svgUtf8,
+        string key,
+        Dictionary<string, SvgSanitizationReport> sanitizedSvgs,
+        List<EpubDiagnostic> diagnostics)
+    {
+        try
+        {
+            _ = sanitizer.Sanitize(svgUtf8, out SvgSanitizationReport report);
+            sanitizedSvgs[key] = report;
+            if (report.Findings.Count > 0)
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Warning,
+                    "EPUB_SVG_UNSAFE_CONTENT_STRIPPED",
+                    string.Create(CultureInfo.InvariantCulture, $"SVG sanitization stripped {report.Findings.Count} unsafe construct(s) (elements={report.StrippedElementCount}, attrs={report.StrippedAttributeCount}, uris={report.BlockedUriCount}, css={report.StrippedCssCount})."),
+                    key));
+            }
+        }
+        catch (SvgSanitizationException ex)
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_SVG_SANITIZATION_FAILED",
+                $"SVG sanitization rejected '{key}' ({ex.FailureKind}): {ex.Message}",
+                key));
+        }
+    }
+
+    private static void ValidateReferenceLink(
+        string role,
+        string? rawRef,
+        string baseDirectory,
+        bool allowFragmentOnly,
+        EpubPackage package,
+        AllowlistedLinkResolverPolicy? linkPolicy,
+        string sourcePath,
+        List<EpubDiagnostic> diagnostics)
+    {
+        if (string.IsNullOrWhiteSpace(rawRef))
+            return;
+
+        if (rawRef[0] == '#')
+        {
+            if (!allowFragmentOnly)
+            {
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_LINK_INVALID_FRAGMENT", $"{role} '{rawRef}' must reference a package entry path.", sourcePath));
+            }
+            return;
+        }
+
+        if (EpubPathGuard.LooksLikeExternalUri(rawRef, out Uri? absoluteUri))
+        {
+            ValidateExternalUri(role, rawRef, absoluteUri, linkPolicy, sourcePath, diagnostics);
+            return;
+        }
+
+        if (!EpubPathGuard.TryResolveRelativePath(baseDirectory, rawRef, package.Limits.ZipLimits.MaxPathLength, out string? normalized, out _, out string? reason))
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_LINK_INVALID_PATH", $"{role} '{rawRef}' is invalid: {reason}", sourcePath));
+            return;
+        }
+
+        if (!package.EntryExists(normalized))
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_LINK_MISSING_TARGET", $"{role} '{rawRef}' resolves to missing archive entry '{normalized}'.", sourcePath));
+        }
+    }
+
+    private static void ValidateExternalUri(
+        string role,
+        string rawRef,
+        Uri? absoluteUri,
+        AllowlistedLinkResolverPolicy? linkPolicy,
+        string sourcePath,
+        List<EpubDiagnostic> diagnostics)
+    {
+        if (linkPolicy is null)
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_EXTERNAL_URI_BLOCKED",
+                $"External URI in {role} ('{rawRef}') was blocked fail-closed (no AllowlistedLinkResolverPolicy configured).",
+                sourcePath));
+            return;
+        }
+
+        XmlLinkUriDecision decision = linkPolicy.EvaluateUri(absoluteUri);
+        if (!decision.IsAllowed)
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_EXTERNAL_URI_BLOCKED",
+                $"External URI in {role} ('{rawRef}') was blocked by SSRF policy ({decision.ReasonCode}): {decision.Reason}",
+                sourcePath));
+        }
+    }
+
+    private static EpubAccessibilityReport BuildAccessibilityReport(
+        EpubPackageDocument opf,
+        bool hasValidNavToc,
+        bool hasNavTitle,
+        bool requireCertification)
+    {
+        var languages = new List<string>();
+        var accessModes = new List<string>();
+        var features = new List<string>();
+        var hazards = new List<string>();
+        var accessModesSufficient = new List<string>();
+        var conformsTo = new List<string>();
+        var certifiedBy = new List<string>();
+        var certifierCredentials = new List<string>();
+        string? summary = null;
+
+        foreach (EpubMetadataProperty prop in opf.Metadata)
+        {
+            if (string.Equals(prop.Name, "dc:language", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(prop.Value))
+                languages.Add(prop.Value);
+            else if (string.Equals(prop.Property, "schema:accessMode", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(prop.Value))
+                accessModes.Add(prop.Value);
+            else if (string.Equals(prop.Property, "schema:accessibilityFeature", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(prop.Value))
+                features.Add(prop.Value);
+            else if (string.Equals(prop.Property, "schema:accessibilityHazard", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(prop.Value))
+                hazards.Add(prop.Value);
+            else if (string.Equals(prop.Property, "schema:accessibilitySummary", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(prop.Value) && summary is null)
+                summary = prop.Value;
+            else if (string.Equals(prop.Property, "schema:accessModeSufficient", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(prop.Value))
+                accessModesSufficient.Add(prop.Value);
+            else if (string.Equals(prop.Property, "dcterms:conformsTo", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(prop.Value))
+                conformsTo.Add(prop.Value);
+            else if (string.Equals(prop.Property, "a11y:certifiedBy", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(prop.Value))
+                certifiedBy.Add(prop.Value);
+            else if (string.Equals(prop.Property, "a11y:certifierCredential", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(prop.Value))
+                certifierCredentials.Add(prop.Value);
+        }
+
+        bool hasLanguage = languages.Count > 0;
+        bool hasTitle = !string.IsNullOrWhiteSpace(opf.Title);
+
+        var missing = new List<string>();
+        var warnings = new List<string>();
+
+        if (!hasLanguage) missing.Add("Missing required dc:language metadata.");
+        if (!hasTitle) missing.Add("Missing required dc:title metadata.");
+        if (!hasValidNavToc) missing.Add("Missing valid XHTML5 Navigation Document (<nav epub:type=\"toc\">).");
+        if (!hasNavTitle) missing.Add("Navigation Document is missing a non-empty <title> element.");
+        if (accessModes.Count == 0) missing.Add("Missing required schema:accessMode metadata.");
+        if (features.Count == 0) missing.Add("Missing required schema:accessibilityFeature metadata.");
+        if (hazards.Count == 0) missing.Add("Missing required schema:accessibilityHazard metadata.");
+        if (string.IsNullOrWhiteSpace(summary)) missing.Add("Missing required schema:accessibilitySummary metadata.");
+
+        if (certifiedBy.Count == 0)
+        {
+            if (requireCertification)
+                missing.Add("Missing required a11y:certifiedBy metadata.");
+            else
+                warnings.Add("No a11y:certifiedBy metadata declared (recommended for EU EAA compliance evidence).");
+        }
+
+        if (accessModesSufficient.Count == 0)
+            warnings.Add("No schema:accessModeSufficient metadata declared (recommended for EPUB Accessibility 1.1).");
+
+        if (conformsTo.Count == 0)
+            warnings.Add("No dcterms:conformsTo conformance claim declared.");
+
+        return new EpubAccessibilityReport(
+            isConformant: missing.Count == 0,
+            hasLanguage,
+            languages,
+            hasTitle,
+            opf.Title,
+            hasValidNavToc,
+            hasNavTitle,
+            accessModes,
+            features,
+            hazards,
+            summary,
+            accessModesSufficient,
+            conformsTo,
+            certifiedBy,
+            certifierCredentials,
+            missing,
+            warnings);
+    }
+
+    private static bool IsManifestFontItem(string targetPath, Dictionary<string, EpubManifestItem> manifestById)
+    {
+        foreach (EpubManifestItem item in manifestById.Values)
+        {
+            if (string.Equals(item.ResolvedPath, targetPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return item.MediaType.StartsWith("font/", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.MediaType, "application/vnd.ms-opentype", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.MediaType, "application/font-woff", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.MediaType, "application/font-sfnt", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsActiveMarkupMediaType(string mediaType) =>
+        string.Equals(mediaType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(mediaType, "image/svg+xml", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(mediaType, "application/mathml+xml", StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasToken(string? value, string expectedToken)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        foreach (string token in value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(token, expectedToken, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+}

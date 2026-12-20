@@ -1,0 +1,331 @@
+#nullable enable
+System.Text.Xml.Publishing.DitaElementClassifier
+static System.Text.Xml.Publishing.DitaElementClassifier.GetClassTokens(string? classAttribute) -> System.Collections.Generic.IReadOnlyList<string!>!
+static System.Text.Xml.Publishing.DitaElementClassifier.HasClass(System.Text.Xml.Dom.XmlElementView element, string! token) -> bool
+static System.Text.Xml.Publishing.DitaElementClassifier.HasClass(string? classAttribute, string! token) -> bool
+System.Text.Xml.Publishing.DitaKeyDefinition
+System.Text.Xml.Publishing.DitaKeyDefinition.<Clone>$() -> System.Text.Xml.Publishing.DitaKeyDefinition!
+System.Text.Xml.Publishing.DitaKeyDefinition.Deconstruct(out string! KeyName, out string? Href, out string? KeywordText, out string? ResolvedUri, out string! ScopePath) -> void
+System.Text.Xml.Publishing.DitaKeyDefinition.DitaKeyDefinition(string! KeyName, string? Href, string? KeywordText, string? ResolvedUri, string! ScopePath) -> void
+System.Text.Xml.Publishing.DitaKeyDefinition.Equals(System.Text.Xml.Publishing.DitaKeyDefinition? other) -> bool
+System.Text.Xml.Publishing.DitaKeyDefinition.Href.get -> string?
+System.Text.Xml.Publishing.DitaKeyDefinition.Href.init -> void
+System.Text.Xml.Publishing.DitaKeyDefinition.KeyName.get -> string!
+System.Text.Xml.Publishing.DitaKeyDefinition.KeyName.init -> void
+System.Text.Xml.Publishing.DitaKeyDefinition.KeywordText.get -> string?
+System.Text.Xml.Publishing.DitaKeyDefinition.KeywordText.init -> void
+System.Text.Xml.Publishing.DitaKeyDefinition.ResolvedUri.get -> string?
+System.Text.Xml.Publishing.DitaKeyDefinition.ResolvedUri.init -> void
+System.Text.Xml.Publishing.DitaKeyDefinition.ScopePath.get -> string!
+System.Text.Xml.Publishing.DitaKeyDefinition.ScopePath.init -> void
+override System.Text.Xml.Publishing.DitaKeyDefinition.Equals(object? obj) -> bool
+override System.Text.Xml.Publishing.DitaKeyDefinition.GetHashCode() -> int
+override System.Text.Xml.Publishing.DitaKeyDefinition.ToString() -> string!
+static System.Text.Xml.Publishing.DitaKeyDefinition.operator !=(System.Text.Xml.Publishing.DitaKeyDefinition? left, System.Text.Xml.Publishing.DitaKeyDefinition? right) -> bool
+static System.Text.Xml.Publishing.DitaKeyDefinition.operator ==(System.Text.Xml.Publishing.DitaKeyDefinition? left, System.Text.Xml.Publishing.DitaKeyDefinition? right) -> bool
+System.Text.Xml.Publishing.DitaMapOptions
+System.Text.Xml.Publishing.DitaMapOptions.AllowInternalSubset.get -> bool
+System.Text.Xml.Publishing.DitaMapOptions.AllowInternalSubset.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.DitaMapOptions() -> void
+System.Text.Xml.Publishing.DitaMapOptions.DitavalFilter.get -> System.Text.Xml.Publishing.DitavalFilter?
+System.Text.Xml.Publishing.DitaMapOptions.DitavalFilter.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.DtdResolver.get -> System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver?
+System.Text.Xml.Publishing.DitaMapOptions.DtdResolver.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.IsPreReleaseDita20.get -> bool
+System.Text.Xml.Publishing.DitaMapOptions.IsPreReleaseDita20.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.MaxCharactersFromEntities.get -> long
+System.Text.Xml.Publishing.DitaMapOptions.MaxCharactersFromEntities.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.MaxConrefExpansions.get -> int
+System.Text.Xml.Publishing.DitaMapOptions.MaxConrefExpansions.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.MaxDepth.get -> int
+System.Text.Xml.Publishing.DitaMapOptions.MaxDepth.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.MaxDocumentBytes.get -> int
+System.Text.Xml.Publishing.DitaMapOptions.MaxDocumentBytes.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.MaxKeys.get -> int
+System.Text.Xml.Publishing.DitaMapOptions.MaxKeys.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.MaxKeyscopeDepth.get -> int
+System.Text.Xml.Publishing.DitaMapOptions.MaxKeyscopeDepth.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.MaxTopics.get -> int
+System.Text.Xml.Publishing.DitaMapOptions.MaxTopics.set -> void
+System.Text.Xml.Publishing.DitaMapOptions.NamedEntityTable.get -> System.Text.Xml.DtdInfoset.DtdNamedEntityTable?
+System.Text.Xml.Publishing.DitaMapOptions.NamedEntityTable.set -> void
+System.Text.Xml.Publishing.DitaMapResolver
+System.Text.Xml.Publishing.DitaMapResolver.DitaMapResolver(System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Text.Xml.Publishing.DitaMapOptions? options = null) -> void
+System.Text.Xml.Publishing.DitaMapResolver.DitaMapResolver(System.Text.Xml.Catalogs.CatalogRestrictedResolver! catalogResolver, System.Text.Xml.Publishing.DitaMapOptions? options = null) -> void
+System.Text.Xml.Publishing.DitaMapResolver.Resolve(string! mapUri) -> System.Text.Xml.Publishing.DitaResolvedMap!
+System.Text.Xml.Publishing.DitaResolvedMap
+System.Text.Xml.Publishing.DitaResolvedMap.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.PublishingDiagnostic!>!
+System.Text.Xml.Publishing.DitaResolvedMap.DitaResolvedMap(string? title, string! rootClass, bool isDita20PreRelease, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.DitaResolvedTopic!>! topics, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Publishing.DitaKeyDefinition!>! keys, int totalConrefExpansions, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.PublishingDiagnostic!>! diagnostics) -> void
+System.Text.Xml.Publishing.DitaResolvedMap.IsDita20PreRelease.get -> bool
+System.Text.Xml.Publishing.DitaResolvedMap.Keys.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Publishing.DitaKeyDefinition!>!
+System.Text.Xml.Publishing.DitaResolvedMap.RootClass.get -> string!
+System.Text.Xml.Publishing.DitaResolvedMap.Title.get -> string?
+System.Text.Xml.Publishing.DitaResolvedMap.Topics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.DitaResolvedTopic!>!
+System.Text.Xml.Publishing.DitaResolvedMap.TotalConrefExpansions.get -> int
+System.Text.Xml.Publishing.DitaResolvedTopic
+System.Text.Xml.Publishing.DitaResolvedTopic.<Clone>$() -> System.Text.Xml.Publishing.DitaResolvedTopic!
+System.Text.Xml.Publishing.DitaResolvedTopic.ClassAttribute.get -> string!
+System.Text.Xml.Publishing.DitaResolvedTopic.ClassAttribute.init -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.ConrefExpansions.get -> int
+System.Text.Xml.Publishing.DitaResolvedTopic.ConrefExpansions.init -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.Deconstruct(out string! Href, out string? ResolvedUri, out string? Title, out string! ClassAttribute, out int Depth, out string! KeyscopePath, out bool ExcludedByDitaval, out string! ResolvedText, out int ConrefExpansions) -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.Depth.get -> int
+System.Text.Xml.Publishing.DitaResolvedTopic.Depth.init -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.DitaResolvedTopic(string! Href, string? ResolvedUri, string? Title, string! ClassAttribute, int Depth, string! KeyscopePath, bool ExcludedByDitaval, string! ResolvedText, int ConrefExpansions) -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.Equals(System.Text.Xml.Publishing.DitaResolvedTopic? other) -> bool
+System.Text.Xml.Publishing.DitaResolvedTopic.ExcludedByDitaval.get -> bool
+System.Text.Xml.Publishing.DitaResolvedTopic.ExcludedByDitaval.init -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.Href.get -> string!
+System.Text.Xml.Publishing.DitaResolvedTopic.Href.init -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.KeyscopePath.get -> string!
+System.Text.Xml.Publishing.DitaResolvedTopic.KeyscopePath.init -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.ResolvedText.get -> string!
+System.Text.Xml.Publishing.DitaResolvedTopic.ResolvedText.init -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.ResolvedUri.get -> string?
+System.Text.Xml.Publishing.DitaResolvedTopic.ResolvedUri.init -> void
+System.Text.Xml.Publishing.DitaResolvedTopic.Title.get -> string?
+System.Text.Xml.Publishing.DitaResolvedTopic.Title.init -> void
+override System.Text.Xml.Publishing.DitaResolvedTopic.Equals(object? obj) -> bool
+override System.Text.Xml.Publishing.DitaResolvedTopic.GetHashCode() -> int
+override System.Text.Xml.Publishing.DitaResolvedTopic.ToString() -> string!
+static System.Text.Xml.Publishing.DitaResolvedTopic.operator !=(System.Text.Xml.Publishing.DitaResolvedTopic? left, System.Text.Xml.Publishing.DitaResolvedTopic? right) -> bool
+static System.Text.Xml.Publishing.DitaResolvedTopic.operator ==(System.Text.Xml.Publishing.DitaResolvedTopic? left, System.Text.Xml.Publishing.DitaResolvedTopic? right) -> bool
+System.Text.Xml.Publishing.DitavalAction
+System.Text.Xml.Publishing.DitavalAction.Exclude = 1 -> System.Text.Xml.Publishing.DitavalAction
+System.Text.Xml.Publishing.DitavalAction.Flag = 3 -> System.Text.Xml.Publishing.DitavalAction
+System.Text.Xml.Publishing.DitavalAction.Include = 0 -> System.Text.Xml.Publishing.DitavalAction
+System.Text.Xml.Publishing.DitavalAction.Passthrough = 2 -> System.Text.Xml.Publishing.DitavalAction
+System.Text.Xml.Publishing.DitavalFilter
+System.Text.Xml.Publishing.DitavalFilter.ShouldInclude(System.Text.Xml.Dom.XmlElementView element) -> bool
+static System.Text.Xml.Publishing.DitavalFilter.IncludeAll.get -> System.Text.Xml.Publishing.DitavalFilter!
+static System.Text.Xml.Publishing.DitavalFilter.Parse(System.ReadOnlySpan<byte> utf8Xml, int maxBytes = 1048576) -> System.Text.Xml.Publishing.DitavalFilter!
+static System.Text.Xml.Publishing.DitavalFilter.Parse(string! xml, int maxBytes = 1048576) -> System.Text.Xml.Publishing.DitavalFilter!
+System.Text.Xml.Publishing.DitavalRule
+System.Text.Xml.Publishing.DitavalRule.<Clone>$() -> System.Text.Xml.Publishing.DitavalRule!
+System.Text.Xml.Publishing.DitavalRule.Action.get -> System.Text.Xml.Publishing.DitavalAction
+System.Text.Xml.Publishing.DitavalRule.Action.init -> void
+System.Text.Xml.Publishing.DitavalRule.AttributeName.get -> string?
+System.Text.Xml.Publishing.DitavalRule.AttributeName.init -> void
+System.Text.Xml.Publishing.DitavalRule.Deconstruct(out string? AttributeName, out string? Value, out System.Text.Xml.Publishing.DitavalAction Action) -> void
+System.Text.Xml.Publishing.DitavalRule.DitavalRule(string? AttributeName, string? Value, System.Text.Xml.Publishing.DitavalAction Action) -> void
+System.Text.Xml.Publishing.DitavalRule.Equals(System.Text.Xml.Publishing.DitavalRule? other) -> bool
+System.Text.Xml.Publishing.DitavalRule.Value.get -> string?
+System.Text.Xml.Publishing.DitavalRule.Value.init -> void
+override System.Text.Xml.Publishing.DitavalRule.Equals(object? obj) -> bool
+override System.Text.Xml.Publishing.DitavalRule.GetHashCode() -> int
+override System.Text.Xml.Publishing.DitavalRule.ToString() -> string!
+static System.Text.Xml.Publishing.DitavalRule.operator !=(System.Text.Xml.Publishing.DitavalRule? left, System.Text.Xml.Publishing.DitavalRule? right) -> bool
+static System.Text.Xml.Publishing.DitavalRule.operator ==(System.Text.Xml.Publishing.DitavalRule? left, System.Text.Xml.Publishing.DitavalRule? right) -> bool
+System.Text.Xml.Publishing.DocBookAssemblyProcessor
+const System.Text.Xml.Publishing.DocBookAssemblyProcessor.DocBookNamespace = "http://docbook.org/ns/docbook" -> string!
+const System.Text.Xml.Publishing.DocBookAssemblyProcessor.MinimalDocBookCompactSchema = "default namespace = \"http://docbook.org/ns/docbook\"\nnamespace xml = \"http://www.w3.org/XML/1998/namespace\"\nnamespace xlink = \"http://www.w3.org/1999/xlink\"\n\nstart = book | article | chapter | section | assembly\n\ncommonAttrs =\n  attribute xml:id { text }?,\n  attribute xml:lang { text }?,\n  attribute xml:base { text }?,\n  attribute version { text }?,\n  attribute role { text }?\n\nbook = element book { commonAttrs, info?, title?, (chapter | section | para)* }\narticle = element article { commonAttrs, info?, title?, (section | para)* }\nchapter = element chapter { commonAttrs, info?, title?, (section | para)* }\nsection = element section { commonAttrs, info?, title?, (section | para)* }\ninfo = element info { commonAttrs, (title | element author { text } | element subtitle { text } | element pubdate { text })* }\ntitle = element title { commonAttrs, text }\npara = element para { commonAttrs, (text | element emphasis { text } | element link { attribute xlink:href { text }, text })* }\n\nassembly = element assembly { commonAttrs, resources*, structure+ }\nresources = element resources {\n  commonAttrs,\n  element resource {\n    commonAttrs,\n    attribute fileref { text }?,\n    attribute description { text }?,\n    text\n  }*\n}\nstructure = element structure {\n  commonAttrs,\n  attribute resourceref { text }?,\n  module+\n}\nmodule = element module {\n  commonAttrs,\n  attribute resourceref { text }?,\n  attribute renderas { text }?,\n  module*\n}" -> string!
+static System.Text.Xml.Publishing.DocBookAssemblyProcessor.DefaultRelaxNgSchema.get -> System.Text.Xml.RelaxNg.RelaxNgSchema!
+static System.Text.Xml.Publishing.DocBookAssemblyProcessor.Process(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Catalogs.CatalogIncludeResolver! includeResolver, System.Text.Xml.Publishing.DocBookProcessOptions? options = null) -> System.Text.Xml.Publishing.DocBookProcessResult!
+System.Text.Xml.Publishing.DocBookProcessOptions
+System.Text.Xml.Publishing.DocBookProcessOptions.BaseUri.get -> string!
+System.Text.Xml.Publishing.DocBookProcessOptions.BaseUri.set -> void
+System.Text.Xml.Publishing.DocBookProcessOptions.DocBookProcessOptions() -> void
+System.Text.Xml.Publishing.DocBookProcessOptions.MaxIncludeDepth.get -> int
+System.Text.Xml.Publishing.DocBookProcessOptions.MaxIncludeDepth.set -> void
+System.Text.Xml.Publishing.DocBookProcessOptions.MaxIncludedDocuments.get -> int
+System.Text.Xml.Publishing.DocBookProcessOptions.MaxIncludedDocuments.set -> void
+System.Text.Xml.Publishing.DocBookProcessOptions.MaxOutputBytes.get -> long
+System.Text.Xml.Publishing.DocBookProcessOptions.MaxOutputBytes.set -> void
+System.Text.Xml.Publishing.DocBookProcessOptions.NvdlSchema.get -> System.Text.Xml.RelaxNg.Nvdl.NvdlSchema?
+System.Text.Xml.Publishing.DocBookProcessOptions.NvdlSchema.set -> void
+System.Text.Xml.Publishing.DocBookProcessOptions.RelaxNgSchema.get -> System.Text.Xml.RelaxNg.RelaxNgSchema?
+System.Text.Xml.Publishing.DocBookProcessOptions.RelaxNgSchema.set -> void
+System.Text.Xml.Publishing.DocBookProcessOptions.ValidateAssemblyReferences.get -> bool
+System.Text.Xml.Publishing.DocBookProcessOptions.ValidateAssemblyReferences.set -> void
+System.Text.Xml.Publishing.DocBookProcessResult
+System.Text.Xml.Publishing.DocBookProcessResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.PublishingDiagnostic!>!
+System.Text.Xml.Publishing.DocBookProcessResult.DocBookProcessResult(byte[]! expandedUtf8Bytes, System.Text.Xml.RelaxNg.RelaxNgValidationResult? relaxNgResult, System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult? nvdlResult, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.PublishingDiagnostic!>! diagnostics) -> void
+System.Text.Xml.Publishing.DocBookProcessResult.ExpandedUtf8Bytes.get -> byte[]!
+System.Text.Xml.Publishing.DocBookProcessResult.IsValid.get -> bool
+System.Text.Xml.Publishing.DocBookProcessResult.NvdlResult.get -> System.Text.Xml.RelaxNg.Nvdl.NvdlValidationResult?
+System.Text.Xml.Publishing.DocBookProcessResult.RelaxNgResult.get -> System.Text.Xml.RelaxNg.RelaxNgValidationResult?
+System.Text.Xml.Publishing.OnixAccessibilitySummary
+System.Text.Xml.Publishing.OnixAccessibilitySummary.<Clone>$() -> System.Text.Xml.Publishing.OnixAccessibilitySummary!
+System.Text.Xml.Publishing.OnixAccessibilitySummary.Deconstruct(out bool HasList196Features, out System.Collections.Generic.IReadOnlyList<string!>! List196Codes, out bool HasAccessibilitySummary, out bool IsMarkedInaccessible, out bool HasConformanceClaim, out bool HasCertificationOrTesting, out bool MeetsEaaBaseline, out System.Collections.Generic.IReadOnlyList<string!>! Issues) -> void
+System.Text.Xml.Publishing.OnixAccessibilitySummary.Equals(System.Text.Xml.Publishing.OnixAccessibilitySummary? other) -> bool
+System.Text.Xml.Publishing.OnixAccessibilitySummary.HasAccessibilitySummary.get -> bool
+System.Text.Xml.Publishing.OnixAccessibilitySummary.HasAccessibilitySummary.init -> void
+System.Text.Xml.Publishing.OnixAccessibilitySummary.HasCertificationOrTesting.get -> bool
+System.Text.Xml.Publishing.OnixAccessibilitySummary.HasCertificationOrTesting.init -> void
+System.Text.Xml.Publishing.OnixAccessibilitySummary.HasConformanceClaim.get -> bool
+System.Text.Xml.Publishing.OnixAccessibilitySummary.HasConformanceClaim.init -> void
+System.Text.Xml.Publishing.OnixAccessibilitySummary.HasList196Features.get -> bool
+System.Text.Xml.Publishing.OnixAccessibilitySummary.HasList196Features.init -> void
+System.Text.Xml.Publishing.OnixAccessibilitySummary.IsMarkedInaccessible.get -> bool
+System.Text.Xml.Publishing.OnixAccessibilitySummary.IsMarkedInaccessible.init -> void
+System.Text.Xml.Publishing.OnixAccessibilitySummary.Issues.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Publishing.OnixAccessibilitySummary.Issues.init -> void
+System.Text.Xml.Publishing.OnixAccessibilitySummary.List196Codes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Publishing.OnixAccessibilitySummary.List196Codes.init -> void
+System.Text.Xml.Publishing.OnixAccessibilitySummary.MeetsEaaBaseline.get -> bool
+System.Text.Xml.Publishing.OnixAccessibilitySummary.MeetsEaaBaseline.init -> void
+System.Text.Xml.Publishing.OnixAccessibilitySummary.OnixAccessibilitySummary(bool HasList196Features, System.Collections.Generic.IReadOnlyList<string!>! List196Codes, bool HasAccessibilitySummary, bool IsMarkedInaccessible, bool HasConformanceClaim, bool HasCertificationOrTesting, bool MeetsEaaBaseline, System.Collections.Generic.IReadOnlyList<string!>! Issues) -> void
+override System.Text.Xml.Publishing.OnixAccessibilitySummary.Equals(object? obj) -> bool
+override System.Text.Xml.Publishing.OnixAccessibilitySummary.GetHashCode() -> int
+override System.Text.Xml.Publishing.OnixAccessibilitySummary.ToString() -> string!
+static System.Text.Xml.Publishing.OnixAccessibilitySummary.operator !=(System.Text.Xml.Publishing.OnixAccessibilitySummary? left, System.Text.Xml.Publishing.OnixAccessibilitySummary? right) -> bool
+static System.Text.Xml.Publishing.OnixAccessibilitySummary.operator ==(System.Text.Xml.Publishing.OnixAccessibilitySummary? left, System.Text.Xml.Publishing.OnixAccessibilitySummary? right) -> bool
+System.Text.Xml.Publishing.OnixFeedReader
+System.Text.Xml.Publishing.OnixFeedReader.BytesRead.get -> long
+System.Text.Xml.Publishing.OnixFeedReader.Dispose() -> void
+System.Text.Xml.Publishing.OnixFeedReader.Header.get -> System.Text.Xml.Publishing.OnixHeader?
+static System.Text.Xml.Publishing.OnixFeedReader.Open(System.IO.Stream! stream, System.Text.Xml.Publishing.OnixFeedReaderOptions? options = null, bool leaveOpen = false) -> System.Text.Xml.Publishing.OnixFeedReader!
+System.Text.Xml.Publishing.OnixFeedReader.ProductCount.get -> long
+System.Text.Xml.Publishing.OnixFeedReader.ReadProducts() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Publishing.OnixProductRecord!>!
+System.Text.Xml.Publishing.OnixFeedReader.Release.get -> string?
+System.Text.Xml.Publishing.OnixFeedReader.TryReadNextProduct(out System.Text.Xml.Publishing.OnixProductRecord? product) -> bool
+static System.Text.Xml.Publishing.OnixFeedReader.IsKnownList196Code(string? code) -> bool
+System.Text.Xml.Publishing.OnixFeedReaderOptions
+System.Text.Xml.Publishing.OnixFeedReaderOptions.BufferSize.get -> int
+System.Text.Xml.Publishing.OnixFeedReaderOptions.BufferSize.set -> void
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxBufferedTokenBytes.get -> int
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxBufferedTokenBytes.set -> void
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxDepth.get -> int
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxDepth.set -> void
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxFieldLength.get -> int
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxFieldLength.set -> void
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxItemsPerProduct.get -> int
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxItemsPerProduct.set -> void
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxProducts.get -> long
+System.Text.Xml.Publishing.OnixFeedReaderOptions.MaxProducts.set -> void
+System.Text.Xml.Publishing.OnixFeedReaderOptions.OnixFeedReaderOptions() -> void
+System.Text.Xml.Publishing.OnixFeedReaderOptions.ValidateAccessibilityList196.get -> bool
+System.Text.Xml.Publishing.OnixFeedReaderOptions.ValidateAccessibilityList196.set -> void
+static System.Text.Xml.Publishing.OnixFeedReaderOptions.Default.get -> System.Text.Xml.Publishing.OnixFeedReaderOptions!
+System.Text.Xml.Publishing.OnixHeader
+System.Text.Xml.Publishing.OnixHeader.<Clone>$() -> System.Text.Xml.Publishing.OnixHeader!
+System.Text.Xml.Publishing.OnixHeader.ContactName.get -> string?
+System.Text.Xml.Publishing.OnixHeader.ContactName.init -> void
+System.Text.Xml.Publishing.OnixHeader.Deconstruct(out string? SenderName, out string? ContactName, out string? EmailAddress, out string? SentDateTime, out string? DefaultLanguageOfText, out string? DefaultCurrencyCode) -> void
+System.Text.Xml.Publishing.OnixHeader.DefaultCurrencyCode.get -> string?
+System.Text.Xml.Publishing.OnixHeader.DefaultCurrencyCode.init -> void
+System.Text.Xml.Publishing.OnixHeader.DefaultLanguageOfText.get -> string?
+System.Text.Xml.Publishing.OnixHeader.DefaultLanguageOfText.init -> void
+System.Text.Xml.Publishing.OnixHeader.EmailAddress.get -> string?
+System.Text.Xml.Publishing.OnixHeader.EmailAddress.init -> void
+System.Text.Xml.Publishing.OnixHeader.Equals(System.Text.Xml.Publishing.OnixHeader? other) -> bool
+System.Text.Xml.Publishing.OnixHeader.OnixHeader(string? SenderName, string? ContactName, string? EmailAddress, string? SentDateTime, string? DefaultLanguageOfText, string? DefaultCurrencyCode) -> void
+System.Text.Xml.Publishing.OnixHeader.SenderName.get -> string?
+System.Text.Xml.Publishing.OnixHeader.SenderName.init -> void
+System.Text.Xml.Publishing.OnixHeader.SentDateTime.get -> string?
+System.Text.Xml.Publishing.OnixHeader.SentDateTime.init -> void
+override System.Text.Xml.Publishing.OnixHeader.Equals(object? obj) -> bool
+override System.Text.Xml.Publishing.OnixHeader.GetHashCode() -> int
+override System.Text.Xml.Publishing.OnixHeader.ToString() -> string!
+static System.Text.Xml.Publishing.OnixHeader.operator !=(System.Text.Xml.Publishing.OnixHeader? left, System.Text.Xml.Publishing.OnixHeader? right) -> bool
+static System.Text.Xml.Publishing.OnixHeader.operator ==(System.Text.Xml.Publishing.OnixHeader? left, System.Text.Xml.Publishing.OnixHeader? right) -> bool
+System.Text.Xml.Publishing.OnixProductFormFeature
+System.Text.Xml.Publishing.OnixProductFormFeature.Deconstruct(out string! FeatureType, out string? FeatureValue, out string? FeatureDescription) -> void
+System.Text.Xml.Publishing.OnixProductFormFeature.Equals(System.Text.Xml.Publishing.OnixProductFormFeature other) -> bool
+System.Text.Xml.Publishing.OnixProductFormFeature.FeatureDescription.get -> string?
+System.Text.Xml.Publishing.OnixProductFormFeature.FeatureDescription.init -> void
+System.Text.Xml.Publishing.OnixProductFormFeature.FeatureType.get -> string!
+System.Text.Xml.Publishing.OnixProductFormFeature.FeatureType.init -> void
+System.Text.Xml.Publishing.OnixProductFormFeature.FeatureValue.get -> string?
+System.Text.Xml.Publishing.OnixProductFormFeature.FeatureValue.init -> void
+System.Text.Xml.Publishing.OnixProductFormFeature.OnixProductFormFeature() -> void
+System.Text.Xml.Publishing.OnixProductFormFeature.OnixProductFormFeature(string! FeatureType, string? FeatureValue, string? FeatureDescription) -> void
+~override System.Text.Xml.Publishing.OnixProductFormFeature.Equals(object obj) -> bool
+override System.Text.Xml.Publishing.OnixProductFormFeature.GetHashCode() -> int
+~override System.Text.Xml.Publishing.OnixProductFormFeature.ToString() -> string
+static System.Text.Xml.Publishing.OnixProductFormFeature.operator !=(System.Text.Xml.Publishing.OnixProductFormFeature left, System.Text.Xml.Publishing.OnixProductFormFeature right) -> bool
+static System.Text.Xml.Publishing.OnixProductFormFeature.operator ==(System.Text.Xml.Publishing.OnixProductFormFeature left, System.Text.Xml.Publishing.OnixProductFormFeature right) -> bool
+System.Text.Xml.Publishing.OnixProductIdentifier
+System.Text.Xml.Publishing.OnixProductIdentifier.Deconstruct(out string! IdType, out string! IdValue) -> void
+System.Text.Xml.Publishing.OnixProductIdentifier.Equals(System.Text.Xml.Publishing.OnixProductIdentifier other) -> bool
+System.Text.Xml.Publishing.OnixProductIdentifier.IdType.get -> string!
+System.Text.Xml.Publishing.OnixProductIdentifier.IdType.init -> void
+System.Text.Xml.Publishing.OnixProductIdentifier.IdValue.get -> string!
+System.Text.Xml.Publishing.OnixProductIdentifier.IdValue.init -> void
+System.Text.Xml.Publishing.OnixProductIdentifier.OnixProductIdentifier() -> void
+System.Text.Xml.Publishing.OnixProductIdentifier.OnixProductIdentifier(string! IdType, string! IdValue) -> void
+~override System.Text.Xml.Publishing.OnixProductIdentifier.Equals(object obj) -> bool
+override System.Text.Xml.Publishing.OnixProductIdentifier.GetHashCode() -> int
+~override System.Text.Xml.Publishing.OnixProductIdentifier.ToString() -> string
+static System.Text.Xml.Publishing.OnixProductIdentifier.operator !=(System.Text.Xml.Publishing.OnixProductIdentifier left, System.Text.Xml.Publishing.OnixProductIdentifier right) -> bool
+static System.Text.Xml.Publishing.OnixProductIdentifier.operator ==(System.Text.Xml.Publishing.OnixProductIdentifier left, System.Text.Xml.Publishing.OnixProductIdentifier right) -> bool
+System.Text.Xml.Publishing.OnixProductRecord
+System.Text.Xml.Publishing.OnixProductRecord.<Clone>$() -> System.Text.Xml.Publishing.OnixProductRecord!
+System.Text.Xml.Publishing.OnixProductRecord.Accessibility.get -> System.Text.Xml.Publishing.OnixAccessibilitySummary?
+System.Text.Xml.Publishing.OnixProductRecord.Accessibility.init -> void
+System.Text.Xml.Publishing.OnixProductRecord.Deconstruct(out string! RecordReference, out string? NotificationType, out string? ProductComposition, out string? ProductForm, out string? Title, out string? PublishingStatus, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.OnixProductIdentifier>! Identifiers, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.OnixProductFormFeature>! FormFeatures, out System.Text.Xml.Publishing.OnixAccessibilitySummary? Accessibility) -> void
+System.Text.Xml.Publishing.OnixProductRecord.Equals(System.Text.Xml.Publishing.OnixProductRecord? other) -> bool
+System.Text.Xml.Publishing.OnixProductRecord.FormFeatures.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.OnixProductFormFeature>!
+System.Text.Xml.Publishing.OnixProductRecord.FormFeatures.init -> void
+System.Text.Xml.Publishing.OnixProductRecord.Identifiers.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.OnixProductIdentifier>!
+System.Text.Xml.Publishing.OnixProductRecord.Identifiers.init -> void
+System.Text.Xml.Publishing.OnixProductRecord.NotificationType.get -> string?
+System.Text.Xml.Publishing.OnixProductRecord.NotificationType.init -> void
+System.Text.Xml.Publishing.OnixProductRecord.OnixProductRecord(string! RecordReference, string? NotificationType, string? ProductComposition, string? ProductForm, string? Title, string? PublishingStatus, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.OnixProductIdentifier>! Identifiers, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.OnixProductFormFeature>! FormFeatures, System.Text.Xml.Publishing.OnixAccessibilitySummary? Accessibility) -> void
+System.Text.Xml.Publishing.OnixProductRecord.ProductComposition.get -> string?
+System.Text.Xml.Publishing.OnixProductRecord.ProductComposition.init -> void
+System.Text.Xml.Publishing.OnixProductRecord.ProductForm.get -> string?
+System.Text.Xml.Publishing.OnixProductRecord.ProductForm.init -> void
+System.Text.Xml.Publishing.OnixProductRecord.PublishingStatus.get -> string?
+System.Text.Xml.Publishing.OnixProductRecord.PublishingStatus.init -> void
+System.Text.Xml.Publishing.OnixProductRecord.RecordReference.get -> string!
+System.Text.Xml.Publishing.OnixProductRecord.RecordReference.init -> void
+System.Text.Xml.Publishing.OnixProductRecord.Title.get -> string?
+System.Text.Xml.Publishing.OnixProductRecord.Title.init -> void
+override System.Text.Xml.Publishing.OnixProductRecord.Equals(object? obj) -> bool
+override System.Text.Xml.Publishing.OnixProductRecord.GetHashCode() -> int
+override System.Text.Xml.Publishing.OnixProductRecord.ToString() -> string!
+static System.Text.Xml.Publishing.OnixProductRecord.operator !=(System.Text.Xml.Publishing.OnixProductRecord? left, System.Text.Xml.Publishing.OnixProductRecord? right) -> bool
+static System.Text.Xml.Publishing.OnixProductRecord.operator ==(System.Text.Xml.Publishing.OnixProductRecord? left, System.Text.Xml.Publishing.OnixProductRecord? right) -> bool
+System.Text.Xml.Publishing.PublishingDiagnostic
+System.Text.Xml.Publishing.PublishingDiagnostic.<Clone>$() -> System.Text.Xml.Publishing.PublishingDiagnostic!
+System.Text.Xml.Publishing.PublishingDiagnostic.Code.get -> string!
+System.Text.Xml.Publishing.PublishingDiagnostic.Code.init -> void
+System.Text.Xml.Publishing.PublishingDiagnostic.Deconstruct(out System.Text.Xml.Publishing.PublishingDiagnosticSeverity Severity, out string! Code, out string! Message, out string? Location) -> void
+System.Text.Xml.Publishing.PublishingDiagnostic.Equals(System.Text.Xml.Publishing.PublishingDiagnostic? other) -> bool
+System.Text.Xml.Publishing.PublishingDiagnostic.Location.get -> string?
+System.Text.Xml.Publishing.PublishingDiagnostic.Location.init -> void
+System.Text.Xml.Publishing.PublishingDiagnostic.Message.get -> string!
+System.Text.Xml.Publishing.PublishingDiagnostic.Message.init -> void
+System.Text.Xml.Publishing.PublishingDiagnostic.PublishingDiagnostic(System.Text.Xml.Publishing.PublishingDiagnosticSeverity Severity, string! Code, string! Message, string? Location = null) -> void
+System.Text.Xml.Publishing.PublishingDiagnostic.Severity.get -> System.Text.Xml.Publishing.PublishingDiagnosticSeverity
+System.Text.Xml.Publishing.PublishingDiagnostic.Severity.init -> void
+override System.Text.Xml.Publishing.PublishingDiagnostic.Equals(object? obj) -> bool
+override System.Text.Xml.Publishing.PublishingDiagnostic.GetHashCode() -> int
+override System.Text.Xml.Publishing.PublishingDiagnostic.ToString() -> string!
+static System.Text.Xml.Publishing.PublishingDiagnostic.operator !=(System.Text.Xml.Publishing.PublishingDiagnostic? left, System.Text.Xml.Publishing.PublishingDiagnostic? right) -> bool
+static System.Text.Xml.Publishing.PublishingDiagnostic.operator ==(System.Text.Xml.Publishing.PublishingDiagnostic? left, System.Text.Xml.Publishing.PublishingDiagnostic? right) -> bool
+System.Text.Xml.Publishing.PublishingDiagnosticSeverity
+System.Text.Xml.Publishing.PublishingDiagnosticSeverity.Error = 0 -> System.Text.Xml.Publishing.PublishingDiagnosticSeverity
+System.Text.Xml.Publishing.PublishingDiagnosticSeverity.Information = 2 -> System.Text.Xml.Publishing.PublishingDiagnosticSeverity
+System.Text.Xml.Publishing.PublishingDiagnosticSeverity.Warning = 1 -> System.Text.Xml.Publishing.PublishingDiagnosticSeverity
+System.Text.Xml.Publishing.PublishingException
+System.Text.Xml.Publishing.PublishingException.FailureKind.get -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingException.Location.get -> string?
+System.Text.Xml.Publishing.PublishingException.PublishingException(System.Text.Xml.Publishing.PublishingFailureKind failureKind, string! message, string? location = null, System.Exception? innerException = null) -> void
+System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.CycleDetected = 5 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.DtdProhibited = 2 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.DuplicateDefinition = 8 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.InvalidProfile = 9 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.InvalidXml = 1 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.LimitExceeded = 6 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.NetworkSchemeProhibited = 4 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.PathTraversal = 3 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.UnresolvedReference = 7 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingFailureKind.Unspecified = 0 -> System.Text.Xml.Publishing.PublishingFailureKind
+System.Text.Xml.Publishing.PublishingProfileKind
+System.Text.Xml.Publishing.PublishingProfileKind.Bits22 = 1 -> System.Text.Xml.Publishing.PublishingProfileKind
+System.Text.Xml.Publishing.PublishingProfileKind.Crossref550 = 2 -> System.Text.Xml.Publishing.PublishingProfileKind
+System.Text.Xml.Publishing.PublishingProfileKind.DataCite46 = 3 -> System.Text.Xml.Publishing.PublishingProfileKind
+System.Text.Xml.Publishing.PublishingProfileKind.Jats14 = 0 -> System.Text.Xml.Publishing.PublishingProfileKind
+System.Text.Xml.Publishing.PublishingProfileValidationResult
+System.Text.Xml.Publishing.PublishingProfileValidationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.PublishingDiagnostic!>!
+System.Text.Xml.Publishing.PublishingProfileValidationResult.IsValid.get -> bool
+System.Text.Xml.Publishing.PublishingProfileValidationResult.Profile.get -> System.Text.Xml.Publishing.PublishingProfileKind
+System.Text.Xml.Publishing.PublishingProfileValidationResult.PublishingProfileValidationResult(System.Text.Xml.Publishing.PublishingProfileKind profile, System.Text.Xml.Schematron.SchematronReport! schematronReport, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Publishing.PublishingDiagnostic!>! diagnostics) -> void
+System.Text.Xml.Publishing.PublishingProfileValidationResult.SchematronReport.get -> System.Text.Xml.Schematron.SchematronReport!
+System.Text.Xml.Publishing.PublishingProfileValidator
+static System.Text.Xml.Publishing.PublishingProfileValidator.Validate(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Publishing.PublishingProfileKind profile, System.Text.Xml.Schematron.SchematronSchema? overrideSchematron = null, int maxDocumentBytes = 16777216) -> System.Text.Xml.Publishing.PublishingProfileValidationResult!
+static System.Text.Xml.Publishing.PublishingProfileValidator.ValidateDocument(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.Publishing.PublishingProfileKind profile, System.Text.Xml.Schematron.SchematronSchema? overrideSchematron = null) -> System.Text.Xml.Publishing.PublishingProfileValidationResult!
+static System.Text.Xml.Publishing.PublishingProfileValidator.ValidateJatsWithCatalogDtd(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.DtdInfoset.CatalogJailedDtdResolver! dtdResolver, System.Text.Xml.Schematron.SchematronSchema? overrideSchematron = null, int maxDocumentBytes = 16777216, long maxCharactersFromEntities = 1048576) -> System.Text.Xml.Publishing.PublishingProfileValidationResult!

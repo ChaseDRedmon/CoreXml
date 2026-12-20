@@ -1,0 +1,214 @@
+#nullable enable
+System.Text.Xml.Epub.EpubAccessibilityReport
+System.Text.Xml.Epub.EpubAccessibilityReport.AccessModes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubAccessibilityReport.AccessModesSufficient.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubAccessibilityReport.AccessibilityFeatures.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubAccessibilityReport.AccessibilityHazards.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubAccessibilityReport.AccessibilitySummary.get -> string?
+System.Text.Xml.Epub.EpubAccessibilityReport.CertifiedBy.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubAccessibilityReport.CertifierCredentials.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubAccessibilityReport.ConformsTo.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubAccessibilityReport.EpubAccessibilityReport(bool isConformant, bool hasLanguage, System.Collections.Generic.IReadOnlyList<string!>! languages, bool hasTitle, string? title, bool hasNavigationDocument, bool hasNavTitle, System.Collections.Generic.IReadOnlyList<string!>! accessModes, System.Collections.Generic.IReadOnlyList<string!>! accessibilityFeatures, System.Collections.Generic.IReadOnlyList<string!>! accessibilityHazards, string? accessibilitySummary, System.Collections.Generic.IReadOnlyList<string!>! accessModesSufficient, System.Collections.Generic.IReadOnlyList<string!>! conformsTo, System.Collections.Generic.IReadOnlyList<string!>! certifiedBy, System.Collections.Generic.IReadOnlyList<string!>! certifierCredentials, System.Collections.Generic.IReadOnlyList<string!>! missingRequirements, System.Collections.Generic.IReadOnlyList<string!>! warnings) -> void
+System.Text.Xml.Epub.EpubAccessibilityReport.HasLanguage.get -> bool
+System.Text.Xml.Epub.EpubAccessibilityReport.HasNavTitle.get -> bool
+System.Text.Xml.Epub.EpubAccessibilityReport.HasNavigationDocument.get -> bool
+System.Text.Xml.Epub.EpubAccessibilityReport.HasTitle.get -> bool
+System.Text.Xml.Epub.EpubAccessibilityReport.IsConformant.get -> bool
+System.Text.Xml.Epub.EpubAccessibilityReport.Languages.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubAccessibilityReport.MissingRequirements.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubAccessibilityReport.Title.get -> string?
+System.Text.Xml.Epub.EpubAccessibilityReport.Warnings.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubDiagnostic
+System.Text.Xml.Epub.EpubDiagnostic.<Clone>$() -> System.Text.Xml.Epub.EpubDiagnostic!
+System.Text.Xml.Epub.EpubDiagnostic.Code.get -> string!
+System.Text.Xml.Epub.EpubDiagnostic.Code.init -> void
+System.Text.Xml.Epub.EpubDiagnostic.Deconstruct(out System.Text.Xml.Epub.EpubSeverity Severity, out string! Code, out string! Message, out string? EntryPath) -> void
+System.Text.Xml.Epub.EpubDiagnostic.EntryPath.get -> string?
+System.Text.Xml.Epub.EpubDiagnostic.EntryPath.init -> void
+System.Text.Xml.Epub.EpubDiagnostic.EpubDiagnostic(System.Text.Xml.Epub.EpubSeverity Severity, string! Code, string! Message, string? EntryPath = null) -> void
+System.Text.Xml.Epub.EpubDiagnostic.Equals(System.Text.Xml.Epub.EpubDiagnostic? other) -> bool
+System.Text.Xml.Epub.EpubDiagnostic.Message.get -> string!
+System.Text.Xml.Epub.EpubDiagnostic.Message.init -> void
+System.Text.Xml.Epub.EpubDiagnostic.Severity.get -> System.Text.Xml.Epub.EpubSeverity
+System.Text.Xml.Epub.EpubDiagnostic.Severity.init -> void
+override System.Text.Xml.Epub.EpubDiagnostic.Equals(object? obj) -> bool
+override System.Text.Xml.Epub.EpubDiagnostic.GetHashCode() -> int
+override System.Text.Xml.Epub.EpubDiagnostic.ToString() -> string!
+static System.Text.Xml.Epub.EpubDiagnostic.operator !=(System.Text.Xml.Epub.EpubDiagnostic? left, System.Text.Xml.Epub.EpubDiagnostic? right) -> bool
+static System.Text.Xml.Epub.EpubDiagnostic.operator ==(System.Text.Xml.Epub.EpubDiagnostic? left, System.Text.Xml.Epub.EpubDiagnostic? right) -> bool
+System.Text.Xml.Epub.EpubException
+System.Text.Xml.Epub.EpubException.EntryPath.get -> string?
+System.Text.Xml.Epub.EpubException.EpubException(System.Text.Xml.Epub.EpubFailureKind failureKind, string! message, string? entryPath = null, System.Exception? innerException = null) -> void
+System.Text.Xml.Epub.EpubException.FailureKind.get -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.DuplicateHref = 6 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.DuplicateId = 5 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.FallbackCycle = 7 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.ForbiddenEncryptedEntry = 9 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.InvalidContainer = 2 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.InvalidFontDeobfuscationInput = 12 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.InvalidMimetype = 1 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.InvalidPackageDocument = 4 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.InvalidPath = 3 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.LimitExceeded = 11 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.SecurityViolation = 10 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.Unspecified = 0 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFailureKind.UnsupportedLegacyDrm = 8 -> System.Text.Xml.Epub.EpubFailureKind
+System.Text.Xml.Epub.EpubFontDeobfuscator
+const System.Text.Xml.Epub.EpubFontDeobfuscator.AdobeAlgorithmUri = "http://ns.adobe.com/pdf/enc#RC" -> string!
+const System.Text.Xml.Epub.EpubFontDeobfuscator.AdobePrefixLength = 1024 -> int
+const System.Text.Xml.Epub.EpubFontDeobfuscator.IdpfAlgorithmUri = "http://www.idpf.org/2008/embedding" -> string!
+const System.Text.Xml.Epub.EpubFontDeobfuscator.IdpfPrefixLength = 1040 -> int
+static System.Text.Xml.Epub.EpubFontDeobfuscator.ApplyAdobeMask(System.Span<byte> fontBytes, string! uniqueIdentifier) -> void
+static System.Text.Xml.Epub.EpubFontDeobfuscator.ApplyIdpfMask(System.Span<byte> fontBytes, string! uniqueIdentifier) -> void
+static System.Text.Xml.Epub.EpubFontDeobfuscator.Deobfuscate(System.ReadOnlySpan<byte> obfuscatedFont, string! algorithmUri, string! uniqueIdentifier) -> byte[]!
+static System.Text.Xml.Epub.EpubFontDeobfuscator.DeobfuscateAdobe(System.ReadOnlySpan<byte> obfuscatedFont, string! uniqueIdentifier) -> byte[]!
+static System.Text.Xml.Epub.EpubFontDeobfuscator.DeobfuscateIdpf(System.ReadOnlySpan<byte> obfuscatedFont, string! uniqueIdentifier) -> byte[]!
+static System.Text.Xml.Epub.EpubFontDeobfuscator.DeriveAdobeMaskKey(string! uniqueIdentifier) -> byte[]!
+static System.Text.Xml.Epub.EpubFontDeobfuscator.DeriveIdpfMaskKey(string! uniqueIdentifier) -> byte[]!
+System.Text.Xml.Epub.EpubManifestItem
+System.Text.Xml.Epub.EpubManifestItem.<Clone>$() -> System.Text.Xml.Epub.EpubManifestItem!
+System.Text.Xml.Epub.EpubManifestItem.Deconstruct(out string! Id, out string! Href, out string! ResolvedPath, out string! MediaType, out string? Properties, out string? FallbackId, out string? MediaOverlayId) -> void
+System.Text.Xml.Epub.EpubManifestItem.EpubManifestItem(string! Id, string! Href, string! ResolvedPath, string! MediaType, string? Properties = null, string? FallbackId = null, string? MediaOverlayId = null) -> void
+System.Text.Xml.Epub.EpubManifestItem.Equals(System.Text.Xml.Epub.EpubManifestItem? other) -> bool
+System.Text.Xml.Epub.EpubManifestItem.FallbackId.get -> string?
+System.Text.Xml.Epub.EpubManifestItem.FallbackId.init -> void
+System.Text.Xml.Epub.EpubManifestItem.HasProperty(string! propertyToken) -> bool
+System.Text.Xml.Epub.EpubManifestItem.Href.get -> string!
+System.Text.Xml.Epub.EpubManifestItem.Href.init -> void
+System.Text.Xml.Epub.EpubManifestItem.Id.get -> string!
+System.Text.Xml.Epub.EpubManifestItem.Id.init -> void
+System.Text.Xml.Epub.EpubManifestItem.MediaOverlayId.get -> string?
+System.Text.Xml.Epub.EpubManifestItem.MediaOverlayId.init -> void
+System.Text.Xml.Epub.EpubManifestItem.MediaType.get -> string!
+System.Text.Xml.Epub.EpubManifestItem.MediaType.init -> void
+System.Text.Xml.Epub.EpubManifestItem.Properties.get -> string?
+System.Text.Xml.Epub.EpubManifestItem.Properties.init -> void
+System.Text.Xml.Epub.EpubManifestItem.ResolvedPath.get -> string!
+System.Text.Xml.Epub.EpubManifestItem.ResolvedPath.init -> void
+override System.Text.Xml.Epub.EpubManifestItem.Equals(object? obj) -> bool
+override System.Text.Xml.Epub.EpubManifestItem.GetHashCode() -> int
+override System.Text.Xml.Epub.EpubManifestItem.ToString() -> string!
+static System.Text.Xml.Epub.EpubManifestItem.operator !=(System.Text.Xml.Epub.EpubManifestItem? left, System.Text.Xml.Epub.EpubManifestItem? right) -> bool
+static System.Text.Xml.Epub.EpubManifestItem.operator ==(System.Text.Xml.Epub.EpubManifestItem? left, System.Text.Xml.Epub.EpubManifestItem? right) -> bool
+System.Text.Xml.Epub.EpubMetadataProperty
+System.Text.Xml.Epub.EpubMetadataProperty.<Clone>$() -> System.Text.Xml.Epub.EpubMetadataProperty!
+System.Text.Xml.Epub.EpubMetadataProperty.Deconstruct(out string! Name, out string! Value, out string? Property, out string? Refines, out string? Id, out string? Language) -> void
+System.Text.Xml.Epub.EpubMetadataProperty.EpubMetadataProperty(string! Name, string! Value, string? Property = null, string? Refines = null, string? Id = null, string? Language = null) -> void
+System.Text.Xml.Epub.EpubMetadataProperty.Equals(System.Text.Xml.Epub.EpubMetadataProperty? other) -> bool
+System.Text.Xml.Epub.EpubMetadataProperty.Id.get -> string?
+System.Text.Xml.Epub.EpubMetadataProperty.Id.init -> void
+System.Text.Xml.Epub.EpubMetadataProperty.Language.get -> string?
+System.Text.Xml.Epub.EpubMetadataProperty.Language.init -> void
+System.Text.Xml.Epub.EpubMetadataProperty.Name.get -> string!
+System.Text.Xml.Epub.EpubMetadataProperty.Name.init -> void
+System.Text.Xml.Epub.EpubMetadataProperty.Property.get -> string?
+System.Text.Xml.Epub.EpubMetadataProperty.Property.init -> void
+System.Text.Xml.Epub.EpubMetadataProperty.Refines.get -> string?
+System.Text.Xml.Epub.EpubMetadataProperty.Refines.init -> void
+System.Text.Xml.Epub.EpubMetadataProperty.Value.get -> string!
+System.Text.Xml.Epub.EpubMetadataProperty.Value.init -> void
+override System.Text.Xml.Epub.EpubMetadataProperty.Equals(object? obj) -> bool
+override System.Text.Xml.Epub.EpubMetadataProperty.GetHashCode() -> int
+override System.Text.Xml.Epub.EpubMetadataProperty.ToString() -> string!
+static System.Text.Xml.Epub.EpubMetadataProperty.operator !=(System.Text.Xml.Epub.EpubMetadataProperty? left, System.Text.Xml.Epub.EpubMetadataProperty? right) -> bool
+static System.Text.Xml.Epub.EpubMetadataProperty.operator ==(System.Text.Xml.Epub.EpubMetadataProperty? left, System.Text.Xml.Epub.EpubMetadataProperty? right) -> bool
+System.Text.Xml.Epub.EpubPackage
+System.Text.Xml.Epub.EpubPackage.AdditionalRootfilePaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Epub.EpubPackage.Dispose() -> void
+System.Text.Xml.Epub.EpubPackage.EntryExists(string! normalizedPath) -> bool
+System.Text.Xml.Epub.EpubPackage.Limits.get -> System.Text.Xml.Epub.EpubPackageLimits!
+System.Text.Xml.Epub.EpubPackage.OpenEntryStream(string! normalizedPath) -> System.IO.Stream!
+System.Text.Xml.Epub.EpubPackage.PackageDocument.get -> System.Text.Xml.Epub.EpubPackageDocument!
+System.Text.Xml.Epub.EpubPackage.ReadEntryBytes(string! normalizedPath) -> byte[]!
+System.Text.Xml.Epub.EpubPackage.ReadXmlDocument(string! normalizedPath) -> System.Text.Xml.Dom.XmlDocument!
+System.Text.Xml.Epub.EpubPackage.RootfilePath.get -> string!
+System.Text.Xml.Epub.EpubPackage.TryReadEntryBytes(string! normalizedPath) -> byte[]?
+System.Text.Xml.Epub.EpubPackage.ZipReader.get -> System.Text.Xml.Packaging.Zip.XmlZipPackageReader!
+static System.Text.Xml.Epub.EpubPackage.Open(System.IO.Stream! stream, System.Text.Xml.Epub.EpubPackageLimits? limits = null, bool leaveOpen = false) -> System.Text.Xml.Epub.EpubPackage!
+System.Text.Xml.Epub.EpubPackageDocument
+System.Text.Xml.Epub.EpubPackageDocument.Language.get -> string?
+System.Text.Xml.Epub.EpubPackageDocument.Manifest.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Epub.EpubManifestItem!>!
+System.Text.Xml.Epub.EpubPackageDocument.Metadata.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Epub.EpubMetadataProperty!>!
+System.Text.Xml.Epub.EpubPackageDocument.Path.get -> string!
+System.Text.Xml.Epub.EpubPackageDocument.Spine.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Epub.EpubSpineItem!>!
+System.Text.Xml.Epub.EpubPackageDocument.Title.get -> string?
+System.Text.Xml.Epub.EpubPackageDocument.UniqueIdentifierId.get -> string?
+System.Text.Xml.Epub.EpubPackageDocument.UniqueIdentifierValue.get -> string?
+System.Text.Xml.Epub.EpubPackageDocument.Version.get -> string!
+System.Text.Xml.Epub.EpubPackageLimits
+System.Text.Xml.Epub.EpubPackageLimits.EpubPackageLimits() -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxEncryptedDataEntries.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxEncryptedDataEntries.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxFallbackDepth.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxFallbackDepth.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxManifestItems.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxManifestItems.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxMetadataEntries.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxMetadataEntries.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxNavItems.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxNavItems.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxSignatures.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxSignatures.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxSmilNodes.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxSmilNodes.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxSpineItems.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxSpineItems.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxSvgBytes.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxSvgBytes.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.MaxXmlBytes.get -> int
+System.Text.Xml.Epub.EpubPackageLimits.MaxXmlBytes.set -> void
+System.Text.Xml.Epub.EpubPackageLimits.Validate() -> void
+System.Text.Xml.Epub.EpubPackageLimits.ZipLimits.get -> System.Text.Xml.Packaging.Zip.XmlZipPackageLimits!
+System.Text.Xml.Epub.EpubPackageLimits.ZipLimits.set -> void
+static System.Text.Xml.Epub.EpubPackageLimits.Default.get -> System.Text.Xml.Epub.EpubPackageLimits!
+System.Text.Xml.Epub.EpubSeverity
+System.Text.Xml.Epub.EpubSeverity.Error = 0 -> System.Text.Xml.Epub.EpubSeverity
+System.Text.Xml.Epub.EpubSeverity.Information = 2 -> System.Text.Xml.Epub.EpubSeverity
+System.Text.Xml.Epub.EpubSeverity.Warning = 1 -> System.Text.Xml.Epub.EpubSeverity
+System.Text.Xml.Epub.EpubSpineItem
+System.Text.Xml.Epub.EpubSpineItem.<Clone>$() -> System.Text.Xml.Epub.EpubSpineItem!
+System.Text.Xml.Epub.EpubSpineItem.Deconstruct(out string! IdRef, out bool Linear, out string? Properties) -> void
+System.Text.Xml.Epub.EpubSpineItem.EpubSpineItem(string! IdRef, bool Linear = true, string? Properties = null) -> void
+System.Text.Xml.Epub.EpubSpineItem.Equals(System.Text.Xml.Epub.EpubSpineItem? other) -> bool
+System.Text.Xml.Epub.EpubSpineItem.IdRef.get -> string!
+System.Text.Xml.Epub.EpubSpineItem.IdRef.init -> void
+System.Text.Xml.Epub.EpubSpineItem.Linear.get -> bool
+System.Text.Xml.Epub.EpubSpineItem.Linear.init -> void
+System.Text.Xml.Epub.EpubSpineItem.Properties.get -> string?
+System.Text.Xml.Epub.EpubSpineItem.Properties.init -> void
+override System.Text.Xml.Epub.EpubSpineItem.Equals(object? obj) -> bool
+override System.Text.Xml.Epub.EpubSpineItem.GetHashCode() -> int
+override System.Text.Xml.Epub.EpubSpineItem.ToString() -> string!
+static System.Text.Xml.Epub.EpubSpineItem.operator !=(System.Text.Xml.Epub.EpubSpineItem? left, System.Text.Xml.Epub.EpubSpineItem? right) -> bool
+static System.Text.Xml.Epub.EpubSpineItem.operator ==(System.Text.Xml.Epub.EpubSpineItem? left, System.Text.Xml.Epub.EpubSpineItem? right) -> bool
+System.Text.Xml.Epub.EpubValidationOptions
+System.Text.Xml.Epub.EpubValidationOptions.EpubValidationOptions() -> void
+System.Text.Xml.Epub.EpubValidationOptions.LinkPolicy.get -> System.Text.Xml.Linking.AllowlistedLinkResolverPolicy?
+System.Text.Xml.Epub.EpubValidationOptions.LinkPolicy.set -> void
+System.Text.Xml.Epub.EpubValidationOptions.RequireAccessibilityCertification.get -> bool
+System.Text.Xml.Epub.EpubValidationOptions.RequireAccessibilityCertification.set -> void
+System.Text.Xml.Epub.EpubValidationOptions.RequireAccessibilityMetadata.get -> bool
+System.Text.Xml.Epub.EpubValidationOptions.RequireAccessibilityMetadata.set -> void
+System.Text.Xml.Epub.EpubValidationOptions.SanitizeEmbeddedSvg.get -> bool
+System.Text.Xml.Epub.EpubValidationOptions.SanitizeEmbeddedSvg.set -> void
+System.Text.Xml.Epub.EpubValidationOptions.SignatureProfile.get -> System.Text.Xml.Cryptography.XmlSignatureProfile?
+System.Text.Xml.Epub.EpubValidationOptions.SignatureProfile.set -> void
+System.Text.Xml.Epub.EpubValidationOptions.SignerTrustPolicy.get -> System.Text.Xml.Cryptography.IXmlSignerTrustPolicy?
+System.Text.Xml.Epub.EpubValidationOptions.SignerTrustPolicy.set -> void
+System.Text.Xml.Epub.EpubValidationOptions.SvgSanitizerOptions.get -> System.Text.Xml.Svg.Sanitizer.SvgSanitizerOptions?
+System.Text.Xml.Epub.EpubValidationOptions.SvgSanitizerOptions.set -> void
+System.Text.Xml.Epub.EpubValidationOptions.ValidateContentDocuments.get -> bool
+System.Text.Xml.Epub.EpubValidationOptions.ValidateContentDocuments.set -> void
+System.Text.Xml.Epub.EpubValidationResult
+System.Text.Xml.Epub.EpubValidationResult.AccessibilityReport.get -> System.Text.Xml.Epub.EpubAccessibilityReport!
+System.Text.Xml.Epub.EpubValidationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Epub.EpubDiagnostic!>!
+System.Text.Xml.Epub.EpubValidationResult.IsValid.get -> bool
+System.Text.Xml.Epub.EpubValidationResult.RequiresDownstreamHtmlSanitizationAndCsp.get -> bool
+System.Text.Xml.Epub.EpubValidationResult.SanitizedSvgs.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Svg.Sanitizer.SvgSanitizationReport!>!
+System.Text.Xml.Epub.EpubValidationResult.VerifiedSignatureCount.get -> int
+System.Text.Xml.Epub.EpubValidationResult.EpubValidationResult(System.Collections.Generic.IReadOnlyList<System.Text.Xml.Epub.EpubDiagnostic!>! diagnostics, System.Text.Xml.Epub.EpubAccessibilityReport! accessibilityReport, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Svg.Sanitizer.SvgSanitizationReport!>! sanitizedSvgs, int verifiedSignatureCount, bool requiresDownstreamHtmlSanitizationAndCsp) -> void
+System.Text.Xml.Epub.EpubValidator
+static System.Text.Xml.Epub.EpubValidator.DefaultSignatureProfile.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Epub.EpubValidator.Validate(System.Text.Xml.Epub.EpubPackage! package, System.Text.Xml.Epub.EpubValidationOptions? options = null) -> System.Text.Xml.Epub.EpubValidationResult!
+static System.Text.Xml.Epub.EpubValidator.ValidateAsync(System.Text.Xml.Epub.EpubPackage! package, System.Text.Xml.Epub.EpubValidationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Epub.EpubValidationResult!>
