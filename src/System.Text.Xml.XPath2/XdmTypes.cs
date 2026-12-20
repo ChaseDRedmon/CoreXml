@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Xml.Schema;
 using System.Text.Xml.XPath;
 
 namespace System.Text.Xml.XPath2;
@@ -62,32 +63,8 @@ public enum XdmAtomicType : byte
 
 internal static class XdmTemporalHelpers
 {
-    internal static bool TryParseTimezone(ReadOnlySpan<char> text, out TimeSpan? timezoneOffset)
-    {
-        timezoneOffset = null;
-        if (text.IsEmpty)
-            return true;
-
-        if (text.Length == 1 && text[0] == 'Z')
-        {
-            timezoneOffset = TimeSpan.Zero;
-            return true;
-        }
-
-        if (text.Length != 6 || (text[0] != '+' && text[0] != '-') || text[3] != ':')
-            return false;
-
-        if (!TryParseFixedDigits(text.Slice(1, 2), out int hours) ||
-            !TryParseFixedDigits(text.Slice(4, 2), out int minutes))
-            return false;
-
-        if (minutes > 59 || hours > 14 || (hours == 14 && minutes != 0))
-            return false;
-
-        var mag = new TimeSpan(hours, minutes, 0);
-        timezoneOffset = text[0] == '-' ? -mag : mag;
-        return true;
-    }
+    internal static bool TryParseTimezone(ReadOnlySpan<char> text, out TimeSpan? timezoneOffset) =>
+        XmlSchemaTemporal.TryParseTimezone(text, out timezoneOffset);
 
     internal static void AppendTimezone(StringBuilder sb, TimeSpan? tz)
     {
@@ -121,44 +98,16 @@ internal static class XdmTemporalHelpers
 
     internal static bool TryParseDatePart(ReadOnlySpan<char> span, out int year, out int month, out int day, out int consumed)
     {
-        year = 0;
-        month = 0;
-        day = 0;
-        consumed = 0;
-        int pos = 0;
-        bool negative = false;
-        if (pos < span.Length && span[pos] == '-')
+        if (!XmlSchemaTemporal.TryParseDatePart(span, out year, out month, out day, out consumed) ||
+            year is < -9999 or > 9999)
         {
-            negative = true;
-            pos++;
+            year = 0;
+            month = 0;
+            day = 0;
+            consumed = 0;
+            return false;
         }
 
-        int yearStart = pos;
-        while (pos < span.Length && (uint)(span[pos] - '0') <= 9)
-            pos++;
-        int yearDigits = pos - yearStart;
-        if (yearDigits < 4 || yearDigits > 9)
-            return false;
-
-        if (!int.TryParse(span.Slice(yearStart, yearDigits), NumberStyles.None, CultureInfo.InvariantCulture, out int y) || y == 0)
-            return false;
-        if (y > 9999)
-            return false;
-
-        year = negative ? -y : y;
-        if (pos + 6 > span.Length || span[pos] != '-' || span[pos + 3] != '-')
-            return false;
-        if (!TryParseFixedDigits(span.Slice(pos + 1, 2), out month) ||
-            !TryParseFixedDigits(span.Slice(pos + 4, 2), out day))
-            return false;
-
-        if (month is < 1 or > 12)
-            return false;
-        int maxDay = DaysInMonth(year, month);
-        if (day < 1 || day > maxDay)
-            return false;
-
-        consumed = pos + 6;
         return true;
     }
 
@@ -209,16 +158,8 @@ internal static class XdmTemporalHelpers
         return true;
     }
 
-    internal static int DaysInMonth(int year, int month)
-    {
-        int prolepticYear = year < 0 ? year + 1 : year;
-        if (month == 2)
-            return IsLeapYear(prolepticYear) ? 29 : 28;
-        return month is 4 or 6 or 9 or 11 ? 30 : 31;
-    }
-
-    internal static bool IsLeapYear(int prolepticYear) =>
-        (prolepticYear % 4 == 0 && prolepticYear % 100 != 0) || prolepticYear % 400 == 0;
+    internal static int DaysInMonth(int year, int month) =>
+        XmlSchemaTemporal.DaysInProlepticMonth(year, month);
 
     internal static string FormatSeconds(decimal second)
     {

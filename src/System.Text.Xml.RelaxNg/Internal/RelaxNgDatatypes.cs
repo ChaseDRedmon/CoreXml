@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Xml.Schema;
 
 namespace System.Text.Xml.RelaxNg.Internal;
 
@@ -658,12 +659,7 @@ internal readonly struct DatatypeValue
 
 internal static class RelaxNgDatatypes
 {
-    private const string InitialNameCharClass = @":A-Z_a-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD";
-    private const string NameCharClass = InitialNameCharClass + @"\-\.0-9\u00B7\u0300-\u036F\u203F-\u2040";
-    private const string XmlSpaceClass = @"\x20\x09\x0A\x0D";
-
     private static readonly Regex LanguageRegex = new(@"\A[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
-    private static readonly Regex DateRegex = new(@"\A(?<y>-?(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3,}))-(?<m>0[1-9]|1[0-2])-(?<d>0[1-9]|[12][0-9]|3[01])(?<tz>Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
     private static readonly Regex TimeRegex = new(@"\A(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)(?<tz>Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
     private static readonly Regex DateTimeRegex = new(@"\A(?<y>-?(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3,}))-(?<m>0[1-9]|1[0-2])-(?<d>0[1-9]|[12][0-9]|3[01])T(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)(?<tz>Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
     private static readonly Regex GYearMonthRegex = new(@"\A-?(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3,})-(?:0[1-9]|1[0-2])(?:Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
@@ -912,128 +908,18 @@ internal static class RelaxNgDatatypes
 
     internal static Regex CompileXsdPattern(string xsdPattern, RelaxNgCompilationOptions options, int line, int column)
     {
-        if (xsdPattern.Length > options.MaxRegexPatternLength)
-        {
-            throw new RelaxNgException(
-                string.Create(CultureInfo.InvariantCulture, $"XSD pattern length ({xsdPattern.Length}) exceeds MaxRegexPatternLength ({options.MaxRegexPatternLength})."),
-                RelaxNgErrorCode.LimitExceeded,
-                options.BaseUri,
-                line,
-                column);
-        }
-
-        string translated = TranslateXsdRegex(xsdPattern, options.BaseUri, line, column);
         try
         {
-            return new Regex(translated, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, options.RegexMatchTimeout);
+            return XmlSchemaRegex.Compile(xsdPattern, options.MaxRegexPatternLength, options.RegexMatchTimeout);
         }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        catch (XmlSchemaException ex)
         {
-            throw new RelaxNgException(
-                $"Unsupported or invalid XSD pattern '{xsdPattern}' under NonBacktracking regex engine: {ex.Message}",
-                RelaxNgErrorCode.SchemaCompileError,
-                options.BaseUri,
-                line,
-                column,
-                ex);
+            RelaxNgErrorCode code = ex.ErrorCode == XmlSchemaErrorCode.LimitExceeded
+                ? RelaxNgErrorCode.LimitExceeded
+                : RelaxNgErrorCode.SchemaCompileError;
+            throw new RelaxNgException(ex.Message, code, options.BaseUri, line, column, ex);
         }
     }
-
-    private static string TranslateXsdRegex(string pattern, string? baseUri, int line, int column)
-    {
-        var sb = new StringBuilder(pattern.Length + 16);
-        sb.Append(@"\A(?:");
-        bool inCharClass = false;
-        int charClassDepth = 0;
-
-        for (int i = 0; i < pattern.Length; i++)
-        {
-            char c = pattern[i];
-            if (c == '\\' && i + 1 < pattern.Length)
-            {
-                char next = pattern[++i];
-                switch (next)
-                {
-                    case 'i': AppendClass(sb, InitialNameCharClass, inCharClass, negate: false); break;
-                    case 'I': AppendClass(sb, InitialNameCharClass, inCharClass, negate: true); break;
-                    case 'c': AppendClass(sb, NameCharClass, inCharClass, negate: false); break;
-                    case 'C': AppendClass(sb, NameCharClass, inCharClass, negate: true); break;
-                    case 's': AppendClass(sb, XmlSpaceClass, inCharClass, negate: false); break;
-                    case 'S': AppendClass(sb, XmlSpaceClass, inCharClass, negate: true); break;
-                    case 'd': sb.Append(@"\p{Nd}"); break;
-                    case 'D': sb.Append(@"\P{Nd}"); break;
-                    case 'w': sb.Append(inCharClass ? @"\u0000-\uFFFF-[\p{P}\p{Z}\p{C}]" : @"[^\p{P}\p{Z}\p{C}]"); break;
-                    case 'W': sb.Append(inCharClass ? @"\p{P}\p{Z}\p{C}" : @"[\p{P}\p{Z}\p{C}]"); break;
-                    case 'p' or 'P':
-                        sb.Append('\\').Append(next);
-                        if (i + 1 < pattern.Length && pattern[i + 1] == '{')
-                        {
-                            int close = pattern.AsSpan(i + 1).IndexOf('}');
-                            if (close < 0)
-                                throw new RelaxNgException($"Unterminated Unicode property escape in pattern '{pattern}'.", RelaxNgErrorCode.SchemaCompileError, baseUri, line, column);
-                            string prop = pattern.Substring(i + 2, close - 1);
-                            sb.Append('{').Append(MapUnicodeProperty(prop)).Append('}');
-                            i += close + 1;
-                        }
-                        break;
-                    default:
-                        sb.Append('\\').Append(next);
-                        break;
-                }
-                continue;
-            }
-
-            if (c == '[')
-            {
-                inCharClass = true;
-                charClassDepth++;
-                sb.Append('[');
-                continue;
-            }
-
-            if (c == ']' && inCharClass)
-            {
-                charClassDepth = Math.Max(0, charClassDepth - 1);
-                if (charClassDepth == 0)
-                    inCharClass = false;
-                sb.Append(']');
-                continue;
-            }
-
-            if (!inCharClass && c == '.')
-            {
-                sb.Append(@"[^\r\n]");
-                continue;
-            }
-
-            if (!inCharClass && c is '^' or '$')
-            {
-                sb.Append('\\').Append(c);
-                continue;
-            }
-
-            sb.Append(c);
-        }
-
-        sb.Append(@")\z");
-        return sb.ToString();
-    }
-
-    private static void AppendClass(StringBuilder sb, string chars, bool inCharClass, bool negate)
-    {
-        if (inCharClass)
-            sb.Append(negate ? @"\u0000-\uFFFF-[" : string.Empty).Append(chars).Append(negate ? "]" : string.Empty);
-        else
-            sb.Append(negate ? "[^" : "[").Append(chars).Append(']');
-    }
-
-    private static string MapUnicodeProperty(string prop) => prop switch
-    {
-        "IsGreek" => "IsGreekandCoptic",
-        "IsCombiningMarksforSymbols" => "IsCombiningDiacriticalMarksforSymbols",
-        "IsPrivateUse" => "IsPrivateUseArea",
-        _ => prop,
-    };
 
     internal static bool TryParseBaseValue(
         BuiltInDatatypeKind kind,
@@ -1278,21 +1164,15 @@ internal static class RelaxNgDatatypes
     private static bool TryParseDate(string normalized, out DatatypeValue value)
     {
         value = default;
-        Match m = DateRegex.Match(normalized);
-        if (!m.Success)
-            return false;
-        if (!int.TryParse(m.Groups["y"].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int y) ||
-            !int.TryParse(m.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int mo) ||
-            !int.TryParse(m.Groups["d"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int d))
+        if (!XmlSchemaTemporal.TryParseDatePart(normalized, out int y, out int mo, out int d, out int consumed) ||
+            !XmlSchemaTemporal.TryParseTimezone(normalized.AsSpan(consumed), out TimeSpan? tz) ||
+            y is < 1 or > 9999)
         {
             return false;
         }
-        if (y is < 1 or > 9999 || d > DateTime.DaysInMonth(y, mo))
-            return false;
-        TimeSpan offset = ParseTzOffset(m.Groups["tz"].Value);
         try
         {
-            value = DatatypeValue.ForDateTime(new DateTimeOffset(y, mo, d, 0, 0, 0, offset).ToUniversalTime());
+            value = DatatypeValue.ForDateTime(new DateTimeOffset(y, mo, d, 0, 0, 0, tz ?? TimeSpan.Zero).ToUniversalTime());
             return true;
         }
         catch (ArgumentOutOfRangeException)
@@ -1334,18 +1214,18 @@ internal static class RelaxNgDatatypes
         dto = default;
         if (!hasDate)
         {
-            TimeSpan tz = ParseTzOffset(m.Groups["tz"].Value);
+            TimeSpan tz = ParseTzOffset(m.Groups["tz"].ValueSpan);
             dto = new DateTimeOffset(2000, 1, 2, 0, 0, 0, tz).ToUniversalTime();
             return true;
         }
-        if (!int.TryParse(m.Groups["y"].Value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int y) ||
-            !int.TryParse(m.Groups["m"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int mo) ||
-            !int.TryParse(m.Groups["d"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int d) ||
-            y is < 1 or > 9999 || d > DateTime.DaysInMonth(y, mo))
+        if (!int.TryParse(m.Groups["y"].ValueSpan, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int y) ||
+            !int.TryParse(m.Groups["m"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int mo) ||
+            !int.TryParse(m.Groups["d"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int d) ||
+            y is < 1 or > 9999 || d > XmlSchemaTemporal.DaysInProlepticMonth(y, mo))
         {
             return false;
         }
-        TimeSpan offset = ParseTzOffset(m.Groups["tz"].Value);
+        TimeSpan offset = ParseTzOffset(m.Groups["tz"].ValueSpan);
         if (y == 9999 && mo == 12 && d == 31)
             return false;
         try
@@ -1359,15 +1239,8 @@ internal static class RelaxNgDatatypes
         }
     }
 
-    private static TimeSpan ParseTzOffset(string tz)
-    {
-        if (tz.Length == 0 || tz is "Z")
-            return TimeSpan.Zero;
-        int sign = tz[0] == '-' ? -1 : 1;
-        int hh = (tz[1] - '0') * 10 + (tz[2] - '0');
-        int mm = (tz[4] - '0') * 10 + (tz[5] - '0');
-        return new TimeSpan(sign * hh, sign * mm, 0);
-    }
+    private static TimeSpan ParseTzOffset(ReadOnlySpan<char> tz) =>
+        XmlSchemaTemporal.TryParseTimezone(tz, out TimeSpan? offset) && offset is { } value ? value : TimeSpan.Zero;
 
     private static bool TryParseHexBinary(string normalized, out DatatypeValue value)
     {

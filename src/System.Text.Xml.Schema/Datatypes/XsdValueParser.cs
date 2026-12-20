@@ -552,14 +552,10 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
 
     private static bool TryParseDatePart(ReadOnlySpan<char> s, ref int pos, out int year, out int month, out int day)
     {
-        year = month = day = 0;
-        if (!TryParseYear(s, ref pos, out year)) return false;
-        if (pos >= s.Length || s[pos++] != '-') return false;
-        if (!TryParseTwoDigits(s, ref pos, out month) || month is < 1 or > 12) return false;
-        if (pos >= s.Length || s[pos++] != '-') return false;
-        if (!TryParseTwoDigits(s, ref pos, out day) || day < 1) return false;
-        int maxDay = DaysInProlepticMonth(year, month);
-        return day <= maxDay;
+        if (!XmlSchemaTemporal.TryParseDatePart(s[pos..], out year, out month, out day, out int consumed))
+            return false;
+        pos += consumed;
+        return true;
     }
 
     private static bool TryParseTimePart(ReadOnlySpan<char> s, ref int pos, out int hour, out int minute, out int second, out long fracTicks, out bool is24)
@@ -613,26 +609,14 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
     {
         hasTz = false;
         offsetTicks = 0;
-        if (pos >= s.Length)
-            return true;
-        char c = s[pos];
-        if (c == 'Z')
-        {
-            pos++;
-            hasTz = true;
-            return true;
-        }
-        if (c is not ('+' or '-'))
+        if (!XmlSchemaTemporal.TryParseTimezone(s[pos..], out TimeSpan? offset))
             return false;
-        bool neg = c == '-';
-        pos++;
-        if (!TryParseTwoDigits(s, ref pos, out int hh)) return false;
-        if (pos >= s.Length || s[pos++] != ':') return false;
-        if (!TryParseTwoDigits(s, ref pos, out int mm) || mm > 59) return false;
-        if (hh > 14 || (hh == 14 && mm != 0)) return false;
-        hasTz = true;
-        long total = (hh * 60L + mm) * TimeSpan.TicksPerMinute;
-        offsetTicks = neg ? -total : total;
+        pos = s.Length;
+        if (offset is { } tz)
+        {
+            hasTz = true;
+            offsetTicks = tz.Ticks;
+        }
         return true;
     }
 
@@ -645,16 +629,6 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         value = (c0 - '0') * 10 + (c1 - '0');
         pos += 2;
         return true;
-    }
-
-    private static int DaysInProlepticMonth(int year, int month)
-    {
-        if (month != 2)
-            return month is 4 or 6 or 9 or 11 ? 30 : 31;
-        // Proleptic Gregorian without year 0: year -1 is astronomical year 0 (leap year).
-        int astroYear = year < 0 ? year + 1 : year;
-        bool leap = (astroYear % 4 == 0 && astroYear % 100 != 0) || (astroYear % 400 == 0);
-        return leap ? 29 : 28;
     }
 
     private static bool TryBuildTicks(
