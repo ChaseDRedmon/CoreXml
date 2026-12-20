@@ -1,0 +1,512 @@
+#nullable enable
+System.Text.Xml.S1000D.ActPropertyDefinition
+System.Text.Xml.S1000D.ActPropertyDefinition.<Clone>$() -> System.Text.Xml.S1000D.ActPropertyDefinition!
+System.Text.Xml.S1000D.ActPropertyDefinition.ActPropertyDefinition(string! Id, System.Collections.Generic.IReadOnlyList<string!>! AllowedValueSpecs, string? ValuePattern = null) -> void
+System.Text.Xml.S1000D.ActPropertyDefinition.AllowedValueSpecs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.S1000D.ActPropertyDefinition.AllowedValueSpecs.init -> void
+System.Text.Xml.S1000D.ActPropertyDefinition.Deconstruct(out string! Id, out System.Collections.Generic.IReadOnlyList<string!>! AllowedValueSpecs, out string? ValuePattern) -> void
+System.Text.Xml.S1000D.ActPropertyDefinition.Equals(System.Text.Xml.S1000D.ActPropertyDefinition? other) -> bool
+System.Text.Xml.S1000D.ActPropertyDefinition.Id.get -> string!
+System.Text.Xml.S1000D.ActPropertyDefinition.Id.init -> void
+System.Text.Xml.S1000D.ActPropertyDefinition.ValuePattern.get -> string?
+System.Text.Xml.S1000D.ActPropertyDefinition.ValuePattern.init -> void
+System.Text.Xml.S1000D.ActTable
+System.Text.Xml.S1000D.ActTable.ActTable(System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.S1000D.ActPropertyDefinition!>! productAttributes) -> void
+System.Text.Xml.S1000D.ActTable.ProductAttributes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.S1000D.ActPropertyDefinition!>!
+System.Text.Xml.S1000D.ApplicabilityAssert
+System.Text.Xml.S1000D.ApplicabilityAssert.ApplicabilityAssert(string! PropertyIdent, System.Text.Xml.S1000D.ApplicabilityPropertyType PropertyType, string! PropertyValues) -> void
+System.Text.Xml.S1000D.ApplicabilityAssert.Deconstruct(out string! PropertyIdent, out System.Text.Xml.S1000D.ApplicabilityPropertyType PropertyType, out string! PropertyValues) -> void
+System.Text.Xml.S1000D.ApplicabilityAssert.Equals(System.Text.Xml.S1000D.ApplicabilityAssert? other) -> bool
+System.Text.Xml.S1000D.ApplicabilityAssert.PropertyIdent.get -> string!
+System.Text.Xml.S1000D.ApplicabilityAssert.PropertyIdent.init -> void
+System.Text.Xml.S1000D.ApplicabilityAssert.PropertyType.get -> System.Text.Xml.S1000D.ApplicabilityPropertyType
+System.Text.Xml.S1000D.ApplicabilityAssert.PropertyType.init -> void
+System.Text.Xml.S1000D.ApplicabilityAssert.PropertyValues.get -> string!
+System.Text.Xml.S1000D.ApplicabilityAssert.PropertyValues.init -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.Act.get -> System.Text.Xml.S1000D.ActTable?
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.Act.set -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.ApplicabilityEvaluationOptions() -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.Cct.get -> System.Text.Xml.S1000D.CctTable?
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.Cct.set -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.MaxDepth.get -> int
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.MaxDepth.set -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.MaxNodes.get -> int
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.MaxNodes.set -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.MaxValueAlternates.get -> int
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.MaxValueAlternates.set -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.PrivacySafeDiagnostics.get -> bool
+System.Text.Xml.S1000D.ApplicabilityEvaluationOptions.PrivacySafeDiagnostics.set -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationResult
+System.Text.Xml.S1000D.ApplicabilityEvaluationResult.<Clone>$() -> System.Text.Xml.S1000D.ApplicabilityEvaluationResult!
+System.Text.Xml.S1000D.ApplicabilityEvaluationResult.ApplicabilityEvaluationResult(bool IsApplicable, int NodesEvaluated) -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationResult.Deconstruct(out bool IsApplicable, out int NodesEvaluated) -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationResult.Equals(System.Text.Xml.S1000D.ApplicabilityEvaluationResult? other) -> bool
+System.Text.Xml.S1000D.ApplicabilityEvaluationResult.IsApplicable.get -> bool
+System.Text.Xml.S1000D.ApplicabilityEvaluationResult.IsApplicable.init -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluationResult.NodesEvaluated.get -> int
+System.Text.Xml.S1000D.ApplicabilityEvaluationResult.NodesEvaluated.init -> void
+System.Text.Xml.S1000D.ApplicabilityEvaluator
+System.Text.Xml.S1000D.ApplicabilityGroup
+System.Text.Xml.S1000D.ApplicabilityGroup.ApplicabilityGroup(System.Text.Xml.S1000D.ApplicabilityOperator Operator, System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.ApplicabilityNode!>! Children) -> void
+System.Text.Xml.S1000D.ApplicabilityGroup.Children.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.ApplicabilityNode!>!
+System.Text.Xml.S1000D.ApplicabilityGroup.Children.init -> void
+System.Text.Xml.S1000D.ApplicabilityGroup.Deconstruct(out System.Text.Xml.S1000D.ApplicabilityOperator Operator, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.ApplicabilityNode!>! Children) -> void
+System.Text.Xml.S1000D.ApplicabilityGroup.Equals(System.Text.Xml.S1000D.ApplicabilityGroup? other) -> bool
+System.Text.Xml.S1000D.ApplicabilityGroup.Operator.get -> System.Text.Xml.S1000D.ApplicabilityOperator
+System.Text.Xml.S1000D.ApplicabilityGroup.Operator.init -> void
+System.Text.Xml.S1000D.ApplicabilityNode
+System.Text.Xml.S1000D.ApplicabilityNode.ApplicabilityNode() -> void
+System.Text.Xml.S1000D.ApplicabilityNode.ApplicabilityNode(System.Text.Xml.S1000D.ApplicabilityNode! original) -> void
+System.Text.Xml.S1000D.ApplicabilityOperator
+System.Text.Xml.S1000D.ApplicabilityOperator.And = 0 -> System.Text.Xml.S1000D.ApplicabilityOperator
+System.Text.Xml.S1000D.ApplicabilityOperator.Not = 2 -> System.Text.Xml.S1000D.ApplicabilityOperator
+System.Text.Xml.S1000D.ApplicabilityOperator.Or = 1 -> System.Text.Xml.S1000D.ApplicabilityOperator
+System.Text.Xml.S1000D.ApplicabilityPropertyType
+System.Text.Xml.S1000D.ApplicabilityPropertyType.Condition = 1 -> System.Text.Xml.S1000D.ApplicabilityPropertyType
+System.Text.Xml.S1000D.ApplicabilityPropertyType.ProductAttribute = 0 -> System.Text.Xml.S1000D.ApplicabilityPropertyType
+System.Text.Xml.S1000D.BrexDocument
+System.Text.Xml.S1000D.BrexDocument.BrexDocument(System.Text.Xml.S1000D.DmcCode? moduleCode, System.Text.Xml.S1000D.DmcCode? parentBrexDmRef, System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.BrexRule!>! rules, System.Text.Xml.S1000D.BrexXPathVersion defaultXPathVersion = System.Text.Xml.S1000D.BrexXPathVersion.Auto) -> void
+System.Text.Xml.S1000D.BrexDocument.DefaultXPathVersion.get -> System.Text.Xml.S1000D.BrexXPathVersion
+System.Text.Xml.S1000D.BrexDocument.ModuleCode.get -> System.Text.Xml.S1000D.DmcCode?
+System.Text.Xml.S1000D.BrexDocument.ParentBrexDmRef.get -> System.Text.Xml.S1000D.DmcCode?
+System.Text.Xml.S1000D.BrexDocument.Rules.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.BrexRule!>!
+System.Text.Xml.S1000D.BrexObjectValueForm
+System.Text.Xml.S1000D.BrexObjectValueForm.Pattern = 2 -> System.Text.Xml.S1000D.BrexObjectValueForm
+System.Text.Xml.S1000D.BrexObjectValueForm.Range = 1 -> System.Text.Xml.S1000D.BrexObjectValueForm
+System.Text.Xml.S1000D.BrexObjectValueForm.SingleValue = 0 -> System.Text.Xml.S1000D.BrexObjectValueForm
+System.Text.Xml.S1000D.BrexObjectValueRule
+System.Text.Xml.S1000D.BrexObjectValueRule.<Clone>$() -> System.Text.Xml.S1000D.BrexObjectValueRule!
+System.Text.Xml.S1000D.BrexObjectValueRule.BrexObjectValueRule(string! ValueAllowed, System.Text.Xml.S1000D.BrexObjectValueForm ValueForm) -> void
+System.Text.Xml.S1000D.BrexObjectValueRule.Deconstruct(out string! ValueAllowed, out System.Text.Xml.S1000D.BrexObjectValueForm ValueForm) -> void
+System.Text.Xml.S1000D.BrexObjectValueRule.Equals(System.Text.Xml.S1000D.BrexObjectValueRule? other) -> bool
+System.Text.Xml.S1000D.BrexObjectValueRule.ValueAllowed.get -> string!
+System.Text.Xml.S1000D.BrexObjectValueRule.ValueAllowed.init -> void
+System.Text.Xml.S1000D.BrexObjectValueRule.ValueForm.get -> System.Text.Xml.S1000D.BrexObjectValueForm
+System.Text.Xml.S1000D.BrexObjectValueRule.ValueForm.init -> void
+System.Text.Xml.S1000D.BrexRule
+System.Text.Xml.S1000D.BrexRule.<Clone>$() -> System.Text.Xml.S1000D.BrexRule!
+System.Text.Xml.S1000D.BrexRule.AllowedObjectFlag.get -> int
+System.Text.Xml.S1000D.BrexRule.AllowedObjectFlag.init -> void
+System.Text.Xml.S1000D.BrexRule.AllowedValues.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.BrexObjectValueRule!>!
+System.Text.Xml.S1000D.BrexRule.AllowedValues.init -> void
+System.Text.Xml.S1000D.BrexRule.BrexRule(string! ObjectPath, int AllowedObjectFlag, System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.BrexObjectValueRule!>! AllowedValues, string? ObjectUse = null, System.Text.Xml.S1000D.BrexXPathVersion? XPathVersionOverride = null) -> void
+System.Text.Xml.S1000D.BrexRule.Deconstruct(out string! ObjectPath, out int AllowedObjectFlag, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.BrexObjectValueRule!>! AllowedValues, out string? ObjectUse, out System.Text.Xml.S1000D.BrexXPathVersion? XPathVersionOverride) -> void
+System.Text.Xml.S1000D.BrexRule.Equals(System.Text.Xml.S1000D.BrexRule? other) -> bool
+System.Text.Xml.S1000D.BrexRule.ObjectPath.get -> string!
+System.Text.Xml.S1000D.BrexRule.ObjectPath.init -> void
+System.Text.Xml.S1000D.BrexRule.ObjectUse.get -> string?
+System.Text.Xml.S1000D.BrexRule.ObjectUse.init -> void
+System.Text.Xml.S1000D.BrexRule.XPathVersionOverride.get -> System.Text.Xml.S1000D.BrexXPathVersion?
+System.Text.Xml.S1000D.BrexRule.XPathVersionOverride.init -> void
+System.Text.Xml.S1000D.BrexValidationOptions
+System.Text.Xml.S1000D.BrexValidationOptions.BrexValidationOptions() -> void
+System.Text.Xml.S1000D.BrexValidationOptions.CancellationToken.get -> System.Threading.CancellationToken
+System.Text.Xml.S1000D.BrexValidationOptions.CancellationToken.set -> void
+System.Text.Xml.S1000D.BrexValidationOptions.CompanionSchematron.get -> System.Text.Xml.Schematron.SchematronSchema?
+System.Text.Xml.S1000D.BrexValidationOptions.CompanionSchematron.set -> void
+System.Text.Xml.S1000D.BrexValidationOptions.MaxBrexDepth.get -> int
+System.Text.Xml.S1000D.BrexValidationOptions.MaxBrexDepth.set -> void
+System.Text.Xml.S1000D.BrexValidationOptions.MaxFindings.get -> int
+System.Text.Xml.S1000D.BrexValidationOptions.MaxFindings.set -> void
+System.Text.Xml.S1000D.BrexValidationOptions.MaxTotalRules.get -> int
+System.Text.Xml.S1000D.BrexValidationOptions.MaxTotalRules.set -> void
+System.Text.Xml.S1000D.BrexValidationOptions.MaxXPathSteps.get -> long
+System.Text.Xml.S1000D.BrexValidationOptions.MaxXPathSteps.set -> void
+System.Text.Xml.S1000D.BrexValidationOptions.Namespaces.get -> System.Text.Xml.XPath.XmlNamespaceContext?
+System.Text.Xml.S1000D.BrexValidationOptions.Namespaces.set -> void
+System.Text.Xml.S1000D.BrexValidationOptions.PrivacySafeDiagnostics.get -> bool
+System.Text.Xml.S1000D.BrexValidationOptions.PrivacySafeDiagnostics.set -> void
+System.Text.Xml.S1000D.BrexValidationOptions.XPathVersion.get -> System.Text.Xml.S1000D.BrexXPathVersion
+System.Text.Xml.S1000D.BrexValidationOptions.XPathVersion.set -> void
+System.Text.Xml.S1000D.BrexValidationResult
+System.Text.Xml.S1000D.BrexValidationResult.<Clone>$() -> System.Text.Xml.S1000D.BrexValidationResult!
+System.Text.Xml.S1000D.BrexValidationResult.BrexValidationResult(bool IsValid, int LayersEvaluated, int RulesEvaluated, long XPathStepsEvaluated, System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.S1000DDiagnostic!>! Diagnostics, bool Truncated = false) -> void
+System.Text.Xml.S1000D.BrexValidationResult.Deconstruct(out bool IsValid, out int LayersEvaluated, out int RulesEvaluated, out long XPathStepsEvaluated, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.S1000DDiagnostic!>! Diagnostics, out bool Truncated) -> void
+System.Text.Xml.S1000D.BrexValidationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.S1000DDiagnostic!>!
+System.Text.Xml.S1000D.BrexValidationResult.Diagnostics.init -> void
+System.Text.Xml.S1000D.BrexValidationResult.Equals(System.Text.Xml.S1000D.BrexValidationResult? other) -> bool
+System.Text.Xml.S1000D.BrexValidationResult.IsValid.get -> bool
+System.Text.Xml.S1000D.BrexValidationResult.IsValid.init -> void
+System.Text.Xml.S1000D.BrexValidationResult.LayersEvaluated.get -> int
+System.Text.Xml.S1000D.BrexValidationResult.LayersEvaluated.init -> void
+System.Text.Xml.S1000D.BrexValidationResult.RulesEvaluated.get -> int
+System.Text.Xml.S1000D.BrexValidationResult.RulesEvaluated.init -> void
+System.Text.Xml.S1000D.BrexValidationResult.Truncated.get -> bool
+System.Text.Xml.S1000D.BrexValidationResult.Truncated.init -> void
+System.Text.Xml.S1000D.BrexValidationResult.XPathStepsEvaluated.get -> long
+System.Text.Xml.S1000D.BrexValidationResult.XPathStepsEvaluated.init -> void
+System.Text.Xml.S1000D.BrexValidator
+System.Text.Xml.S1000D.BrexXPathVersion
+System.Text.Xml.S1000D.BrexXPathVersion.Auto = 0 -> System.Text.Xml.S1000D.BrexXPathVersion
+System.Text.Xml.S1000D.BrexXPathVersion.XPath1 = 1 -> System.Text.Xml.S1000D.BrexXPathVersion
+System.Text.Xml.S1000D.BrexXPathVersion.XPath2 = 2 -> System.Text.Xml.S1000D.BrexXPathVersion
+System.Text.Xml.S1000D.CctCondition
+System.Text.Xml.S1000D.CctCondition.<Clone>$() -> System.Text.Xml.S1000D.CctCondition!
+System.Text.Xml.S1000D.CctCondition.CctCondition(string! Id, string! ConditionTypeRefId) -> void
+System.Text.Xml.S1000D.CctCondition.ConditionTypeRefId.get -> string!
+System.Text.Xml.S1000D.CctCondition.ConditionTypeRefId.init -> void
+System.Text.Xml.S1000D.CctCondition.Deconstruct(out string! Id, out string! ConditionTypeRefId) -> void
+System.Text.Xml.S1000D.CctCondition.Equals(System.Text.Xml.S1000D.CctCondition? other) -> bool
+System.Text.Xml.S1000D.CctCondition.Id.get -> string!
+System.Text.Xml.S1000D.CctCondition.Id.init -> void
+System.Text.Xml.S1000D.CctConditionType
+System.Text.Xml.S1000D.CctConditionType.<Clone>$() -> System.Text.Xml.S1000D.CctConditionType!
+System.Text.Xml.S1000D.CctConditionType.AllowedValueSpecs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.S1000D.CctConditionType.AllowedValueSpecs.init -> void
+System.Text.Xml.S1000D.CctConditionType.CctConditionType(string! Id, System.Collections.Generic.IReadOnlyList<string!>! AllowedValueSpecs, string? ValuePattern = null) -> void
+System.Text.Xml.S1000D.CctConditionType.Deconstruct(out string! Id, out System.Collections.Generic.IReadOnlyList<string!>! AllowedValueSpecs, out string? ValuePattern) -> void
+System.Text.Xml.S1000D.CctConditionType.Equals(System.Text.Xml.S1000D.CctConditionType? other) -> bool
+System.Text.Xml.S1000D.CctConditionType.Id.get -> string!
+System.Text.Xml.S1000D.CctConditionType.Id.init -> void
+System.Text.Xml.S1000D.CctConditionType.ValuePattern.get -> string?
+System.Text.Xml.S1000D.CctConditionType.ValuePattern.init -> void
+System.Text.Xml.S1000D.CctTable
+System.Text.Xml.S1000D.CctTable.CctTable(System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.S1000D.CctConditionType!>! conditionTypes, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.S1000D.CctCondition!>! conditions) -> void
+System.Text.Xml.S1000D.CctTable.ConditionTypes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.S1000D.CctConditionType!>!
+System.Text.Xml.S1000D.CctTable.Conditions.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.S1000D.CctCondition!>!
+System.Text.Xml.S1000D.CsdbDtdDocumentResult
+System.Text.Xml.S1000D.CsdbDtdDocumentResult.Dispose() -> void
+System.Text.Xml.S1000D.CsdbDtdDocumentResult.Document.get -> System.Text.Xml.Dom.XmlDocument!
+System.Text.Xml.S1000D.CsdbDtdDocumentResult.UnparsedEntities.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.CsdbDtdEntityInfo!>!
+System.Text.Xml.S1000D.CsdbDtdEntityInfo
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.<Clone>$() -> System.Text.Xml.S1000D.CsdbDtdEntityInfo!
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.CsdbDtdEntityInfo(string! EntityName, string! SystemId, string? PublicId, string! NotationName, System.Text.Xml.S1000D.IcnCode? ParsedIcn) -> void
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.Deconstruct(out string! EntityName, out string! SystemId, out string? PublicId, out string! NotationName, out System.Text.Xml.S1000D.IcnCode? ParsedIcn) -> void
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.EntityName.get -> string!
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.EntityName.init -> void
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.Equals(System.Text.Xml.S1000D.CsdbDtdEntityInfo? other) -> bool
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.NotationName.get -> string!
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.NotationName.init -> void
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.ParsedIcn.get -> System.Text.Xml.S1000D.IcnCode?
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.ParsedIcn.init -> void
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.PublicId.get -> string?
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.PublicId.init -> void
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.SystemId.get -> string!
+System.Text.Xml.S1000D.CsdbDtdEntityInfo.SystemId.init -> void
+System.Text.Xml.S1000D.CsdbIcnReference
+System.Text.Xml.S1000D.CsdbIcnReference.<Clone>$() -> System.Text.Xml.S1000D.CsdbIcnReference!
+System.Text.Xml.S1000D.CsdbIcnReference.CsdbIcnReference(string! RawHref, string! NormalizedEntryPath, System.Text.Xml.S1000D.IcnCode? ParsedIcn) -> void
+System.Text.Xml.S1000D.CsdbIcnReference.Deconstruct(out string! RawHref, out string! NormalizedEntryPath, out System.Text.Xml.S1000D.IcnCode? ParsedIcn) -> void
+System.Text.Xml.S1000D.CsdbIcnReference.Equals(System.Text.Xml.S1000D.CsdbIcnReference? other) -> bool
+System.Text.Xml.S1000D.CsdbIcnReference.NormalizedEntryPath.get -> string!
+System.Text.Xml.S1000D.CsdbIcnReference.NormalizedEntryPath.init -> void
+System.Text.Xml.S1000D.CsdbIcnReference.ParsedIcn.get -> System.Text.Xml.S1000D.IcnCode?
+System.Text.Xml.S1000D.CsdbIcnReference.ParsedIcn.init -> void
+System.Text.Xml.S1000D.CsdbIcnReference.RawHref.get -> string!
+System.Text.Xml.S1000D.CsdbIcnReference.RawHref.init -> void
+System.Text.Xml.S1000D.CsdbPackageOptions
+System.Text.Xml.S1000D.CsdbPackageOptions.CatalogOptions.get -> System.Text.Xml.Catalogs.XmlCatalogOptions!
+System.Text.Xml.S1000D.CsdbPackageOptions.CatalogOptions.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.CatalogRelativePath.get -> string!
+System.Text.Xml.S1000D.CsdbPackageOptions.CatalogRelativePath.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.CsdbPackageOptions() -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.EnableDtdInfosetForUnparsedEntities.get -> bool
+System.Text.Xml.S1000D.CsdbPackageOptions.EnableDtdInfosetForUnparsedEntities.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxCharactersFromEntities.get -> long
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxCharactersFromEntities.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxDataModuleBytes.get -> long
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxDataModuleBytes.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxDtdOutputBytes.get -> int
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxDtdOutputBytes.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxIcnBytes.get -> long
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxIcnBytes.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxLinkReferences.get -> int
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxLinkReferences.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxPathLength.get -> int
+System.Text.Xml.S1000D.CsdbPackageOptions.MaxPathLength.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.PrivacySafeDiagnostics.get -> bool
+System.Text.Xml.S1000D.CsdbPackageOptions.PrivacySafeDiagnostics.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.SvgOptions.get -> System.Text.Xml.Svg.Sanitizer.SvgSanitizerOptions!
+System.Text.Xml.S1000D.CsdbPackageOptions.SvgOptions.set -> void
+System.Text.Xml.S1000D.CsdbPackageOptions.ZipLimits.get -> System.Text.Xml.Packaging.Zip.XmlZipPackageLimits!
+System.Text.Xml.S1000D.CsdbPackageOptions.ZipLimits.set -> void
+System.Text.Xml.S1000D.CsdbPackageReader
+System.Text.Xml.S1000D.CsdbPackageReader.Catalog.get -> System.Text.Xml.Catalogs.XmlCatalog!
+System.Text.Xml.S1000D.CsdbPackageReader.Dispose() -> void
+System.Text.Xml.S1000D.CsdbPackageReader.EntryPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.S1000D.CsdbPackageReader.IsZipBacked.get -> bool
+System.Text.Xml.S1000D.CsdbPackageReader.ReadAndSanitizeSvgIcn(string! icnHrefOrRelativePath) -> System.Text.Xml.S1000D.SanitizedIcnResult!
+System.Text.Xml.S1000D.CsdbPackageReader.ReadAssetBytes(string! relativePath, long maxBytes) -> byte[]!
+System.Text.Xml.S1000D.CsdbPackageReader.ReadWithDtdInfoset(string! relativeEntryPath) -> System.Text.Xml.S1000D.CsdbDtdDocumentResult!
+System.Text.Xml.S1000D.CsdbPackageReader.ResolveIcnReferences(System.Text.Xml.Dom.XmlDocument! document) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.S1000D.CsdbIcnReference!>!
+System.Text.Xml.S1000D.CsdbPackageReader.TryReadDataModuleBytes(System.Text.Xml.S1000D.DmcCode! dmc) -> System.ReadOnlyMemory<byte>?
+System.Text.Xml.S1000D.CsdbPackageReader.ValidateBrex(System.Text.Xml.S1000D.DmcCode! dataModuleCode, System.Text.Xml.S1000D.BrexValidationOptions? options = null) -> System.Text.Xml.S1000D.BrexValidationResult!
+System.Text.Xml.S1000D.DmcCode
+System.Text.Xml.S1000D.DmcCode.<Clone>$() -> System.Text.Xml.S1000D.DmcCode!
+System.Text.Xml.S1000D.DmcCode.AssyCode.get -> string!
+System.Text.Xml.S1000D.DmcCode.AssyCode.init -> void
+System.Text.Xml.S1000D.DmcCode.CountryIsoCode.get -> string?
+System.Text.Xml.S1000D.DmcCode.CountryIsoCode.init -> void
+System.Text.Xml.S1000D.DmcCode.Deconstruct(out string! ModelIdentCode, out string! SystemDiffCode, out string! SystemCode, out string! SubSystemCode, out string! SubSubSystemCode, out string! AssyCode, out string! DisassyCode, out string! DisassyCodeVariant, out string! InfoCode, out string! InfoCodeVariant, out string! ItemLocationCode, out string? LearnCode, out string? LearnEventCode, out string? IssueNumber, out string? InWork, out string? LanguageIsoCode, out string? CountryIsoCode) -> void
+System.Text.Xml.S1000D.DmcCode.DisassyCode.get -> string!
+System.Text.Xml.S1000D.DmcCode.DisassyCode.init -> void
+System.Text.Xml.S1000D.DmcCode.DisassyCodeVariant.get -> string!
+System.Text.Xml.S1000D.DmcCode.DisassyCodeVariant.init -> void
+System.Text.Xml.S1000D.DmcCode.DmcCode(string! ModelIdentCode, string! SystemDiffCode, string! SystemCode, string! SubSystemCode, string! SubSubSystemCode, string! AssyCode, string! DisassyCode, string! DisassyCodeVariant, string! InfoCode, string! InfoCodeVariant, string! ItemLocationCode, string? LearnCode = null, string? LearnEventCode = null, string? IssueNumber = null, string? InWork = null, string? LanguageIsoCode = null, string? CountryIsoCode = null) -> void
+System.Text.Xml.S1000D.DmcCode.Equals(System.Text.Xml.S1000D.DmcCode? other) -> bool
+System.Text.Xml.S1000D.DmcCode.HasExtendedIssueNumber.get -> bool
+System.Text.Xml.S1000D.DmcCode.InWork.get -> string?
+System.Text.Xml.S1000D.DmcCode.InWork.init -> void
+System.Text.Xml.S1000D.DmcCode.InferredMinimumIssue.get -> System.Text.Xml.S1000D.S1000DIssue
+System.Text.Xml.S1000D.DmcCode.InfoCode.get -> string!
+System.Text.Xml.S1000D.DmcCode.InfoCode.init -> void
+System.Text.Xml.S1000D.DmcCode.InfoCodeVariant.get -> string!
+System.Text.Xml.S1000D.DmcCode.InfoCodeVariant.init -> void
+System.Text.Xml.S1000D.DmcCode.IssueNumber.get -> string?
+System.Text.Xml.S1000D.DmcCode.IssueNumber.init -> void
+System.Text.Xml.S1000D.DmcCode.ItemLocationCode.get -> string!
+System.Text.Xml.S1000D.DmcCode.ItemLocationCode.init -> void
+System.Text.Xml.S1000D.DmcCode.LanguageIsoCode.get -> string?
+System.Text.Xml.S1000D.DmcCode.LanguageIsoCode.init -> void
+System.Text.Xml.S1000D.DmcCode.LearnCode.get -> string?
+System.Text.Xml.S1000D.DmcCode.LearnCode.init -> void
+System.Text.Xml.S1000D.DmcCode.LearnEventCode.get -> string?
+System.Text.Xml.S1000D.DmcCode.LearnEventCode.init -> void
+System.Text.Xml.S1000D.DmcCode.ModelIdentCode.get -> string!
+System.Text.Xml.S1000D.DmcCode.ModelIdentCode.init -> void
+System.Text.Xml.S1000D.DmcCode.SubSubSystemCode.get -> string!
+System.Text.Xml.S1000D.DmcCode.SubSubSystemCode.init -> void
+System.Text.Xml.S1000D.DmcCode.SubSystemCode.get -> string!
+System.Text.Xml.S1000D.DmcCode.SubSystemCode.init -> void
+System.Text.Xml.S1000D.DmcCode.SystemCode.get -> string!
+System.Text.Xml.S1000D.DmcCode.SystemCode.init -> void
+System.Text.Xml.S1000D.DmcCode.SystemDiffCode.get -> string!
+System.Text.Xml.S1000D.DmcCode.SystemDiffCode.init -> void
+System.Text.Xml.S1000D.DmcCode.ToCanonicalBaseCode() -> string!
+System.Text.Xml.S1000D.DmcCode.ToCanonicalCode() -> string!
+System.Text.Xml.S1000D.DmcParser
+System.Text.Xml.S1000D.IcnCode
+System.Text.Xml.S1000D.IcnCode.<Clone>$() -> System.Text.Xml.S1000D.IcnCode!
+System.Text.Xml.S1000D.IcnCode.CageCode.get -> string!
+System.Text.Xml.S1000D.IcnCode.CageCode.init -> void
+System.Text.Xml.S1000D.IcnCode.Deconstruct(out bool IsCageBased, out string? ModelIdentCode, out string? SystemDiffCode, out string? SnsCode, out string? OrigCode, out string! CageCode, out string! UniqueIdentifier, out string? VariantCode, out string! IssueNumber, out string! SecurityClassification, out string? FileExtension) -> void
+System.Text.Xml.S1000D.IcnCode.Equals(System.Text.Xml.S1000D.IcnCode? other) -> bool
+System.Text.Xml.S1000D.IcnCode.FileExtension.get -> string?
+System.Text.Xml.S1000D.IcnCode.FileExtension.init -> void
+System.Text.Xml.S1000D.IcnCode.HasExtendedIssueNumber.get -> bool
+System.Text.Xml.S1000D.IcnCode.IcnCode(bool IsCageBased, string? ModelIdentCode, string? SystemDiffCode, string? SnsCode, string? OrigCode, string! CageCode, string! UniqueIdentifier, string? VariantCode, string! IssueNumber, string! SecurityClassification, string? FileExtension = null) -> void
+System.Text.Xml.S1000D.IcnCode.InferredMinimumIssue.get -> System.Text.Xml.S1000D.S1000DIssue
+System.Text.Xml.S1000D.IcnCode.IsCageBased.get -> bool
+System.Text.Xml.S1000D.IcnCode.IsCageBased.init -> void
+System.Text.Xml.S1000D.IcnCode.IssueNumber.get -> string!
+System.Text.Xml.S1000D.IcnCode.IssueNumber.init -> void
+System.Text.Xml.S1000D.IcnCode.ModelIdentCode.get -> string?
+System.Text.Xml.S1000D.IcnCode.ModelIdentCode.init -> void
+System.Text.Xml.S1000D.IcnCode.OrigCode.get -> string?
+System.Text.Xml.S1000D.IcnCode.OrigCode.init -> void
+System.Text.Xml.S1000D.IcnCode.SecurityClassification.get -> string!
+System.Text.Xml.S1000D.IcnCode.SecurityClassification.init -> void
+System.Text.Xml.S1000D.IcnCode.SnsCode.get -> string?
+System.Text.Xml.S1000D.IcnCode.SnsCode.init -> void
+System.Text.Xml.S1000D.IcnCode.SystemDiffCode.get -> string?
+System.Text.Xml.S1000D.IcnCode.SystemDiffCode.init -> void
+System.Text.Xml.S1000D.IcnCode.ToCanonicalBaseCode() -> string!
+System.Text.Xml.S1000D.IcnCode.ToCanonicalCode() -> string!
+System.Text.Xml.S1000D.IcnCode.UniqueIdentifier.get -> string!
+System.Text.Xml.S1000D.IcnCode.UniqueIdentifier.init -> void
+System.Text.Xml.S1000D.IcnCode.VariantCode.get -> string?
+System.Text.Xml.S1000D.IcnCode.VariantCode.init -> void
+System.Text.Xml.S1000D.IcnParser
+System.Text.Xml.S1000D.PctProduct
+System.Text.Xml.S1000D.PctProduct.Assignments.get -> System.Collections.Generic.IReadOnlyDictionary<(System.Text.Xml.S1000D.ApplicabilityPropertyType Type, string! Ident), string!>!
+System.Text.Xml.S1000D.PctProduct.Id.get -> string!
+System.Text.Xml.S1000D.PctProduct.PctProduct(string! id, System.Collections.Generic.IReadOnlyDictionary<(System.Text.Xml.S1000D.ApplicabilityPropertyType Type, string! Ident), string!>! assignments) -> void
+System.Text.Xml.S1000D.PctTable
+System.Text.Xml.S1000D.PctTable.PctTable(System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.S1000D.PctProduct!>! products) -> void
+System.Text.Xml.S1000D.PctTable.Products.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.S1000D.PctProduct!>!
+System.Text.Xml.S1000D.PmcCode
+System.Text.Xml.S1000D.PmcCode.<Clone>$() -> System.Text.Xml.S1000D.PmcCode!
+System.Text.Xml.S1000D.PmcCode.CountryIsoCode.get -> string?
+System.Text.Xml.S1000D.PmcCode.CountryIsoCode.init -> void
+System.Text.Xml.S1000D.PmcCode.Deconstruct(out string! ModelIdentCode, out string! PmIssuer, out string! PmNumber, out string! PmVolume, out string? IssueNumber, out string? InWork, out string? LanguageIsoCode, out string? CountryIsoCode) -> void
+System.Text.Xml.S1000D.PmcCode.Equals(System.Text.Xml.S1000D.PmcCode? other) -> bool
+System.Text.Xml.S1000D.PmcCode.HasExtendedIssueNumber.get -> bool
+System.Text.Xml.S1000D.PmcCode.InWork.get -> string?
+System.Text.Xml.S1000D.PmcCode.InWork.init -> void
+System.Text.Xml.S1000D.PmcCode.InferredMinimumIssue.get -> System.Text.Xml.S1000D.S1000DIssue
+System.Text.Xml.S1000D.PmcCode.IssueNumber.get -> string?
+System.Text.Xml.S1000D.PmcCode.IssueNumber.init -> void
+System.Text.Xml.S1000D.PmcCode.LanguageIsoCode.get -> string?
+System.Text.Xml.S1000D.PmcCode.LanguageIsoCode.init -> void
+System.Text.Xml.S1000D.PmcCode.ModelIdentCode.get -> string!
+System.Text.Xml.S1000D.PmcCode.ModelIdentCode.init -> void
+System.Text.Xml.S1000D.PmcCode.PmIssuer.get -> string!
+System.Text.Xml.S1000D.PmcCode.PmIssuer.init -> void
+System.Text.Xml.S1000D.PmcCode.PmNumber.get -> string!
+System.Text.Xml.S1000D.PmcCode.PmNumber.init -> void
+System.Text.Xml.S1000D.PmcCode.PmVolume.get -> string!
+System.Text.Xml.S1000D.PmcCode.PmVolume.init -> void
+System.Text.Xml.S1000D.PmcCode.PmcCode(string! ModelIdentCode, string! PmIssuer, string! PmNumber, string! PmVolume, string? IssueNumber = null, string? InWork = null, string? LanguageIsoCode = null, string? CountryIsoCode = null) -> void
+System.Text.Xml.S1000D.PmcCode.ToCanonicalBaseCode() -> string!
+System.Text.Xml.S1000D.PmcCode.ToCanonicalCode() -> string!
+System.Text.Xml.S1000D.PmcParser
+System.Text.Xml.S1000D.S1000DDiagnostic
+System.Text.Xml.S1000D.S1000DDiagnostic.<Clone>$() -> System.Text.Xml.S1000D.S1000DDiagnostic!
+System.Text.Xml.S1000D.S1000DDiagnostic.Code.get -> string!
+System.Text.Xml.S1000D.S1000DDiagnostic.Code.init -> void
+System.Text.Xml.S1000D.S1000DDiagnostic.Deconstruct(out System.Text.Xml.S1000D.S1000DFailureKind Kind, out string! Code, out string! Message, out int? RuleIndex, out string? ElementName) -> void
+System.Text.Xml.S1000D.S1000DDiagnostic.ElementName.get -> string?
+System.Text.Xml.S1000D.S1000DDiagnostic.ElementName.init -> void
+System.Text.Xml.S1000D.S1000DDiagnostic.Equals(System.Text.Xml.S1000D.S1000DDiagnostic? other) -> bool
+System.Text.Xml.S1000D.S1000DDiagnostic.Kind.get -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DDiagnostic.Kind.init -> void
+System.Text.Xml.S1000D.S1000DDiagnostic.Message.get -> string!
+System.Text.Xml.S1000D.S1000DDiagnostic.Message.init -> void
+System.Text.Xml.S1000D.S1000DDiagnostic.RuleIndex.get -> int?
+System.Text.Xml.S1000D.S1000DDiagnostic.RuleIndex.init -> void
+System.Text.Xml.S1000D.S1000DDiagnostic.S1000DDiagnostic(System.Text.Xml.S1000D.S1000DFailureKind Kind, string! Code, string! Message, int? RuleIndex = null, string? ElementName = null) -> void
+System.Text.Xml.S1000D.S1000DException
+System.Text.Xml.S1000D.S1000DException.FailureCode.get -> string!
+System.Text.Xml.S1000D.S1000DException.FailureKind.get -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DException.S1000DException(System.Text.Xml.S1000D.S1000DFailureKind failureKind, string! failureCode, string! message, System.Exception? innerException = null) -> void
+System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.AssetNotFound = 14 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.BrexCycleDetected = 7 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.BrexDepthExceeded = 8 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.BrexReferenceNotFound = 9 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.DtdProhibited = 3 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.DuplicateElement = 5 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.ExternalReferenceProhibited = 12 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.InvalidApplicability = 16 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.InvalidGraphic = 17 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.InvalidIdentifier = 1 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.InvalidPackage = 15 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.InvalidXPath = 11 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.InvalidXml = 2 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.LimitExceeded = 4 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.MissingRequiredContent = 6 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.PathTraversalBlocked = 13 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.Unspecified = 0 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DFailureKind.XsltProhibited = 10 -> System.Text.Xml.S1000D.S1000DFailureKind
+System.Text.Xml.S1000D.S1000DIssue
+System.Text.Xml.S1000D.S1000DIssue.Issue41 = 41 -> System.Text.Xml.S1000D.S1000DIssue
+System.Text.Xml.S1000D.S1000DIssue.Issue42 = 42 -> System.Text.Xml.S1000D.S1000DIssue
+System.Text.Xml.S1000D.S1000DIssue.Issue50 = 50 -> System.Text.Xml.S1000D.S1000DIssue
+System.Text.Xml.S1000D.S1000DIssue.Issue60 = 60 -> System.Text.Xml.S1000D.S1000DIssue
+System.Text.Xml.S1000D.S1000DIssue.Unknown = 0 -> System.Text.Xml.S1000D.S1000DIssue
+System.Text.Xml.S1000D.SanitizedIcnResult
+System.Text.Xml.S1000D.SanitizedIcnResult.<Clone>$() -> System.Text.Xml.S1000D.SanitizedIcnResult!
+System.Text.Xml.S1000D.SanitizedIcnResult.Deconstruct(out byte[]! SanitizedUtf8Bytes, out System.Text.Xml.Svg.Sanitizer.SvgSanitizationReport! Report) -> void
+System.Text.Xml.S1000D.SanitizedIcnResult.Equals(System.Text.Xml.S1000D.SanitizedIcnResult? other) -> bool
+System.Text.Xml.S1000D.SanitizedIcnResult.Report.get -> System.Text.Xml.Svg.Sanitizer.SvgSanitizationReport!
+System.Text.Xml.S1000D.SanitizedIcnResult.Report.init -> void
+System.Text.Xml.S1000D.SanitizedIcnResult.SanitizedIcnResult(byte[]! SanitizedUtf8Bytes, System.Text.Xml.Svg.Sanitizer.SvgSanitizationReport! Report) -> void
+System.Text.Xml.S1000D.SanitizedIcnResult.SanitizedUtf8Bytes.get -> byte[]!
+System.Text.Xml.S1000D.SanitizedIcnResult.SanitizedUtf8Bytes.init -> void
+abstract System.Text.Xml.S1000D.ApplicabilityNode.<Clone>$() -> System.Text.Xml.S1000D.ApplicabilityNode!
+override System.Text.Xml.S1000D.ActPropertyDefinition.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.ActPropertyDefinition.GetHashCode() -> int
+override System.Text.Xml.S1000D.ActPropertyDefinition.ToString() -> string!
+override System.Text.Xml.S1000D.ApplicabilityAssert.<Clone>$() -> System.Text.Xml.S1000D.ApplicabilityAssert!
+override System.Text.Xml.S1000D.ApplicabilityAssert.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.ApplicabilityAssert.GetHashCode() -> int
+override System.Text.Xml.S1000D.ApplicabilityAssert.ToString() -> string!
+override System.Text.Xml.S1000D.ApplicabilityEvaluationResult.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.ApplicabilityEvaluationResult.GetHashCode() -> int
+override System.Text.Xml.S1000D.ApplicabilityEvaluationResult.ToString() -> string!
+override System.Text.Xml.S1000D.ApplicabilityGroup.<Clone>$() -> System.Text.Xml.S1000D.ApplicabilityGroup!
+override System.Text.Xml.S1000D.ApplicabilityGroup.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.ApplicabilityGroup.GetHashCode() -> int
+override System.Text.Xml.S1000D.ApplicabilityGroup.ToString() -> string!
+override System.Text.Xml.S1000D.ApplicabilityNode.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.ApplicabilityNode.GetHashCode() -> int
+override System.Text.Xml.S1000D.ApplicabilityNode.ToString() -> string!
+override System.Text.Xml.S1000D.BrexObjectValueRule.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.BrexObjectValueRule.GetHashCode() -> int
+override System.Text.Xml.S1000D.BrexObjectValueRule.ToString() -> string!
+override System.Text.Xml.S1000D.BrexRule.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.BrexRule.GetHashCode() -> int
+override System.Text.Xml.S1000D.BrexRule.ToString() -> string!
+override System.Text.Xml.S1000D.BrexValidationResult.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.BrexValidationResult.GetHashCode() -> int
+override System.Text.Xml.S1000D.BrexValidationResult.ToString() -> string!
+override System.Text.Xml.S1000D.CctCondition.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.CctCondition.GetHashCode() -> int
+override System.Text.Xml.S1000D.CctCondition.ToString() -> string!
+override System.Text.Xml.S1000D.CctConditionType.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.CctConditionType.GetHashCode() -> int
+override System.Text.Xml.S1000D.CctConditionType.ToString() -> string!
+override System.Text.Xml.S1000D.CsdbDtdEntityInfo.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.CsdbDtdEntityInfo.GetHashCode() -> int
+override System.Text.Xml.S1000D.CsdbDtdEntityInfo.ToString() -> string!
+override System.Text.Xml.S1000D.CsdbIcnReference.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.CsdbIcnReference.GetHashCode() -> int
+override System.Text.Xml.S1000D.CsdbIcnReference.ToString() -> string!
+override System.Text.Xml.S1000D.DmcCode.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.DmcCode.GetHashCode() -> int
+override System.Text.Xml.S1000D.DmcCode.ToString() -> string!
+override System.Text.Xml.S1000D.IcnCode.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.IcnCode.GetHashCode() -> int
+override System.Text.Xml.S1000D.IcnCode.ToString() -> string!
+override System.Text.Xml.S1000D.PmcCode.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.PmcCode.GetHashCode() -> int
+override System.Text.Xml.S1000D.PmcCode.ToString() -> string!
+override System.Text.Xml.S1000D.S1000DDiagnostic.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.S1000DDiagnostic.GetHashCode() -> int
+override System.Text.Xml.S1000D.S1000DDiagnostic.ToString() -> string!
+override System.Text.Xml.S1000D.SanitizedIcnResult.Equals(object? obj) -> bool
+override System.Text.Xml.S1000D.SanitizedIcnResult.GetHashCode() -> int
+override System.Text.Xml.S1000D.SanitizedIcnResult.ToString() -> string!
+override sealed System.Text.Xml.S1000D.ApplicabilityAssert.Equals(System.Text.Xml.S1000D.ApplicabilityNode? other) -> bool
+override sealed System.Text.Xml.S1000D.ApplicabilityGroup.Equals(System.Text.Xml.S1000D.ApplicabilityNode? other) -> bool
+static System.Text.Xml.S1000D.ActPropertyDefinition.operator !=(System.Text.Xml.S1000D.ActPropertyDefinition? left, System.Text.Xml.S1000D.ActPropertyDefinition? right) -> bool
+static System.Text.Xml.S1000D.ActPropertyDefinition.operator ==(System.Text.Xml.S1000D.ActPropertyDefinition? left, System.Text.Xml.S1000D.ActPropertyDefinition? right) -> bool
+static System.Text.Xml.S1000D.ActTable.Parse(System.ReadOnlySpan<byte> utf8Xml, bool privacySafeDiagnostics = true) -> System.Text.Xml.S1000D.ActTable!
+static System.Text.Xml.S1000D.ActTable.Parse(System.Text.Xml.Dom.XmlDocument! document, bool privacySafeDiagnostics = true) -> System.Text.Xml.S1000D.ActTable!
+static System.Text.Xml.S1000D.ApplicabilityAssert.operator !=(System.Text.Xml.S1000D.ApplicabilityAssert? left, System.Text.Xml.S1000D.ApplicabilityAssert? right) -> bool
+static System.Text.Xml.S1000D.ApplicabilityAssert.operator ==(System.Text.Xml.S1000D.ApplicabilityAssert? left, System.Text.Xml.S1000D.ApplicabilityAssert? right) -> bool
+static System.Text.Xml.S1000D.ApplicabilityEvaluationResult.operator !=(System.Text.Xml.S1000D.ApplicabilityEvaluationResult? left, System.Text.Xml.S1000D.ApplicabilityEvaluationResult? right) -> bool
+static System.Text.Xml.S1000D.ApplicabilityEvaluationResult.operator ==(System.Text.Xml.S1000D.ApplicabilityEvaluationResult? left, System.Text.Xml.S1000D.ApplicabilityEvaluationResult? right) -> bool
+static System.Text.Xml.S1000D.ApplicabilityEvaluator.Evaluate(System.Text.Xml.S1000D.ApplicabilityNode! expression, System.Collections.Generic.IReadOnlyDictionary<(System.Text.Xml.S1000D.ApplicabilityPropertyType Type, string! Ident), string!>! assignments, System.Text.Xml.S1000D.ApplicabilityEvaluationOptions? options = null) -> System.Text.Xml.S1000D.ApplicabilityEvaluationResult!
+static System.Text.Xml.S1000D.ApplicabilityEvaluator.Evaluate(System.Text.Xml.S1000D.ApplicabilityNode! expression, System.Text.Xml.S1000D.PctProduct! product, System.Text.Xml.S1000D.ApplicabilityEvaluationOptions? options = null) -> System.Text.Xml.S1000D.ApplicabilityEvaluationResult!
+static System.Text.Xml.S1000D.ApplicabilityEvaluator.ParseApplicElement(System.Text.Xml.Dom.XmlElementView applicElement, System.Text.Xml.S1000D.ApplicabilityEvaluationOptions? options = null) -> System.Text.Xml.S1000D.ApplicabilityNode!
+static System.Text.Xml.S1000D.ApplicabilityGroup.operator !=(System.Text.Xml.S1000D.ApplicabilityGroup? left, System.Text.Xml.S1000D.ApplicabilityGroup? right) -> bool
+static System.Text.Xml.S1000D.ApplicabilityGroup.operator ==(System.Text.Xml.S1000D.ApplicabilityGroup? left, System.Text.Xml.S1000D.ApplicabilityGroup? right) -> bool
+static System.Text.Xml.S1000D.ApplicabilityNode.operator !=(System.Text.Xml.S1000D.ApplicabilityNode? left, System.Text.Xml.S1000D.ApplicabilityNode? right) -> bool
+static System.Text.Xml.S1000D.ApplicabilityNode.operator ==(System.Text.Xml.S1000D.ApplicabilityNode? left, System.Text.Xml.S1000D.ApplicabilityNode? right) -> bool
+static System.Text.Xml.S1000D.BrexDocument.Parse(System.ReadOnlySpan<byte> utf8Xml, bool privacySafeDiagnostics = true) -> System.Text.Xml.S1000D.BrexDocument!
+static System.Text.Xml.S1000D.BrexDocument.Parse(System.Text.Xml.Dom.XmlDocument! document, bool privacySafeDiagnostics = true) -> System.Text.Xml.S1000D.BrexDocument!
+static System.Text.Xml.S1000D.BrexObjectValueRule.operator !=(System.Text.Xml.S1000D.BrexObjectValueRule? left, System.Text.Xml.S1000D.BrexObjectValueRule? right) -> bool
+static System.Text.Xml.S1000D.BrexObjectValueRule.operator ==(System.Text.Xml.S1000D.BrexObjectValueRule? left, System.Text.Xml.S1000D.BrexObjectValueRule? right) -> bool
+static System.Text.Xml.S1000D.BrexRule.operator !=(System.Text.Xml.S1000D.BrexRule? left, System.Text.Xml.S1000D.BrexRule? right) -> bool
+static System.Text.Xml.S1000D.BrexRule.operator ==(System.Text.Xml.S1000D.BrexRule? left, System.Text.Xml.S1000D.BrexRule? right) -> bool
+static System.Text.Xml.S1000D.BrexValidationResult.operator !=(System.Text.Xml.S1000D.BrexValidationResult? left, System.Text.Xml.S1000D.BrexValidationResult? right) -> bool
+static System.Text.Xml.S1000D.BrexValidationResult.operator ==(System.Text.Xml.S1000D.BrexValidationResult? left, System.Text.Xml.S1000D.BrexValidationResult? right) -> bool
+static System.Text.Xml.S1000D.BrexValidator.Validate(System.ReadOnlySpan<byte> dataModuleUtf8, System.Func<System.Text.Xml.S1000D.DmcCode!, System.ReadOnlyMemory<byte>?>! brexResolver, System.Text.Xml.S1000D.BrexValidationOptions? options = null) -> System.Text.Xml.S1000D.BrexValidationResult!
+static System.Text.Xml.S1000D.BrexValidator.Validate(System.Text.Xml.Dom.XmlDocument! dataModuleDocument, System.Func<System.Text.Xml.S1000D.DmcCode!, System.ReadOnlyMemory<byte>?>! brexResolver, System.Text.Xml.S1000D.BrexValidationOptions? options = null) -> System.Text.Xml.S1000D.BrexValidationResult!
+static System.Text.Xml.S1000D.CctCondition.operator !=(System.Text.Xml.S1000D.CctCondition? left, System.Text.Xml.S1000D.CctCondition? right) -> bool
+static System.Text.Xml.S1000D.CctCondition.operator ==(System.Text.Xml.S1000D.CctCondition? left, System.Text.Xml.S1000D.CctCondition? right) -> bool
+static System.Text.Xml.S1000D.CctConditionType.operator !=(System.Text.Xml.S1000D.CctConditionType? left, System.Text.Xml.S1000D.CctConditionType? right) -> bool
+static System.Text.Xml.S1000D.CctConditionType.operator ==(System.Text.Xml.S1000D.CctConditionType? left, System.Text.Xml.S1000D.CctConditionType? right) -> bool
+static System.Text.Xml.S1000D.CctTable.Parse(System.ReadOnlySpan<byte> utf8Xml, bool privacySafeDiagnostics = true) -> System.Text.Xml.S1000D.CctTable!
+static System.Text.Xml.S1000D.CctTable.Parse(System.Text.Xml.Dom.XmlDocument! document, bool privacySafeDiagnostics = true) -> System.Text.Xml.S1000D.CctTable!
+static System.Text.Xml.S1000D.CsdbDtdEntityInfo.operator !=(System.Text.Xml.S1000D.CsdbDtdEntityInfo? left, System.Text.Xml.S1000D.CsdbDtdEntityInfo? right) -> bool
+static System.Text.Xml.S1000D.CsdbDtdEntityInfo.operator ==(System.Text.Xml.S1000D.CsdbDtdEntityInfo? left, System.Text.Xml.S1000D.CsdbDtdEntityInfo? right) -> bool
+static System.Text.Xml.S1000D.CsdbIcnReference.operator !=(System.Text.Xml.S1000D.CsdbIcnReference? left, System.Text.Xml.S1000D.CsdbIcnReference? right) -> bool
+static System.Text.Xml.S1000D.CsdbIcnReference.operator ==(System.Text.Xml.S1000D.CsdbIcnReference? left, System.Text.Xml.S1000D.CsdbIcnReference? right) -> bool
+static System.Text.Xml.S1000D.CsdbPackageReader.OpenDirectory(string! rootDirectory, System.Text.Xml.S1000D.CsdbPackageOptions? options = null) -> System.Text.Xml.S1000D.CsdbPackageReader!
+static System.Text.Xml.S1000D.CsdbPackageReader.OpenZip(System.IO.Stream! stream, System.Text.Xml.S1000D.CsdbPackageOptions? options = null, bool leaveOpen = false) -> System.Text.Xml.S1000D.CsdbPackageReader!
+static System.Text.Xml.S1000D.DmcCode.operator !=(System.Text.Xml.S1000D.DmcCode? left, System.Text.Xml.S1000D.DmcCode? right) -> bool
+static System.Text.Xml.S1000D.DmcCode.operator ==(System.Text.Xml.S1000D.DmcCode? left, System.Text.Xml.S1000D.DmcCode? right) -> bool
+static System.Text.Xml.S1000D.DmcParser.Parse(string! value, bool allowFileExtension = true) -> System.Text.Xml.S1000D.DmcCode!
+static System.Text.Xml.S1000D.DmcParser.ParseElement(System.Text.Xml.Dom.XmlElementView dmCodeElement, System.Text.Xml.Dom.XmlElementView? issueInfoElement = null, System.Text.Xml.Dom.XmlElementView? languageElement = null) -> System.Text.Xml.S1000D.DmcCode!
+static System.Text.Xml.S1000D.DmcParser.TryParse(string? value, out System.Text.Xml.S1000D.DmcCode? result, bool allowFileExtension = true) -> bool
+static System.Text.Xml.S1000D.IcnCode.operator !=(System.Text.Xml.S1000D.IcnCode? left, System.Text.Xml.S1000D.IcnCode? right) -> bool
+static System.Text.Xml.S1000D.IcnCode.operator ==(System.Text.Xml.S1000D.IcnCode? left, System.Text.Xml.S1000D.IcnCode? right) -> bool
+static System.Text.Xml.S1000D.IcnParser.Parse(string! value, bool allowFileExtension = true) -> System.Text.Xml.S1000D.IcnCode!
+static System.Text.Xml.S1000D.IcnParser.TryParse(string? value, out System.Text.Xml.S1000D.IcnCode? result, bool allowFileExtension = true) -> bool
+static System.Text.Xml.S1000D.PctTable.Parse(System.ReadOnlySpan<byte> utf8Xml, bool privacySafeDiagnostics = true) -> System.Text.Xml.S1000D.PctTable!
+static System.Text.Xml.S1000D.PctTable.Parse(System.Text.Xml.Dom.XmlDocument! document, bool privacySafeDiagnostics = true) -> System.Text.Xml.S1000D.PctTable!
+static System.Text.Xml.S1000D.PmcCode.operator !=(System.Text.Xml.S1000D.PmcCode? left, System.Text.Xml.S1000D.PmcCode? right) -> bool
+static System.Text.Xml.S1000D.PmcCode.operator ==(System.Text.Xml.S1000D.PmcCode? left, System.Text.Xml.S1000D.PmcCode? right) -> bool
+static System.Text.Xml.S1000D.PmcParser.Parse(string! value, bool allowFileExtension = true) -> System.Text.Xml.S1000D.PmcCode!
+static System.Text.Xml.S1000D.PmcParser.ParseElement(System.Text.Xml.Dom.XmlElementView pmCodeElement, System.Text.Xml.Dom.XmlElementView? issueInfoElement = null, System.Text.Xml.Dom.XmlElementView? languageElement = null) -> System.Text.Xml.S1000D.PmcCode!
+static System.Text.Xml.S1000D.PmcParser.TryParse(string? value, out System.Text.Xml.S1000D.PmcCode? result, bool allowFileExtension = true) -> bool
+static System.Text.Xml.S1000D.S1000DDiagnostic.operator !=(System.Text.Xml.S1000D.S1000DDiagnostic? left, System.Text.Xml.S1000D.S1000DDiagnostic? right) -> bool
+static System.Text.Xml.S1000D.S1000DDiagnostic.operator ==(System.Text.Xml.S1000D.S1000DDiagnostic? left, System.Text.Xml.S1000D.S1000DDiagnostic? right) -> bool
+static System.Text.Xml.S1000D.SanitizedIcnResult.operator !=(System.Text.Xml.S1000D.SanitizedIcnResult? left, System.Text.Xml.S1000D.SanitizedIcnResult? right) -> bool
+static System.Text.Xml.S1000D.SanitizedIcnResult.operator ==(System.Text.Xml.S1000D.SanitizedIcnResult? left, System.Text.Xml.S1000D.SanitizedIcnResult? right) -> bool
+virtual System.Text.Xml.S1000D.ApplicabilityNode.EqualityContract.get -> System.Type!
+virtual System.Text.Xml.S1000D.ApplicabilityNode.Equals(System.Text.Xml.S1000D.ApplicabilityNode? other) -> bool
+virtual System.Text.Xml.S1000D.ApplicabilityNode.PrintMembers(System.Text.StringBuilder! builder) -> bool

@@ -44,6 +44,8 @@
     <StxReliableMessagingAssembly Condition="'$(StxReliableMessagingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.ReliableMessaging/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.ReliableMessaging.dll</StxReliableMessagingAssembly>
     <StxEpubAssembly Condition="'$(StxEpubAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Epub/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Epub.dll</StxEpubAssembly>
     <StxPublishingAssembly Condition="'$(StxPublishingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Publishing/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Publishing.dll</StxPublishingAssembly>
+    <StxS1000DAssembly Condition="'$(StxS1000DAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.S1000D/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.S1000D.dll</StxS1000DAssembly>
+    <StxManufacturingAssembly Condition="'$(StxManufacturingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Manufacturing/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Manufacturing.dll</StxManufacturingAssembly>
     <StxCompressionAssembly Condition="'$(TargetFramework)' == 'net11.0' and '$(StxCompressionAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Compression/bin/$(StxLibraryConfiguration)/net11.0/System.Text.Xml.Compression.dll</StxCompressionAssembly>
     <!-- Strict zero-warning trim & NativeAOT gate for all AOT-compatible source-generated packages. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -94,6 +96,8 @@
     <Reference Include="System.Text.Xml.ReliableMessaging" HintPath="$(StxReliableMessagingAssembly)" />
     <Reference Include="System.Text.Xml.Epub" HintPath="$(StxEpubAssembly)" />
     <Reference Include="System.Text.Xml.Publishing" HintPath="$(StxPublishingAssembly)" />
+    <Reference Include="System.Text.Xml.S1000D" HintPath="$(StxS1000DAssembly)" />
+    <Reference Include="System.Text.Xml.Manufacturing" HintPath="$(StxManufacturingAssembly)" />
     <Reference Include="System.Text.Xml.Compression" HintPath="$(StxCompressionAssembly)" Condition="'$(TargetFramework)' == 'net11.0'" />
     <Analyzer Include="$(StxGeneratorAssembly)" />
     <Analyzer Include="$(StxAnalyzerAssembly)" />
@@ -109,6 +113,7 @@
     <Compile Include="Cases/aot-gate-s4-2.cs" />
     <Compile Include="Cases/aot-gate-s4-3.cs" />
     <Compile Include="Cases/aot-gate-s4-4.cs" />
+    <Compile Include="Cases/aot-gate-s4-5.cs" />
   </ItemGroup>
   <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />
@@ -146,6 +151,8 @@
     <Error Condition="!Exists('$(StxReliableMessagingAssembly)')" Text="Selected System.Text.Xml.ReliableMessaging DLL is missing." />
     <Error Condition="!Exists('$(StxEpubAssembly)')" Text="Selected System.Text.Xml.Epub DLL is missing." />
     <Error Condition="!Exists('$(StxPublishingAssembly)')" Text="Selected System.Text.Xml.Publishing DLL is missing." />
+    <Error Condition="!Exists('$(StxS1000DAssembly)')" Text="Selected System.Text.Xml.S1000D DLL is missing." />
+    <Error Condition="!Exists('$(StxManufacturingAssembly)')" Text="Selected System.Text.Xml.Manufacturing DLL is missing." />
     <Error Condition="'$(TargetFramework)' == 'net11.0' and !Exists('$(StxCompressionAssembly)')" Text="Selected System.Text.Xml.Compression DLL is missing." />
   </Target>
 </Project>
