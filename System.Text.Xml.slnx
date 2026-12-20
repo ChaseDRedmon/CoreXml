@@ -32,6 +32,10 @@
     <Project Path="src/System.Text.Xml.EInvoicing/System.Text.Xml.EInvoicing.csproj" />
     <Project Path="src/System.Text.Xml.Epub/System.Text.Xml.Epub.csproj" />
     <Project Path="src/System.Text.Xml.Fpml/System.Text.Xml.Fpml.csproj" />
+    <Project Path="src/System.Text.Xml.Geospatial.Gml/System.Text.Xml.Geospatial.Gml.csproj" />
+    <Project Path="src/System.Text.Xml.Geospatial.Gpx/System.Text.Xml.Geospatial.Gpx.csproj" />
+    <Project Path="src/System.Text.Xml.Geospatial.Kml/System.Text.Xml.Geospatial.Kml.csproj" />
+    <Project Path="src/System.Text.Xml.Geospatial.Metadata/System.Text.Xml.Geospatial.Metadata.csproj" />
     <Project Path="src/System.Text.Xml.Iso20022/System.Text.Xml.Iso20022.csproj" />
     <Project Path="src/System.Text.Xml.LegalDocML/System.Text.Xml.LegalDocML.csproj" />
     <Project Path="src/System.Text.Xml.Manufacturing/System.Text.Xml.Manufacturing.csproj" />
@@ -69,6 +73,10 @@
     <Project Path="tests/System.Text.Xml.EInvoicing.Tests/System.Text.Xml.EInvoicing.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Epub.Tests/System.Text.Xml.Epub.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Fpml.Tests/System.Text.Xml.Fpml.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Geospatial.Gml.Tests/System.Text.Xml.Geospatial.Gml.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Geospatial.Gpx.Tests/System.Text.Xml.Geospatial.Gpx.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Geospatial.Kml.Tests/System.Text.Xml.Geospatial.Kml.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Geospatial.Metadata.Tests/System.Text.Xml.Geospatial.Metadata.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Iso20022.Tests/System.Text.Xml.Iso20022.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.LegalDocML.Tests/System.Text.Xml.LegalDocML.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Manufacturing.Tests/System.Text.Xml.Manufacturing.Tests.csproj" />
@@ -106,6 +114,7 @@
     <Project Path="benchmarks/System.Text.Xml.Catalogs.Benchmarks/System.Text.Xml.Catalogs.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.DtdInfoset.Benchmarks/System.Text.Xml.DtdInfoset.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.EnterpriseB2B.Benchmarks/System.Text.Xml.EnterpriseB2B.Benchmarks.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.Geospatial.Benchmarks/System.Text.Xml.Geospatial.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.GovLegalTax.Benchmarks/System.Text.Xml.GovLegalTax.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Iso20022.Benchmarks/System.Text.Xml.Iso20022.Benchmarks.csproj" />

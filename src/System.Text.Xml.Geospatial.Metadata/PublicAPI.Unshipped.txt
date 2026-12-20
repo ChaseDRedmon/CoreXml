@@ -1,0 +1,134 @@
+#nullable enable
+System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Cit2023 = "https://schemas.isotc211.org/19115/-3/cit/2.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.CitLegacy = "http://standards.iso.org/iso/19115/-3/cit/2.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Gco19139 = "http://www.isotc211.org/2005/gco" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Gco2023 = "https://schemas.isotc211.org/19115/-3/gco/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.GcoLegacy = "http://standards.iso.org/iso/19115/-3/gco/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Gex2023 = "https://schemas.isotc211.org/19115/-3/gex/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.GexLegacy = "http://standards.iso.org/iso/19115/-3/gex/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Gmd = "http://www.isotc211.org/2005/gmd" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Gmx = "http://www.isotc211.org/2005/gmx" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Mcc2023 = "https://schemas.isotc211.org/19115/-3/mcc/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.MccLegacy = "http://standards.iso.org/iso/19115/-3/mcc/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Mdb2023 = "https://schemas.isotc211.org/19115/-3/mdb/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.MdbLegacy10 = "http://standards.iso.org/iso/19115/-3/mdb/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.MdbLegacy20 = "http://standards.iso.org/iso/19115/-3/mdb/2.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Mrd2023 = "https://schemas.isotc211.org/19115/-3/mrd/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.MrdLegacy = "http://standards.iso.org/iso/19115/-3/mrd/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Mri2023 = "https://schemas.isotc211.org/19115/-3/mri/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.MriLegacy = "http://standards.iso.org/iso/19115/-3/mri/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Mrl2023 = "https://schemas.isotc211.org/19115/-3/mrl/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.MrlLegacy = "http://standards.iso.org/iso/19115/-3/mrl/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Mrs2023 = "https://schemas.isotc211.org/19115/-3/mrs/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.MrsLegacy = "http://standards.iso.org/iso/19115/-3/mrs/1.0" -> string!
+const System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.Srv = "http://www.isotc211.org/2005/srv" -> string!
+~override System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.Equals(object obj) -> bool
+override System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.GetHashCode() -> int
+override System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.ToString() -> string!
+override System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.Equals(object? obj) -> bool
+override System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.GetHashCode() -> int
+override System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.ToString() -> string!
+static System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.operator !=(System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox left, System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox right) -> bool
+static System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.operator ==(System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox left, System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox right) -> bool
+static System.Text.Xml.Geospatial.Metadata.Iso19115Namespaces.DetectProfile(string? rootNamespaceUri) -> System.Text.Xml.Geospatial.Metadata.Iso19115Profile
+static System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.operator !=(System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue? left, System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue? right) -> bool
+static System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.operator ==(System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue? left, System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue? right) -> bool
+System.Text.Xml.Geospatial.Metadata.Iso19115Exception
+System.Text.Xml.Geospatial.Metadata.Iso19115Exception.FailureKind.get -> System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind
+System.Text.Xml.Geospatial.Metadata.Iso19115Exception.Iso19115Exception(System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind failureKind, string! message, System.Exception? innerException = null) -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind
+System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind.InvalidBoundingBox = 3 -> System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind
+System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind.InvalidXml = 1 -> System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind
+System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind.SchemaError = 4 -> System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind
+System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind.SchematronError = 5 -> System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind
+System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind.UnsupportedProfile = 2 -> System.Text.Xml.Geospatial.Metadata.Iso19115FailureKind
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.Deconstruct(out double West, out double East, out double South, out double North) -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.East.get -> double
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.East.init -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.Equals(System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox other) -> bool
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.IsValid.get -> bool
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.Iso19115GeographicBoundingBox() -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.Iso19115GeographicBoundingBox(double West, double East, double South, double North) -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.North.get -> double
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.North.init -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.South.get -> double
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.South.init -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.West.get -> double
+System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox.West.init -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataReader
+static System.Text.Xml.Geospatial.Metadata.Iso19115MetadataReader.Read(System.IO.Stream! utf8Xml) -> System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord!
+static System.Text.Xml.Geospatial.Metadata.Iso19115MetadataReader.Read(System.ReadOnlySpan<byte> utf8Xml) -> System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord!
+static System.Text.Xml.Geospatial.Metadata.Iso19115MetadataReader.Read(System.Text.Xml.Dom.XmlDocument! document) -> System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord!
+static System.Text.Xml.Geospatial.Metadata.Iso19115MetadataReader.Read(string! xml) -> System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord!
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Abstract.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Abstract.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.BoundingBox.get -> System.Text.Xml.Geospatial.Metadata.Iso19115GeographicBoundingBox?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.BoundingBox.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.ContactName.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.ContactName.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.DateStamp.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.DateStamp.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.FileIdentifier.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.FileIdentifier.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.HierarchyLevel.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.HierarchyLevel.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Iso19115MetadataRecord() -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Keywords.get -> System.Collections.Generic.IList<string!>!
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Language.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Language.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.LineageStatement.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.LineageStatement.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Profile.get -> System.Text.Xml.Geospatial.Metadata.Iso19115Profile
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Profile.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.ReferenceSystemCode.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.ReferenceSystemCode.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Title.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord.Title.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115MetadataValidator
+static System.Text.Xml.Geospatial.Metadata.Iso19115MetadataValidator.Validate(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions? options = null) -> System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult!
+static System.Text.Xml.Geospatial.Metadata.Iso19115MetadataValidator.Validate(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions? options = null) -> System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult!
+static System.Text.Xml.Geospatial.Metadata.Iso19115MetadataValidator.Validate(string! xml, System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions? options = null) -> System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult!
+System.Text.Xml.Geospatial.Metadata.Iso19115Profile
+System.Text.Xml.Geospatial.Metadata.Iso19115Profile.Iso19115Part3Edition2023 = 1 -> System.Text.Xml.Geospatial.Metadata.Iso19115Profile
+System.Text.Xml.Geospatial.Metadata.Iso19115Profile.Iso19115Part3Legacy = 2 -> System.Text.Xml.Geospatial.Metadata.Iso19115Profile
+System.Text.Xml.Geospatial.Metadata.Iso19115Profile.Iso19139Gmd = 3 -> System.Text.Xml.Geospatial.Metadata.Iso19115Profile
+System.Text.Xml.Geospatial.Metadata.Iso19115Profile.Unknown = 0 -> System.Text.Xml.Geospatial.Metadata.Iso19115Profile
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.<Clone>$() -> System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue!
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.Code.get -> string!
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.Code.init -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.Deconstruct(out string! Code, out string! Message, out bool IsError) -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.Equals(System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue? other) -> bool
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.IsError.get -> bool
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.IsError.init -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.Iso19115ValidationIssue(string! Code, string! Message, bool IsError = true) -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.Message.get -> string!
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue.Message.init -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult.IsValid.get -> bool
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult.Issues.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue!>!
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult.Profile.get -> System.Text.Xml.Geospatial.Metadata.Iso19115Profile
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult.Record.get -> System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord!
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult.SchemaResult.get -> System.Text.Xml.Schema.XmlSchemaValidationResult?
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult.SchematronReport.get -> System.Text.Xml.Schematron.SchematronReport?
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationResult.Iso19115ValidationResult(System.Text.Xml.Geospatial.Metadata.Iso19115MetadataRecord! record, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Geospatial.Metadata.Iso19115ValidationIssue!>! issues, System.Text.Xml.Schema.XmlSchemaValidationResult? schemaResult, System.Text.Xml.Schematron.SchematronReport? schematronReport) -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.CatalogSchemaResolver.get -> System.Text.Xml.Catalogs.CatalogSchemaResolver?
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.CatalogSchemaResolver.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.CompiledSchema.get -> System.Text.Xml.Schema.XmlCompiledSchema?
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.CompiledSchema.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.CustomSchematron.get -> System.Text.Xml.Schematron.SchematronSchema?
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.CustomSchematron.set -> void
+static System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.Default.get -> System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions!
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.Iso19115ValidationOptions() -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.RequireReferenceSystem.get -> bool
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.RequireReferenceSystem.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.RootSchemaTargetNamespace.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.RootSchemaTargetNamespace.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.RootSchemaXml.get -> string?
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.RootSchemaXml.set -> void
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.RunInspireSchematron.get -> bool
+System.Text.Xml.Geospatial.Metadata.Iso19115ValidationOptions.RunInspireSchematron.set -> void
