@@ -1275,3 +1275,423 @@ Warmup: `>= 500 ms` and `>= 3` iterations per case (Tier-1 Dynamic PGO); GC rese
 | `StxDtdInfosetParse` | 5,242,915 | 2.6 | 13.11 | 381.372 | 388.559 | 219,619,459 | 102 | 37 | 16 | 175.6 |
 | `LegacySystemXml` | 5,242,915 | 16.8 | 84.07 | 59.477 | 60.353 | 32,207,595 | 13 | 1 | 0 | 175.6 |
 | `CoreAllowDtdFalseControl` | 3,947,545 | 124.0 | 466.90 | 8.063 | 8.135 | 347 | 0 | 0 | 0 | 175.6 |
+
+## S4 Industry Vertical Companion Benchmarks (.NET 10.0.16 & .NET 11.0.1)
+
+Standalone Release `--run` baselines freshly measured at commit `63d3233174` (`63d3233174568585df6dff1618bcd62905476da8`) across all 8 S4 benchmark suites (not BenchmarkDotNet `DefaultJob` or controlled release regression gates). All 16 Release builds succeeded with `0` warnings and `0` errors, and all 16 `--verify` checks passed on both runtimes. All 8 harnesses measure managed allocation with `GC.GetTotalAllocatedBytes(precise: true)` and report `peak_rss_mb` as cumulative process-wide `Process.PeakWorkingSet64` within each run.
+
+- **Hardware / OS:** AMD Ryzen 9 5900X 12-Core Processor (24 logical cores, X64 AVX2), `Linux 7.3.9-1-cachyos` (`OS=Unix 7.3.9.1`).
+- **Runtimes:** `.NET 10.0.16` (`net10.0`, `--fx-version 10.0.16 --roll-forward Disable`) and `.NET 11.0.1` (`net11.0`, `-p:EnableNet11Benchmarks=true`, `runtime-async=on`, `--fx-version 11.0.1 --roll-forward Disable`), built via pinned SDK `11.0.101` (`-c Release`).
+- **Environment flags:** `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`.
+- **Methodology note:** Bounded synthetic in-process fixtures only; no official industry certification, release regression threshold, or general AOT safety is implied. Sequential runs on one host reflect single-process ordering and cumulative Peak RSS.
+
+### `System.Text.Xml.Xbrl.Benchmarks` — S4.1 Financial Services (`--run`)
+
+#### .NET 10.0.16 (`RUNTIME 10.0.16 OS=Unix 7.3.9.1`)
+
+| `scenario` | `fixture` | `items_per_s` | `mib_per_s` | `alloc_B_per_item` | `p50_ms` | `p95_ms` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| xbrl_parse_stx | 100f | 953234.3 | 81.10 | 1091 | 0.1033 | 0.1111 | 0 | 0 | 0 | 249.1 |
+| xbrl_parse_bcl_xmlreader | 100f | 1438186.7 | 122.36 | 169 | 0.0687 | 0.0740 | 0 | 0 | 0 | 249.1 |
+| xbrl_parse_bcl_xmldoc | 100f | 621110.3 | 52.84 | 913 | 0.1590 | 0.1687 | 0 | 0 | 0 | 249.1 |
+| oim_xml_to_json | 100f | 1432623.7 | 121.88 | 939 | 0.0690 | 0.0736 | 0 | 0 | 0 | 249.1 |
+| oim_json_to_model | 100f | 540985.0 | 104.31 | 1696 | 0.1827 | 0.1897 | 1 | 0 | 0 | 249.1 |
+| xbrl_parse_stx | 5000f | 848187.0 | 70.26 | 1044 | 4.9772 | 9.4993 | 4 | 2 | 0 | 249.1 |
+| xbrl_parse_bcl_xmlreader | 5000f | 1539099.3 | 127.50 | 6 | 3.2150 | 3.6323 | 0 | 0 | 0 | 249.1 |
+| xbrl_parse_bcl_xmldoc | 5000f | 619879.3 | 51.35 | 703 | 4.9413 | 21.2217 | 3 | 2 | 0 | 249.1 |
+| oim_xml_to_json | 5000f | 1844111.1 | 152.77 | 1084 | 2.5409 | 3.2544 | 1 | 0 | 0 | 249.1 |
+| oim_json_to_model | 5000f | 612534.9 | 117.32 | 1676 | 7.8754 | 9.2374 | 6 | 3 | 0 | 249.1 |
+| xbrl_parse_stx | 50000f | 484882.2 | 40.59 | 1038 | 103.5740 | 122.8413 | 9 | 8 | 1 | 249.1 |
+| xbrl_parse_bcl_xmlreader | 50000f | 6159405.4 | 515.66 | 1 | 8.0872 | 8.2678 | 0 | 0 | 0 | 249.1 |
+| oim_xml_to_json | 50000f | 1826259.4 | 152.89 | 978 | 26.2774 | 30.0194 | 3 | 0 | 0 | 256.9 |
+| oim_json_to_model | 50000f | 417529.8 | 80.35 | 1677 | 122.2504 | 125.9328 | 14 | 7 | 1 | 288.9 |
+| ixbrl_extract_stx | 100f | 77156.1 | 9.78 | 7215 | 0.8509 | 2.8057 | 2 | 0 | 0 | 288.9 |
+| ixbrl_scan_bcl_xmlreader | 100f | 2215248.3 | 280.70 | 192 | 0.0377 | 0.0666 | 0 | 0 | 0 | 288.9 |
+| ixbrl_extract_stx | 5000f | 92984.1 | 11.48 | 7009 | 44.6022 | 77.4258 | 16 | 7 | 0 | 288.9 |
+| ixbrl_scan_bcl_xmlreader | 5000f | 1808089.4 | 223.30 | 7 | 2.5862 | 4.1525 | 0 | 0 | 0 | 288.9 |
+| taxpkg_zip_dts_load | pkg | 14774.9 | 18.30 | 26352 | 0.0388 | 0.1694 | 0 | 0 | 0 | 288.9 |
+| fpml_parse_stx | 100t | 92396.4 | 70.72 | 5806 | 0.9126 | 1.5424 | 2 | 0 | 0 | 288.9 |
+| fpml_scan_bcl_xmlreader | 100t | 374405.6 | 286.57 | 317 | 0.2642 | 0.2900 | 0 | 0 | 0 | 288.9 |
+| fpml_parse_bcl_xmldoc | 100t | 55366.5 | 42.38 | 2967 | 0.5756 | 3.8532 | 1 | 0 | 0 | 288.9 |
+| fpml_parse_stx | 1000t | 61039.5 | 46.64 | 5766 | 16.1275 | 25.3144 | 6 | 3 | 0 | 288.9 |
+| fpml_scan_bcl_xmlreader | 1000t | 191838.6 | 146.57 | 32 | 3.7461 | 8.7546 | 0 | 0 | 0 | 288.9 |
+| fpml_parse_bcl_xmldoc | 1000t | 98750.6 | 75.45 | 2630 | 5.7981 | 37.7605 | 3 | 2 | 0 | 288.9 |
+| fpml_parse_stx | 10000t | 71103.1 | 54.50 | 5766 | 117.9563 | 182.9186 | 14 | 5 | 1 | 288.9 |
+| fpml_scan_bcl_xmlreader | 10000t | 698235.0 | 535.19 | 4 | 14.2825 | 14.4012 | 0 | 0 | 0 | 288.9 |
+
+#### .NET 11.0.1 (`RUNTIME 11.0.1 OS=Unix 7.3.9.1`)
+
+| `scenario` | `fixture` | `items_per_s` | `mib_per_s` | `alloc_B_per_item` | `p50_ms` | `p95_ms` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| xbrl_parse_stx | 100f | 703997.3 | 59.89 | 1091 | 0.1408 | 0.1495 | 0 | 0 | 0 | 248.4 |
+| xbrl_parse_bcl_xmlreader | 100f | 987215.6 | 83.99 | 170 | 0.1017 | 0.1102 | 0 | 0 | 0 | 248.4 |
+| xbrl_parse_bcl_xmldoc | 100f | 486930.8 | 41.43 | 914 | 0.1980 | 0.2157 | 0 | 0 | 0 | 248.4 |
+| oim_xml_to_json | 100f | 456329.3 | 38.82 | 931 | 0.1997 | 0.3061 | 0 | 0 | 0 | 248.4 |
+| oim_json_to_model | 100f | 152574.9 | 29.42 | 1696 | 0.6351 | 1.1719 | 1 | 0 | 0 | 248.4 |
+| xbrl_parse_stx | 5000f | 486327.4 | 40.29 | 1044 | 10.3788 | 22.0892 | 4 | 2 | 0 | 248.4 |
+| xbrl_parse_bcl_xmlreader | 5000f | 5908861.7 | 489.49 | 6 | 0.8424 | 0.8791 | 0 | 0 | 0 | 248.4 |
+| xbrl_parse_bcl_xmldoc | 5000f | 609182.6 | 50.46 | 703 | 5.4354 | 20.8672 | 3 | 2 | 0 | 248.4 |
+| oim_xml_to_json | 5000f | 1957478.4 | 162.16 | 1076 | 2.3400 | 3.8152 | 1 | 0 | 0 | 248.4 |
+| oim_json_to_model | 5000f | 381540.9 | 73.08 | 1676 | 13.1475 | 14.7882 | 6 | 3 | 0 | 248.4 |
+| xbrl_parse_stx | 50000f | 347283.1 | 29.07 | 1038 | 147.3522 | 200.3168 | 9 | 8 | 1 | 248.4 |
+| xbrl_parse_bcl_xmlreader | 50000f | 6183323.2 | 517.67 | 1 | 7.9383 | 8.5643 | 0 | 0 | 0 | 248.4 |
+| oim_xml_to_json | 50000f | 1997464.6 | 167.23 | 970 | 24.9510 | 25.4600 | 2 | 0 | 0 | 258.0 |
+| oim_json_to_model | 50000f | 458331.6 | 88.20 | 1677 | 106.7611 | 121.9740 | 14 | 7 | 1 | 287.6 |
+| ixbrl_extract_stx | 100f | 217702.1 | 27.59 | 7216 | 0.4532 | 0.4700 | 2 | 0 | 0 | 287.6 |
+| ixbrl_scan_bcl_xmlreader | 100f | 3457615.4 | 438.13 | 192 | 0.0282 | 0.0333 | 0 | 0 | 0 | 287.6 |
+| ixbrl_extract_stx | 5000f | 250260.3 | 30.91 | 7009 | 19.8015 | 21.2510 | 16 | 7 | 0 | 287.6 |
+| ixbrl_scan_bcl_xmlreader | 5000f | 3798237.6 | 469.08 | 7 | 1.2946 | 1.4364 | 0 | 0 | 0 | 287.6 |
+| taxpkg_zip_dts_load | pkg | 22785.5 | 28.23 | 26608 | 0.0386 | 0.0525 | 0 | 0 | 0 | 287.6 |
+| fpml_parse_stx | 100t | 202683.0 | 155.13 | 5806 | 0.4785 | 0.6879 | 2 | 0 | 0 | 287.6 |
+| fpml_scan_bcl_xmlreader | 100t | 688456.3 | 526.94 | 317 | 0.1422 | 0.1648 | 0 | 0 | 0 | 287.6 |
+| fpml_parse_bcl_xmldoc | 100t | 85392.9 | 65.36 | 2968 | 1.2475 | 1.3913 | 1 | 0 | 0 | 287.6 |
+| fpml_parse_stx | 1000t | 244795.9 | 187.03 | 5766 | 3.8138 | 5.0003 | 6 | 3 | 0 | 287.6 |
+| fpml_scan_bcl_xmlreader | 1000t | 702513.6 | 536.75 | 32 | 1.4156 | 1.4451 | 0 | 0 | 0 | 287.6 |
+| fpml_parse_bcl_xmldoc | 1000t | 227584.6 | 173.88 | 2630 | 2.8050 | 11.1243 | 3 | 2 | 0 | 287.6 |
+| fpml_parse_stx | 10000t | 159026.1 | 121.89 | 5766 | 58.6573 | 74.8692 | 14 | 5 | 1 | 287.6 |
+| fpml_scan_bcl_xmlreader | 10000t | 696032.3 | 533.50 | 4 | 14.2550 | 14.8199 | 0 | 0 | 0 | 287.6 |
+
+### `System.Text.Xml.GovLegalTax.Benchmarks` — S4.2 Gov/Legal/Tax (`--run`)
+
+- Note: BCL baselines use XmlSchemaSet with xs:any processContents="skip" + XmlReader tag scanning only; STX performs full exact decimal & Schematron xpath2 validation.
+
+#### .NET 10.0.16 (`RUNTIME 10.0.16 OS=Unix 7.3.9.1`)
+
+| `suite` | `workload` | `scale` | `rate` | `rate_unit` | `p50_ms` | `p95_ms` | `alloc_B_per_unit` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` | `peak_live_mb` |
+| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| einvoice | en16931_peppol_stx | 100 | 3413.3 | invoices/s | 0.2856 | 0.3205 | 60070 | 0 | 0 | 0 | 74.9 | 6.6 |
+| einvoice | xrechnung_302_stx | 100 | 3205.0 | invoices/s | 0.3100 | 0.3330 | 62918 | 0 | 0 | 0 | 76.4 | 6.9 |
+| einvoice | facturx_cii_stx | 100 | 9537.2 | invoices/s | 0.1005 | 0.1238 | 19110 | 0 | 0 | 0 | 76.4 | 2.7 |
+| einvoice | ubl_bcl_xsd_reader | 100 | 34938.2 | invoices/s | 0.0280 | 0.0297 | 19054 | 0 | 0 | 0 | 76.4 | 2.7 |
+| einvoice | en16931_peppol_stx | 1000 | 7604.9 | invoices/s | 0.1094 | 0.2302 | 59628 | 3 | 0 | 0 | 88.3 | 10.3 |
+| einvoice | xrechnung_302_stx | 1000 | 9148.8 | invoices/s | 0.1069 | 0.1144 | 61883 | 3 | 0 | 0 | 89.4 | 12.1 |
+| einvoice | facturx_cii_stx | 1000 | 25783.0 | invoices/s | 0.0376 | 0.0441 | 18435 | 1 | 0 | 0 | 89.6 | 2.5 |
+| einvoice | ubl_bcl_xsd_reader | 1000 | 24773.2 | invoices/s | 0.0394 | 0.0434 | 19027 | 1 | 0 | 0 | 90.2 | 3.1 |
+| einvoice | en16931_peppol_stx | 10000 | 10040.3 | invoices/s | 0.0968 | 0.1113 | 59032 | 35 | 1 | 0 | 90.9 | 5.8 |
+| einvoice | xrechnung_302_stx | 10000 | 9124.2 | invoices/s | 0.1066 | 0.1221 | 61880 | 37 | 1 | 0 | 90.6 | 1.3 |
+| einvoice | facturx_cii_stx | 10000 | 25845.8 | invoices/s | 0.0374 | 0.0444 | 18432 | 11 | 0 | 0 | 94.5 | 1.3 |
+| einvoice | ubl_bcl_xsd_reader | 10000 | 74990.0 | invoices/s | 0.0131 | 0.0165 | 19104 | 11 | 0 | 0 | 94.8 | 7.9 |
+| tax | saft20_stx | 10MiB | 134.1 | MiB/s | 74.58 | 74.58 | 579 | 0 | 0 | 0 | 96.6 | 0.9 |
+| tax | crs30_stx | 10MiB | 166.3 | MiB/s | 60.13 | 60.13 | 503 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | fatca201_stx | 10MiB | 227.8 | MiB/s | 43.90 | 43.90 | 494 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | saft20_bcl_xsd_reader | 10MiB | 185.6 | MiB/s | 53.88 | 53.88 | 2376 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | saft20_stx | 100MiB | 220.6 | MiB/s | 453.38 | 453.38 | 58 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | crs30_stx | 100MiB | 230.6 | MiB/s | 433.70 | 433.70 | 50 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | fatca201_stx | 100MiB | 228.5 | MiB/s | 437.61 | 437.61 | 49 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | saft20_bcl_xsd_reader | 100MiB | 196.4 | MiB/s | 509.16 | 509.16 | 238 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | saft20_stx | 500MiB | 220.6 | MiB/s | 2266.91 | 2266.91 | 12 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | crs30_stx | 500MiB | 223.6 | MiB/s | 2236.54 | 2236.54 | 10 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | fatca201_stx | 500MiB | 217.1 | MiB/s | 2303.19 | 2303.19 | 10 | 0 | 0 | 0 | 95.4 | 0.9 |
+| tax | saft20_bcl_xsd_reader | 500MiB | 187.7 | MiB/s | 2664.20 | 2664.20 | 48 | 0 | 0 | 0 | 95.4 | 0.8 |
+
+#### .NET 11.0.1 (`RUNTIME 11.0.1 OS=Unix 7.3.9.1`)
+
+| `suite` | `workload` | `scale` | `rate` | `rate_unit` | `p50_ms` | `p95_ms` | `alloc_B_per_unit` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` | `peak_live_mb` |
+| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| einvoice | en16931_peppol_stx | 100 | 3138.5 | invoices/s | 0.2920 | 0.4556 | 58254 | 0 | 0 | 0 | 72.8 | 6.4 |
+| einvoice | xrechnung_302_stx | 100 | 2837.0 | invoices/s | 0.3282 | 0.4526 | 61222 | 0 | 0 | 0 | 75.4 | 6.7 |
+| einvoice | facturx_cii_stx | 100 | 10027.2 | invoices/s | 0.0976 | 0.1088 | 18814 | 0 | 0 | 0 | 75.4 | 2.6 |
+| einvoice | ubl_bcl_xsd_reader | 100 | 28835.1 | invoices/s | 0.0300 | 0.0504 | 19126 | 0 | 0 | 0 | 75.4 | 2.6 |
+| einvoice | en16931_peppol_stx | 1000 | 6323.3 | invoices/s | 0.1244 | 0.2867 | 57864 | 3 | 0 | 0 | 88.1 | 8.6 |
+| einvoice | xrechnung_302_stx | 1000 | 8380.1 | invoices/s | 0.1102 | 0.1686 | 60187 | 3 | 0 | 0 | 89.4 | 10.4 |
+| einvoice | facturx_cii_stx | 1000 | 25732.1 | invoices/s | 0.0379 | 0.0407 | 18139 | 1 | 0 | 0 | 89.6 | 2.2 |
+| einvoice | ubl_bcl_xsd_reader | 1000 | 24631.5 | invoices/s | 0.0386 | 0.0532 | 19099 | 1 | 0 | 0 | 90.2 | 3.1 |
+| einvoice | en16931_peppol_stx | 10000 | 9314.6 | invoices/s | 0.1005 | 0.1418 | 57216 | 34 | 1 | 0 | 91.0 | 4.4 |
+| einvoice | xrechnung_302_stx | 10000 | 8755.3 | invoices/s | 0.1083 | 0.1439 | 60184 | 35 | 2 | 0 | 92.4 | 16.6 |
+| einvoice | facturx_cii_stx | 10000 | 26362.0 | invoices/s | 0.0371 | 0.0420 | 18136 | 10 | 0 | 0 | 92.5 | 14.5 |
+| einvoice | ubl_bcl_xsd_reader | 10000 | 68607.2 | invoices/s | 0.0136 | 0.0223 | 19096 | 11 | 0 | 0 | 96.4 | 7.7 |
+| tax | saft20_stx | 10MiB | 137.6 | MiB/s | 72.66 | 72.66 | 579 | 0 | 0 | 0 | 96.5 | 0.8 |
+| tax | crs30_stx | 10MiB | 156.3 | MiB/s | 63.98 | 63.98 | 503 | 0 | 0 | 0 | 92.8 | 0.8 |
+| tax | fatca201_stx | 10MiB | 228.6 | MiB/s | 43.75 | 43.75 | 494 | 0 | 0 | 0 | 92.7 | 0.8 |
+| tax | saft20_bcl_xsd_reader | 10MiB | 184.3 | MiB/s | 54.25 | 54.25 | 2383 | 0 | 0 | 0 | 92.7 | 0.8 |
+| tax | saft20_stx | 100MiB | 225.4 | MiB/s | 443.58 | 443.58 | 58 | 0 | 0 | 0 | 92.7 | 0.8 |
+| tax | crs30_stx | 100MiB | 222.0 | MiB/s | 450.45 | 450.45 | 50 | 0 | 0 | 0 | 92.7 | 0.8 |
+| tax | fatca201_stx | 100MiB | 221.9 | MiB/s | 450.74 | 450.74 | 49 | 0 | 0 | 0 | 92.7 | 0.8 |
+| tax | saft20_bcl_xsd_reader | 100MiB | 193.9 | MiB/s | 515.71 | 515.71 | 238 | 0 | 0 | 0 | 92.7 | 0.8 |
+| tax | saft20_stx | 500MiB | 226.6 | MiB/s | 2206.44 | 2206.44 | 12 | 0 | 0 | 0 | 92.7 | 0.8 |
+| tax | crs30_stx | 500MiB | 226.6 | MiB/s | 2206.21 | 2206.21 | 10 | 0 | 0 | 0 | 92.7 | 0.8 |
+| tax | fatca201_stx | 500MiB | 227.6 | MiB/s | 2196.46 | 2196.46 | 10 | 0 | 0 | 0 | 92.7 | 0.8 |
+| tax | saft20_bcl_xsd_reader | 500MiB | 202.9 | MiB/s | 2464.24 | 2464.24 | 48 | 0 | 0 | 0 | 92.7 | 0.8 |
+
+### `System.Text.Xml.EnterpriseB2B.Benchmarks` — S4.3 Enterprise/B2B (`--run`)
+
+- Note: peak_rss_mb reports cumulative process-wide Process.PeakWorkingSet64.
+
+#### .NET 10.0.16 (`RUNTIME 10.0.16 OS=Unix 7.3.9.1`)
+
+| `group` | `bench` | `ops_per_s` | `ns_per_op` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| gc_load_100 | stx_genericode_read | 7400.71 | 135122 | 58.76 | 0.1264 | 0.1989 | 60756 | 1 | 0 | 0 | 200.2 |
+| gc_load_100 | sysxml_xmlreader | 16670.49 | 59986 | 132.37 | 0.0571 | 0.0722 | 28613 | 0 | 0 | 0 | 200.3 |
+| gc_load_10k | stx_genericode_read | 94.41 | 10591993 | 72.06 | 11.3163 | 23.2635 | 5492462 | 2 | 1 | 0 | 219.1 |
+| gc_load_10k | sysxml_xmlreader | 147.30 | 6788653 | 112.43 | 6.6620 | 7.6416 | 1182510 | 0 | 0 | 0 | 218.0 |
+| gc_load_100k | stx_genericode_read | 12.88 | 77634733 | 98.28 | 78.7704 | 91.8108 | 54122752 | 4 | 3 | 1 | 285.9 |
+| gc_load_100k | sysxml_xmlreader | 42.26 | 23662633 | 322.44 | 23.6844 | 23.9877 | 10873315 | 0 | 0 | 0 | 288.4 |
+| gc_lookup_100 | stx_utf8_span_lookup | 65408640 | 15.29 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 288.4 |
+| gc_lookup_100 | stx_char_span_lookup | 43552110 | 22.96 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 288.4 |
+| gc_lookup_100 | sysxml_dict_string | 79843507 | 12.52 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 288.4 |
+| gc_lookup_10k | stx_utf8_span_lookup | 67803505 | 14.75 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 288.4 |
+| gc_lookup_10k | stx_char_span_lookup | 44184248 | 22.63 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 288.4 |
+| gc_lookup_10k | sysxml_dict_string | 85124495 | 11.75 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 288.4 |
+| gc_lookup_100k | stx_utf8_span_lookup | 66381227 | 15.06 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 288.4 |
+| gc_lookup_100k | stx_char_span_lookup | 43405604 | 23.04 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 288.4 |
+| gc_lookup_100k | sysxml_dict_string | 85342437 | 11.72 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 288.4 |
+| ubl24_cva_batch | stx_cva_xpath10 | 32640.80 | 30636 | 81.65 | 0.0292 | 0.0366 | 12701 | 0 | 0 | 0 | 288.4 |
+| ubl24_cva_batch | stx_cva_xpath20 | 23216.40 | 43073 | 58.08 | 0.0421 | 0.0460 | 4229 | 0 | 0 | 0 | 288.4 |
+| ubl24_cva_batch | sysxml_xpath_nav | 140969.16 | 7094 | 352.63 | 0.0070 | 0.0072 | 6853 | 0 | 0 | 0 | 288.4 |
+| wsdl_dto_roundtrip | stx_sourcegen_ser_deser | 460918.70 | 2170 | 67.25 | 0.0020 | 0.0025 | 536 | 0 | 0 | 0 | 288.4 |
+| wsdl_dto_roundtrip | sysxml_serializer_ser_deser | 104520.95 | 9567 | 25.12 | 0.0092 | 0.0098 | 15536 | 4 | 0 | 0 | 288.4 |
+| wsrm_msg_throughput | stx_codec_and_manager | 164397.43 | 6083 | 41.23 | 0.0058 | 0.0076 | 2896 | 1 | 0 | 0 | 288.4 |
+| wsrm_msg_throughput | sysxml_codec_roundtrip | 213701.70 | 4679 | 53.60 | 0.0044 | 0.0051 | 12919 | 7 | 0 | 0 | 288.4 |
+
+#### .NET 11.0.1 (`RUNTIME 11.0.1 OS=Unix 7.3.9.1`)
+
+| `group` | `bench` | `ops_per_s` | `ns_per_op` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| gc_load_100 | stx_genericode_read | 8343.76 | 119850 | 66.25 | 0.1185 | 0.1243 | 60757 | 1 | 0 | 0 | 200.4 |
+| gc_load_100 | sysxml_xmlreader | 17568.29 | 56921 | 139.50 | 0.0564 | 0.0604 | 28616 | 0 | 0 | 0 | 200.7 |
+| gc_load_10k | stx_genericode_read | 69.92 | 14301427 | 53.37 | 8.8430 | 31.9864 | 5492462 | 2 | 1 | 0 | 219.5 |
+| gc_load_10k | sysxml_xmlreader | 267.25 | 3741773 | 203.98 | 2.2019 | 10.1158 | 1182587 | 0 | 0 | 0 | 218.5 |
+| gc_load_100k | stx_genericode_read | 12.63 | 79178133 | 96.36 | 79.9103 | 94.7990 | 54122752 | 4 | 3 | 1 | 285.9 |
+| gc_load_100k | sysxml_xmlreader | 43.53 | 22973733 | 332.11 | 23.0744 | 23.1699 | 10873368 | 0 | 0 | 0 | 287.1 |
+| gc_lookup_100 | stx_utf8_span_lookup | 56565885 | 17.68 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 287.1 |
+| gc_lookup_100 | stx_char_span_lookup | 44342948 | 22.55 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 287.1 |
+| gc_lookup_100 | sysxml_dict_string | 28525380 | 35.06 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 287.1 |
+| gc_lookup_10k | stx_utf8_span_lookup | 56829483 | 17.60 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 287.1 |
+| gc_lookup_10k | stx_char_span_lookup | 42331626 | 23.62 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 287.1 |
+| gc_lookup_10k | sysxml_dict_string | 31523367 | 31.72 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 287.1 |
+| gc_lookup_100k | stx_utf8_span_lookup | 56931398 | 17.57 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 287.1 |
+| gc_lookup_100k | stx_char_span_lookup | 43260080 | 23.12 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 287.1 |
+| gc_lookup_100k | sysxml_dict_string | 31809651 | 31.44 | 0.00 | 0.0000 | 0.0000 | 0 | 0 | 0 | 0 | 287.1 |
+| ubl24_cva_batch | stx_cva_xpath10 | 31914.21 | 31334 | 79.83 | 0.0304 | 0.0366 | 12701 | 0 | 0 | 0 | 287.1 |
+| ubl24_cva_batch | stx_cva_xpath20 | 22647.75 | 44154 | 56.65 | 0.0438 | 0.0454 | 4229 | 0 | 0 | 0 | 287.1 |
+| ubl24_cva_batch | sysxml_xpath_nav | 135121.44 | 7401 | 338.00 | 0.0072 | 0.0075 | 6853 | 0 | 0 | 0 | 287.1 |
+| wsdl_dto_roundtrip | stx_sourcegen_ser_deser | 472241.64 | 2118 | 68.91 | 0.0020 | 0.0024 | 536 | 0 | 0 | 0 | 287.1 |
+| wsdl_dto_roundtrip | sysxml_serializer_ser_deser | 93865.51 | 10654 | 22.56 | 0.0093 | 0.0161 | 15529 | 4 | 0 | 0 | 287.1 |
+| wsrm_msg_throughput | stx_codec_and_manager | 158107.27 | 6325 | 39.66 | 0.0057 | 0.0094 | 2896 | 1 | 0 | 0 | 287.1 |
+| wsrm_msg_throughput | sysxml_codec_roundtrip | 182542.71 | 5478 | 45.78 | 0.0051 | 0.0077 | 12926 | 7 | 0 | 0 | 287.1 |
+
+### `System.Text.Xml.Publishing.Benchmarks` — S4.4 Publishing/E-Books (`--run`)
+
+- Note: peak_rss_mb reports cumulative process-wide Process.PeakWorkingSet64; ONIX uses zero-backing-array SyntheticOnixStream.
+
+#### .NET 10.0.16 (`RUNTIME 10.0.16 OS=Unix 7.3.9.1`)
+
+| `scenario` | `impl` | `records_per_s` | `B_per_record` | `ms_per_op` | `B_per_op` | `mib_per_s` | `p50_ms` | `p95_ms` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| onix_1k | stx_streaming | 68595 | 1562 | 14.578 | 1562059 | 57.91 | 14.542 | 15.254 | 0 | 0 | 0 | 89.6 |
+| onix_1k | bcl_xmlreader | 803232 | 18 | 1.245 | 18133 | 678.08 | 1.242 | 1.262 | 0 | 0 | 0 | 88.1 |
+| onix_100k | stx_streaming | 68184 | 1560 | 1466.628 | 156006984 | 57.55 | 1458.864 | 1490.636 | 27 | 0 | 0 | 89.2 |
+| onix_100k | bcl_xmlreader | 784073 | 0 | 127.539 | 18715 | 661.76 | 126.272 | 130.965 | 0 | 0 | 0 | 89.5 |
+| epub_small | stx_epub | 22873 | 53018 | 0.131 | 159054 | 16.35 | 0.122 | 0.160 | 0 | 0 | 0 | 89.5 |
+| epub_small | bcl_zip_xml | 89915 | 30938 | 0.033 | 92814 | 64.28 | 0.032 | 0.038 | 0 | 0 | 0 | 89.5 |
+| epub_medium | stx_epub | 29922 | 48500 | 1.671 | 2424986 | 19.57 | 1.647 | 1.850 | 0 | 0 | 0 | 89.5 |
+| epub_medium | bcl_zip_xml | 162951 | 19266 | 0.307 | 963306 | 106.59 | 0.304 | 0.328 | 0 | 0 | 0 | 89.5 |
+| epub_asset_heavy | stx_epub | 22779 | 52077 | 0.878 | 1041538 | 1442.23 | 0.915 | 0.995 | 0 | 0 | 0 | 89.5 |
+| epub_asset_heavy | bcl_zip_xml | 143781 | 21133 | 0.139 | 422666 | 9103.35 | 0.136 | 0.158 | 0 | 0 | 0 | 89.5 |
+| dita_100 | stx_dita_resolver | 164870 | 2418 | 0.607 | 241805 | 0.00 | 0.588 | 0.703 | 0 | 0 | 0 | 89.5 |
+| dita_2000 | stx_dita_resolver | 161558 | 2422 | 12.379 | 4844096 | 0.00 | 11.852 | 13.326 | 0 | 0 | 0 | 88.1 |
+
+#### .NET 11.0.1 (`RUNTIME 11.0.1 OS=Unix 7.3.9.1`)
+
+| `scenario` | `impl` | `records_per_s` | `B_per_record` | `ms_per_op` | `B_per_op` | `mib_per_s` | `p50_ms` | `p95_ms` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| onix_1k | stx_streaming | 92536 | 1562 | 10.807 | 1562093 | 78.12 | 10.577 | 11.578 | 0 | 0 | 0 | 88.9 |
+| onix_1k | bcl_xmlreader | 773856 | 18 | 1.292 | 18102 | 653.28 | 1.288 | 1.304 | 0 | 0 | 0 | 88.0 |
+| onix_100k | stx_streaming | 94061 | 1560 | 1063.145 | 156007096 | 79.39 | 1063.308 | 1068.735 | 27 | 0 | 0 | 88.0 |
+| onix_100k | bcl_xmlreader | 768043 | 0 | 130.201 | 18880 | 648.23 | 130.375 | 132.569 | 0 | 0 | 0 | 89.0 |
+| epub_small | stx_epub | 22463 | 53024 | 0.134 | 159071 | 16.06 | 0.130 | 0.142 | 0 | 0 | 0 | 89.0 |
+| epub_small | bcl_zip_xml | 95027 | 29920 | 0.032 | 89759 | 67.94 | 0.030 | 0.037 | 0 | 0 | 0 | 89.0 |
+| epub_medium | stx_epub | 27281 | 48501 | 1.833 | 2425053 | 17.85 | 1.834 | 1.852 | 0 | 0 | 0 | 89.0 |
+| epub_medium | bcl_zip_xml | 155880 | 19572 | 0.321 | 978597 | 101.96 | 0.317 | 0.333 | 0 | 0 | 0 | 89.0 |
+| epub_asset_heavy | stx_epub | 24033 | 52080 | 0.832 | 1041605 | 1521.64 | 0.829 | 0.846 | 0 | 0 | 0 | 89.0 |
+| epub_asset_heavy | bcl_zip_xml | 133067 | 21438 | 0.150 | 428757 | 8424.99 | 0.145 | 0.168 | 0 | 0 | 0 | 89.0 |
+| dita_100 | stx_dita_resolver | 149240 | 2418 | 0.670 | 241838 | 0.00 | 0.669 | 0.689 | 0 | 0 | 0 | 89.0 |
+| dita_2000 | stx_dita_resolver | 151228 | 2422 | 13.225 | 4844208 | 0.00 | 13.229 | 13.257 | 0 | 0 | 0 | 88.0 |
+
+### `System.Text.Xml.AerospaceManufacturing.Benchmarks` — S4.5 Aerospace/Defense/Mfg (`--run`)
+
+- Note: peak_rss_mb reports cumulative process-wide Process.PeakWorkingSet64. Streaming generators allocate zero >500 MiB arrays.
+- Note: STEP-XML 10MiB/100MiB build disk-spilled id/ref index (stx_spill_idx/stx_zip_spill); 512MiB streams without full index (buildIndex=false, stx_stream/stx_zip_stream).
+
+#### .NET 10.0.16 (`RUNTIME 10.0.16 OS=Unix 7.3.9.1`)
+
+| `workload` | `size_or_count` | `engine` | `throughput_mib_s` | `dms_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `B_per_dm` | `spill_bytes` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ipc2581_revC | 10MiB | stx_stream | 62.23 | 0.00 | 160.70 | 162.51 | 33665640 | 0 | 0 | 2 | 0 | 0 | 75.7 |
+| ipc2581_revC | 10MiB | bcl_xmlreader | 212.81 | 0.00 | 46.99 | 89.12 | 24498736 | 0 | 0 | 1 | 0 | 0 | 77.0 |
+| ipc2581_revC | 100MiB | stx_stream | 182.92 | 0.00 | 546.68 | 551.74 | 305887328 | 0 | 0 | 18 | 0 | 0 | 77.0 |
+| ipc2581_revC | 100MiB | bcl_xmlreader | 332.56 | 0.00 | 300.70 | 304.57 | 244821720 | 0 | 0 | 14 | 0 | 0 | 77.0 |
+| ipc2581_revC | 512MiB | stx_stream | 185.01 | 0.00 | 2767.44 | 2775.71 | 1566132288 | 0 | 0 | 93 | 0 | 0 | 77.0 |
+| ipc2581_revC | 512MiB | bcl_xmlreader | 331.76 | 0.00 | 1543.27 | 1543.94 | 1253410880 | 0 | 0 | 74 | 0 | 0 | 77.0 |
+| step_ap242_stpx | 10MiB | stx_spill_idx | 41.16 | 0.00 | 242.97 | 292.08 | 96906488 | 0 | 7165242 | 5 | 1 | 0 | 85.7 |
+| step_ap242_stpx | 10MiB | bcl_xmlreader | 292.26 | 0.00 | 34.22 | 34.61 | 25261344 | 0 | 0 | 1 | 0 | 0 | 83.9 |
+| step_ap242_stpxz | 10MiB | stx_zip_spill | 49.06 | 0.00 | 203.85 | 207.47 | 71807784 | 0 | 7165242 | 4 | 1 | 0 | 86.1 |
+| step_ap242_stpx | 100MiB | stx_spill_idx | 47.20 | 0.00 | 2118.59 | 2199.33 | 929971616 | 0 | 71652666 | 55 | 12 | 2 | 87.6 |
+| step_ap242_stpx | 100MiB | bcl_xmlreader | 291.41 | 0.00 | 343.16 | 343.72 | 252459440 | 0 | 0 | 15 | 0 | 0 | 87.6 |
+| step_ap242_stpxz | 100MiB | stx_zip_spill | 50.08 | 0.00 | 1996.92 | 2003.20 | 678380496 | 0 | 71652666 | 40 | 12 | 2 | 87.6 |
+| step_ap242_stpx | 512MiB | stx_stream | 145.29 | 0.00 | 3524.03 | 3584.35 | 3006512168 | 0 | 0 | 179 | 0 | 0 | 87.6 |
+| step_ap242_stpx | 512MiB | bcl_xmlreader | 281.39 | 0.00 | 1819.53 | 1836.23 | 1292521688 | 0 | 0 | 77 | 0 | 0 | 87.6 |
+| step_ap242_stpxz | 512MiB | stx_zip_stream | 171.35 | 0.00 | 2987.99 | 3005.73 | 1718089296 | 0 | 0 | 102 | 0 | 0 | 87.6 |
+| s1000d_csdb_brex | 100dms | stx_csdb | 0.00 | 23725.36 | 4.21 | 4.21 | 0 | 81751 | 0 | 0 | 0 | 0 | 87.6 |
+| s1000d_csdb_brex | 2000dms | stx_csdb | 0.00 | 33356.57 | 59.96 | 59.96 | 0 | 81713 | 0 | 9 | 1 | 0 | 87.6 |
+
+#### .NET 11.0.1 (`RUNTIME 11.0.1 OS=Unix 7.3.9.1`)
+
+| `workload` | `size_or_count` | `engine` | `throughput_mib_s` | `dms_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `B_per_dm` | `spill_bytes` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ipc2581_revC | 10MiB | stx_stream | 48.92 | 0.00 | 204.42 | 239.30 | 30590832 | 0 | 0 | 1 | 0 | 0 | 74.4 |
+| ipc2581_revC | 10MiB | bcl_xmlreader | 301.25 | 0.00 | 33.19 | 120.24 | 27203736 | 0 | 0 | 1 | 0 | 0 | 75.6 |
+| ipc2581_revC | 100MiB | stx_stream | 195.70 | 0.00 | 510.98 | 519.99 | 305887328 | 0 | 0 | 18 | 0 | 0 | 75.6 |
+| ipc2581_revC | 100MiB | bcl_xmlreader | 344.79 | 0.00 | 290.03 | 298.05 | 244821800 | 0 | 0 | 14 | 0 | 0 | 75.6 |
+| ipc2581_revC | 512MiB | stx_stream | 200.71 | 0.00 | 2550.96 | 2629.96 | 1566132288 | 0 | 0 | 93 | 0 | 0 | 75.6 |
+| ipc2581_revC | 512MiB | bcl_xmlreader | 356.11 | 0.00 | 1437.75 | 1445.29 | 1253410960 | 0 | 0 | 74 | 0 | 0 | 75.6 |
+| step_ap242_stpx | 10MiB | stx_spill_idx | 43.73 | 0.00 | 228.66 | 310.53 | 96905832 | 0 | 7165242 | 5 | 1 | 0 | 83.1 |
+| step_ap242_stpx | 10MiB | bcl_xmlreader | 301.20 | 0.00 | 33.20 | 33.53 | 25261424 | 0 | 0 | 1 | 0 | 0 | 81.3 |
+| step_ap242_stpxz | 10MiB | stx_zip_spill | 48.71 | 0.00 | 205.31 | 210.30 | 71807120 | 0 | 7165242 | 4 | 1 | 0 | 83.9 |
+| step_ap242_stpx | 100MiB | stx_spill_idx | 46.73 | 0.00 | 2139.83 | 2177.55 | 929970960 | 0 | 71652666 | 55 | 12 | 2 | 84.5 |
+| step_ap242_stpx | 100MiB | bcl_xmlreader | 289.11 | 0.00 | 345.89 | 350.04 | 252459520 | 0 | 0 | 15 | 0 | 0 | 84.5 |
+| step_ap242_stpxz | 100MiB | stx_zip_spill | 49.03 | 0.00 | 2039.73 | 2045.98 | 678379832 | 0 | 71652666 | 40 | 12 | 2 | 84.8 |
+| step_ap242_stpx | 512MiB | stx_stream | 153.22 | 0.00 | 3341.64 | 3351.45 | 3006512168 | 0 | 0 | 179 | 0 | 0 | 84.8 |
+| step_ap242_stpx | 512MiB | bcl_xmlreader | 284.75 | 0.00 | 1798.06 | 1800.76 | 1292521768 | 0 | 0 | 77 | 0 | 0 | 84.8 |
+| step_ap242_stpxz | 512MiB | stx_zip_stream | 178.46 | 0.00 | 2868.94 | 2878.97 | 1718089288 | 0 | 0 | 102 | 0 | 0 | 84.8 |
+| s1000d_csdb_brex | 100dms | stx_csdb | 0.00 | 20736.56 | 4.82 | 4.82 | 0 | 82599 | 0 | 0 | 0 | 0 | 84.8 |
+| s1000d_csdb_brex | 2000dms | stx_csdb | 0.00 | 35997.06 | 55.56 | 55.56 | 0 | 82561 | 0 | 9 | 1 | 0 | 84.8 |
+
+### `System.Text.Xml.Geospatial.Benchmarks` — S4.6 Geospatial/Mapping (`--run`)
+
+- Note: peak_rss_mb reports cumulative process-wide Process.PeakWorkingSet64; peak_rented_bytes reports GmlCoordinateStreamReader scratch.
+
+#### .NET 10.0.16 (`RUNTIME 10.0.16 OS=Unix 7.3.9.1`)
+
+| `scenario` | `bench` | `coords_per_s` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` | `peak_rented_bytes` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| gml_10k | stx_gml_stream | 12535177 | 263.17 | 0.796 | 0.803 | 2278 | 0 | 0 | 0 | 73.8 | 65664 |
+| gml_10k | bcl_xmlreader_split | 3712235 | 77.94 | 2.554 | 3.162 | 2554668 | 7 | 6 | 6 | 80.8 | 0 |
+| gml_1M | stx_gml_stream | 12907401 | 270.81 | 76.647 | 78.263 | 3056 | 0 | 0 | 0 | 80.5 | 65664 |
+| gml_1M | bcl_xmlreader_split | 4557835 | 95.63 | 225.178 | 227.555 | 252231723 | 33 | 32 | 10 | 260.4 | 0 |
+| gml_10M | stx_gml_stream | 13168598 | 276.29 | 759.381 | 759.381 | 4848 | 0 | 0 | 0 | 260.4 | 65664 |
+| gpx_2k | stx_gpx_read | 371235 | 21.19 | 5.363 | 5.660 | 1451154 | 2 | 1 | 0 | 260.4 | 0 |
+| gpx_2k | bcl_xmlreader_gpx | 1686350 | 96.27 | 1.184 | 1.211 | 188522 | 0 | 0 | 0 | 260.4 | 0 |
+| gpx_2k | stx_gpx_write | 736243 | 42.03 | 2.720 | 2.766 | 346242 | 0 | 0 | 0 | 260.4 | 0 |
+| kmz_2k | stx_kmz_read | 4275484 | 17.97 | 0.463 | 0.492 | 411010 | 0 | 0 | 0 | 260.4 | 0 |
+| kmz_2k | bcl_zip_xmlreader_kmz | 12997704 | 54.63 | 0.155 | 0.160 | 463642 | 0 | 0 | 0 | 260.4 | 0 |
+| iso19115_3 | stx_validate_inspire_xpath2 | 11941 | 20.92 | 0.082 | 0.090 | 22915 | 0 | 0 | 0 | 260.4 | 0 |
+
+#### .NET 11.0.1 (`RUNTIME 11.0.1 OS=Unix 7.3.9.1`)
+
+| `scenario` | `bench` | `coords_per_s` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` | `peak_rented_bytes` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| gml_10k | stx_gml_stream | 11983726 | 251.59 | 0.801 | 0.966 | 2294 | 0 | 0 | 0 | 72.7 | 65664 |
+| gml_10k | bcl_xmlreader_split | 3594252 | 75.46 | 2.606 | 3.272 | 2554864 | 7 | 6 | 6 | 80.1 | 0 |
+| gml_1M | stx_gml_stream | 13111155 | 275.08 | 76.157 | 76.518 | 3168 | 0 | 0 | 0 | 78.6 | 65664 |
+| gml_1M | bcl_xmlreader_split | 4218987 | 88.52 | 242.115 | 242.666 | 252235757 | 33 | 32 | 10 | 260.8 | 0 |
+| gml_10M | stx_gml_stream | 13243183 | 277.85 | 755.105 | 755.105 | 5184 | 0 | 0 | 0 | 260.8 | 65664 |
+| gpx_2k | stx_gpx_read | 343976 | 19.64 | 5.670 | 6.293 | 1451165 | 2 | 1 | 0 | 260.8 | 0 |
+| gpx_2k | bcl_xmlreader_gpx | 1688277 | 96.38 | 1.177 | 1.200 | 188535 | 0 | 0 | 0 | 260.8 | 0 |
+| gpx_2k | stx_gpx_write | 764295 | 43.63 | 2.618 | 2.701 | 346253 | 0 | 0 | 0 | 260.8 | 0 |
+| kmz_2k | stx_kmz_read | 3997548 | 16.80 | 0.494 | 0.518 | 411021 | 0 | 0 | 0 | 260.8 | 0 |
+| kmz_2k | bcl_zip_xmlreader_kmz | 11464603 | 48.19 | 0.175 | 0.182 | 459701 | 0 | 0 | 0 | 260.8 | 0 |
+| iso19115_3 | stx_validate_inspire_xpath2 | 12305 | 21.56 | 0.080 | 0.087 | 22052 | 0 | 0 | 0 | 260.8 | 0 |
+
+### `System.Text.Xml.Media.Benchmarks` — S4.7 Media/Broadcast (`--run`)
+
+- Note: peak_rss_mb reports cumulative process-wide Process.PeakWorkingSet64.
+
+#### .NET 10.0.16 (`RUNTIME 10.0.16 OS=Unix 7.3.9.1`)
+
+##### DASH LL-DASH MPD + Patch
+
+| `case` | `impl` | `bytes` | `us_per_op` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | stx_dash_reader | 907 | 18.49 | 46.78 | 0.0176 | 0.0216 | 4715 | 0 | 0 | 0 | 136.8 |
+| small | bcl_xml_reader | 907 | 11.48 | 75.35 | 0.0112 | 0.0118 | 9051 | 0 | 0 | 0 | 136.8 |
+| small | bcl_xdocument | 907 | 16.04 | 53.92 | 0.0152 | 0.0201 | 13883 | 0 | 0 | 0 | 136.8 |
+| medium | stx_dash_reader | 4108 | 95.25 | 41.13 | 0.0930 | 0.0992 | 22869 | 0 | 0 | 0 | 136.8 |
+| medium | bcl_xml_reader | 4108 | 52.79 | 74.21 | 0.0517 | 0.0560 | 18629 | 0 | 0 | 0 | 136.8 |
+| medium | bcl_xdocument | 4108 | 79.38 | 49.35 | 0.0785 | 0.0834 | 52155 | 0 | 0 | 0 | 136.8 |
+| large | stx_dash_reader | 60071 | 1358.84 | 42.16 | 1.3442 | 1.3797 | 324459 | 0 | 0 | 0 | 136.8 |
+| large | bcl_xml_reader | 60071 | 622.47 | 92.03 | 0.6218 | 0.6277 | 19579 | 0 | 0 | 0 | 136.8 |
+| large | bcl_xdocument | 60071 | 1113.95 | 51.43 | 1.1117 | 1.1225 | 533665 | 0 | 0 | 0 | 136.8 |
+| medium_patch | stx_patch_model | 314 | 3.00 | 99.82 | 0.0028 | 0.0030 | 6373 | 0 | 0 | 0 | 136.8 |
+| medium_patch | stx_patch_utf8 | 4108 | 156.09 | 25.10 | 0.1534 | 0.1629 | 47909 | 0 | 0 | 0 | 136.8 |
+
+##### IMF Streaming Multi-GiB Fixity Hashing (O(1) heap)
+
+| `case` | `impl` | `gib` | `gib_per_s` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2GiB_dummy_mxf | stx_imf_sha256 | 2.00 | 2.105 | 2155.6 | 950.08 | 950.08 | 1968 | 0 | 0 | 0 | 136.8 |
+| 2GiB_dummy_mxf | bcl_sha256_stream | 2.00 | 2.110 | 2160.2 | 948.05 | 948.05 | 1696 | 0 | 0 | 0 | 136.8 |
+
+##### TTML / IMSC / EBU-TT-D
+
+| `case` | `impl` | `cues` | `bytes` | `cues_per_s` | `b_per_cue` | `mib_per_s` | `p50_ms` | `p95_ms` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1k | stx_ttml_parse_validate | 1000 | 94054 | 555114 | 788.4 | 49.79 | 1.791 | 1.846 | 1 | 0 | 0 | 136.8 |
+| 1k | bcl_xml_reader | 1000 | 94054 | 3838821 | 30.5 | 344.33 | 0.258 | 0.282 | 0 | 0 | 0 | 136.8 |
+| 1k | bcl_xdocument | 1000 | 94054 | 769442 | 607.5 | 69.02 | 1.278 | 1.376 | 1 | 0 | 0 | 136.8 |
+| 50k | stx_ttml_parse_validate | 50000 | 5017054 | 530941 | 822.7 | 50.81 | 99.047 | 102.071 | 10 | 9 | 3 | 155.2 |
+| 50k | bcl_xml_reader | 50000 | 5017054 | 4517882 | 1.7 | 432.33 | 10.947 | 11.352 | 0 | 0 | 0 | 155.2 |
+| 50k | bcl_xdocument | 50000 | 5017054 | 1207133 | 603.9 | 115.51 | 35.364 | 57.873 | 6 | 5 | 1 | 155.2 |
+
+#### .NET 11.0.1 (`RUNTIME 11.0.1 OS=Unix 7.3.9.1`)
+
+##### DASH LL-DASH MPD + Patch
+
+| `case` | `impl` | `bytes` | `us_per_op` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | stx_dash_reader | 907 | 13.81 | 62.62 | 0.0135 | 0.0140 | 4715 | 0 | 0 | 0 | 135.3 |
+| small | bcl_xml_reader | 907 | 10.30 | 84.02 | 0.0101 | 0.0105 | 9052 | 0 | 0 | 0 | 135.3 |
+| small | bcl_xdocument | 907 | 17.71 | 48.85 | 0.0171 | 0.0219 | 13901 | 0 | 0 | 0 | 135.3 |
+| medium | stx_dash_reader | 4108 | 81.05 | 48.34 | 0.0805 | 0.0848 | 22869 | 0 | 0 | 0 | 135.3 |
+| medium | bcl_xml_reader | 4108 | 52.86 | 74.11 | 0.0523 | 0.0558 | 18709 | 0 | 0 | 0 | 135.3 |
+| medium | bcl_xdocument | 4108 | 98.03 | 39.96 | 0.0973 | 0.1018 | 52175 | 0 | 0 | 0 | 135.3 |
+| large | stx_dash_reader | 60071 | 1204.94 | 47.54 | 1.1999 | 1.2189 | 324459 | 0 | 0 | 0 | 135.3 |
+| large | bcl_xml_reader | 60071 | 504.12 | 113.64 | 0.5025 | 0.5086 | 19659 | 0 | 0 | 0 | 135.3 |
+| large | bcl_xdocument | 60071 | 1243.82 | 46.06 | 1.2437 | 1.2552 | 533693 | 0 | 0 | 0 | 135.3 |
+| medium_patch | stx_patch_model | 314 | 2.91 | 102.76 | 0.0027 | 0.0028 | 6373 | 0 | 0 | 0 | 135.3 |
+| medium_patch | stx_patch_utf8 | 4108 | 146.01 | 26.83 | 0.1448 | 0.1512 | 47909 | 0 | 0 | 0 | 135.3 |
+
+##### IMF Streaming Multi-GiB Fixity Hashing (O(1) heap)
+
+| `case` | `impl` | `gib` | `gib_per_s` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_op` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2GiB_dummy_mxf | stx_imf_sha256 | 2.00 | 2.124 | 2175.3 | 941.50 | 941.50 | 1968 | 0 | 0 | 0 | 135.3 |
+| 2GiB_dummy_mxf | bcl_sha256_stream | 2.00 | 2.123 | 2173.7 | 942.15 | 942.15 | 1696 | 0 | 0 | 0 | 135.3 |
+
+##### TTML / IMSC / EBU-TT-D
+
+| `case` | `impl` | `cues` | `bytes` | `cues_per_s` | `b_per_cue` | `mib_per_s` | `p50_ms` | `p95_ms` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1k | stx_ttml_parse_validate | 1000 | 94054 | 325792 | 788.4 | 29.22 | 2.249 | 4.513 | 1 | 0 | 0 | 135.3 |
+| 1k | bcl_xml_reader | 1000 | 94054 | 4702563 | 30.5 | 421.81 | 0.211 | 0.220 | 0 | 0 | 0 | 135.3 |
+| 1k | bcl_xdocument | 1000 | 94054 | 634492 | 607.5 | 56.91 | 1.556 | 1.883 | 1 | 0 | 0 | 135.3 |
+| 50k | stx_ttml_parse_validate | 50000 | 5017054 | 589474 | 822.7 | 56.41 | 90.575 | 92.573 | 10 | 9 | 3 | 152.0 |
+| 50k | bcl_xml_reader | 50000 | 5017054 | 4698851 | 1.7 | 449.65 | 10.631 | 10.744 | 0 | 0 | 0 | 152.0 |
+| 50k | bcl_xdocument | 50000 | 5017054 | 1159160 | 603.9 | 110.92 | 37.706 | 58.458 | 6 | 5 | 1 | 152.0 |
+
+### `System.Text.Xml.BuildTools.Benchmarks` — S4.8 Build Systems/Tooling (`--run`)
+
+- Note: peak_rss_mb reports cumulative process-wide Process.PeakWorkingSet64.
+
+#### .NET 10.0.16 (`RUNTIME 10.0.16 OS=Unix 7.3.9.1`)
+
+| `corpus_files` | `total_bytes` | `engine` | `files_per_s` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_file` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 27439 | stx_minimal_diff | 130898.6 | 34.25 | 0.759 | 0.798 | 4452 | 0 | 0 | 0 | 81.9 |
+| 100 | 27439 | xdocument_preserve_ws | 83736.9 | 21.91 | 1.165 | 1.438 | 14530 | 1 | 0 | 0 | 84.2 |
+| 100 | 27439 | xmldocument_preserve_ws | 64684.8 | 16.93 | 1.500 | 1.697 | 13237 | 0 | 0 | 0 | 86.5 |
+| 5000 | 1392909 | stx_minimal_diff | 87709.7 | 23.30 | 57.402 | 57.793 | 4486 | 4 | 0 | 0 | 86.5 |
+| 5000 | 1392909 | xdocument_preserve_ws | 70686.3 | 18.78 | 76.999 | 79.536 | 14647 | 13 | 0 | 0 | 86.5 |
+| 5000 | 1392909 | xmldocument_preserve_ws | 70907.7 | 18.84 | 67.353 | 84.048 | 13224 | 11 | 10 | 0 | 91.7 |
+
+#### .NET 11.0.1 (`RUNTIME 11.0.1 OS=Unix 7.3.9.1`)
+
+| `corpus_files` | `total_bytes` | `engine` | `files_per_s` | `mib_per_s` | `p50_ms` | `p95_ms` | `alloc_B_per_file` | `gen0` | `gen1` | `gen2` | `peak_rss_mb` |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 27439 | stx_minimal_diff | 127948.1 | 33.48 | 0.769 | 0.828 | 4452 | 0 | 0 | 0 | 77.5 |
+| 100 | 27439 | xdocument_preserve_ws | 59876.4 | 15.67 | 1.494 | 2.092 | 14548 | 1 | 0 | 0 | 83.2 |
+| 100 | 27439 | xmldocument_preserve_ws | 54292.3 | 14.21 | 1.675 | 1.994 | 13295 | 0 | 0 | 0 | 85.1 |
+| 5000 | 1392909 | stx_minimal_diff | 74214.3 | 19.72 | 67.067 | 72.505 | 4486 | 4 | 0 | 0 | 85.1 |
+| 5000 | 1392909 | xdocument_preserve_ws | 60755.1 | 16.14 | 83.126 | 87.072 | 14659 | 13 | 0 | 0 | 85.1 |
+| 5000 | 1392909 | xmldocument_preserve_ws | 56321.9 | 14.96 | 85.303 | 106.197 | 13225 | 11 | 10 | 0 | 91.1 |
