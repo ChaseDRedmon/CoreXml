@@ -1,0 +1,331 @@
+#nullable enable
+System.Text.Xml.BuildTools.BuildPathContainmentException
+System.Text.Xml.BuildTools.BuildPathContainmentException.AttemptedPath.get -> string!
+System.Text.Xml.BuildTools.BuildPathContainmentException.BuildPathContainmentException(System.Text.Xml.BuildTools.BuildPathViolationKind violationKind, string! attemptedPath, string! message) -> void
+System.Text.Xml.BuildTools.BuildPathContainmentException.ViolationKind.get -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathContainmentPolicy
+System.Text.Xml.BuildTools.BuildPathContainmentPolicy.BuildPathContainmentPolicy(string! repositoryRoot, bool checkFilesystemSymlinks = true) -> void
+System.Text.Xml.BuildTools.BuildPathContainmentPolicy.CheckFilesystemSymlinks.get -> bool
+System.Text.Xml.BuildTools.BuildPathContainmentPolicy.Evaluate(string? path, string? baseRelativeDirectory = null) -> System.Text.Xml.BuildTools.BuildPathValidationResult
+System.Text.Xml.BuildTools.BuildPathContainmentPolicy.EvaluateGlobPattern(string? pattern, string? baseRelativeDirectory = null) -> System.Text.Xml.BuildTools.BuildPathValidationResult
+System.Text.Xml.BuildTools.BuildPathContainmentPolicy.RepositoryRoot.get -> string!
+System.Text.Xml.BuildTools.BuildPathContainmentPolicy.ResolveAndEnsureContained(string! path, string? baseRelativeDirectory = null) -> string!
+System.Text.Xml.BuildTools.BuildPathValidationResult
+System.Text.Xml.BuildTools.BuildPathValidationResult.BuildPathValidationResult() -> void
+System.Text.Xml.BuildTools.BuildPathValidationResult.BuildPathValidationResult(bool IsAllowed, System.Text.Xml.BuildTools.BuildPathViolationKind ViolationKind, string? NormalizedRelativePath, string? ResolvedFullPath, string? Diagnostic) -> void
+System.Text.Xml.BuildTools.BuildPathValidationResult.Deconstruct(out bool IsAllowed, out System.Text.Xml.BuildTools.BuildPathViolationKind ViolationKind, out string? NormalizedRelativePath, out string? ResolvedFullPath, out string? Diagnostic) -> void
+System.Text.Xml.BuildTools.BuildPathValidationResult.Diagnostic.get -> string?
+System.Text.Xml.BuildTools.BuildPathValidationResult.Diagnostic.init -> void
+System.Text.Xml.BuildTools.BuildPathValidationResult.Equals(System.Text.Xml.BuildTools.BuildPathValidationResult other) -> bool
+System.Text.Xml.BuildTools.BuildPathValidationResult.IsAllowed.get -> bool
+System.Text.Xml.BuildTools.BuildPathValidationResult.IsAllowed.init -> void
+System.Text.Xml.BuildTools.BuildPathValidationResult.NormalizedRelativePath.get -> string?
+System.Text.Xml.BuildTools.BuildPathValidationResult.NormalizedRelativePath.init -> void
+System.Text.Xml.BuildTools.BuildPathValidationResult.ResolvedFullPath.get -> string?
+System.Text.Xml.BuildTools.BuildPathValidationResult.ResolvedFullPath.init -> void
+System.Text.Xml.BuildTools.BuildPathValidationResult.ViolationKind.get -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathValidationResult.ViolationKind.init -> void
+System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.AbsoluteOrRootedPath = 4 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.ControlCharacter = 2 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.DriveRelativePath = 6 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.EmptyPath = 1 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.EscapesRoot = 8 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.None = 0 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.ParentTraversal = 7 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.SymlinkDetected = 9 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.UncPath = 5 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.UnresolvedPropertyExpression = 10 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.BuildPathViolationKind.UriScheme = 3 -> System.Text.Xml.BuildTools.BuildPathViolationKind
+System.Text.Xml.BuildTools.MavenDependency
+System.Text.Xml.BuildTools.MavenDependency.<Clone>$() -> System.Text.Xml.BuildTools.MavenDependency!
+System.Text.Xml.BuildTools.MavenDependency.ArtifactId.get -> string?
+System.Text.Xml.BuildTools.MavenDependency.ArtifactId.init -> void
+System.Text.Xml.BuildTools.MavenDependency.Deconstruct(out string? GroupId, out string? ArtifactId, out string? Version, out string? Scope, out System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.MavenDependency.Element.get -> System.Text.Xml.Trivia.XmlTriviaElement!
+System.Text.Xml.BuildTools.MavenDependency.Element.init -> void
+System.Text.Xml.BuildTools.MavenDependency.Equals(System.Text.Xml.BuildTools.MavenDependency? other) -> bool
+System.Text.Xml.BuildTools.MavenDependency.GroupId.get -> string?
+System.Text.Xml.BuildTools.MavenDependency.GroupId.init -> void
+System.Text.Xml.BuildTools.MavenDependency.MavenDependency(string? GroupId, string? ArtifactId, string? Version, string? Scope, System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.MavenDependency.Scope.get -> string?
+System.Text.Xml.BuildTools.MavenDependency.Scope.init -> void
+System.Text.Xml.BuildTools.MavenDependency.Version.get -> string?
+System.Text.Xml.BuildTools.MavenDependency.Version.init -> void
+System.Text.Xml.BuildTools.MavenInterpolationException
+System.Text.Xml.BuildTools.MavenInterpolationException.FailureKind.get -> System.Text.Xml.BuildTools.MavenInterpolationFailureKind
+System.Text.Xml.BuildTools.MavenInterpolationException.MavenInterpolationException(System.Text.Xml.BuildTools.MavenInterpolationFailureKind failureKind, string? propertyName, string! message) -> void
+System.Text.Xml.BuildTools.MavenInterpolationException.PropertyName.get -> string?
+System.Text.Xml.BuildTools.MavenInterpolationFailureKind
+System.Text.Xml.BuildTools.MavenInterpolationFailureKind.CycleDetected = 0 -> System.Text.Xml.BuildTools.MavenInterpolationFailureKind
+System.Text.Xml.BuildTools.MavenInterpolationFailureKind.MalformedExpression = 5 -> System.Text.Xml.BuildTools.MavenInterpolationFailureKind
+System.Text.Xml.BuildTools.MavenInterpolationFailureKind.MaxDepthExceeded = 1 -> System.Text.Xml.BuildTools.MavenInterpolationFailureKind
+System.Text.Xml.BuildTools.MavenInterpolationFailureKind.MaxExpansionsExceeded = 2 -> System.Text.Xml.BuildTools.MavenInterpolationFailureKind
+System.Text.Xml.BuildTools.MavenInterpolationFailureKind.MaxOutputLengthExceeded = 3 -> System.Text.Xml.BuildTools.MavenInterpolationFailureKind
+System.Text.Xml.BuildTools.MavenInterpolationFailureKind.UnresolvedProperty = 4 -> System.Text.Xml.BuildTools.MavenInterpolationFailureKind
+System.Text.Xml.BuildTools.MavenInterpolationOptions
+System.Text.Xml.BuildTools.MavenInterpolationOptions.Equals(System.Text.Xml.BuildTools.MavenInterpolationOptions other) -> bool
+System.Text.Xml.BuildTools.MavenInterpolationOptions.FailOnUnresolved.get -> bool
+System.Text.Xml.BuildTools.MavenInterpolationOptions.FailOnUnresolved.init -> void
+System.Text.Xml.BuildTools.MavenInterpolationOptions.MavenInterpolationOptions() -> void
+System.Text.Xml.BuildTools.MavenInterpolationOptions.MaxDepth.get -> int
+System.Text.Xml.BuildTools.MavenInterpolationOptions.MaxDepth.init -> void
+System.Text.Xml.BuildTools.MavenInterpolationOptions.MaxExpansions.get -> int
+System.Text.Xml.BuildTools.MavenInterpolationOptions.MaxExpansions.init -> void
+System.Text.Xml.BuildTools.MavenInterpolationOptions.MaxOutputLength.get -> int
+System.Text.Xml.BuildTools.MavenInterpolationOptions.MaxOutputLength.init -> void
+System.Text.Xml.BuildTools.MavenParentReference
+System.Text.Xml.BuildTools.MavenParentReference.<Clone>$() -> System.Text.Xml.BuildTools.MavenParentReference!
+System.Text.Xml.BuildTools.MavenParentReference.ArtifactId.get -> string?
+System.Text.Xml.BuildTools.MavenParentReference.ArtifactId.init -> void
+System.Text.Xml.BuildTools.MavenParentReference.Deconstruct(out string? GroupId, out string? ArtifactId, out string? Version, out string? RelativePath, out System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.MavenParentReference.Element.get -> System.Text.Xml.Trivia.XmlTriviaElement!
+System.Text.Xml.BuildTools.MavenParentReference.Element.init -> void
+System.Text.Xml.BuildTools.MavenParentReference.Equals(System.Text.Xml.BuildTools.MavenParentReference? other) -> bool
+System.Text.Xml.BuildTools.MavenParentReference.GroupId.get -> string?
+System.Text.Xml.BuildTools.MavenParentReference.GroupId.init -> void
+System.Text.Xml.BuildTools.MavenParentReference.MavenParentReference(string? GroupId, string? ArtifactId, string? Version, string? RelativePath, System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.MavenParentReference.RelativePath.get -> string?
+System.Text.Xml.BuildTools.MavenParentReference.RelativePath.init -> void
+System.Text.Xml.BuildTools.MavenParentReference.Version.get -> string?
+System.Text.Xml.BuildTools.MavenParentReference.Version.init -> void
+System.Text.Xml.BuildTools.MavenPomEditor
+System.Text.Xml.BuildTools.MavenPomEditor.AddModule(string! modulePath, System.Text.Xml.BuildTools.BuildPathContainmentPolicy? containment = null, string? pomRelativeDirectory = null) -> System.Text.Xml.BuildTools.MavenPomEditor!
+System.Text.Xml.BuildTools.MavenPomEditor.ArtifactId.get -> string?
+System.Text.Xml.BuildTools.MavenPomEditor.Dependencies.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.MavenDependency!>!
+System.Text.Xml.BuildTools.MavenPomEditor.Document.get -> System.Text.Xml.Trivia.XmlTriviaDocument!
+System.Text.Xml.BuildTools.MavenPomEditor.EditCount.get -> int
+System.Text.Xml.BuildTools.MavenPomEditor.GroupId.get -> string?
+System.Text.Xml.BuildTools.MavenPomEditor.ModelVersion.get -> string!
+System.Text.Xml.BuildTools.MavenPomEditor.Modules.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.BuildTools.MavenPomEditor.NamespaceUri.get -> string!
+System.Text.Xml.BuildTools.MavenPomEditor.Parent.get -> System.Text.Xml.BuildTools.MavenParentReference?
+System.Text.Xml.BuildTools.MavenPomEditor.Properties.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+System.Text.Xml.BuildTools.MavenPomEditor.RemoveModule(string! modulePath) -> System.Text.Xml.BuildTools.MavenPomEditor!
+System.Text.Xml.BuildTools.MavenPomEditor.Save(System.Buffers.IBufferWriter<byte>! destination) -> void
+System.Text.Xml.BuildTools.MavenPomEditor.SetDependencyVersion(string! groupId, string! artifactId, string! version) -> System.Text.Xml.BuildTools.MavenPomEditor!
+System.Text.Xml.BuildTools.MavenPomEditor.SetProperty(string! propertyName, string! value) -> System.Text.Xml.BuildTools.MavenPomEditor!
+System.Text.Xml.BuildTools.MavenPomEditor.SetVersion(string! version) -> System.Text.Xml.BuildTools.MavenPomEditor!
+System.Text.Xml.BuildTools.MavenPomEditor.ToUtf8Bytes() -> byte[]!
+System.Text.Xml.BuildTools.MavenPomEditor.ToXmlString() -> string!
+System.Text.Xml.BuildTools.MavenPomEditor.ValidatePaths(System.Text.Xml.BuildTools.BuildPathContainmentPolicy! containment, string? pomRelativeDirectory = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.BuildPathValidationResult>!
+System.Text.Xml.BuildTools.MavenPomEditor.Version.get -> string?
+System.Text.Xml.BuildTools.MavenPropertyInterpolator
+System.Text.Xml.BuildTools.MavenPropertyInterpolator.Interpolate(string! input) -> string!
+System.Text.Xml.BuildTools.MavenPropertyInterpolator.MavenPropertyInterpolator(System.Collections.Generic.IReadOnlyDictionary<string!, string!>! properties, System.Text.Xml.BuildTools.MavenInterpolationOptions options = default(System.Text.Xml.BuildTools.MavenInterpolationOptions)) -> void
+System.Text.Xml.BuildTools.MavenPropertyInterpolator.Options.get -> System.Text.Xml.BuildTools.MavenInterpolationOptions
+System.Text.Xml.BuildTools.MsBuildImportEntry
+System.Text.Xml.BuildTools.MsBuildImportEntry.<Clone>$() -> System.Text.Xml.BuildTools.MsBuildImportEntry!
+System.Text.Xml.BuildTools.MsBuildImportEntry.Condition.get -> string?
+System.Text.Xml.BuildTools.MsBuildImportEntry.Condition.init -> void
+System.Text.Xml.BuildTools.MsBuildImportEntry.Deconstruct(out string! Project, out string? Sdk, out string? Condition, out string? ParentCondition, out System.Text.Xml.Trivia.XmlTriviaElement! Element, out int Order) -> void
+System.Text.Xml.BuildTools.MsBuildImportEntry.Element.get -> System.Text.Xml.Trivia.XmlTriviaElement!
+System.Text.Xml.BuildTools.MsBuildImportEntry.Element.init -> void
+System.Text.Xml.BuildTools.MsBuildImportEntry.Equals(System.Text.Xml.BuildTools.MsBuildImportEntry? other) -> bool
+System.Text.Xml.BuildTools.MsBuildImportEntry.MsBuildImportEntry(string! Project, string? Sdk, string? Condition, string? ParentCondition, System.Text.Xml.Trivia.XmlTriviaElement! Element, int Order) -> void
+System.Text.Xml.BuildTools.MsBuildImportEntry.Order.get -> int
+System.Text.Xml.BuildTools.MsBuildImportEntry.Order.init -> void
+System.Text.Xml.BuildTools.MsBuildImportEntry.ParentCondition.get -> string?
+System.Text.Xml.BuildTools.MsBuildImportEntry.ParentCondition.init -> void
+System.Text.Xml.BuildTools.MsBuildImportEntry.Project.get -> string!
+System.Text.Xml.BuildTools.MsBuildImportEntry.Project.init -> void
+System.Text.Xml.BuildTools.MsBuildImportEntry.Sdk.get -> string?
+System.Text.Xml.BuildTools.MsBuildImportEntry.Sdk.init -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry
+System.Text.Xml.BuildTools.MsBuildItemEntry.<Clone>$() -> System.Text.Xml.BuildTools.MsBuildItemEntry!
+System.Text.Xml.BuildTools.MsBuildItemEntry.Condition.get -> string?
+System.Text.Xml.BuildTools.MsBuildItemEntry.Condition.init -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.Deconstruct(out string! ItemType, out string? Include, out string? Update, out string? Remove, out string? Version, out string? Condition, out string? ParentCondition, out System.Text.Xml.Trivia.XmlTriviaElement! Element, out int Order) -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.Element.get -> System.Text.Xml.Trivia.XmlTriviaElement!
+System.Text.Xml.BuildTools.MsBuildItemEntry.Element.init -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.Equals(System.Text.Xml.BuildTools.MsBuildItemEntry? other) -> bool
+System.Text.Xml.BuildTools.MsBuildItemEntry.Include.get -> string?
+System.Text.Xml.BuildTools.MsBuildItemEntry.Include.init -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.ItemType.get -> string!
+System.Text.Xml.BuildTools.MsBuildItemEntry.ItemType.init -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.MsBuildItemEntry(string! ItemType, string? Include, string? Update, string? Remove, string? Version, string? Condition, string? ParentCondition, System.Text.Xml.Trivia.XmlTriviaElement! Element, int Order) -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.Order.get -> int
+System.Text.Xml.BuildTools.MsBuildItemEntry.Order.init -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.ParentCondition.get -> string?
+System.Text.Xml.BuildTools.MsBuildItemEntry.ParentCondition.init -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.Remove.get -> string?
+System.Text.Xml.BuildTools.MsBuildItemEntry.Remove.init -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.Update.get -> string?
+System.Text.Xml.BuildTools.MsBuildItemEntry.Update.init -> void
+System.Text.Xml.BuildTools.MsBuildItemEntry.Version.get -> string?
+System.Text.Xml.BuildTools.MsBuildItemEntry.Version.init -> void
+System.Text.Xml.BuildTools.MsBuildProjectEditor
+System.Text.Xml.BuildTools.MsBuildProjectEditor.AddPackageReference(string! packageId, string? version = null, string? condition = null) -> System.Text.Xml.BuildTools.MsBuildProjectEditor!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.Document.get -> System.Text.Xml.Trivia.XmlTriviaDocument!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.EditCount.get -> int
+System.Text.Xml.BuildTools.MsBuildProjectEditor.GetImports() -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.MsBuildImportEntry!>!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.GetItems(string! itemType) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.MsBuildItemEntry!>!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.GetPackageReferences() -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.MsBuildItemEntry!>!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.GetPackageVersions() -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.MsBuildItemEntry!>!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.GetProjectReferences() -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.MsBuildItemEntry!>!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.GetProperties() -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.MsBuildPropertyEntry!>!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.IsDirectoryPackagesProps.get -> bool
+System.Text.Xml.BuildTools.MsBuildProjectEditor.RemovePackageReference(string! packageId, string? condition = null) -> System.Text.Xml.BuildTools.MsBuildProjectEditor!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.Save(System.Buffers.IBufferWriter<byte>! destination) -> void
+System.Text.Xml.BuildTools.MsBuildProjectEditor.SetImportProject(string! existingProject, string! newProject, System.Text.Xml.BuildTools.BuildPathContainmentPolicy? containment = null, string? projectRelativeDirectory = null) -> System.Text.Xml.BuildTools.MsBuildProjectEditor!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.SetPackageReferenceVersion(string! packageId, string! version, string? condition = null) -> System.Text.Xml.BuildTools.MsBuildProjectEditor!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.SetPackageVersion(string! packageId, string! version, string? condition = null) -> System.Text.Xml.BuildTools.MsBuildProjectEditor!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.SetProperty(string! name, string! value, string? condition = null) -> System.Text.Xml.BuildTools.MsBuildProjectEditor!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.ToUtf8Bytes() -> byte[]!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.ToXmlString() -> string!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.ValidateImports(System.Text.Xml.BuildTools.BuildPathContainmentPolicy! containment, string? projectRelativeDirectory = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.BuildPathValidationResult>!
+System.Text.Xml.BuildTools.MsBuildProjectEditor.ValidateProjectReferences(System.Text.Xml.BuildTools.BuildPathContainmentPolicy! containment, string? projectRelativeDirectory = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.BuildPathValidationResult>!
+System.Text.Xml.BuildTools.MsBuildPropertyEntry
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.<Clone>$() -> System.Text.Xml.BuildTools.MsBuildPropertyEntry!
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Condition.get -> string?
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Condition.init -> void
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Deconstruct(out string! Name, out string! Value, out string? Condition, out string? ParentCondition, out System.Text.Xml.Trivia.XmlTriviaElement! Element, out int Order) -> void
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Element.get -> System.Text.Xml.Trivia.XmlTriviaElement!
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Element.init -> void
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Equals(System.Text.Xml.BuildTools.MsBuildPropertyEntry? other) -> bool
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.MsBuildPropertyEntry(string! Name, string! Value, string? Condition, string? ParentCondition, System.Text.Xml.Trivia.XmlTriviaElement! Element, int Order) -> void
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Name.get -> string!
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Name.init -> void
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Order.get -> int
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Order.init -> void
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.ParentCondition.get -> string?
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.ParentCondition.init -> void
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Value.get -> string!
+System.Text.Xml.BuildTools.MsBuildPropertyEntry.Value.init -> void
+System.Text.Xml.BuildTools.NuspecDocument
+System.Text.Xml.BuildTools.NuspecDocument.AddFile(string! src, string! target, string? exclude = null, System.Text.Xml.BuildTools.BuildPathContainmentPolicy? containment = null, string? nuspecRelativeDirectory = null) -> System.Text.Xml.BuildTools.NuspecDocument!
+System.Text.Xml.BuildTools.NuspecDocument.Authors.get -> string?
+System.Text.Xml.BuildTools.NuspecDocument.Description.get -> string?
+System.Text.Xml.BuildTools.NuspecDocument.Document.get -> System.Text.Xml.Trivia.XmlTriviaDocument!
+System.Text.Xml.BuildTools.NuspecDocument.EditCount.get -> int
+System.Text.Xml.BuildTools.NuspecDocument.Files.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.NuspecFileEntry!>!
+System.Text.Xml.BuildTools.NuspecDocument.Id.get -> string?
+System.Text.Xml.BuildTools.NuspecDocument.NamespaceUri.get -> string!
+System.Text.Xml.BuildTools.NuspecDocument.RemoveFile(string! src) -> System.Text.Xml.BuildTools.NuspecDocument!
+System.Text.Xml.BuildTools.NuspecDocument.Save(System.Buffers.IBufferWriter<byte>! destination) -> void
+System.Text.Xml.BuildTools.NuspecDocument.SetDescription(string! description) -> System.Text.Xml.BuildTools.NuspecDocument!
+System.Text.Xml.BuildTools.NuspecDocument.SetMetadataValue(string! elementName, string! value) -> System.Text.Xml.BuildTools.NuspecDocument!
+System.Text.Xml.BuildTools.NuspecDocument.SetVersion(string! version) -> System.Text.Xml.BuildTools.NuspecDocument!
+System.Text.Xml.BuildTools.NuspecDocument.ToUtf8Bytes() -> byte[]!
+System.Text.Xml.BuildTools.NuspecDocument.ToXmlString() -> string!
+System.Text.Xml.BuildTools.NuspecDocument.ValidateFiles(System.Text.Xml.BuildTools.BuildPathContainmentPolicy! containment, string? nuspecRelativeDirectory = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.BuildPathValidationResult>!
+System.Text.Xml.BuildTools.NuspecDocument.Version.get -> string?
+System.Text.Xml.BuildTools.NuspecFileEntry
+System.Text.Xml.BuildTools.NuspecFileEntry.<Clone>$() -> System.Text.Xml.BuildTools.NuspecFileEntry!
+System.Text.Xml.BuildTools.NuspecFileEntry.Deconstruct(out string! Src, out string? Target, out string? Exclude, out System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.NuspecFileEntry.Element.get -> System.Text.Xml.Trivia.XmlTriviaElement!
+System.Text.Xml.BuildTools.NuspecFileEntry.Element.init -> void
+System.Text.Xml.BuildTools.NuspecFileEntry.Equals(System.Text.Xml.BuildTools.NuspecFileEntry? other) -> bool
+System.Text.Xml.BuildTools.NuspecFileEntry.Exclude.get -> string?
+System.Text.Xml.BuildTools.NuspecFileEntry.Exclude.init -> void
+System.Text.Xml.BuildTools.NuspecFileEntry.NuspecFileEntry(string! Src, string? Target, string? Exclude, System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.NuspecFileEntry.Src.get -> string!
+System.Text.Xml.BuildTools.NuspecFileEntry.Src.init -> void
+System.Text.Xml.BuildTools.NuspecFileEntry.Target.get -> string?
+System.Text.Xml.BuildTools.NuspecFileEntry.Target.init -> void
+System.Text.Xml.BuildTools.SlnxDocument
+System.Text.Xml.BuildTools.SlnxDocument.AddProject(string! projectPath, string? folderName = null, string? typeId = null, System.Text.Xml.BuildTools.BuildPathContainmentPolicy? containment = null) -> System.Text.Xml.BuildTools.SlnxDocument!
+System.Text.Xml.BuildTools.SlnxDocument.Document.get -> System.Text.Xml.Trivia.XmlTriviaDocument!
+System.Text.Xml.BuildTools.SlnxDocument.EditCount.get -> int
+System.Text.Xml.BuildTools.SlnxDocument.Folders.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.SlnxFolderEntry!>!
+System.Text.Xml.BuildTools.SlnxDocument.Projects.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.SlnxProjectEntry!>!
+System.Text.Xml.BuildTools.SlnxDocument.RemoveProject(string! projectPath) -> System.Text.Xml.BuildTools.SlnxDocument!
+System.Text.Xml.BuildTools.SlnxDocument.ReplaceProjectPath(string! oldPath, string! newPath, System.Text.Xml.BuildTools.BuildPathContainmentPolicy? containment = null) -> System.Text.Xml.BuildTools.SlnxDocument!
+System.Text.Xml.BuildTools.SlnxDocument.Save(System.Buffers.IBufferWriter<byte>! destination) -> void
+System.Text.Xml.BuildTools.SlnxDocument.ToUtf8Bytes() -> byte[]!
+System.Text.Xml.BuildTools.SlnxDocument.ToXmlString() -> string!
+System.Text.Xml.BuildTools.SlnxDocument.ValidateFilePaths(System.Text.Xml.BuildTools.BuildPathContainmentPolicy! containment) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.BuildPathValidationResult>!
+System.Text.Xml.BuildTools.SlnxDocument.ValidateProjectPaths(System.Text.Xml.BuildTools.BuildPathContainmentPolicy! containment) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.BuildPathValidationResult>!
+System.Text.Xml.BuildTools.SlnxFolderEntry
+System.Text.Xml.BuildTools.SlnxFolderEntry.<Clone>$() -> System.Text.Xml.BuildTools.SlnxFolderEntry!
+System.Text.Xml.BuildTools.SlnxFolderEntry.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.SlnxProjectEntry!>! Projects, out System.Collections.Generic.IReadOnlyList<string!>! Files, out System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.SlnxFolderEntry.Element.get -> System.Text.Xml.Trivia.XmlTriviaElement!
+System.Text.Xml.BuildTools.SlnxFolderEntry.Element.init -> void
+System.Text.Xml.BuildTools.SlnxFolderEntry.Equals(System.Text.Xml.BuildTools.SlnxFolderEntry? other) -> bool
+System.Text.Xml.BuildTools.SlnxFolderEntry.Files.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.BuildTools.SlnxFolderEntry.Files.init -> void
+System.Text.Xml.BuildTools.SlnxFolderEntry.Name.get -> string!
+System.Text.Xml.BuildTools.SlnxFolderEntry.Name.init -> void
+System.Text.Xml.BuildTools.SlnxFolderEntry.Projects.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.SlnxProjectEntry!>!
+System.Text.Xml.BuildTools.SlnxFolderEntry.Projects.init -> void
+System.Text.Xml.BuildTools.SlnxFolderEntry.SlnxFolderEntry(string! Name, System.Collections.Generic.IReadOnlyList<System.Text.Xml.BuildTools.SlnxProjectEntry!>! Projects, System.Collections.Generic.IReadOnlyList<string!>! Files, System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.SlnxProjectEntry
+System.Text.Xml.BuildTools.SlnxProjectEntry.<Clone>$() -> System.Text.Xml.BuildTools.SlnxProjectEntry!
+System.Text.Xml.BuildTools.SlnxProjectEntry.Deconstruct(out string! Path, out string? FolderName, out string? TypeId, out System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.SlnxProjectEntry.Element.get -> System.Text.Xml.Trivia.XmlTriviaElement!
+System.Text.Xml.BuildTools.SlnxProjectEntry.Element.init -> void
+System.Text.Xml.BuildTools.SlnxProjectEntry.Equals(System.Text.Xml.BuildTools.SlnxProjectEntry? other) -> bool
+System.Text.Xml.BuildTools.SlnxProjectEntry.FolderName.get -> string?
+System.Text.Xml.BuildTools.SlnxProjectEntry.FolderName.init -> void
+System.Text.Xml.BuildTools.SlnxProjectEntry.Path.get -> string!
+System.Text.Xml.BuildTools.SlnxProjectEntry.Path.init -> void
+System.Text.Xml.BuildTools.SlnxProjectEntry.SlnxProjectEntry(string! Path, string? FolderName, string? TypeId, System.Text.Xml.Trivia.XmlTriviaElement! Element) -> void
+System.Text.Xml.BuildTools.SlnxProjectEntry.TypeId.get -> string?
+System.Text.Xml.BuildTools.SlnxProjectEntry.TypeId.init -> void
+const System.Text.Xml.BuildTools.MavenInterpolationOptions.DefaultMaxDepth = 16 -> int
+const System.Text.Xml.BuildTools.MavenInterpolationOptions.DefaultMaxExpansions = 256 -> int
+const System.Text.Xml.BuildTools.MavenInterpolationOptions.DefaultMaxOutputLength = 16384 -> int
+const System.Text.Xml.BuildTools.MavenPomEditor.Pom400Namespace = "http://maven.apache.org/POM/4.0.0" -> string!
+const System.Text.Xml.BuildTools.MavenPomEditor.Pom410Namespace = "http://maven.apache.org/POM/4.1.0" -> string!
+const System.Text.Xml.BuildTools.NuspecDocument.Nuspec201305Namespace = "http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd" -> string!
+override System.Text.Xml.BuildTools.BuildPathValidationResult.GetHashCode() -> int
+override System.Text.Xml.BuildTools.MavenDependency.Equals(object? obj) -> bool
+override System.Text.Xml.BuildTools.MavenDependency.GetHashCode() -> int
+override System.Text.Xml.BuildTools.MavenDependency.ToString() -> string!
+override System.Text.Xml.BuildTools.MavenInterpolationOptions.GetHashCode() -> int
+override System.Text.Xml.BuildTools.MavenParentReference.Equals(object? obj) -> bool
+override System.Text.Xml.BuildTools.MavenParentReference.GetHashCode() -> int
+override System.Text.Xml.BuildTools.MavenParentReference.ToString() -> string!
+override System.Text.Xml.BuildTools.MsBuildImportEntry.Equals(object? obj) -> bool
+override System.Text.Xml.BuildTools.MsBuildImportEntry.GetHashCode() -> int
+override System.Text.Xml.BuildTools.MsBuildImportEntry.ToString() -> string!
+override System.Text.Xml.BuildTools.MsBuildItemEntry.Equals(object? obj) -> bool
+override System.Text.Xml.BuildTools.MsBuildItemEntry.GetHashCode() -> int
+override System.Text.Xml.BuildTools.MsBuildItemEntry.ToString() -> string!
+override System.Text.Xml.BuildTools.MsBuildPropertyEntry.Equals(object? obj) -> bool
+override System.Text.Xml.BuildTools.MsBuildPropertyEntry.GetHashCode() -> int
+override System.Text.Xml.BuildTools.MsBuildPropertyEntry.ToString() -> string!
+override System.Text.Xml.BuildTools.NuspecFileEntry.Equals(object? obj) -> bool
+override System.Text.Xml.BuildTools.NuspecFileEntry.GetHashCode() -> int
+override System.Text.Xml.BuildTools.NuspecFileEntry.ToString() -> string!
+override System.Text.Xml.BuildTools.SlnxFolderEntry.Equals(object? obj) -> bool
+override System.Text.Xml.BuildTools.SlnxFolderEntry.GetHashCode() -> int
+override System.Text.Xml.BuildTools.SlnxFolderEntry.ToString() -> string!
+override System.Text.Xml.BuildTools.SlnxProjectEntry.Equals(object? obj) -> bool
+override System.Text.Xml.BuildTools.SlnxProjectEntry.GetHashCode() -> int
+override System.Text.Xml.BuildTools.SlnxProjectEntry.ToString() -> string!
+static System.Text.Xml.BuildTools.BuildPathContainmentPolicy.ValidateLexical(string? path) -> System.Text.Xml.BuildTools.BuildPathValidationResult
+static System.Text.Xml.BuildTools.BuildPathValidationResult.operator !=(System.Text.Xml.BuildTools.BuildPathValidationResult left, System.Text.Xml.BuildTools.BuildPathValidationResult right) -> bool
+static System.Text.Xml.BuildTools.BuildPathValidationResult.operator ==(System.Text.Xml.BuildTools.BuildPathValidationResult left, System.Text.Xml.BuildTools.BuildPathValidationResult right) -> bool
+static System.Text.Xml.BuildTools.MavenDependency.operator !=(System.Text.Xml.BuildTools.MavenDependency? left, System.Text.Xml.BuildTools.MavenDependency? right) -> bool
+static System.Text.Xml.BuildTools.MavenDependency.operator ==(System.Text.Xml.BuildTools.MavenDependency? left, System.Text.Xml.BuildTools.MavenDependency? right) -> bool
+static System.Text.Xml.BuildTools.MavenInterpolationOptions.operator !=(System.Text.Xml.BuildTools.MavenInterpolationOptions left, System.Text.Xml.BuildTools.MavenInterpolationOptions right) -> bool
+static System.Text.Xml.BuildTools.MavenInterpolationOptions.operator ==(System.Text.Xml.BuildTools.MavenInterpolationOptions left, System.Text.Xml.BuildTools.MavenInterpolationOptions right) -> bool
+static System.Text.Xml.BuildTools.MavenParentReference.operator !=(System.Text.Xml.BuildTools.MavenParentReference? left, System.Text.Xml.BuildTools.MavenParentReference? right) -> bool
+static System.Text.Xml.BuildTools.MavenParentReference.operator ==(System.Text.Xml.BuildTools.MavenParentReference? left, System.Text.Xml.BuildTools.MavenParentReference? right) -> bool
+static System.Text.Xml.BuildTools.MavenPomEditor.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.BuildTools.MavenPomEditor!
+static System.Text.Xml.BuildTools.MavenPomEditor.Parse(string! xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.BuildTools.MavenPomEditor!
+static System.Text.Xml.BuildTools.MavenPropertyInterpolator.FromPom(System.Text.Xml.BuildTools.MavenPomEditor! pom, System.Text.Xml.BuildTools.MavenInterpolationOptions options = default(System.Text.Xml.BuildTools.MavenInterpolationOptions)) -> System.Text.Xml.BuildTools.MavenPropertyInterpolator!
+static System.Text.Xml.BuildTools.MsBuildImportEntry.operator !=(System.Text.Xml.BuildTools.MsBuildImportEntry? left, System.Text.Xml.BuildTools.MsBuildImportEntry? right) -> bool
+static System.Text.Xml.BuildTools.MsBuildImportEntry.operator ==(System.Text.Xml.BuildTools.MsBuildImportEntry? left, System.Text.Xml.BuildTools.MsBuildImportEntry? right) -> bool
+static System.Text.Xml.BuildTools.MsBuildItemEntry.operator !=(System.Text.Xml.BuildTools.MsBuildItemEntry? left, System.Text.Xml.BuildTools.MsBuildItemEntry? right) -> bool
+static System.Text.Xml.BuildTools.MsBuildItemEntry.operator ==(System.Text.Xml.BuildTools.MsBuildItemEntry? left, System.Text.Xml.BuildTools.MsBuildItemEntry? right) -> bool
+static System.Text.Xml.BuildTools.MsBuildProjectEditor.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.BuildTools.MsBuildProjectEditor!
+static System.Text.Xml.BuildTools.MsBuildProjectEditor.Parse(string! xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.BuildTools.MsBuildProjectEditor!
+static System.Text.Xml.BuildTools.MsBuildProjectEditor.ParseFile(string! path, System.Text.Xml.BuildTools.BuildPathContainmentPolicy? containment = null, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.BuildTools.MsBuildProjectEditor!
+static System.Text.Xml.BuildTools.MsBuildPropertyEntry.operator !=(System.Text.Xml.BuildTools.MsBuildPropertyEntry? left, System.Text.Xml.BuildTools.MsBuildPropertyEntry? right) -> bool
+static System.Text.Xml.BuildTools.MsBuildPropertyEntry.operator ==(System.Text.Xml.BuildTools.MsBuildPropertyEntry? left, System.Text.Xml.BuildTools.MsBuildPropertyEntry? right) -> bool
+static System.Text.Xml.BuildTools.NuspecDocument.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.BuildTools.NuspecDocument!
+static System.Text.Xml.BuildTools.NuspecDocument.Parse(string! xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.BuildTools.NuspecDocument!
+static System.Text.Xml.BuildTools.NuspecFileEntry.operator !=(System.Text.Xml.BuildTools.NuspecFileEntry? left, System.Text.Xml.BuildTools.NuspecFileEntry? right) -> bool
+static System.Text.Xml.BuildTools.NuspecFileEntry.operator ==(System.Text.Xml.BuildTools.NuspecFileEntry? left, System.Text.Xml.BuildTools.NuspecFileEntry? right) -> bool
+static System.Text.Xml.BuildTools.SlnxDocument.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.BuildTools.SlnxDocument!
+static System.Text.Xml.BuildTools.SlnxDocument.Parse(string! xml, System.Text.Xml.Trivia.XmlTriviaOptions options = default(System.Text.Xml.Trivia.XmlTriviaOptions)) -> System.Text.Xml.BuildTools.SlnxDocument!
+static System.Text.Xml.BuildTools.SlnxFolderEntry.operator !=(System.Text.Xml.BuildTools.SlnxFolderEntry? left, System.Text.Xml.BuildTools.SlnxFolderEntry? right) -> bool
+static System.Text.Xml.BuildTools.SlnxFolderEntry.operator ==(System.Text.Xml.BuildTools.SlnxFolderEntry? left, System.Text.Xml.BuildTools.SlnxFolderEntry? right) -> bool
+static System.Text.Xml.BuildTools.SlnxProjectEntry.operator !=(System.Text.Xml.BuildTools.SlnxProjectEntry? left, System.Text.Xml.BuildTools.SlnxProjectEntry? right) -> bool
+static System.Text.Xml.BuildTools.SlnxProjectEntry.operator ==(System.Text.Xml.BuildTools.SlnxProjectEntry? left, System.Text.Xml.BuildTools.SlnxProjectEntry? right) -> bool
+~override System.Text.Xml.BuildTools.BuildPathValidationResult.Equals(object obj) -> bool
+~override System.Text.Xml.BuildTools.BuildPathValidationResult.ToString() -> string
+~override System.Text.Xml.BuildTools.MavenInterpolationOptions.Equals(object obj) -> bool
+~override System.Text.Xml.BuildTools.MavenInterpolationOptions.ToString() -> string

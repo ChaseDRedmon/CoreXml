@@ -17,11 +17,13 @@
     <Project Path="src/System.Text.Xml.Json/System.Text.Xml.Json.csproj" />
     <Project Path="src/System.Text.Xml.Json.AspNetCore/System.Text.Xml.Json.AspNetCore.csproj" />
     <Project Path="src/System.Text.Xml.Linking/System.Text.Xml.Linking.csproj" />
+    <Project Path="src/System.Text.Xml.Localization/System.Text.Xml.Localization.csproj" />
     <Project Path="src/System.Net.Http.Xml/System.Net.Http.Xml.csproj" />
     <Project Path="src/System.Text.Xml/System.Text.Xml.csproj" />
     <Project Path="src/System.Text.Xml.Analyzers/System.Text.Xml.Analyzers.csproj" />
     <Project Path="src/System.Text.Xml.As4/System.Text.Xml.As4.csproj" />
     <Project Path="src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
+    <Project Path="src/System.Text.Xml.BuildTools/System.Text.Xml.BuildTools.csproj" />
     <Project Path="src/System.Text.Xml.Catalogs/System.Text.Xml.Catalogs.csproj" />
     <Project Path="src/System.Text.Xml.CodeFixes/System.Text.Xml.CodeFixes.csproj" />
     <Project Path="src/System.Text.Xml.CodeLists/System.Text.Xml.CodeLists.csproj" />
@@ -67,6 +69,7 @@
     <Project Path="tests/System.Text.Xml.Analyzers.Tests/System.Text.Xml.Analyzers.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.As4.Tests/System.Text.Xml.As4.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.BuildTools.Tests/System.Text.Xml.BuildTools.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Catalogs.Tests/System.Text.Xml.Catalogs.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.CodeLists.Tests/System.Text.Xml.CodeLists.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj" />
@@ -92,6 +95,7 @@
     <Project Path="tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Json.AspNetCore.Tests/System.Text.Xml.Json.AspNetCore.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Linking.Tests/System.Text.Xml.Linking.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Localization.Tests/System.Text.Xml.Localization.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Media.Broadcast.Tests/System.Text.Xml.Media.Broadcast.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Media.Dash.Tests/System.Text.Xml.Media.Dash.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Media.Imf.Tests/System.Text.Xml.Media.Imf.Tests.csproj" />
@@ -119,6 +123,7 @@
     <Project Path="benchmarks/System.Text.Xml.Saml2.Benchmarks/System.Text.Xml.Saml2.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.As4.Benchmarks/System.Text.Xml.As4.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.BuildTools.Benchmarks/System.Text.Xml.BuildTools.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Catalogs.Benchmarks/System.Text.Xml.Catalogs.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.DtdInfoset.Benchmarks/System.Text.Xml.DtdInfoset.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.EnterpriseB2B.Benchmarks/System.Text.Xml.EnterpriseB2B.Benchmarks.csproj" />

@@ -16,6 +16,8 @@
     <StxAspNetCoreAssembly Condition="'$(StxAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.AspNetCore.dll</StxAspNetCoreAssembly>
     <StxXPathAssembly Condition="'$(StxXPathAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.XPath/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.XPath.dll</StxXPathAssembly>
     <StxTriviaAssembly Condition="'$(StxTriviaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Trivia/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Trivia.dll</StxTriviaAssembly>
+    <StxBuildToolsAssembly Condition="'$(StxBuildToolsAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.BuildTools/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.BuildTools.dll</StxBuildToolsAssembly>
+    <StxLocalizationAssembly Condition="'$(StxLocalizationAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Localization/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Localization.dll</StxLocalizationAssembly>
     <StxXPath2Assembly Condition="'$(StxXPath2Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.XPath2/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.XPath2.dll</StxXPath2Assembly>
     <StxCryptographyAssembly Condition="'$(StxCryptographyAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.dll</StxCryptographyAssembly>
     <StxXadesAssembly Condition="'$(StxXadesAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography.XAdES/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.XAdES.dll</StxXadesAssembly>
@@ -76,6 +78,8 @@
     <Reference Include="System.Text.Xml.AspNetCore" HintPath="$(StxAspNetCoreAssembly)" />
     <Reference Include="System.Text.Xml.XPath" HintPath="$(StxXPathAssembly)" />
     <Reference Include="System.Text.Xml.Trivia" HintPath="$(StxTriviaAssembly)" />
+    <Reference Include="System.Text.Xml.BuildTools" HintPath="$(StxBuildToolsAssembly)" />
+    <Reference Include="System.Text.Xml.Localization" HintPath="$(StxLocalizationAssembly)" />
     <Reference Include="System.Text.Xml.XPath2" HintPath="$(StxXPath2Assembly)" />
     <Reference Include="System.Text.Xml.Cryptography" HintPath="$(StxCryptographyAssembly)" />
     <Reference Include="System.Text.Xml.Cryptography.XAdES" HintPath="$(StxXadesAssembly)" />
@@ -132,6 +136,7 @@
     <Compile Include="Cases/aot-gate-s4-5.cs" />
     <Compile Include="Cases/aot-gate-s4-6.cs" />
     <Compile Include="Cases/aot-gate-s4-7.cs" />
+    <Compile Include="Cases/aot-gate-s4-8.cs" />
   </ItemGroup>
   <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
     <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />
@@ -141,6 +146,8 @@
     <Error Condition="!Exists('$(StxAspNetCoreAssembly)')" Text="Selected System.Text.Xml.AspNetCore DLL is missing." />
     <Error Condition="!Exists('$(StxXPathAssembly)')" Text="Selected System.Text.Xml.XPath DLL is missing." />
     <Error Condition="!Exists('$(StxTriviaAssembly)')" Text="Selected System.Text.Xml.Trivia DLL is missing." />
+    <Error Condition="!Exists('$(StxBuildToolsAssembly)')" Text="Selected System.Text.Xml.BuildTools DLL is missing." />
+    <Error Condition="!Exists('$(StxLocalizationAssembly)')" Text="Selected System.Text.Xml.Localization DLL is missing." />
     <Error Condition="!Exists('$(StxXPath2Assembly)')" Text="Selected System.Text.Xml.XPath2 DLL is missing." />
     <Error Condition="!Exists('$(StxCryptographyAssembly)')" Text="Selected System.Text.Xml.Cryptography DLL is missing." />
     <Error Condition="!Exists('$(StxXadesAssembly)')" Text="Selected System.Text.Xml.Cryptography.XAdES DLL is missing." />
