@@ -1,0 +1,81 @@
+#nullable enable
+System.Text.Xml.Niem.NiemConformanceTargetValidator
+static System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(System.ReadOnlySpan<byte> xsdUtf8, System.Text.Xml.Niem.NiemVersion expectedVersion = System.Text.Xml.Niem.NiemVersion.Unknown) -> System.Text.Xml.Niem.NiemValidationResult!
+static System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(System.Text.Xml.Dom.XmlDocument! xsdDocument, System.Text.Xml.Niem.NiemVersion expectedVersion = System.Text.Xml.Niem.NiemVersion.Unknown) -> System.Text.Xml.Niem.NiemValidationResult!
+static System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(string! xsdXml, System.Text.Xml.Niem.NiemVersion expectedVersion = System.Text.Xml.Niem.NiemVersion.Unknown) -> System.Text.Xml.Niem.NiemValidationResult!
+System.Text.Xml.Niem.NiemConstants
+const System.Text.Xml.Niem.NiemConstants.Ctas30Namespace = "http://release.niem.gov/niem/conformanceTargets/3.0/" -> string!
+const System.Text.Xml.Niem.NiemConstants.Ctas60Namespace = "https://docs.oasis-open.org/niemopen/ns/specification/conformanceTargets/6.0/" -> string!
+const System.Text.Xml.Niem.NiemConstants.CtasTargetExt52 = "http://reference.niem.gov/niem/specification/naming-and-design-rules/5.0/#ExtensionSchemaDocument" -> string!
+const System.Text.Xml.Niem.NiemConstants.CtasTargetExt60 = "https://docs.oasis-open.org/niemopen/ns/specification/NDR/6.0/#ExtensionSchemaDocument" -> string!
+const System.Text.Xml.Niem.NiemConstants.CtasTargetRef52 = "http://reference.niem.gov/niem/specification/naming-and-design-rules/5.0/#ReferenceSchemaDocument" -> string!
+const System.Text.Xml.Niem.NiemConstants.CtasTargetRef60 = "https://docs.oasis-open.org/niemopen/ns/specification/NDR/6.0/#ReferenceSchemaDocument" -> string!
+const System.Text.Xml.Niem.NiemConstants.CtasTargetSubset52 = "http://reference.niem.gov/niem/specification/naming-and-design-rules/5.0/#SubsetSchemaDocument" -> string!
+const System.Text.Xml.Niem.NiemConstants.CtasTargetSubset60 = "https://docs.oasis-open.org/niemopen/ns/specification/NDR/6.0/#SubsetSchemaDocument" -> string!
+const System.Text.Xml.Niem.NiemConstants.Niem52CoreNamespace = "http://release.niem.gov/niem/niem-core/5.0/" -> string!
+const System.Text.Xml.Niem.NiemConstants.Niem52StructuresNamespace = "http://release.niem.gov/niem/structures/5.0/" -> string!
+const System.Text.Xml.Niem.NiemConstants.Niem60CoreNamespace = "https://docs.oasis-open.org/niemopen/ns/model/niem-core/6.0/" -> string!
+const System.Text.Xml.Niem.NiemConstants.Niem60StructuresNamespace = "https://docs.oasis-open.org/niemopen/ns/model/structures/6.0/" -> string!
+const System.Text.Xml.Niem.NiemConstants.XsdNamespace = "http://www.w3.org/2001/XMLSchema" -> string!
+System.Text.Xml.Niem.NiemDiagnostic
+System.Text.Xml.Niem.NiemDiagnostic.<Clone>$() -> System.Text.Xml.Niem.NiemDiagnostic!
+System.Text.Xml.Niem.NiemDiagnostic.Code.get -> string!
+System.Text.Xml.Niem.NiemDiagnostic.Code.init -> void
+System.Text.Xml.Niem.NiemDiagnostic.Deconstruct(out string! Code, out System.Text.Xml.Niem.NiemDiagnosticSeverity Severity, out string! Location, out string! Message) -> void
+System.Text.Xml.Niem.NiemDiagnostic.Equals(System.Text.Xml.Niem.NiemDiagnostic? other) -> bool
+System.Text.Xml.Niem.NiemDiagnostic.Location.get -> string!
+System.Text.Xml.Niem.NiemDiagnostic.Location.init -> void
+System.Text.Xml.Niem.NiemDiagnostic.Message.get -> string!
+System.Text.Xml.Niem.NiemDiagnostic.Message.init -> void
+System.Text.Xml.Niem.NiemDiagnostic.NiemDiagnostic(string! Code, System.Text.Xml.Niem.NiemDiagnosticSeverity Severity, string! Location, string! Message) -> void
+System.Text.Xml.Niem.NiemDiagnostic.Severity.get -> System.Text.Xml.Niem.NiemDiagnosticSeverity
+System.Text.Xml.Niem.NiemDiagnostic.Severity.init -> void
+override System.Text.Xml.Niem.NiemDiagnostic.Equals(object? obj) -> bool
+override System.Text.Xml.Niem.NiemDiagnostic.GetHashCode() -> int
+override System.Text.Xml.Niem.NiemDiagnostic.ToString() -> string!
+static System.Text.Xml.Niem.NiemDiagnostic.operator !=(System.Text.Xml.Niem.NiemDiagnostic? left, System.Text.Xml.Niem.NiemDiagnostic? right) -> bool
+static System.Text.Xml.Niem.NiemDiagnostic.operator ==(System.Text.Xml.Niem.NiemDiagnostic? left, System.Text.Xml.Niem.NiemDiagnostic? right) -> bool
+System.Text.Xml.Niem.NiemDiagnosticSeverity
+System.Text.Xml.Niem.NiemDiagnosticSeverity.Error = 0 -> System.Text.Xml.Niem.NiemDiagnosticSeverity
+System.Text.Xml.Niem.NiemDiagnosticSeverity.Information = 2 -> System.Text.Xml.Niem.NiemDiagnosticSeverity
+System.Text.Xml.Niem.NiemDiagnosticSeverity.Warning = 1 -> System.Text.Xml.Niem.NiemDiagnosticSeverity
+System.Text.Xml.Niem.NiemIepdOptions
+System.Text.Xml.Niem.NiemIepdOptions.CatalogRelativePath.get -> string?
+System.Text.Xml.Niem.NiemIepdOptions.CatalogRelativePath.set -> void
+System.Text.Xml.Niem.NiemIepdOptions.MaxCatalogBytes.get -> int
+System.Text.Xml.Niem.NiemIepdOptions.MaxCatalogBytes.set -> void
+System.Text.Xml.Niem.NiemIepdOptions.MaxCompressionRatio.get -> double
+System.Text.Xml.Niem.NiemIepdOptions.MaxCompressionRatio.set -> void
+System.Text.Xml.Niem.NiemIepdOptions.MaxDepth.get -> int
+System.Text.Xml.Niem.NiemIepdOptions.MaxDepth.set -> void
+System.Text.Xml.Niem.NiemIepdOptions.MaxEntries.get -> int
+System.Text.Xml.Niem.NiemIepdOptions.MaxEntries.set -> void
+System.Text.Xml.Niem.NiemIepdOptions.MaxSchemaBytes.get -> long
+System.Text.Xml.Niem.NiemIepdOptions.MaxSchemaBytes.set -> void
+System.Text.Xml.Niem.NiemIepdOptions.MaxTotalBytes.get -> long
+System.Text.Xml.Niem.NiemIepdOptions.MaxTotalBytes.set -> void
+System.Text.Xml.Niem.NiemIepdOptions.NiemIepdOptions() -> void
+System.Text.Xml.Niem.NiemIepdPackage
+System.Text.Xml.Niem.NiemIepdPackage.Catalog.get -> System.Text.Xml.Catalogs.XmlCatalog!
+System.Text.Xml.Niem.NiemIepdPackage.CompileSchema(string! entrySchemaPath, System.Text.Xml.Schema.XmlSchemaCompilationOptions? options = null) -> System.Text.Xml.Schema.XmlCompiledSchema!
+System.Text.Xml.Niem.NiemIepdPackage.MetadataXml.get -> System.ReadOnlyMemory<byte>?
+System.Text.Xml.Niem.NiemIepdPackage.SamplePaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Niem.NiemIepdPackage.SchemaPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Niem.NiemIepdPackage.TryReadResource(string! relativePath, out System.ReadOnlyMemory<byte> bytes) -> bool
+System.Text.Xml.Niem.NiemIepdPackage.ValidateAllSchemas(System.Text.Xml.Niem.NiemVersion expectedVersion = System.Text.Xml.Niem.NiemVersion.Unknown) -> System.Text.Xml.Niem.NiemValidationResult!
+System.Text.Xml.Niem.NiemIepdPackage.ValidateInstance(string! entrySchemaPath, System.ReadOnlySpan<byte> instanceUtf8, System.Text.Xml.Schema.XmlSchemaValidationOptions? options = null) -> System.Text.Xml.Schema.XmlSchemaValidationResult!
+System.Text.Xml.Niem.NiemIepdPackage.Version.get -> System.Text.Xml.Niem.NiemVersion
+System.Text.Xml.Niem.NiemIepdReader
+static System.Text.Xml.Niem.NiemIepdReader.ReadFromDirectory(string! rootDirectory, System.Text.Xml.Niem.NiemIepdOptions? options = null) -> System.Text.Xml.Niem.NiemIepdPackage!
+static System.Text.Xml.Niem.NiemIepdReader.ReadFromZip(System.IO.Stream! zipStream, System.Text.Xml.Niem.NiemIepdOptions? options = null, bool leaveOpen = false) -> System.Text.Xml.Niem.NiemIepdPackage!
+System.Text.Xml.Niem.NiemValidationResult
+System.Text.Xml.Niem.NiemValidationResult.ConformanceTargets.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Niem.NiemValidationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Niem.NiemDiagnostic!>!
+System.Text.Xml.Niem.NiemValidationResult.IsValid.get -> bool
+System.Text.Xml.Niem.NiemValidationResult.SchemasChecked.get -> int
+System.Text.Xml.Niem.NiemValidationResult.Version.get -> System.Text.Xml.Niem.NiemVersion
+System.Text.Xml.Niem.NiemValidationResult.NiemValidationResult(System.Text.Xml.Niem.NiemVersion version, System.Collections.Generic.IReadOnlyList<string!>! conformanceTargets, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Niem.NiemDiagnostic!>! diagnostics, int schemasChecked = 1) -> void
+System.Text.Xml.Niem.NiemVersion
+System.Text.Xml.Niem.NiemVersion.Niem52 = 1 -> System.Text.Xml.Niem.NiemVersion
+System.Text.Xml.Niem.NiemVersion.Niem60 = 2 -> System.Text.Xml.Niem.NiemVersion
+System.Text.Xml.Niem.NiemVersion.Unknown = 0 -> System.Text.Xml.Niem.NiemVersion
