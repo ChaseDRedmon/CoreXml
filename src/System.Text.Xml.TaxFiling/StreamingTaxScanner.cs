@@ -92,6 +92,7 @@ internal static class StreamingTaxScanner
         var scanner = new ScannerState(options, diagnostics, handler);
         int offset = 0;
         int count = 0;
+        int prevConsumed = -1;
         bool eof = false;
         long totalConsumed = 0;
         var readerOptions = new Utf8XmlReaderOptions
@@ -111,7 +112,7 @@ internal static class StreamingTaxScanner
             {
                 options.CancellationToken.ThrowIfCancellationRequested();
 
-                if (!eof && count < buffer.Length / 2)
+                if (!eof && (count < buffer.Length / 2 || (prevConsumed == 0 && count < buffer.Length)))
                 {
                     if (offset > 0)
                     {
@@ -129,7 +130,7 @@ internal static class StreamingTaxScanner
                         count += read;
                     }
                 }
-                else if (!eof && count == buffer.Length)
+                else if (!eof && count == buffer.Length && prevConsumed == 0)
                 {
                     int nextSize = Math.Min(buffer.Length * 2, MaxTokenBufferBytes);
                     if (nextSize <= buffer.Length)
@@ -162,6 +163,7 @@ internal static class StreamingTaxScanner
                 }
 
                 int consumed = ProcessChunk(buffer.AsSpan(offset, count), eof, ref state, readerOptions.Version, totalConsumed, ref scanner, out bool fatal);
+                prevConsumed = consumed;
                 offset += consumed;
                 count -= consumed;
                 totalConsumed += consumed;
@@ -326,6 +328,7 @@ internal static class StreamingTaxScanner
         int dot = utf8.IndexOf((byte)'.');
         int firstNonZero = -1;
         int lastNonZero = -1;
+        int lastNonZeroFracPos = 0;
         int digits = 0;
         for (int i = start; i < utf8.Length; i++)
         {
@@ -334,11 +337,14 @@ internal static class StreamingTaxScanner
             {
                 if (firstNonZero < 0) firstNonZero = digits;
                 lastNonZero = digits;
+                if (dot >= 0 && i > dot)
+                    lastNonZeroFracPos = i - dot;
             }
             digits++;
         }
 
-        return firstNonZero < 0 || (lastNonZero - firstNonZero + 1) <= 28;
+        if (firstNonZero < 0) return true;
+        return lastNonZeroFracPos <= 28 && (lastNonZero - firstNonZero + 1) <= 28;
     }
 
     internal static bool TryParseLongUtf8(ReadOnlySpan<byte> utf8, out long value)

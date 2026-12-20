@@ -218,6 +218,53 @@ public sealed class TaxFilingTests
         Assert.False(IrsMefValidator.ValidateManifest(xxe).IsValid);
     }
 
+    [Fact]
+    public void StreamingTaxScanner_HandlesSplitTokenInHalfToFullBufferWindow()
+    {
+        // With BufferSize=4096 and chunk size=3000 (in [2048, 4095]), a ~3200-byte attribute token forces consumed==0 before EOF.
+        string longRef = new('A', 3200);
+        string xml = ValidCrsV3.Replace("DE-2026-0001", longRef, StringComparison.Ordinal);
+        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
+        using var chunked = new TinyChunkStream(utf8, 3000);
+        TaxFilingValidationResult res = CrsV3Validator.Validate(chunked, new TaxFilingValidationOptions { BufferSize = 4096 });
+        Assert.True(res.IsValid, string.Join("; ", res.Diagnostics));
+        Assert.Equal(1, res.RecordCount);
+    }
+
+    [Fact]
+    public void TaxValidators_RejectScale29_EmptyElements_AndMissingReconciliationHeaders()
+    {
+        string crsScale29 = ValidCrsV3.Replace("1000.25", "0.00000000000000000000000000009", StringComparison.Ordinal);
+        TaxFilingValidationResult s29Res = CrsV3Validator.Validate(crsScale29);
+        Assert.False(s29Res.IsValid);
+        Assert.Contains(s29Res.Diagnostics, d => string.Equals(d.Code, "CRS-DECIMAL", StringComparison.Ordinal));
+
+        string crsEmptyBalance = ValidCrsV3.Replace("<AccountBalance currCode=\"EUR\">1000.25</AccountBalance>", "<AccountBalance currCode=\"EUR\"/>", StringComparison.Ordinal);
+        Assert.False(CrsV3Validator.Validate(crsEmptyBalance).IsValid);
+
+        string crsNoIndic = ValidCrsV3.Replace("<MessageTypeIndic>CRS701</MessageTypeIndic>", string.Empty, StringComparison.Ordinal);
+        TaxFilingValidationResult noIndicRes = CrsV3Validator.Validate(crsNoIndic);
+        Assert.False(noIndicRes.IsValid);
+        Assert.Contains(noIndicRes.Diagnostics, d => string.Equals(d.Code, "CRS-MSG-INDIC", StringComparison.Ordinal));
+
+        const string saftMissingGl = "<AuditFile xmlns=\"urn:OECD:StandardAuditFile-Tax:2.00\"><Header><AuditFileVersion>2.00</AuditFileVersion><AuditFileCountry>NO</AuditFileCountry><DefaultCurrencyCode>NOK</DefaultCurrencyCode></Header></AuditFile>";
+        TaxFilingValidationResult missGlRes = Saft20Validator.Validate(saftMissingGl);
+        Assert.False(missGlRes.IsValid);
+        Assert.Contains(missGlRes.Diagnostics, d => string.Equals(d.Code, "SAFT-GL-MISSING", StringComparison.Ordinal));
+
+        const string saftDupGl = "<AuditFile xmlns=\"urn:OECD:StandardAuditFile-Tax:2.00\"><Header><AuditFileVersion>2.00</AuditFileVersion></Header><GeneralLedgerEntries><NumberOfEntries>0</NumberOfEntries><TotalDebit>0.00</TotalDebit><TotalCredit>0.00</TotalCredit></GeneralLedgerEntries><GeneralLedgerEntries/></AuditFile>";
+        TaxFilingValidationResult dupGlRes = Saft20Validator.Validate(saftDupGl);
+        Assert.False(dupGlRes.IsValid);
+        Assert.Contains(dupGlRes.Diagnostics, d => string.Equals(d.Code, "SAFT-DUP-HEADER", StringComparison.Ordinal));
+
+        const string emptyManifest = "<IRSSubmissionManifest xmlns=\"http://www.irs.gov/efile\"><SubmissionId/><EFIN/><TaxYr/></IRSSubmissionManifest>";
+        TaxFilingValidationResult emRes = IrsMefValidator.ValidateManifest(emptyManifest);
+        Assert.False(emRes.IsValid);
+        Assert.Contains(emRes.Diagnostics, d => string.Equals(d.Code, "MEF-SUB-ID", StringComparison.Ordinal));
+        Assert.Contains(emRes.Diagnostics, d => string.Equals(d.Code, "MEF-EFIN", StringComparison.Ordinal));
+        Assert.Contains(emRes.Diagnostics, d => string.Equals(d.Code, "MEF-TAX-YR", StringComparison.Ordinal));
+    }
+
     private sealed class TinyChunkStream(byte[] data, int maxChunk) : Stream
     {
         private int _pos;

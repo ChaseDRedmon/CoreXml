@@ -36,6 +36,7 @@ internal static class EInvoicingDecimalEngine
         int dot = trimmed.IndexOf('.', StringComparison.Ordinal);
         int firstNonZero = -1;
         int lastNonZero = -1;
+        int lastNonZeroFracPos = 0;
         int digits = 0;
         for (int i = start; i < trimmed.Length; i++)
         {
@@ -45,11 +46,14 @@ internal static class EInvoicingDecimalEngine
             {
                 if (firstNonZero < 0) firstNonZero = digits;
                 lastNonZero = digits;
+                if (dot >= 0 && i > dot)
+                    lastNonZeroFracPos = i - dot;
             }
             digits++;
         }
 
-        return firstNonZero < 0 || (lastNonZero - firstNonZero + 1) <= 28;
+        if (firstNonZero < 0) return true;
+        return lastNonZeroFracPos <= 28 && (lastNonZero - firstNonZero + 1) <= 28;
     }
 
     internal static decimal RoundHalfToEven2(decimal value) =>
@@ -207,6 +211,8 @@ internal sealed class FindingCollector
 
         _findings.Add(new EInvoicingFinding(ruleId, severity, location, message));
     }
+
+    internal void MarkTruncated() => _truncated = true;
 
     internal void Add(EInvoicingFinding finding)
     {

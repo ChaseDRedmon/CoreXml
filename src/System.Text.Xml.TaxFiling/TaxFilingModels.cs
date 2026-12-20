@@ -1,5 +1,3 @@
-using System.Text.Xml.Schema;
-
 namespace System.Text.Xml.TaxFiling;
 
 /// <summary>Supported streaming tax-filing XML formats.</summary>
@@ -112,9 +110,6 @@ public sealed class TaxFilingValidationOptions
 
     /// <summary>Gets or sets the maximum decompression ratio permitted for IRS MeF ZIP entries.</summary>
     public double MaxZipCompressionRatio { get; set; } = 100.0;
-
-    /// <summary>Gets or sets an optional precompiled XSD schema used for supplementary validation.</summary>
-    public XmlCompiledSchema? CompiledSchema { get; set; }
 
     /// <summary>Gets or sets a cancellation token checked during streaming validation.</summary>
     public CancellationToken CancellationToken { get; set; }

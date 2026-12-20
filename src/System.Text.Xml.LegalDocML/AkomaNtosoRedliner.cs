@@ -51,8 +51,8 @@ public static class AkomaNtosoRedliner
         foreach (XmlTriviaElement el in triviaDoc.Root.Descendants())
         {
             XmlTriviaAttribute? eidAttr = el.GetAttribute("eId");
-            if (eidAttr is not null && !string.IsNullOrEmpty(eidAttr.DecodedValue))
-                byEid.TryAdd(eidAttr.DecodedValue, el);
+            if (eidAttr is not null && !string.IsNullOrEmpty(eidAttr.DecodedValue) && !byEid.TryAdd(eidAttr.DecodedValue, el))
+                throw new InvalidOperationException($"Duplicate eId '{eidAttr.DecodedValue}' in Akoma Ntoso document.");
         }
 
         var patcher = new XmlSpanPatcher(triviaDoc);
@@ -127,6 +127,13 @@ public static class AkomaNtosoRedliner
 
     private static string EscapeXml(string value)
     {
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (c < 0x20 && c is not ('\t' or '\r' or '\n'))
+                throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Redline text contains illegal XML 1.0 control character 0x{((int)c):X2}."), nameof(value));
+        }
+
         if (value.AsSpan().IndexOfAny(['&', '<', '>', '"', '\'']) < 0)
             return value;
 

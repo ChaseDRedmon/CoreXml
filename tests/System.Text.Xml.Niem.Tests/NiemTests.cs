@@ -130,6 +130,17 @@ public sealed class NiemTests
             string escape = Path.Combine(iepdDir, "xsd", "escape.xsd");
             File.CreateSymbolicLink(escape, Path.Combine(siblingDir, "secret.xsd"));
             Assert.Throws<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
+            File.Delete(escape);
+
+            // Symlink ancestor directory and link/../real_dir collapse bypass attempts must be refused before GetFullPath.
+            string symDir = Path.Combine(tempParent, "sym_iepd");
+            Directory.CreateSymbolicLink(symDir, iepdDir);
+            Assert.Throws<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(Path.Combine(symDir, "xsd")));
+            Assert.Throws<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(Path.Combine(symDir, "..", "iepd")));
+
+            // Ambiguous dual catalog files must be rejected.
+            File.WriteAllText(Path.Combine(iepdDir, "catalog.xml"), CatalogXml);
+            Assert.Throws<InvalidDataException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
         }
         finally
         {

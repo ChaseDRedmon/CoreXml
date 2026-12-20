@@ -66,8 +66,6 @@ System.Text.Xml.TaxFiling.TaxFilingValidationOptions.BufferSize.get -> int
 System.Text.Xml.TaxFiling.TaxFilingValidationOptions.BufferSize.set -> void
 System.Text.Xml.TaxFiling.TaxFilingValidationOptions.CancellationToken.get -> System.Threading.CancellationToken
 System.Text.Xml.TaxFiling.TaxFilingValidationOptions.CancellationToken.set -> void
-System.Text.Xml.TaxFiling.TaxFilingValidationOptions.CompiledSchema.get -> System.Text.Xml.Schema.XmlCompiledSchema?
-System.Text.Xml.TaxFiling.TaxFilingValidationOptions.CompiledSchema.set -> void
 System.Text.Xml.TaxFiling.TaxFilingValidationOptions.MaxAttributes.get -> int
 System.Text.Xml.TaxFiling.TaxFilingValidationOptions.MaxAttributes.set -> void
 System.Text.Xml.TaxFiling.TaxFilingValidationOptions.MaxDepth.get -> int

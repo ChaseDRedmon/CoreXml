@@ -168,6 +168,7 @@ public static class NiemIepdReader
         effective.Validate();
 
         RejectControlCharsAndUnc(rootDirectory);
+        InspectRawLexicalSegmentsForTraversalAndSymlinks(rootDirectory);
         string fullRoot = Path.GetFullPath(rootDirectory);
         RejectControlCharsAndUnc(fullRoot);
 
@@ -215,13 +216,13 @@ public static class NiemIepdReader
                     if (file.Length > effective.MaxSchemaBytes)
                         throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD entry '{file.Name}' exceeds MaxSchemaBytes ({effective.MaxSchemaBytes})."));
 
-                    totalBytes = checked(totalBytes + file.Length);
-                    if (totalBytes > effective.MaxTotalBytes)
+                    if (checked(totalBytes + file.Length) > effective.MaxTotalBytes)
                         throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD package exceeds MaxTotalBytes ({effective.MaxTotalBytes})."));
 
                     string rel = canonicalItem[rootWithSep.Length..].Replace('\\', '/');
                     ValidateRelativePath(rel);
-                    byte[] bytes = File.ReadAllBytes(canonicalItem);
+                    byte[] bytes = ReadBoundedFileBytes(canonicalItem, effective.MaxSchemaBytes, totalBytes, effective.MaxTotalBytes, out long bytesRead);
+                    totalBytes = checked(totalBytes + bytesRead);
                     if (!resources.TryAdd(rel, bytes))
                         throw new InvalidDataException($"Duplicate normalized IEPD entry '{rel}'.");
                 }
@@ -231,11 +232,39 @@ public static class NiemIepdReader
         return BuildPackage(resources, effective);
     }
 
+    private static byte[] ReadBoundedFileBytes(string path, long maxEntryBytes, long priorTotalBytes, long maxTotalBytes, out long bytesRead)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        long declared = fs.Length;
+        if (declared > maxEntryBytes)
+            throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD entry '{Path.GetFileName(path)}' exceeds MaxSchemaBytes ({maxEntryBytes})."));
+        if (checked(priorTotalBytes + declared) > maxTotalBytes)
+            throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD package exceeds MaxTotalBytes ({maxTotalBytes})."));
+
+        using var ms = new MemoryStream((int)Math.Min(declared, int.MaxValue));
+        byte[] chunk = new byte[Math.Min(16384, Math.Max(1, (int)Math.Min(declared, 16384)))];
+        long readTotal = 0;
+        int read;
+        while ((read = fs.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            readTotal += read;
+            if (readTotal > maxEntryBytes)
+                throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD entry '{Path.GetFileName(path)}' grew beyond MaxSchemaBytes ({maxEntryBytes})."));
+            if (checked(priorTotalBytes + readTotal) > maxTotalBytes)
+                throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD package grew beyond MaxTotalBytes ({maxTotalBytes})."));
+            ms.Write(chunk, 0, read);
+        }
+
+        bytesRead = readTotal;
+        return ms.ToArray();
+    }
+
     private static NiemIepdPackage BuildPackage(Dictionary<string, byte[]> resources, NiemIepdOptions options)
     {
         var schemaPaths = new List<string>();
         var samplePaths = new List<string>();
         ReadOnlyMemory<byte>? metadata = null;
+        string? metadataPath = null;
         string? catalogPath = null;
 
         foreach (KeyValuePair<string, byte[]> kvp in resources)
@@ -248,6 +277,9 @@ public static class NiemIepdReader
             else if (path.EndsWith("mpd-metadata.xml", StringComparison.OrdinalIgnoreCase) ||
                      path.EndsWith("iepd-metadata.xml", StringComparison.OrdinalIgnoreCase))
             {
+                if (metadataPath is not null)
+                    throw new InvalidDataException($"Duplicate IEPD metadata files detected: '{metadataPath}' and '{path}'.");
+                metadataPath = path;
                 metadata = kvp.Value;
             }
             else if (options.CatalogRelativePath is not null &&
@@ -259,7 +291,9 @@ public static class NiemIepdReader
                      (string.Equals(path, "xml-catalog.xml", StringComparison.OrdinalIgnoreCase) ||
                       string.Equals(path, "catalog.xml", StringComparison.OrdinalIgnoreCase)))
             {
-                catalogPath ??= path;
+                if (catalogPath is not null)
+                    throw new InvalidDataException($"Ambiguous IEPD catalog files detected: '{catalogPath}' and '{path}'.");
+                catalogPath = path;
             }
             else if (path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
             {
@@ -291,6 +325,47 @@ public static class NiemIepdReader
         }
 
         return new NiemIepdPackage(detected, catalog, resources, schemaPaths, samplePaths, metadata, options);
+    }
+
+    private static void InspectRawLexicalSegmentsForTraversalAndSymlinks(string rawPath)
+    {
+        bool isRooted = Path.IsPathRooted(rawPath);
+        string[] segments = rawPath.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        string current = isRooted && rawPath[0] is '/' or '\\'
+            ? Path.DirectorySeparatorChar.ToString()
+            : string.Empty;
+
+        for (int i = 0; i < segments.Length; i++)
+        {
+            string seg = segments[i];
+            if (string.Equals(seg, "..", StringComparison.Ordinal))
+                throw new UnauthorizedAccessException($"Traversal segments ('..') are prohibited in IEPD root path: '{rawPath}'.");
+
+            if (string.Equals(seg, ".", StringComparison.Ordinal))
+                continue;
+
+            current = current.Length == 0
+                ? (seg.Length == 2 && seg[1] == ':' ? seg + Path.DirectorySeparatorChar : seg)
+                : Path.Combine(current, seg);
+
+            // Inspect every lexical prefix before Path.GetFullPath can collapse symlinks or '..'.
+            FileSystemInfo info = Directory.Exists(current)
+                ? new DirectoryInfo(current)
+                : new FileInfo(current);
+            if (info.LinkTarget is not null)
+                throw new UnauthorizedAccessException($"Symlink component prohibited in IEPD root path: '{current}'.");
+
+            try
+            {
+                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    throw new UnauthorizedAccessException($"Reparse point component prohibited in IEPD root path: '{current}'.");
+            }
+            catch (FileNotFoundException ex)
+            {
+                if (info.LinkTarget is not null)
+                    throw new UnauthorizedAccessException($"Dangling symlink prohibited in IEPD root path: '{current}'.", ex);
+            }
+        }
     }
 
     private static void RejectControlCharsAndUnc(string path)

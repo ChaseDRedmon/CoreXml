@@ -311,4 +311,74 @@ public sealed class EInvoicingTests
         Assert.False(res.IsValid);
         Assert.Contains(res.Findings, f => f.RuleId is "XML-DTD-PROHIBITED" or "XML-SYNTAX");
     }
+
+    [Fact]
+    public void EInvoicing_RejectsScale29SilentRounding_AndInvalidCiiAndFpaTotals()
+    {
+        // Scale-29 decimal below decimal.MaxValue must not silently round to 0m.
+        string scale29 = BuildUblInvoice(line1Amt: "0.00000000000000000000000000009", line2Amt: "150.00");
+        EInvoicingValidationResult s29Res = PeppolBis3Profile.Validate(scale29);
+        Assert.False(s29Res.IsValid);
+        Assert.Contains(s29Res.Findings, f => string.Equals(f.RuleId, "BR-24", StringComparison.Ordinal));
+
+        // CII missing/non-decimal header totals must report findings cleanly.
+        const string badCii = """
+            <rsm:CrossIndustryInvoice
+              xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
+              xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100">
+              <rsm:ExchangedDocumentContext><ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>urn:cen.eu:en16931:2017</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>
+              <rsm:ExchangedDocument><ram:ID>FX-BAD</ram:ID><ram:TypeCode>380</ram:TypeCode></rsm:ExchangedDocument>
+              <rsm:SupplyChainTradeTransaction>
+                <ram:IncludedSupplyChainTradeLineItem><ram:SpecifiedLineTradeSettlement><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>10.00</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>
+                <ram:ApplicableHeaderTradeSettlement>
+                  <ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>
+                  <ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+                    <ram:LineTotalAmount>abc</ram:LineTotalAmount>
+                    <ram:TaxBasisTotalAmount>1e5</ram:TaxBasisTotalAmount>
+                    <ram:TaxTotalAmount>0.00000000000000000000000000009</ram:TaxTotalAmount>
+                    <ram:GrandTotalAmount>bad</ram:GrandTotalAmount>
+                  </ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+                </ram:ApplicableHeaderTradeSettlement>
+              </rsm:SupplyChainTradeTransaction>
+            </rsm:CrossIndustryInvoice>
+            """;
+        EInvoicingValidationResult ciiRes = FacturXXmlProfile.Validate(badCii);
+        Assert.False(ciiRes.IsValid);
+        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-12", StringComparison.Ordinal));
+        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-13", StringComparison.Ordinal));
+        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-14", StringComparison.Ordinal));
+        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-15", StringComparison.Ordinal));
+        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-CO-14", StringComparison.Ordinal));
+
+        // FatturaPA multi-body accumulation and invalid ImportoTotaleDocumento.
+        const string multiBodyFpa = """
+            <p:FatturaElettronica xmlns:p="http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2" versione="FPR12">
+              <FatturaElettronicaHeader/>
+              <FatturaElettronicaBody>
+                <DatiGenerali><DatiGeneraliDocumento><Divisa>EUR</Divisa><Data>2026-04-01</Data><ImportoTotaleDocumento>122.00</ImportoTotaleDocumento></DatiGeneraliDocumento></DatiGenerali>
+                <DatiBeniServizi>
+                  <DettaglioLinee><PrezzoUnitario>100.00</PrezzoUnitario><PrezzoTotale>100.00</PrezzoTotale></DettaglioLinee>
+                  <DatiRiepilogo><AliquotaIVA>22.00</AliquotaIVA><ImponibileImporto>100.00</ImponibileImporto><Imposta>22.00</Imposta></DatiRiepilogo>
+                </DatiBeniServizi>
+              </FatturaElettronicaBody>
+              <FatturaElettronicaBody>
+                <DatiGenerali><DatiGeneraliDocumento><Divisa>EUR</Divisa><Data>2026-04-02</Data><ImportoTotaleDocumento>61.00</ImportoTotaleDocumento></DatiGeneraliDocumento></DatiGenerali>
+                <DatiBeniServizi>
+                  <DettaglioLinee><PrezzoUnitario>50.00</PrezzoUnitario><PrezzoTotale>50.00</PrezzoTotale></DettaglioLinee>
+                  <DatiRiepilogo><AliquotaIVA>22.00</AliquotaIVA><ImponibileImporto>50.00</ImponibileImporto><Imposta>11.00</Imposta></DatiRiepilogo>
+                </DatiBeniServizi>
+              </FatturaElettronicaBody>
+            </p:FatturaElettronica>
+            """;
+        EInvoicingValidationResult mbOk = FatturaPa122Validator.Validate(multiBodyFpa);
+        Assert.True(mbOk.IsValid, string.Join("; ", mbOk.Findings));
+        Assert.Equal(150.00m, mbOk.TaxExclusiveAmount);
+        Assert.Equal(33.00m, mbOk.TaxAmount);
+        Assert.Equal(183.00m, mbOk.PayableAmount);
+
+        string badDocTotal = multiBodyFpa.Replace("<ImportoTotaleDocumento>61.00</ImportoTotaleDocumento>", "<ImportoTotaleDocumento>NOTNUM</ImportoTotaleDocumento>", StringComparison.Ordinal);
+        EInvoicingValidationResult mbBad = FatturaPa122Validator.Validate(badDocTotal);
+        Assert.False(mbBad.IsValid);
+        Assert.Contains(mbBad.Findings, f => string.Equals(f.RuleId, "FPA-DOC-TOTAL", StringComparison.Ordinal));
+    }
 }

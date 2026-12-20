@@ -345,9 +345,10 @@ public static class En16931Validator
                 ttCurrency = ttAmtEl.GetAttribute("currencyID") ?? string.Empty;
             }
 
-            if (ttCurrency.Length > 0 && !seenTaxCurrencies.Add(ttCurrency))
+            if (!seenTaxCurrencies.Add(ttCurrency))
             {
-                findings.Add("UBL-DUP-HEADER", EInvoicingSeverity.Error, $"{rootPath}/TaxTotal", $"Duplicate TaxTotal for currency '{ttCurrency}'.");
+                findings.Add("UBL-DUP-HEADER", EInvoicingSeverity.Error, $"{rootPath}/TaxTotal",
+                    ttCurrency.Length > 0 ? $"Duplicate TaxTotal for currency '{ttCurrency}'." : "Duplicate TaxTotal without currencyID.");
             }
 
             if (!EInvoicingDecimalEngine.TryParseExactDecimal(ttAmtText, out decimal ttAmt))
@@ -359,15 +360,18 @@ public static class En16931Validator
             if (taxTotalCount == 1)
             {
                 taxAmountTotal = ttAmt;
+            }
+
+            {
                 decimal subtotalTaxSum = 0m;
                 bool subtotalsValid = true;
                 int localSubtotals = 0;
 
                 foreach (XmlElementView sub in taxTotal.EnumerateElements("TaxSubtotal", cac))
                 {
-                    subtotalCount++;
+                    if (taxTotalCount == 1) subtotalCount++;
                     localSubtotals++;
-                    if (subtotalCount > options.MaxTaxSubtotals)
+                    if (taxTotalCount == 1 && subtotalCount > options.MaxTaxSubtotals)
                     {
                         findings.Add("XML-LIMIT", EInvoicingSeverity.Error, $"{rootPath}/TaxTotal/TaxSubtotal", string.Create(CultureInfo.InvariantCulture, $"TaxSubtotal count exceeds MaxTaxSubtotals ({options.MaxTaxSubtotals})."));
                         subtotalsValid = false;
@@ -471,17 +475,33 @@ public static class En16931Validator
             bool hasPayable = EInvoicingDecimalEngine.TryParseExactDecimal(lmtPayableText, out decimal parsedPayable);
 
             decimal allowTot = docAllowances;
-            if (lmtAllowCount > 0 && !EInvoicingDecimalEngine.TryParseExactDecimal(lmtAllowanceText, out allowTot))
+            if (lmtAllowCount > 0)
             {
-                findings.Add("BR-CO-11", EInvoicingSeverity.Error, $"{lmtPath}/AllowanceTotalAmount", "AllowanceTotalAmount must be a valid decimal.");
-                acValid = false;
+                if (!EInvoicingDecimalEngine.TryParseExactDecimal(lmtAllowanceText, out allowTot))
+                {
+                    findings.Add("BR-CO-11", EInvoicingSeverity.Error, $"{lmtPath}/AllowanceTotalAmount", "AllowanceTotalAmount must be a valid decimal.");
+                    acValid = false;
+                }
+                else if (acValid && Math.Abs(allowTot - EInvoicingDecimalEngine.RoundHalfToEven2(docAllowances)) > options.DecimalTolerance)
+                {
+                    findings.Add("BR-CO-11", EInvoicingSeverity.Error, $"{lmtPath}/AllowanceTotalAmount",
+                        string.Create(CultureInfo.InvariantCulture, $"AllowanceTotalAmount {allowTot:F2} does not equal sum of document allowances {docAllowances:F2}."));
+                }
             }
 
             decimal chargeTot = docCharges;
-            if (lmtChargeCount > 0 && !EInvoicingDecimalEngine.TryParseExactDecimal(lmtChargeText, out chargeTot))
+            if (lmtChargeCount > 0)
             {
-                findings.Add("BR-CO-12", EInvoicingSeverity.Error, $"{lmtPath}/ChargeTotalAmount", "ChargeTotalAmount must be a valid decimal.");
-                acValid = false;
+                if (!EInvoicingDecimalEngine.TryParseExactDecimal(lmtChargeText, out chargeTot))
+                {
+                    findings.Add("BR-CO-12", EInvoicingSeverity.Error, $"{lmtPath}/ChargeTotalAmount", "ChargeTotalAmount must be a valid decimal.");
+                    acValid = false;
+                }
+                else if (acValid && Math.Abs(chargeTot - EInvoicingDecimalEngine.RoundHalfToEven2(docCharges)) > options.DecimalTolerance)
+                {
+                    findings.Add("BR-CO-12", EInvoicingSeverity.Error, $"{lmtPath}/ChargeTotalAmount",
+                        string.Create(CultureInfo.InvariantCulture, $"ChargeTotalAmount {chargeTot:F2} does not equal sum of document charges {docCharges:F2}."));
+                }
             }
 
             decimal prepaid = 0m;
@@ -706,15 +726,30 @@ public static class En16931Validator
                     string? gtaText = EInvoicingDecimalEngine.GetSingleChildText(monEl, "GrandTotalAmount", ram, "/MonetarySummation", "CII-DUP-HEADER", findings, out _);
                     string? dpaText = EInvoicingDecimalEngine.GetSingleChildText(monEl, "DuePayableAmount", ram, "/MonetarySummation", "CII-DUP-HEADER", findings, out _);
 
-                    if (EInvoicingDecimalEngine.TryParseExactDecimal(ltaText, out decimal lta) && lineSumValid &&
-                        Math.Abs(lta - EInvoicingDecimalEngine.RoundHalfToEven2(lineSum)) > options.DecimalTolerance)
+                    if (!EInvoicingDecimalEngine.TryParseExactDecimal(ltaText, out decimal lta))
+                    {
+                        findings.Add("BR-12", EInvoicingSeverity.Error, "/MonetarySummation/LineTotalAmount", $"LineTotalAmount '{ltaText}' is missing or not an exact decimal.");
+                    }
+                    else if (lineSumValid && Math.Abs(lta - EInvoicingDecimalEngine.RoundHalfToEven2(lineSum)) > options.DecimalTolerance)
                     {
                         findings.Add("BR-CO-10", EInvoicingSeverity.Error, "/MonetarySummation/LineTotalAmount",
                             string.Create(CultureInfo.InvariantCulture, $"LineTotalAmount {lta:F2} does not equal sum of line totals {lineSum:F2}."));
                     }
 
-                    if (EInvoicingDecimalEngine.TryParseExactDecimal(tbtaText, out decimal tbta)) taxExcl = tbta;
-                    if (EInvoicingDecimalEngine.TryParseExactDecimal(ttaText, out decimal tta))
+                    if (!EInvoicingDecimalEngine.TryParseExactDecimal(tbtaText, out decimal tbta))
+                    {
+                        findings.Add("BR-13", EInvoicingSeverity.Error, "/MonetarySummation/TaxBasisTotalAmount", $"TaxBasisTotalAmount '{tbtaText}' is missing or not an exact decimal.");
+                    }
+                    else
+                    {
+                        taxExcl = tbta;
+                    }
+
+                    if (!EInvoicingDecimalEngine.TryParseExactDecimal(ttaText, out decimal tta))
+                    {
+                        findings.Add("BR-CO-14", EInvoicingSeverity.Error, "/MonetarySummation/TaxTotalAmount", $"TaxTotalAmount '{ttaText}' is missing or not an exact decimal.");
+                    }
+                    else
                     {
                         taxAmt = tta;
                         if (taxCount > 0 && taxSumValid && Math.Abs(tta - taxSum) > options.DecimalTolerance)
@@ -724,7 +759,11 @@ public static class En16931Validator
                         }
                     }
 
-                    if (EInvoicingDecimalEngine.TryParseExactDecimal(gtaText, out decimal gta))
+                    if (!EInvoicingDecimalEngine.TryParseExactDecimal(gtaText, out decimal gta))
+                    {
+                        findings.Add("BR-14", EInvoicingSeverity.Error, "/MonetarySummation/GrandTotalAmount", $"GrandTotalAmount '{gtaText}' is missing or not an exact decimal.");
+                    }
+                    else
                     {
                         taxIncl = gta;
                         if (taxExcl is decimal ex && taxAmt is decimal txAmt &&
@@ -736,7 +775,18 @@ public static class En16931Validator
                         }
                     }
 
-                    if (EInvoicingDecimalEngine.TryParseExactDecimal(dpaText, out decimal dpa)) payable = dpa;
+                    if (!EInvoicingDecimalEngine.TryParseExactDecimal(dpaText, out decimal dpa))
+                    {
+                        findings.Add("BR-15", EInvoicingSeverity.Error, "/MonetarySummation/DuePayableAmount", $"DuePayableAmount '{dpaText}' is missing or not an exact decimal.");
+                    }
+                    else
+                    {
+                        payable = dpa;
+                    }
+                }
+                else
+                {
+                    findings.Add("BR-12", EInvoicingSeverity.Error, "/ApplicableHeaderTradeSettlement/SpecifiedTradeSettlementHeaderMonetarySummation", "Header monetary summation is required.");
                 }
             }
         }
@@ -798,11 +848,12 @@ public static class En16931Validator
         string? currencyCode = null;
         decimal? taxExclTotal = null;
         decimal? taxTotal = null;
-        decimal? docTotal = null;
+        decimal? docTotalAccum = null;
 
         foreach (XmlElementView body in root.EnumerateElements("FatturaElettronicaBody", string.Empty))
         {
             options.CancellationToken.ThrowIfCancellationRequested();
+            decimal? bodyDocTotal = null;
             if (body.TryGetElement("DatiGenerali", out XmlElementView dg, string.Empty) &&
                 dg.TryGetElement("DatiGeneraliDocumento", out XmlElementView dgd, string.Empty))
             {
@@ -813,8 +864,21 @@ public static class En16931Validator
                 if (!EInvoicingDecimalEngine.IsValidCurrencyCode(currencyCode))
                     findings.Add("FPA-CCY", EInvoicingSeverity.Error, "/DatiGeneraliDocumento/Divisa", "Currency code must be 3 uppercase ISO 4217 letters.");
                 string? totalText = EInvoicingDecimalEngine.GetSingleChildText(dgd, "ImportoTotaleDocumento", string.Empty, "/DatiGeneraliDocumento", "FPA-DUP-FIELD", findings, out int totalCount);
-                if (totalCount > 0 && EInvoicingDecimalEngine.TryParseExactDecimal(totalText, out decimal parsedDocTot))
-                    docTotal = parsedDocTot;
+                if (totalCount > 0)
+                {
+                    if (!EInvoicingDecimalEngine.TryParseExactDecimal(totalText, out decimal parsedDocTot))
+                    {
+                        findings.Add("FPA-DOC-TOTAL", EInvoicingSeverity.Error, "/DatiGeneraliDocumento/ImportoTotaleDocumento", $"ImportoTotaleDocumento '{totalText}' is not a valid exact decimal.");
+                    }
+                    else
+                    {
+                        bodyDocTotal = parsedDocTot;
+                        if (EInvoicingDecimalEngine.TryAdd(docTotalAccum ?? 0m, parsedDocTot, out decimal nextDocAccum))
+                            docTotalAccum = nextDocAccum;
+                        else
+                            findings.Add("FPA-OVERFLOW", EInvoicingSeverity.Error, "/DatiGeneraliDocumento/ImportoTotaleDocumento", "Accumulated ImportoTotaleDocumento overflowed decimal range.");
+                    }
+                }
             }
 
             if (!body.TryGetElement("DatiBeniServizi", out XmlElementView dbs, string.Empty))
@@ -860,6 +924,8 @@ public static class En16931Validator
 
                 if (EInvoicingDecimalEngine.TryAdd(lineSum, lineTotal, out decimal nextSum))
                     lineSum = nextSum;
+                else
+                    findings.Add("FPA-OVERFLOW", EInvoicingSeverity.Error, "/DettaglioLinee/PrezzoTotale", "Sum of DettaglioLinee PrezzoTotale overflowed decimal range.");
             }
 
             decimal imponibileSum = 0m;
@@ -897,8 +963,13 @@ public static class En16931Validator
 
                 if (EInvoicingDecimalEngine.TryAdd(imponibileSum, imponibile, out decimal nextImp))
                     imponibileSum = nextImp;
+                else
+                    findings.Add("FPA-OVERFLOW", EInvoicingSeverity.Error, "/DatiRiepilogo/ImponibileImporto", "Sum of DatiRiepilogo ImponibileImporto overflowed decimal range.");
+
                 if (EInvoicingDecimalEngine.TryAdd(impostaSum, imposta, out decimal nextTax))
                     impostaSum = nextTax;
+                else
+                    findings.Add("FPA-OVERFLOW", EInvoicingSeverity.Error, "/DatiRiepilogo/Imposta", "Sum of DatiRiepilogo Imposta overflowed decimal range.");
             }
 
             if (lineCount > 0 && summaryCount > 0 && Math.Abs(lineSum - imponibileSum) > options.DecimalTolerance)
@@ -907,9 +978,17 @@ public static class En16931Validator
                     string.Create(CultureInfo.InvariantCulture, $"Sum of ImponibileImporto {imponibileSum:F2} does not equal sum of DettaglioLinee {lineSum:F2}."));
             }
 
-            taxExclTotal = imponibileSum;
-            taxTotal = impostaSum;
-            if (docTotal is decimal dt &&
+            if (EInvoicingDecimalEngine.TryAdd(taxExclTotal ?? 0m, imponibileSum, out decimal accExcl))
+                taxExclTotal = accExcl;
+            else
+                findings.Add("FPA-OVERFLOW", EInvoicingSeverity.Error, "/DatiRiepilogo/ImponibileImporto", "Accumulated tax-exclusive total overflowed decimal range.");
+
+            if (EInvoicingDecimalEngine.TryAdd(taxTotal ?? 0m, impostaSum, out decimal accTax))
+                taxTotal = accTax;
+            else
+                findings.Add("FPA-OVERFLOW", EInvoicingSeverity.Error, "/DatiRiepilogo/Imposta", "Accumulated VAT total overflowed decimal range.");
+
+            if (bodyDocTotal is decimal dt &&
                 EInvoicingDecimalEngine.TryAdd(imponibileSum, impostaSum, out decimal expectedDocTotal) &&
                 Math.Abs(dt - expectedDocTotal) > options.DecimalTolerance)
             {
@@ -927,7 +1006,7 @@ public static class En16931Validator
             taxExclTotal,
             taxTotal,
             taxExclTotal is decimal ex && taxTotal is decimal tx && EInvoicingDecimalEngine.TryAdd(ex, tx, out decimal incl) ? incl : null,
-            docTotal,
+            docTotalAccum,
             xadesResult,
             asicResult,
             findings.Truncated);
@@ -962,6 +1041,8 @@ public static class En16931Validator
         try
         {
             SchematronReport report = schema.Validate(document, options);
+            if (report.Truncated)
+                findings.MarkTruncated();
             for (int i = 0; i < report.Findings.Count; i++)
             {
                 SchematronFinding sf = report.Findings[i];

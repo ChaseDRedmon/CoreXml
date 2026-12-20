@@ -35,6 +35,8 @@ public sealed class LegalDocMLTests
     [InlineData("/akn/us/act/2024-99-99/1")]
     [InlineData("/akn/us/act/2024/1/en@2024")]
     [InlineData("/akn/us/act/2024/1\n")]
+    [InlineData("/akn/us/act/2024/1/eng@2025.xml~sec$bad")]
+    [InlineData("/akn/us/act/2024/1/eng@2025.xml~../x")]
     public void FrbrUri_RejectsInvalidOrExternalUris(string input)
     {
         Assert.False(FrbrUri.TryParse(input, out _));
@@ -110,5 +112,9 @@ public sealed class LegalDocMLTests
         Assert.False(doc.IsValid);
         Assert.Contains(doc.Diagnostics, d => d.Code is "AKN-DTD-PROHIBITED" or "AKN-SYNTAX");
         Assert.ThrowsAny<Exception>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(xxe), new AkomaNtosoAmendmentEdit("p_1", "c1", TemporalAmendmentKind.Repeal, null, null)));
+        const string aknDupEid = "<akomaNtoso xmlns=\"http://docs.oasis-open.org/legaldocml/ns/akn/3.0\"><act><body><section eId=\"dup\"/><section eId=\"dup\"/></body></act></akomaNtoso>";
+        Assert.Throws<InvalidOperationException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknDupEid), new AkomaNtosoAmendmentEdit("dup", "c1", TemporalAmendmentKind.Repeal, null, null)));
+        const string aknValid = "<akomaNtoso xmlns=\"http://docs.oasis-open.org/legaldocml/ns/akn/3.0\"><act><body><section eId=\"s1\"><content><p eId=\"p1\">ok</p></content></section></body></act></akomaNtoso>";
+        Assert.Throws<ArgumentException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknValid), new AkomaNtosoAmendmentEdit("p1", "c1", TemporalAmendmentKind.Insertion, null, "bad\x01text")));
     }
 }

@@ -378,7 +378,8 @@ public sealed class AkomaNtosoDocument
                         if (!string.IsNullOrEmpty(eid) &&
                             DateOnly.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly d))
                         {
-                            periodDates[eid] = d;
+                            if (!periodDates.TryAdd(eid, d))
+                                diagnostics.Add(new AkomaNtosoDiagnostic("AKN-DUP-EVENT", $"/meta/lifecycle/eventRef[@eId='{eid}']", $"Duplicate eventRef eId '{eid}'."));
                         }
                     }
                 }
@@ -394,8 +395,8 @@ public sealed class AkomaNtosoDocument
                             if (!string.IsNullOrEmpty(tgId) && !string.IsNullOrEmpty(startRef))
                             {
                                 string refKey = startRef[0] == '#' ? startRef[1..] : startRef;
-                                if (periodDates.TryGetValue(refKey, out DateOnly resolved))
-                                    periodDates[tgId] = resolved;
+                                if (periodDates.TryGetValue(refKey, out DateOnly resolved) && !periodDates.TryAdd(tgId, resolved))
+                                    diagnostics.Add(new AkomaNtosoDiagnostic("AKN-DUP-TEMPORAL", $"/meta/temporalData/temporalGroup[@eId='{tgId}']", $"Duplicate temporalGroup eId '{tgId}'."));
                             }
                         }
                     }

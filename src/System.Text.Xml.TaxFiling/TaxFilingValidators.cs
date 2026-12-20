@@ -59,6 +59,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
     }
 
     private LeafField _currentLeaf;
+    private bool _sawLeafText;
     private bool _rootSeen;
     private bool _rootRejected;
     private bool _messageSpecSeen;
@@ -122,6 +123,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
     {
         skipSubtree = false;
         _currentLeaf = LeafField.None;
+        _sawLeafText = false;
 
         if (depth == 1)
         {
@@ -330,6 +332,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
         if (_currentLeaf == LeafField.None)
             return;
 
+        _sawLeafText = true;
         ReadOnlySpan<byte> trimmed = StreamingTaxScanner.TrimAsciiWhitespace(utf8Text);
         switch (_currentLeaf)
         {
@@ -424,7 +427,10 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
 
     public void OnEndElement(int depth, long byteOffset)
     {
+        if (_currentLeaf != LeafField.None && !_sawLeafText)
+            OnText(ReadOnlySpan<byte>.Empty, depth, byteOffset);
         _currentLeaf = LeafField.None;
+        _sawLeafText = false;
         if (depth == 2)
         {
             _inMessageSpec = false;
@@ -463,6 +469,8 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
             _diag.Add($"{CodePrefix}-MSG-REF", TaxDiagnosticSeverity.Error, bytesProcessed, 2, "/MessageSpec/MessageRefId", "MessageRefId is required.");
         if (_reportingPeriodCount == 0)
             _diag.Add($"{CodePrefix}-PERIOD", TaxDiagnosticSeverity.Error, bytesProcessed, 2, "/MessageSpec/ReportingPeriod", "ReportingPeriod is required.");
+        if (_format is TaxFilingFormat.Crs30 or TaxFilingFormat.Cbc20 && _msgTypeIndicCount == 0)
+            _diag.Add($"{CodePrefix}-MSG-INDIC", TaxDiagnosticSeverity.Error, bytesProcessed, 2, "/MessageSpec/MessageTypeIndic", "MessageTypeIndic is required.");
         if (_bodyCount == 0)
             _diag.Add($"{CodePrefix}-BODY", TaxDiagnosticSeverity.Error, bytesProcessed, 1, "/", "At least one reporting body element is required.");
     }
@@ -518,6 +526,7 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
     private int _versionCount;
     private int _countryCount;
     private int _currencyCount;
+    private int _glEntriesCount;
     private bool _inGlEntries;
     private int _numEntriesCount;
     private int _totalDebitCount;
@@ -525,6 +534,7 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
     private bool _inDebitAmount;
     private bool _inCreditAmount;
     private LeafField _currentLeaf;
+    private bool _sawLeafText;
 
     private long? _declaredEntries;
     private decimal? _declaredDebit;
@@ -554,6 +564,7 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
     {
         skipSubtree = false;
         _currentLeaf = LeafField.None;
+        _sawLeafText = false;
 
         if (depth == 1)
         {
@@ -592,6 +603,14 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
 
             if (localName.SequenceEqual("GeneralLedgerEntries"u8))
             {
+                _glEntriesCount++;
+                if (_glEntriesCount > 1)
+                {
+                    _diag.Add("SAFT-DUP-HEADER", TaxDiagnosticSeverity.Error, byteOffset, depth, "/AuditFile/GeneralLedgerEntries", "Duplicate GeneralLedgerEntries element is not allowed.");
+                    skipSubtree = true;
+                    return;
+                }
+
                 _inGlEntries = true;
                 return;
             }
@@ -707,6 +726,7 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
         if (_currentLeaf == LeafField.None)
             return;
 
+        _sawLeafText = true;
         ReadOnlySpan<byte> trimmed = StreamingTaxScanner.TrimAsciiWhitespace(utf8Text);
         switch (_currentLeaf)
         {
@@ -796,7 +816,10 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
 
     public void OnEndElement(int depth, long byteOffset)
     {
+        if (_currentLeaf != LeafField.None && !_sawLeafText)
+            OnText(ReadOnlySpan<byte>.Empty, depth, byteOffset);
         _currentLeaf = LeafField.None;
+        _sawLeafText = false;
         if (depth == 2)
         {
             _inHeader = false;
@@ -824,6 +847,14 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
             _diag.Add("SAFT-HEADER", TaxDiagnosticSeverity.Error, bytesProcessed, 1, "/AuditFile/Header", "SAF-T Header is required.");
         if (_versionCount == 0)
             _diag.Add("SAFT-VERSION", TaxDiagnosticSeverity.Error, bytesProcessed, 2, "/Header/AuditFileVersion", "AuditFileVersion is required.");
+        if (_glEntriesCount == 0)
+            _diag.Add("SAFT-GL-MISSING", TaxDiagnosticSeverity.Error, bytesProcessed, 1, "/AuditFile/GeneralLedgerEntries", "GeneralLedgerEntries is required.");
+        if (_numEntriesCount == 0)
+            _diag.Add("SAFT-ENTRY-COUNT", TaxDiagnosticSeverity.Error, bytesProcessed, 2, "/GeneralLedgerEntries/NumberOfEntries", "NumberOfEntries is required.");
+        if (_totalDebitCount == 0)
+            _diag.Add("SAFT-DEBIT-TOTAL", TaxDiagnosticSeverity.Error, bytesProcessed, 2, "/GeneralLedgerEntries/TotalDebit", "TotalDebit is required.");
+        if (_totalCreditCount == 0)
+            _diag.Add("SAFT-CREDIT-TOTAL", TaxDiagnosticSeverity.Error, bytesProcessed, 2, "/GeneralLedgerEntries/TotalCredit", "TotalCredit is required.");
 
         if (_declaredEntries is long expectedCount && expectedCount != RecordCount)
         {
@@ -879,6 +910,7 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
     private int _govCdCount;
     private int _subTypeCount;
     private LeafField _currentLeaf;
+    private bool _sawLeafText;
 
     internal string? SubmissionId { get; private set; }
     internal long RecordCount { get; private set; }
@@ -899,6 +931,7 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
     {
         skipSubtree = false;
         _currentLeaf = LeafField.None;
+        _sawLeafText = false;
 
         if (depth == 1)
         {
@@ -960,6 +993,7 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
         if (_currentLeaf == LeafField.None)
             return;
 
+        _sawLeafText = true;
         ReadOnlySpan<byte> trimmed = StreamingTaxScanner.TrimAsciiWhitespace(utf8Text);
         switch (_currentLeaf)
         {
@@ -991,7 +1025,13 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
         }
     }
 
-    public void OnEndElement(int depth, long byteOffset) => _currentLeaf = LeafField.None;
+    public void OnEndElement(int depth, long byteOffset)
+    {
+        if (_currentLeaf != LeafField.None && !_sawLeafText)
+            OnText(ReadOnlySpan<byte>.Empty, depth, byteOffset);
+        _currentLeaf = LeafField.None;
+        _sawLeafText = false;
+    }
 
     public void OnComplete(long bytesProcessed, long elementsProcessed, int maxDepthObserved)
     {

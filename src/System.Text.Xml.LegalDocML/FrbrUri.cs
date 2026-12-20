@@ -125,7 +125,7 @@ public sealed class FrbrUri : IEquatable<FrbrUri>
         if (tildeIdx >= 0)
         {
             fragment = s[(tildeIdx + 1)..];
-            if (fragment.Length == 0)
+            if (!IsValidFragment(fragment))
                 return false;
             s = s[..tildeIdx];
         }
@@ -302,6 +302,21 @@ public sealed class FrbrUri : IEquatable<FrbrUri>
         {
             char c = value[i];
             if (!char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsValidFragment(string value)
+    {
+        if (value.Length == 0 || value.Length > 128 || value.Contains("..", StringComparison.Ordinal))
+            return false;
+
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (!char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.'))
                 return false;
         }
 

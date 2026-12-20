@@ -91,6 +91,7 @@ internal static class Program
             return 0;
 
         Console.WriteLine($"RUNTIME {Environment.Version} OS={Environment.OSVersion}");
+        Console.WriteLine("# Note: BCL baselines use XmlSchemaSet with xs:any processContents=\"skip\" + XmlReader tag scanning only; STX performs full exact decimal & Schematron xpath2 validation.");
         Console.WriteLine("suite,workload,scale,rate,rate_unit,p50_ms,p95_ms,alloc_B_per_unit,gen0,gen1,gen2,peak_rss_mb,peak_live_mb");
 
         // 1. E-invoicing batch benchmarks (100, 1000, 10000 invoices).
@@ -155,6 +156,7 @@ internal static class Program
         var g2 = new int[trials];
         double livePeakMb = 0;
 
+        double[] latencies = new double[count];
         for (int t = 0; t < trials; t++)
         {
             GC.Collect();
@@ -166,7 +168,6 @@ internal static class Program
             int c2 = GC.CollectionCount(2);
             long alloc0 = GC.GetTotalAllocatedBytes(precise: true);
             long start = Stopwatch.GetTimestamp();
-            double[] latencies = new double[count];
             for (int i = 0; i < count; i++)
             {
                 long s0 = Stopwatch.GetTimestamp();
@@ -196,7 +197,7 @@ internal static class Program
 
     private static void RunStreaming(string suite, string workload, string scaleLabel, long bytes, Func<long> action)
     {
-        // Warmup once on a small 256 KiB pass to avoid extra 500 MiB warmup overhead.
+        // Warmup once for dumps <= 10 MiB to keep total runtime fast on 100 MiB / 500 MiB.
         if (bytes <= 10L * 1024 * 1024)
             _ = action();
 
