@@ -24,6 +24,7 @@
     <Project Path="src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
     <Project Path="src/System.Text.Xml.Catalogs/System.Text.Xml.Catalogs.csproj" />
     <Project Path="src/System.Text.Xml.CodeFixes/System.Text.Xml.CodeFixes.csproj" />
+    <Project Path="src/System.Text.Xml.CodeLists/System.Text.Xml.CodeLists.csproj" />
     <Project Path="src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" />
     <Project Path="src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
     <Project Path="src/System.Text.Xml.Cryptography.XAdES/System.Text.Xml.Cryptography.XAdES.csproj" />
@@ -37,6 +38,7 @@
     <Project Path="src/System.Text.Xml.Packaging.Zip/System.Text.Xml.Packaging.Zip.csproj" />
     <Project Path="src/System.Text.Xml.Saml2/System.Text.Xml.Saml2.csproj" />
     <Project Path="src/System.Text.Xml.RelaxNg/System.Text.Xml.RelaxNg.csproj" />
+    <Project Path="src/System.Text.Xml.ReliableMessaging/System.Text.Xml.ReliableMessaging.csproj" />
     <Project Path="src/System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
     <Project Path="src/System.Text.Xml.Schematron/System.Text.Xml.Schematron.csproj" />
     <Project Path="src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
@@ -45,6 +47,7 @@
     <Project Path="src/System.Text.Xml.Trivia/System.Text.Xml.Trivia.csproj" />
     <Project Path="src/System.Text.Xml.XPath/System.Text.Xml.XPath.csproj" />
     <Project Path="src/System.Text.Xml.XPath2/System.Text.Xml.XPath2.csproj" />
+    <Project Path="src/System.Text.Xml.Wsdl/System.Text.Xml.Wsdl.csproj" />
     <Project Path="src/System.Text.Xml.Xbrl/System.Text.Xml.Xbrl.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -53,6 +56,7 @@
     <Project Path="tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.As4.Tests/System.Text.Xml.As4.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Catalogs.Tests/System.Text.Xml.Catalogs.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.CodeLists.Tests/System.Text.Xml.CodeLists.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj" />
@@ -72,6 +76,7 @@
     <Project Path="tests/System.Text.Xml.Packaging.Asic.Tests/System.Text.Xml.Packaging.Asic.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Packaging.Zip.Tests/System.Text.Xml.Packaging.Zip.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.RelaxNg.Tests/System.Text.Xml.RelaxNg.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.ReliableMessaging.Tests/System.Text.Xml.ReliableMessaging.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Svg.Sanitizer.Tests/System.Text.Xml.Svg.Sanitizer.Tests.csproj" />
@@ -80,6 +85,7 @@
     <Project Path="tests/System.Text.Xml.Trivia.Tests/System.Text.Xml.Trivia.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.XPath.Tests/System.Text.Xml.XPath.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.XPath2.Tests/System.Text.Xml.XPath2.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Wsdl.Tests/System.Text.Xml.Wsdl.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Xbrl.Tests/System.Text.Xml.Xbrl.Tests.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
@@ -90,6 +96,7 @@
     <Project Path="benchmarks/System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Catalogs.Benchmarks/System.Text.Xml.Catalogs.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.DtdInfoset.Benchmarks/System.Text.Xml.DtdInfoset.Benchmarks.csproj" />
+    <Project Path="benchmarks/System.Text.Xml.EnterpriseB2B.Benchmarks/System.Text.Xml.EnterpriseB2B.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.GovLegalTax.Benchmarks/System.Text.Xml.GovLegalTax.Benchmarks.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
     <Project Path="benchmarks/System.Text.Xml.Iso20022.Benchmarks/System.Text.Xml.Iso20022.Benchmarks.csproj" />
