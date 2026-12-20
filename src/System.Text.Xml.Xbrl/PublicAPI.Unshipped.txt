@@ -1,0 +1,615 @@
+#nullable enable
+System.Text.Xml.Xbrl.InlineXbrlExtractor
+static System.Text.Xml.Xbrl.InlineXbrlExtractor.Extract(System.ReadOnlySpan<byte> utf8Xhtml, System.Text.Xml.Xbrl.XbrlLimits? limits = null, bool requireLanguageOnNonNumeric = true) -> System.Text.Xml.Xbrl.XbrlInstance!
+static System.Text.Xml.Xbrl.InlineXbrlExtractor.Extract(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.Xbrl.XbrlLimits? limits = null, bool requireLanguageOnNonNumeric = true) -> System.Text.Xml.Xbrl.XbrlInstance!
+static System.Text.Xml.Xbrl.InlineXbrlExtractor.Extract(string! xhtml, System.Text.Xml.Xbrl.XbrlLimits? limits = null, bool requireLanguageOnNonNumeric = true) -> System.Text.Xml.Xbrl.XbrlInstance!
+System.Text.Xml.Xbrl.OimConverter
+static System.Text.Xml.Xbrl.OimConverter.FromCsv(System.Text.Xml.Xbrl.XbrlCsvPackage! package, System.Text.Xml.Xbrl.XbrlLimits? limits = null) -> System.Text.Xml.Xbrl.XbrlInstance!
+static System.Text.Xml.Xbrl.OimConverter.FromJson(System.ReadOnlySpan<byte> utf8Json, System.Text.Xml.Xbrl.XbrlLimits? limits = null) -> System.Text.Xml.Xbrl.XbrlInstance!
+static System.Text.Xml.Xbrl.OimConverter.FromJson(string! json, System.Text.Xml.Xbrl.XbrlLimits? limits = null) -> System.Text.Xml.Xbrl.XbrlInstance!
+static System.Text.Xml.Xbrl.OimConverter.ToCsv(System.Text.Xml.Xbrl.XbrlInstance! instance) -> System.Text.Xml.Xbrl.XbrlCsvPackage!
+static System.Text.Xml.Xbrl.OimConverter.ToJson(System.Text.Xml.Xbrl.XbrlInstance! instance, System.Buffers.IBufferWriter<byte>! output) -> void
+static System.Text.Xml.Xbrl.OimConverter.ToJsonString(System.Text.Xml.Xbrl.XbrlInstance! instance) -> string!
+static System.Text.Xml.Xbrl.OimConverter.ToJsonUtf8Bytes(System.Text.Xml.Xbrl.XbrlInstance! instance) -> byte[]!
+System.Text.Xml.Xbrl.XbrlAssertionKind
+System.Text.Xml.Xbrl.XbrlAssertionKind.Consistency = 2 -> System.Text.Xml.Xbrl.XbrlAssertionKind
+System.Text.Xml.Xbrl.XbrlAssertionKind.Existence = 1 -> System.Text.Xml.Xbrl.XbrlAssertionKind
+System.Text.Xml.Xbrl.XbrlAssertionKind.Value = 0 -> System.Text.Xml.Xbrl.XbrlAssertionKind
+System.Text.Xml.Xbrl.XbrlConceptInfo
+System.Text.Xml.Xbrl.XbrlConceptInfo.<Clone>$() -> System.Text.Xml.Xbrl.XbrlConceptInfo!
+System.Text.Xml.Xbrl.XbrlConceptInfo.Balance.get -> string?
+System.Text.Xml.Xbrl.XbrlConceptInfo.Balance.init -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.Deconstruct(out System.Text.Xml.XmlExpandedName! Name, out string? TypeName, out string? SubstitutionGroup, out string? PeriodType, out string? Balance, out bool IsAbstract, out bool IsNillable) -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.Equals(System.Text.Xml.Xbrl.XbrlConceptInfo? other) -> bool
+System.Text.Xml.Xbrl.XbrlConceptInfo.IsAbstract.get -> bool
+System.Text.Xml.Xbrl.XbrlConceptInfo.IsAbstract.init -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.IsNillable.get -> bool
+System.Text.Xml.Xbrl.XbrlConceptInfo.IsNillable.init -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.Name.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Xbrl.XbrlConceptInfo.Name.init -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.PeriodType.get -> string?
+System.Text.Xml.Xbrl.XbrlConceptInfo.PeriodType.init -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.SubstitutionGroup.get -> string?
+System.Text.Xml.Xbrl.XbrlConceptInfo.SubstitutionGroup.init -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.TypeName.get -> string?
+System.Text.Xml.Xbrl.XbrlConceptInfo.TypeName.init -> void
+System.Text.Xml.Xbrl.XbrlConceptInfo.XbrlConceptInfo(System.Text.Xml.XmlExpandedName! Name, string? TypeName, string? SubstitutionGroup, string? PeriodType, string? Balance, bool IsAbstract, bool IsNillable) -> void
+override System.Text.Xml.Xbrl.XbrlConceptInfo.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlConceptInfo.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlConceptInfo.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlConceptInfo.operator !=(System.Text.Xml.Xbrl.XbrlConceptInfo? left, System.Text.Xml.Xbrl.XbrlConceptInfo? right) -> bool
+static System.Text.Xml.Xbrl.XbrlConceptInfo.operator ==(System.Text.Xml.Xbrl.XbrlConceptInfo? left, System.Text.Xml.Xbrl.XbrlConceptInfo? right) -> bool
+System.Text.Xml.Xbrl.XbrlContext
+System.Text.Xml.Xbrl.XbrlContext.<Clone>$() -> System.Text.Xml.Xbrl.XbrlContext!
+System.Text.Xml.Xbrl.XbrlContext.AllDimensions.get -> System.Collections.Generic.IEnumerable<System.Text.Xml.Xbrl.XbrlDimensionMember!>!
+System.Text.Xml.Xbrl.XbrlContext.Deconstruct(out string! Id, out System.Text.Xml.Xbrl.XbrlEntity! Entity, out System.Text.Xml.Xbrl.XbrlPeriod! Period, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlDimensionMember!>! ScenarioDimensions) -> void
+System.Text.Xml.Xbrl.XbrlContext.Entity.get -> System.Text.Xml.Xbrl.XbrlEntity!
+System.Text.Xml.Xbrl.XbrlContext.Entity.init -> void
+System.Text.Xml.Xbrl.XbrlContext.Equals(System.Text.Xml.Xbrl.XbrlContext? other) -> bool
+System.Text.Xml.Xbrl.XbrlContext.Id.get -> string!
+System.Text.Xml.Xbrl.XbrlContext.Id.init -> void
+System.Text.Xml.Xbrl.XbrlContext.Period.get -> System.Text.Xml.Xbrl.XbrlPeriod!
+System.Text.Xml.Xbrl.XbrlContext.Period.init -> void
+System.Text.Xml.Xbrl.XbrlContext.ScenarioDimensions.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlDimensionMember!>!
+System.Text.Xml.Xbrl.XbrlContext.ScenarioDimensions.init -> void
+System.Text.Xml.Xbrl.XbrlContext.XbrlContext(string! Id, System.Text.Xml.Xbrl.XbrlEntity! Entity, System.Text.Xml.Xbrl.XbrlPeriod! Period, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlDimensionMember!>! ScenarioDimensions) -> void
+override System.Text.Xml.Xbrl.XbrlContext.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlContext.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlContext.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlContext.operator !=(System.Text.Xml.Xbrl.XbrlContext? left, System.Text.Xml.Xbrl.XbrlContext? right) -> bool
+static System.Text.Xml.Xbrl.XbrlContext.operator ==(System.Text.Xml.Xbrl.XbrlContext? left, System.Text.Xml.Xbrl.XbrlContext? right) -> bool
+System.Text.Xml.Xbrl.XbrlCsvPackage
+System.Text.Xml.Xbrl.XbrlCsvPackage.<Clone>$() -> System.Text.Xml.Xbrl.XbrlCsvPackage!
+System.Text.Xml.Xbrl.XbrlCsvPackage.Deconstruct(out byte[]! MetadataJson, out System.Collections.Generic.IReadOnlyDictionary<string!, byte[]!>! Tables) -> void
+System.Text.Xml.Xbrl.XbrlCsvPackage.Equals(System.Text.Xml.Xbrl.XbrlCsvPackage? other) -> bool
+System.Text.Xml.Xbrl.XbrlCsvPackage.MetadataJson.get -> byte[]!
+System.Text.Xml.Xbrl.XbrlCsvPackage.MetadataJson.init -> void
+System.Text.Xml.Xbrl.XbrlCsvPackage.Tables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, byte[]!>!
+System.Text.Xml.Xbrl.XbrlCsvPackage.Tables.init -> void
+System.Text.Xml.Xbrl.XbrlCsvPackage.XbrlCsvPackage(byte[]! MetadataJson, System.Collections.Generic.IReadOnlyDictionary<string!, byte[]!>! Tables) -> void
+override System.Text.Xml.Xbrl.XbrlCsvPackage.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlCsvPackage.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlCsvPackage.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlCsvPackage.operator !=(System.Text.Xml.Xbrl.XbrlCsvPackage? left, System.Text.Xml.Xbrl.XbrlCsvPackage? right) -> bool
+static System.Text.Xml.Xbrl.XbrlCsvPackage.operator ==(System.Text.Xml.Xbrl.XbrlCsvPackage? left, System.Text.Xml.Xbrl.XbrlCsvPackage? right) -> bool
+System.Text.Xml.Xbrl.XbrlDimensionMember
+System.Text.Xml.Xbrl.XbrlDimensionMember.<Clone>$() -> System.Text.Xml.Xbrl.XbrlDimensionMember!
+System.Text.Xml.Xbrl.XbrlDimensionMember.Deconstruct(out System.Text.Xml.XmlExpandedName! Dimension, out bool IsTyped, out System.Text.Xml.XmlExpandedName? ExplicitMember, out string? TypedMemberElementName, out string? TypedMemberValue, out string? TypedMemberNamespaceUri) -> void
+System.Text.Xml.Xbrl.XbrlDimensionMember.Dimension.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Xbrl.XbrlDimensionMember.Dimension.init -> void
+System.Text.Xml.Xbrl.XbrlDimensionMember.Equals(System.Text.Xml.Xbrl.XbrlDimensionMember? other) -> bool
+System.Text.Xml.Xbrl.XbrlDimensionMember.ExplicitMember.get -> System.Text.Xml.XmlExpandedName?
+System.Text.Xml.Xbrl.XbrlDimensionMember.ExplicitMember.init -> void
+System.Text.Xml.Xbrl.XbrlDimensionMember.IsTyped.get -> bool
+System.Text.Xml.Xbrl.XbrlDimensionMember.IsTyped.init -> void
+System.Text.Xml.Xbrl.XbrlDimensionMember.TypedMemberElementName.get -> string?
+System.Text.Xml.Xbrl.XbrlDimensionMember.TypedMemberElementName.init -> void
+System.Text.Xml.Xbrl.XbrlDimensionMember.TypedMemberNamespaceUri.get -> string?
+System.Text.Xml.Xbrl.XbrlDimensionMember.TypedMemberNamespaceUri.init -> void
+System.Text.Xml.Xbrl.XbrlDimensionMember.TypedMemberValue.get -> string?
+System.Text.Xml.Xbrl.XbrlDimensionMember.TypedMemberValue.init -> void
+System.Text.Xml.Xbrl.XbrlDimensionMember.XbrlDimensionMember(System.Text.Xml.XmlExpandedName! Dimension, bool IsTyped, System.Text.Xml.XmlExpandedName? ExplicitMember = null, string? TypedMemberElementName = null, string? TypedMemberValue = null, string? TypedMemberNamespaceUri = null) -> void
+override System.Text.Xml.Xbrl.XbrlDimensionMember.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlDimensionMember.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlDimensionMember.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlDimensionMember.operator !=(System.Text.Xml.Xbrl.XbrlDimensionMember? left, System.Text.Xml.Xbrl.XbrlDimensionMember? right) -> bool
+static System.Text.Xml.Xbrl.XbrlDimensionMember.operator ==(System.Text.Xml.Xbrl.XbrlDimensionMember? left, System.Text.Xml.Xbrl.XbrlDimensionMember? right) -> bool
+System.Text.Xml.Xbrl.XbrlDts
+System.Text.Xml.Xbrl.XbrlDts.CompiledSchema.get -> System.Text.Xml.Schema.XmlCompiledSchema?
+System.Text.Xml.Xbrl.XbrlDts.Concepts.get -> System.Collections.Generic.IReadOnlyDictionary<System.Text.Xml.XmlExpandedName!, System.Text.Xml.Xbrl.XbrlConceptInfo!>!
+System.Text.Xml.Xbrl.XbrlDts.EffectiveArcs.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkArc!>!
+System.Text.Xml.Xbrl.XbrlDts.EntryPointUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Xbrl.XbrlDts.ExtendedLinks.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkExtendedLink!>!
+System.Text.Xml.Xbrl.XbrlDts.GetConcept(System.Text.Xml.XmlExpandedName! name) -> System.Text.Xml.Xbrl.XbrlConceptInfo?
+System.Text.Xml.Xbrl.XbrlDts.GetEffectiveArcs(string? arcrole = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkArc!>!
+System.Text.Xml.Xbrl.XbrlDts.LinkbaseRefs.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlLinkbaseRef!>!
+System.Text.Xml.Xbrl.XbrlDts.LoadedDocuments.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Xbrl.XbrlDts.RawArcs.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Linking.XLinkArc!>!
+System.Text.Xml.Xbrl.XbrlDtsLoader
+static System.Text.Xml.Xbrl.XbrlDtsLoader.LoadFromCatalog(System.Text.Xml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Collections.Generic.IReadOnlyList<string!>! entryPointUris, System.Text.Xml.Xbrl.XbrlLimits? limits = null, bool compileXsd = false) -> System.Text.Xml.Xbrl.XbrlDts!
+static System.Text.Xml.Xbrl.XbrlDtsLoader.LoadFromPackage(System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader! package, string? entryPointUri = null, System.Text.Xml.Xbrl.XbrlLimits? limits = null, bool compileXsd = false) -> System.Text.Xml.Xbrl.XbrlDts!
+System.Text.Xml.Xbrl.XbrlEntity
+System.Text.Xml.Xbrl.XbrlEntity.<Clone>$() -> System.Text.Xml.Xbrl.XbrlEntity!
+System.Text.Xml.Xbrl.XbrlEntity.Deconstruct(out string! Scheme, out string! Identifier, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlDimensionMember!>! SegmentDimensions) -> void
+System.Text.Xml.Xbrl.XbrlEntity.Equals(System.Text.Xml.Xbrl.XbrlEntity? other) -> bool
+System.Text.Xml.Xbrl.XbrlEntity.Identifier.get -> string!
+System.Text.Xml.Xbrl.XbrlEntity.Identifier.init -> void
+System.Text.Xml.Xbrl.XbrlEntity.Scheme.get -> string!
+System.Text.Xml.Xbrl.XbrlEntity.Scheme.init -> void
+System.Text.Xml.Xbrl.XbrlEntity.SegmentDimensions.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlDimensionMember!>!
+System.Text.Xml.Xbrl.XbrlEntity.SegmentDimensions.init -> void
+System.Text.Xml.Xbrl.XbrlEntity.XbrlEntity(string! Scheme, string! Identifier, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlDimensionMember!>! SegmentDimensions) -> void
+override System.Text.Xml.Xbrl.XbrlEntity.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlEntity.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlEntity.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlEntity.operator !=(System.Text.Xml.Xbrl.XbrlEntity? left, System.Text.Xml.Xbrl.XbrlEntity? right) -> bool
+static System.Text.Xml.Xbrl.XbrlEntity.operator ==(System.Text.Xml.Xbrl.XbrlEntity? left, System.Text.Xml.Xbrl.XbrlEntity? right) -> bool
+System.Text.Xml.Xbrl.XbrlException
+System.Text.Xml.Xbrl.XbrlException.Code.get -> string!
+System.Text.Xml.Xbrl.XbrlException.FailureKind.get -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlException.XbrlException(System.Text.Xml.Xbrl.XbrlFailureKind failureKind, string! code, string! message, System.Exception? innerException = null) -> void
+System.Text.Xml.Xbrl.XbrlFact
+System.Text.Xml.Xbrl.XbrlFact.<Clone>$() -> System.Text.Xml.Xbrl.XbrlFact!
+System.Text.Xml.Xbrl.XbrlFact.ContextRef.get -> string?
+System.Text.Xml.Xbrl.XbrlFact.ContextRef.init -> void
+System.Text.Xml.Xbrl.XbrlFact.DecimalValue.get -> decimal?
+System.Text.Xml.Xbrl.XbrlFact.DecimalValue.init -> void
+System.Text.Xml.Xbrl.XbrlFact.Decimals.get -> string?
+System.Text.Xml.Xbrl.XbrlFact.Decimals.init -> void
+System.Text.Xml.Xbrl.XbrlFact.Deconstruct(out string? Id, out System.Text.Xml.XmlExpandedName! Name, out System.Text.Xml.Xbrl.XbrlFactKind Kind, out string? ContextRef, out string? UnitRef, out string? Decimals, out string? Precision, out string! RawValue, out decimal? DecimalValue, out bool IsNil, out string? Language, out bool IsEscaped, out System.Collections.Generic.IReadOnlyList<string!>! FootnoteRefs, out string? ParentTupleId) -> void
+System.Text.Xml.Xbrl.XbrlFact.Equals(System.Text.Xml.Xbrl.XbrlFact? other) -> bool
+System.Text.Xml.Xbrl.XbrlFact.FootnoteRefs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Xbrl.XbrlFact.FootnoteRefs.init -> void
+System.Text.Xml.Xbrl.XbrlFact.Id.get -> string?
+System.Text.Xml.Xbrl.XbrlFact.Id.init -> void
+System.Text.Xml.Xbrl.XbrlFact.IsEscaped.get -> bool
+System.Text.Xml.Xbrl.XbrlFact.IsEscaped.init -> void
+System.Text.Xml.Xbrl.XbrlFact.IsNil.get -> bool
+System.Text.Xml.Xbrl.XbrlFact.IsNil.init -> void
+System.Text.Xml.Xbrl.XbrlFact.Kind.get -> System.Text.Xml.Xbrl.XbrlFactKind
+System.Text.Xml.Xbrl.XbrlFact.Kind.init -> void
+System.Text.Xml.Xbrl.XbrlFact.Language.get -> string?
+System.Text.Xml.Xbrl.XbrlFact.Language.init -> void
+System.Text.Xml.Xbrl.XbrlFact.Name.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Xbrl.XbrlFact.Name.init -> void
+System.Text.Xml.Xbrl.XbrlFact.ParentTupleId.get -> string?
+System.Text.Xml.Xbrl.XbrlFact.ParentTupleId.init -> void
+System.Text.Xml.Xbrl.XbrlFact.Precision.get -> string?
+System.Text.Xml.Xbrl.XbrlFact.Precision.init -> void
+System.Text.Xml.Xbrl.XbrlFact.RawValue.get -> string!
+System.Text.Xml.Xbrl.XbrlFact.RawValue.init -> void
+System.Text.Xml.Xbrl.XbrlFact.UnitRef.get -> string?
+System.Text.Xml.Xbrl.XbrlFact.UnitRef.init -> void
+System.Text.Xml.Xbrl.XbrlFact.XbrlFact(string? Id, System.Text.Xml.XmlExpandedName! Name, System.Text.Xml.Xbrl.XbrlFactKind Kind, string? ContextRef, string? UnitRef, string? Decimals, string? Precision, string! RawValue, decimal? DecimalValue, bool IsNil, string? Language, bool IsEscaped, System.Collections.Generic.IReadOnlyList<string!>! FootnoteRefs, string? ParentTupleId = null) -> void
+override System.Text.Xml.Xbrl.XbrlFact.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlFact.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlFact.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlFact.operator !=(System.Text.Xml.Xbrl.XbrlFact? left, System.Text.Xml.Xbrl.XbrlFact? right) -> bool
+static System.Text.Xml.Xbrl.XbrlFact.operator ==(System.Text.Xml.Xbrl.XbrlFact? left, System.Text.Xml.Xbrl.XbrlFact? right) -> bool
+System.Text.Xml.Xbrl.XbrlFactKind
+System.Text.Xml.Xbrl.XbrlFactKind.NonNumeric = 1 -> System.Text.Xml.Xbrl.XbrlFactKind
+System.Text.Xml.Xbrl.XbrlFactKind.Numeric = 0 -> System.Text.Xml.Xbrl.XbrlFactKind
+System.Text.Xml.Xbrl.XbrlFactKind.Tuple = 2 -> System.Text.Xml.Xbrl.XbrlFactKind
+System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.ContinuationCycle = 10 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.ContinuationDepthExceeded = 11 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.DimensionViolation = 9 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.DtdProhibited = 4 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.DuplicateDefinition = 8 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.FormulaError = 15 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.InvalidFormat = 13 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.InvalidInstance = 7 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.InvalidPackage = 1 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.InvalidTaxonomy = 6 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.InvalidXml = 5 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.LimitExceeded = 16 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.MissingLanguage = 12 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.None = 0 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.OimError = 14 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.PathViolation = 2 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFailureKind.RemoteReferenceProhibited = 3 -> System.Text.Xml.Xbrl.XbrlFailureKind
+System.Text.Xml.Xbrl.XbrlFootnote
+System.Text.Xml.Xbrl.XbrlFootnote.<Clone>$() -> System.Text.Xml.Xbrl.XbrlFootnote!
+System.Text.Xml.Xbrl.XbrlFootnote.Deconstruct(out string! Id, out string? Language, out string? Role, out string! Text) -> void
+System.Text.Xml.Xbrl.XbrlFootnote.Equals(System.Text.Xml.Xbrl.XbrlFootnote? other) -> bool
+System.Text.Xml.Xbrl.XbrlFootnote.Id.get -> string!
+System.Text.Xml.Xbrl.XbrlFootnote.Id.init -> void
+System.Text.Xml.Xbrl.XbrlFootnote.Language.get -> string?
+System.Text.Xml.Xbrl.XbrlFootnote.Language.init -> void
+System.Text.Xml.Xbrl.XbrlFootnote.Role.get -> string?
+System.Text.Xml.Xbrl.XbrlFootnote.Role.init -> void
+System.Text.Xml.Xbrl.XbrlFootnote.Text.get -> string!
+System.Text.Xml.Xbrl.XbrlFootnote.Text.init -> void
+System.Text.Xml.Xbrl.XbrlFootnote.XbrlFootnote(string! Id, string? Language, string? Role, string! Text) -> void
+override System.Text.Xml.Xbrl.XbrlFootnote.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlFootnote.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlFootnote.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlFootnote.operator !=(System.Text.Xml.Xbrl.XbrlFootnote? left, System.Text.Xml.Xbrl.XbrlFootnote? right) -> bool
+static System.Text.Xml.Xbrl.XbrlFootnote.operator ==(System.Text.Xml.Xbrl.XbrlFootnote? left, System.Text.Xml.Xbrl.XbrlFootnote? right) -> bool
+System.Text.Xml.Xbrl.XbrlFormulaAssertion
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.<Clone>$() -> System.Text.Xml.Xbrl.XbrlFormulaAssertion!
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.ConsistencyTargetConcept.get -> System.Text.Xml.XmlExpandedName?
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.ConsistencyTargetConcept.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Deconstruct(out string! Id, out System.Text.Xml.Xbrl.XbrlAssertionKind Kind, out string! TestExpression, out string! Message, out System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.XmlExpandedName!>! FactVariables, out System.Text.Xml.XmlExpandedName? ConsistencyTargetConcept, out decimal Tolerance) -> void
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Equals(System.Text.Xml.Xbrl.XbrlFormulaAssertion? other) -> bool
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.FactVariables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.XmlExpandedName!>!
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.FactVariables.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Id.get -> string!
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Id.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Kind.get -> System.Text.Xml.Xbrl.XbrlAssertionKind
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Kind.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Message.get -> string!
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Message.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.TestExpression.get -> string!
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.TestExpression.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Tolerance.get -> decimal
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.Tolerance.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaAssertion.XbrlFormulaAssertion(string! Id, System.Text.Xml.Xbrl.XbrlAssertionKind Kind, string! TestExpression, string! Message, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.XmlExpandedName!>! FactVariables, System.Text.Xml.XmlExpandedName? ConsistencyTargetConcept = null, decimal Tolerance = 0) -> void
+override System.Text.Xml.Xbrl.XbrlFormulaAssertion.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlFormulaAssertion.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlFormulaAssertion.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlFormulaAssertion.operator !=(System.Text.Xml.Xbrl.XbrlFormulaAssertion? left, System.Text.Xml.Xbrl.XbrlFormulaAssertion? right) -> bool
+static System.Text.Xml.Xbrl.XbrlFormulaAssertion.operator ==(System.Text.Xml.Xbrl.XbrlFormulaAssertion? left, System.Text.Xml.Xbrl.XbrlFormulaAssertion? right) -> bool
+System.Text.Xml.Xbrl.XbrlFormulaEvaluator
+static System.Text.Xml.Xbrl.XbrlFormulaEvaluator.Evaluate(System.Text.Xml.Xbrl.XbrlInstance! instance, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlFormulaAssertion!>! assertions, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath2.XmlXPath2Options? xpathOptions = null) -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlFormulaResult!>!
+System.Text.Xml.Xbrl.XbrlFormulaResult
+System.Text.Xml.Xbrl.XbrlFormulaResult.<Clone>$() -> System.Text.Xml.Xbrl.XbrlFormulaResult!
+System.Text.Xml.Xbrl.XbrlFormulaResult.AssertionId.get -> string!
+System.Text.Xml.Xbrl.XbrlFormulaResult.AssertionId.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaResult.ContextRef.get -> string?
+System.Text.Xml.Xbrl.XbrlFormulaResult.ContextRef.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaResult.Deconstruct(out string! AssertionId, out System.Text.Xml.Xbrl.XbrlAssertionKind Kind, out bool Passed, out int EvaluatedCount, out string! Message, out string? ContextRef) -> void
+System.Text.Xml.Xbrl.XbrlFormulaResult.Equals(System.Text.Xml.Xbrl.XbrlFormulaResult? other) -> bool
+System.Text.Xml.Xbrl.XbrlFormulaResult.EvaluatedCount.get -> int
+System.Text.Xml.Xbrl.XbrlFormulaResult.EvaluatedCount.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaResult.Kind.get -> System.Text.Xml.Xbrl.XbrlAssertionKind
+System.Text.Xml.Xbrl.XbrlFormulaResult.Kind.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaResult.Message.get -> string!
+System.Text.Xml.Xbrl.XbrlFormulaResult.Message.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaResult.Passed.get -> bool
+System.Text.Xml.Xbrl.XbrlFormulaResult.Passed.init -> void
+System.Text.Xml.Xbrl.XbrlFormulaResult.XbrlFormulaResult(string! AssertionId, System.Text.Xml.Xbrl.XbrlAssertionKind Kind, bool Passed, int EvaluatedCount, string! Message, string? ContextRef = null) -> void
+override System.Text.Xml.Xbrl.XbrlFormulaResult.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlFormulaResult.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlFormulaResult.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlFormulaResult.operator !=(System.Text.Xml.Xbrl.XbrlFormulaResult? left, System.Text.Xml.Xbrl.XbrlFormulaResult? right) -> bool
+static System.Text.Xml.Xbrl.XbrlFormulaResult.operator ==(System.Text.Xml.Xbrl.XbrlFormulaResult? left, System.Text.Xml.Xbrl.XbrlFormulaResult? right) -> bool
+System.Text.Xml.Xbrl.XbrlInstance
+System.Text.Xml.Xbrl.XbrlInstance.Contexts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Xbrl.XbrlContext!>!
+System.Text.Xml.Xbrl.XbrlInstance.Facts.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlFact!>!
+System.Text.Xml.Xbrl.XbrlInstance.Footnotes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Xbrl.XbrlFootnote!>!
+System.Text.Xml.Xbrl.XbrlInstance.LinkbaseRefs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Xbrl.XbrlInstance.Namespaces.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+System.Text.Xml.Xbrl.XbrlInstance.SchemaRefs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Xbrl.XbrlInstance.Units.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Xbrl.XbrlUnit!>!
+System.Text.Xml.Xbrl.XbrlInstance.XbrlInstance(System.Collections.Generic.IReadOnlyList<string!>! schemaRefs, System.Collections.Generic.IReadOnlyList<string!>! linkbaseRefs, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Xbrl.XbrlContext!>! contexts, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Xbrl.XbrlUnit!>! units, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlFact!>! facts, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Xbrl.XbrlFootnote!>! footnotes, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! namespaces) -> void
+System.Text.Xml.Xbrl.XbrlInstanceReader
+static System.Text.Xml.Xbrl.XbrlInstanceReader.Parse(System.IO.Stream! utf8Stream, System.Text.Xml.Xbrl.XbrlLimits? limits = null) -> System.Text.Xml.Xbrl.XbrlInstance!
+static System.Text.Xml.Xbrl.XbrlInstanceReader.Parse(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Xbrl.XbrlLimits? limits = null) -> System.Text.Xml.Xbrl.XbrlInstance!
+static System.Text.Xml.Xbrl.XbrlInstanceReader.Parse(string! xml, System.Text.Xml.Xbrl.XbrlLimits? limits = null) -> System.Text.Xml.Xbrl.XbrlInstance!
+System.Text.Xml.Xbrl.XbrlInstanceWriter
+static System.Text.Xml.Xbrl.XbrlInstanceWriter.ToUtf8Bytes(System.Text.Xml.Xbrl.XbrlInstance! instance) -> byte[]!
+static System.Text.Xml.Xbrl.XbrlInstanceWriter.WriteXml(System.Text.Xml.Xbrl.XbrlInstance! instance, System.Buffers.IBufferWriter<byte>! output) -> void
+System.Text.Xml.Xbrl.XbrlLimits
+System.Text.Xml.Xbrl.XbrlLimits.MaxCompressionRatio.get -> double
+System.Text.Xml.Xbrl.XbrlLimits.MaxCompressionRatio.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxContexts.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxContexts.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxContinuationDepth.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxContinuationDepth.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxCsvBytes.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxCsvBytes.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxCsvRows.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxCsvRows.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxDepth.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxDepth.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxDocumentBytes.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxDocumentBytes.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxDtsDocuments.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxDtsDocuments.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxEntries.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxEntries.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxEntryBytes.get -> long
+System.Text.Xml.Xbrl.XbrlLimits.MaxEntryBytes.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxFacts.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxFacts.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxTotalBytes.get -> long
+System.Text.Xml.Xbrl.XbrlLimits.MaxTotalBytes.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.MaxUnits.get -> int
+System.Text.Xml.Xbrl.XbrlLimits.MaxUnits.set -> void
+System.Text.Xml.Xbrl.XbrlLimits.Validate() -> void
+System.Text.Xml.Xbrl.XbrlLimits.XbrlLimits() -> void
+static System.Text.Xml.Xbrl.XbrlLimits.Default.get -> System.Text.Xml.Xbrl.XbrlLimits!
+System.Text.Xml.Xbrl.XbrlLinkbaseRef
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.<Clone>$() -> System.Text.Xml.Xbrl.XbrlLinkbaseRef!
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.ArcRole.get -> string?
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.ArcRole.init -> void
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.Deconstruct(out string! Href, out string? ResolvedUri, out string? Role, out string? ArcRole) -> void
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.Equals(System.Text.Xml.Xbrl.XbrlLinkbaseRef? other) -> bool
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.Href.get -> string!
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.Href.init -> void
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.ResolvedUri.get -> string?
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.ResolvedUri.init -> void
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.Role.get -> string?
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.Role.init -> void
+System.Text.Xml.Xbrl.XbrlLinkbaseRef.XbrlLinkbaseRef(string! Href, string? ResolvedUri, string? Role, string? ArcRole) -> void
+override System.Text.Xml.Xbrl.XbrlLinkbaseRef.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlLinkbaseRef.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlLinkbaseRef.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlLinkbaseRef.operator !=(System.Text.Xml.Xbrl.XbrlLinkbaseRef? left, System.Text.Xml.Xbrl.XbrlLinkbaseRef? right) -> bool
+static System.Text.Xml.Xbrl.XbrlLinkbaseRef.operator ==(System.Text.Xml.Xbrl.XbrlLinkbaseRef? left, System.Text.Xml.Xbrl.XbrlLinkbaseRef? right) -> bool
+System.Text.Xml.Xbrl.XbrlNamespaces
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleAll = "http://xbrl.org/int/dim/arcrole/all" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleConceptLabel = "http://www.xbrl.org/2003/arcrole/concept-label" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleConceptReference = "http://www.xbrl.org/2003/arcrole/concept-reference" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleDimensionDefault = "http://xbrl.org/int/dim/arcrole/dimension-default" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleDimensionDomain = "http://xbrl.org/int/dim/arcrole/dimension-domain" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleDomainMember = "http://xbrl.org/int/dim/arcrole/domain-member" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleFactFootnote = "http://www.xbrl.org/2003/arcrole/fact-footnote" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleHypercubeDimension = "http://xbrl.org/int/dim/arcrole/hypercube-dimension" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleNotAll = "http://xbrl.org/int/dim/arcrole/notAll" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleParentChild = "http://www.xbrl.org/2003/arcrole/parent-child" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleSummationItem = "http://www.xbrl.org/2003/arcrole/summation-item" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleVariableFilter = "http://xbrl.org/arcrole/2008/variable-filter" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ArcRoleVariableSet = "http://xbrl.org/arcrole/2008/variable-set" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Catalog = "urn:oasis:names:tc:entity:xmlns:xml:catalog" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ConceptFilter = "http://xbrl.org/2008/filter/concept" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ConsistencyAssertion = "http://xbrl.org/2008/assertion/consistency" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ExistenceAssertion = "http://xbrl.org/2008/assertion/existence" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Iso4217 = "http://www.xbrl.org/2003/iso4217" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Ix10 = "http://www.xbrl.org/2008/inlineXBRL" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Ix11 = "http://www.xbrl.org/2013/inlineXBRL" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Ixt3 = "http://www.xbrl.org/inlineXBRL/transformation/2015-02-26" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Ixt4 = "http://www.xbrl.org/inlineXBRL/transformation/2020-02-12" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Ixt5 = "http://www.xbrl.org/inlineXBRL/transformation/2022-02-16" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Link = "http://www.xbrl.org/2003/linkbase" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.OimCsvDocumentType = "https://xbrl.org/2021/xbrl-csv" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.OimJsonDocumentType = "https://xbrl.org/2021/xbrl-json" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Table = "http://xbrl.org/2014/table" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.TaxonomyPackage = "http://xbrl.org/2016/taxonomy-package" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.ValueAssertion = "http://xbrl.org/2008/assertion/value" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Variable = "http://xbrl.org/2008/variable" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.XLink = "http://www.w3.org/1999/xlink" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Xbrldi = "http://xbrl.org/2006/xbrldi" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Xbrldt = "http://xbrl.org/2005/xbrldt" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Xbrli = "http://www.xbrl.org/2003/instance" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Xhtml = "http://www.w3.org/1999/xhtml" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Xml = "http://www.w3.org/XML/1998/namespace" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Xsd = "http://www.w3.org/2001/XMLSchema" -> string!
+const System.Text.Xml.Xbrl.XbrlNamespaces.Xsi = "http://www.w3.org/2001/XMLSchema-instance" -> string!
+System.Text.Xml.Xbrl.XbrlPeriod
+System.Text.Xml.Xbrl.XbrlPeriod.<Clone>$() -> System.Text.Xml.Xbrl.XbrlPeriod!
+System.Text.Xml.Xbrl.XbrlPeriod.Deconstruct(out System.Text.Xml.Xbrl.XbrlPeriodKind Kind, out string? Instant, out string? StartDate, out string? EndDate) -> void
+System.Text.Xml.Xbrl.XbrlPeriod.EndDate.get -> string?
+System.Text.Xml.Xbrl.XbrlPeriod.EndDate.init -> void
+System.Text.Xml.Xbrl.XbrlPeriod.Equals(System.Text.Xml.Xbrl.XbrlPeriod? other) -> bool
+System.Text.Xml.Xbrl.XbrlPeriod.Instant.get -> string?
+System.Text.Xml.Xbrl.XbrlPeriod.Instant.init -> void
+System.Text.Xml.Xbrl.XbrlPeriod.Kind.get -> System.Text.Xml.Xbrl.XbrlPeriodKind
+System.Text.Xml.Xbrl.XbrlPeriod.Kind.init -> void
+System.Text.Xml.Xbrl.XbrlPeriod.StartDate.get -> string?
+System.Text.Xml.Xbrl.XbrlPeriod.StartDate.init -> void
+System.Text.Xml.Xbrl.XbrlPeriod.ToOimString() -> string!
+System.Text.Xml.Xbrl.XbrlPeriod.XbrlPeriod(System.Text.Xml.Xbrl.XbrlPeriodKind Kind, string? Instant = null, string? StartDate = null, string? EndDate = null) -> void
+override System.Text.Xml.Xbrl.XbrlPeriod.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlPeriod.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlPeriod.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlPeriod.operator !=(System.Text.Xml.Xbrl.XbrlPeriod? left, System.Text.Xml.Xbrl.XbrlPeriod? right) -> bool
+static System.Text.Xml.Xbrl.XbrlPeriod.operator ==(System.Text.Xml.Xbrl.XbrlPeriod? left, System.Text.Xml.Xbrl.XbrlPeriod? right) -> bool
+System.Text.Xml.Xbrl.XbrlPeriodKind
+System.Text.Xml.Xbrl.XbrlPeriodKind.Duration = 1 -> System.Text.Xml.Xbrl.XbrlPeriodKind
+System.Text.Xml.Xbrl.XbrlPeriodKind.Forever = 2 -> System.Text.Xml.Xbrl.XbrlPeriodKind
+System.Text.Xml.Xbrl.XbrlPeriodKind.Instant = 0 -> System.Text.Xml.Xbrl.XbrlPeriodKind
+System.Text.Xml.Xbrl.XbrlTableCell
+System.Text.Xml.Xbrl.XbrlTableCell.<Clone>$() -> System.Text.Xml.Xbrl.XbrlTableCell!
+System.Text.Xml.Xbrl.XbrlTableCell.ColumnId.get -> string!
+System.Text.Xml.Xbrl.XbrlTableCell.ColumnId.init -> void
+System.Text.Xml.Xbrl.XbrlTableCell.DecimalValue.get -> decimal?
+System.Text.Xml.Xbrl.XbrlTableCell.DecimalValue.init -> void
+System.Text.Xml.Xbrl.XbrlTableCell.Deconstruct(out string! RowId, out string! ColumnId, out string? RawValue, out decimal? DecimalValue, out string? FactId) -> void
+System.Text.Xml.Xbrl.XbrlTableCell.Equals(System.Text.Xml.Xbrl.XbrlTableCell? other) -> bool
+System.Text.Xml.Xbrl.XbrlTableCell.FactId.get -> string?
+System.Text.Xml.Xbrl.XbrlTableCell.FactId.init -> void
+System.Text.Xml.Xbrl.XbrlTableCell.RawValue.get -> string?
+System.Text.Xml.Xbrl.XbrlTableCell.RawValue.init -> void
+System.Text.Xml.Xbrl.XbrlTableCell.RowId.get -> string!
+System.Text.Xml.Xbrl.XbrlTableCell.RowId.init -> void
+System.Text.Xml.Xbrl.XbrlTableCell.XbrlTableCell(string! RowId, string! ColumnId, string? RawValue, decimal? DecimalValue, string? FactId) -> void
+override System.Text.Xml.Xbrl.XbrlTableCell.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlTableCell.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlTableCell.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlTableCell.operator !=(System.Text.Xml.Xbrl.XbrlTableCell? left, System.Text.Xml.Xbrl.XbrlTableCell? right) -> bool
+static System.Text.Xml.Xbrl.XbrlTableCell.operator ==(System.Text.Xml.Xbrl.XbrlTableCell? left, System.Text.Xml.Xbrl.XbrlTableCell? right) -> bool
+System.Text.Xml.Xbrl.XbrlTableRenderer
+static System.Text.Xml.Xbrl.XbrlTableRenderer.Render(string! tableId, System.Text.Xml.Xbrl.XbrlInstance! instance, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableRuleNode!>! rows, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableRuleNode!>! columns, System.Text.Xml.XPath.XmlNamespaceContext? namespaces = null, System.Text.Xml.XPath2.XmlXPath2Options? xpathOptions = null) -> System.Text.Xml.Xbrl.XbrlTableResult!
+System.Text.Xml.Xbrl.XbrlTableResult
+System.Text.Xml.Xbrl.XbrlTableResult.<Clone>$() -> System.Text.Xml.Xbrl.XbrlTableResult!
+System.Text.Xml.Xbrl.XbrlTableResult.Cells.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableCell!>!
+System.Text.Xml.Xbrl.XbrlTableResult.Cells.init -> void
+System.Text.Xml.Xbrl.XbrlTableResult.Columns.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableRuleNode!>!
+System.Text.Xml.Xbrl.XbrlTableResult.Columns.init -> void
+System.Text.Xml.Xbrl.XbrlTableResult.Deconstruct(out string! TableId, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableRuleNode!>! Rows, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableRuleNode!>! Columns, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableCell!>! Cells) -> void
+System.Text.Xml.Xbrl.XbrlTableResult.Equals(System.Text.Xml.Xbrl.XbrlTableResult? other) -> bool
+System.Text.Xml.Xbrl.XbrlTableResult.Rows.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableRuleNode!>!
+System.Text.Xml.Xbrl.XbrlTableResult.Rows.init -> void
+System.Text.Xml.Xbrl.XbrlTableResult.TableId.get -> string!
+System.Text.Xml.Xbrl.XbrlTableResult.TableId.init -> void
+System.Text.Xml.Xbrl.XbrlTableResult.XbrlTableResult(string! TableId, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableRuleNode!>! Rows, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableRuleNode!>! Columns, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTableCell!>! Cells) -> void
+override System.Text.Xml.Xbrl.XbrlTableResult.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlTableResult.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlTableResult.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlTableResult.operator !=(System.Text.Xml.Xbrl.XbrlTableResult? left, System.Text.Xml.Xbrl.XbrlTableResult? right) -> bool
+static System.Text.Xml.Xbrl.XbrlTableResult.operator ==(System.Text.Xml.Xbrl.XbrlTableResult? left, System.Text.Xml.Xbrl.XbrlTableResult? right) -> bool
+System.Text.Xml.Xbrl.XbrlTableRuleNode
+System.Text.Xml.Xbrl.XbrlTableRuleNode.<Clone>$() -> System.Text.Xml.Xbrl.XbrlTableRuleNode!
+System.Text.Xml.Xbrl.XbrlTableRuleNode.Concept.get -> System.Text.Xml.XmlExpandedName?
+System.Text.Xml.Xbrl.XbrlTableRuleNode.Concept.init -> void
+System.Text.Xml.Xbrl.XbrlTableRuleNode.Deconstruct(out string! Id, out string! Label, out System.Text.Xml.XmlExpandedName? Concept, out string? PeriodFilter, out System.Collections.Generic.IReadOnlyDictionary<System.Text.Xml.XmlExpandedName!, System.Text.Xml.XmlExpandedName!>? ExplicitDimensionFilters, out string? ValueXPath2Expression) -> void
+System.Text.Xml.Xbrl.XbrlTableRuleNode.Equals(System.Text.Xml.Xbrl.XbrlTableRuleNode? other) -> bool
+System.Text.Xml.Xbrl.XbrlTableRuleNode.ExplicitDimensionFilters.get -> System.Collections.Generic.IReadOnlyDictionary<System.Text.Xml.XmlExpandedName!, System.Text.Xml.XmlExpandedName!>?
+System.Text.Xml.Xbrl.XbrlTableRuleNode.ExplicitDimensionFilters.init -> void
+System.Text.Xml.Xbrl.XbrlTableRuleNode.Id.get -> string!
+System.Text.Xml.Xbrl.XbrlTableRuleNode.Id.init -> void
+System.Text.Xml.Xbrl.XbrlTableRuleNode.Label.get -> string!
+System.Text.Xml.Xbrl.XbrlTableRuleNode.Label.init -> void
+System.Text.Xml.Xbrl.XbrlTableRuleNode.PeriodFilter.get -> string?
+System.Text.Xml.Xbrl.XbrlTableRuleNode.PeriodFilter.init -> void
+System.Text.Xml.Xbrl.XbrlTableRuleNode.ValueXPath2Expression.get -> string?
+System.Text.Xml.Xbrl.XbrlTableRuleNode.ValueXPath2Expression.init -> void
+System.Text.Xml.Xbrl.XbrlTableRuleNode.XbrlTableRuleNode(string! Id, string! Label, System.Text.Xml.XmlExpandedName? Concept = null, string? PeriodFilter = null, System.Collections.Generic.IReadOnlyDictionary<System.Text.Xml.XmlExpandedName!, System.Text.Xml.XmlExpandedName!>? ExplicitDimensionFilters = null, string? ValueXPath2Expression = null) -> void
+override System.Text.Xml.Xbrl.XbrlTableRuleNode.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlTableRuleNode.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlTableRuleNode.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlTableRuleNode.operator !=(System.Text.Xml.Xbrl.XbrlTableRuleNode? left, System.Text.Xml.Xbrl.XbrlTableRuleNode? right) -> bool
+static System.Text.Xml.Xbrl.XbrlTableRuleNode.operator ==(System.Text.Xml.Xbrl.XbrlTableRuleNode? left, System.Text.Xml.Xbrl.XbrlTableRuleNode? right) -> bool
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.<Clone>$() -> System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint!
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Deconstruct(out string! Name, out string? Description, out string? Version, out System.Collections.Generic.IReadOnlyList<string!>! Documents, out System.Collections.Generic.IReadOnlyList<string!>! Languages) -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Description.get -> string?
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Description.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Documents.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Documents.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Equals(System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint? other) -> bool
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Languages.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Languages.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Name.get -> string!
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Name.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Version.get -> string?
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Version.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.XbrlTaxonomyEntryPoint(string! Name, string? Description, string? Version, System.Collections.Generic.IReadOnlyList<string!>! Documents, System.Collections.Generic.IReadOnlyList<string!>! Languages) -> void
+override System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.operator !=(System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint? left, System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint? right) -> bool
+static System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint.operator ==(System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint? left, System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint? right) -> bool
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.<Clone>$() -> System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Deconstruct(out string! Identifier, out string! Name, out string? Description, out string? Version, out string? Publisher, out string? PublisherUrl, out string? PublicationDate, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint!>! EntryPoints) -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Description.get -> string?
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Description.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.EntryPoints.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint!>!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.EntryPoints.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Equals(System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata? other) -> bool
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Identifier.get -> string!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Identifier.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Name.get -> string!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Name.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.PublicationDate.get -> string?
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.PublicationDate.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Publisher.get -> string?
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Publisher.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.PublisherUrl.get -> string?
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.PublisherUrl.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Version.get -> string?
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Version.init -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.XbrlTaxonomyPackageMetadata(string! Identifier, string! Name, string? Description, string? Version, string? Publisher, string? PublisherUrl, string? PublicationDate, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XbrlTaxonomyEntryPoint!>! EntryPoints) -> void
+override System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.operator !=(System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata? left, System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata? right) -> bool
+static System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata.operator ==(System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata? left, System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata? right) -> bool
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.Catalog.get -> System.Text.Xml.Catalogs.XmlCatalog!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.CreateCatalogResolver(System.Text.Xml.Catalogs.XmlCatalogOptions? options = null) -> System.Text.Xml.Catalogs.CatalogRestrictedResolver!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.Dispose() -> void
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.Entries.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Packaging.Zip.XmlZipEntryInfo!>!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.Metadata.get -> System.Text.Xml.Xbrl.XbrlTaxonomyPackageMetadata!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.PackageRoot.get -> string!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.ReadEntryBytes(string! entryPath) -> byte[]!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.ReadXmlDocument(string! entryPath) -> System.Text.Xml.Dom.XmlDocument!
+System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.TryResolveResource(string! logicalOrRelativeUri, out string! resolvedEntryPath, out byte[]! bytes) -> bool
+static System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.Open(System.IO.Stream! stream, System.Text.Xml.Xbrl.XbrlLimits? limits = null, bool leaveOpen = false) -> System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader!
+static System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader.OpenFile(string! filePath, System.Text.Xml.Xbrl.XbrlLimits? limits = null) -> System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader!
+System.Text.Xml.Xbrl.XbrlUnit
+System.Text.Xml.Xbrl.XbrlUnit.<Clone>$() -> System.Text.Xml.Xbrl.XbrlUnit!
+System.Text.Xml.Xbrl.XbrlUnit.Deconstruct(out string! Id, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>! NumeratorMeasures, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>! DenominatorMeasures) -> void
+System.Text.Xml.Xbrl.XbrlUnit.Equals(System.Text.Xml.Xbrl.XbrlUnit? other) -> bool
+System.Text.Xml.Xbrl.XbrlUnit.Id.get -> string!
+System.Text.Xml.Xbrl.XbrlUnit.Id.init -> void
+System.Text.Xml.Xbrl.XbrlUnit.IsDivide.get -> bool
+System.Text.Xml.Xbrl.XbrlUnit.NumeratorMeasures.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>!
+System.Text.Xml.Xbrl.XbrlUnit.NumeratorMeasures.init -> void
+System.Text.Xml.Xbrl.XbrlUnit.DenominatorMeasures.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>!
+System.Text.Xml.Xbrl.XbrlUnit.DenominatorMeasures.init -> void
+System.Text.Xml.Xbrl.XbrlUnit.XbrlUnit(string! Id, System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>! NumeratorMeasures, System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>! DenominatorMeasures) -> void
+override System.Text.Xml.Xbrl.XbrlUnit.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XbrlUnit.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XbrlUnit.ToString() -> string!
+static System.Text.Xml.Xbrl.XbrlUnit.operator !=(System.Text.Xml.Xbrl.XbrlUnit? left, System.Text.Xml.Xbrl.XbrlUnit? right) -> bool
+static System.Text.Xml.Xbrl.XbrlUnit.operator ==(System.Text.Xml.Xbrl.XbrlUnit? left, System.Text.Xml.Xbrl.XbrlUnit? right) -> bool
+System.Text.Xml.Xbrl.XdtDimensionDefinition
+System.Text.Xml.Xbrl.XdtDimensionDefinition.<Clone>$() -> System.Text.Xml.Xbrl.XdtDimensionDefinition!
+System.Text.Xml.Xbrl.XdtDimensionDefinition.AllowedMembers.get -> System.Collections.Generic.IReadOnlySet<System.Text.Xml.XmlExpandedName!>?
+System.Text.Xml.Xbrl.XdtDimensionDefinition.AllowedMembers.init -> void
+System.Text.Xml.Xbrl.XdtDimensionDefinition.Deconstruct(out System.Text.Xml.XmlExpandedName! Name, out bool IsTyped, out System.Collections.Generic.IReadOnlySet<System.Text.Xml.XmlExpandedName!>? AllowedMembers, out System.Text.Xml.XmlExpandedName? DefaultMember, out System.Text.Xml.XmlExpandedName? TypedDomainElement) -> void
+System.Text.Xml.Xbrl.XdtDimensionDefinition.DefaultMember.get -> System.Text.Xml.XmlExpandedName?
+System.Text.Xml.Xbrl.XdtDimensionDefinition.DefaultMember.init -> void
+System.Text.Xml.Xbrl.XdtDimensionDefinition.Equals(System.Text.Xml.Xbrl.XdtDimensionDefinition? other) -> bool
+System.Text.Xml.Xbrl.XdtDimensionDefinition.IsTyped.get -> bool
+System.Text.Xml.Xbrl.XdtDimensionDefinition.IsTyped.init -> void
+System.Text.Xml.Xbrl.XdtDimensionDefinition.Name.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Xbrl.XdtDimensionDefinition.Name.init -> void
+System.Text.Xml.Xbrl.XdtDimensionDefinition.TypedDomainElement.get -> System.Text.Xml.XmlExpandedName?
+System.Text.Xml.Xbrl.XdtDimensionDefinition.TypedDomainElement.init -> void
+System.Text.Xml.Xbrl.XdtDimensionDefinition.XdtDimensionDefinition(System.Text.Xml.XmlExpandedName! Name, bool IsTyped, System.Collections.Generic.IReadOnlySet<System.Text.Xml.XmlExpandedName!>? AllowedMembers = null, System.Text.Xml.XmlExpandedName? DefaultMember = null, System.Text.Xml.XmlExpandedName? TypedDomainElement = null) -> void
+override System.Text.Xml.Xbrl.XdtDimensionDefinition.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XdtDimensionDefinition.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XdtDimensionDefinition.ToString() -> string!
+static System.Text.Xml.Xbrl.XdtDimensionDefinition.operator !=(System.Text.Xml.Xbrl.XdtDimensionDefinition? left, System.Text.Xml.Xbrl.XdtDimensionDefinition? right) -> bool
+static System.Text.Xml.Xbrl.XdtDimensionDefinition.operator ==(System.Text.Xml.Xbrl.XdtDimensionDefinition? left, System.Text.Xml.Xbrl.XdtDimensionDefinition? right) -> bool
+System.Text.Xml.Xbrl.XdtDimensionValidator
+static System.Text.Xml.Xbrl.XdtDimensionValidator.Validate(System.Text.Xml.Xbrl.XbrlInstance! instance, System.Text.Xml.Xbrl.XdtSchema! schema) -> System.Text.Xml.Xbrl.XdtValidationResult!
+System.Text.Xml.Xbrl.XdtHypercube
+System.Text.Xml.Xbrl.XdtHypercube.<Clone>$() -> System.Text.Xml.Xbrl.XdtHypercube!
+System.Text.Xml.Xbrl.XdtHypercube.Closed.get -> bool
+System.Text.Xml.Xbrl.XdtHypercube.Closed.init -> void
+System.Text.Xml.Xbrl.XdtHypercube.Deconstruct(out System.Text.Xml.XmlExpandedName! Name, out bool Closed, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>! Dimensions) -> void
+System.Text.Xml.Xbrl.XdtHypercube.Dimensions.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>!
+System.Text.Xml.Xbrl.XdtHypercube.Dimensions.init -> void
+System.Text.Xml.Xbrl.XdtHypercube.Equals(System.Text.Xml.Xbrl.XdtHypercube? other) -> bool
+System.Text.Xml.Xbrl.XdtHypercube.Name.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Xbrl.XdtHypercube.Name.init -> void
+System.Text.Xml.Xbrl.XdtHypercube.XdtHypercube(System.Text.Xml.XmlExpandedName! Name, bool Closed, System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlExpandedName!>! Dimensions) -> void
+override System.Text.Xml.Xbrl.XdtHypercube.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XdtHypercube.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XdtHypercube.ToString() -> string!
+static System.Text.Xml.Xbrl.XdtHypercube.operator !=(System.Text.Xml.Xbrl.XdtHypercube? left, System.Text.Xml.Xbrl.XdtHypercube? right) -> bool
+static System.Text.Xml.Xbrl.XdtHypercube.operator ==(System.Text.Xml.Xbrl.XdtHypercube? left, System.Text.Xml.Xbrl.XdtHypercube? right) -> bool
+System.Text.Xml.Xbrl.XdtPrimaryItemRule
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.<Clone>$() -> System.Text.Xml.Xbrl.XdtPrimaryItemRule!
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.Concept.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.Concept.init -> void
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.ContextElement.get -> string!
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.ContextElement.init -> void
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.Deconstruct(out System.Text.Xml.XmlExpandedName! Concept, out bool IsAll, out string! ContextElement, out System.Text.Xml.Xbrl.XdtHypercube! Hypercube) -> void
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.Equals(System.Text.Xml.Xbrl.XdtPrimaryItemRule? other) -> bool
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.Hypercube.get -> System.Text.Xml.Xbrl.XdtHypercube!
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.Hypercube.init -> void
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.IsAll.get -> bool
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.IsAll.init -> void
+System.Text.Xml.Xbrl.XdtPrimaryItemRule.XdtPrimaryItemRule(System.Text.Xml.XmlExpandedName! Concept, bool IsAll, string! ContextElement, System.Text.Xml.Xbrl.XdtHypercube! Hypercube) -> void
+override System.Text.Xml.Xbrl.XdtPrimaryItemRule.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XdtPrimaryItemRule.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XdtPrimaryItemRule.ToString() -> string!
+static System.Text.Xml.Xbrl.XdtPrimaryItemRule.operator !=(System.Text.Xml.Xbrl.XdtPrimaryItemRule? left, System.Text.Xml.Xbrl.XdtPrimaryItemRule? right) -> bool
+static System.Text.Xml.Xbrl.XdtPrimaryItemRule.operator ==(System.Text.Xml.Xbrl.XdtPrimaryItemRule? left, System.Text.Xml.Xbrl.XdtPrimaryItemRule? right) -> bool
+System.Text.Xml.Xbrl.XdtSchema
+System.Text.Xml.Xbrl.XdtSchema.Dimensions.get -> System.Collections.Generic.IReadOnlyDictionary<System.Text.Xml.XmlExpandedName!, System.Text.Xml.Xbrl.XdtDimensionDefinition!>!
+static System.Text.Xml.Xbrl.XdtSchema.FromDts(System.Text.Xml.Xbrl.XbrlDts! dts, System.Text.Xml.Xbrl.XbrlLimits? limits = null) -> System.Text.Xml.Xbrl.XdtSchema!
+System.Text.Xml.Xbrl.XdtSchema.Hypercubes.get -> System.Collections.Generic.IReadOnlyDictionary<System.Text.Xml.XmlExpandedName!, System.Text.Xml.Xbrl.XdtHypercube!>!
+System.Text.Xml.Xbrl.XdtSchema.PrimaryItemRules.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XdtPrimaryItemRule!>!
+System.Text.Xml.Xbrl.XdtSchema.XdtSchema(System.Collections.Generic.IReadOnlyDictionary<System.Text.Xml.XmlExpandedName!, System.Text.Xml.Xbrl.XdtDimensionDefinition!>! dimensions, System.Collections.Generic.IReadOnlyDictionary<System.Text.Xml.XmlExpandedName!, System.Text.Xml.Xbrl.XdtHypercube!>! hypercubes, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XdtPrimaryItemRule!>! primaryItemRules) -> void
+System.Text.Xml.Xbrl.XdtValidationFinding
+System.Text.Xml.Xbrl.XdtValidationFinding.<Clone>$() -> System.Text.Xml.Xbrl.XdtValidationFinding!
+System.Text.Xml.Xbrl.XdtValidationFinding.Code.get -> string!
+System.Text.Xml.Xbrl.XdtValidationFinding.Code.init -> void
+System.Text.Xml.Xbrl.XdtValidationFinding.ContextId.get -> string!
+System.Text.Xml.Xbrl.XdtValidationFinding.ContextId.init -> void
+System.Text.Xml.Xbrl.XdtValidationFinding.Deconstruct(out string! Code, out string! ContextId, out System.Text.Xml.XmlExpandedName? FactName, out System.Text.Xml.XmlExpandedName? Dimension, out string! Message) -> void
+System.Text.Xml.Xbrl.XdtValidationFinding.Dimension.get -> System.Text.Xml.XmlExpandedName?
+System.Text.Xml.Xbrl.XdtValidationFinding.Dimension.init -> void
+System.Text.Xml.Xbrl.XdtValidationFinding.Equals(System.Text.Xml.Xbrl.XdtValidationFinding? other) -> bool
+System.Text.Xml.Xbrl.XdtValidationFinding.FactName.get -> System.Text.Xml.XmlExpandedName?
+System.Text.Xml.Xbrl.XdtValidationFinding.FactName.init -> void
+System.Text.Xml.Xbrl.XdtValidationFinding.Message.get -> string!
+System.Text.Xml.Xbrl.XdtValidationFinding.Message.init -> void
+System.Text.Xml.Xbrl.XdtValidationFinding.XdtValidationFinding(string! Code, string! ContextId, System.Text.Xml.XmlExpandedName? FactName, System.Text.Xml.XmlExpandedName? Dimension, string! Message) -> void
+override System.Text.Xml.Xbrl.XdtValidationFinding.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XdtValidationFinding.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XdtValidationFinding.ToString() -> string!
+static System.Text.Xml.Xbrl.XdtValidationFinding.operator !=(System.Text.Xml.Xbrl.XdtValidationFinding? left, System.Text.Xml.Xbrl.XdtValidationFinding? right) -> bool
+static System.Text.Xml.Xbrl.XdtValidationFinding.operator ==(System.Text.Xml.Xbrl.XdtValidationFinding? left, System.Text.Xml.Xbrl.XdtValidationFinding? right) -> bool
+System.Text.Xml.Xbrl.XdtValidationResult
+System.Text.Xml.Xbrl.XdtValidationResult.<Clone>$() -> System.Text.Xml.Xbrl.XdtValidationResult!
+System.Text.Xml.Xbrl.XdtValidationResult.Deconstruct(out bool IsValid, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XdtValidationFinding!>! Findings) -> void
+System.Text.Xml.Xbrl.XdtValidationResult.Equals(System.Text.Xml.Xbrl.XdtValidationResult? other) -> bool
+System.Text.Xml.Xbrl.XdtValidationResult.Findings.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XdtValidationFinding!>!
+System.Text.Xml.Xbrl.XdtValidationResult.Findings.init -> void
+System.Text.Xml.Xbrl.XdtValidationResult.IsValid.get -> bool
+System.Text.Xml.Xbrl.XdtValidationResult.IsValid.init -> void
+System.Text.Xml.Xbrl.XdtValidationResult.XdtValidationResult(bool IsValid, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Xbrl.XdtValidationFinding!>! Findings) -> void
+override System.Text.Xml.Xbrl.XdtValidationResult.Equals(object? obj) -> bool
+override System.Text.Xml.Xbrl.XdtValidationResult.GetHashCode() -> int
+override System.Text.Xml.Xbrl.XdtValidationResult.ToString() -> string!
+static System.Text.Xml.Xbrl.XdtValidationResult.operator !=(System.Text.Xml.Xbrl.XdtValidationResult? left, System.Text.Xml.Xbrl.XdtValidationResult? right) -> bool
+static System.Text.Xml.Xbrl.XdtValidationResult.operator ==(System.Text.Xml.Xbrl.XdtValidationResult? left, System.Text.Xml.Xbrl.XdtValidationResult? right) -> bool
