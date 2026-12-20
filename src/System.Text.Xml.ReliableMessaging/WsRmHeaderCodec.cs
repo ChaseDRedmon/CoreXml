@@ -1,0 +1,1215 @@
+using System.Buffers;
+using System.Buffers.Text;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+
+namespace System.Text.Xml.ReliableMessaging;
+
+/// <summary>
+/// Streaming UTF-8 codec for OASIS WS-ReliableMessaging (WS-RM 1.1/1.2) SOAP headers built exclusively
+/// on <see cref="Utf8XmlReader"/> and <see cref="Utf8XmlWriter"/>. Rejects DTD/XXE declarations and
+/// enforces strict byte, depth, identifier, range, Nack, and message-number bounds.
+/// </summary>
+public static class WsRmHeaderCodec
+{
+    private static ReadOnlySpan<byte> WsRmNsUtf8 => "http://docs.oasis-open.org/ws-rx/wsrm/200702"u8;
+    private static ReadOnlySpan<byte> WsaNsUtf8 => "http://www.w3.org/2005/08/addressing"u8;
+    private static ReadOnlySpan<byte> Soap11NsUtf8 => "http://schemas.xmlsoap.org/soap/envelope/"u8;
+    private static ReadOnlySpan<byte> Soap12NsUtf8 => "http://www.w3.org/2003/05/soap-envelope"u8;
+
+    /// <summary>Serializes a <c>CreateSequence</c> body element to UTF-8 bytes.</summary>
+    public static byte[] SerializeCreateSequence(WsRmCreateSequence value, WsRmLimits? limits = null)
+        => SerializeWith(value, limits, static (w, v, l) => WriteCreateSequence(w, v, l));
+
+    /// <summary>Writes a <c>CreateSequence</c> element into <paramref name="writer"/>.</summary>
+    public static void WriteCreateSequence(Utf8XmlWriter writer, WsRmCreateSequence value, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateText(value.AcksToAddress, effective.MaxIdentifierLength, "AcksTo.Address");
+
+        writer.StartElement("wsrm:CreateSequence");
+        writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
+        writer.Attribute("xmlns:wsa", WsRmProtocol.AddressingNamespace);
+        writer.StartElement("wsrm:AcksTo");
+        writer.StartElement("wsa:Address");
+        writer.Text(value.AcksToAddress);
+        writer.EndElement();
+        writer.EndElement();
+
+        if (!string.IsNullOrEmpty(value.OfferIdentifier))
+        {
+            ValidateText(value.OfferIdentifier, effective.MaxIdentifierLength, "Offer.Identifier");
+            writer.StartElement("wsrm:Offer");
+            writer.StartElement("wsrm:Identifier");
+            writer.Text(value.OfferIdentifier);
+            writer.EndElement();
+            writer.EndElement();
+        }
+
+        if (value.Expires is { } expires)
+        {
+            writer.StartElement("wsrm:Expires");
+            writer.Text(FormatIsoDuration(expires));
+            writer.EndElement();
+        }
+
+        writer.EndElement();
+    }
+
+    /// <summary>Serializes a <c>CreateSequenceResponse</c> element to UTF-8 bytes.</summary>
+    public static byte[] SerializeCreateSequenceResponse(WsRmCreateSequenceResponse value, WsRmLimits? limits = null)
+        => SerializeWith(value, limits, static (w, v, l) => WriteCreateSequenceResponse(w, v, l));
+
+    /// <summary>Writes a <c>CreateSequenceResponse</c> element into <paramref name="writer"/>.</summary>
+    public static void WriteCreateSequenceResponse(Utf8XmlWriter writer, WsRmCreateSequenceResponse value, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+
+        writer.StartElement("wsrm:CreateSequenceResponse");
+        writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
+        writer.StartElement("wsrm:Identifier");
+        writer.Text(value.Identifier);
+        writer.EndElement();
+
+        if (value.Expires is { } expires)
+        {
+            writer.StartElement("wsrm:Expires");
+            writer.Text(FormatIsoDuration(expires));
+            writer.EndElement();
+        }
+
+        if (!string.IsNullOrEmpty(value.AcceptAcksToAddress))
+        {
+            ValidateText(value.AcceptAcksToAddress, effective.MaxIdentifierLength, "Accept.AcksTo.Address");
+            writer.StartElement("wsrm:Accept");
+            writer.Attribute("xmlns:wsa", WsRmProtocol.AddressingNamespace);
+            writer.StartElement("wsrm:AcksTo");
+            writer.StartElement("wsa:Address");
+            writer.Text(value.AcceptAcksToAddress);
+            writer.EndElement();
+            writer.EndElement();
+            writer.EndElement();
+        }
+
+        writer.EndElement();
+    }
+
+    /// <summary>Serializes a WS-RM <c>Sequence</c> header block to UTF-8 bytes.</summary>
+    public static byte[] SerializeSequence(WsRmSequenceHeader value, WsRmLimits? limits = null)
+        => SerializeWith(value, limits, static (w, v, l) => WriteSequence(w, v, l));
+
+    /// <summary>Writes a WS-RM <c>Sequence</c> header block into <paramref name="writer"/>.</summary>
+    public static void WriteSequence(Utf8XmlWriter writer, WsRmSequenceHeader value, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+        ValidateMessageNumber(value.MessageNumber, effective.MaxMessageNumber);
+
+        writer.StartElement("wsrm:Sequence");
+        writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
+        if (value.MustUnderstand)
+        {
+            writer.Attribute("xmlns:s", WsRmProtocol.Soap12Namespace);
+            writer.Attribute("s:mustUnderstand", "true");
+        }
+
+        writer.StartElement("wsrm:Identifier");
+        writer.Text(value.Identifier);
+        writer.EndElement();
+
+        writer.StartElement("wsrm:MessageNumber");
+        WriteUInt64Text(writer, value.MessageNumber);
+        writer.EndElement();
+
+        writer.EndElement();
+    }
+
+    /// <summary>Serializes a WS-RM <c>SequenceAcknowledgement</c> header block to UTF-8 bytes.</summary>
+    public static byte[] SerializeSequenceAcknowledgement(WsRmSequenceAcknowledgement value, WsRmLimits? limits = null)
+        => SerializeWith(value, limits, static (w, v, l) => WriteSequenceAcknowledgement(w, v, l));
+
+    /// <summary>Writes a WS-RM <c>SequenceAcknowledgement</c> header block into <paramref name="writer"/>.</summary>
+    public static void WriteSequenceAcknowledgement(Utf8XmlWriter writer, WsRmSequenceAcknowledgement value, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+        WsRmSequenceManager.ValidateRanges(value.AcknowledgementRanges, effective);
+        if (value.Nacks.Count > effective.MaxNacks)
+            throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"Nack count exceeds MaxNacks ({effective.MaxNacks})."), WsRmFailureKind.LimitExceeded);
+
+        writer.StartElement("wsrm:SequenceAcknowledgement");
+        writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
+
+        writer.StartElement("wsrm:Identifier");
+        writer.Text(value.Identifier);
+        writer.EndElement();
+
+        if (value.None && value.AcknowledgementRanges.Count == 0 && value.Nacks.Count == 0)
+        {
+            writer.StartElement("wsrm:None");
+            writer.EndElement();
+        }
+        else
+        {
+            for (int i = 0; i < value.AcknowledgementRanges.Count; i++)
+            {
+                WsRmMessageRange range = value.AcknowledgementRanges[i];
+                writer.StartElement("wsrm:AcknowledgementRange");
+                writer.Attribute("Lower", FormatUInt64(range.Lower));
+                writer.Attribute("Upper", FormatUInt64(range.Upper));
+                writer.EndElement();
+            }
+
+            for (int i = 0; i < value.Nacks.Count; i++)
+            {
+                ValidateMessageNumber(value.Nacks[i], effective.MaxMessageNumber);
+                writer.StartElement("wsrm:Nack");
+                WriteUInt64Text(writer, value.Nacks[i]);
+                writer.EndElement();
+            }
+        }
+
+        if (value.Final)
+        {
+            writer.StartElement("wsrm:Final");
+            writer.EndElement();
+        }
+
+        writer.EndElement();
+    }
+
+    /// <summary>Serializes a WS-RM <c>AckRequested</c> header block to UTF-8 bytes.</summary>
+    public static byte[] SerializeAckRequested(WsRmAckRequested value, WsRmLimits? limits = null)
+        => SerializeWith(value, limits, static (w, v, l) => WriteAckRequested(w, v, l));
+
+    /// <summary>Writes a WS-RM <c>AckRequested</c> header block into <paramref name="writer"/>.</summary>
+    public static void WriteAckRequested(Utf8XmlWriter writer, WsRmAckRequested value, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+
+        writer.StartElement("wsrm:AckRequested");
+        writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
+        if (value.MustUnderstand)
+        {
+            writer.Attribute("xmlns:s", WsRmProtocol.Soap12Namespace);
+            writer.Attribute("s:mustUnderstand", "true");
+        }
+
+        writer.StartElement("wsrm:Identifier");
+        writer.Text(value.Identifier);
+        writer.EndElement();
+        writer.EndElement();
+    }
+
+    /// <summary>Serializes a WS-RM <c>CloseSequence</c> element to UTF-8 bytes.</summary>
+    public static byte[] SerializeCloseSequence(WsRmCloseSequence value, WsRmLimits? limits = null)
+        => SerializeWith(value, limits, static (w, v, l) => WriteCloseSequence(w, v, l));
+
+    /// <summary>Writes a WS-RM <c>CloseSequence</c> element into <paramref name="writer"/>.</summary>
+    public static void WriteCloseSequence(Utf8XmlWriter writer, WsRmCloseSequence value, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+
+        writer.StartElement("wsrm:CloseSequence");
+        writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
+        writer.StartElement("wsrm:Identifier");
+        writer.Text(value.Identifier);
+        writer.EndElement();
+        if (value.LastMessageNumber is { } last)
+        {
+            ValidateMessageNumber(last, effective.MaxMessageNumber);
+            writer.StartElement("wsrm:LastMsgNumber");
+            WriteUInt64Text(writer, last);
+            writer.EndElement();
+        }
+        writer.EndElement();
+    }
+
+    /// <summary>Serializes a WS-RM <c>TerminateSequence</c> element to UTF-8 bytes.</summary>
+    public static byte[] SerializeTerminateSequence(WsRmTerminateSequence value, WsRmLimits? limits = null)
+        => SerializeWith(value, limits, static (w, v, l) => WriteTerminateSequence(w, v, l));
+
+    /// <summary>Writes a WS-RM <c>TerminateSequence</c> element into <paramref name="writer"/>.</summary>
+    public static void WriteTerminateSequence(Utf8XmlWriter writer, WsRmTerminateSequence value, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+
+        writer.StartElement("wsrm:TerminateSequence");
+        writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
+        writer.StartElement("wsrm:Identifier");
+        writer.Text(value.Identifier);
+        writer.EndElement();
+        if (value.LastMessageNumber is { } last)
+        {
+            ValidateMessageNumber(last, effective.MaxMessageNumber);
+            writer.StartElement("wsrm:LastMsgNumber");
+            WriteUInt64Text(writer, last);
+            writer.EndElement();
+        }
+        writer.EndElement();
+    }
+
+    /// <summary>Serializes a <see cref="WsRmHeaderSet"/> optionally wrapped in a SOAP 1.2 <c>s:Header</c> element.</summary>
+    public static byte[] SerializeHeaderSet(WsRmHeaderSet headerSet, bool wrapInSoap12Header = false, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(headerSet);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        using var buffer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: false, maxBytes: effective.MaxHeaderBytes);
+        var options = new XmlWriterOptions
+        {
+            NamespaceMode = true,
+            MaxDepth = effective.MaxXmlDepth,
+            MaxAttributes = effective.MaxXmlAttributes,
+            MaxNameLength = 256,
+            MaxDocumentBytes = effective.MaxHeaderBytes,
+        };
+        using (var writer = new Utf8XmlWriter(buffer, options))
+        {
+            if (wrapInSoap12Header)
+            {
+                writer.StartElement("s:Header");
+                writer.Attribute("xmlns:s", WsRmProtocol.Soap12Namespace);
+            }
+
+            WriteHeaderSetContents(writer, headerSet, effective);
+
+            if (wrapInSoap12Header)
+                writer.EndElement();
+
+            writer.Complete();
+        }
+
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes all populated WS-RM blocks in <paramref name="headerSet"/> into <paramref name="writer"/>.</summary>
+    public static void WriteHeaderSet(Utf8XmlWriter writer, WsRmHeaderSet headerSet, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(headerSet);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        WriteHeaderSetContents(writer, headerSet, effective);
+    }
+
+    /// <summary>Parses a standalone WS-RM element or SOAP 1.1/1.2 <c>Header</c> / <c>Envelope</c> UTF-8 payload.</summary>
+    public static WsRmHeaderSet Parse(ReadOnlySpan<byte> utf8Xml, WsRmLimits? limits = null)
+    {
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        if (utf8Xml.IsEmpty)
+            throw new WsRmException("WS-RM payload is empty.", WsRmFailureKind.InvalidMessage);
+        if (utf8Xml.Length > effective.MaxHeaderBytes)
+            throw new WsRmException("WS-RM payload exceeds MaxHeaderBytes.", WsRmFailureKind.LimitExceeded);
+
+        var readerOptions = new Utf8XmlReaderOptions
+        {
+            MaxDepth = effective.MaxXmlDepth,
+            MaxAttributes = effective.MaxXmlAttributes,
+            SkipComments = false,
+            SkipProcessingInstructions = true,
+            SkipWhitespace = true,
+        };
+
+        using var ns = new Utf8XmlNamespaceResolver();
+        var parser = new Parser(utf8Xml, readerOptions, effective, ns);
+        return parser.Parse();
+    }
+
+    /// <summary>Parses a standalone WS-RM element or SOAP header XML string.</summary>
+    public static WsRmHeaderSet Parse(string xml, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        if (xml.Length > effective.MaxHeaderBytes)
+            throw new WsRmException("WS-RM payload exceeds MaxHeaderBytes.", WsRmFailureKind.LimitExceeded);
+
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(xml.Length));
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(xml.AsSpan(), rented);
+            return Parse(rented.AsSpan(0, written), effective);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    /// <summary>Fast-path parser that extracts a single WS-RM <c>Sequence</c> header block without allocating header lists.</summary>
+    public static bool TryParseSequenceHeader(ReadOnlySpan<byte> utf8Xml, out WsRmSequenceHeader? header, WsRmLimits? limits = null)
+    {
+        WsRmHeaderSet parsed = Parse(utf8Xml, limits);
+        header = parsed.Sequence;
+        return header is not null;
+    }
+
+    private static byte[] SerializeWith<T>(T value, WsRmLimits? limits, Action<Utf8XmlWriter, T, WsRmLimits> writeAction)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: false, maxBytes: effective.MaxHeaderBytes);
+        var options = new XmlWriterOptions
+        {
+            NamespaceMode = true,
+            MaxDepth = effective.MaxXmlDepth,
+            MaxAttributes = effective.MaxXmlAttributes,
+            MaxNameLength = 256,
+            MaxDocumentBytes = effective.MaxHeaderBytes,
+        };
+        using (var writer = new Utf8XmlWriter(buffer, options))
+        {
+            writeAction(writer, value, effective);
+            writer.Complete();
+        }
+
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    private static void WriteHeaderSetContents(Utf8XmlWriter writer, WsRmHeaderSet set, WsRmLimits effective)
+    {
+        if (set.CreateSequence is not null)
+            WriteCreateSequence(writer, set.CreateSequence, effective);
+        if (set.CreateSequenceResponse is not null)
+            WriteCreateSequenceResponse(writer, set.CreateSequenceResponse, effective);
+        if (set.Sequence is not null)
+            WriteSequence(writer, set.Sequence, effective);
+        if (set.SequenceAcknowledgements is not null)
+        {
+            for (int i = 0; i < set.SequenceAcknowledgements.Count; i++)
+                WriteSequenceAcknowledgement(writer, set.SequenceAcknowledgements[i], effective);
+        }
+        if (set.AckRequested is not null)
+            WriteAckRequested(writer, set.AckRequested, effective);
+        if (set.CloseSequence is not null)
+            WriteCloseSequence(writer, set.CloseSequence, effective);
+        if (set.TerminateSequence is not null)
+            WriteTerminateSequence(writer, set.TerminateSequence, effective);
+    }
+
+    private static void WriteUInt64Text(Utf8XmlWriter writer, ulong value)
+    {
+        Span<byte> scratch = stackalloc byte[20];
+        if (!Utf8Formatter.TryFormat(value, scratch, out int written))
+            throw new WsRmException("Failed to format WS-RM integer.", WsRmFailureKind.InvalidMessage);
+        writer.TextUtf8(scratch[..written]);
+    }
+
+    private static string FormatUInt64(ulong value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static void ValidateText(string value, int maxLength, string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw new WsRmException($"WS-RM field '{fieldName}' must not be empty.", WsRmFailureKind.InvalidMessage);
+        if (value.Length > maxLength)
+            throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"WS-RM field '{fieldName}' exceeds MaxIdentifierLength ({maxLength})."), WsRmFailureKind.LimitExceeded);
+    }
+
+    private static void ValidateMessageNumber(ulong messageNumber, ulong maxMessageNumber)
+    {
+        if (messageNumber == 0 || messageNumber > maxMessageNumber || messageNumber == ulong.MaxValue)
+        {
+            throw new WsRmException(
+                string.Create(CultureInfo.InvariantCulture, $"MessageNumber {messageNumber} is outside [1, {maxMessageNumber}]."),
+                WsRmFailureKind.MessageNumberOverflow);
+        }
+    }
+
+    internal static string FormatIsoDuration(TimeSpan duration)
+    {
+        if (duration < TimeSpan.Zero)
+            throw new WsRmException("WS-RM Expires duration must be non-negative.", WsRmFailureKind.InvalidMessage);
+
+        var sb = new StringBuilder(16);
+        sb.Append('P');
+        if (duration.Days > 0)
+            sb.Append(duration.Days.ToString(CultureInfo.InvariantCulture)).Append('D');
+
+        bool hasTime = duration.Hours > 0 || duration.Minutes > 0 || duration.Seconds > 0 || duration.Milliseconds > 0 || duration.Days == 0;
+        if (hasTime)
+        {
+            sb.Append('T');
+            if (duration.Hours > 0)
+                sb.Append(duration.Hours.ToString(CultureInfo.InvariantCulture)).Append('H');
+            if (duration.Minutes > 0)
+                sb.Append(duration.Minutes.ToString(CultureInfo.InvariantCulture)).Append('M');
+            if (duration.Milliseconds > 0)
+            {
+                double secs = duration.Seconds + (duration.Milliseconds / 1000.0);
+                sb.Append(secs.ToString("0.###", CultureInfo.InvariantCulture)).Append('S');
+            }
+            else if (duration.Seconds > 0 || (duration.Hours == 0 && duration.Minutes == 0 && duration.Days == 0))
+            {
+                sb.Append(duration.Seconds.ToString(CultureInfo.InvariantCulture)).Append('S');
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    internal static TimeSpan ParseIsoDuration(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text[0] != 'P')
+            throw new WsRmException("Invalid ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+
+        bool inTime = false;
+        long totalTicks = 0;
+        int i = 1;
+        while (i < text.Length)
+        {
+            if (text[i] == 'T')
+            {
+                if (inTime)
+                    throw new WsRmException("Invalid ISO 8601 duration: duplicate 'T'.", WsRmFailureKind.InvalidMessage);
+                inTime = true;
+                i++;
+                continue;
+            }
+
+            int start = i;
+            while (i < text.Length && (char.IsAsciiDigit(text[i]) || text[i] == '.'))
+                i++;
+
+            if (i == start || i >= text.Length)
+                throw new WsRmException("Invalid ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+
+            ReadOnlySpan<char> numSpan = text.AsSpan(start, i - start);
+            char unit = text[i++];
+            if (!decimal.TryParse(numSpan, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal number) || number < 0)
+                throw new WsRmException("Invalid numeric component in ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+
+            try
+            {
+                checked
+                {
+                    if (!inTime)
+                    {
+                        if (unit == 'D')
+                            totalTicks += (long)(number * TimeSpan.TicksPerDay);
+                        else
+                            throw new WsRmException("Unsupported date unit in WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+                    }
+                    else
+                    {
+                        totalTicks += unit switch
+                        {
+                            'H' => (long)(number * TimeSpan.TicksPerHour),
+                            'M' => (long)(number * TimeSpan.TicksPerMinute),
+                            'S' => (long)(number * TimeSpan.TicksPerSecond),
+                            _ => throw new WsRmException("Unsupported time unit in WS-RM Expires duration.", WsRmFailureKind.InvalidMessage),
+                        };
+                    }
+                }
+            }
+            catch (OverflowException ex)
+            {
+                throw new WsRmException("WS-RM Expires duration overflows TimeSpan.", WsRmFailureKind.LimitExceeded, ex);
+            }
+        }
+
+        return new TimeSpan(totalTicks);
+    }
+
+    private ref struct Parser
+    {
+        private Utf8XmlReader _reader;
+        private bool _hasCurrent;
+        private readonly WsRmLimits _limits;
+        private readonly Utf8XmlNamespaceResolver _ns;
+
+        private WsRmCreateSequence? _createSequence;
+        private WsRmCreateSequenceResponse? _createSequenceResponse;
+        private WsRmSequenceHeader? _sequence;
+        private List<WsRmSequenceAcknowledgement>? _acks;
+        private WsRmAckRequested? _ackRequested;
+        private WsRmCloseSequence? _closeSequence;
+        private WsRmTerminateSequence? _terminateSequence;
+
+        internal Parser(ReadOnlySpan<byte> utf8Xml, Utf8XmlReaderOptions readerOptions, WsRmLimits limits, Utf8XmlNamespaceResolver ns)
+        {
+            _reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(readerOptions));
+            _hasCurrent = false;
+            _limits = limits;
+            _ns = ns;
+        }
+
+        internal WsRmHeaderSet Parse()
+        {
+            while (MoveNext() && _reader.TokenType != XmlTokenType.StartElement)
+            {
+                if (_reader.TokenType == XmlTokenType.Comment)
+                    continue;
+            }
+
+            if (!_hasCurrent || _reader.TokenType != XmlTokenType.StartElement)
+                throw new WsRmException("WS-RM payload contains no root element.", WsRmFailureKind.InvalidMessage);
+
+            ParseContainerElement(isRoot: true);
+
+            return new WsRmHeaderSet(
+                _createSequence,
+                _createSequenceResponse,
+                _sequence,
+                _acks?.ToArray(),
+                _ackRequested,
+                _closeSequence,
+                _terminateSequence);
+        }
+
+        private void ParseContainerElement(bool isRoot)
+        {
+            ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+            ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+
+            _ns.PushScope();
+            bool mustUnderstand = false;
+            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+            {
+                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
+                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
+                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> declared))
+                {
+                    DeclareNamespace(declared);
+                }
+                else if (al.SequenceEqual("mustUnderstand"u8) && IsSoapNamespace(ap))
+                {
+                    mustUnderstand = _reader.ValueTextEquals("true"u8) || _reader.ValueTextEquals("1"u8);
+                }
+            }
+
+            if (IsSoapNamespace(prefix) && (local.SequenceEqual("Envelope"u8) || local.SequenceEqual("Header"u8) || local.SequenceEqual("Body"u8)))
+            {
+                while (_hasCurrent)
+                {
+                    if (_reader.TokenType == XmlTokenType.EndElement)
+                    {
+                        MoveNext();
+                        break;
+                    }
+
+                    if (_reader.TokenType == XmlTokenType.StartElement)
+                        ParseContainerElement(isRoot: false);
+                    else
+                        MoveNext();
+                }
+            }
+            else if (IsWsRmNamespace(prefix))
+            {
+                if (local.SequenceEqual("CreateSequence"u8))
+                {
+                    _createSequence = ParseCreateSequenceBody();
+                }
+                else if (local.SequenceEqual("CreateSequenceResponse"u8))
+                {
+                    _createSequenceResponse = ParseCreateSequenceResponseBody();
+                }
+                else if (local.SequenceEqual("Sequence"u8))
+                {
+                    _sequence = ParseSequenceBody(mustUnderstand);
+                }
+                else if (local.SequenceEqual("SequenceAcknowledgement"u8))
+                {
+                    _acks ??= [];
+                    _acks.Add(ParseAcknowledgementBody());
+                }
+                else if (local.SequenceEqual("AckRequested"u8))
+                {
+                    _ackRequested = ParseAckRequestedBody(mustUnderstand);
+                }
+                else if (local.SequenceEqual("CloseSequence"u8))
+                {
+                    _closeSequence = ParseCloseBody();
+                }
+                else if (local.SequenceEqual("TerminateSequence"u8))
+                {
+                    _terminateSequence = ParseTerminateBody();
+                }
+                else
+                {
+                    SkipBody();
+                }
+            }
+            else if (isRoot)
+            {
+                throw new WsRmException("Root element is not a WS-RM or SOAP Envelope/Header element.", WsRmFailureKind.InvalidMessage);
+            }
+            else
+            {
+                SkipBody();
+            }
+
+            _ns.PopScope();
+        }
+
+        private WsRmCreateSequence ParseCreateSequenceBody()
+        {
+            string? acksTo = null;
+            string? offerId = null;
+            TimeSpan? expires = null;
+
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+                AdvancePastAttributes();
+
+                if (IsWsRmNamespace(prefix) && local.SequenceEqual("AcksTo"u8))
+                {
+                    acksTo = ParseEndpointAddress();
+                }
+                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Offer"u8))
+                {
+                    offerId = ParseOfferIdentifier();
+                }
+                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Expires"u8))
+                {
+                    expires = ParseIsoDuration(ReadStrictText("Expires"));
+                }
+                else
+                {
+                    SkipBody();
+                }
+
+                _ns.PopScope();
+            }
+
+            ValidateText(acksTo ?? string.Empty, _limits.MaxIdentifierLength, "AcksTo.Address");
+            return new WsRmCreateSequence(acksTo!, offerId, expires);
+        }
+
+        private WsRmCreateSequenceResponse ParseCreateSequenceResponseBody()
+        {
+            string? id = null;
+            TimeSpan? expires = null;
+            string? acceptAcksTo = null;
+
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+                AdvancePastAttributes();
+
+                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                {
+                    id = ReadStrictText("Identifier");
+                }
+                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Expires"u8))
+                {
+                    expires = ParseIsoDuration(ReadStrictText("Expires"));
+                }
+                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Accept"u8))
+                {
+                    acceptAcksTo = ParseAcceptAcksTo();
+                }
+                else
+                {
+                    SkipBody();
+                }
+
+                _ns.PopScope();
+            }
+
+            ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
+            return new WsRmCreateSequenceResponse(id!, expires, acceptAcksTo);
+        }
+
+        private WsRmSequenceHeader ParseSequenceBody(bool mustUnderstand)
+        {
+            string? id = null;
+            ulong msgNo = 0;
+
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+                AdvancePastAttributes();
+
+                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                {
+                    if (id is not null)
+                        throw new WsRmException("Duplicate wsrm:Identifier in Sequence header.", WsRmFailureKind.InvalidMessage);
+                    id = ReadStrictText("Identifier");
+                }
+                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("MessageNumber"u8))
+                {
+                    if (msgNo != 0)
+                        throw new WsRmException("Duplicate wsrm:MessageNumber in Sequence header.", WsRmFailureKind.InvalidMessage);
+                    msgNo = ParseUInt64Strict(ReadStrictText("MessageNumber"));
+                }
+                else
+                {
+                    SkipBody();
+                }
+
+                _ns.PopScope();
+            }
+
+            ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
+            ValidateMessageNumber(msgNo, _limits.MaxMessageNumber);
+            return new WsRmSequenceHeader(id!, msgNo, mustUnderstand);
+        }
+
+        private WsRmSequenceAcknowledgement ParseAcknowledgementBody()
+        {
+            string? id = null;
+            List<WsRmMessageRange>? ranges = null;
+            List<ulong>? nacks = null;
+            bool final = false;
+            bool none = false;
+
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+
+                if (IsWsRmNamespace(prefix) && local.SequenceEqual("AcknowledgementRange"u8))
+                {
+                    ulong lower = 0;
+                    ulong upper = 0;
+                    while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+                    {
+                        ReadOnlySpan<byte> ap = _reader.PrefixSpan;
+                        ReadOnlySpan<byte> al = _reader.LocalNameSpan;
+                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
+                            DeclareNamespace(d);
+                        else if (ap.IsEmpty && al.SequenceEqual("Lower"u8))
+                            lower = ParseUInt64Strict(_reader.GetString());
+                        else if (ap.IsEmpty && al.SequenceEqual("Upper"u8))
+                            upper = ParseUInt64Strict(_reader.GetString());
+                    }
+
+                    SkipBody();
+                    ranges ??= [];
+                    if (ranges.Count >= _limits.MaxAcknowledgementRanges)
+                        throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"AcknowledgementRange count exceeds MaxAcknowledgementRanges ({_limits.MaxAcknowledgementRanges})."), WsRmFailureKind.LimitExceeded);
+                    ranges.Add(new WsRmMessageRange(lower, upper));
+                }
+                else
+                {
+                    AdvancePastAttributes();
+                    if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                    {
+                        id = ReadStrictText("Identifier");
+                    }
+                    else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Nack"u8))
+                    {
+                        nacks ??= [];
+                        if (nacks.Count >= _limits.MaxNacks)
+                            throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"Nack count exceeds MaxNacks ({_limits.MaxNacks})."), WsRmFailureKind.LimitExceeded);
+                        ulong nackNo = ParseUInt64Strict(ReadStrictText("Nack"));
+                        ValidateMessageNumber(nackNo, _limits.MaxMessageNumber);
+                        nacks.Add(nackNo);
+                    }
+                    else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Final"u8))
+                    {
+                        final = true;
+                        SkipBody();
+                    }
+                    else if (IsWsRmNamespace(prefix) && local.SequenceEqual("None"u8))
+                    {
+                        none = true;
+                        SkipBody();
+                    }
+                    else
+                    {
+                        SkipBody();
+                    }
+                }
+
+                _ns.PopScope();
+            }
+
+            ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
+            IReadOnlyList<WsRmMessageRange> rangeArr = ranges is null ? [] : ranges.ToArray();
+            WsRmSequenceManager.ValidateRanges(rangeArr, _limits);
+            return new WsRmSequenceAcknowledgement(id!, rangeArr, nacks is null ? [] : nacks.ToArray(), final, none);
+        }
+
+        private WsRmAckRequested ParseAckRequestedBody(bool mustUnderstand)
+        {
+            string? id = null;
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+                AdvancePastAttributes();
+
+                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                    id = ReadStrictText("Identifier");
+                else
+                    SkipBody();
+
+                _ns.PopScope();
+            }
+
+            ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
+            return new WsRmAckRequested(id!, mustUnderstand);
+        }
+
+        private WsRmCloseSequence ParseCloseBody()
+        {
+            (string id, ulong? last) = ParseIdAndOptionalLast();
+            return new WsRmCloseSequence(id, last);
+        }
+
+        private WsRmTerminateSequence ParseTerminateBody()
+        {
+            (string id, ulong? last) = ParseIdAndOptionalLast();
+            return new WsRmTerminateSequence(id, last);
+        }
+
+        private (string Id, ulong? LastMsgNumber) ParseIdAndOptionalLast()
+        {
+            string? id = null;
+            ulong? last = null;
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+                AdvancePastAttributes();
+
+                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                {
+                    id = ReadStrictText("Identifier");
+                }
+                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("LastMsgNumber"u8))
+                {
+                    ulong num = ParseUInt64Strict(ReadStrictText("LastMsgNumber"));
+                    ValidateMessageNumber(num, _limits.MaxMessageNumber);
+                    last = num;
+                }
+                else
+                {
+                    SkipBody();
+                }
+
+                _ns.PopScope();
+            }
+
+            ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
+            return (id!, last);
+        }
+
+        private string? ParseEndpointAddress()
+        {
+            string? address = null;
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+                AdvancePastAttributes();
+
+                if (IsWsaNamespace(prefix) && local.SequenceEqual("Address"u8))
+                    address = ReadStrictText("Address");
+                else
+                    SkipBody();
+
+                _ns.PopScope();
+            }
+
+            return address;
+        }
+
+        private string? ParseOfferIdentifier()
+        {
+            string? id = null;
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+                AdvancePastAttributes();
+
+                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                    id = ReadStrictText("Identifier");
+                else
+                    SkipBody();
+
+                _ns.PopScope();
+            }
+
+            return id;
+        }
+
+        private string? ParseAcceptAcksTo()
+        {
+            string? address = null;
+            while (_hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (_reader.TokenType != XmlTokenType.StartElement)
+                {
+                    MoveNext();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
+                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
+                _ns.PushScope();
+                AdvancePastAttributes();
+
+                if (IsWsRmNamespace(prefix) && local.SequenceEqual("AcksTo"u8))
+                    address = ParseEndpointAddress();
+                else
+                    SkipBody();
+
+                _ns.PopScope();
+            }
+
+            return address;
+        }
+
+        private string ReadStrictText(string fieldName)
+        {
+            StringBuilder? sb = null;
+            string? single = null;
+            int totalLength = 0;
+
+            while (_hasCurrent)
+            {
+                XmlTokenType token = _reader.TokenType;
+                if (token == XmlTokenType.EndElement)
+                {
+                    MoveNext();
+                    break;
+                }
+
+                if (token == XmlTokenType.Comment)
+                    throw new WsRmException($"Comments are not permitted inside WS-RM '{fieldName}'.", WsRmFailureKind.InvalidMessage);
+
+                if (token is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
+                {
+                    string chunk = _reader.GetString();
+                    totalLength += chunk.Length;
+                    if (totalLength > _limits.MaxIdentifierLength)
+                        throw new WsRmException($"WS-RM field '{fieldName}' exceeds MaxIdentifierLength.", WsRmFailureKind.LimitExceeded);
+
+                    if (sb is not null)
+                        sb.Append(chunk);
+                    else if (single is null)
+                        single = chunk;
+                    else
+                    {
+                        sb = new StringBuilder(single.Length + chunk.Length);
+                        sb.Append(single);
+                        sb.Append(chunk);
+                    }
+
+                    MoveNext();
+                }
+                else if (token == XmlTokenType.StartElement)
+                {
+                    throw new WsRmException($"Unexpected child element inside WS-RM '{fieldName}'.", WsRmFailureKind.InvalidMessage);
+                }
+                else
+                {
+                    MoveNext();
+                }
+            }
+
+            return (sb?.ToString() ?? single ?? string.Empty).Trim();
+        }
+
+        private static ulong ParseUInt64Strict(string text)
+        {
+            if (string.IsNullOrEmpty(text) || !ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out ulong value))
+                throw new WsRmException($"Invalid WS-RM unsigned integer '{text}'.", WsRmFailureKind.InvalidMessage);
+            return value;
+        }
+
+        private void AdvancePastAttributes()
+        {
+            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+            {
+                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
+                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
+                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
+                    DeclareNamespace(d);
+            }
+        }
+
+        private void DeclareNamespace(scoped ReadOnlySpan<byte> declaredPrefix)
+        {
+            try
+            {
+                _ = _ns.DeclareAttributeValue(declaredPrefix, ref _reader);
+            }
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                throw new WsRmException("Invalid XML namespace declaration in WS-RM header.", WsRmFailureKind.InvalidMessage, ex);
+            }
+        }
+
+        private void SkipBody()
+        {
+            int depth = 1;
+            while (depth > 0 && _hasCurrent)
+            {
+                if (_reader.TokenType == XmlTokenType.StartElement)
+                    depth++;
+                else if (_reader.TokenType == XmlTokenType.EndElement)
+                    depth--;
+                MoveNext();
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private readonly bool IsWsRmNamespace(scoped ReadOnlySpan<byte> prefix) =>
+            _ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uri) && uri.SequenceEqual(WsRmNsUtf8);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private readonly bool IsWsaNamespace(scoped ReadOnlySpan<byte> prefix) =>
+            _ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uri) && uri.SequenceEqual(WsaNsUtf8);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private readonly bool IsSoapNamespace(scoped ReadOnlySpan<byte> prefix) =>
+            _ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uri) &&
+            (uri.SequenceEqual(Soap11NsUtf8) || uri.SequenceEqual(Soap12NsUtf8));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private bool MoveNext()
+        {
+            try
+            {
+                _hasCurrent = _reader.Read();
+                return _hasCurrent;
+            }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+            {
+                throw new WsRmException("DTD declarations are prohibited in WS-RM headers.", WsRmFailureKind.DtdProhibited, ex);
+            }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded)
+            {
+                throw new WsRmException("WS-RM header exceeded MaxXmlDepth.", WsRmFailureKind.LimitExceeded, ex);
+            }
+            catch (XmlProcessingException ex)
+            {
+                throw new WsRmException($"Malformed WS-RM XML header: {ex.Message}", WsRmFailureKind.InvalidMessage, ex);
+            }
+        }
+    }
+}
