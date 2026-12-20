@@ -1,4 +1,4 @@
-"""Pack and verify all 27 System.Text.Xml packages as external, local-feed-only net10 and net11 consumers."""
+"""Pack and verify all 50 System.Text.Xml packages as external, local-feed-only net10 and net11 consumers."""
 
 import argparse
 import hashlib
@@ -37,6 +37,29 @@ ALL_TFM_RUNTIME = (
     "System.Text.Xml.XPath2",
     "System.Text.Xml.RelaxNg",
     "System.Text.Xml.DtdInfoset",
+    "System.Text.Xml.Xbrl",
+    "System.Text.Xml.Fpml",
+    "System.Text.Xml.EInvoicing",
+    "System.Text.Xml.TaxFiling",
+    "System.Text.Xml.LegalDocML",
+    "System.Text.Xml.Niem",
+    "System.Text.Xml.CodeLists",
+    "System.Text.Xml.Wsdl",
+    "System.Text.Xml.ReliableMessaging",
+    "System.Text.Xml.Epub",
+    "System.Text.Xml.Publishing",
+    "System.Text.Xml.S1000D",
+    "System.Text.Xml.Manufacturing",
+    "System.Text.Xml.Geospatial.Gpx",
+    "System.Text.Xml.Geospatial.Kml",
+    "System.Text.Xml.Geospatial.Gml",
+    "System.Text.Xml.Geospatial.Metadata",
+    "System.Text.Xml.Media.TimedText",
+    "System.Text.Xml.Media.Dash",
+    "System.Text.Xml.Media.Imf",
+    "System.Text.Xml.Media.Broadcast",
+    "System.Text.Xml.BuildTools",
+    "System.Text.Xml.Localization",
 )
 NET11_ONLY_RUNTIME = ("System.Text.Xml.Compression",)
 GENERATOR = "System.Text.Xml.SourceGeneration"
