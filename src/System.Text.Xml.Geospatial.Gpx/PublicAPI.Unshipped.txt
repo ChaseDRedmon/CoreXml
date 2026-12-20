@@ -1,0 +1,209 @@
+#nullable enable
+System.Text.Xml.Geospatial.Gpx.GpxConstants
+const System.Text.Xml.Geospatial.Gpx.GpxConstants.MaxLatitude = 90 -> double
+const System.Text.Xml.Geospatial.Gpx.GpxConstants.MaxLongitude = 180 -> double
+const System.Text.Xml.Geospatial.Gpx.GpxConstants.MinLatitude = -90 -> double
+const System.Text.Xml.Geospatial.Gpx.GpxConstants.MinLongitude = -180 -> double
+const System.Text.Xml.Geospatial.Gpx.GpxConstants.NamespaceUri = "http://www.topografix.com/GPX/1/1" -> string!
+const System.Text.Xml.Geospatial.Gpx.GpxConstants.Version11 = "1.1" -> string!
+System.Text.Xml.Geospatial.Gpx.GpxBounds
+System.Text.Xml.Geospatial.Gpx.GpxBounds.GpxBounds() -> void
+System.Text.Xml.Geospatial.Gpx.GpxBounds.MaxLatitude.get -> double
+System.Text.Xml.Geospatial.Gpx.GpxBounds.MaxLatitude.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxBounds.MaxLongitude.get -> double
+System.Text.Xml.Geospatial.Gpx.GpxBounds.MaxLongitude.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxBounds.MinLatitude.get -> double
+System.Text.Xml.Geospatial.Gpx.GpxBounds.MinLatitude.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxBounds.MinLongitude.get -> double
+System.Text.Xml.Geospatial.Gpx.GpxBounds.MinLongitude.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxCoordinateValidator
+static System.Text.Xml.Geospatial.Gpx.GpxCoordinateValidator.Validate(double latitude, double longitude, double? elevation = null, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null) -> void
+System.Text.Xml.Geospatial.Gpx.GpxDocument
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Creator.get -> string!
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Creator.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Extensions.get -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Extensions.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxDocument.GpxDocument() -> void
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Metadata.get -> System.Text.Xml.Geospatial.Gpx.GpxMetadata?
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Metadata.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Routes.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxRoute!>!
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Tracks.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxTrack!>!
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Version.get -> string!
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Version.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxDocument.Waypoints.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxPoint!>!
+System.Text.Xml.Geospatial.Gpx.GpxException
+System.Text.Xml.Geospatial.Gpx.GpxException.FailureKind.get -> System.Text.Xml.Geospatial.Gpx.GpxFailureKind
+System.Text.Xml.Geospatial.Gpx.GpxException.GpxException(System.Text.Xml.Geospatial.Gpx.GpxFailureKind failureKind, string! message, System.Exception? innerException = null) -> void
+System.Text.Xml.Geospatial.Gpx.GpxFailureKind
+System.Text.Xml.Geospatial.Gpx.GpxFailureKind.InvalidCoordinate = 3 -> System.Text.Xml.Geospatial.Gpx.GpxFailureKind
+System.Text.Xml.Geospatial.Gpx.GpxFailureKind.InvalidStructure = 2 -> System.Text.Xml.Geospatial.Gpx.GpxFailureKind
+System.Text.Xml.Geospatial.Gpx.GpxFailureKind.InvalidValue = 4 -> System.Text.Xml.Geospatial.Gpx.GpxFailureKind
+System.Text.Xml.Geospatial.Gpx.GpxFailureKind.InvalidXml = 1 -> System.Text.Xml.Geospatial.Gpx.GpxFailureKind
+System.Text.Xml.Geospatial.Gpx.GpxFailureKind.LimitExceeded = 5 -> System.Text.Xml.Geospatial.Gpx.GpxFailureKind
+System.Text.Xml.Geospatial.Gpx.GpxItem
+System.Text.Xml.Geospatial.Gpx.GpxItem.Extensions.get -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Geospatial.Gpx.GpxItem.GpxItem() -> void
+System.Text.Xml.Geospatial.Gpx.GpxItem.GpxItem(System.Text.Xml.Geospatial.Gpx.GpxItemKind kind, System.Text.Xml.Geospatial.Gpx.GpxMetadata? metadata = null, System.Text.Xml.Geospatial.Gpx.GpxPoint? waypoint = null, System.Text.Xml.Geospatial.Gpx.GpxRoute? route = null, System.Text.Xml.Geospatial.Gpx.GpxTrack? track = null, System.Text.Xml.Nodes.XmlElementNode? extensions = null) -> void
+System.Text.Xml.Geospatial.Gpx.GpxItem.Kind.get -> System.Text.Xml.Geospatial.Gpx.GpxItemKind
+System.Text.Xml.Geospatial.Gpx.GpxItem.Metadata.get -> System.Text.Xml.Geospatial.Gpx.GpxMetadata?
+System.Text.Xml.Geospatial.Gpx.GpxItem.Route.get -> System.Text.Xml.Geospatial.Gpx.GpxRoute?
+System.Text.Xml.Geospatial.Gpx.GpxItem.Track.get -> System.Text.Xml.Geospatial.Gpx.GpxTrack?
+System.Text.Xml.Geospatial.Gpx.GpxItem.Waypoint.get -> System.Text.Xml.Geospatial.Gpx.GpxPoint?
+System.Text.Xml.Geospatial.Gpx.GpxItemKind
+System.Text.Xml.Geospatial.Gpx.GpxItemKind.Extensions = 5 -> System.Text.Xml.Geospatial.Gpx.GpxItemKind
+System.Text.Xml.Geospatial.Gpx.GpxItemKind.Metadata = 1 -> System.Text.Xml.Geospatial.Gpx.GpxItemKind
+System.Text.Xml.Geospatial.Gpx.GpxItemKind.None = 0 -> System.Text.Xml.Geospatial.Gpx.GpxItemKind
+System.Text.Xml.Geospatial.Gpx.GpxItemKind.Route = 3 -> System.Text.Xml.Geospatial.Gpx.GpxItemKind
+System.Text.Xml.Geospatial.Gpx.GpxItemKind.Track = 4 -> System.Text.Xml.Geospatial.Gpx.GpxItemKind
+System.Text.Xml.Geospatial.Gpx.GpxItemKind.Waypoint = 2 -> System.Text.Xml.Geospatial.Gpx.GpxItemKind
+System.Text.Xml.Geospatial.Gpx.GpxLink
+System.Text.Xml.Geospatial.Gpx.GpxLink.GpxLink() -> void
+System.Text.Xml.Geospatial.Gpx.GpxLink.Href.get -> string!
+System.Text.Xml.Geospatial.Gpx.GpxLink.Href.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxLink.MimeType.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxLink.MimeType.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxLink.Text.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxLink.Text.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxMetadata
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.AuthorName.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.AuthorName.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Bounds.get -> System.Text.Xml.Geospatial.Gpx.GpxBounds?
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Bounds.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Description.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Description.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Extensions.get -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Extensions.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.GpxMetadata() -> void
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Keywords.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Keywords.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Links.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxLink!>!
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Name.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Name.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Time.get -> System.DateTimeOffset?
+System.Text.Xml.Geospatial.Gpx.GpxMetadata.Time.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions
+static System.Text.Xml.Geospatial.Gpx.GpxOptions.Default.get -> System.Text.Xml.Geospatial.Gpx.GpxOptions!
+System.Text.Xml.Geospatial.Gpx.GpxOptions.GpxOptions() -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxAttributes.get -> int
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxAttributes.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxDepth.get -> int
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxDepth.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxDocumentBytes.get -> long
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxDocumentBytes.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxElevation.get -> double?
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxElevation.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxExtensionBytes.get -> int
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxExtensionBytes.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxPoints.get -> long
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MaxPoints.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MinElevation.get -> double?
+System.Text.Xml.Geospatial.Gpx.GpxOptions.MinElevation.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.PreserveExtensions.get -> bool
+System.Text.Xml.Geospatial.Gpx.GpxOptions.PreserveExtensions.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.ReaderOptions.get -> System.Text.Xml.Utf8XmlReaderOptions
+System.Text.Xml.Geospatial.Gpx.GpxOptions.ReaderOptions.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.RequireGpx11Namespace.get -> bool
+System.Text.Xml.Geospatial.Gpx.GpxOptions.RequireGpx11Namespace.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxOptions.RequireVersion11.get -> bool
+System.Text.Xml.Geospatial.Gpx.GpxOptions.RequireVersion11.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Comment.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Comment.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Description.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Description.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Elevation.get -> double?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Elevation.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Extensions.get -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Extensions.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Fix.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Fix.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.GpxPoint() -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Hdop.get -> double?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Hdop.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Latitude.get -> double
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Latitude.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Links.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxLink!>!
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Longitude.get -> double
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Longitude.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Name.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Name.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Pdop.get -> double?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Pdop.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Satellites.get -> int?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Satellites.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Source.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Source.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Symbol.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Symbol.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Time.get -> System.DateTimeOffset?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Time.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Type.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Type.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Vdop.get -> double?
+System.Text.Xml.Geospatial.Gpx.GpxPoint.Vdop.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxReader
+System.Text.Xml.Geospatial.Gpx.GpxReader.Creator.get -> string!
+System.Text.Xml.Geospatial.Gpx.GpxReader.Dispose() -> void
+System.Text.Xml.Geospatial.Gpx.GpxReader.GpxReader(System.IO.Stream! utf8Xml, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null, bool leaveOpen = false) -> void
+System.Text.Xml.Geospatial.Gpx.GpxReader.GpxReader(System.ReadOnlyMemory<byte> utf8Xml, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null) -> void
+System.Text.Xml.Geospatial.Gpx.GpxReader.PointCount.get -> long
+static System.Text.Xml.Geospatial.Gpx.GpxReader.Read(System.IO.Stream! utf8Xml, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null, bool leaveOpen = false) -> System.Text.Xml.Geospatial.Gpx.GpxDocument!
+static System.Text.Xml.Geospatial.Gpx.GpxReader.Read(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null) -> System.Text.Xml.Geospatial.Gpx.GpxDocument!
+static System.Text.Xml.Geospatial.Gpx.GpxReader.Read(string! xml, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null) -> System.Text.Xml.Geospatial.Gpx.GpxDocument!
+System.Text.Xml.Geospatial.Gpx.GpxReader.ReadDocument() -> System.Text.Xml.Geospatial.Gpx.GpxDocument!
+System.Text.Xml.Geospatial.Gpx.GpxReader.TryReadNext(out System.Text.Xml.Geospatial.Gpx.GpxItem item) -> bool
+System.Text.Xml.Geospatial.Gpx.GpxReader.Version.get -> string!
+System.Text.Xml.Geospatial.Gpx.GpxRoute
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Comment.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Comment.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Description.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Description.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Extensions.get -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Extensions.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxRoute.GpxRoute() -> void
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Links.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxLink!>!
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Name.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Name.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Number.get -> int?
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Number.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Points.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxPoint!>!
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Source.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Source.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Type.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxRoute.Type.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrack
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Comment.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Comment.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Description.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Description.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Extensions.get -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Extensions.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrack.GpxTrack() -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Links.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxLink!>!
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Name.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Name.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Number.get -> int?
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Number.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Segments.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxTrackSegment!>!
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Source.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Source.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Type.get -> string?
+System.Text.Xml.Geospatial.Gpx.GpxTrack.Type.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrackSegment
+System.Text.Xml.Geospatial.Gpx.GpxTrackSegment.Extensions.get -> System.Text.Xml.Nodes.XmlElementNode?
+System.Text.Xml.Geospatial.Gpx.GpxTrackSegment.Extensions.set -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrackSegment.GpxTrackSegment() -> void
+System.Text.Xml.Geospatial.Gpx.GpxTrackSegment.Points.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gpx.GpxPoint!>!
+System.Text.Xml.Geospatial.Gpx.GpxWriter
+System.Text.Xml.Geospatial.Gpx.GpxWriter.Complete() -> void
+System.Text.Xml.Geospatial.Gpx.GpxWriter.Dispose() -> void
+System.Text.Xml.Geospatial.Gpx.GpxWriter.GpxWriter(System.Buffers.IBufferWriter<byte>! destination, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null) -> void
+System.Text.Xml.Geospatial.Gpx.GpxWriter.GpxWriter(System.IO.Stream! destination, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null, bool leaveOpen = false) -> void
+System.Text.Xml.Geospatial.Gpx.GpxWriter.WriteDocument(System.Text.Xml.Geospatial.Gpx.GpxDocument! document) -> void
+System.Text.Xml.Geospatial.Gpx.GpxWriter.WriteMetadata(System.Text.Xml.Geospatial.Gpx.GpxMetadata! metadata) -> void
+System.Text.Xml.Geospatial.Gpx.GpxWriter.WriteRoute(System.Text.Xml.Geospatial.Gpx.GpxRoute! route) -> void
+System.Text.Xml.Geospatial.Gpx.GpxWriter.WriteStartDocument(string! version = "1.1", string! creator = "System.Text.Xml.Geospatial.Gpx") -> void
+System.Text.Xml.Geospatial.Gpx.GpxWriter.WriteTrack(System.Text.Xml.Geospatial.Gpx.GpxTrack! track) -> void
+System.Text.Xml.Geospatial.Gpx.GpxWriter.WriteWaypoint(System.Text.Xml.Geospatial.Gpx.GpxPoint! waypoint) -> void
+static System.Text.Xml.Geospatial.Gpx.GpxWriter.Write(System.IO.Stream! destination, System.Text.Xml.Geospatial.Gpx.GpxDocument! document, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null, bool leaveOpen = false) -> void
+static System.Text.Xml.Geospatial.Gpx.GpxWriter.WriteToUtf8Bytes(System.Text.Xml.Geospatial.Gpx.GpxDocument! document, System.Text.Xml.Geospatial.Gpx.GpxOptions? options = null) -> byte[]!

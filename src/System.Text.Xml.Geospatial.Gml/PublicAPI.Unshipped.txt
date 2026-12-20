@@ -1,0 +1,188 @@
+#nullable enable
+System.Text.Xml.Geospatial.Gml.GmlConstants
+const System.Text.Xml.Geospatial.Gml.GmlConstants.CityGml20NamespaceUri = "http://www.opengis.net/citygml/2.0" -> string!
+const System.Text.Xml.Geospatial.Gml.GmlConstants.CityGml30NamespaceUri = "http://www.opengis.net/citygml/3.0" -> string!
+const System.Text.Xml.Geospatial.Gml.GmlConstants.Gml31NamespaceUri = "http://www.opengis.net/gml" -> string!
+const System.Text.Xml.Geospatial.Gml.GmlConstants.Gml32NamespaceUri = "http://www.opengis.net/gml/3.2" -> string!
+const System.Text.Xml.Geospatial.Gml.GmlConstants.Gml33NamespaceUri = "http://www.opengis.net/gml/3.3/ce" -> string!
+const System.Text.Xml.Geospatial.Gml.GmlConstants.Ows11NamespaceUri = "http://www.opengis.net/ows/1.1" -> string!
+const System.Text.Xml.Geospatial.Gml.GmlConstants.Ows20NamespaceUri = "http://www.opengis.net/ows/2.0" -> string!
+const System.Text.Xml.Geospatial.Gml.GmlConstants.XLinkNamespaceUri = "http://www.w3.org/1999/xlink" -> string!
+override System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.Equals(object? obj) -> bool
+override System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.GetHashCode() -> int
+override System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.ToString() -> string!
+override System.Text.Xml.Geospatial.Gml.GmlTraversalResult.Equals(object? obj) -> bool
+override System.Text.Xml.Geospatial.Gml.GmlTraversalResult.GetHashCode() -> int
+override System.Text.Xml.Geospatial.Gml.GmlTraversalResult.ToString() -> string!
+override System.Text.Xml.Geospatial.Gml.OwsBoundingBox.Equals(object? obj) -> bool
+override System.Text.Xml.Geospatial.Gml.OwsBoundingBox.GetHashCode() -> int
+override System.Text.Xml.Geospatial.Gml.OwsBoundingBox.ToString() -> string!
+override System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.Equals(object? obj) -> bool
+override System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.GetHashCode() -> int
+override System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.ToString() -> string!
+override System.Text.Xml.Geospatial.Gml.OwsExceptionReport.Equals(object? obj) -> bool
+override System.Text.Xml.Geospatial.Gml.OwsExceptionReport.GetHashCode() -> int
+override System.Text.Xml.Geospatial.Gml.OwsExceptionReport.ToString() -> string!
+static System.Text.Xml.Geospatial.Gml.GmlConstants.IsGmlNamespace(string? namespaceUri) -> bool
+static System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.operator !=(System.Text.Xml.Geospatial.Gml.GmlSrsMetadata? left, System.Text.Xml.Geospatial.Gml.GmlSrsMetadata? right) -> bool
+static System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.operator ==(System.Text.Xml.Geospatial.Gml.GmlSrsMetadata? left, System.Text.Xml.Geospatial.Gml.GmlSrsMetadata? right) -> bool
+static System.Text.Xml.Geospatial.Gml.GmlTraversalResult.operator !=(System.Text.Xml.Geospatial.Gml.GmlTraversalResult? left, System.Text.Xml.Geospatial.Gml.GmlTraversalResult? right) -> bool
+static System.Text.Xml.Geospatial.Gml.GmlTraversalResult.operator ==(System.Text.Xml.Geospatial.Gml.GmlTraversalResult? left, System.Text.Xml.Geospatial.Gml.GmlTraversalResult? right) -> bool
+static System.Text.Xml.Geospatial.Gml.OwsBoundingBox.operator !=(System.Text.Xml.Geospatial.Gml.OwsBoundingBox? left, System.Text.Xml.Geospatial.Gml.OwsBoundingBox? right) -> bool
+static System.Text.Xml.Geospatial.Gml.OwsBoundingBox.operator ==(System.Text.Xml.Geospatial.Gml.OwsBoundingBox? left, System.Text.Xml.Geospatial.Gml.OwsBoundingBox? right) -> bool
+static System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.operator !=(System.Text.Xml.Geospatial.Gml.OwsExceptionEntry? left, System.Text.Xml.Geospatial.Gml.OwsExceptionEntry? right) -> bool
+static System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.operator ==(System.Text.Xml.Geospatial.Gml.OwsExceptionEntry? left, System.Text.Xml.Geospatial.Gml.OwsExceptionEntry? right) -> bool
+static System.Text.Xml.Geospatial.Gml.OwsExceptionReport.operator !=(System.Text.Xml.Geospatial.Gml.OwsExceptionReport? left, System.Text.Xml.Geospatial.Gml.OwsExceptionReport? right) -> bool
+static System.Text.Xml.Geospatial.Gml.OwsExceptionReport.operator ==(System.Text.Xml.Geospatial.Gml.OwsExceptionReport? left, System.Text.Xml.Geospatial.Gml.OwsExceptionReport? right) -> bool
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.CityGmlBuilding() -> void
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.GmlId.get -> string?
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.GmlId.set -> void
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.MeasuredHeight.get -> double?
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.MeasuredHeight.set -> void
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.Name.get -> string?
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.Name.set -> void
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.SrsMetadata.get -> System.Text.Xml.Geospatial.Gml.GmlSrsMetadata?
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.SrsMetadata.set -> void
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.StoreysAboveGround.get -> int?
+System.Text.Xml.Geospatial.Gml.CityGmlBuilding.StoreysAboveGround.set -> void
+System.Text.Xml.Geospatial.Gml.CityGmlModel
+System.Text.Xml.Geospatial.Gml.CityGmlModel.Buildings.get -> System.Collections.Generic.IList<System.Text.Xml.Geospatial.Gml.CityGmlBuilding!>!
+System.Text.Xml.Geospatial.Gml.CityGmlModel.CityGmlModel() -> void
+System.Text.Xml.Geospatial.Gml.CityGmlModel.Name.get -> string?
+System.Text.Xml.Geospatial.Gml.CityGmlModel.Name.set -> void
+System.Text.Xml.Geospatial.Gml.CityGmlModel.NamespaceUri.get -> string!
+System.Text.Xml.Geospatial.Gml.CityGmlModel.NamespaceUri.set -> void
+System.Text.Xml.Geospatial.Gml.CityGmlOwsBindings
+static System.Text.Xml.Geospatial.Gml.CityGmlOwsBindings.ReadCityModel(System.Text.Xml.Dom.XmlDocument! document) -> System.Text.Xml.Geospatial.Gml.CityGmlModel!
+static System.Text.Xml.Geospatial.Gml.CityGmlOwsBindings.ReadOwsBoundingBox(System.Text.Xml.Dom.XmlElementView element) -> System.Text.Xml.Geospatial.Gml.OwsBoundingBox!
+static System.Text.Xml.Geospatial.Gml.CityGmlOwsBindings.ReadOwsExceptionReport(System.Text.Xml.Dom.XmlDocument! document) -> System.Text.Xml.Geospatial.Gml.OwsExceptionReport!
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.AllowNonFinite.get -> bool
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.AllowNonFinite.set -> void
+static System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.Default.get -> System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions!
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.DefaultSrsDimension.get -> int
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.DefaultSrsDimension.set -> void
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.GmlCoordinateOptions() -> void
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.MaxAttributes.get -> int
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.MaxAttributes.set -> void
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.MaxCoordinateCount.get -> long
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.MaxCoordinateCount.set -> void
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.MaxDepth.get -> int
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.MaxDepth.set -> void
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.MaxTokenBytes.get -> int
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.MaxTokenBytes.set -> void
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.RequireGmlNamespace.get -> bool
+System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions.RequireGmlNamespace.set -> void
+System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader
+System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader.CurrentPosListDoubles.get -> long
+System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader.CurrentSrs.get -> System.Text.Xml.Geospatial.Gml.GmlSrsMetadata!
+System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader.Dispose() -> void
+System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader.GmlCoordinateStreamReader(System.IO.Stream! utf8XmlStream, System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions? options = null, bool leaveOpen = false, int bufferSize = 65536) -> void
+System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader.MoveNextPosList() -> bool
+System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader.PeakRentedBytes.get -> int
+System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader.ReadDoubles(System.Span<double> destination) -> int
+System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader.TotalDoublesRead.get -> long
+System.Text.Xml.Geospatial.Gml.GmlException
+System.Text.Xml.Geospatial.Gml.GmlException.FailureKind.get -> System.Text.Xml.Geospatial.Gml.GmlFailureKind
+System.Text.Xml.Geospatial.Gml.GmlException.GmlException(System.Text.Xml.Geospatial.Gml.GmlFailureKind failureKind, string! message, string? target = null, System.Exception? innerException = null) -> void
+System.Text.Xml.Geospatial.Gml.GmlException.Target.get -> string?
+System.Text.Xml.Geospatial.Gml.GmlFailureKind
+System.Text.Xml.Geospatial.Gml.GmlFailureKind.CycleDetected = 5 -> System.Text.Xml.Geospatial.Gml.GmlFailureKind
+System.Text.Xml.Geospatial.Gml.GmlFailureKind.DuplicateId = 4 -> System.Text.Xml.Geospatial.Gml.GmlFailureKind
+System.Text.Xml.Geospatial.Gml.GmlFailureKind.InvalidCoordinate = 3 -> System.Text.Xml.Geospatial.Gml.GmlFailureKind
+System.Text.Xml.Geospatial.Gml.GmlFailureKind.InvalidStructure = 2 -> System.Text.Xml.Geospatial.Gml.GmlFailureKind
+System.Text.Xml.Geospatial.Gml.GmlFailureKind.InvalidXml = 1 -> System.Text.Xml.Geospatial.Gml.GmlFailureKind
+System.Text.Xml.Geospatial.Gml.GmlFailureKind.LimitExceeded = 7 -> System.Text.Xml.Geospatial.Gml.GmlFailureKind
+System.Text.Xml.Geospatial.Gml.GmlFailureKind.ReferenceResolutionFailed = 6 -> System.Text.Xml.Geospatial.Gml.GmlFailureKind
+System.Text.Xml.Geospatial.Gml.GmlIdIndex
+System.Text.Xml.Geospatial.Gml.GmlIdIndex.Count.get -> int
+System.Text.Xml.Geospatial.Gml.GmlIdIndex.Resolve(string! fragmentOrId) -> System.Text.Xml.Dom.XmlElementView
+System.Text.Xml.Geospatial.Gml.GmlIdIndex.TryResolve(string! fragmentOrId, out System.Text.Xml.Dom.XmlElementView element) -> bool
+static System.Text.Xml.Geospatial.Gml.GmlIdIndex.Build(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.Geospatial.Gml.GmlReferenceOptions? options = null) -> System.Text.Xml.Geospatial.Gml.GmlIdIndex!
+System.Text.Xml.Geospatial.Gml.GmlPosListChunkDecoder
+System.Text.Xml.Geospatial.Gml.GmlPosListChunkDecoder.CarryBufferCapacity.get -> int
+System.Text.Xml.Geospatial.Gml.GmlPosListChunkDecoder.CarryLength.get -> int
+System.Text.Xml.Geospatial.Gml.GmlPosListChunkDecoder.Decode(System.ReadOnlySpan<byte> utf8Chunk, bool isFinalBlock, System.Span<double> destination, out int bytesConsumed, out int doublesWritten) -> void
+System.Text.Xml.Geospatial.Gml.GmlPosListChunkDecoder.GmlPosListChunkDecoder(System.Text.Xml.Geospatial.Gml.GmlCoordinateOptions? options = null) -> void
+System.Text.Xml.Geospatial.Gml.GmlPosListChunkDecoder.Reset() -> void
+System.Text.Xml.Geospatial.Gml.GmlPosListChunkDecoder.TryFlushFinal(out double value) -> bool
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.CatalogResolver.get -> System.Text.Xml.Catalogs.CatalogRestrictedResolver?
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.CatalogResolver.set -> void
+static System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.Default.get -> System.Text.Xml.Geospatial.Gml.GmlReferenceOptions!
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.GmlReferenceOptions() -> void
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.MaxDepth.get -> int
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.MaxDepth.set -> void
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.MaxExpandedReferences.get -> int
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.MaxExpandedReferences.set -> void
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.MaxGraphNodes.get -> int
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.MaxGraphNodes.set -> void
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.RejectDuplicateIds.get -> bool
+System.Text.Xml.Geospatial.Gml.GmlReferenceOptions.RejectDuplicateIds.set -> void
+System.Text.Xml.Geospatial.Gml.GmlReferenceResolver
+System.Text.Xml.Geospatial.Gml.GmlReferenceResolver.IdIndex.get -> System.Text.Xml.Geospatial.Gml.GmlIdIndex!
+System.Text.Xml.Geospatial.Gml.GmlReferenceResolver.GmlReferenceResolver(System.Text.Xml.Dom.XmlDocument! document, System.Text.Xml.Geospatial.Gml.GmlReferenceOptions? options = null) -> void
+System.Text.Xml.Geospatial.Gml.GmlReferenceResolver.Traverse(System.Text.Xml.Dom.XmlElementView root) -> System.Text.Xml.Geospatial.Gml.GmlTraversalResult!
+System.Text.Xml.Geospatial.Gml.GmlReferenceResolver.TryResolveOfflineResource(string! uri, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.<Clone>$() -> System.Text.Xml.Geospatial.Gml.GmlSrsMetadata!
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.AxisLabels.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.AxisLabels.init -> void
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.Count.get -> long?
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.Count.init -> void
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.Deconstruct(out string? SrsName, out int SrsDimension, out System.Collections.Generic.IReadOnlyList<string!>! AxisLabels, out System.Collections.Generic.IReadOnlyList<string!>! UomLabels, out long? Count) -> void
+static System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.Default2D.get -> System.Text.Xml.Geospatial.Gml.GmlSrsMetadata!
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.Equals(System.Text.Xml.Geospatial.Gml.GmlSrsMetadata? other) -> bool
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.GmlSrsMetadata(string? SrsName, int SrsDimension, System.Collections.Generic.IReadOnlyList<string!>! AxisLabels, System.Collections.Generic.IReadOnlyList<string!>! UomLabels, long? Count = null) -> void
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.SrsDimension.get -> int
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.SrsDimension.init -> void
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.SrsName.get -> string?
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.SrsName.init -> void
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.UomLabels.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.UomLabels.init -> void
+static System.Text.Xml.Geospatial.Gml.GmlSrsMetadata.FromElement(System.Text.Xml.Dom.XmlElementView element, int defaultSrsDimension = 2) -> System.Text.Xml.Geospatial.Gml.GmlSrsMetadata!
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.<Clone>$() -> System.Text.Xml.Geospatial.Gml.GmlTraversalResult!
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Dom.XmlElementView>! VisitedElements, out int ExpandedReferences, out int SharedDagHits, out int MaxDepthReached) -> void
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.Equals(System.Text.Xml.Geospatial.Gml.GmlTraversalResult? other) -> bool
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.ExpandedReferences.get -> int
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.ExpandedReferences.init -> void
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.GmlTraversalResult(System.Collections.Generic.IReadOnlyList<System.Text.Xml.Dom.XmlElementView>! VisitedElements, int ExpandedReferences, int SharedDagHits, int MaxDepthReached) -> void
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.MaxDepthReached.get -> int
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.MaxDepthReached.init -> void
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.SharedDagHits.get -> int
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.SharedDagHits.init -> void
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.VisitedElements.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Dom.XmlElementView>!
+System.Text.Xml.Geospatial.Gml.GmlTraversalResult.VisitedElements.init -> void
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.<Clone>$() -> System.Text.Xml.Geospatial.Gml.OwsBoundingBox!
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.Crs.get -> string?
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.Crs.init -> void
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.Deconstruct(out string? Crs, out double[]! LowerCorner, out double[]! UpperCorner) -> void
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.Equals(System.Text.Xml.Geospatial.Gml.OwsBoundingBox? other) -> bool
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.LowerCorner.get -> double[]!
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.LowerCorner.init -> void
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.OwsBoundingBox(string? Crs, double[]! LowerCorner, double[]! UpperCorner) -> void
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.UpperCorner.get -> double[]!
+System.Text.Xml.Geospatial.Gml.OwsBoundingBox.UpperCorner.init -> void
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.<Clone>$() -> System.Text.Xml.Geospatial.Gml.OwsExceptionEntry!
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.Deconstruct(out string! ExceptionCode, out string? Locator, out System.Collections.Generic.IReadOnlyList<string!>! ExceptionTexts) -> void
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.Equals(System.Text.Xml.Geospatial.Gml.OwsExceptionEntry? other) -> bool
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.ExceptionCode.get -> string!
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.ExceptionCode.init -> void
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.ExceptionTexts.get -> System.Collections.Generic.IReadOnlyList<string!>!
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.ExceptionTexts.init -> void
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.Locator.get -> string?
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.Locator.init -> void
+System.Text.Xml.Geospatial.Gml.OwsExceptionEntry.OwsExceptionEntry(string! ExceptionCode, string? Locator, System.Collections.Generic.IReadOnlyList<string!>! ExceptionTexts) -> void
+System.Text.Xml.Geospatial.Gml.OwsExceptionReport
+System.Text.Xml.Geospatial.Gml.OwsExceptionReport.<Clone>$() -> System.Text.Xml.Geospatial.Gml.OwsExceptionReport!
+System.Text.Xml.Geospatial.Gml.OwsExceptionReport.Deconstruct(out string! Version, out System.Collections.Generic.IReadOnlyList<System.Text.Xml.Geospatial.Gml.OwsExceptionEntry!>! Exceptions) -> void
+System.Text.Xml.Geospatial.Gml.OwsExceptionReport.Equals(System.Text.Xml.Geospatial.Gml.OwsExceptionReport? other) -> bool
+System.Text.Xml.Geospatial.Gml.OwsExceptionReport.Exceptions.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Geospatial.Gml.OwsExceptionEntry!>!
+System.Text.Xml.Geospatial.Gml.OwsExceptionReport.Exceptions.init -> void
+System.Text.Xml.Geospatial.Gml.OwsExceptionReport.OwsExceptionReport(string! Version, System.Collections.Generic.IReadOnlyList<System.Text.Xml.Geospatial.Gml.OwsExceptionEntry!>! Exceptions) -> void
+System.Text.Xml.Geospatial.Gml.OwsExceptionReport.Version.get -> string!
+System.Text.Xml.Geospatial.Gml.OwsExceptionReport.Version.init -> void

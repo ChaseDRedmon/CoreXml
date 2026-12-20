@@ -123,6 +123,7 @@ internal static partial class AotGateProgram
             VerifyS4_3EnterpriseB2B();
             VerifyS4_4PublishingAndEpub();
             VerifyS4_5AerospaceAndManufacturing();
+            VerifyS4_6Geospatial();
 #if NET11_0_OR_GREATER
             await VerifyCompressionNet11Async();
 #endif
