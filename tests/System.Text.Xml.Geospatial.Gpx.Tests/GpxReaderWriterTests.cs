@@ -178,4 +178,58 @@ public sealed class GpxReaderWriterTests
         GpxException ex = Assert.Throws<GpxException>(() => GpxReader.Read(xml, new GpxOptions { MaxPoints = 1 }));
         Assert.Equal(GpxFailureKind.LimitExceeded, ex.FailureKind);
     }
+
+    [Fact]
+    public void Read_SkipsUnknownElementsWithoutTruncatingFollowingSiblings()
+    {
+        const string xml = """
+            <gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1">
+              <unknown><nested/></unknown>
+              <wpt lat="10" lon="20"><unknownField>x</unknownField><name>AfterUnknown</name></wpt>
+              <wpt lat="11" lon="21"><name>Second</name></wpt>
+            </gpx>
+            """;
+        GpxDocument doc = GpxReader.Read(xml);
+        Assert.Equal(2, doc.Waypoints.Count);
+        Assert.Equal("AfterUnknown", doc.Waypoints[0].Name);
+        Assert.Equal("Second", doc.Waypoints[1].Name);
+    }
+
+    [Fact]
+    public void RoundTrip_PreservesXmlEscapedText()
+    {
+        var doc = new GpxDocument { Creator = "A & B <\"C\">" };
+        doc.Waypoints.Add(new GpxPoint { Latitude = 1, Longitude = 2, Name = "Tom & Jerry <Peak> \"1\"" });
+        byte[] utf8 = GpxWriter.WriteToUtf8Bytes(doc);
+        GpxDocument rt = GpxReader.Read(utf8);
+        Assert.Equal(doc.Creator, rt.Creator);
+        Assert.Equal(doc.Waypoints[0].Name, rt.Waypoints[0].Name);
+    }
+
+    [Fact]
+    public void WriteMetadata_RejectsInvertedBounds()
+    {
+        var doc = new GpxDocument
+        {
+            Metadata = new GpxMetadata
+            {
+                Bounds = new GpxBounds { MinLatitude = 50, MaxLatitude = 40, MinLongitude = -10, MaxLongitude = 10 },
+            },
+        };
+        GpxException ex = Assert.Throws<GpxException>(() => GpxWriter.WriteToUtf8Bytes(doc));
+        Assert.Equal(GpxFailureKind.InvalidCoordinate, ex.FailureKind);
+    }
+
+    [Fact]
+    public void Read_AllowsMaxDepthAbove64()
+    {
+        var sb = new StringBuilder();
+        sb.Append("<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><extensions>");
+        for (int i = 0; i < 70; i++) sb.Append("<d>");
+        sb.Append("deep");
+        for (int i = 0; i < 70; i++) sb.Append("</d>");
+        sb.Append("</extensions></gpx>");
+        GpxDocument doc = GpxReader.Read(sb.ToString(), new GpxOptions { MaxDepth = 100 });
+        Assert.NotNull(doc.Extensions);
+    }
 }

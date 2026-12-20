@@ -156,4 +156,40 @@ public sealed class Iso19115MetadataTests
         const string dtd = "<!DOCTYPE mdb:MD_Metadata><mdb:MD_Metadata xmlns:mdb=\"https://schemas.isotc211.org/19115/-3/mdb/1.0\"/>";
         Assert.Equal(Iso19115FailureKind.InvalidXml, Assert.Throws<Iso19115Exception>(() => Iso19115MetadataReader.Read(dtd)).FailureKind);
     }
+
+    [Theory]
+    [InlineData("https://schemas.isotc211.org/19115/-3/mdb/2.0", Iso19115Profile.Iso19115Part3Edition2023)]
+    [InlineData("http://standards.iso.org/iso/19115/-3/mdb/1.0", Iso19115Profile.Iso19115Part3Legacy)]
+    public void Validate_AppliesInspireSchematronOnAlternateMdbVersions(string mdbUri, Iso19115Profile expectedProfile)
+    {
+        string source = expectedProfile == Iso19115Profile.Iso19115Part3Edition2023
+            ? Iso19115_3_2023.Replace(Iso19115Namespaces.Mdb2023, mdbUri, StringComparison.Ordinal)
+            : Iso19115_3_Legacy.Replace(Iso19115Namespaces.MdbLegacy20, mdbUri, StringComparison.Ordinal);
+
+        Iso19115ValidationResult ok = Iso19115MetadataValidator.Validate(source);
+        Assert.True(ok.IsValid);
+        Assert.Equal(expectedProfile, ok.Profile);
+        Assert.NotNull(ok.SchematronReport);
+        Assert.True(ok.SchematronReport!.RulesEvaluated > 0);
+
+        string badDate = source
+            .Replace("2026-05-01T12:00:00Z", "not-a-date", StringComparison.Ordinal)
+            .Replace("2025-11-15", "not-a-date", StringComparison.Ordinal);
+        Iso19115ValidationResult invalid = Iso19115MetadataValidator.Validate(badDate);
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.SchematronReport!.Findings, f => string.Equals(f.AssertionId, "ins-date", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("1e5")]
+    public void Validate_NonDecimalBoundingBox_ReportsDiagnosticsWithoutThrowing(string badValue)
+    {
+        string xml = Iso19115_3_2023.Replace("<gco:Decimal>-10.5</gco:Decimal>", $"<gco:Decimal>{badValue}</gco:Decimal>", StringComparison.Ordinal);
+        Iso19115ValidationResult res = Iso19115MetadataValidator.Validate(xml);
+        Assert.False(res.IsValid);
+        Assert.NotNull(res.SchematronReport);
+        Assert.Contains(res.SchematronReport!.Findings, f => string.Equals(f.AssertionId, "ins-bbox-lon", StringComparison.Ordinal));
+    }
 }

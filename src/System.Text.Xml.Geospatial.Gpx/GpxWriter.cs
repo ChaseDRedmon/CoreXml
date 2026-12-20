@@ -17,6 +17,7 @@ public sealed class GpxWriter : IDisposable
     private readonly Utf8XmlWriter _writer;
     private bool _rootStarted;
     private bool _completed;
+    private bool _faulted;
     private bool _disposed;
 
     /// <summary>Creates a streaming GPX 1.1 writer over an <see cref="IBufferWriter{T}"/> sink.</summary>
@@ -176,8 +177,21 @@ public sealed class GpxWriter : IDisposable
         WriteOptionalTextElement("keywords", metadata.Keywords);
         if (metadata.Bounds is GpxBounds b)
         {
-            GpxCoordinateValidator.Validate(b.MinLatitude, b.MinLongitude, null, _options);
-            GpxCoordinateValidator.Validate(b.MaxLatitude, b.MaxLongitude, null, _options);
+            if (b.MinLatitude > b.MaxLatitude)
+            {
+                _faulted = true;
+                throw new GpxException(GpxFailureKind.InvalidCoordinate, "Bounds minlat cannot exceed maxlat.");
+            }
+            try
+            {
+                GpxCoordinateValidator.Validate(b.MinLatitude, b.MinLongitude, null, _options);
+                GpxCoordinateValidator.Validate(b.MaxLatitude, b.MaxLongitude, null, _options);
+            }
+            catch
+            {
+                _faulted = true;
+                throw;
+            }
             _writer.StartElement("bounds");
             _writer.Attribute("minlat", FormatDouble(b.MinLatitude));
             _writer.Attribute("minlon", FormatDouble(b.MinLongitude));
@@ -256,7 +270,7 @@ public sealed class GpxWriter : IDisposable
     {
         if (_disposed)
             return;
-        if (_rootStarted && !_completed)
+        if (_rootStarted && !_completed && !_faulted)
             Complete();
         _disposed = true;
         _streamBuffer?.Dispose();
@@ -268,7 +282,15 @@ public sealed class GpxWriter : IDisposable
     {
         ArgumentNullException.ThrowIfNull(point);
         EnsureRootStarted();
-        GpxCoordinateValidator.Validate(point.Latitude, point.Longitude, point.Elevation, _options);
+        try
+        {
+            GpxCoordinateValidator.Validate(point.Latitude, point.Longitude, point.Elevation, _options);
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
 
         _writer.StartElement(elementName);
         _writer.Attribute("lat", FormatDouble(point.Latitude));
@@ -340,10 +362,13 @@ public sealed class GpxWriter : IDisposable
 
     private static string FormatDouble(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
-    private static string FormatFinite(double value, string field)
+    private string FormatFinite(double value, string field)
     {
         if (!double.IsFinite(value))
+        {
+            _faulted = true;
             throw new GpxException(GpxFailureKind.InvalidCoordinate, $"Value for '{field}' must be finite.");
+        }
         return FormatDouble(value);
     }
 }

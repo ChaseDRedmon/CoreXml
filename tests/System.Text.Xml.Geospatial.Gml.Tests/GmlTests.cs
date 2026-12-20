@@ -204,6 +204,83 @@ public sealed class GmlTests
 
         const string tooMany = "<gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\" srsDimension=\"2\">1 2 3 4 5 6</gml:posList>";
         Assert.Equal(GmlFailureKind.LimitExceeded, Assert.Throws<GmlException>(() => ReadAll(tooMany, new GmlCoordinateOptions { MaxCoordinateCount = 4 })).FailureKind);
+
+        const string hugeCount = "<gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\" srsDimension=\"2\" count=\"9223372036854775807\">1 2</gml:posList>";
+        Assert.Equal(GmlFailureKind.InvalidCoordinate, Assert.Throws<GmlException>(() => ReadAll(hugeCount)).FailureKind);
+
+        const string dtd = "<!DOCTYPE gml:posList><gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\">1 2</gml:posList>";
+        Assert.Equal(GmlFailureKind.InvalidXml, Assert.Throws<GmlException>(() => ReadAll(dtd)).FailureKind);
+    }
+
+    [Fact]
+    public void ChunkDecoder_ZeroLengthDestination_DoesNotDuplicateCarryBytes()
+    {
+        var decoder = new GmlPosListChunkDecoder();
+        Span<double> dest = stackalloc double[4];
+        decoder.Decode("12."u8, isFinalBlock: false, dest, out int c1, out int w1);
+        Assert.Equal(3, c1);
+        Assert.Equal(0, w1);
+
+        decoder.Decode("34 56"u8, isFinalBlock: false, Span<double>.Empty, out int c2, out int w2);
+        Assert.Equal(0, c2);
+        Assert.Equal(0, w2);
+
+        decoder.Decode("34 56"u8, isFinalBlock: true, dest, out _, out int w3);
+        Assert.Equal(2, w3);
+        Assert.Equal(12.34, dest[0], 10);
+        Assert.Equal(56.0, dest[1], 10);
+    }
+
+    [Fact]
+    public void ChunkDecoder_RejectsTokenExceedingMaxTokenBytes()
+    {
+        var decoder = new GmlPosListChunkDecoder(new GmlCoordinateOptions { MaxTokenBytes = 16 });
+        byte[] longToken = Encoding.UTF8.GetBytes("12345678901234567890 ");
+        GmlException ex = Assert.Throws<GmlException>(() =>
+        {
+            Span<double> dest = stackalloc double[2];
+            decoder.Decode(longToken, isFinalBlock: false, dest, out _, out _);
+        });
+        Assert.Equal(GmlFailureKind.LimitExceeded, ex.FailureKind);
+    }
+
+    [Fact]
+    public void StreamReader_DecodesXmlEntityReferencesAndClearsIncompatibleInheritedLabels()
+    {
+        const string xml = """
+            <gml:LineString xmlns:gml="http://www.opengis.net/gml/3.2" srsDimension="3" axisLabels="x y z" uomLabels="m m m">
+              <gml:posList srsDimension="2">1.5&#32;2.5&#10;3.5&#9;4.5</gml:posList>
+            </gml:LineString>
+            """;
+        using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+        using var reader = new GmlCoordinateStreamReader(ms);
+        Assert.True(reader.MoveNextPosList());
+        Assert.Equal(2, reader.CurrentSrs.SrsDimension);
+        Assert.Empty(reader.CurrentSrs.AxisLabels);
+        Assert.Empty(reader.CurrentSrs.UomLabels);
+
+        Span<double> buf = stackalloc double[8];
+        int n = reader.ReadDoubles(buf);
+        Assert.Equal(4, n);
+        Assert.Equal([1.5, 2.5, 3.5, 4.5], buf[..n].ToArray());
+    }
+
+    [Fact]
+    public void ReferenceResolver_DoesNotDoubleVisitForwardSibling()
+    {
+        const string xml = """
+            <root xmlns:gml="http://www.opengis.net/gml/3.2" xmlns:xlink="http://www.w3.org/1999/xlink">
+              <a gml:id="a">
+                <ref xlink:href="#b"/>
+                <child gml:id="b"/>
+              </a>
+            </root>
+            """;
+        using XmlDocument doc = XmlDocument.Parse(xml);
+        var resolver = new GmlReferenceResolver(doc);
+        GmlTraversalResult res = resolver.Traverse(resolver.IdIndex.Resolve("#a"));
+        Assert.Equal(2, res.VisitedElements.Count);
+        Assert.Equal(1, res.ExpandedReferences);
     }
 
     [Fact]

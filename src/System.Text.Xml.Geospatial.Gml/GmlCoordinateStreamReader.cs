@@ -98,6 +98,13 @@ public sealed class GmlPosListChunkDecoder
 
         if (_carryLength > 0)
         {
+            if (destLen == 0)
+            {
+                bytesConsumed = 0;
+                doublesWritten = 0;
+                return;
+            }
+
             while (pos < chunkLen && !IsXmlWhitespace(utf8Chunk[pos]))
             {
                 if (_carryLength >= _maxTokenBytes)
@@ -107,14 +114,6 @@ public sealed class GmlPosListChunkDecoder
 
             if (pos < chunkLen || isFinalBlock)
             {
-                if (destLen == 0)
-                {
-                    bytesConsumed = 0;
-                    doublesWritten = 0;
-                    return;
-                }
-
-                // Wait: only finalize _carry if we didn't overflow into destination when pos==0 already had buffered bytes
                 double value = ParseExactToken(_carry.AsSpan(0, _carryLength), _allowNonFinite);
                 _carryLength = 0;
                 destination[written++] = value;
@@ -285,8 +284,6 @@ public sealed class GmlCoordinateStreamReader : IDisposable
     private int _activeTextEnd;
     private byte[]? _unescapedScratch;
     private bool _usingUnescapedScratch;
-    private bool _hasPendingFinal;
-    private double _pendingFinalValue;
     private long _currentPosListDoubles;
     private long _totalDoublesRead;
     private int _peakRentedBytes;
@@ -381,7 +378,6 @@ public sealed class GmlCoordinateStreamReader : IDisposable
                     _activeTextStart = 0;
                     _activeTextEnd = 0;
                     _usingUnescapedScratch = false;
-                    _hasPendingFinal = false;
                     _currentPosListDoubles = 0;
                     _decoder.Reset();
                     return true;
@@ -409,15 +405,6 @@ public sealed class GmlCoordinateStreamReader : IDisposable
             return 0;
 
         int writtenTotal = 0;
-
-        if (_hasPendingFinal)
-        {
-            destination[writtenTotal++] = _pendingFinalValue;
-            _hasPendingFinal = false;
-            AccountDoubles(1);
-            if (writtenTotal == destination.Length)
-                return writtenTotal;
-        }
 
         while (writtenTotal < destination.Length)
         {
@@ -473,17 +460,8 @@ public sealed class GmlCoordinateStreamReader : IDisposable
 
                 if (_decoder.TryFlushFinal(out double lastVal))
                 {
-                    if (writtenTotal < destination.Length)
-                    {
-                        destination[writtenTotal++] = lastVal;
-                        AccountDoubles(1);
-                    }
-                    else
-                    {
-                        _hasPendingFinal = true;
-                        _pendingFinalValue = lastVal;
-                        return writtenTotal;
-                    }
+                    destination[writtenTotal++] = lastVal;
+                    AccountDoubles(1);
                 }
 
                 _inPosList = false;
@@ -544,7 +522,14 @@ public sealed class GmlCoordinateStreamReader : IDisposable
 
         if (CurrentSrs.Count is long declaredCount)
         {
-            long expectedDoubles = checked(declaredCount * dim);
+            if (declaredCount > long.MaxValue / dim)
+            {
+                throw new GmlException(
+                    GmlFailureKind.InvalidCoordinate,
+                    string.Create(CultureInfo.InvariantCulture, $"posList count ({declaredCount}) * srsDimension ({dim}) overflows Int64."),
+                    "posList");
+            }
+            long expectedDoubles = declaredCount * dim;
             if (_currentPosListDoubles != expectedDoubles)
             {
                 throw new GmlException(
@@ -606,11 +591,18 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         if (uomLabels.Length > 0 && uomLabels.Length != dim)
             throw new GmlException(GmlFailureKind.InvalidCoordinate, string.Create(CultureInfo.InvariantCulture, $"uomLabels count ({uomLabels.Length}) does not match srsDimension ({dim})."), "uomLabels");
 
+        IReadOnlyList<string> effectiveAxisLabels = axisLabels.Length > 0
+            ? axisLabels
+            : dim == parent.SrsDimension ? parent.AxisLabels : [];
+        IReadOnlyList<string> effectiveUomLabels = uomLabels.Length > 0
+            ? uomLabels
+            : dim == parent.SrsDimension ? parent.UomLabels : [];
+
         return new GmlSrsMetadata(
             srsName,
             dim,
-            axisLabels.Length > 0 ? axisLabels : parent.AxisLabels,
-            uomLabels.Length > 0 ? uomLabels : parent.UomLabels,
+            effectiveAxisLabels,
+            effectiveUomLabels,
             count);
     }
 

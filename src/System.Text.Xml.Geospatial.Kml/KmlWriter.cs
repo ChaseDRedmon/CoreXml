@@ -16,6 +16,7 @@ public sealed class KmlWriter : IDisposable
     private readonly Utf8XmlWriter _writer;
     private bool _rootStarted;
     private bool _completed;
+    private bool _faulted;
     private bool _disposed;
 
     /// <summary>Creates a KML writer over an <see cref="IBufferWriter{T}"/> sink.</summary>
@@ -134,13 +135,21 @@ public sealed class KmlWriter : IDisposable
             _writer.Attribute("hint", document.Hint);
         _rootStarted = true;
 
-        if (document.Feature is not null)
-            WriteFeature(document.Feature);
+        try
+        {
+            if (document.Feature is not null)
+                WriteFeature(document.Feature);
 
-        _writer.EndElement();
-        _writer.Complete();
-        _streamBuffer?.Flush();
-        _completed = true;
+            _writer.EndElement();
+            _writer.Complete();
+            _streamBuffer?.Flush();
+            _completed = true;
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
     }
 
     /// <inheritdoc />
@@ -148,7 +157,7 @@ public sealed class KmlWriter : IDisposable
     {
         if (_disposed)
             return;
-        if (_rootStarted && !_completed)
+        if (_rootStarted && !_completed && !_faulted)
         {
             _writer.EndElement();
             _writer.Complete();

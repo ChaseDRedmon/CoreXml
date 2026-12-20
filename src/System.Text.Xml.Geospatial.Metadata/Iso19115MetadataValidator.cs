@@ -6,64 +6,12 @@ using System.Text.Xml.XPath2;
 namespace System.Text.Xml.Geospatial.Metadata;
 
 /// <summary>
-/// Validates ISO 19115-3 (2023 and legacy) and ISO 19139 (<c>gmd</c>) metadata documents using
-/// structural checks, optional offline OASIS catalog XSD 1.0 schemas, and in-process INSPIRE-aligned
-/// Schematron <c>xpath2</c> rules via <see cref="SchematronXPath2Extensions.UseXPath2"/>.
+/// Validates ISO 19115-3 (2023 and legacy, both <c>mdb/1.0</c> and <c>mdb/2.0</c>) and ISO 19139 (<c>gmd</c>)
+/// metadata documents using structural checks, optional offline OASIS catalog XSD 1.0 schemas, and in-process
+/// INSPIRE-aligned Schematron <c>xpath2</c> rules via <see cref="SchematronXPath2Extensions.UseXPath2"/>.
 /// </summary>
 public static class Iso19115MetadataValidator
 {
-    private const string InspireIso19115_3_2023Schematron = """
-        <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath2">
-          <ns prefix="mdb" uri="https://schemas.isotc211.org/19115/-3/mdb/1.0"/>
-          <ns prefix="mri" uri="https://schemas.isotc211.org/19115/-3/mri/1.0"/>
-          <ns prefix="cit" uri="https://schemas.isotc211.org/19115/-3/cit/2.0"/>
-          <ns prefix="mcc" uri="https://schemas.isotc211.org/19115/-3/mcc/1.0"/>
-          <ns prefix="gco" uri="https://schemas.isotc211.org/19115/-3/gco/1.0"/>
-          <ns prefix="gex" uri="https://schemas.isotc211.org/19115/-3/gex/1.0"/>
-          <pattern id="inspire-core-2023">
-            <rule context="mdb:MD_Metadata">
-              <assert id="ins-id" test="exists(mdb:metadataIdentifier/mcc:MD_Identifier/mcc:code/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty metadataIdentifier code.</assert>
-              <assert id="ins-date" test="exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:DateTime[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}')]) or exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:Date[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')])">INSPIRE requires an ISO-8601 metadata date.</assert>
-              <assert id="ins-contact" test="exists(mdb:contact)">INSPIRE requires at least one metadata contact.</assert>
-            </rule>
-            <rule context="mri:MD_DataIdentification">
-              <assert id="ins-title" test="exists(mri:citation/cit:CI_Citation/cit:title/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty resource title.</assert>
-              <assert id="ins-abstract" test="exists(mri:abstract/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty resource abstract.</assert>
-            </rule>
-            <rule context="gex:EX_GeographicBoundingBox">
-              <assert id="ins-bbox-lon" test="xs:decimal(gex:westBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gex:westBoundLongitude/gco:Decimal) le 180 and xs:decimal(gex:eastBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gex:eastBoundLongitude/gco:Decimal) le 180">Bounding box longitudes must be within [-180, 180].</assert>
-              <assert id="ins-bbox-lat" test="xs:decimal(gex:southBoundLatitude/gco:Decimal) ge -90 and xs:decimal(gex:northBoundLatitude/gco:Decimal) le 90 and xs:decimal(gex:southBoundLatitude/gco:Decimal) le xs:decimal(gex:northBoundLatitude/gco:Decimal)">Bounding box latitudes must satisfy -90 &lt;= south &lt;= north &lt;= 90.</assert>
-            </rule>
-          </pattern>
-        </schema>
-        """;
-
-    private const string InspireIso19115_3_LegacySchematron = """
-        <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath2">
-          <ns prefix="mdb" uri="http://standards.iso.org/iso/19115/-3/mdb/2.0"/>
-          <ns prefix="mri" uri="http://standards.iso.org/iso/19115/-3/mri/1.0"/>
-          <ns prefix="cit" uri="http://standards.iso.org/iso/19115/-3/cit/2.0"/>
-          <ns prefix="mcc" uri="http://standards.iso.org/iso/19115/-3/mcc/1.0"/>
-          <ns prefix="gco" uri="http://standards.iso.org/iso/19115/-3/gco/1.0"/>
-          <ns prefix="gex" uri="http://standards.iso.org/iso/19115/-3/gex/1.0"/>
-          <pattern id="inspire-core-legacy">
-            <rule context="mdb:MD_Metadata">
-              <assert id="ins-id" test="exists(mdb:metadataIdentifier/mcc:MD_Identifier/mcc:code/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty metadataIdentifier code.</assert>
-              <assert id="ins-date" test="exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:DateTime[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}')]) or exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:Date[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')])">INSPIRE requires an ISO-8601 metadata date.</assert>
-              <assert id="ins-contact" test="exists(mdb:contact)">INSPIRE requires at least one metadata contact.</assert>
-            </rule>
-            <rule context="mri:MD_DataIdentification">
-              <assert id="ins-title" test="exists(mri:citation/cit:CI_Citation/cit:title/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty resource title.</assert>
-              <assert id="ins-abstract" test="exists(mri:abstract/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty resource abstract.</assert>
-            </rule>
-            <rule context="gex:EX_GeographicBoundingBox">
-              <assert id="ins-bbox-lon" test="xs:decimal(gex:westBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gex:westBoundLongitude/gco:Decimal) le 180 and xs:decimal(gex:eastBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gex:eastBoundLongitude/gco:Decimal) le 180">Bounding box longitudes must be within [-180, 180].</assert>
-              <assert id="ins-bbox-lat" test="xs:decimal(gex:southBoundLatitude/gco:Decimal) ge -90 and xs:decimal(gex:northBoundLatitude/gco:Decimal) le 90 and xs:decimal(gex:southBoundLatitude/gco:Decimal) le xs:decimal(gex:northBoundLatitude/gco:Decimal)">Bounding box latitudes must satisfy -90 &lt;= south &lt;= north &lt;= 90.</assert>
-            </rule>
-          </pattern>
-        </schema>
-        """;
-
     private const string InspireIso19139GmdSchematron = """
         <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath2">
           <ns prefix="gmd" uri="http://www.isotc211.org/2005/gmd"/>
@@ -79,18 +27,52 @@ public static class Iso19115MetadataValidator
               <assert id="ins-abstract" test="exists(gmd:abstract/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty resource abstract.</assert>
             </rule>
             <rule context="gmd:EX_GeographicBoundingBox">
-              <assert id="ins-bbox-lon" test="xs:decimal(gmd:westBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gmd:westBoundLongitude/gco:Decimal) le 180 and xs:decimal(gmd:eastBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gmd:eastBoundLongitude/gco:Decimal) le 180">Bounding box longitudes must be within [-180, 180].</assert>
-              <assert id="ins-bbox-lat" test="xs:decimal(gmd:southBoundLatitude/gco:Decimal) ge -90 and xs:decimal(gmd:northBoundLatitude/gco:Decimal) le 90 and xs:decimal(gmd:southBoundLatitude/gco:Decimal) le xs:decimal(gmd:northBoundLatitude/gco:Decimal)">Bounding box latitudes must satisfy -90 &lt;= south &lt;= north &lt;= 90.</assert>
+              <assert id="ins-bbox-lon" test="(gmd:westBoundLongitude/gco:Decimal castable as xs:decimal) and (gmd:eastBoundLongitude/gco:Decimal castable as xs:decimal) and xs:decimal(gmd:westBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gmd:westBoundLongitude/gco:Decimal) le 180 and xs:decimal(gmd:eastBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gmd:eastBoundLongitude/gco:Decimal) le 180">Bounding box longitudes must be valid decimals within [-180, 180].</assert>
+              <assert id="ins-bbox-lat" test="(gmd:southBoundLatitude/gco:Decimal castable as xs:decimal) and (gmd:northBoundLatitude/gco:Decimal castable as xs:decimal) and xs:decimal(gmd:southBoundLatitude/gco:Decimal) ge -90 and xs:decimal(gmd:northBoundLatitude/gco:Decimal) le 90 and xs:decimal(gmd:southBoundLatitude/gco:Decimal) le xs:decimal(gmd:northBoundLatitude/gco:Decimal)">Bounding box latitudes must be valid decimals satisfying -90 &lt;= south &lt;= north &lt;= 90.</assert>
             </rule>
           </pattern>
         </schema>
         """;
 
-    private static readonly Lazy<SchematronSchema> s_inspire2023 = new(
-        static () => SchematronSchema.Compile(InspireIso19115_3_2023Schematron, new SchematronCompilationOptions().UseXPath2()));
+    private static readonly Lazy<SchematronSchema> s_inspire2023Mdb10 = new(
+        static () => CompileIso19115_3(
+            "inspire-core-2023-mdb10",
+            Iso19115Namespaces.Mdb2023,
+            Iso19115Namespaces.Mri2023,
+            Iso19115Namespaces.Cit2023,
+            Iso19115Namespaces.Mcc2023,
+            Iso19115Namespaces.Gco2023,
+            Iso19115Namespaces.Gex2023));
 
-    private static readonly Lazy<SchematronSchema> s_inspireLegacy = new(
-        static () => SchematronSchema.Compile(InspireIso19115_3_LegacySchematron, new SchematronCompilationOptions().UseXPath2()));
+    private static readonly Lazy<SchematronSchema> s_inspire2023Mdb20 = new(
+        static () => CompileIso19115_3(
+            "inspire-core-2023-mdb20",
+            "https://schemas.isotc211.org/19115/-3/mdb/2.0",
+            Iso19115Namespaces.Mri2023,
+            Iso19115Namespaces.Cit2023,
+            Iso19115Namespaces.Mcc2023,
+            Iso19115Namespaces.Gco2023,
+            Iso19115Namespaces.Gex2023));
+
+    private static readonly Lazy<SchematronSchema> s_inspireLegacyMdb10 = new(
+        static () => CompileIso19115_3(
+            "inspire-core-legacy-mdb10",
+            Iso19115Namespaces.MdbLegacy10,
+            Iso19115Namespaces.MriLegacy,
+            Iso19115Namespaces.CitLegacy,
+            Iso19115Namespaces.MccLegacy,
+            Iso19115Namespaces.GcoLegacy,
+            Iso19115Namespaces.GexLegacy));
+
+    private static readonly Lazy<SchematronSchema> s_inspireLegacyMdb20 = new(
+        static () => CompileIso19115_3(
+            "inspire-core-legacy-mdb20",
+            Iso19115Namespaces.MdbLegacy20,
+            Iso19115Namespaces.MriLegacy,
+            Iso19115Namespaces.CitLegacy,
+            Iso19115Namespaces.MccLegacy,
+            Iso19115Namespaces.GcoLegacy,
+            Iso19115Namespaces.GexLegacy));
 
     private static readonly Lazy<SchematronSchema> s_inspireGmd = new(
         static () => SchematronSchema.Compile(InspireIso19139GmdSchematron, new SchematronCompilationOptions().UseXPath2()));
@@ -135,6 +117,43 @@ public static class Iso19115MetadataValidator
         return ValidateCore(document, document.RootElement.RawUtf8Span, effective);
     }
 
+    private static SchematronSchema CompileIso19115_3(
+        string patternId,
+        string mdbUri,
+        string mriUri,
+        string citUri,
+        string mccUri,
+        string gcoUri,
+        string gexUri)
+    {
+        string xml = $$"""
+            <schema xmlns="http://purl.oclc.org/dsdl/schematron" queryBinding="xpath2">
+              <ns prefix="mdb" uri="{{mdbUri}}"/>
+              <ns prefix="mri" uri="{{mriUri}}"/>
+              <ns prefix="cit" uri="{{citUri}}"/>
+              <ns prefix="mcc" uri="{{mccUri}}"/>
+              <ns prefix="gco" uri="{{gcoUri}}"/>
+              <ns prefix="gex" uri="{{gexUri}}"/>
+              <pattern id="{{patternId}}">
+                <rule context="mdb:MD_Metadata">
+                  <assert id="ins-id" test="exists(mdb:metadataIdentifier/mcc:MD_Identifier/mcc:code/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty metadataIdentifier code.</assert>
+                  <assert id="ins-date" test="exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:DateTime[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}')]) or exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:Date[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')])">INSPIRE requires an ISO-8601 metadata date.</assert>
+                  <assert id="ins-contact" test="exists(mdb:contact)">INSPIRE requires at least one metadata contact.</assert>
+                </rule>
+                <rule context="mri:MD_DataIdentification">
+                  <assert id="ins-title" test="exists(mri:citation/cit:CI_Citation/cit:title/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty resource title.</assert>
+                  <assert id="ins-abstract" test="exists(mri:abstract/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty resource abstract.</assert>
+                </rule>
+                <rule context="gex:EX_GeographicBoundingBox">
+                  <assert id="ins-bbox-lon" test="(gex:westBoundLongitude/gco:Decimal castable as xs:decimal) and (gex:eastBoundLongitude/gco:Decimal castable as xs:decimal) and xs:decimal(gex:westBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gex:westBoundLongitude/gco:Decimal) le 180 and xs:decimal(gex:eastBoundLongitude/gco:Decimal) ge -180 and xs:decimal(gex:eastBoundLongitude/gco:Decimal) le 180">Bounding box longitudes must be valid decimals within [-180, 180].</assert>
+                  <assert id="ins-bbox-lat" test="(gex:southBoundLatitude/gco:Decimal castable as xs:decimal) and (gex:northBoundLatitude/gco:Decimal castable as xs:decimal) and xs:decimal(gex:southBoundLatitude/gco:Decimal) ge -90 and xs:decimal(gex:northBoundLatitude/gco:Decimal) le 90 and xs:decimal(gex:southBoundLatitude/gco:Decimal) le xs:decimal(gex:northBoundLatitude/gco:Decimal)">Bounding box latitudes must be valid decimals satisfying -90 &lt;= south &lt;= north &lt;= 90.</assert>
+                </rule>
+              </pattern>
+            </schema>
+            """;
+        return SchematronSchema.Compile(xml, new SchematronCompilationOptions().UseXPath2());
+    }
+
     private static Iso19115ValidationResult ValidateCore(XmlDocument document, ReadOnlySpan<byte> utf8Xml, Iso19115ValidationOptions options)
     {
         Iso19115MetadataRecord record = Iso19115MetadataReader.Read(document);
@@ -172,6 +191,14 @@ public static class Iso19115MetadataValidator
             {
                 throw new Iso19115Exception(Iso19115FailureKind.SchemaError, ex.Message, ex);
             }
+            catch (XmlProcessingException ex)
+            {
+                throw new Iso19115Exception(Iso19115FailureKind.SchemaError, ex.Message, ex);
+            }
+            catch (FormatException ex)
+            {
+                throw new Iso19115Exception(Iso19115FailureKind.SchemaError, ex.Message, ex);
+            }
         }
 
         SchematronReport? schReport = null;
@@ -181,10 +208,12 @@ public static class Iso19115MetadataValidator
         }
         else if (options.RunInspireSchematron)
         {
+            string rootNs = document.RootElement.NamespaceUri;
+            bool isMdb20 = rootNs.EndsWith("/mdb/2.0", StringComparison.Ordinal);
             SchematronSchema builtIn = record.Profile switch
             {
-                Iso19115Profile.Iso19115Part3Edition2023 => s_inspire2023.Value,
-                Iso19115Profile.Iso19115Part3Legacy => s_inspireLegacy.Value,
+                Iso19115Profile.Iso19115Part3Edition2023 => isMdb20 ? s_inspire2023Mdb20.Value : s_inspire2023Mdb10.Value,
+                Iso19115Profile.Iso19115Part3Legacy => isMdb20 ? s_inspireLegacyMdb20.Value : s_inspireLegacyMdb10.Value,
                 Iso19115Profile.Iso19139Gmd => s_inspireGmd.Value,
                 _ => throw new Iso19115Exception(Iso19115FailureKind.UnsupportedProfile, "Unsupported metadata profile."),
             };

@@ -144,7 +144,7 @@ public sealed class GmlReferenceResolver
     /// <summary>
     /// Traverses same-document <c>xlink:href="#..."</c> links starting at <paramref name="root"/>.
     /// Rejects true reference cycles with <see cref="GmlFailureKind.CycleDetected"/>, memoizes already-completed
-    /// nodes to prevent exponential diamond-DAG blowup, and rejects external URIs unless resolved via offline catalogs.
+    /// nodes to prevent exponential diamond-DAG blowup, and rejects external URIs (use <see cref="TryResolveOfflineResource"/> for offline catalog lookups).
     /// </summary>
     public GmlTraversalResult Traverse(XmlElementView root)
     {
@@ -189,6 +189,8 @@ public sealed class GmlReferenceResolver
 
             foreach (XmlElementView child in current.EnumerateElements())
             {
+                if (completed.Contains(child.DocumentOrder))
+                    continue;
                 if (child.TryGetAttribute("href", out string? childHref, GmlConstants.XLinkNamespaceUri) && !string.IsNullOrWhiteSpace(childHref))
                 {
                     FollowHref(childHref.Trim(), depth + 1, active, completed, visitedOrder, ref expanded, ref sharedHits, ref maxDepth);

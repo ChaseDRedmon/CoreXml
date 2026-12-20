@@ -338,8 +338,8 @@ public sealed class GpxReader : IDisposable
         {
             Edition = baseOpts.Edition,
             Version = baseOpts.Version,
-            MaxDepth = Math.Min(options.MaxDepth, baseOpts.MaxDepth == 0 ? options.MaxDepth : baseOpts.MaxDepth),
-            MaxAttributes = Math.Min(options.MaxAttributes, baseOpts.MaxAttributes == 0 ? options.MaxAttributes : baseOpts.MaxAttributes),
+            MaxDepth = options.MaxDepth,
+            MaxAttributes = options.MaxAttributes,
             MaxNameLength = baseOpts.MaxNameLength,
             SkipComments = true,
             SkipProcessingInstructions = true,

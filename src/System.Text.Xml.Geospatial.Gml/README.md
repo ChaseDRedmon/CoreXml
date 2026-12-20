@@ -29,7 +29,7 @@ while (reader.MoveNextPosList())
 - `GmlCoordinateStreamReader` and `GmlPosListChunkDecoder`: zero-string chunked UTF-8 `double` tuple parser using `Utf8Parser.TryParse` with split-token carry-over across chunk boundaries, constant O(1) pooled heap scratch, `srsDimension` divisibility checks, `MaxCoordinateCount` limits, and optional `NaN`/`Infinity` rejection.
 - `GmlIdIndex` and `GmlReferenceResolver`: bounded `#gml:id` and `xlink:href` traversal with true cycle detection, memoized diamond-DAG guards, and offline OASIS catalog resolution only (zero ambient network or `schemaLocation` fetches).
 - `GmlSrsMetadata` (`srsName`, `srsDimension`, `axisLabels`, `uomLabels`, `count`).
-- Synthetic CityGML 2.0/3.0 (`CityGmlModelReader`) and OWS 1.1/2.0 (`OwsBindings`) helpers.
+- Synthetic CityGML 2.0/3.0 and OWS 1.1/2.0 (`CityGmlOwsBindings`) helpers.
 
 ## Documentation
 

@@ -195,6 +195,91 @@ public sealed class KmlKmzTests
         Assert.Equal(KmlFailureKind.InvalidCoordinate, Assert.Throws<KmlException>(() => KmlReader.Read(badCoord)).FailureKind);
     }
 
+    [Fact]
+    public void NetworkLink_RejectsDuplicateLinkHrefAndWhitespaceOnlyHref()
+    {
+        const string dupLink = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink>
+                <Link><href>http://169.254.169.254/latest/meta-data/</href></Link>
+                <Link><href>#local</href></Link>
+              </NetworkLink>
+            </kml>
+            """;
+        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(dupLink)).FailureKind);
+
+        const string dupHref = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink>
+                <Link>
+                  <href>http://169.254.169.254/</href>
+                  <href>#local</href>
+                </Link>
+              </NetworkLink>
+            </kml>
+            """;
+        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(dupHref)).FailureKind);
+
+        const string dupAllowedLinks = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink>
+                <Link><href>#a</href></Link>
+                <Link><href>#b</href></Link>
+              </NetworkLink>
+            </kml>
+            """;
+        Assert.Equal(KmlFailureKind.InvalidStructure, Assert.Throws<KmlException>(() => KmlReader.Read(dupAllowedLinks)).FailureKind);
+
+        const string wsHref = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <NetworkLink><Link><href>   </href></Link></NetworkLink>
+            </kml>
+            """;
+        Assert.Equal(KmlFailureKind.InvalidStructure, Assert.Throws<KmlException>(() => KmlReader.Read(wsHref)).FailureKind);
+    }
+
+    private sealed class StubLinkResolver : IXmlLinkResolver
+    {
+        public bool TryResolve(XmlLinkRequest request, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlLinkResource? resource)
+        {
+            resource = null;
+            return false;
+        }
+
+        public ValueTask<XmlLinkResource?> ResolveAsync(XmlLinkRequest request, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult<XmlLinkResource?>(null);
+    }
+
+    [Theory]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("data:text/xml,<kml/>")]
+    [InlineData("javascript:alert(1)")]
+    public void NetworkLink_RejectsProhibitedSchemesEvenWithCustomResolver(string href)
+    {
+        var policy = new KmlLinkPolicy(new StubLinkResolver());
+        Assert.False(policy.Evaluate(href).IsAllowed);
+        string kml = $"<kml xmlns=\"http://www.opengis.net/kml/2.2\"><NetworkLink><Link><href>{href.Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal)}</href></Link></NetworkLink></kml>";
+        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(kml, new KmlOptions { LinkPolicy = policy })).FailureKind);
+    }
+
+    [Fact]
+    public void Kml_SkipsUnknownElementsWithoutTruncatingFeatures()
+    {
+        const string kml = """
+            <kml xmlns="http://www.opengis.net/kml/2.2">
+              <Document>
+                <UnknownTag><Inner/></UnknownTag>
+                <Placemark><name>First</name><Point><coordinates>1,2</coordinates></Point></Placemark>
+                <Placemark><name>Second</name><Point><coordinates>3,4</coordinates></Point></Placemark>
+              </Document>
+            </kml>
+            """;
+        KmlDocument doc = KmlReader.Read(kml);
+        KmlContainer root = Assert.IsType<KmlContainer>(doc.Feature);
+        Assert.Equal(2, root.Features.Count);
+        Assert.Equal("Second", root.Features[1].Name);
+    }
+
     private static MemoryStream CreateZip(params (string Name, byte[] Data, uint ExternalAttributes)[] entries)
     {
         var ms = new MemoryStream();

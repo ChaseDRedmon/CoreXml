@@ -242,14 +242,13 @@ public sealed class KmlReader : IDisposable
     {
         CountFeature();
         var link = new KmlNetworkLink { Id = FindPendingAttr("id") };
+        bool seenLink = false;
         int targetDepth = _currentDepth - 1;
         while (ReadToken())
         {
             if (_tokenType == XmlTokenType.EndElement && _currentDepth == targetDepth)
             {
                 _namespaces.PopScope();
-                if (!string.IsNullOrEmpty(link.Href))
-                    EnforceLinkPolicy(link.Href);
                 return link;
             }
             if (_tokenType != XmlTokenType.StartElement)
@@ -262,9 +261,16 @@ public sealed class KmlReader : IDisposable
             if (!TryReadCommonFeatureField(link, local, ns))
             {
                 if (IsKmlNamespace(ns) && (string.Equals(local, "Link", StringComparison.Ordinal) || string.Equals(local, "Url", StringComparison.Ordinal)))
+                {
+                    if (seenLink)
+                        throw new KmlException(KmlFailureKind.InvalidStructure, "Duplicate <Link>/<Url> element inside <NetworkLink>.");
+                    seenLink = true;
                     ReadLinkElement(link);
+                }
                 else
+                {
                     SkipCurrentElement();
+                }
             }
         }
         throw new KmlException(KmlFailureKind.InvalidXml, "Unexpected end of KML inside <NetworkLink>.");
@@ -272,6 +278,7 @@ public sealed class KmlReader : IDisposable
 
     private void ReadLinkElement(KmlNetworkLink target)
     {
+        bool seenHref = false;
         int targetDepth = _currentDepth - 1;
         while (ReadToken())
         {
@@ -288,7 +295,14 @@ public sealed class KmlReader : IDisposable
             switch (local)
             {
                 case "href":
-                    target.Href = ReadElementText().Trim();
+                    if (seenHref)
+                        throw new KmlException(KmlFailureKind.InvalidStructure, "Duplicate <href> element inside <Link>/<Url>.");
+                    seenHref = true;
+                    string href = ReadElementText().Trim();
+                    if (href.Length == 0)
+                        throw new KmlException(KmlFailureKind.InvalidStructure, "Empty or whitespace-only <href> element inside <Link>/<Url>.");
+                    EnforceLinkPolicy(href);
+                    target.Href = href;
                     break;
                 case "refreshMode":
                     target.RefreshMode = ReadElementText().Trim();
@@ -620,7 +634,7 @@ public sealed class KmlReader : IDisposable
             string ns = _namespaces.LookupNamespace(prefix.AsSpan());
             if (TryReadAltitudeMode(track, local, ns))
                 continue;
-            if (string.Equals(local, "when", StringComparison.Ordinal))
+            if (IsKmlNamespace(ns) && string.Equals(local, "when", StringComparison.Ordinal))
             {
                 track.When.Add(ReadElementText().Trim());
             }
