@@ -407,6 +407,158 @@ public sealed class PublishingTests
         Assert.Equal(PublishingFailureKind.NetworkSchemeProhibited, exNet.FailureKind);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void DitaMapOptions_RejectsNonPositiveMaxXmlDepth(int invalidDepth)
+    {
+        var content = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["m.ditamap"] = "<map/>"u8.ToArray(),
+        };
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() =>
+            new DitaMapResolver(u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null, new DitaMapOptions { MaxXmlDepth = invalidDepth }));
+        Assert.Contains("MaxXmlDepth", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DitaMapResolver_MaxDepthIntMaxValue_DoesNotOverflow(bool useDtdResolver)
+    {
+        Assert.Equal(64, new DitaMapOptions().MaxXmlDepth);
+
+        CatalogJailedDtdResolver? dtdResolver = useDtdResolver ? CreateSimpleDitaDtdResolver() : null;
+        string doctype = useDtdResolver
+            ? "<!DOCTYPE map PUBLIC \"-//STX//DTD DITA Map//EN\" \"http://example.invalid/map.dtd\">\n"
+            : string.Empty;
+        string topicDoctype = useDtdResolver
+            ? "<!DOCTYPE topic PUBLIC \"-//STX//DTD DITA Topic//EN\" \"http://example.invalid/topic.dtd\">\n"
+            : string.Empty;
+
+        var content = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["m.ditamap"] = Encoding.UTF8.GetBytes($$"""
+                {{doctype}}<map title="MaxDepth">
+                  <topicref href="t.dita"/>
+                </map>
+                """),
+            ["t.dita"] = Encoding.UTF8.GetBytes($$"""
+                {{topicDoctype}}<topic id="t"><title>Topic</title><body><p>OK</p></body></topic>
+                """),
+        };
+
+        var resolver = new DitaMapResolver(
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            new DitaMapOptions { MaxDepth = int.MaxValue, DtdResolver = dtdResolver });
+
+        DitaResolvedMap resolved = resolver.Resolve("m.ditamap");
+        Assert.Equal("MaxDepth", resolved.Title);
+        Assert.Single(resolved.Topics);
+        Assert.Equal("Topic", resolved.Topics[0].Title);
+        Assert.Equal("Topic OK", resolved.Topics[0].ResolvedText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DitaMapResolver_EnforcesMaxXmlDepthIndependentlyOfMaxDepth(bool useDtdResolver)
+    {
+        CatalogJailedDtdResolver? dtdResolver = useDtdResolver ? CreateSimpleDitaDtdResolver() : null;
+        string doctype = useDtdResolver
+            ? "<!DOCTYPE map PUBLIC \"-//STX//DTD DITA Map//EN\" \"http://example.invalid/map.dtd\">\n"
+            : string.Empty;
+        string topicDoctype = useDtdResolver
+            ? "<!DOCTYPE topic PUBLIC \"-//STX//DTD DITA Topic//EN\" \"http://example.invalid/topic.dtd\">\n"
+            : string.Empty;
+
+        // 7 levels of nested elements exceeds MaxXmlDepth=4 while staying far below MaxDepth=100.
+        var nestedMap = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["m.ditamap"] = Encoding.UTF8.GetBytes($$"""
+                {{doctype}}<map><topicgroup><topicgroup><topicgroup><topicgroup><topicgroup><topicgroup/></topicgroup></topicgroup></topicgroup></topicgroup></topicgroup></map>
+                """),
+        };
+
+        var mapResolver = new DitaMapResolver(
+            u => nestedMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 4, DtdResolver = dtdResolver });
+        Assert.Throws<PublishingException>(() => mapResolver.Resolve("m.ditamap"));
+
+        // Shallow map referencing a deeply nested topic must also enforce MaxXmlDepth.
+        var nestedTopic = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["m.ditamap"] = Encoding.UTF8.GetBytes($$"""
+                {{doctype}}<map><topicref href="deep.dita"/></map>
+                """),
+            ["deep.dita"] = Encoding.UTF8.GetBytes($$"""
+                {{topicDoctype}}<topic id="d"><title>Deep</title><body><section><p><ph><ph><ph>x</ph></ph></ph></p></section></body></topic>
+                """),
+        };
+
+        var topicResolver = new DitaMapResolver(
+            u => nestedTopic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 4, DtdResolver = dtdResolver });
+        Assert.Throws<PublishingException>(() => topicResolver.Resolve("m.ditamap"));
+
+        // Same shallow map + nested topic succeeds when MaxXmlDepth is high enough.
+        var allowedResolver = new DitaMapResolver(
+            u => nestedTopic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 16, DtdResolver = dtdResolver });
+        DitaResolvedMap ok = allowedResolver.Resolve("m.ditamap");
+        Assert.Single(ok.Topics);
+        Assert.Equal("Deep", ok.Topics[0].Title);
+        Assert.Equal("Deep x", ok.Topics[0].ResolvedText);
+    }
+
+    [Fact]
+    public void DitaMapResolver_EnforcesMaxDepthIndependentlyOfMaxXmlDepth()
+    {
+        // Map recursion depth reaches 3 (m0 -> m1 -> m2 -> m3) while each XML file is only depth 2.
+        var content = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["m0.ditamap"] = "<map><topicref href=\"m1.ditamap\" format=\"ditamap\"/></map>"u8.ToArray(),
+            ["m1.ditamap"] = "<map><topicref href=\"m2.ditamap\" format=\"ditamap\"/></map>"u8.ToArray(),
+            ["m2.ditamap"] = "<map><topicref href=\"m3.ditamap\" format=\"ditamap\"/></map>"u8.ToArray(),
+            ["m3.ditamap"] = "<map><topicref href=\"t.dita\"/></map>"u8.ToArray(),
+            ["t.dita"] = "<topic id=\"t\"><title>Leaf</title><body><p>Done</p></body></topic>"u8.ToArray(),
+        };
+
+        var capped = new DitaMapResolver(
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            new DitaMapOptions { MaxDepth = 2, MaxXmlDepth = 64 });
+        PublishingException ex = Assert.Throws<PublishingException>(() => capped.Resolve("m0.ditamap"));
+        Assert.Equal(PublishingFailureKind.LimitExceeded, ex.FailureKind);
+
+        var allowed = new DitaMapResolver(
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            new DitaMapOptions { MaxDepth = 4, MaxXmlDepth = 64 });
+        DitaResolvedMap ok = allowed.Resolve("m0.ditamap");
+        Assert.Single(ok.Topics);
+        Assert.Equal("Leaf", ok.Topics[0].Title);
+        Assert.Equal("Leaf Done", ok.Topics[0].ResolvedText);
+    }
+
+    private static CatalogJailedDtdResolver CreateSimpleDitaDtdResolver()
+    {
+        byte[] catalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+              <public publicId="-//STX//DTD DITA Map//EN" uri="dtd/map.dtd"/>
+              <public publicId="-//STX//DTD DITA Topic//EN" uri="dtd/topic.dtd"/>
+            </catalog>
+            """u8.ToArray();
+
+        var dtdFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["dtd/map.dtd"] = "<!ATTLIST map class CDATA \"- map/map \">\n<!ATTLIST topicref class CDATA \"- map/topicref \">\n<!ATTLIST topicgroup class CDATA \"+ map/topicref mapgroup-d/topicgroup \">"u8.ToArray(),
+            ["dtd/topic.dtd"] = "<!ATTLIST topic class CDATA \"- topic/topic \">\n<!ATTLIST title class CDATA \"- topic/title \">\n<!ATTLIST p class CDATA \"- topic/p \">"u8.ToArray(),
+        };
+
+        return CatalogJailedDtdResolver.FromInMemoryCatalog(catalogXml, dtdFiles);
+    }
+
     [Fact]
     public void DocBookAssemblyProcessor_OfflineXInclude_RelaxNg_Nvdl_AndAssemblyChecks()
     {
