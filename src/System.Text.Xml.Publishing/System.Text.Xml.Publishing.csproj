@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Bounded, NativeAOT-compatible XML publishing helpers on .NET 10 and .NET 11: DITA 1.3 / pre-release 2.0 map, keyscope, DITAVAL, and conref/conkeyref resolution via opt-in catalog-jailed DTD Infoset; DocBook 5.1/5.2 offline XInclude + RELAX NG/NVDL validation; O(1)-heap streaming ONIX 3.0/3.1 feed reader with Codelist 196 EAA checks; and JATS 1.4 / BITS 2.2 / Crossref 5.5.0 / DataCite 4.6 profile validation helpers.</Description>
+    <PackageTags>xml;publishing;dita;ditaval;docbook;onix;codelist196;eaa;jats;bits;crossref;datacite;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../System.Text.Xml/System.Text.Xml.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Catalogs/System.Text.Xml.Catalogs.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Linking/System.Text.Xml.Linking.csproj" />
+    <ProjectReference Include="../System.Text.Xml.RelaxNg/System.Text.Xml.RelaxNg.csproj" />
+    <ProjectReference Include="../System.Text.Xml.DtdInfoset/System.Text.Xml.DtdInfoset.csproj" />
+    <ProjectReference Include="../System.Text.Xml.XPath2/System.Text.Xml.XPath2.csproj" />
+    <ProjectReference Include="../System.Text.Xml.Schematron/System.Text.Xml.Schematron.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>
