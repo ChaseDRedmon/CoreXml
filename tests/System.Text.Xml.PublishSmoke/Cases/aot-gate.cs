@@ -121,6 +121,7 @@ internal static partial class AotGateProgram
             VerifyS4_1XbrlAndFpml();
             VerifyS4_2GovLegalTax();
             VerifyS4_3EnterpriseB2B();
+            VerifyS4_4PublishingAndEpub();
 #if NET11_0_OR_GREATER
             await VerifyCompressionNet11Async();
 #endif
