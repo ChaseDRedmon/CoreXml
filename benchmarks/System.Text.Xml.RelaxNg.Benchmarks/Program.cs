@@ -36,6 +36,24 @@ if (args is ["--run"])
         $"Runtime={Environment.Version} TFM=\"{tfm}\" OS=\"{RuntimeInformation.OSDescription}\" Arch={RuntimeInformation.ProcessArchitecture} CPUs={Environment.ProcessorCount}"));
     Console.WriteLine("case | payload_B | iters | MiB/s | ops/s | p50_ms | p95_ms | alloc_B_per_op | gen0 | gen1 | gen2 | peak_rss_mb");
 
+    // Global prime pass (~500 ms across all 5 cases on the 4 KiB payload) so RNG_4KiB vs RNC_4KiB
+    // reflects steady-state Tier-1 Dynamic PGO without first-case ramp skew.
+    var primeBench = new RelaxNgBench { TargetBytes = 4 * 1024 };
+    primeBench.Setup();
+    long primeStart = Stopwatch.GetTimestamp();
+    do
+    {
+        if (!primeBench.ValidateRng() ||
+            !primeBench.ValidateRnc() ||
+            !primeBench.ValidateMixedInterleave() ||
+            !primeBench.ValidateNvdl() ||
+            !primeBench.ValidateXsdBaseline())
+        {
+            throw new InvalidOperationException("Global prime pass failed.");
+        }
+    }
+    while (Stopwatch.GetElapsedTime(primeStart).TotalMilliseconds < 500.0);
+
     foreach (int size in new[] { 4 * 1024, 256 * 1024, 10 * 1024 * 1024 })
     {
         var bench = new RelaxNgBench { TargetBytes = size };
@@ -78,7 +96,7 @@ static void Measure(string name, int payloadBytes, Func<bool> action)
     int g0Before = GC.CollectionCount(0);
     int g1Before = GC.CollectionCount(1);
     int g2Before = GC.CollectionCount(2);
-    long allocBefore = GC.GetTotalAllocatedBytes(precise: false);
+    long allocBefore = GC.GetTotalAllocatedBytes(precise: true);
     long batchStart = Stopwatch.GetTimestamp();
 
     for (int i = 0; i < iterations; i++)
@@ -90,7 +108,7 @@ static void Measure(string name, int payloadBytes, Func<bool> action)
     }
 
     double totalSec = Stopwatch.GetElapsedTime(batchStart).TotalSeconds;
-    long allocDelta = GC.GetTotalAllocatedBytes(precise: false) - allocBefore;
+    long allocDelta = GC.GetTotalAllocatedBytes(precise: true) - allocBefore;
     int g0 = GC.CollectionCount(0) - g0Before;
     int g1 = GC.CollectionCount(1) - g1Before;
     int g2 = GC.CollectionCount(2) - g2Before;
