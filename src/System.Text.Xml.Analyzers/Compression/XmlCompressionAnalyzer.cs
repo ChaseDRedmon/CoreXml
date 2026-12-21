@@ -16,11 +16,16 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
     public const string IsAsyncCallProperty = "IsAsyncCall";
     public const string ContextTypeFullNameProperty = "ContextTypeFullName";
     public const string ContextTypeShortNameProperty = "ContextTypeShortName";
+    public const string TargetKindProperty = "TargetKind";
+    public const string TargetKindPipeReader = "PipeReader";
+    public const string TargetKindMaxWindowLog2 = "MaxWindowLog2";
+
+    private const int SafeMaxWindowLog2 = 27;
 
     private static readonly DiagnosticDescriptor s_unboundedDecompressionRule = new(
         DiagnosticIds.UnboundedZstdDecompression,
         "Specify a finite maxDecompressedBytes limit on ZstandardPipeReader",
-        "ZstandardPipeReader defaults maxDecompressedBytes to long.MaxValue; specify a finite maxDecompressedBytes bound to guard against decompression bombs",
+        "{0}",
         DiagnosticCategories.Security,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -101,6 +106,7 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
             var symbols = new WellKnownSymbols(startContext.Compilation);
             INamedTypeSymbol? zstdBuilderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Compression.ZstdXmlDirectoryBuilder`1");
             INamedTypeSymbol? zstdDictType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Compression.ZstdXmlDictionary");
+            INamedTypeSymbol? zstdDecompOptsType = startContext.Compilation.GetTypeByMetadataName("System.IO.Compression.ZstandardDecompressionOptions");
             INamedTypeSymbol? httpContextType = startContext.Compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Http.HttpContext");
 
             if (symbols.StxZstandardPipeReader is null
@@ -115,8 +121,15 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
             bool isAotOrTrimmed = WellKnownSymbols.IsAotOrTrimmed(startContext.Options.AnalyzerConfigOptionsProvider);
 
             startContext.RegisterOperationAction(
-                ctx => AnalyzeObjectCreation(ctx, symbols, zstdBuilderType, httpContextType),
+                ctx => AnalyzeObjectCreation(ctx, symbols, zstdBuilderType, zstdDecompOptsType, httpContextType),
                 OperationKind.ObjectCreation);
+
+            if (zstdDecompOptsType is not null)
+            {
+                startContext.RegisterOperationAction(
+                    ctx => AnalyzeDecompressionOptionAssignment(ctx, zstdDecompOptsType),
+                    OperationKind.SimpleAssignment);
+            }
 
             startContext.RegisterOperationAction(
                 ctx => AnalyzeInvocation(ctx, symbols, contextIndex, isAotOrTrimmed, zstdBuilderType, zstdDictType),
@@ -131,6 +144,7 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
         OperationAnalysisContext context,
         WellKnownSymbols symbols,
         INamedTypeSymbol? zstdBuilderType,
+        INamedTypeSymbol? zstdDecompOptsType,
         INamedTypeSymbol? httpContextType)
     {
         var creation = (IObjectCreationOperation)context.Operation;
@@ -140,17 +154,40 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // STX4060: new ZstandardPipeReader(source) without finite maxDecompressedBytes
+        // STX4060: new ZstandardDecompressionOptions { MaxWindowLog2 = ... } with unbounded/excessive window
+        if (zstdDecompOptsType is not null
+            && SymbolEqualityComparer.Default.Equals(createdType, zstdDecompOptsType))
+        {
+            if (creation.Initializer is not null)
+            {
+                foreach (IOperation init in creation.Initializer.Initializers)
+                {
+                    if (init is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef } assign
+                        && string.Equals(propRef.Property.Name, "MaxWindowLog2", StringComparison.Ordinal))
+                    {
+                        CheckMaxWindowLog2Value(context, assign.Value, assign.Syntax.GetLocation());
+                    }
+                }
+            }
+
+            return;
+        }
+
+        // STX4060: new ZstandardPipeReader(source) without finite maxDecompressedBytes or unbounded inline options
         if (symbols.StxZstandardPipeReader is not null
             && SymbolEqualityComparer.Default.Equals(createdType, symbols.StxZstandardPipeReader))
         {
             IArgumentOperation? maxBytesArg = null;
+            IArgumentOperation? optionsArg = null;
             foreach (IArgumentOperation arg in creation.Arguments)
             {
                 if (string.Equals(arg.Parameter?.Name, "maxDecompressedBytes", StringComparison.Ordinal))
                 {
                     maxBytesArg = arg;
-                    break;
+                }
+                else if (string.Equals(arg.Parameter?.Name, "options", StringComparison.Ordinal))
+                {
+                    optionsArg = arg;
                 }
             }
 
@@ -160,9 +197,28 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
 
             if (isUnbounded)
             {
+                ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                    .Add(TargetKindProperty, TargetKindPipeReader);
                 context.ReportDiagnostic(Diagnostic.Create(
                     s_unboundedDecompressionRule,
-                    creation.Syntax.GetLocation()));
+                    creation.Syntax.GetLocation(),
+                    props,
+                    "ZstandardPipeReader defaults maxDecompressedBytes to long.MaxValue; specify a finite maxDecompressedBytes bound to guard against decompression bombs"));
+            }
+
+            if (zstdDecompOptsType is not null
+                && optionsArg is not null
+                && UnwrapConversion(optionsArg.Value) is IObjectCreationOperation optsCreation
+                && SymbolEqualityComparer.Default.Equals(optsCreation.Type, zstdDecompOptsType)
+                && !HasMaxWindowLog2Initializer(optsCreation))
+            {
+                ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                    .Add(TargetKindProperty, TargetKindMaxWindowLog2);
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_unboundedDecompressionRule,
+                    optionsArg.Syntax.GetLocation(),
+                    props,
+                    "Specify a bounded ZstandardDecompressionOptions.MaxWindowLog2 (<= 27) on untrusted input to limit decoder window memory"));
             }
 
             return;
@@ -668,6 +724,61 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    private static void AnalyzeDecompressionOptionAssignment(
+        OperationAnalysisContext context,
+        INamedTypeSymbol zstdDecompOptsType)
+    {
+        var assignment = (ISimpleAssignmentOperation)context.Operation;
+        if (assignment.Parent is IObjectOrCollectionInitializerOperation)
+        {
+            return;
+        }
+
+        if (assignment.Target is IPropertyReferenceOperation propRef
+            && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, zstdDecompOptsType)
+            && string.Equals(propRef.Property.Name, "MaxWindowLog2", StringComparison.Ordinal))
+        {
+            CheckMaxWindowLog2Value(context, assignment.Value, assignment.Syntax.GetLocation());
+        }
+    }
+
+    private static bool HasMaxWindowLog2Initializer(IObjectCreationOperation optsCreation)
+    {
+        if (optsCreation.Initializer is null)
+        {
+            return false;
+        }
+
+        foreach (IOperation init in optsCreation.Initializer.Initializers)
+        {
+            if (init is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef }
+                && string.Equals(propRef.Property.Name, "MaxWindowLog2", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void CheckMaxWindowLog2Value(
+        OperationAnalysisContext context,
+        IOperation value,
+        Location location)
+    {
+        if (UnwrapConversion(value).ConstantValue is { HasValue: true, Value: int windowLog2 }
+            && (windowLog2 > SafeMaxWindowLog2 || windowLog2 <= 0))
+        {
+            ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                .Add(TargetKindProperty, TargetKindMaxWindowLog2);
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_unboundedDecompressionRule,
+                location,
+                props,
+                "ZstandardDecompressionOptions.MaxWindowLog2 exceeds safe decoder window bounds (<= 27); specify a bounded MaxWindowLog2 on untrusted input"));
+        }
     }
 
     private static IOperation UnwrapConversion(IOperation op)

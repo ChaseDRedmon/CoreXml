@@ -411,7 +411,16 @@ public sealed partial class XmlSerializerGenerator
             }
             bool useFifthEditionNames = SupportsFifthEditionNames(coreAssembly, binding);
             if (reason is null) reason = ValidateMappings(coreAssembly, module, model, useFifthEditionNames, contextPropertyNamingPolicy);
-            if (reason is null && string.Equals(GetRootNamespace(coreAssembly, model), "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal)) reason = "root uses a reserved xmlns name or namespace";
+            if (reason is null)
+            {
+                var rootNs = GetRootNamespace(coreAssembly, model);
+                if (string.Equals(rootNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+                    string.Equals(rootNs, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+                    HasInvalidXmlNamespaceChars(rootNs))
+                {
+                    reason = "root uses a reserved xmlns name or namespace";
+                }
+            }
             if (reason is null)
             {
                 var root = GetPolymorphicOrGenericRoot(coreAssembly, model);
@@ -1607,7 +1616,9 @@ public sealed partial class XmlSerializerGenerator
                     var br = propChoice.Branches[bIdx];
                     var brReason = ValidateXmlName(br.Name, "property", p.Name, useFifthEditionNames);
                     if (brReason is not null) return brReason;
-                    if (string.Equals(br.NamespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
+                    if (string.Equals(br.NamespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+                        string.Equals(br.NamespaceUri, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+                        HasInvalidXmlNamespaceChars(br.NamespaceUri))
                         return $"property '{p.Name}' uses a reserved XML namespace";
                     if (!expanded.Add((br.Name, br.NamespaceUri, "Element")))
                         return $"duplicate Element mapping '{{{br.NamespaceUri}}}{br.Name}'";
@@ -1617,7 +1628,10 @@ public sealed partial class XmlSerializerGenerator
             var name = ResolveGeneratedPropertyName(coreAssembly, model, p, contextPropertyNamingPolicy); var ns = pf.Namespace;
             var nameReason = ValidateXmlName(name, "property", p.Name, useFifthEditionNames);
             if (nameReason is not null) return nameReason;
-            if ((string.Equals(kind, "Attribute", StringComparison.Ordinal) && string.Equals(name, "xmlns", StringComparison.Ordinal)) || string.Equals(ns, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) || (string.Equals(kind, "Attribute", StringComparison.Ordinal) && string.Equals(name, "nil", StringComparison.Ordinal) && string.Equals(ns, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal))) return $"property '{p.Name}' uses a reserved XML name or namespace";
+            bool isInvalidPropNs = string.Equals(ns, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+                HasInvalidXmlNamespaceChars(ns) ||
+                (string.Equals(kind, "Element", StringComparison.Ordinal) && string.Equals(ns, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal));
+            if ((string.Equals(kind, "Attribute", StringComparison.Ordinal) && string.Equals(name, "xmlns", StringComparison.Ordinal)) || isInvalidPropNs || (string.Equals(kind, "Attribute", StringComparison.Ordinal) && string.Equals(name, "nil", StringComparison.Ordinal) && string.Equals(ns, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal))) return $"property '{p.Name}' uses a reserved XML name or namespace";
             if (!string.Equals(kind, "Element", StringComparison.Ordinal) && !IsScalar(coreAssembly, p.Type)) return $"property '{p.Name}' maps a non-scalar type as {kind}";
             if (!expanded.Add((name, ns, kind))) return $"duplicate {kind} mapping '{{{ns}}}{name}'";
         }
@@ -1627,7 +1641,9 @@ public sealed partial class XmlSerializerGenerator
             var name = ResolveGeneratedFieldName(coreAssembly, model, field, isIncluded: false, contextPropertyNamingPolicy); var ns = FieldNamespace(coreAssembly, field);
             var nameReason = ValidateXmlName(name, "field", field.Name, useFifthEditionNames);
             if (nameReason is not null) return nameReason;
-            if (string.Equals(ns, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal)) return $"field '{field.Name}' uses a reserved XML namespace";
+            if (string.Equals(ns, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+                string.Equals(ns, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+                HasInvalidXmlNamespaceChars(ns)) return $"field '{field.Name}' uses a reserved XML namespace";
             if (!expanded.Add((name, ns, "Element"))) return $"duplicate Element mapping '{{{ns}}}{name}'";
             if (textCount > 0) return "text and element mappings cannot be combined";
         }
@@ -1642,7 +1658,9 @@ public sealed partial class XmlSerializerGenerator
                     var br = fieldChoice.Branches[bIdx];
                     var brReason = ValidateXmlName(br.Name, "field", field.Name, useFifthEditionNames);
                     if (brReason is not null) return brReason;
-                    if (string.Equals(br.NamespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
+                    if (string.Equals(br.NamespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+                        string.Equals(br.NamespaceUri, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+                        HasInvalidXmlNamespaceChars(br.NamespaceUri))
                         return $"field '{field.Name}' uses a reserved XML namespace";
                     if (!expanded.Add((br.Name, br.NamespaceUri, "Element")))
                         return $"duplicate Element mapping '{{{br.NamespaceUri}}}{br.Name}'";
@@ -1653,13 +1671,36 @@ public sealed partial class XmlSerializerGenerator
             var name = ResolveGeneratedFieldName(coreAssembly, model, field, isIncluded: true, contextPropertyNamingPolicy); var ns = IncludedFieldNamespace(coreAssembly, field);
             var nameReason = ValidateXmlName(name, "field", field.Name, useFifthEditionNames);
             if (nameReason is not null) return nameReason;
-            if (string.Equals(ns, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal)) return $"field '{field.Name}' uses a reserved XML namespace";
+            if (string.Equals(ns, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+                string.Equals(ns, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+                HasInvalidXmlNamespaceChars(ns)) return $"field '{field.Name}' uses a reserved XML namespace";
             if (!expanded.Add((name, ns, "Element"))) return $"duplicate Element mapping '{{{ns}}}{name}'";
             if (textCount > 0) return "text and element mappings cannot be combined";
         }
         if (textCount > 1) return "only one text-mapped property is supported";
         if (textCount > 0 && props.Any(p => string.Equals(PropertyFactsCache.Get(p, coreAssembly).Kind, "Element", StringComparison.Ordinal))) return "text and element mappings cannot be combined";
         return null;
+    }
+
+    private static bool HasInvalidXmlNamespaceChars(string ns)
+    {
+        for (int i = 0; i < ns.Length; i++)
+        {
+            char c = ns[i];
+            if ((c < 0x20 && c is not ('\t' or '\n' or '\r')) || c is '\uFFFE' or '\uFFFF')
+                return true;
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 >= ns.Length || !char.IsLowSurrogate(ns[i + 1]))
+                    return true;
+                i++;
+            }
+            else if (char.IsLowSurrogate(c))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static bool IsStreamType(ITypeSymbol type) =>

@@ -714,21 +714,32 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
 
             foreach (IOperation op in block.Descendants())
             {
-                if (op is not IInvocationOperation parseCall || !IsXmlParseOrDeserializeCall(parseCall, symbols))
+                ImmutableArray<IArgumentOperation> args;
+                if (op is IInvocationOperation parseCall && IsXmlParseOrDeserializeCall(parseCall, symbols))
+                {
+                    args = parseCall.Arguments;
+                }
+                else if (op is IObjectCreationOperation readerCtor
+                    && symbols.StxUtf8XmlReader is not null
+                    && SymbolEqualityComparer.Default.Equals(readerCtor.Type, symbols.StxUtf8XmlReader))
+                {
+                    args = readerCtor.Arguments;
+                }
+                else
                 {
                     continue;
                 }
 
-                foreach (IArgumentOperation arg in parseCall.Arguments)
+                foreach (IArgumentOperation arg in args)
                 {
                     ISymbol? sym = ExtractReferencedSymbol(arg.Value);
                     if (sym is not null
                         && verifiedInputs.TryGetValue(sym, out int verifyEnd)
-                        && parseCall.Syntax.SpanStart > verifyEnd)
+                        && op.Syntax.SpanStart > verifyEnd)
                     {
                         context.ReportDiagnostic(Diagnostic.Create(
                             s_untrustedXmlAfterVerifyRule,
-                            parseCall.Syntax.GetLocation(),
+                            op.Syntax.GetLocation(),
                             sym.Name));
                         break;
                     }
@@ -774,14 +785,14 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
         string name = inv.TargetMethod.Name;
         if (symbols.StxXmlSerializer is not null
             && SymbolEqualityComparer.Default.Equals(containing, symbols.StxXmlSerializer)
-            && name is "Deserialize" or "DeserializeAsync")
+            && name is "Deserialize" or "DeserializeAsync" or "DeserializeAsyncEnumerable")
         {
             return true;
         }
 
         if (symbols.StxDomXmlDocument is not null
             && SymbolEqualityComparer.Default.Equals(containing, symbols.StxDomXmlDocument)
-            && string.Equals(name, "Parse", StringComparison.Ordinal))
+            && name is "Parse" or "ParseAsync")
         {
             return true;
         }
@@ -792,19 +803,98 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
             return string.Equals(name, "Parse", StringComparison.Ordinal);
         }
 
+        if (symbols.StxXmlJsonTranscoder is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.StxXmlJsonTranscoder)
+            && name is "XmlToJson" or "XmlToJsonAsync")
+        {
+            return true;
+        }
+
+        if (symbols.BclXmlDocument is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.BclXmlDocument)
+            && name is "Load" or "LoadXml")
+        {
+            return true;
+        }
+
+        if ((symbols.BclXDocument is not null && SymbolEqualityComparer.Default.Equals(containing, symbols.BclXDocument))
+            || (symbols.BclXElement is not null && SymbolEqualityComparer.Default.Equals(containing, symbols.BclXElement)))
+        {
+            return name is "Parse" or "Load" or "LoadAsync";
+        }
+
+        if (symbols.BclXmlReader is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.BclXmlReader)
+            && string.Equals(name, "Create", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
         return false;
     }
 
     private static ISymbol? ExtractReferencedSymbol(IOperation op)
     {
-        op = UnwrapConversion(op);
-        return op switch
+        for (int depth = 0; depth < 8; depth++)
         {
-            ILocalReferenceOperation localRef => localRef.Local,
-            IParameterReferenceOperation paramRef => paramRef.Parameter,
-            _ => null,
-        };
+            op = UnwrapConversion(op);
+            switch (op)
+            {
+                case ILocalReferenceOperation localRef:
+                    return localRef.Local;
+                case IParameterReferenceOperation paramRef:
+                    return paramRef.Parameter;
+                case IPropertyReferenceOperation { Property.Name: "Span" or "Memory", Instance: not null } propRef:
+                    op = propRef.Instance;
+                    continue;
+                case IInvocationOperation inv when inv.TargetMethod.Name is "AsSpan" or "AsMemory" or "ToArray":
+                    if (inv.Instance is not null)
+                    {
+                        op = inv.Instance;
+                        continue;
+                    }
+                    if (inv.Arguments.Length > 0)
+                    {
+                        op = inv.Arguments[0].Value;
+                        continue;
+                    }
+                    return null;
+                case IInvocationOperation inv when inv.TargetMethod.Name is "GetString" or "GetBytes"
+                    && IsSystemTextEncoding(inv.TargetMethod.ContainingType)
+                    && inv.Arguments.Length > 0:
+                    op = inv.Arguments[0].Value;
+                    continue;
+                case IObjectCreationOperation ctor when ctor.Arguments.Length > 0
+                    && IsSimpleWrapperType(ctor.Type as INamedTypeSymbol):
+                    op = ctor.Arguments[0].Value;
+                    continue;
+                default:
+                    return null;
+            }
+        }
+
+        return null;
     }
+
+    private static bool IsSystemTextEncoding(INamedTypeSymbol? type)
+    {
+        for (INamedTypeSymbol? cur = type; cur is not null; cur = cur.BaseType)
+        {
+            if (string.Equals(cur.Name, "Encoding", StringComparison.Ordinal)
+                && string.Equals(cur.ContainingNamespace?.ToDisplayString(), "System.Text", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsSimpleWrapperType(INamedTypeSymbol? type) =>
+        type is not null
+        && (type.ToDisplayString() is "System.IO.MemoryStream" or "System.IO.StringReader"
+            || (type is { Arity: 1, Name: "ReadOnlySequence" }
+                && string.Equals(type.ContainingNamespace?.ToDisplayString(), "System.Buffers", StringComparison.Ordinal)));
 
     private static bool TryMapHashAlgorithm(string containingTypeFullName, out string? digestAlgorithm)
     {

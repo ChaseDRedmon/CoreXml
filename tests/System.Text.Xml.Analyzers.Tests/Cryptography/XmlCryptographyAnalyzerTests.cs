@@ -398,4 +398,69 @@ public sealed class XmlCryptographyAnalyzerTests
             [new ExpectedDiagnostic("STX6008", Severity: DiagnosticSeverity.Info)],
             additionalReferences: s_cryptoRefs);
     }
+
+    [Fact]
+    public async Task STX6002_DetectsAdditionalUntrustedParseAndWrappedInputs()
+    {
+        const string source = """
+            using System;
+            using System.Buffers;
+            using System.IO;
+            using System.Text;
+            using System.Text.Xml;
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Dom;
+            using System.Text.Xml.Json;
+            using System.Threading.Tasks;
+            using System.Xml.Linq;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static async Task ProcessAsync(byte[] rawXml, IXmlSignerTrustPolicy trust)
+                {
+                    using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(
+                        rawXml.AsSpan(),
+                        XmlTargetSelector.ForWholeDocument(XmlExpandedName.Get("Order")),
+                        trust);
+
+                    _ = await XmlDocument.ParseAsync(new MemoryStream(rawXml));
+                    _ = XmlSerializer.DeserializeAsyncEnumerable<Order>(new MemoryStream(rawXml));
+                    var reader = new Utf8XmlReader(rawXml.AsSpan());
+                    _ = reader;
+                    var transcoder = new XmlJsonTranscoder();
+                    transcoder.XmlToJson(rawXml, new ArrayBufferWriter<byte>());
+                    var bclDoc = new System.Xml.XmlDocument();
+                    bclDoc.LoadXml(Encoding.UTF8.GetString(rawXml));
+                    bclDoc.Load(new MemoryStream(rawXml));
+                    _ = XDocument.Parse(Encoding.UTF8.GetString(rawXml));
+                    _ = XElement.Load(new MemoryStream(rawXml));
+                    using var bclReader = System.Xml.XmlReader.Create(new MemoryStream(rawXml));
+                }
+            }
+            """;
+
+        MetadataReference[] refs =
+        [
+            AnalyzerTestHarness.CryptographyXmlReference,
+            AnalyzerTestHarness.XPathXmlReference,
+            AnalyzerTestHarness.JsonXmlReference,
+        ];
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptographyAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX6002", Line: 23, Severity: DiagnosticSeverity.Warning, MessageContains: "rawXml"),
+                new ExpectedDiagnostic("STX6002", Line: 24, Severity: DiagnosticSeverity.Warning, MessageContains: "rawXml"),
+                new ExpectedDiagnostic("STX6002", Line: 25, Severity: DiagnosticSeverity.Warning, MessageContains: "rawXml"),
+                new ExpectedDiagnostic("STX6002", Line: 28, Severity: DiagnosticSeverity.Warning, MessageContains: "rawXml"),
+                new ExpectedDiagnostic("STX6002", Line: 30, Severity: DiagnosticSeverity.Warning, MessageContains: "rawXml"),
+                new ExpectedDiagnostic("STX6002", Line: 31, Severity: DiagnosticSeverity.Warning, MessageContains: "rawXml"),
+                new ExpectedDiagnostic("STX6002", Line: 32, Severity: DiagnosticSeverity.Warning, MessageContains: "rawXml"),
+                new ExpectedDiagnostic("STX6002", Line: 33, Severity: DiagnosticSeverity.Warning, MessageContains: "rawXml"),
+                new ExpectedDiagnostic("STX6002", Line: 34, Severity: DiagnosticSeverity.Warning, MessageContains: "rawXml"),
+            ],
+            additionalReferences: refs);
+    }
 }

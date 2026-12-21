@@ -1,3 +1,4 @@
+using System.Text.Xml.Analyzers.Core;
 using System.Text.Xml.Analyzers.SourceGeneration;
 using System.Text.Xml.CodeFixes.SourceGeneration;
 using Microsoft.CodeAnalysis;
@@ -296,5 +297,27 @@ public sealed class SourceGenerationCompanionTests
             Source,
             Fixed,
             [new(DiagnosticIds.InvalidGeneratedRuntimeSetting, Line: 5, Column: 2)]);
+    }
+
+    [Fact]
+    public async Task STX1004_DetectsAllowDtdOnXmlSourceGenerationOptions()
+    {
+        const string Source = """
+            using System.Text.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            [XmlSourceGenerationOptions(AllowDtd = true)]
+            [XmlSerializable(typeof(Order))]
+            public partial class DtdGenContext : XmlSerializerContext
+            {
+                public static DtdGenContext Default { get; } = new();
+                public override System.Text.Xml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(System.Type type) => null;
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(
+            Source,
+            [new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 5, Column: 2, MessageContains: "AllowDtd")]);
     }
 }

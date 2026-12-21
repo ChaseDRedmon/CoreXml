@@ -55,9 +55,7 @@ public sealed partial class XmlSerializerGenerator
         if (AllMappedFields(coreAssembly, model).Length != 0) return "model has mapped fields";
         if (UnmappedAttribute(model, coreAssembly) is not null) return "model has XmlUnmappedMemberHandling";
         var rootNs = GetRootNamespace(coreAssembly, model);
-        if (rootNs.Length != 0 && (string.Equals(rootNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
-            string.Equals(rootNs, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
-            rootNs.Any(c => c < 0x20 || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF')))
+        if (IsUnsupportedFastNamespace(rootNs))
             return "model has an unsupported root namespace";
         if (ScalarConstructor(coreAssembly, module, model, out _, contextPreserveInitOnly) is not null) return "model has a scalar constructor";
         if (model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null)) return "model has an XmlConstructor";
@@ -90,6 +88,8 @@ public sealed partial class XmlSerializerGenerator
             if (kind is null) continue;
             if (string.Equals(kind, "Text", StringComparison.Ordinal)) continue;
             if (!string.Equals(kind, "Element", StringComparison.Ordinal) && !string.Equals(kind, "Attribute", StringComparison.Ordinal)) return $"property '{p.Name}' is not an element or attribute member";
+            if (string.Equals(kind, "Element", StringComparison.Ordinal) && IsUnsupportedFastNamespace(GetNamespace(coreAssembly, p)))
+                return $"property '{p.Name}' has an unsupported namespace";
             if (string.Equals(kind, "Attribute", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0 && !IsXmlLanguage(coreAssembly, p)) return $"property '{p.Name}' has a namespace";
             if (p.GetMethod is null) return $"property '{p.Name}' has no getter";
             if (p.IsRequired) return $"property '{p.Name}' is required";
@@ -440,13 +440,16 @@ public sealed partial class XmlSerializerGenerator
             return $"property '{p.Name}' has XmlArrayItem on a non-collection property";
         if (itemName is not null && !XmlNameCharacters.IsNCName(itemName))
             return $"property '{p.Name}' has an invalid XmlArrayItem ElementName";
-        if (itemNs is { Length: > 0 } && (
-            string.Equals(itemNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
-            string.Equals(itemNs, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
-            itemNs.Any(c => c < 0x20 || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF')))
+        if (itemNs is not null && IsUnsupportedFastNamespace(itemNs))
             return $"property '{p.Name}' has an unsupported XmlArrayItem Namespace";
         return null;
     }
+
+    private static bool IsUnsupportedFastNamespace(string ns) =>
+        ns.Length != 0 && (
+            string.Equals(ns, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+            string.Equals(ns, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+            ns.Any(c => c < 0x20 || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF'));
 
     private static bool CanEmitUnwrappedCollectionMetadata(IAssemblySymbol coreAssembly) =>
         CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitUnwrappedCollectionMetadata", static asm =>

@@ -231,5 +231,48 @@ public sealed class XmlCompressionAnalyzerTests
             ],
             additionalReferences: s_compRefs);
     }
+
+    [Fact]
+    public async Task STX4060_MaxWindowLog2Bounds_ReportsWithoutPipeReaderCodeFix()
+    {
+        const string source = """
+            using System.IO.Compression;
+            using System.IO.Pipelines;
+            using System.Text.Xml.Compression;
+
+            public static class Demo
+            {
+                public static void Read(PipeReader source)
+                {
+                    var tooBig = new ZstandardDecompressionOptions { MaxWindowLog2 = 28 };
+                    var opts = new ZstandardDecompressionOptions();
+                    opts.MaxWindowLog2 = 30;
+                    var safe = new ZstandardDecompressionOptions { MaxWindowLog2 = 20 };
+                    using var unboundedInline = new ZstandardPipeReader(source, new ZstandardDecompressionOptions(), maxDecompressedBytes: 1024);
+                    using var safeReader = new ZstandardPipeReader(source, safe, maxDecompressedBytes: 1024);
+                    _ = tooBig;
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCompressionAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX4060", Line: 9, Severity: DiagnosticSeverity.Warning, MessageContains: "MaxWindowLog2"),
+                new ExpectedDiagnostic("STX4060", Line: 11, Severity: DiagnosticSeverity.Warning, MessageContains: "MaxWindowLog2"),
+                new ExpectedDiagnostic("STX4060", Line: 13, Severity: DiagnosticSeverity.Warning, MessageContains: "MaxWindowLog2"),
+            ],
+            additionalReferences: s_compRefs);
+
+        // Ensure the PipeReader maxDecompressedBytes code fix is NOT offered on ZstandardDecompressionOptions
+        var diagnostics = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<XmlCompressionAnalyzer>(
+            source,
+            additionalReferences: s_compRefs);
+        Assert.All(diagnostics, d =>
+        {
+            Assert.True(d.Properties.TryGetValue(XmlCompressionAnalyzer.TargetKindProperty, out string? kind));
+            Assert.Equal(XmlCompressionAnalyzer.TargetKindMaxWindowLog2, kind);
+        });
+    }
 }
 #endif

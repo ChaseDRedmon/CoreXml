@@ -452,7 +452,20 @@ public sealed partial class XmlSerializerGenerator
             {
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"))).AppendLine(")]");
                 foreach (string colFqn in collections[plan.Type])
+                {
                     b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(").Append(colFqn).AppendLine("))]");
+                    if (colFqn.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal))
+                        b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"AddLast\", typeof(").Append(colFqn).AppendLine("))]");
+                    else if (colFqn.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) ||
+                        colFqn.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal))
+                        b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Add\", typeof(").Append(colFqn).AppendLine("))]");
+                    else if (colFqn.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal) ||
+                        colFqn.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal))
+                        b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Enqueue\", typeof(").Append(colFqn).AppendLine("))]");
+                    else if (colFqn.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal) ||
+                        colFqn.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal))
+                        b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Push\", typeof(").Append(colFqn).AppendLine("))]");
+                }
             }
 
             b.Append("private static readonly global::System.Lazy<").Append(infoType).Append("> __xmlInfo").Append(i).Append("Base = new(__xmlInfo").Append(i).AppendLine("CreateBase);");
@@ -527,7 +540,14 @@ public sealed partial class XmlSerializerGenerator
             {
                 b.Append("private static void __xmlInfo").Append(i).AppendLine("Collections() {");
                 foreach (string colFqn in collections[plan.Type])
-                    b.Append("new ").Append(colFqn).AppendLine("();");
+                {
+                    b.Append("new ").Append(colFqn).AppendLine(
+                        colFqn.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal) ? "().AddLast(value: default!);"
+                        : (colFqn.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) || colFqn.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal)) ? "().Add(default!);"
+                        : (colFqn.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal) || colFqn.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal)) ? "().Enqueue(default!);"
+                        : (colFqn.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal) || colFqn.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal)) ? "().Push(default!);"
+                        : "();");
+                }
                 b.AppendLine("}");
             }
         }

@@ -281,9 +281,9 @@ public sealed partial class XmlSerializerGenerator
         {
             string enumFqn = enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             if (arg.Value is ulong ul)
-                return "(" + enumFqn + ")" + ul.ToString(CultureInfo.InvariantCulture) + "UL";
+                return "(" + enumFqn + ")(" + ul.ToString(CultureInfo.InvariantCulture) + "UL)";
             long rawVal = Convert.ToInt64(arg.Value, CultureInfo.InvariantCulture);
-            return "(" + enumFqn + ")" + rawVal.ToString(CultureInfo.InvariantCulture) + "L";
+            return "(" + enumFqn + ")(" + rawVal.ToString(CultureInfo.InvariantCulture) + "L)";
         }
 
         if (arg.Kind == TypedConstantKind.Primitive)

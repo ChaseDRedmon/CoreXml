@@ -38,7 +38,9 @@ public sealed class XmlCompressionCodeFixProvider : CodeFixProvider
         switch (diagnostic.Id)
         {
             case DiagnosticIds.UnboundedZstdDecompression:
-                if (node.FirstAncestorOrSelf<BaseObjectCreationExpressionSyntax>() is { ArgumentList: not null } readerCreation)
+                if ((!diagnostic.Properties.TryGetValue(XmlCompressionAnalyzer.TargetKindProperty, out string? targetKind)
+                        || string.Equals(targetKind, XmlCompressionAnalyzer.TargetKindPipeReader, StringComparison.Ordinal))
+                    && node.FirstAncestorOrSelf<BaseObjectCreationExpressionSyntax>() is { ArgumentList: not null } readerCreation)
                 {
                     context.RegisterCodeFix(
                         CodeAction.Create(

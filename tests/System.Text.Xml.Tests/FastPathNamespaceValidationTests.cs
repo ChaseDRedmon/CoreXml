@@ -1,7 +1,11 @@
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 using S = System.Text.Xml.XmlSerializer;
 
@@ -17,6 +21,15 @@ public class NsPlainModel
 {
     [XmlElement("A")] public int A { get; set; }
 }
+
+public sealed class NsControlCharElementModel
+{
+    [XmlElement("Item", Namespace = "urn:line\r\n\turi")]
+    public string? Item { get; set; }
+}
+
+[XmlSerializable(typeof(NsControlCharElementModel))]
+public partial class NsControlCharElementContext : XmlSerializerContext;
 
 [XmlSerializable(typeof(NsPlainModel))]
 public partial class NsPlainContext : XmlSerializerContext;
@@ -354,5 +367,56 @@ public sealed class FastPathNamespaceValidationTests
         var ordinary = Encoding.UTF8.GetBytes("<RsvRoot xmlns:plain=\"urn:p\"><At A=\"y\"></At></RsvRoot>");
         Assert.True(new RsvContext(new XmlSerializerOptions()).TryDeserialize(typeof(RsvRoot), ordinary, out var ov));
         Assert.Equal("y", Assert.IsType<RsvRoot>(ov).At!.A);
+    }
+
+    // ---- Issue #938 (L-10): Element property namespace validation & \r\n\t escaping ----
+
+    [Theory]
+    [InlineData("[XmlElement(\"Bad\", Namespace = \"http://www.w3.org/XML/1998/namespace\")]")]
+    [InlineData("[XmlElement(\"Bad\", Namespace = \"urn:bad\\u0001\")]")]
+    [InlineData("[XmlElement(\"Bad\", Namespace = \"urn:bad\\uD800\")]")]
+    [InlineData("[XmlElement(\"Bad\", Namespace = \"urn:bad\\uFFFE\")]")]
+    public void L10_ElementInvalidNamespace_EmitsStxg002(string attributeSyntax)
+    {
+        string source = $$"""
+            using System.Text.Xml.Serialization;
+            namespace GenNsTest;
+            public sealed class BadModel
+            {
+                {{attributeSyntax}}
+                public string? Bad { get; set; }
+            }
+            [XmlSerializable(typeof(BadModel))]
+            public partial class BadNsContext : XmlSerializerContext;
+            """;
+
+        SyntaxTree tree = CSharpSyntaxTree.ParseText(source);
+        IEnumerable<MetadataReference> refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator)
+            .Append(typeof(S).Assembly.Location)
+            .Distinct(StringComparer.Ordinal)
+            .Select(p => MetadataReference.CreateFromFile(p));
+        var compilation = CSharpCompilation.Create("GenNsTest", [tree], refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var generator = new System.Text.Xml.SourceGeneration.XmlSerializerGenerator();
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(generator).RunGenerators(compilation);
+        var diagnostics = driver.GetRunResult().Diagnostics;
+        Assert.Contains(diagnostics, d => string.Equals(d.Id, "STXG002", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void L10_ElementWhitespaceNamespace_EscapesAndRoundTrips()
+    {
+        var ctx = new NsControlCharElementContext(new XmlSerializerOptions());
+        var model = new NsControlCharElementModel { Item = "hello" };
+        Assert.False(ctx.TrySerialize(typeof(NsControlCharElementModel), model, out _));
+
+        string xml = S.Serialize(model, ctx);
+        Assert.Contains("&#xD;", xml, StringComparison.Ordinal);
+        Assert.Contains("&#xA;", xml, StringComparison.Ordinal);
+        Assert.Contains("&#x9;", xml, StringComparison.Ordinal);
+
+        NsControlCharElementModel? roundTrip = S.Deserialize<NsControlCharElementModel>(xml, ctx);
+        Assert.NotNull(roundTrip);
+        Assert.Equal("hello", roundTrip!.Item);
     }
 }

@@ -6,6 +6,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Xml;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -104,6 +105,7 @@ internal static partial class AotGateProgram
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
+            VerifyDataContractCollectionsAot();
             VerifyXPath2AndSchematron();
             VerifyRelaxNgAndNvdl();
             VerifyLinkingAndXPointer();
@@ -422,6 +424,23 @@ internal static partial class AotGateProgram
         }
 
         Console.WriteLine("  OK System.Text.Xml.AspNetCore context formatters");
+    }
+
+    private static void VerifyDataContractCollectionsAot()
+    {
+        const string xml =
+            "<GateDataContractCollections xmlns=\"urn:stx:aot-dc\" xmlns:a=\"http://schemas.microsoft.com/2003/10/Serialization/Arrays\">" +
+            "<Tags><a:string>one</a:string><a:string>two</a:string></Tags>" +
+            "<Jobs><a:int>5</a:int><a:int>9</a:int></Jobs>" +
+            "<Trail><a:string>bottom</a:string><a:string>top</a:string></Trail>" +
+            "</GateDataContractCollections>";
+        GateDataContractCollections? parsed = Serializer.Deserialize<GateDataContractCollections>(xml, GateDataContractCollectionsContext.Default);
+        Require(parsed is not null &&
+                parsed.Tags is { Count: 2 } && parsed.Tags.Contains("one") && parsed.Tags.Contains("two") &&
+                parsed.Jobs is { Count: 2 } && parsed.Jobs.Peek() == 5 &&
+                parsed.Trail is { Count: 2 } && string.Equals(parsed.Trail.Peek(), "top", StringComparison.Ordinal),
+            "L-11 AOT DataContract HashSet/Queue/Stack deserialization mismatch");
+        Console.WriteLine("  OK DataContract HashSet/Queue/Stack AOT deserialization");
     }
 
     private static void VerifyXPathSchemaAndSchematron()
@@ -1490,6 +1509,23 @@ public sealed class GateP7GEnvelope
 [XmlSerializable(typeof(GateP7GItem))]
 [XmlSerializable(typeof(GateP7GEnvelope))]
 public partial class P7GGateContext : XmlSerializerContext;
+
+[DataContract(Namespace = "urn:stx:aot-dc")]
+public sealed class GateDataContractCollections
+{
+    [DataMember(Order = 0)]
+    public HashSet<string>? Tags { get; set; }
+
+    [DataMember(Order = 1)]
+    public Queue<int>? Jobs { get; set; }
+
+    [DataMember(Order = 2)]
+    public Stack<string>? Trail { get; set; }
+}
+
+[XmlSourceGenerationOptions(UseDataContractAttributes = true)]
+[XmlSerializable(typeof(GateDataContractCollections))]
+public partial class GateDataContractCollectionsContext : XmlSerializerContext;
 
 #if NET11_0_OR_GREATER
 public sealed class GateP7FNet11Numeric
