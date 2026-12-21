@@ -348,7 +348,7 @@ public static partial class SoapAttachmentProcessor
         string tempPath = CreateStagingFilePath(limits.StagingDirectory);
         try
         {
-            using var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 16 * 1024, useAsync: true);
+            using FileStream fs = CreatePrivateStagingFileStream(tempPath);
             await fs.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
             await fs.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
             return new StagedAttachment(cid, contentType, transferEncoding, headers, payload.Length, memoryBytes: null, tempPath);
@@ -466,7 +466,7 @@ public static partial class SoapAttachmentProcessor
                         throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_STAGING_BYTES");
 
                     tempPath = CreateStagingFilePath(limits.StagingDirectory);
-                    fileSink = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 16 * 1024, useAsync: true);
+                    fileSink = CreatePrivateStagingFileStream(tempPath);
                     if (memSink is not null && memSink.WrittenCount > 0)
                     {
                         await fileSink.WriteAsync(memSink.WrittenMemory, cancellationToken).ConfigureAwait(false);
@@ -658,9 +658,35 @@ public static partial class SoapAttachmentProcessor
 
     private static string CreateStagingFilePath(string? stagingDirectory)
     {
-        string dir = string.IsNullOrWhiteSpace(stagingDirectory) ? Path.GetTempPath() : stagingDirectory;
-        Directory.CreateDirectory(dir);
+        string dir;
+        if (string.IsNullOrWhiteSpace(stagingDirectory))
+        {
+            dir = Path.GetTempPath();
+        }
+        else
+        {
+            dir = stagingDirectory;
+            if (!OperatingSystem.IsWindows())
+                Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            else
+                Directory.CreateDirectory(dir);
+        }
         return Path.Combine(dir, "stx-att-" + Guid.NewGuid().ToString("N") + ".tmp");
+    }
+
+    private static FileStream CreatePrivateStagingFileStream(string path)
+    {
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            BufferSize = 16 * 1024,
+            Options = FileOptions.Asynchronous,
+        };
+        if (!OperatingSystem.IsWindows())
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(path, options);
     }
 
 

@@ -103,16 +103,6 @@ public sealed class SoapAttachmentMiddleware
         using (pkg)
         {
             AuthenticatedWsSecurityContext auth = pkg.SoapContext;
-            EmitAudit(
-                true,
-                "accepted",
-                null,
-                null,
-                endpointPath,
-                auth.ReplayKeyHashSha256,
-                auth.Signer.ThumbprintSha256,
-                startTs);
-
             byte[] dispatchBytes = pkg.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader);
             Stream originalBody = context.Request.Body;
             long? originalLength = context.Request.ContentLength;
@@ -122,10 +112,41 @@ public sealed class SoapAttachmentMiddleware
             {
                 if (_options.ReconstructXopForTextCoreWcf && _options.Profile.Model == SoapAttachmentSecurityModel.MtomXopBinaryOptimized)
                 {
-                    byte[] reconstructed = ReconstructVerifiedXopIncludesForCoreWcf(dispatchBytes, pkg, _options.Limits);
+                    byte[] reconstructed;
+                    try
+                    {
+                        reconstructed = ReconstructVerifiedXopIncludesForCoreWcf(dispatchBytes, pkg, _options.Limits);
+                    }
+                    catch (XmlSecurityException ex)
+                    {
+                        EmitAudit(
+                            false,
+                            "xop-rehydration",
+                            ex.FailureKind,
+                            ex.FailureCode,
+                            endpointPath,
+                            auth.ReplayKeyHashSha256,
+                            auth.Signer.ThumbprintSha256,
+                            startTs);
+                        await Soap12FaultWriter.WriteSecurityFaultAsync(
+                            context.Response,
+                            ex.FailureKind,
+                            context.RequestAborted).ConfigureAwait(false);
+                        return;
+                    }
                     CryptographicOperations.ZeroMemory(dispatchBytes);
                     dispatchBytes = reconstructed;
                 }
+
+                EmitAudit(
+                    true,
+                    "accepted",
+                    null,
+                    null,
+                    endpointPath,
+                    auth.ReplayKeyHashSha256,
+                    auth.Signer.ThumbprintSha256,
+                    startTs);
 
                 string safeAction = auth.VerifiedAction ?? string.Empty;
                 bool hasSafeAction = safeAction.Length > 0 && !ContainsHeaderInjectionChar(safeAction);

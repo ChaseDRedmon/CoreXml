@@ -888,6 +888,180 @@ public sealed class Soap11Bsp11Tests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Soap11_CreateDispatchEnvelope_PreservesSoap11Namespace_StripsUntrustedXmlnsAndComments_AndCanonicalizesSecurityHeader()
+    {
+        byte[] plainRequest = Encoding.UTF8.GetBytes(
+            $"<env:Envelope xmlns:env=\"{Soap11Ns}\" xmlns:a=\"{WsaNs}\" xmlns:ext=\"urn:trusted-or-unused\">" +
+            $"<env:Header>" +
+            $"<a:Action env:mustUnderstand=\"1\">{DefaultAction}</a:Action>" +
+            $"<a:To env:mustUnderstand=\"1\">{DefaultEndpoint}</a:To>" +
+            $"<a:MessageID>urn:uuid:soap11-m06-msg</a:MessageID>" +
+            $"</env:Header>" +
+            $"<env:Body><Payload xmlns=\"urn:example:p\">hello</Payload></env:Body>" +
+            $"</env:Envelope>");
+
+        byte[] signed = await WsSecuritySoapProtector.ProtectAsync(
+            plainRequest,
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1,
+                SigningCredentials = _senderCreds,
+                TimeProvider = _clock,
+            });
+
+        string tampered = Encoding.UTF8.GetString(signed)
+            .Replace("xmlns:ext=\"urn:trusted-or-unused\"", "xmlns:ext=\"urn:attacker-hijack\"", StringComparison.Ordinal)
+            .Replace("hello</Payload>", "<!--smuggled-body-->hello</Payload>", StringComparison.Ordinal)
+            .Replace($"{DefaultAction}</a:Action>", $"<!--smuggled-hdr-->{DefaultAction}</a:Action>", StringComparison.Ordinal);
+
+        using ValidatedSoapEnvelope validated = await ValidateSoap11Async(Encoding.UTF8.GetBytes(tampered));
+
+        string stripped = Encoding.UTF8.GetString(validated.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: true));
+        XDocument strippedDoc = XDocument.Parse(stripped);
+        Assert.Equal(Soap11Ns, strippedDoc.Root!.Name.NamespaceName);
+        Assert.DoesNotContain(Soap12Ns, stripped, StringComparison.Ordinal);
+        Assert.DoesNotContain("urn:attacker-hijack", stripped, StringComparison.Ordinal);
+        Assert.DoesNotContain("xmlns:ext", stripped, StringComparison.Ordinal);
+        Assert.DoesNotContain("smuggled-body", stripped, StringComparison.Ordinal);
+        Assert.DoesNotContain("smuggled-hdr", stripped, StringComparison.Ordinal);
+        Assert.DoesNotContain("<!--", stripped, StringComparison.Ordinal);
+        Assert.Null(strippedDoc.Descendants(XName.Get("Security", WsseNs)).FirstOrDefault());
+        Assert.Contains("hello", stripped, StringComparison.Ordinal);
+
+        string withSec = Encoding.UTF8.GetString(validated.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: false));
+        XDocument withSecDoc = XDocument.Parse(withSec);
+        Assert.Equal(Soap11Ns, withSecDoc.Root!.Name.NamespaceName);
+        Assert.DoesNotContain(Soap12Ns, withSec, StringComparison.Ordinal);
+        Assert.DoesNotContain("urn:attacker-hijack", withSec, StringComparison.Ordinal);
+        Assert.DoesNotContain("xmlns:ext", withSec, StringComparison.Ordinal);
+        Assert.DoesNotContain("smuggled-body", withSec, StringComparison.Ordinal);
+        Assert.DoesNotContain("smuggled-hdr", withSec, StringComparison.Ordinal);
+        Assert.DoesNotContain("<!--", withSec, StringComparison.Ordinal);
+        Assert.NotNull(withSecDoc.Descendants(XName.Get("Security", WsseNs)).SingleOrDefault());
+    }
+
+    [Fact]
+    public async Task Soap11_ResponseProtectionFailure_WritesPrivacySafeSoap11FaultAndAudit()
+    {
+        // 1. Response buffer overflow on SOAP 1.1 request -> 413 SOAP 1.1 fault + response-protection audit
+        byte[] req1 = await WsSecuritySoapProtector.ProtectAsync(
+            BuildSoap11RequestEnvelope("urn:uuid:soap11-m05a-overflow"),
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1,
+                SigningCredentials = _senderCreds,
+                TimeProvider = _clock,
+            });
+
+        var audits = new List<SoapSecurityAuditEvent>();
+        var overflowMiddleware = new WsSecuritySoapMiddleware(
+            async ctx =>
+            {
+                ctx.Response.ContentType = "text/xml; charset=utf-8";
+                byte[] oversized = Encoding.UTF8.GetBytes(
+                    $"<s:Envelope xmlns:s=\"{Soap11Ns}\"><s:Body><Big>{new string('X', 2048)}</Big></s:Body></s:Envelope>");
+                await ctx.Response.Body.WriteAsync(oversized);
+            },
+            new WsSecuritySoapValidationOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1,
+                SignerTrustPolicy = _senderTrust,
+                ReplayCache = new BoundedMemoryReplayCache(16),
+                TimeProvider = _clock,
+                AuditCallback = audits.Add,
+                ResponseProtection = new WsSecuritySoapProtectionOptions
+                {
+                    Profile = WsSecuritySoapProfile.Soap11ReplySignedBodyAndTimestampV1,
+                    SigningCredentials = _serverCreds,
+                    Limits = new XmlSecurityLimits { MaxInputBytes = 1024 },
+                    TimeProvider = _clock,
+                },
+            });
+
+        var overflowCtx = new DefaultHttpContext();
+        overflowCtx.Request.Method = HttpMethods.Post;
+        overflowCtx.Request.Path = "/soap11";
+        overflowCtx.Request.ContentType = "text/xml; charset=utf-8";
+        overflowCtx.Request.Headers["SOAPAction"] = $"\"{DefaultAction}\"";
+        overflowCtx.Request.Body = new MemoryStream(req1);
+        var overflowRespBody = new MemoryStream();
+        overflowCtx.Response.Body = overflowRespBody;
+
+        await overflowMiddleware.InvokeAsync(overflowCtx);
+
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, overflowCtx.Response.StatusCode);
+        Assert.StartsWith("text/xml", overflowCtx.Response.ContentType, StringComparison.OrdinalIgnoreCase);
+        string overflowFaultXml = Encoding.UTF8.GetString(overflowRespBody.ToArray());
+        XDocument overflowFaultDoc = XDocument.Parse(overflowFaultXml);
+        Assert.Equal(Soap11Ns, overflowFaultDoc.Root!.Name.NamespaceName);
+        Assert.Equal("wsse:InvalidSecurity", overflowFaultDoc.Descendants("faultcode").Single().Value);
+        Assert.Equal("STX_WSSEC_LIMIT_EXCEEDED", overflowFaultDoc.Descendants("detail").Single().Value);
+        Assert.DoesNotContain("XXXX", overflowFaultXml, StringComparison.Ordinal);
+        Assert.Contains(audits, a =>
+            !a.Succeeded &&
+            string.Equals(a.Stage, "response-protection", StringComparison.Ordinal) &&
+            a.FailureKind == XmlSecurityFailureKind.LimitExceeded &&
+            string.Equals(a.FailureCode, "STX_SEC_LIMIT_INPUT_BYTES", StringComparison.Ordinal));
+
+        // 2. Response ProtectAsync failure (missing required wsa:Action on SOAP 1.1 reply) -> 400 SOAP 1.1 fault + response-protection audit
+        audits.Clear();
+        byte[] req2 = await WsSecuritySoapProtector.ProtectAsync(
+            BuildSoap11RequestEnvelope("urn:uuid:soap11-m05a-protect-fail"),
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1,
+                SigningCredentials = _senderCreds,
+                TimeProvider = _clock,
+            });
+
+        var protectFailMiddleware = new WsSecuritySoapMiddleware(
+            async ctx =>
+            {
+                ctx.Response.ContentType = "text/xml; charset=utf-8";
+                byte[] badReply = Encoding.UTF8.GetBytes(
+                    $"<s:Envelope xmlns:s=\"{Soap11Ns}\"><s:Body><Secret>do-not-leak</Secret></s:Body></s:Envelope>");
+                await ctx.Response.Body.WriteAsync(badReply);
+            },
+            new WsSecuritySoapValidationOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1,
+                SignerTrustPolicy = _senderTrust,
+                ReplayCache = new BoundedMemoryReplayCache(16),
+                TimeProvider = _clock,
+                AuditCallback = audits.Add,
+                ResponseProtection = new WsSecuritySoapProtectionOptions
+                {
+                    Profile = WsSecuritySoapProfile.Soap11ReplySignedBodyAndTimestampV1,
+                    SigningCredentials = _serverCreds,
+                    TimeProvider = _clock,
+                },
+            });
+
+        var failCtx = new DefaultHttpContext();
+        failCtx.Request.Method = HttpMethods.Post;
+        failCtx.Request.Path = "/soap11";
+        failCtx.Request.ContentType = "text/xml; charset=utf-8";
+        failCtx.Request.Headers["SOAPAction"] = $"\"{DefaultAction}\"";
+        failCtx.Request.Body = new MemoryStream(req2);
+        var failRespBody = new MemoryStream();
+        failCtx.Response.Body = failRespBody;
+
+        await protectFailMiddleware.InvokeAsync(failCtx);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, failCtx.Response.StatusCode);
+        Assert.StartsWith("text/xml", failCtx.Response.ContentType, StringComparison.OrdinalIgnoreCase);
+        string failFaultXml = Encoding.UTF8.GetString(failRespBody.ToArray());
+        XDocument failFaultDoc = XDocument.Parse(failFaultXml);
+        Assert.Equal(Soap11Ns, failFaultDoc.Root!.Name.NamespaceName);
+        Assert.Equal("wsse:InvalidSecurity", failFaultDoc.Descendants("faultcode").Single().Value);
+        Assert.DoesNotContain("do-not-leak", failFaultXml, StringComparison.Ordinal);
+        Assert.Contains(audits, a =>
+            !a.Succeeded &&
+            string.Equals(a.Stage, "response-protection", StringComparison.Ordinal) &&
+            a.FailureKind == XmlSecurityFailureKind.ProfileMismatch);
+    }
+
     private ValueTask<ValidatedSoapEnvelope> ValidateSoap11Async(byte[] envelope) =>
         WsSecuritySoapProtector.ValidateAsync(envelope, new WsSecuritySoapValidationOptions
         {

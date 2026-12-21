@@ -7,8 +7,10 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Mtom;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using CoreWCF;
@@ -139,8 +141,16 @@ namespace System.Text.Xml.CoreWCF
         private readonly XmlDictionaryReaderQuotas _readerQuotas;
         private readonly string _startInfo;
         private readonly string _startContentId;
-        private readonly string _boundary;
-        private readonly string _contentType;
+        private readonly AsyncLocal<PendingBoundary?> _pendingBoundary = new();
+
+        private sealed class PendingBoundary(string value, bool fromWrite)
+        {
+            private int _consumed;
+            public string Value { get; } = value;
+            public bool FromWrite { get; } = fromWrite;
+            public bool IsConsumed => Volatile.Read(ref _consumed) != 0;
+            public bool TryConsume() => Interlocked.Exchange(ref _consumed, 1) == 0;
+        }
 
         public StxMtomMessageEncoder(
             MessageVersion messageVersion,
@@ -156,13 +166,60 @@ namespace System.Text.Xml.CoreWCF
             _readerQuotas = readerQuotas;
             _startInfo = messageVersion.Envelope == EnvelopeVersion.Soap11 ? "text/xml" : "application/soap+xml";
             _startContentId = "http://tempuri.org/0";
-            _boundary = string.Create(CultureInfo.InvariantCulture, $"uuid:{Guid.NewGuid()}+id=1");
-            _contentType = string.Create(
-                CultureInfo.InvariantCulture,
-                $"multipart/related; type=\"application/xop+xml\";start=\"<{_startContentId}>\";boundary=\"{_boundary}\";start-info=\"{_startInfo}\"");
         }
 
-        public override string ContentType => _contentType;
+        public override string ContentType
+        {
+            get
+            {
+                PendingBoundary? pending = _pendingBoundary.Value;
+                if (pending is not null && !pending.IsConsumed)
+                {
+                    if (pending.FromWrite)
+                    {
+                        if (pending.TryConsume())
+                        {
+                            _pendingBoundary.Value = null;
+                            return FormatContentType(pending.Value);
+                        }
+                    }
+                    else
+                    {
+                        return FormatContentType(pending.Value);
+                    }
+                }
+
+                string boundary = CreateCsprngBoundary();
+                _pendingBoundary.Value = new PendingBoundary(boundary, fromWrite: false);
+                return FormatContentType(boundary);
+            }
+        }
+
+        private string FormatContentType(string boundary) =>
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"multipart/related; type=\"application/xop+xml\";start=\"<{_startContentId}>\";boundary=\"{boundary}\";start-info=\"{_startInfo}\"");
+
+        private static string CreateCsprngBoundary()
+        {
+            Span<byte> random = stackalloc byte[24];
+            RandomNumberGenerator.Fill(random);
+            return string.Concat("stx-mtom-", Convert.ToHexStringLower(random));
+        }
+
+        private string TakeBoundaryForWrite()
+        {
+            PendingBoundary? pending = _pendingBoundary.Value;
+            if (pending is not null && !pending.FromWrite && pending.TryConsume())
+            {
+                _pendingBoundary.Value = null;
+                return pending.Value;
+            }
+
+            string boundary = CreateCsprngBoundary();
+            _pendingBoundary.Value = new PendingBoundary(boundary, fromWrite: true);
+            return boundary;
+        }
         public override string MediaType => XmlXopConstants.MultipartRelatedMediaType;
         public override MessageVersion MessageVersion => _messageVersion;
 
@@ -294,12 +351,20 @@ namespace System.Text.Xml.CoreWCF
             return new ArraySegment<byte>(rented, messageOffset, written.Length);
         }
 
-        public override async Task WriteMessageAsync(Message message, Stream stream)
+        public override Task WriteMessageAsync(Message message, Stream stream)
         {
             ArgumentNullException.ThrowIfNull(message);
             ArgumentNullException.ThrowIfNull(stream);
 
-            var package = new XmlMtomPackageWriter(stream, _startInfo, _boundary, _startContentId, _limits, leaveOpen: true);
+            // Capture boundary synchronously before the async state machine copies ExecutionContext
+            // so callers that read ContentType immediately after WriteMessageAsync observe the matching boundary.
+            string boundary = TakeBoundaryForWrite();
+            return WriteMessageCoreAsync(message, stream, boundary);
+        }
+
+        private async Task WriteMessageCoreAsync(Message message, Stream stream, string boundary)
+        {
+            var package = new XmlMtomPackageWriter(stream, _startInfo, boundary, _startContentId, _limits, leaveOpen: true);
             StxMtomXmlDictionaryWriter? mtomWriter = null;
             try
             {
@@ -333,7 +398,8 @@ namespace System.Text.Xml.CoreWCF
 
         private void WriteMtomPackageSync(Message message, Stream stream)
         {
-            using var package = new XmlMtomPackageWriter(stream, _startInfo, _boundary, _startContentId, _limits, leaveOpen: true);
+            string boundary = TakeBoundaryForWrite();
+            using var package = new XmlMtomPackageWriter(stream, _startInfo, boundary, _startContentId, _limits, leaveOpen: true);
             StxMtomXmlDictionaryWriter? mtomWriter = null;
             try
             {

@@ -284,7 +284,7 @@ public static partial class SoapAttachmentProcessor
                 BodyTargetSelector,
                 XmlEncryptionMode.Content,
                 recipient,
-                new XmlEncryptionOptions { Limits = limits },
+                new XmlEncryptionOptions { Profile = soapProfile.EncryptionProfile, Limits = limits },
                 encryptedDataId: "_stx_body_enc_" + Guid.NewGuid().ToString("N"),
                 cancellationToken: cancellationToken);
             return WsSecurityXmlHelpers.InsertBytesAt(encryptedWithoutSec, summary.SecurityStart, savedSec);
@@ -325,7 +325,7 @@ public static partial class SoapAttachmentProcessor
                 withoutSec,
                 BodyTargetSelector,
                 keyResolver,
-                new XmlDecryptionOptions { Limits = limits },
+                new XmlDecryptionOptions { Profile = soapProfile.EncryptionProfile, Limits = limits },
                 cancellationToken);
             decryptedWithoutSec = decBody.ToReconstructedDocumentUtf8Bytes();
             byte[] restored = WsSecurityXmlHelpers.InsertBytesAt(decryptedWithoutSec, summary.SecurityStart, savedSec);

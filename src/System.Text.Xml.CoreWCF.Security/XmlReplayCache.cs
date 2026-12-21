@@ -37,7 +37,7 @@ public sealed class BoundedMemoryReplayCache : IXmlReplayCache
 {
     private readonly Lock _sync = new();
     private readonly Dictionary<string, DateTimeOffset> _entries;
-    private readonly List<string> _evictScratch = [];
+    private readonly PriorityQueue<string, DateTimeOffset> _expiryQueue;
 
     /// <summary>Gets the maximum number of unexpired replay entries retained simultaneously.</summary>
     public int MaxEntries { get; }
@@ -58,7 +58,9 @@ public sealed class BoundedMemoryReplayCache : IXmlReplayCache
         if (maxEntries <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxEntries), "MaxEntries must be positive.");
         MaxEntries = maxEntries;
-        _entries = new Dictionary<string, DateTimeOffset>(Math.Min(maxEntries, 1024), StringComparer.Ordinal);
+        int initialCapacity = Math.Min(maxEntries, 1024);
+        _entries = new Dictionary<string, DateTimeOffset>(initialCapacity, StringComparer.Ordinal);
+        _expiryQueue = new PriorityQueue<string, DateTimeOffset>(initialCapacity);
     }
 
     /// <inheritdoc />
@@ -78,28 +80,42 @@ public sealed class BoundedMemoryReplayCache : IXmlReplayCache
 
             if (_entries.Count >= MaxEntries)
             {
+                // O(1) fast-fail when the earliest expiry in the min-heap is still unexpired.
+                if (!_expiryQueue.TryPeek(out _, out DateTimeOffset earliest) || earliest > nowUtc)
+                    return XmlReplayCheckResult.Unavailable;
+
                 EvictExpiredLocked(nowUtc);
                 if (_entries.Count >= MaxEntries)
                     return XmlReplayCheckResult.Unavailable;
             }
 
             _entries[replayKey] = expiresAtUtc;
+            _expiryQueue.Enqueue(replayKey, expiresAtUtc);
+            if (_expiryQueue.Count > Math.Max((long)MaxEntries * 2L, 64L))
+                RebuildExpiryQueueLocked();
             return XmlReplayCheckResult.Accepted;
         }
     }
 
     private void EvictExpiredLocked(DateTimeOffset nowUtc)
     {
-        _evictScratch.Clear();
-        foreach (KeyValuePair<string, DateTimeOffset> kvp in _entries)
+        while (_expiryQueue.TryPeek(out string? key, out DateTimeOffset queuedExpiry) && queuedExpiry <= nowUtc)
         {
-            if (kvp.Value <= nowUtc)
-                _evictScratch.Add(kvp.Key);
+            _expiryQueue.Dequeue();
+            if (_entries.TryGetValue(key, out DateTimeOffset currentExpiry) &&
+                currentExpiry <= nowUtc &&
+                currentExpiry == queuedExpiry)
+            {
+                _entries.Remove(key);
+            }
         }
+    }
 
-        for (int i = 0; i < _evictScratch.Count; i++)
-            _entries.Remove(_evictScratch[i]);
-        _evictScratch.Clear();
+    private void RebuildExpiryQueueLocked()
+    {
+        _expiryQueue.Clear();
+        foreach (KeyValuePair<string, DateTimeOffset> kvp in _entries)
+            _expiryQueue.Enqueue(kvp.Key, kvp.Value);
     }
 
     internal static string ComputeHashedKey(string scope, string identifier)

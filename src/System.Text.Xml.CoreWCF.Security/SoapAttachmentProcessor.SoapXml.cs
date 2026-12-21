@@ -669,11 +669,11 @@ public static partial class SoapAttachmentProcessor
 
         if (headerCount != 1 || bodyCount != 1 || secCount != 1 || tsCount != 1 || string.IsNullOrEmpty(tsId) || string.IsNullOrEmpty(bodyId))
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_INVALID_SOAP_STRUCTURE");
-        if (soapProfile.RequireActionHeader && string.IsNullOrEmpty(actId))
+        if ((soapProfile.RequireActionHeader || actCount > 0) && string.IsNullOrEmpty(actId))
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_ACTION");
-        if (soapProfile.RequireToHeader && string.IsNullOrEmpty(toId))
+        if ((soapProfile.RequireToHeader || toCount > 0) && string.IsNullOrEmpty(toId))
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_TO");
-        if (soapProfile.RequireMessageIdHeader && string.IsNullOrEmpty(midId))
+        if ((soapProfile.RequireMessageIdHeader || midCount > 0) && string.IsNullOrEmpty(midId))
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_MESSAGE_ID");
         if ((soapProfile.RequireRelatesToHeader || (soapProfile.SignRelatesToWhenPresent && relCount > 0)) && string.IsNullOrEmpty(relId))
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_WSSEC_MISSING_SIGNED_RELATES_TO");

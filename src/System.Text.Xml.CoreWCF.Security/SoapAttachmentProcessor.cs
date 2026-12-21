@@ -485,6 +485,14 @@ public static partial class SoapAttachmentProcessor
             // Full holdback: if ANY attachment digest fails, ValidateMultipartAsync throws and disposes/deletes ALL staged parts!
             stage = "signature";
             SoapHeaderSummary hdrs = InspectSoapForAttachmentVerify(workingSoapBytes, options.Profile.SoapProfile, options.Limits.XmlLimits, cancellationToken);
+            if (hdrs.TotalEncryptedDataCount > 0 || hdrs.TotalEncryptedKeyCount > 0)
+            {
+                throw SecurityFailures.Create(
+                    XmlSecurityFailureKind.ProfileMismatch,
+                    options.Profile.ProtectionMode == WsSecurityProtectionMode.SignedOnly
+                        ? "STX_ATT_UNEXPECTED_ENCRYPTION"
+                        : "STX_WSSEC_RESIDUAL_ENCRYPTION");
+            }
 
             var expectedRefs = new List<XmlExpectedReference>(6 + stagedAttachments.Count)
             {
@@ -661,9 +669,38 @@ public static partial class SoapAttachmentProcessor
                         keyHash,
                         xuaContext: null);
 
+                    var verifiedHeaders = new List<byte[]>(4);
+                    byte[][] verifiedHeaderArray;
+                    try
+                    {
+                        if (hdrs.ActionId is not null)
+                            verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.ActionId).XmlSelection!.ToUtf8Bytes());
+                        if (hdrs.ToId is not null)
+                            verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.ToId).XmlSelection!.ToUtf8Bytes());
+                        if (hdrs.MessageIdId is not null)
+                            verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.MessageIdId).XmlSelection!.ToUtf8Bytes());
+                        if (hdrs.RelatesToId is not null)
+                            verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.RelatesToId).XmlSelection!.ToUtf8Bytes());
+                        verifiedHeaderArray = [.. verifiedHeaders];
+                    }
+                    catch
+                    {
+                        for (int i = 0; i < verifiedHeaders.Count; i++)
+                            CryptographicOperations.ZeroMemory(verifiedHeaders[i]);
+                        CryptographicOperations.ZeroMemory(verifiedBodyBytes);
+                        throw;
+                    }
+
                     byte[] ownedSoap = workingSoapBytes;
                     workingSoapBytes = null;
-                    var validatedEnv = new ValidatedSoapEnvelope(soapCtx, ownedSoap, verifiedBodyBytes, hdrs.SecurityStart, hdrs.SecurityEnd);
+                    var validatedEnv = new ValidatedSoapEnvelope(
+                        soapCtx,
+                        ownedSoap,
+                        verifiedBodyBytes,
+                        hdrs.SecurityStart,
+                        hdrs.SecurityEnd,
+                        verifiedHeaderArray,
+                        options.Limits.XmlLimits);
 
                     var pkg = new ValidatedSoapAttachmentPackage(
                         options.Profile.Name,

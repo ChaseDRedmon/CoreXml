@@ -458,6 +458,8 @@ System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AllowedSubjectConfirma
 System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.AllowedSubjectConfirmationMethods.init -> void
 System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.HolderOfKeyMatchMode.get -> System.Text.Xml.Cryptography.XmlKeyInfoMatchMode
 System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.HolderOfKeyMatchMode.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.MaxAssertionLifetime.get -> System.TimeSpan
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.MaxAssertionLifetime.init -> void
 System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SenderVouchesAttestingEntityTrustPolicy.get -> System.Text.Xml.Cryptography.IXmlSignerTrustPolicy?
 System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SenderVouchesAttestingEntityTrustPolicy.init -> void
 System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.DetectedSoapVersion.get -> System.Text.Xml.CoreWCF.Security.SoapEnvelopeVersions

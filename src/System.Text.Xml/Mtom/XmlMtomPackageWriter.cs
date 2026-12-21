@@ -1,7 +1,9 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace System.Text.Xml.Mtom;
 
@@ -17,6 +19,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
     private readonly Stream _output;
     private readonly XmlXopLimits _limits;
     private readonly bool _leaveOpen;
+    private readonly byte[] _boundaryDelimiterBytes;
     private readonly List<QueuedAttachment> _attachments = [];
     private int _sequence;
     private long _totalDeclaredBytes;
@@ -51,8 +54,9 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         _leaveOpen = leaveOpen;
 
         Boundary = string.IsNullOrEmpty(boundary)
-            ? string.Create(CultureInfo.InvariantCulture, $"uuid:{Guid.NewGuid()}+id=1")
+            ? CreateCsprngBoundary()
             : ValidateBoundary(boundary);
+        _boundaryDelimiterBytes = Encoding.ASCII.GetBytes("--" + Boundary);
 
         StartContentId = string.IsNullOrEmpty(startContentId)
             ? "http://tempuri.org/0"
@@ -217,47 +221,51 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         _completed = true;
 
         byte[] buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
+        byte[] tailBuf = ArrayPool<byte>.Shared.Rent(Math.Max((_boundaryDelimiterBytes.Length - 1) * 2, 16));
         long streamedTotal = _totalDeclaredBytes;
         try
         {
             for (int i = 0; i < _attachments.Count; i++)
             {
                 QueuedAttachment att = _attachments[i];
-                if (System.Text.Unicode.Utf8.TryWrite(
-                    buffer,
-                    CultureInfo.InvariantCulture,
-                    $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n",
-                    out int headerLen))
-                {
-                    _output.Write(buffer, 0, headerLen);
-                }
-                else
-                {
-                    string partHeader = string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n");
-                    byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
-                    _output.Write(headerBytes, 0, headerBytes.Length);
-                }
+                bool useBase64 = att.Stream is not null
+                    ? att.Stream.CanSeek && StreamContainsBoundaryDelimiter(att.Stream, buffer, tailBuf, _limits.MaxPartBytes, _limits.MaxTotalAttachmentBytes, streamedTotal)
+                    : !att.Memory.IsEmpty && ContainsBoundaryDelimiter(att.Memory.Span);
+
+                string transferEncoding = useBase64 ? "base64" : "binary";
+                WritePartHeader(_output, buffer, Boundary, att.ContentId, att.ContentType, transferEncoding);
 
                 if (att.Stream is not null)
                 {
-                    long partBytes = 0;
-                    int read;
-                    while ((read = att.Stream.Read(buffer, 0, buffer.Length)) > 0)
+                    if (useBase64)
                     {
-                        partBytes += read;
-                        streamedTotal += read;
-                        if (partBytes > _limits.MaxPartBytes)
-                            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM attachment stream exceeds MaxPartBytes limit ({_limits.MaxPartBytes})."));
-                        if (streamedTotal > _limits.MaxTotalAttachmentBytes)
-                            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({_limits.MaxTotalAttachmentBytes})."));
-                        _output.Write(buffer, 0, read);
+                        streamedTotal = WriteStreamAsBase64(att.Stream, buffer, _limits.MaxPartBytes, _limits.MaxTotalAttachmentBytes, streamedTotal);
+                    }
+                    else
+                    {
+                        long partBytes = 0;
+                        int carry = 0;
+                        int read;
+                        while ((read = att.Stream.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            partBytes += read;
+                            streamedTotal += read;
+                            if (partBytes > _limits.MaxPartBytes)
+                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM attachment stream exceeds MaxPartBytes limit ({_limits.MaxPartBytes})."));
+                            if (streamedTotal > _limits.MaxTotalAttachmentBytes)
+                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({_limits.MaxTotalAttachmentBytes})."));
+                            if (CheckChunkForDelimiter(buffer.AsSpan(0, read), tailBuf, ref carry))
+                                throw new XmlProcessingException("MTOM binary attachment payload contains the active MIME boundary delimiter.");
+                            _output.Write(buffer, 0, read);
+                        }
                     }
                 }
                 else if (!att.Memory.IsEmpty)
                 {
-                    _output.Write(att.Memory.Span);
+                    if (useBase64)
+                        WriteMemoryAsBase64(att.Memory, buffer);
+                    else
+                        _output.Write(att.Memory.Span);
                 }
             }
 
@@ -274,6 +282,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
+            ArrayPool<byte>.Shared.Return(tailBuf);
             ArrayPool<byte>.Shared.Return(buffer);
         }
     }
@@ -289,6 +298,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         _completed = true;
 
         byte[] buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
+        byte[] tailBuf = ArrayPool<byte>.Shared.Rent(Math.Max((_boundaryDelimiterBytes.Length - 1) * 2, 16));
         long streamedTotal = _totalDeclaredBytes;
         try
         {
@@ -296,41 +306,44 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 QueuedAttachment att = _attachments[i];
-                if (System.Text.Unicode.Utf8.TryWrite(
-                    buffer,
-                    CultureInfo.InvariantCulture,
-                    $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n",
-                    out int headerLen))
-                {
-                    await _output.WriteAsync(buffer.AsMemory(0, headerLen), cancellationToken).ConfigureAwait(false);
-                }
-                else
-                {
-                    string partHeader = string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"\r\n--{Boundary}\r\nContent-ID: <{att.ContentId}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {att.ContentType}\r\n\r\n");
-                    byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
-                    await _output.WriteAsync(headerBytes, cancellationToken).ConfigureAwait(false);
-                }
+                bool useBase64 = att.Stream is not null
+                    ? att.Stream.CanSeek && await StreamContainsBoundaryDelimiterAsync(att.Stream, buffer, tailBuf, _limits.MaxPartBytes, _limits.MaxTotalAttachmentBytes, streamedTotal, cancellationToken).ConfigureAwait(false)
+                    : !att.Memory.IsEmpty && ContainsBoundaryDelimiter(att.Memory.Span);
+
+                string transferEncoding = useBase64 ? "base64" : "binary";
+                await WritePartHeaderAsync(_output, buffer, Boundary, att.ContentId, att.ContentType, transferEncoding, cancellationToken).ConfigureAwait(false);
 
                 if (att.Stream is not null)
                 {
-                    long partBytes = 0;
-                    int read;
-                    while ((read = await att.Stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
+                    if (useBase64)
                     {
-                        partBytes += read;
-                        streamedTotal += read;
-                        if (partBytes > _limits.MaxPartBytes)
-                            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM attachment stream exceeds MaxPartBytes limit ({_limits.MaxPartBytes})."));
-                        if (streamedTotal > _limits.MaxTotalAttachmentBytes)
-                            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({_limits.MaxTotalAttachmentBytes})."));
-                        await _output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                        streamedTotal = await WriteStreamAsBase64Async(att.Stream, buffer, _limits.MaxPartBytes, _limits.MaxTotalAttachmentBytes, streamedTotal, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        long partBytes = 0;
+                        int carry = 0;
+                        int read;
+                        while ((read = await att.Stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
+                        {
+                            partBytes += read;
+                            streamedTotal += read;
+                            if (partBytes > _limits.MaxPartBytes)
+                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM attachment stream exceeds MaxPartBytes limit ({_limits.MaxPartBytes})."));
+                            if (streamedTotal > _limits.MaxTotalAttachmentBytes)
+                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({_limits.MaxTotalAttachmentBytes})."));
+                            if (CheckChunkForDelimiter(buffer.AsSpan(0, read), tailBuf, ref carry))
+                                throw new XmlProcessingException("MTOM binary attachment payload contains the active MIME boundary delimiter.");
+                            await _output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                        }
                     }
                 }
                 else if (!att.Memory.IsEmpty)
                 {
-                    await _output.WriteAsync(att.Memory, cancellationToken).ConfigureAwait(false);
+                    if (useBase64)
+                        await WriteMemoryAsBase64Async(att.Memory, buffer, cancellationToken).ConfigureAwait(false);
+                    else
+                        await _output.WriteAsync(att.Memory, cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -347,6 +360,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
+            ArrayPool<byte>.Shared.Return(tailBuf);
             ArrayPool<byte>.Shared.Return(buffer);
         }
     }
@@ -365,6 +379,244 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         if (_disposed) return;
         _disposed = true;
         if (!_leaveOpen) await _output.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private static string CreateCsprngBoundary()
+    {
+        Span<byte> random = stackalloc byte[24];
+        RandomNumberGenerator.Fill(random);
+        return string.Concat("stx-mtom-", Convert.ToHexStringLower(random));
+    }
+
+    private bool ContainsBoundaryDelimiter(ReadOnlySpan<byte> data) =>
+        data.IndexOf(_boundaryDelimiterBytes) >= 0;
+
+    private bool CheckChunkForDelimiter(ReadOnlySpan<byte> chunk, byte[] tailBuf, ref int carry)
+    {
+        int overlap = _boundaryDelimiterBytes.Length - 1;
+        if (overlap > 0 && carry > 0)
+        {
+            int take = Math.Min(overlap, chunk.Length);
+            chunk[..take].CopyTo(tailBuf.AsSpan(carry));
+            if (tailBuf.AsSpan(0, carry + take).IndexOf(_boundaryDelimiterBytes) >= 0)
+                return true;
+        }
+
+        if (chunk.IndexOf(_boundaryDelimiterBytes) >= 0)
+            return true;
+
+        if (overlap > 0)
+        {
+            if (chunk.Length >= overlap)
+            {
+                chunk[^overlap..].CopyTo(tailBuf);
+                carry = overlap;
+            }
+            else
+            {
+                int total = carry + chunk.Length;
+                if (total > overlap)
+                {
+                    int drop = total - overlap;
+                    tailBuf.AsSpan(drop, carry - drop).CopyTo(tailBuf);
+                    carry -= drop;
+                }
+                chunk.CopyTo(tailBuf.AsSpan(carry));
+                carry += chunk.Length;
+            }
+        }
+        return false;
+    }
+
+    private bool StreamContainsBoundaryDelimiter(
+        Stream stream,
+        byte[] buffer,
+        byte[] tailBuf,
+        long maxPartBytes,
+        long maxTotalBytes,
+        long streamedTotal)
+    {
+        long startPos = stream.Position;
+        long partBytes = 0;
+        int carry = 0;
+        try
+        {
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                partBytes += read;
+                streamedTotal += read;
+                if (partBytes > maxPartBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM attachment stream exceeds MaxPartBytes limit ({maxPartBytes})."));
+                if (streamedTotal > maxTotalBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalBytes})."));
+                if (CheckChunkForDelimiter(buffer.AsSpan(0, read), tailBuf, ref carry))
+                    return true;
+            }
+            return false;
+        }
+        finally
+        {
+            stream.Position = startPos;
+        }
+    }
+
+    private async ValueTask<bool> StreamContainsBoundaryDelimiterAsync(
+        Stream stream,
+        byte[] buffer,
+        byte[] tailBuf,
+        long maxPartBytes,
+        long maxTotalBytes,
+        long streamedTotal,
+        CancellationToken cancellationToken)
+    {
+        long startPos = stream.Position;
+        long partBytes = 0;
+        int carry = 0;
+        try
+        {
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                partBytes += read;
+                streamedTotal += read;
+                if (partBytes > maxPartBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM attachment stream exceeds MaxPartBytes limit ({maxPartBytes})."));
+                if (streamedTotal > maxTotalBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalBytes})."));
+                if (CheckChunkForDelimiter(buffer.AsSpan(0, read), tailBuf, ref carry))
+                    return true;
+            }
+            return false;
+        }
+        finally
+        {
+            stream.Position = startPos;
+        }
+    }
+
+    private static void WritePartHeader(Stream output, byte[] buffer, string boundary, string contentId, string contentType, string transferEncoding)
+    {
+        if (System.Text.Unicode.Utf8.TryWrite(
+            buffer,
+            CultureInfo.InvariantCulture,
+            $"\r\n--{boundary}\r\nContent-ID: <{contentId}>\r\nContent-Transfer-Encoding: {transferEncoding}\r\nContent-Type: {contentType}\r\n\r\n",
+            out int headerLen))
+        {
+            output.Write(buffer, 0, headerLen);
+            return;
+        }
+
+        string partHeader = string.Create(
+            CultureInfo.InvariantCulture,
+            $"\r\n--{boundary}\r\nContent-ID: <{contentId}>\r\nContent-Transfer-Encoding: {transferEncoding}\r\nContent-Type: {contentType}\r\n\r\n");
+        byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
+        output.Write(headerBytes, 0, headerBytes.Length);
+    }
+
+    private static async ValueTask WritePartHeaderAsync(Stream output, byte[] buffer, string boundary, string contentId, string contentType, string transferEncoding, CancellationToken cancellationToken)
+    {
+        if (System.Text.Unicode.Utf8.TryWrite(
+            buffer,
+            CultureInfo.InvariantCulture,
+            $"\r\n--{boundary}\r\nContent-ID: <{contentId}>\r\nContent-Transfer-Encoding: {transferEncoding}\r\nContent-Type: {contentType}\r\n\r\n",
+            out int headerLen))
+        {
+            await output.WriteAsync(buffer.AsMemory(0, headerLen), cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        string partHeader = string.Create(
+            CultureInfo.InvariantCulture,
+            $"\r\n--{boundary}\r\nContent-ID: <{contentId}>\r\nContent-Transfer-Encoding: {transferEncoding}\r\nContent-Type: {contentType}\r\n\r\n");
+        byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
+        await output.WriteAsync(headerBytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void WriteMemoryAsBase64(ReadOnlyMemory<byte> data, byte[] outBuffer)
+    {
+        const int chunkSize = 12 * 1024;
+        int offset = 0;
+        while (offset < data.Length)
+        {
+            int count = Math.Min(chunkSize, data.Length - offset);
+            bool isFinal = offset + count == data.Length;
+            Base64.EncodeToUtf8(data.Span.Slice(offset, count), outBuffer, out _, out int written, isFinalBlock: isFinal);
+            _output.Write(outBuffer, 0, written);
+            offset += count;
+        }
+    }
+
+    private async ValueTask WriteMemoryAsBase64Async(ReadOnlyMemory<byte> data, byte[] outBuffer, CancellationToken cancellationToken)
+    {
+        const int chunkSize = 12 * 1024;
+        int offset = 0;
+        while (offset < data.Length)
+        {
+            int count = Math.Min(chunkSize, data.Length - offset);
+            bool isFinal = offset + count == data.Length;
+            Base64.EncodeToUtf8(data.Span.Slice(offset, count), outBuffer, out _, out int written, isFinalBlock: isFinal);
+            await _output.WriteAsync(outBuffer.AsMemory(0, written), cancellationToken).ConfigureAwait(false);
+            offset += count;
+        }
+    }
+
+    private long WriteStreamAsBase64(Stream stream, byte[] outBuffer, long maxPartBytes, long maxTotalBytes, long streamedTotal)
+    {
+        const int chunkSize = 12 * 1024;
+        byte[] inBuf = ArrayPool<byte>.Shared.Rent(chunkSize);
+        long partBytes = 0;
+        try
+        {
+            while (true)
+            {
+                int total = stream.ReadAtLeast(inBuf.AsSpan(0, chunkSize), chunkSize, throwOnEndOfStream: false);
+                if (total == 0)
+                    break;
+                partBytes += total;
+                streamedTotal += total;
+                if (partBytes > maxPartBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM attachment stream exceeds MaxPartBytes limit ({maxPartBytes})."));
+                if (streamedTotal > maxTotalBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalBytes})."));
+                Base64.EncodeToUtf8(inBuf.AsSpan(0, total), outBuffer, out _, out int written, isFinalBlock: total < chunkSize);
+                _output.Write(outBuffer, 0, written);
+            }
+            return streamedTotal;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(inBuf);
+        }
+    }
+
+    private async ValueTask<long> WriteStreamAsBase64Async(Stream stream, byte[] outBuffer, long maxPartBytes, long maxTotalBytes, long streamedTotal, CancellationToken cancellationToken)
+    {
+        const int chunkSize = 12 * 1024;
+        byte[] inBuf = ArrayPool<byte>.Shared.Rent(chunkSize);
+        long partBytes = 0;
+        try
+        {
+            while (true)
+            {
+                int total = await stream.ReadAtLeastAsync(inBuf.AsMemory(0, chunkSize), chunkSize, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                if (total == 0)
+                    break;
+                partBytes += total;
+                streamedTotal += total;
+                if (partBytes > maxPartBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM attachment stream exceeds MaxPartBytes limit ({maxPartBytes})."));
+                if (streamedTotal > maxTotalBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalBytes})."));
+                Base64.EncodeToUtf8(inBuf.AsSpan(0, total), outBuffer, out _, out int written, isFinalBlock: total < chunkSize);
+                await _output.WriteAsync(outBuffer.AsMemory(0, written), cancellationToken).ConfigureAwait(false);
+            }
+            return streamedTotal;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(inBuf);
+        }
     }
 
     private static readonly SearchValues<char> s_validBoundaryChars = SearchValues.Create(
