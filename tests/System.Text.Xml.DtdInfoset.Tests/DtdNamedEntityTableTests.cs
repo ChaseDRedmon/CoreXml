@@ -130,7 +130,7 @@ public sealed class DtdNamedEntityTableTests
             "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><system systemId=\"urn:ext\" uri=\"ext.dtd\"/></catalog>"u8);
         var directResolver = new CatalogExternalResourceResolver(
             directCatalog,
-            key => string.Equals(key, "ext.dtd", StringComparison.Ordinal) ? "<!ENTITY alpha \"DIRECT\">"u8.ToArray() : null);
+            key => string.Equals(key, "ext.dtd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)"<!ENTITY alpha \"DIRECT\">"u8.ToArray() : null);
         using (DtdInfosetDocument directWin = DtdInfosetReader.Parse(
             "<!DOCTYPE doc SYSTEM \"urn:ext\"><doc>&alpha;|&beta;</doc>",
             new DtdInfosetOptions

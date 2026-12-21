@@ -228,8 +228,12 @@ public sealed class DictionarySchematronIncludeResolver : ISchematronIncludeReso
     }
 
     /// <inheritdoc/>
-    public ReadOnlyMemory<byte>? ResolveInclude(string href) =>
-        _entries.TryGetValue(href, out ReadOnlyMemory<byte> bytes) ? bytes : null;
+    public ReadOnlyMemory<byte>? ResolveInclude(string href)
+    {
+        if (_entries.TryGetValue(href, out ReadOnlyMemory<byte> bytes))
+            return bytes;
+        return null;
+    }
 }
 
 /// <summary>Options controlling secure-by-default ISO Schematron compilation and DoS limits.</summary>

@@ -517,7 +517,7 @@ internal static partial class AotGateProgram
             "Catalog public ID normalized lookup failed");
 
         byte[] typesBytes = Encoding.UTF8.GetBytes(typesXsd);
-        var resolver = new CatalogSchemaResolver(catalog, key => string.Equals(key, "schemas/types.xsd", StringComparison.Ordinal) ? typesBytes : null);
+        var resolver = new CatalogSchemaResolver(catalog, key => string.Equals(key, "schemas/types.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)typesBytes : null);
         var schemaSet = new XmlSchemaSet();
         schemaSet.Add("urn:stx:aot:root", rootXsd);
         XmlCompiledSchema compiled = schemaSet.Compile(new XmlSchemaCompilationOptions { Resolver = resolver });

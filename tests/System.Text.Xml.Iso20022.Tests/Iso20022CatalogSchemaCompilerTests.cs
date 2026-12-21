@@ -309,7 +309,7 @@ public sealed class Iso20022CatalogSchemaCompilerTests
             key =>
             {
                 requestedKeys.Add(key);
-                return virtualFiles.TryGetValue(key, out byte[]? bytes) ? bytes : null;
+                return virtualFiles.TryGetValue(key, out byte[]? bytes) ? (ReadOnlyMemory<byte>?)bytes : null;
             },
             EnvelopeRootUri);
 
@@ -546,14 +546,14 @@ public sealed class Iso20022CatalogSchemaCompilerTests
         XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() =>
             Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
                 catalog,
-                key => string.Equals(key, "broken.xsd", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(brokenXsd) : null,
+                key => string.Equals(key, "broken.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(brokenXsd) : null,
                 "urn:broken"));
         Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, ex.ErrorCode);
 
         XmlSchemaException privateEx = Assert.Throws<XmlSchemaException>(() =>
             Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
                 catalog,
-                key => string.Equals(key, "broken.xsd", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(brokenXsd) : null,
+                key => string.Equals(key, "broken.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(brokenXsd) : null,
                 "urn:broken",
                 catalogOptions: new XmlCatalogOptions { PrivacySafeDiagnostics = true }));
         Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, privateEx.ErrorCode);
@@ -583,7 +583,7 @@ public sealed class Iso20022CatalogSchemaCompilerTests
         XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() =>
             Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
                 catalog,
-                key => virtualFiles.TryGetValue(key, out byte[]? bytes) ? bytes : null,
+                key => virtualFiles.TryGetValue(key, out byte[]? bytes) ? (ReadOnlyMemory<byte>?)bytes : null,
                 EnvelopeRootUri,
                 schemaOptions: callerOptions));
 
