@@ -368,57 +368,68 @@ public static class As4MessageProtector
 
                         if (pMode.RequireEncryption)
                         {
-                            byte[] plaintextToEncrypt;
-                            if (compressedBuffer is not null)
-                            {
-                                plaintextToEncrypt = compressedBuffer.ToArray();
-                            }
-                            else if (stagedUncompressed[i] is not null)
-                            {
-                                plaintextToEncrypt = stagedUncompressed[i]!.ToArray();
-                            }
-                            else
-                            {
-                                plaintextToEncrypt = att.Payload.ToArray();
-                            }
-
-                            var encOpts = new XmlEncryptionOptions
-                            {
-                                Profile = pMode.SecurityProfile.EncryptionProfile,
-                                ContentEncryptionAlgorithm = pMode.ContentEncryptionAlgorithm,
-                                KeyManagementAlgorithm = pMode.KeyManagementAlgorithm,
-                                KeyManagementAlgorithmUri = pMode.SecurityProfile.EncryptionProfile.OutboundKeyManagementAlgorithmUri,
-                                KeyAgreementProvider = request.KeyAgreementProvider,
-                                Limits = limits.ToXmlSecurityLimits(),
-                            };
-
-                            var wireSpill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                            As4SpillBuffer? sourceSpill = compressedBuffer ?? stagedUncompressed[i];
+                            XmlPooledBufferWriter? pooledPlaintext = null;
                             try
                             {
-                                using DetachedEncryptedBinaryResult encResult = XmlEncryption.EncryptDetachedBinary(
-                                    plaintextToEncrypt,
-                                    "cid:" + normCid,
-                                    As4Namespaces.SwA11AttachmentContentOnly,
-                                    request.EncryptionRecipient!,
-                                    encOpts);
+                                ReadOnlySpan<byte> plaintextSpan;
+                                if (sourceSpill is not null)
+                                {
+                                    if (sourceSpill.Length > int.MaxValue || sourceSpill.Length > limits.MaxAttachmentBytes)
+                                        throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ARRAY_SIZE");
+                                    int maxPlaintextBytes = (int)Math.Min(limits.MaxAttachmentBytes, int.MaxValue);
+                                    pooledPlaintext = new XmlPooledBufferWriter(
+                                        (int)Math.Min(Math.Max(sourceSpill.Length, 256), 64 * 1024),
+                                        zeroBuffersOnDispose: true,
+                                        maxPlaintextBytes);
+                                    using Stream src = sourceSpill.OpenReadStream();
+                                    if (!pooledPlaintext.TryReadFrom(src))
+                                        throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ARRAY_SIZE");
+                                    plaintextSpan = pooledPlaintext.WrittenSpan;
+                                }
+                                else
+                                {
+                                    plaintextSpan = att.Payload.Span;
+                                }
 
-                                encryptedDataDescriptors.Add(encResult.ToEncryptedDataXmlUtf8Bytes());
-                                await wireSpill.WriteAsync(encResult.CipherPayload, cancellationToken).ConfigureAwait(false);
-                                wireAttachments.Add((normCid, "application/octet-stream", wireSpill));
-                            }
-                            catch (XmlSecurityException ex)
-                            {
-                                await wireSpill.DisposeAsync().ConfigureAwait(false);
-                                throw As4SecurityProfile.MapSecurityException(ex);
-                            }
-                            catch
-                            {
-                                await wireSpill.DisposeAsync().ConfigureAwait(false);
-                                throw;
+                                var encOpts = new XmlEncryptionOptions
+                                {
+                                    Profile = pMode.SecurityProfile.EncryptionProfile,
+                                    ContentEncryptionAlgorithm = pMode.ContentEncryptionAlgorithm,
+                                    KeyManagementAlgorithm = pMode.KeyManagementAlgorithm,
+                                    KeyManagementAlgorithmUri = pMode.SecurityProfile.EncryptionProfile.OutboundKeyManagementAlgorithmUri,
+                                    KeyAgreementProvider = request.KeyAgreementProvider,
+                                    Limits = limits.ToXmlSecurityLimits(),
+                                };
+
+                                var wireSpill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                                try
+                                {
+                                    using DetachedEncryptedBinaryResult encResult = XmlEncryption.EncryptDetachedBinary(
+                                        plaintextSpan,
+                                        "cid:" + normCid,
+                                        As4Namespaces.SwA11AttachmentContentOnly,
+                                        request.EncryptionRecipient!,
+                                        encOpts);
+
+                                    encryptedDataDescriptors.Add(encResult.ToEncryptedDataXmlUtf8Bytes());
+                                    await wireSpill.WriteAsync(encResult.CipherPayload, cancellationToken).ConfigureAwait(false);
+                                    wireAttachments.Add((normCid, "application/octet-stream", wireSpill));
+                                }
+                                catch (XmlSecurityException ex)
+                                {
+                                    await wireSpill.DisposeAsync().ConfigureAwait(false);
+                                    throw As4SecurityProfile.MapSecurityException(ex);
+                                }
+                                catch
+                                {
+                                    await wireSpill.DisposeAsync().ConfigureAwait(false);
+                                    throw;
+                                }
                             }
                             finally
                             {
-                                CryptographicOperations.ZeroMemory(plaintextToEncrypt);
+                                pooledPlaintext?.Dispose();
                             }
 
                             if (compressedBuffer is not null)

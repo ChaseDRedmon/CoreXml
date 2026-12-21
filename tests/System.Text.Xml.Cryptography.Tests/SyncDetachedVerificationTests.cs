@@ -234,6 +234,96 @@ public sealed class SyncDetachedVerificationTests : IDisposable
         Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, holdbackEx.FailureKind);
     }
 
+    [Fact]
+    public void ComputeDigest_HonorsCancellationToken_ForBinaryBase64AndXmlStreams()
+    {
+        byte[] binary = Encoding.UTF8.GetBytes("cancellation-payload-0123456789");
+        byte[] base64 = Encoding.UTF8.GetBytes(Convert.ToBase64String(binary));
+        byte[] xml = Encoding.UTF8.GetBytes("<doc><item>cancel-me</item></doc>");
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        using var binStream = new MemoryStream(binary);
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            XmlDetachedResource.FromBinary("urn:bin", binStream)
+                .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: cts.Token));
+
+        using var b64Stream = new MemoryStream(base64);
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            XmlDetachedResource.FromBase64("urn:b64", b64Stream)
+                .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: cts.Token));
+
+        using var xmlStream = new MemoryStream(xml);
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            XmlDetachedResource.FromXml("urn:xml", xmlStream)
+                .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: cts.Token));
+
+        // Verify mid-stream cancellation inside ReadBoundedStream/HashBinaryStream/DecodeBase64Stream.
+        byte[] large = new byte[32 * 1024];
+        using var midCts = new CancellationTokenSource();
+        using var binMidStream = new CancelAfterFirstReadStream(large, midCts);
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            XmlDetachedResource.FromBinary("urn:bin-mid", binMidStream)
+                .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: midCts.Token));
+
+        using var xmlMidCts = new CancellationTokenSource();
+        byte[] largeXml = Encoding.UTF8.GetBytes("<doc>" + new string('a', 16 * 1024) + "</doc>");
+        using var xmlMidStream = new CancelAfterFirstReadStream(largeXml, xmlMidCts);
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            XmlDetachedResource.FromXml("urn:xml-mid", xmlMidStream)
+                .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: xmlMidCts.Token));
+
+        // Non-canceled token with MaxInputBytes < 8192 (under limit, exact limit, and limit + 1).
+        byte[] smallXml = Encoding.UTF8.GetBytes("<doc>ok</doc>");
+        using var activeCts = new CancellationTokenSource();
+
+        var underLimits = new XmlSecurityLimits { MaxInputBytes = smallXml.Length + 5 };
+        using var underStream = new MemoryStream(smallXml);
+        XmlDetachedDigestResult underRes = XmlDetachedResource.FromXml("urn:xml-under", underStream)
+            .ComputeDigest(XmlDigestAlgorithm.Sha256, underLimits, cancellationToken: activeCts.Token);
+        Assert.Equal(smallXml.Length, underRes.ConsumedBytes);
+
+        var exactLimits = new XmlSecurityLimits { MaxInputBytes = smallXml.Length };
+        using var exactStream = new MemoryStream(smallXml);
+        XmlDetachedDigestResult exactRes = XmlDetachedResource.FromXml("urn:xml-exact", exactStream)
+            .ComputeDigest(XmlDigestAlgorithm.Sha256, exactLimits, cancellationToken: activeCts.Token);
+        Assert.Equal(smallXml.Length, exactRes.ConsumedBytes);
+
+        var overLimits = new XmlSecurityLimits { MaxInputBytes = smallXml.Length - 1 };
+        using var overStream = new MemoryStream(smallXml);
+        XmlSecurityException overEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlDetachedResource.FromXml("urn:xml-over", overStream)
+                .ComputeDigest(XmlDigestAlgorithm.Sha256, overLimits, cancellationToken: activeCts.Token));
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, overEx.FailureKind);
+        Assert.Equal("STX_SEC_LIMIT_INPUT_BYTES", overEx.FailureCode);
+    }
+
+    private sealed class CancelAfterFirstReadStream(byte[] data, CancellationTokenSource cts) : Stream
+    {
+        private int _pos;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            int rem = data.Length - _pos;
+            if (rem <= 0) return 0;
+            int take = Math.Min(Math.Min(buffer.Length, 4096), rem);
+            data.AsSpan(_pos, take).CopyTo(buffer);
+            _pos += take;
+            cts.Cancel();
+            return take;
+        }
+    }
+
     private static ReadOnlySequence<byte> CreateTwoSegmentSequence(byte[] data, int split)
     {
         var first = new BufferSegment(data.AsMemory(0, split));

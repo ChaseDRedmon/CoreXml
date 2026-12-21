@@ -318,7 +318,19 @@ public static class As4MessageValidator
                     if (isEncrypted)
                     {
                         anyEncrypted = true;
-                        byte[] cipherBytes = rawPart.Storage.ToArray();
+                        if (rawPart.Storage.Length > int.MaxValue || rawPart.Storage.Length > limits.MaxAttachmentBytes)
+                            throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ARRAY_SIZE");
+                        int maxCipherBytes = (int)Math.Min(limits.MaxAttachmentBytes, int.MaxValue);
+                        using var pooledCipher = new XmlPooledBufferWriter(
+                            (int)Math.Min(Math.Max(rawPart.Storage.Length, 256), 64 * 1024),
+                            zeroBuffersOnDispose: true,
+                            maxCipherBytes);
+                        using (Stream cipherStream = rawPart.Storage.OpenReadStream())
+                        {
+                            if (!pooledCipher.TryReadFrom(cipherStream))
+                                throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ARRAY_SIZE");
+                        }
+                        ReadOnlySpan<byte> cipherBytes = pooledCipher.WrittenSpan;
                         var decOpts = new XmlDecryptionOptions
                         {
                             Profile = pMode.SecurityProfile.EncryptionProfile,
