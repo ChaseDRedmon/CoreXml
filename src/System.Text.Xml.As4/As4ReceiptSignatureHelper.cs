@@ -589,8 +589,7 @@ internal static class As4ReceiptSignatureHelper
 
         var elemStack = new List<(string Ns, string Local)>();
         using var nsResolver = new Utf8XmlNamespaceResolver();
-        var prefixScratch = new ArrayBufferWriter<byte>(64);
-        var prefixedAttrSpans = new List<(int Offset, int Length)>();
+        using var startTag = new Utf8XmlStartTag();
         int sigDepth = -1;
         int sigCount = 0;
         int signedInfoDepth = -1;
@@ -631,18 +630,7 @@ internal static class As4ReceiptSignatureHelper
             {
                 int startOff = checked((int)reader.TokenStartIndex);
                 nsResolver.PushScope();
-                prefixScratch.ResetWrittenCount();
-                int pfxLen = reader.PrefixSpan.Length;
-                if (pfxLen > 0)
-                {
-                    reader.PrefixSpan.CopyTo(prefixScratch.GetSpan(pfxLen));
-                    prefixScratch.Advance(pfxLen);
-                }
-                string local = Encoding.UTF8.GetString(reader.LocalNameSpan);
-                prefixedAttrSpans.Clear();
-                string? algAttr = null;
-                string? uriAttr = null;
-                string? prefixListAttr = null;
+                startTag.SetElement(in reader);
 
                 hasToken = reader.Read();
                 while (hasToken && reader.TokenType == XmlTokenType.Attribute)
@@ -651,37 +639,21 @@ internal static class As4ReceiptSignatureHelper
                     {
                         nsResolver.DeclareAttributeValue(declaredPrefix, ref reader);
                     }
-                    else if (!reader.PrefixSpan.IsEmpty)
+                    else
                     {
-                        int apOff = prefixScratch.WrittenCount;
-                        int apLen = reader.PrefixSpan.Length;
-                        reader.PrefixSpan.CopyTo(prefixScratch.GetSpan(apLen));
-                        prefixScratch.Advance(apLen);
-                        prefixedAttrSpans.Add((apOff, apLen));
-                    }
-                    else if (reader.LocalNameSpan.SequenceEqual("Algorithm"u8))
-                    {
-                        algAttr = ReadValueString(ref reader);
-                    }
-                    else if (reader.LocalNameSpan.SequenceEqual("URI"u8))
-                    {
-                        uriAttr = ReadValueString(ref reader);
-                    }
-                    else if (reader.LocalNameSpan.SequenceEqual("PrefixList"u8))
-                    {
-                        prefixListAttr = ReadValueString(ref reader);
+                        startTag.AddAttribute(in reader, skipNamespaceDeclarations: true);
                     }
                     hasToken = reader.Read();
                 }
 
-                ReadOnlySpan<byte> scratch = prefixScratch.WrittenSpan;
-                ReadOnlySpan<byte> nsUtf8 = ResolveNsStrict(nsResolver, scratch.Slice(0, pfxLen), isAttribute: false);
-                string ns = DecodeKnownNamespace(nsUtf8);
-                for (int i = 0; i < prefixedAttrSpans.Count; i++)
-                {
-                    (int apOff, int apLen) = prefixedAttrSpans[i];
-                    _ = ResolveNsStrict(nsResolver, scratch.Slice(apOff, apLen), isAttribute: true);
-                }
+                if (!startTag.TryResolveNamespaces(nsResolver, out _, checkDuplicateExpandedAttributes: true))
+                    throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNDECLARED_NAMESPACE");
+
+                string local = Encoding.UTF8.GetString(startTag.ElementLocalNameUtf8);
+                string ns = DecodeKnownNamespace(startTag.ElementNamespaceUriUtf8);
+                startTag.TryGetAttributeString("Algorithm"u8, out string? algAttr);
+                startTag.TryGetAttributeString("URI"u8, out string? uriAttr);
+                startTag.TryGetAttributeString("PrefixList"u8, out string? prefixListAttr);
 
                 int depth = elemStack.Count + 1;
                 if (sigDepth < 0 && depth == 4 &&
@@ -904,16 +876,6 @@ internal static class As4ReceiptSignatureHelper
         string.Equals(elemStack[1].Local, "Header", StringComparison.Ordinal) &&
         string.Equals(elemStack[2].Ns, As4Namespaces.Wsse, StringComparison.Ordinal) &&
         string.Equals(elemStack[2].Local, "Security", StringComparison.Ordinal);
-
-    private static ReadOnlySpan<byte> ResolveNsStrict(
-        Utf8XmlNamespaceResolver resolver,
-        ReadOnlySpan<byte> prefixUtf8,
-        bool isAttribute)
-    {
-        if (resolver.TryLookupNamespace(prefixUtf8, isAttribute, out ReadOnlySpan<byte> uri))
-            return uri;
-        throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNDECLARED_NAMESPACE");
-    }
 
     private static string DecodeKnownNamespace(ReadOnlySpan<byte> nsUtf8)
     {

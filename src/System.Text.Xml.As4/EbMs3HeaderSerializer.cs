@@ -101,7 +101,8 @@ public static class EbMs3HeaderSerializer
         };
 
         using var nsResolver = new Utf8XmlNamespaceResolver();
-        var parser = new HeaderParser(utf8Xml, readerOptions, nsResolver);
+        using var startTag = new Utf8XmlStartTag();
+        var parser = new HeaderParser(utf8Xml, readerOptions, nsResolver, startTag);
         return parser.ParseRoot();
     }
 
@@ -345,17 +346,15 @@ public static class EbMs3HeaderSerializer
         private Utf8XmlReader _reader;
         private bool _hasToken;
         private readonly Utf8XmlNamespaceResolver _nsResolver;
-        private readonly ArrayBufferWriter<byte> _prefixScratch;
-        private readonly List<(int PrefixOffset, int PrefixLength, string Local, string Value)> _rawAttrs;
+        private readonly Utf8XmlStartTag _startTag;
 
-        public HeaderParser(ReadOnlySpan<byte> xml, Utf8XmlReaderOptions options, Utf8XmlNamespaceResolver nsResolver)
+        public HeaderParser(ReadOnlySpan<byte> xml, Utf8XmlReaderOptions options, Utf8XmlNamespaceResolver nsResolver, Utf8XmlStartTag startTag)
         {
             _xml = xml;
             _reader = new Utf8XmlReader(_xml, isFinalBlock: true, new Utf8XmlReaderState(options));
             _hasToken = false;
             _nsResolver = nsResolver;
-            _prefixScratch = new ArrayBufferWriter<byte>(64);
-            _rawAttrs = [];
+            _startTag = startTag;
         }
 
         public EbMs3Messaging ParseRoot()
@@ -1069,15 +1068,7 @@ public static class EbMs3HeaderSerializer
         private (string Namespace, string LocalName, Dictionary<string, string> Attributes) ReadStartElementWithAttrs()
         {
             _nsResolver.PushScope();
-            _prefixScratch.ResetWrittenCount();
-            int pfxLen = _reader.PrefixSpan.Length;
-            if (pfxLen > 0)
-            {
-                _reader.PrefixSpan.CopyTo(_prefixScratch.GetSpan(pfxLen));
-                _prefixScratch.Advance(pfxLen);
-            }
-            string local = GetLocalNameString();
-            _rawAttrs.Clear();
+            _startTag.SetElement(in _reader);
 
             Advance();
             while (_hasToken && _reader.TokenType == XmlTokenType.Attribute)
@@ -1088,29 +1079,24 @@ public static class EbMs3HeaderSerializer
                 }
                 else
                 {
-                    int apOff = 0;
-                    int apLen = _reader.PrefixSpan.Length;
-                    if (apLen > 0)
-                    {
-                        apOff = _prefixScratch.WrittenCount;
-                        _reader.PrefixSpan.CopyTo(_prefixScratch.GetSpan(apLen));
-                        _prefixScratch.Advance(apLen);
-                    }
-                    _rawAttrs.Add((apOff, apLen, GetLocalNameString(), GetValueString()));
+                    _startTag.AddAttribute(in _reader, skipNamespaceDeclarations: true);
                 }
                 Advance();
             }
 
-            ReadOnlySpan<byte> scratch = _prefixScratch.WrittenSpan;
-            string elemNs = DecodeKnownNamespace(ResolveNamespace(scratch.Slice(0, pfxLen), isAttribute: false));
-            var resolvedAttrs = new Dictionary<string, string>(_rawAttrs.Count, StringComparer.Ordinal);
-            for (int i = 0; i < _rawAttrs.Count; i++)
+            if (!_startTag.TryResolveNamespaces(_nsResolver, out _, checkDuplicateExpandedAttributes: false))
+                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNDECLARED_NAMESPACE");
+
+            string local = DecodeUtf8(_startTag.ElementLocalNameUtf8);
+            string elemNs = DecodeKnownNamespace(_startTag.ElementNamespaceUriUtf8);
+            int attrCount = _startTag.AttributeCount;
+            var resolvedAttrs = new Dictionary<string, string>(attrCount, StringComparer.Ordinal);
+            for (int i = 0; i < attrCount; i++)
             {
-                (int apOff, int apLen, string al, string av) = _rawAttrs[i];
-                ReadOnlySpan<byte> ansUtf8 = apLen == 0
-                    ? ReadOnlySpan<byte>.Empty
-                    : ResolveNamespace(scratch.Slice(apOff, apLen), isAttribute: true);
+                ReadOnlySpan<byte> ansUtf8 = _startTag.GetAttributeNamespaceUriUtf8(i);
                 string ans = ansUtf8.IsEmpty ? string.Empty : DecodeKnownNamespace(ansUtf8);
+                string al = DecodeUtf8(_startTag.GetAttributeLocalNameUtf8(i));
+                string av = DecodeUtf8(_startTag.GetAttributeValueUtf8(i));
                 string key = ans.Length == 0 ? al : ans + "\0" + al;
                 if (!resolvedAttrs.TryAdd(key, av))
                     throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_ATTRIBUTE");
@@ -1133,12 +1119,8 @@ public static class EbMs3HeaderSerializer
                 _nsResolver.PopScope();
         }
 
-        private readonly ReadOnlySpan<byte> ResolveNamespace(ReadOnlySpan<byte> prefixUtf8, bool isAttribute)
-        {
-            if (_nsResolver.TryLookupNamespace(prefixUtf8, isAttribute, out ReadOnlySpan<byte> uri))
-                return uri;
-            throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNDECLARED_NAMESPACE");
-        }
+        private static string DecodeUtf8(ReadOnlySpan<byte> bytes) =>
+            bytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(bytes);
 
         private static string DecodeKnownNamespace(ReadOnlySpan<byte> nsUtf8)
         {
@@ -1159,12 +1141,6 @@ public static class EbMs3HeaderSerializer
         }
 
         private void Advance() => _hasToken = _reader.Read();
-
-        private readonly string GetLocalNameString()
-        {
-            ReadOnlySpan<byte> span = _reader.LocalNameSpan;
-            return span.IsEmpty ? string.Empty : Encoding.UTF8.GetString(span);
-        }
 
         private readonly string GetValueString()
         {

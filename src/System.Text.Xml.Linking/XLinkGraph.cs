@@ -16,7 +16,6 @@ public sealed class XLinkGraph
 
     private static ReadOnlySpan<byte> XLinkNamespaceUtf8 => "http://www.w3.org/1999/xlink"u8;
     private static ReadOnlySpan<byte> XmlNamespaceUtf8 => "http://www.w3.org/XML/1998/namespace"u8;
-    private static ReadOnlySpan<byte> XmlPrefixUtf8 => "xml"u8;
 
     private readonly Dictionary<string, List<XLinkArc>> _outgoingByFrom;
     private readonly List<XLinkArc> _allArcs;
@@ -518,17 +517,6 @@ public sealed class XLinkGraph
         public List<XLinkTitle>? Titles;
     }
 
-    [StructLayout(LayoutKind.Auto)]
-    private struct StagedAttr
-    {
-        public int PrefixOffset;
-        public int PrefixLength;
-        public int LocalOffset;
-        public int LocalLength;
-        public int ValueOffset;
-        public int ValueLength; // -1 when value was intentionally not copied (validation-only prefixed attribute)
-    }
-
     private enum XLinkElementKind : byte
     {
         None = 0,
@@ -554,21 +542,16 @@ public sealed class XLinkGraph
         int scannedNodes = 0;
         int elementOrder = 0;
 
-        byte[] attrBytes = ArrayPool<byte>.Shared.Rent(1024);
-        int attrBytesUsed = 0;
-        StagedAttr[] stagedAttrs = ArrayPool<StagedAttr>.Shared.Rent(16);
-        int stagedCount = 0;
         ElementFrame[] frames = ArrayPool<ElementFrame>.Shared.Rent(16);
         int frameDepth = 0;
 
-        byte[]? rentedElemPrefix = null;
         byte[]? rentedUriScratch = null;
         byte[]? rentedTextScratch = null;
-        Span<byte> elemPrefixStack = stackalloc byte[64];
         Span<byte> uriStack = stackalloc byte[512];
         Span<byte> textStack = stackalloc byte[256];
 
         using var nsResolver = new Utf8XmlNamespaceResolver();
+        using var startTag = new Utf8XmlStartTag();
         using var baseScope = new XmlBaseScope(effective.BaseUri ?? string.Empty, maxDepth: 64);
 
         try
@@ -590,30 +573,12 @@ public sealed class XLinkGraph
                     }
 
                     int elemOrder = elementOrder++;
-                    int elemPrefixLen = 0;
-                    ReadOnlySpan<byte> startPrefix = reader.PrefixSpan;
-                    if (!startPrefix.IsEmpty)
-                    {
-                        elemPrefixLen = startPrefix.Length;
-                        Span<byte> prefixDest = elemPrefixLen <= elemPrefixStack.Length
-                            ? elemPrefixStack
-                            : EnsurePoolBuffer(ref rentedElemPrefix, elemPrefixLen);
-                        startPrefix.CopyTo(prefixDest);
-                    }
-
                     FrameKind parentKind = frameDepth > 0 ? frames[frameDepth - 1].Kind : FrameKind.None;
                     bool inExtended = parentKind == FrameKind.Extended;
                     bool canHaveTitle = parentKind is FrameKind.Simple or FrameKind.Extended or FrameKind.Locator or FrameKind.Resource or FrameKind.Arc;
 
                     nsResolver.PushScope();
-                    attrBytesUsed = 0;
-                    stagedCount = 0;
-                    bool hasXmlBase = false;
-                    int xmlBaseOffset = 0;
-                    int xmlBaseLength = 0;
-                    bool hasXmlLang = false;
-                    int xmlLangOffset = 0;
-                    int xmlLangLength = 0;
+                    startTag.SetElement(in reader);
 
                     while ((hasToken = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
                     {
@@ -626,94 +591,36 @@ public sealed class XLinkGraph
                             continue;
                         }
 
-                        if (attrPrefix.IsEmpty)
-                        {
-                            if (inExtended && IsArcExtensionAttribute(attrLocal))
-                            {
-                                StageAttribute(
-                                    ref attrBytes,
-                                    ref attrBytesUsed,
-                                    ref stagedAttrs,
-                                    ref stagedCount,
-                                    ReadOnlySpan<byte>.Empty,
-                                    attrLocal,
-                                    ref reader,
-                                    copyValue: true);
-                            }
-                            continue;
-                        }
-
-                        if (attrPrefix.SequenceEqual(XmlPrefixUtf8))
-                        {
-                            if (attrLocal.SequenceEqual("base"u8))
-                            {
-                                (xmlBaseOffset, xmlBaseLength) = CopyAttributeValue(ref attrBytes, ref attrBytesUsed, ref reader);
-                                hasXmlBase = true;
-                            }
-                            else if (canHaveTitle && attrLocal.SequenceEqual("lang"u8))
-                            {
-                                (xmlLangOffset, xmlLangLength) = CopyAttributeValue(ref attrBytes, ref attrBytesUsed, ref reader);
-                                hasXmlLang = true;
-                            }
-                            continue;
-                        }
-
-                        bool relevant = IsRelevantXLinkLocalName(attrLocal);
-                        StageAttribute(
-                            ref attrBytes,
-                            ref attrBytesUsed,
-                            ref stagedAttrs,
-                            ref stagedCount,
-                            attrPrefix,
-                            relevant ? attrLocal : ReadOnlySpan<byte>.Empty,
-                            ref reader,
-                            copyValue: relevant);
+                        startTag.AddAttribute(in reader, skipNamespaceDeclarations: true);
                     }
 
-                    // Validate element prefix after all xmlns:* declarations on this start tag.
-                    if (elemPrefixLen > 0)
-                    {
-                        ReadOnlySpan<byte> ep = (elemPrefixLen <= elemPrefixStack.Length ? elemPrefixStack : rentedElemPrefix.AsSpan())[..elemPrefixLen];
-                        _ = nsResolver.LookupNamespace(ep, isAttribute: false);
-                    }
+                    // Validate element and attribute prefixes after all xmlns:* declarations on this start tag.
+                    startTag.ResolveNamespaces(nsResolver);
 
                     // Push xml:base scope before resolving any href attribute on this element.
-                    if (hasXmlBase)
-                        baseScope.PushScope(attrBytes.AsSpan(xmlBaseOffset, xmlBaseLength));
+                    if (startTag.TryGetAttributeValue(XmlNamespaceUtf8, "base"u8, out ReadOnlySpan<byte> xmlBaseUtf8))
+                        baseScope.PushScope(xmlBaseUtf8);
                     else
                         baseScope.PushScope();
 
                     // Resolve staged attributes and detect xlink:type.
                     XLinkElementKind xlinkKind = XLinkElementKind.None;
-                    int typeIndex = -1;
+                    bool hasXLinkType = false;
                     bool hasAnyXLinkAttr = false;
 
-                    // Track which staged attrs are in the XLink namespace without allocating.
-                    uint xlinkMask = 0;
-                    bool[]? xlinkMaskOverflow = stagedCount > 32 ? new bool[stagedCount] : null;
-
-                    for (int i = 0; i < stagedCount; i++)
+                    int attrCount = startTag.AttributeCount;
+                    for (int i = 0; i < attrCount; i++)
                     {
-                        ref readonly StagedAttr attr = ref stagedAttrs[i];
-                        if (attr.PrefixLength == 0)
-                            continue;
-
-                        ReadOnlySpan<byte> pfx = attrBytes.AsSpan(attr.PrefixOffset, attr.PrefixLength);
-                        ReadOnlySpan<byte> nsUri = nsResolver.LookupNamespace(pfx, isAttribute: true);
-                        if (attr.ValueLength < 0 || !nsUri.SequenceEqual(XLinkNamespaceUtf8))
+                        ReadOnlySpan<byte> nsUri = startTag.GetAttributeNamespaceUriUtf8(i);
+                        if (!nsUri.SequenceEqual(XLinkNamespaceUtf8))
                             continue;
 
                         hasAnyXLinkAttr = true;
-                        if (xlinkMaskOverflow is not null)
-                            xlinkMaskOverflow[i] = true;
-                        else
-                            xlinkMask |= 1u << i;
-
-                        ReadOnlySpan<byte> loc = attrBytes.AsSpan(attr.LocalOffset, attr.LocalLength);
+                        ReadOnlySpan<byte> loc = startTag.GetAttributeLocalNameUtf8(i);
                         if (loc.SequenceEqual("type"u8))
                         {
-                            typeIndex = i;
-                            xlinkKind = ParseXLinkType(attrBytes.AsSpan(attr.ValueOffset, attr.ValueLength));
+                            hasXLinkType = true;
+                            xlinkKind = ParseXLinkType(startTag.GetAttributeValueUtf8(i));
                         }
                     }
 
@@ -726,18 +633,14 @@ public sealed class XLinkGraph
                     frame.ParentExtIndex = -1;
                     frame.TextCaptureIndex = -1;
 
-                    if (typeIndex >= 0 && hasAnyXLinkAttr)
+                    if (hasXLinkType && hasAnyXLinkAttr)
                     {
                         switch (xlinkKind)
                         {
                             case XLinkElementKind.Simple:
                             {
                                 XLinkSimpleLink link = BuildSimpleLink(
-                                    attrBytes,
-                                    stagedAttrs,
-                                    stagedCount,
-                                    xlinkMask,
-                                    xlinkMaskOverflow,
+                                    startTag,
                                     baseScope,
                                     ref rentedUriScratch,
                                     uriStack,
@@ -750,11 +653,7 @@ public sealed class XLinkGraph
                             case XLinkElementKind.Extended:
                             {
                                 XLinkExtendedLink ext = BuildExtendedLink(
-                                    attrBytes,
-                                    stagedAttrs,
-                                    stagedCount,
-                                    xlinkMask,
-                                    xlinkMaskOverflow,
+                                    startTag,
                                     elemOrder);
                                 frame.Kind = FrameKind.Extended;
                                 frame.OwnerIndex = extendedLinks.Count;
@@ -767,11 +666,7 @@ public sealed class XLinkGraph
                                 XLinkExtendedLink parentExt = extendedLinks[parentExtIdx];
                                 var locators = (List<XLinkLocator>)parentExt.Locators;
                                 XLinkLocator locator = BuildLocator(
-                                    attrBytes,
-                                    stagedAttrs,
-                                    stagedCount,
-                                    xlinkMask,
-                                    xlinkMaskOverflow,
+                                    startTag,
                                     baseScope,
                                     ref rentedUriScratch,
                                     uriStack,
@@ -788,11 +683,7 @@ public sealed class XLinkGraph
                                 XLinkExtendedLink parentExt = extendedLinks[parentExtIdx];
                                 var resources = (List<XLinkResource>)parentExt.Resources;
                                 XLinkResource resource = BuildResource(
-                                    attrBytes,
-                                    stagedAttrs,
-                                    stagedCount,
-                                    xlinkMask,
-                                    xlinkMaskOverflow,
+                                    startTag,
                                     elemOrder);
                                 frame.Kind = FrameKind.Resource;
                                 frame.ParentExtIndex = parentExtIdx;
@@ -818,11 +709,7 @@ public sealed class XLinkGraph
                                 XLinkExtendedLink parentExt = extendedLinks[parentExtIdx];
                                 var extArcs = (List<XLinkArc>)parentExt.Arcs;
                                 XLinkArc arc = BuildArc(
-                                    attrBytes,
-                                    stagedAttrs,
-                                    stagedCount,
-                                    xlinkMask,
-                                    xlinkMaskOverflow,
+                                    startTag,
                                     nextOrder,
                                     elemOrder);
                                 frame.Kind = FrameKind.Arc;
@@ -846,7 +733,9 @@ public sealed class XLinkGraph
                             case XLinkElementKind.Title when canHaveTitle:
                             {
                                 frame.Kind = FrameKind.Title;
-                                frame.TitleLanguage = hasXmlLang ? Encoding.UTF8.GetString(attrBytes.AsSpan(xmlLangOffset, xmlLangLength)) : null;
+                                frame.TitleLanguage = startTag.TryGetAttributeString(XmlNamespaceUtf8, "lang"u8, out string? titleLang)
+                                    ? titleLang
+                                    : null;
                                 textCaptures ??= [];
                                 frame.TextCaptureIndex = textCaptures.Count;
                                 textCaptures.Add(new XmlPooledBufferWriter(64));
@@ -958,10 +847,7 @@ public sealed class XLinkGraph
                 for (int i = 0; i < textCaptures.Count; i++)
                     textCaptures[i].Dispose();
             }
-            ArrayPool<byte>.Shared.Return(attrBytes);
-            ArrayPool<StagedAttr>.Shared.Return(stagedAttrs);
             ArrayPool<ElementFrame>.Shared.Return(frames, clearArray: true);
-            if (rentedElemPrefix is not null) ArrayPool<byte>.Shared.Return(rentedElemPrefix);
             if (rentedUriScratch is not null) ArrayPool<byte>.Shared.Return(rentedUriScratch);
             if (rentedTextScratch is not null) ArrayPool<byte>.Shared.Return(rentedTextScratch);
         }
@@ -1032,16 +918,8 @@ public sealed class XLinkGraph
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsXLinkAttr(int index, uint mask, bool[]? overflow) =>
-        overflow is not null ? overflow[index] : (mask & (1u << index)) != 0;
-
     private static XLinkSimpleLink BuildSimpleLink(
-        byte[] attrBytes,
-        StagedAttr[] stagedAttrs,
-        int stagedCount,
-        uint xlinkMask,
-        bool[]? xlinkMaskOverflow,
+        Utf8XmlStartTag startTag,
         XmlBaseScope baseScope,
         ref byte[]? rentedUriScratch,
         Span<byte> uriStack,
@@ -1055,14 +933,14 @@ public sealed class XLinkGraph
         XLinkShow show = XLinkShow.None;
         XLinkActuate actuate = XLinkActuate.None;
 
-        for (int i = 0; i < stagedCount; i++)
+        int attrCount = startTag.AttributeCount;
+        for (int i = 0; i < attrCount; i++)
         {
-            if (!IsXLinkAttr(i, xlinkMask, xlinkMaskOverflow))
+            if (!startTag.GetAttributeNamespaceUriUtf8(i).SequenceEqual(XLinkNamespaceUtf8))
                 continue;
 
-            ref readonly StagedAttr attr = ref stagedAttrs[i];
-            ReadOnlySpan<byte> loc = attrBytes.AsSpan(attr.LocalOffset, attr.LocalLength);
-            ReadOnlySpan<byte> val = attrBytes.AsSpan(attr.ValueOffset, attr.ValueLength);
+            ReadOnlySpan<byte> loc = startTag.GetAttributeLocalNameUtf8(i);
+            ReadOnlySpan<byte> val = startTag.GetAttributeValueUtf8(i);
 
             if (loc.SequenceEqual("href"u8))
                 ResolveHrefUtf8(val, baseScope, ref rentedUriScratch, uriStack, out href, out resolvedUri);
@@ -1082,24 +960,20 @@ public sealed class XLinkGraph
     }
 
     private static XLinkExtendedLink BuildExtendedLink(
-        byte[] attrBytes,
-        StagedAttr[] stagedAttrs,
-        int stagedCount,
-        uint xlinkMask,
-        bool[]? xlinkMaskOverflow,
+        Utf8XmlStartTag startTag,
         int elemOrder)
     {
         string? role = null;
         string? title = null;
 
-        for (int i = 0; i < stagedCount; i++)
+        int attrCount = startTag.AttributeCount;
+        for (int i = 0; i < attrCount; i++)
         {
-            if (!IsXLinkAttr(i, xlinkMask, xlinkMaskOverflow))
+            if (!startTag.GetAttributeNamespaceUriUtf8(i).SequenceEqual(XLinkNamespaceUtf8))
                 continue;
 
-            ref readonly StagedAttr attr = ref stagedAttrs[i];
-            ReadOnlySpan<byte> loc = attrBytes.AsSpan(attr.LocalOffset, attr.LocalLength);
-            ReadOnlySpan<byte> val = attrBytes.AsSpan(attr.ValueOffset, attr.ValueLength);
+            ReadOnlySpan<byte> loc = startTag.GetAttributeLocalNameUtf8(i);
+            ReadOnlySpan<byte> val = startTag.GetAttributeValueUtf8(i);
 
             if (loc.SequenceEqual("role"u8))
                 role = Encoding.UTF8.GetString(val);
@@ -1118,11 +992,7 @@ public sealed class XLinkGraph
     }
 
     private static XLinkLocator BuildLocator(
-        byte[] attrBytes,
-        StagedAttr[] stagedAttrs,
-        int stagedCount,
-        uint xlinkMask,
-        bool[]? xlinkMaskOverflow,
+        Utf8XmlStartTag startTag,
         XmlBaseScope baseScope,
         ref byte[]? rentedUriScratch,
         Span<byte> uriStack,
@@ -1134,14 +1004,14 @@ public sealed class XLinkGraph
         string? role = null;
         string? title = null;
 
-        for (int i = 0; i < stagedCount; i++)
+        int attrCount = startTag.AttributeCount;
+        for (int i = 0; i < attrCount; i++)
         {
-            if (!IsXLinkAttr(i, xlinkMask, xlinkMaskOverflow))
+            if (!startTag.GetAttributeNamespaceUriUtf8(i).SequenceEqual(XLinkNamespaceUtf8))
                 continue;
 
-            ref readonly StagedAttr attr = ref stagedAttrs[i];
-            ReadOnlySpan<byte> loc = attrBytes.AsSpan(attr.LocalOffset, attr.LocalLength);
-            ReadOnlySpan<byte> val = attrBytes.AsSpan(attr.ValueOffset, attr.ValueLength);
+            ReadOnlySpan<byte> loc = startTag.GetAttributeLocalNameUtf8(i);
+            ReadOnlySpan<byte> val = startTag.GetAttributeValueUtf8(i);
 
             if (loc.SequenceEqual("href"u8))
                 ResolveHrefUtf8(val, baseScope, ref rentedUriScratch, uriStack, out href, out resolvedUri);
@@ -1157,25 +1027,21 @@ public sealed class XLinkGraph
     }
 
     private static XLinkResource BuildResource(
-        byte[] attrBytes,
-        StagedAttr[] stagedAttrs,
-        int stagedCount,
-        uint xlinkMask,
-        bool[]? xlinkMaskOverflow,
+        Utf8XmlStartTag startTag,
         int elemOrder)
     {
         string? label = null;
         string? role = null;
         string? title = null;
 
-        for (int i = 0; i < stagedCount; i++)
+        int attrCount = startTag.AttributeCount;
+        for (int i = 0; i < attrCount; i++)
         {
-            if (!IsXLinkAttr(i, xlinkMask, xlinkMaskOverflow))
+            if (!startTag.GetAttributeNamespaceUriUtf8(i).SequenceEqual(XLinkNamespaceUtf8))
                 continue;
 
-            ref readonly StagedAttr attr = ref stagedAttrs[i];
-            ReadOnlySpan<byte> loc = attrBytes.AsSpan(attr.LocalOffset, attr.LocalLength);
-            ReadOnlySpan<byte> val = attrBytes.AsSpan(attr.ValueOffset, attr.ValueLength);
+            ReadOnlySpan<byte> loc = startTag.GetAttributeLocalNameUtf8(i);
+            ReadOnlySpan<byte> val = startTag.GetAttributeValueUtf8(i);
 
             if (loc.SequenceEqual("label"u8))
                 label = Encoding.UTF8.GetString(val);
@@ -1189,11 +1055,7 @@ public sealed class XLinkGraph
     }
 
     private static XLinkArc BuildArc(
-        byte[] attrBytes,
-        StagedAttr[] stagedAttrs,
-        int stagedCount,
-        uint xlinkMask,
-        bool[]? xlinkMaskOverflow,
+        Utf8XmlStartTag startTag,
         int order,
         int elemOrder)
     {
@@ -1206,13 +1068,14 @@ public sealed class XLinkGraph
         int? priority = null;
         string? use = null;
 
-        for (int i = 0; i < stagedCount; i++)
+        int attrCount = startTag.AttributeCount;
+        for (int i = 0; i < attrCount; i++)
         {
-            ref readonly StagedAttr attr = ref stagedAttrs[i];
-            ReadOnlySpan<byte> loc = attrBytes.AsSpan(attr.LocalOffset, attr.LocalLength);
-            ReadOnlySpan<byte> val = attrBytes.AsSpan(attr.ValueOffset, attr.ValueLength);
+            ReadOnlySpan<byte> nsUri = startTag.GetAttributeNamespaceUriUtf8(i);
+            ReadOnlySpan<byte> loc = startTag.GetAttributeLocalNameUtf8(i);
+            ReadOnlySpan<byte> val = startTag.GetAttributeValueUtf8(i);
 
-            if (IsXLinkAttr(i, xlinkMask, xlinkMaskOverflow))
+            if (nsUri.SequenceEqual(XLinkNamespaceUtf8))
             {
                 if (loc.SequenceEqual("from"u8))
                     from = Encoding.UTF8.GetString(val);
@@ -1227,7 +1090,7 @@ public sealed class XLinkGraph
                 else if (loc.SequenceEqual("actuate"u8))
                     actuate = ParseActuateUtf8(val);
             }
-            else if (attr.PrefixLength == 0)
+            else if (nsUri.IsEmpty)
             {
                 if (loc.SequenceEqual("priority"u8) &&
                     int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedPriority))
@@ -1286,109 +1149,6 @@ public sealed class XLinkGraph
         resolvedUri = baseScope.ResolveUri(href);
     }
 
-    private static void StageAttribute(
-        ref byte[] attrBytes,
-        ref int attrBytesUsed,
-        ref StagedAttr[] stagedAttrs,
-        ref int stagedCount,
-        scoped ReadOnlySpan<byte> prefix,
-        scoped ReadOnlySpan<byte> local,
-        ref Utf8XmlReader reader,
-        bool copyValue)
-    {
-        int prefixOffset = 0;
-        int prefixLen = prefix.Length;
-        if (prefixLen > 0)
-        {
-            prefixOffset = attrBytesUsed;
-            EnsureByteCapacity(ref attrBytes, attrBytesUsed, attrBytesUsed + prefixLen);
-            prefix.CopyTo(attrBytes.AsSpan(prefixOffset));
-            attrBytesUsed += prefixLen;
-        }
-
-        int localOffset = 0;
-        int localLen = local.Length;
-        if (localLen > 0)
-        {
-            localOffset = attrBytesUsed;
-            EnsureByteCapacity(ref attrBytes, attrBytesUsed, attrBytesUsed + localLen);
-            local.CopyTo(attrBytes.AsSpan(localOffset));
-            attrBytesUsed += localLen;
-        }
-
-        int valOffset = 0;
-        int valLen = -1;
-        if (copyValue)
-            (valOffset, valLen) = CopyAttributeValue(ref attrBytes, ref attrBytesUsed, ref reader);
-
-        if (stagedCount >= stagedAttrs.Length)
-            GrowStagedAttrs(ref stagedAttrs, stagedCount + 1);
-
-        stagedAttrs[stagedCount++] = new StagedAttr
-        {
-            PrefixOffset = prefixOffset,
-            PrefixLength = prefixLen,
-            LocalOffset = localOffset,
-            LocalLength = localLen,
-            ValueOffset = valOffset,
-            ValueLength = valLen,
-        };
-    }
-
-    private static (int Offset, int Length) CopyAttributeValue(
-        ref byte[] attrBytes,
-        ref int attrBytesUsed,
-        ref Utf8XmlReader reader)
-    {
-        int offset = attrBytesUsed;
-        if (!reader.ValueIsEscaped && !reader.HasValueSequence)
-        {
-            ReadOnlySpan<byte> val = reader.ValueSpan;
-            if (val.IsEmpty)
-                return (offset, 0);
-            EnsureByteCapacity(ref attrBytes, attrBytesUsed, attrBytesUsed + val.Length);
-            val.CopyTo(attrBytes.AsSpan(offset));
-            attrBytesUsed += val.Length;
-            return (offset, val.Length);
-        }
-
-        int est = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
-        if (est == 0)
-            return (offset, 0);
-
-        EnsureByteCapacity(ref attrBytes, attrBytesUsed, checked(attrBytesUsed + est));
-        int written;
-        while (!reader.TryCopyValueTo(attrBytes.AsSpan(offset), out written))
-        {
-            est = checked(est * 2);
-            EnsureByteCapacity(ref attrBytes, attrBytesUsed, checked(attrBytesUsed + est));
-        }
-
-        attrBytesUsed += written;
-        return (offset, written);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsRelevantXLinkLocalName(ReadOnlySpan<byte> local) =>
-        local.Length switch
-        {
-            2 => local.SequenceEqual("to"u8),
-            4 => local.SequenceEqual("type"u8) || local.SequenceEqual("href"u8) || local.SequenceEqual("role"u8) ||
-                 local.SequenceEqual("from"u8) || local.SequenceEqual("show"u8),
-            5 => local.SequenceEqual("title"u8) || local.SequenceEqual("label"u8),
-            7 => local.SequenceEqual("arcrole"u8) || local.SequenceEqual("actuate"u8),
-            _ => false,
-        };
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsArcExtensionAttribute(ReadOnlySpan<byte> local) =>
-        local.Length switch
-        {
-            3 => local.SequenceEqual("use"u8),
-            8 => local.SequenceEqual("priority"u8),
-            _ => false,
-        };
-
     private static XLinkElementKind ParseXLinkType(ReadOnlySpan<byte> value) =>
         value.Length switch
         {
@@ -1420,18 +1180,6 @@ public sealed class XLinkGraph
             _ => XLinkActuate.None,
         };
 
-    private static void EnsureByteCapacity(ref byte[] buffer, int used, int required)
-    {
-        if (required <= buffer.Length)
-            return;
-        int next = Math.Max(buffer.Length * 2, required);
-        byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-        if (used > 0)
-            buffer.AsSpan(0, used).CopyTo(grown);
-        ArrayPool<byte>.Shared.Return(buffer);
-        buffer = grown;
-    }
-
     private static Span<byte> EnsurePoolBuffer(ref byte[]? buffer, int required)
     {
         if (buffer is not null && buffer.Length >= required)
@@ -1442,15 +1190,6 @@ public sealed class XLinkGraph
             ArrayPool<byte>.Shared.Return(buffer);
         buffer = grown;
         return grown;
-    }
-
-    private static void GrowStagedAttrs(ref StagedAttr[] array, int required)
-    {
-        int next = Math.Max(array.Length * 2, required);
-        StagedAttr[] grown = ArrayPool<StagedAttr>.Shared.Rent(next);
-        array.AsSpan().CopyTo(grown);
-        ArrayPool<StagedAttr>.Shared.Return(array);
-        array = grown;
     }
 
     private static void GrowFrames(ref ElementFrame[] array, int required)

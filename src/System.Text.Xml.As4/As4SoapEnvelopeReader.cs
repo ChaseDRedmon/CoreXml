@@ -74,7 +74,8 @@ internal static class As4SoapEnvelopeReader
         };
 
         using var nsResolver = new Utf8XmlNamespaceResolver();
-        var scanner = new Scanner(envelopeUtf8, options, nsResolver);
+        using var startTag = new Utf8XmlStartTag();
+        var scanner = new Scanner(envelopeUtf8, options, nsResolver, startTag);
         return scanner.Run();
     }
 
@@ -84,9 +85,7 @@ internal static class As4SoapEnvelopeReader
         private Utf8XmlReader _reader;
         private bool _hasToken;
         private readonly Utf8XmlNamespaceResolver _nsResolver;
-        private readonly ArrayBufferWriter<byte> _prefixScratch;
-        private readonly ArrayBufferWriter<byte> _valueScratch;
-        private readonly List<(int PrefixOffset, int PrefixLength, bool IsId, int ValueOffset, int ValueLength)> _prefixedAttrs;
+        private readonly Utf8XmlStartTag _startTag;
         private readonly List<(string Ns, string Local)> _elemStack;
         private readonly Dictionary<string, bool> _seenWsuIds;
 
@@ -130,15 +129,13 @@ internal static class As4SoapEnvelopeReader
         private StringBuilder? _curRefDigestValue;
         private int _refChildMode; // 1 = DigestValue
 
-        public Scanner(ReadOnlySpan<byte> xml, Utf8XmlReaderOptions options, Utf8XmlNamespaceResolver nsResolver)
+        public Scanner(ReadOnlySpan<byte> xml, Utf8XmlReaderOptions options, Utf8XmlNamespaceResolver nsResolver, Utf8XmlStartTag startTag)
         {
             _xml = xml;
             _reader = new Utf8XmlReader(_xml, isFinalBlock: true, new Utf8XmlReaderState(options));
             _hasToken = false;
             _nsResolver = nsResolver;
-            _prefixScratch = new ArrayBufferWriter<byte>(64);
-            _valueScratch = new ArrayBufferWriter<byte>(64);
-            _prefixedAttrs = [];
+            _startTag = startTag;
             _elemStack = [];
             _seenWsuIds = new Dictionary<string, bool>(StringComparer.Ordinal);
             _sigRefs = [];
@@ -228,21 +225,7 @@ internal static class As4SoapEnvelopeReader
             int startOffset = checked((int)_reader.TokenStartIndex);
             int depth = _elemStack.Count + 1;
             _nsResolver.PushScope();
-            _prefixScratch.ResetWrittenCount();
-            _valueScratch.ResetWrittenCount();
-            int pfxLen = _reader.PrefixSpan.Length;
-            if (pfxLen > 0)
-            {
-                _reader.PrefixSpan.CopyTo(_prefixScratch.GetSpan(pfxLen));
-                _prefixScratch.Advance(pfxLen);
-            }
-            string local = ReadLocalNameString();
-            _prefixedAttrs.Clear();
-
-            string? wsuId = null;
-            string? algorithmAttr = null;
-            string? uriAttr = null;
-            string? prefixListAttr = null;
+            _startTag.SetElement(in _reader);
 
             _hasToken = _reader.Read();
             while (_hasToken && _reader.TokenType == XmlTokenType.Attribute)
@@ -251,51 +234,42 @@ internal static class As4SoapEnvelopeReader
                 {
                     _nsResolver.DeclareAttributeValue(declaredPrefix, ref _reader);
                 }
-                else if (!_reader.PrefixSpan.IsEmpty)
+                else
                 {
-                    int apOff = _prefixScratch.WrittenCount;
-                    int apLen = _reader.PrefixSpan.Length;
-                    _reader.PrefixSpan.CopyTo(_prefixScratch.GetSpan(apLen));
-                    _prefixScratch.Advance(apLen);
-                    if (_reader.LocalNameSpan.SequenceEqual("Id"u8))
-                    {
-                        (int valOff, int valLen) = CopyValueBytes();
-                        _prefixedAttrs.Add((apOff, apLen, true, valOff, valLen));
-                    }
-                    else
-                    {
-                        _prefixedAttrs.Add((apOff, apLen, false, 0, 0));
-                    }
-                }
-                else if (_reader.LocalNameSpan.SequenceEqual("Algorithm"u8))
-                {
-                    algorithmAttr = ReadValueString();
-                }
-                else if (_reader.LocalNameSpan.SequenceEqual("URI"u8))
-                {
-                    uriAttr = ReadValueString();
-                }
-                else if (_reader.LocalNameSpan.SequenceEqual("PrefixList"u8))
-                {
-                    prefixListAttr = ReadValueString();
+                    _startTag.AddAttribute(in _reader, skipNamespaceDeclarations: true);
                 }
                 _hasToken = _reader.Read();
             }
 
-            ReadOnlySpan<byte> scratch = _prefixScratch.WrittenSpan;
-            ReadOnlySpan<byte> valScratch = _valueScratch.WrittenSpan;
-            ReadOnlySpan<byte> nsUtf8 = ResolveNamespace(scratch.Slice(0, pfxLen), isAttribute: false);
-            string ns = DecodeKnownNamespace(nsUtf8);
+            if (!_startTag.TryResolveNamespaces(_nsResolver, out _, checkDuplicateExpandedAttributes: true))
+                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNDECLARED_NAMESPACE");
+
+            string local = Encoding.UTF8.GetString(_startTag.ElementLocalNameUtf8);
+            string ns = DecodeKnownNamespace(_startTag.ElementNamespaceUriUtf8);
             _elemStack.Add((ns, local));
 
-            for (int i = 0; i < _prefixedAttrs.Count; i++)
+            string? wsuId = null;
+            string? algorithmAttr = null;
+            string? uriAttr = null;
+            string? prefixListAttr = null;
+
+            for (int i = 0; i < _startTag.AttributeCount; i++)
             {
-                (int apOff, int apLen, bool isId, int valOff, int valLen) = _prefixedAttrs[i];
-                ReadOnlySpan<byte> ansUtf8 = ResolveNamespace(scratch.Slice(apOff, apLen), isAttribute: true);
-                if (isId &&
-                    ansUtf8.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8))
+                ReadOnlySpan<byte> ansUtf8 = _startTag.GetAttributeNamespaceUriUtf8(i);
+                ReadOnlySpan<byte> alocalUtf8 = _startTag.GetAttributeLocalNameUtf8(i);
+                if (ansUtf8.IsEmpty)
                 {
-                    wsuId = valLen == 0 ? string.Empty : Encoding.UTF8.GetString(valScratch.Slice(valOff, valLen));
+                    if (alocalUtf8.SequenceEqual("Algorithm"u8))
+                        algorithmAttr = DecodeUtf8(_startTag.GetAttributeValueUtf8(i));
+                    else if (alocalUtf8.SequenceEqual("URI"u8))
+                        uriAttr = DecodeUtf8(_startTag.GetAttributeValueUtf8(i));
+                    else if (alocalUtf8.SequenceEqual("PrefixList"u8))
+                        prefixListAttr = DecodeUtf8(_startTag.GetAttributeValueUtf8(i));
+                }
+                else if (alocalUtf8.SequenceEqual("Id"u8) &&
+                         ansUtf8.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8))
+                {
+                    wsuId = DecodeUtf8(_startTag.GetAttributeValueUtf8(i));
                     if (string.IsNullOrWhiteSpace(wsuId))
                         throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_EMPTY_WSU_ID");
                     if (!_seenWsuIds.TryAdd(wsuId, true))
@@ -482,12 +456,8 @@ internal static class As4SoapEnvelopeReader
                 _nsResolver.PopScope();
         }
 
-        private readonly ReadOnlySpan<byte> ResolveNamespace(ReadOnlySpan<byte> prefixUtf8, bool isAttribute)
-        {
-            if (_nsResolver.TryLookupNamespace(prefixUtf8, isAttribute, out ReadOnlySpan<byte> uri))
-                return uri;
-            throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNDECLARED_NAMESPACE");
-        }
+        private static string DecodeUtf8(ReadOnlySpan<byte> bytes) =>
+            bytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(bytes);
 
         private static string DecodeKnownNamespace(ReadOnlySpan<byte> nsUtf8)
         {
@@ -500,36 +470,6 @@ internal static class As4SoapEnvelopeReader
             if (nsUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#"u8)) return As4Namespaces.XmlEnc;
             if (nsUtf8.SequenceEqual("http://www.w3.org/2001/10/xml-exc-c14n#"u8)) return ExcC14nNs;
             return Encoding.UTF8.GetString(nsUtf8);
-        }
-
-        private readonly (int Offset, int Length) CopyValueBytes()
-        {
-            int offset = _valueScratch.WrittenCount;
-            if (!_reader.ValueIsEscaped && !_reader.HasValueSequence)
-            {
-                ReadOnlySpan<byte> span = _reader.ValueSpan;
-                if (!span.IsEmpty)
-                {
-                    span.CopyTo(_valueScratch.GetSpan(span.Length));
-                    _valueScratch.Advance(span.Length);
-                }
-                return (offset, span.Length);
-            }
-
-            int len = checked((int)(_reader.HasValueSequence ? _reader.ValueSequence.Length : _reader.ValueSpan.Length));
-            if (len == 0)
-                return (offset, 0);
-            Span<byte> dest = _valueScratch.GetSpan(len);
-            if (!_reader.TryCopyValueTo(dest, out int written))
-                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_VALUE_COPY_FAILED");
-            _valueScratch.Advance(written);
-            return (offset, written);
-        }
-
-        private readonly string ReadLocalNameString()
-        {
-            ReadOnlySpan<byte> span = _reader.LocalNameSpan;
-            return span.IsEmpty ? string.Empty : Encoding.UTF8.GetString(span);
         }
 
         private readonly string ReadValueString()

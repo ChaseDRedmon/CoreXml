@@ -10,7 +10,7 @@ namespace System.Text.Xml.Xbrl;
 /// </summary>
 public static class XbrlInstanceReader
 {
-    private readonly record struct RawAttr(string Prefix, string Local, string Value);
+    private readonly record struct RawAttr(string NamespaceUri, string Local, string Value);
 
     /// <summary>Parses a UTF-8 encoded XBRL 2.1 instance from a <see cref="ReadOnlySpan{T}"/>.</summary>
     public static XbrlInstance Parse(ReadOnlySpan<byte> utf8Xml, XbrlLimits? limits = null)
@@ -41,6 +41,7 @@ public static class XbrlInstanceReader
         var readerOptions = new Utf8XmlReaderOptions { MaxDepth = effectiveLimits.MaxDepth };
         var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(readerOptions));
         using var nsScope = new Utf8XmlNamespaceResolver();
+        using var startTag = new Utf8XmlStartTag();
 
         try
         {
@@ -55,7 +56,7 @@ public static class XbrlInstanceReader
                     {
                         sawRoot = true;
                         int rootDepth = reader.CurrentDepth;
-                        hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string rootLocal, out string rootNs);
+                        hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string rootLocal, out string rootNs);
                         if (!string.Equals(rootLocal, "xbrl", StringComparison.Ordinal) ||
                             !string.Equals(rootNs, XbrlNamespaces.Xbrli, StringComparison.Ordinal))
                         {
@@ -72,7 +73,7 @@ public static class XbrlInstanceReader
                             if (reader.TokenType == XmlTokenType.StartElement)
                             {
                                 int childDepth = reader.CurrentDepth;
-                                hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string local, out string ns);
+                                hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string local, out string ns);
 
                                 if (string.Equals(ns, XbrlNamespaces.Link, StringComparison.Ordinal))
                                 {
@@ -91,7 +92,7 @@ public static class XbrlInstanceReader
                                             hasToken = SkipBodyToEnd(ref reader, hasToken, childDepth - 1, nsScope);
                                             break;
                                         case "footnoteLink":
-                                            hasToken = ReadFootnoteLinkBody(ref reader, hasToken, childDepth - 1, nsScope, globalNamespaces, attrScratch, sbScratch, footnotes, pendingFootnoteLinks, ref footnoteArcOrder);
+                                            hasToken = ReadFootnoteLinkBody(ref reader, hasToken, childDepth - 1, nsScope, startTag, globalNamespaces, attrScratch, sbScratch, footnotes, pendingFootnoteLinks, ref footnoteArcOrder);
                                             break;
                                         default:
                                             hasToken = SkipBodyToEnd(ref reader, hasToken, childDepth - 1, nsScope);
@@ -105,14 +106,14 @@ public static class XbrlInstanceReader
                                         case "context":
                                             if (contexts.Count >= effectiveLimits.MaxContexts)
                                                 throw new XbrlException(XbrlFailureKind.LimitExceeded, "STX_XBRL_MAX_CONTEXTS", string.Create(CultureInfo.InvariantCulture, $"Instance exceeded MaxContexts ({effectiveLimits.MaxContexts})."));
-                                            hasToken = ReadContextBody(ref reader, hasToken, childDepth - 1, nsScope, globalNamespaces, attrScratch, sbScratch, out XbrlContext ctx);
+                                            hasToken = ReadContextBody(ref reader, hasToken, childDepth - 1, nsScope, startTag, globalNamespaces, attrScratch, sbScratch, out XbrlContext ctx);
                                             if (!contexts.TryAdd(ctx.Id, ctx))
                                                 throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_CONTEXT", $"Duplicate xbrli:context id '{ctx.Id}'.");
                                             break;
                                         case "unit":
                                             if (units.Count >= effectiveLimits.MaxUnits)
                                                 throw new XbrlException(XbrlFailureKind.LimitExceeded, "STX_XBRL_MAX_UNITS", string.Create(CultureInfo.InvariantCulture, $"Instance exceeded MaxUnits ({effectiveLimits.MaxUnits})."));
-                                            hasToken = ReadUnitBody(ref reader, hasToken, childDepth - 1, nsScope, globalNamespaces, attrScratch, sbScratch, out XbrlUnit unit);
+                                            hasToken = ReadUnitBody(ref reader, hasToken, childDepth - 1, nsScope, startTag, globalNamespaces, attrScratch, sbScratch, out XbrlUnit unit);
                                             if (!units.TryAdd(unit.Id, unit))
                                                 throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_UNIT", $"Duplicate xbrli:unit id '{unit.Id}'.");
                                             break;
@@ -126,7 +127,7 @@ public static class XbrlInstanceReader
                                     if (facts.Count >= effectiveLimits.MaxFacts)
                                         throw new XbrlException(XbrlFailureKind.LimitExceeded, "STX_XBRL_MAX_FACTS", string.Create(CultureInfo.InvariantCulture, $"Instance exceeded MaxFacts ({effectiveLimits.MaxFacts})."));
 
-                                    hasToken = ReadFactBody(ref reader, hasToken, childDepth - 1, nsScope, local, ns, attrScratch, sbScratch, globalNamespaces, effectiveLimits, facts, parentTupleId: null);
+                                    hasToken = ReadFactBody(ref reader, hasToken, childDepth - 1, nsScope, startTag, local, ns, attrScratch, sbScratch, globalNamespaces, effectiveLimits, facts, parentTupleId: null);
                                 }
                             }
                             else
@@ -207,6 +208,7 @@ public static class XbrlInstanceReader
     private static bool ReadStartTag(
         ref Utf8XmlReader reader,
         Utf8XmlNamespaceResolver nsScope,
+        Utf8XmlStartTag startTag,
         Dictionary<string, string> globalNamespaces,
         List<RawAttr> attrs,
         out string localName,
@@ -215,9 +217,7 @@ public static class XbrlInstanceReader
         nsScope.PushScope();
         attrs.Clear();
 
-        ReadOnlySpan<byte> elemPrefixUtf8 = reader.PrefixSpan;
-        string elemPrefix = elemPrefixUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemPrefixUtf8);
-        localName = reader.GetLocalName();
+        startTag.SetElement(in reader);
 
         bool hasToken = reader.Read();
         while (hasToken && reader.TokenType == XmlTokenType.Attribute)
@@ -234,16 +234,35 @@ public static class XbrlInstanceReader
             }
             else
             {
-                string pStr = attrPrefix.IsEmpty ? string.Empty : Encoding.UTF8.GetString(attrPrefix);
-                string lStr = reader.GetLocalName();
-                string vStr = reader.GetString();
-                attrs.Add(new RawAttr(pStr, lStr, vStr));
+                startTag.AddAttribute(in reader, skipNamespaceDeclarations: true);
             }
 
             hasToken = reader.Read();
         }
 
-        namespaceUri = ResolvePrefix(elemPrefix, isAttribute: false, nsScope);
+        if (!startTag.TryResolveNamespaces(nsScope, out ReadOnlySpan<byte> unboundPrefix, checkDuplicateExpandedAttributes: true))
+        {
+            string prefix = Encoding.UTF8.GetString(unboundPrefix);
+            throw new XbrlException(XbrlFailureKind.InvalidXml, "STX_XBRL_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}'.");
+        }
+
+        ReadOnlySpan<byte> elemLocal = startTag.ElementLocalNameUtf8;
+        localName = elemLocal.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemLocal);
+        ReadOnlySpan<byte> elemNs = startTag.ElementNamespaceUriUtf8;
+        namespaceUri = elemNs.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemNs);
+
+        int count = startTag.AttributeCount;
+        for (int i = 0; i < count; i++)
+        {
+            ReadOnlySpan<byte> ans = startTag.GetAttributeNamespaceUriUtf8(i);
+            ReadOnlySpan<byte> al = startTag.GetAttributeLocalNameUtf8(i);
+            ReadOnlySpan<byte> av = startTag.GetAttributeValueUtf8(i);
+            attrs.Add(new RawAttr(
+                ans.IsEmpty ? string.Empty : Encoding.UTF8.GetString(ans),
+                al.IsEmpty ? string.Empty : Encoding.UTF8.GetString(al),
+                av.IsEmpty ? string.Empty : Encoding.UTF8.GetString(av)));
+        }
+
         return hasToken;
     }
 
@@ -269,24 +288,16 @@ public static class XbrlInstanceReader
         throw new XbrlException(XbrlFailureKind.InvalidXml, "STX_XBRL_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}'.");
     }
 
-    private static string? FindAttr(List<RawAttr> attrs, string expectedNs, string expectedLocal, Utf8XmlNamespaceResolver nsScope)
+    private static string? FindAttr(List<RawAttr> attrs, string expectedNs, string expectedLocal, Utf8XmlNamespaceResolver _)
     {
         for (int i = 0; i < attrs.Count; i++)
         {
             RawAttr attr = attrs[i];
-            if (!string.Equals(attr.Local, expectedLocal, StringComparison.Ordinal))
-                continue;
-            if (expectedNs.Length == 0)
+            if (string.Equals(attr.Local, expectedLocal, StringComparison.Ordinal) &&
+                string.Equals(attr.NamespaceUri, expectedNs, StringComparison.Ordinal))
             {
-                if (attr.Prefix.Length == 0)
-                    return attr.Value;
-                continue;
-            }
-            if (attr.Prefix.Length == 0)
-                continue;
-            string ns = ResolvePrefix(attr.Prefix, isAttribute: true, nsScope);
-            if (string.Equals(ns, expectedNs, StringComparison.Ordinal))
                 return attr.Value;
+            }
         }
         return null;
     }
@@ -346,6 +357,7 @@ public static class XbrlInstanceReader
         bool hasToken,
         int exitDepth,
         Utf8XmlNamespaceResolver nsScope,
+        Utf8XmlStartTag startTag,
         Dictionary<string, string> globalNamespaces,
         List<RawAttr> attrScratch,
         StringBuilder sb,
@@ -367,7 +379,7 @@ public static class XbrlInstanceReader
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int childExit = reader.CurrentDepth - 1;
-                hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string local, out string ns);
+                hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string local, out string ns);
                 if (string.Equals(ns, XbrlNamespaces.Xbrli, StringComparison.Ordinal))
                 {
                     if (string.Equals(local, "entity", StringComparison.Ordinal))
@@ -375,17 +387,17 @@ public static class XbrlInstanceReader
                         if (sawEntity)
                             throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_ENTITY", $"Duplicate xbrli:entity in context '{id}'.");
                         sawEntity = true;
-                        hasToken = ReadEntityBody(ref reader, hasToken, childExit, nsScope, globalNamespaces, attrScratch, sb, segmentDims, out scheme, out identifier);
+                        hasToken = ReadEntityBody(ref reader, hasToken, childExit, nsScope, startTag, globalNamespaces, attrScratch, sb, segmentDims, out scheme, out identifier);
                     }
                     else if (string.Equals(local, "period", StringComparison.Ordinal))
                     {
                         if (period is not null)
                             throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_XBRL_DUP_PERIOD", $"Duplicate xbrli:period in context '{id}'.");
-                        hasToken = ReadPeriodBody(ref reader, hasToken, childExit, nsScope, globalNamespaces, attrScratch, sb, out period);
+                        hasToken = ReadPeriodBody(ref reader, hasToken, childExit, nsScope, startTag, globalNamespaces, attrScratch, sb, out period);
                     }
                     else if (string.Equals(local, "scenario", StringComparison.Ordinal))
                     {
-                        hasToken = ReadDimensionsBody(ref reader, hasToken, childExit, nsScope, globalNamespaces, attrScratch, sb, scenarioDims);
+                        hasToken = ReadDimensionsBody(ref reader, hasToken, childExit, nsScope, startTag, globalNamespaces, attrScratch, sb, scenarioDims);
                     }
                     else
                     {
@@ -418,6 +430,7 @@ public static class XbrlInstanceReader
         bool hasToken,
         int exitDepth,
         Utf8XmlNamespaceResolver nsScope,
+        Utf8XmlStartTag startTag,
         Dictionary<string, string> globalNamespaces,
         List<RawAttr> attrScratch,
         StringBuilder sb,
@@ -433,7 +446,7 @@ public static class XbrlInstanceReader
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int childExit = reader.CurrentDepth - 1;
-                hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string local, out string ns);
+                hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string local, out string ns);
                 if (string.Equals(ns, XbrlNamespaces.Xbrli, StringComparison.Ordinal) && string.Equals(local, "identifier", StringComparison.Ordinal))
                 {
                     if (scheme is not null)
@@ -445,7 +458,7 @@ public static class XbrlInstanceReader
                 }
                 else if (string.Equals(ns, XbrlNamespaces.Xbrli, StringComparison.Ordinal) && string.Equals(local, "segment", StringComparison.Ordinal))
                 {
-                    hasToken = ReadDimensionsBody(ref reader, hasToken, childExit, nsScope, globalNamespaces, attrScratch, sb, segmentDims);
+                    hasToken = ReadDimensionsBody(ref reader, hasToken, childExit, nsScope, startTag, globalNamespaces, attrScratch, sb, segmentDims);
                 }
                 else
                 {
@@ -467,6 +480,7 @@ public static class XbrlInstanceReader
         bool hasToken,
         int exitDepth,
         Utf8XmlNamespaceResolver nsScope,
+        Utf8XmlStartTag startTag,
         Dictionary<string, string> globalNamespaces,
         List<RawAttr> attrScratch,
         StringBuilder sb,
@@ -482,7 +496,7 @@ public static class XbrlInstanceReader
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int childExit = reader.CurrentDepth - 1;
-                hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string local, out string ns);
+                hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string local, out string ns);
                 if (string.Equals(ns, XbrlNamespaces.Xbrli, StringComparison.Ordinal))
                 {
                     switch (local)
@@ -549,6 +563,7 @@ public static class XbrlInstanceReader
         bool hasToken,
         int exitDepth,
         Utf8XmlNamespaceResolver nsScope,
+        Utf8XmlStartTag startTag,
         Dictionary<string, string> globalNamespaces,
         List<RawAttr> attrScratch,
         StringBuilder sb,
@@ -559,7 +574,7 @@ public static class XbrlInstanceReader
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int childExit = reader.CurrentDepth - 1;
-                hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string local, out string ns);
+                hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string local, out string ns);
                 if (string.Equals(ns, XbrlNamespaces.Xbrldi, StringComparison.Ordinal))
                 {
                     string? dimQName = FindAttr(attrScratch, string.Empty, "dimension", nsScope);
@@ -583,7 +598,7 @@ public static class XbrlInstanceReader
                             if (reader.TokenType == XmlTokenType.StartElement)
                             {
                                 int innerExit = reader.CurrentDepth - 1;
-                                hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string tLocal, out string tNs);
+                                hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string tLocal, out string tNs);
                                 typedLocal = tLocal;
                                 typedNs = tNs;
                                 hasToken = ReadTextAndSkipChildren(ref reader, hasToken, innerExit, nsScope, sb, out string tVal);
@@ -623,6 +638,7 @@ public static class XbrlInstanceReader
         bool hasToken,
         int exitDepth,
         Utf8XmlNamespaceResolver nsScope,
+        Utf8XmlStartTag startTag,
         Dictionary<string, string> globalNamespaces,
         List<RawAttr> attrScratch,
         StringBuilder sb,
@@ -640,7 +656,7 @@ public static class XbrlInstanceReader
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int childExit = reader.CurrentDepth - 1;
-                hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string local, out string ns);
+                hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string local, out string ns);
                 if (string.Equals(ns, XbrlNamespaces.Xbrli, StringComparison.Ordinal))
                 {
                     if (string.Equals(local, "measure", StringComparison.Ordinal))
@@ -655,7 +671,7 @@ public static class XbrlInstanceReader
                             if (reader.TokenType == XmlTokenType.StartElement)
                             {
                                 int partExit = reader.CurrentDepth - 1;
-                                hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string pLocal, out string pNs);
+                                hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string pLocal, out string pNs);
                                 bool isNum = string.Equals(pNs, XbrlNamespaces.Xbrli, StringComparison.Ordinal) && string.Equals(pLocal, "unitNumerator", StringComparison.Ordinal);
                                 bool isDen = string.Equals(pNs, XbrlNamespaces.Xbrli, StringComparison.Ordinal) && string.Equals(pLocal, "unitDenominator", StringComparison.Ordinal);
                                 if (isNum || isDen)
@@ -666,7 +682,7 @@ public static class XbrlInstanceReader
                                         if (reader.TokenType == XmlTokenType.StartElement)
                                         {
                                             int mExit = reader.CurrentDepth - 1;
-                                            hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string ml, out string mns);
+                                            hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string ml, out string mns);
                                             if (string.Equals(mns, XbrlNamespaces.Xbrli, StringComparison.Ordinal) && string.Equals(ml, "measure", StringComparison.Ordinal))
                                             {
                                                 hasToken = ReadTextAndSkipChildren(ref reader, hasToken, mExit, nsScope, sb, out string mt);
@@ -727,6 +743,7 @@ public static class XbrlInstanceReader
         bool hasToken,
         int exitDepth,
         Utf8XmlNamespaceResolver nsScope,
+        Utf8XmlStartTag startTag,
         string local,
         string ns,
         List<RawAttr> attrScratch,
@@ -761,8 +778,8 @@ public static class XbrlInstanceReader
                     if (facts.Count >= limits.MaxFacts)
                         throw new XbrlException(XbrlFailureKind.LimitExceeded, "STX_XBRL_MAX_FACTS", string.Create(CultureInfo.InvariantCulture, $"Instance exceeded MaxFacts ({limits.MaxFacts})."));
                     int childExit = reader.CurrentDepth - 1;
-                    hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string cLocal, out string cNs);
-                    hasToken = ReadFactBody(ref reader, hasToken, childExit, nsScope, cLocal, cNs, attrScratch, sb, globalNamespaces, limits, facts, tupleKey);
+                    hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string cLocal, out string cNs);
+                    hasToken = ReadFactBody(ref reader, hasToken, childExit, nsScope, startTag, cLocal, cNs, attrScratch, sb, globalNamespaces, limits, facts, tupleKey);
                 }
                 else
                 {
@@ -827,6 +844,7 @@ public static class XbrlInstanceReader
         bool hasToken,
         int exitDepth,
         Utf8XmlNamespaceResolver nsScope,
+        Utf8XmlStartTag startTag,
         Dictionary<string, string> globalNamespaces,
         List<RawAttr> attrScratch,
         StringBuilder sb,
@@ -843,7 +861,7 @@ public static class XbrlInstanceReader
             if (reader.TokenType == XmlTokenType.StartElement)
             {
                 int childExit = reader.CurrentDepth - 1;
-                hasToken = ReadStartTag(ref reader, nsScope, globalNamespaces, attrScratch, out string local, out string ns);
+                hasToken = ReadStartTag(ref reader, nsScope, startTag, globalNamespaces, attrScratch, out string local, out string ns);
                 if (string.Equals(ns, XbrlNamespaces.Link, StringComparison.Ordinal))
                 {
                     switch (local)
