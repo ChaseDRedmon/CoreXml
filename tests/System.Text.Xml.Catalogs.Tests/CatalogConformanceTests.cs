@@ -185,7 +185,7 @@ public sealed class CatalogConformanceTests
             Encoding.UTF8.GetBytes(rootXml),
             new XmlCatalogOptions(),
             baseUri: "root.xml",
-            externalCatalogLoader: key => files.TryGetValue(key, out ReadOnlyMemory<byte> b) ? b : null);
+            externalCatalogLoader: key => files.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
 
         // Longest delegateSystem prefix wins
         Assert.True(root.TryResolveSystem("http://example.invalid/ns/sub/item.xsd", out string? subItem));

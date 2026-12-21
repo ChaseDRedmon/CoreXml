@@ -157,8 +157,15 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         }
 
         var readOnlyResources = new ReadOnlyDictionary<string, ReadOnlyMemory<byte>>(normalizedResources);
-        ReadOnlyMemory<byte>? LookupResource(string key) =>
-            readOnlyResources.TryGetValue(key, out ReadOnlyMemory<byte> value) ? value : null;
+        ReadOnlyMemory<byte>? LookupResource(string key)
+        {
+            if (readOnlyResources.TryGetValue(key, out ReadOnlyMemory<byte> value))
+            {
+                return value;
+            }
+
+            return null;
+        }
 
         XmlCatalog catalog = XmlCatalog.Parse(catalogUtf8Xml, effective, baseUri: null, LookupResource);
         return new CatalogJailedDtdResolver(

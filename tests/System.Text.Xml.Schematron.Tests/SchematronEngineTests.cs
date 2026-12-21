@@ -300,4 +300,28 @@ public sealed class SchematronEngineTests
             Assert.Equal(i % 2 == 0, report.IsValid);
         });
     }
+
+    [Fact]
+    public void DictionarySchematronIncludeResolver_ReturnsNullForMissingHref_AndFailsClosedOnCompile()
+    {
+        var resolver = new DictionarySchematronIncludeResolver()
+            .Add("present.sch", "<pattern xmlns=\"http://purl.oclc.org/dsdl/schematron\"/>");
+
+        ReadOnlyMemory<byte>? missing = resolver.ResolveInclude("missing.sch");
+        Assert.False(missing.HasValue);
+        Assert.Null(missing);
+
+        ReadOnlyMemory<byte>? present = resolver.ResolveInclude("present.sch");
+        Assert.True(present.HasValue);
+        Assert.True(present.Value.Length > 0);
+
+        const string includeMissingSch = """
+            <schema xmlns="http://purl.oclc.org/dsdl/schematron">
+              <include href="missing.sch"/>
+            </schema>
+            """;
+        SchematronException ex = Assert.Throws<SchematronException>(() =>
+            SchematronSchema.Compile(includeMissingSch, new SchematronCompilationOptions { IncludeResolver = resolver }));
+        Assert.Equal("STX_SCH_INCLUDE_NOT_FOUND", ex.FailureCode);
+    }
 }

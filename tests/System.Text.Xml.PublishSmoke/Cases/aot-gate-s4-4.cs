@@ -91,13 +91,13 @@ internal static partial class AotGateProgram
             ["t.dita"] = "<topic id=\"t\"><title>T</title></topic>"u8.ToArray(),
         };
         var ditaResolver = new DitaMapResolver(
-            u => ditaFiles.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            u => ditaFiles.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { DtdResolver = CatalogJailedDtdResolver.FromInMemoryCatalog(ditaCat, ditaDtdRes) });
         DitaResolvedMap ditaMap = ditaResolver.Resolve("m.ditamap");
         Require(string.Equals(ditaMap.RootClass, "- map/map ", StringComparison.Ordinal) && ditaMap.Topics.Count == 1, "DITA AOT resolve failed");
 
         var dbFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal) { ["c.xml"] = "<chapter xmlns=\"http://docbook.org/ns/docbook\"><title>C</title><para>ok</para></chapter>"u8.ToArray() };
-        var dbInc = new CatalogIncludeResolver(XmlCatalog.Parse("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"c.xml\" uri=\"c.xml\"/></catalog>"), k => dbFiles.TryGetValue(k, out ReadOnlyMemory<byte> b) ? b : null);
+        var dbInc = new CatalogIncludeResolver(XmlCatalog.Parse("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><uri name=\"c.xml\" uri=\"c.xml\"/></catalog>"), k => dbFiles.TryGetValue(k, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
         DocBookProcessResult dbRes = DocBookAssemblyProcessor.Process(
             "<book xmlns=\"http://docbook.org/ns/docbook\" xmlns:xi=\"http://www.w3.org/2001/XInclude\"><title>B</title><xi:include href=\"c.xml\"/></book>"u8,
             dbInc);

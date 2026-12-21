@@ -156,10 +156,10 @@ internal static partial class AotGateProgram
         XmlCatalog.Parse(IsoCatalogXml),
         static key => key switch
         {
-            "schemas/envelope.xsd" => Encoding.UTF8.GetBytes(IsoEnvelopeXsd),
-            "schemas/head.001.001.03.xsd" => Encoding.UTF8.GetBytes(IsoHeadXsd),
-            "schemas/pain.001.001.11.xsd" => Encoding.UTF8.GetBytes(IsoPainXsd),
-            "schemas/types.xsd" => Encoding.UTF8.GetBytes(IsoTypesXsd),
+            "schemas/envelope.xsd" => (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(IsoEnvelopeXsd),
+            "schemas/head.001.001.03.xsd" => (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(IsoHeadXsd),
+            "schemas/pain.001.001.11.xsd" => (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(IsoPainXsd),
+            "schemas/types.xsd" => (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(IsoTypesXsd),
             _ => null,
         },
         "http://example.invalid/iso20022/envelope.xsd");

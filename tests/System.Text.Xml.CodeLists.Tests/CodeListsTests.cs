@@ -347,7 +347,7 @@ public sealed class CodeListsTests
             """;
         byte[] selfBytes = Encoding.UTF8.GetBytes(includeCva);
         CodeListsException cycleEx = Assert.Throws<CodeListsException>(
-            () => CvaCompiler.Compile(selfBytes, tables, new CvaOptions { IncludeResolver = u => string.Equals(u, "self.cva", StringComparison.Ordinal) ? selfBytes : null }));
+            () => CvaCompiler.Compile(selfBytes, tables, new CvaOptions { IncludeResolver = u => string.Equals(u, "self.cva", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)selfBytes : null }));
         Assert.Equal(CodeListsFailureKind.CompilationError, cycleEx.FailureKind);
     }
 

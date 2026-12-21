@@ -96,7 +96,7 @@ public sealed class CatalogJailedDtdResolverTests
             """u8.ToArray();
         byte[] dtd = "<!ATTLIST r k CDATA \"direct\">"u8.ToArray();
         XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
-        ReadOnlyMemory<byte>? Lookup(string key) => string.Equals(key, "direct.dtd", StringComparison.Ordinal) ? dtd : null;
+        ReadOnlyMemory<byte>? Lookup(string key) => string.Equals(key, "direct.dtd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)dtd : null;
 
         var directExternal = new CatalogExternalResourceResolver(catalog, Lookup);
         CatalogJailedDtdResolver wrapped = CatalogJailedDtdResolver.FromCatalog(directExternal);
@@ -600,6 +600,68 @@ public sealed class CatalogJailedDtdResolverTests
                 Directory.Delete(tempDir, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public void FromInMemoryCatalog_FailsClosedOnMissingMappedTarget()
+    {
+        byte[] catalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+              <system systemId="urn:mapped:present" uri="dtd/present.dtd"/>
+              <system systemId="urn:mapped:missing" uri="dtd/missing.dtd"/>
+              <system systemId="http://example.invalid/base/sub.dtd" uri="dtd/missing.dtd"/>
+              <system systemId="sub.dtd" uri="dtd/present.dtd"/>
+              <public publicId="-//STX//DTD Missing//EN" uri="dtd/missing-pub.dtd"/>
+              <nextCatalog catalog="missing-next.xml"/>
+            </catalog>
+            """u8.ToArray();
+
+        var resources = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["dtd/present.dtd"] = "<!ATTLIST r v CDATA \"ok\">"u8.ToArray(),
+        };
+
+        CatalogJailedDtdResolver resolver = CatalogJailedDtdResolver.FromInMemoryCatalog(catalogXml, resources);
+
+        Assert.Equal("ok", ResolveAttr(resolver, publicId: null, systemId: "urn:mapped:present"));
+
+        // Missing mapped system target must return MappedNotFound (not 0-byte Resolved).
+        CatalogResolutionStatus sysStatus = resolver.Resolver.Resolver.ResolveExternalBytes(
+            publicId: null,
+            systemId: "urn:mapped:missing",
+            out ReadOnlyMemory<byte> sysBytes,
+            out string? sysResolved);
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, sysStatus);
+        Assert.True(sysBytes.IsEmpty);
+        Assert.Null(sysResolved);
+
+        // Missing mapped public target must also return MappedNotFound.
+        CatalogResolutionStatus pubStatus = resolver.Resolver.Resolver.ResolveExternalBytes(
+            publicId: "-//STX//DTD Missing//EN",
+            systemId: "urn:unmapped:sys",
+            out ReadOnlyMemory<byte> pubBytes,
+            out string? pubResolved);
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, pubStatus);
+        Assert.True(pubBytes.IsEmpty);
+        Assert.Null(pubResolved);
+
+        // High-level Resolve returns null (and does not fall back to raw request.SystemId on MappedNotFound).
+        Assert.Null(resolver.Resolve(new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalDtdSubset,
+            entityName: null,
+            publicId: null,
+            systemId: "urn:mapped:missing")));
+        Assert.Null(resolver.Resolve(new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalDtdSubset,
+            entityName: null,
+            publicId: null,
+            systemId: "sub.dtd",
+            baseUri: "http://example.invalid/base/doc.xml")));
+
+        // Direct ResolveResource throws ResourceNotFound instead of returning empty bytes.
+        XmlCatalogException ex = Assert.Throws<XmlCatalogException>(() =>
+            resolver.Resolver.Resolver.ResolveResource("dtd/missing.dtd"));
+        Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, ex.FailureKind);
     }
 
     private static string? ResolveAttr(CatalogJailedDtdResolver resolver, string? publicId, string systemId)

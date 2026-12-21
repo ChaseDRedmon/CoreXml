@@ -396,14 +396,14 @@ public sealed class XbrlTaxonomyAndDtsTests
         XbrlException ex1 = Assert.Throws<XbrlException>(() =>
             XbrlDtsLoader.LoadFromCatalog(
                 entryCatalog,
-                k => string.Equals(k, "entry.xsd", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(remoteImportXsd) : null,
+                k => string.Equals(k, "entry.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(remoteImportXsd) : null,
                 ["http://example.invalid/tax/entry.xsd"]));
         Assert.Equal(XbrlFailureKind.RemoteReferenceProhibited, ex1.FailureKind);
 
         XbrlException ex2 = Assert.Throws<XbrlException>(() =>
             XbrlDtsLoader.LoadFromCatalog(
                 entryCatalog,
-                k => string.Equals(k, "entry.xsd", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(remoteLbXsd) : null,
+                k => string.Equals(k, "entry.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(remoteLbXsd) : null,
                 ["http://example.invalid/tax/entry.xsd"]));
         Assert.Equal(XbrlFailureKind.RemoteReferenceProhibited, ex2.FailureKind);
 

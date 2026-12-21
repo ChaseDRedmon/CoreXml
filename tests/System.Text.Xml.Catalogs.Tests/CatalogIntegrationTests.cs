@@ -117,7 +117,7 @@ public sealed class CatalogIntegrationTests
         };
 
         XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
-        var includeResolver = new CatalogIncludeResolver(catalog, key => virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? b : null);
+        var includeResolver = new CatalogIncludeResolver(catalog, key => virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
 
         const string rootXml = """
             <doc xmlns:xi="http://www.w3.org/2001/XInclude">
@@ -150,7 +150,7 @@ public sealed class CatalogIntegrationTests
         };
 
         XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
-        var dtdResolver = new CatalogExternalResourceResolver(catalog, key => virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? b : null);
+        var dtdResolver = new CatalogExternalResourceResolver(catalog, key => virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
 
         const string xml = """
             <!DOCTYPE doc PUBLIC "-//Test//Entity DTD//EN" "http://example.invalid/remote.dtd">
@@ -191,7 +191,7 @@ public sealed class CatalogIntegrationTests
         };
 
         XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
-        var dtdResolver = new CatalogExternalResourceResolver(catalog, key => virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? b : null);
+        var dtdResolver = new CatalogExternalResourceResolver(catalog, key => virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
 
         var request = new XmlExternalResourceRequest(
             XmlExternalResourceKind.ExternalDtdSubset,
@@ -759,6 +759,70 @@ public sealed class CatalogIntegrationTests
         requestedKeys.Clear();
         Assert.Equal(sysBytes, schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/sys-loc.xsd")!.Value.ToArray());
         Assert.Equal(["schemas/sys-ok.xsd"], requestedKeys);
+    }
+
+    [Fact]
+    public void CatalogIncludeResolver_Resolve_FailsClosedOnMappedNotFound_WithoutFallingBackToHref()
+    {
+        const string catalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="http://example.invalid/base/missing.xml" uri="fragments/missing.xml"/>
+              <uri name="missing.xml" uri="fragments/href-fallback.xml"/>
+              <uri name="ok-href.xml" uri="fragments/href-ok.xml"/>
+              <uri name="http://example.invalid/base/direct.xml" uri="fragments/direct.xml"/>
+            </catalog>
+            """;
+
+        byte[] fallbackBytes = Encoding.UTF8.GetBytes("<fallback/>");
+        byte[] hrefOkBytes = Encoding.UTF8.GetBytes("<href-ok/>");
+        byte[] directBytes = Encoding.UTF8.GetBytes("<direct/>");
+        var virtualFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["fragments/href-fallback.xml"] = fallbackBytes,
+            ["fragments/href-ok.xml"] = hrefOkBytes,
+            ["fragments/direct.xml"] = directBytes,
+        };
+
+        var requestedKeys = new List<string>();
+        var includeResolver = new CatalogIncludeResolver(
+            XmlCatalog.Parse(catalogXml),
+            key =>
+            {
+                requestedKeys.Add(key);
+                return virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null;
+            });
+
+        // MappedNotFound on ResolvedUri returns null immediately without falling back to Href.
+        requestedKeys.Clear();
+        using XmlIncludeResource? mappedMissing = includeResolver.Resolve(new XmlIncludeRequest(
+            href: "missing.xml",
+            baseUri: "http://example.invalid/base/doc.xml",
+            resolvedUri: "http://example.invalid/base/missing.xml",
+            XmlIncludeParseMode.Xml));
+        Assert.Null(mappedMissing);
+        Assert.Equal(["fragments/missing.xml"], requestedKeys);
+
+        // NotMapped ResolvedUri still falls back to Href.
+        requestedKeys.Clear();
+        using XmlIncludeResource? hrefFallback = includeResolver.Resolve(new XmlIncludeRequest(
+            href: "ok-href.xml",
+            baseUri: "http://example.invalid/base/doc.xml",
+            resolvedUri: "http://example.invalid/base/ok-href.xml",
+            XmlIncludeParseMode.Xml));
+        Assert.NotNull(hrefFallback);
+        Assert.Equal("fragments/href-ok.xml", hrefFallback.ResolvedUri);
+        Assert.Equal(["fragments/href-ok.xml"], requestedKeys);
+
+        // Resolved ResolvedUri returns immediately without consulting Href.
+        requestedKeys.Clear();
+        using XmlIncludeResource? direct = includeResolver.Resolve(new XmlIncludeRequest(
+            href: "missing.xml",
+            baseUri: "http://example.invalid/base/doc.xml",
+            resolvedUri: "http://example.invalid/base/direct.xml",
+            XmlIncludeParseMode.Xml));
+        Assert.NotNull(direct);
+        Assert.Equal("fragments/direct.xml", direct.ResolvedUri);
+        Assert.Equal(["fragments/direct.xml"], requestedKeys);
     }
 
     private static string CreateTempDir()

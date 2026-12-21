@@ -110,7 +110,7 @@ public sealed class BrexAndApplicabilityTests
             ChildBrexDmc,
             "<description><step weight=\"25\">ok</step><part code=\"PN-1234\"/></description>");
 
-        BrexValidationResult ok = BrexValidator.Validate(validDm, dmc => store.TryGetValue(dmc.ToCanonicalBaseCode(), out byte[]? b) ? b : null);
+        BrexValidationResult ok = BrexValidator.Validate(validDm, dmc => store.TryGetValue(dmc.ToCanonicalBaseCode(), out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null);
         Assert.True(ok.IsValid);
         Assert.Equal(2, ok.LayersEvaluated);
         Assert.Equal(4, ok.RulesEvaluated);
@@ -120,7 +120,7 @@ public sealed class BrexAndApplicabilityTests
             ChildBrexDmc,
             $"<description><classifiedSecret>{secretSnippet}</classifiedSecret><step weight=\"250\">bad</step><part code=\"BAD\"/></description>");
 
-        BrexValidationResult fail = BrexValidator.Validate(badDm, dmc => store.TryGetValue(dmc.ToCanonicalBaseCode(), out byte[]? b) ? b : null);
+        BrexValidationResult fail = BrexValidator.Validate(badDm, dmc => store.TryGetValue(dmc.ToCanonicalBaseCode(), out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null);
         Assert.False(fail.IsValid);
         Assert.True(fail.Diagnostics.Count >= 2);
         foreach (S1000DDiagnostic d in fail.Diagnostics)
@@ -164,12 +164,12 @@ public sealed class BrexAndApplicabilityTests
         var cycleStore = new Dictionary<string, byte[]>(StringComparer.Ordinal) { [ChildBrexDmc] = cycleA, [BaseBrexDmc] = cycleB };
         byte[] dm = MakeDataModule(ChildBrexDmc, "<description/>");
         S1000DException cycleEx = Assert.Throws<S1000DException>(() =>
-            BrexValidator.Validate(dm, dmc => cycleStore.TryGetValue(dmc.ToCanonicalBaseCode(), out byte[]? b) ? b : null));
+            BrexValidator.Validate(dm, dmc => cycleStore.TryGetValue(dmc.ToCanonicalBaseCode(), out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null));
         Assert.Equal(S1000DFailureKind.BrexCycleDetected, cycleEx.FailureKind);
 
         // Depth cap
         S1000DException depthEx = Assert.Throws<S1000DException>(() =>
-            BrexValidator.Validate(dm, dmc => cycleStore.TryGetValue(dmc.ToCanonicalBaseCode(), out byte[]? b) ? b : null, new BrexValidationOptions { MaxBrexDepth = 1 }));
+            BrexValidator.Validate(dm, dmc => cycleStore.TryGetValue(dmc.ToCanonicalBaseCode(), out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null, new BrexValidationOptions { MaxBrexDepth = 1 }));
         Assert.Equal(S1000DFailureKind.BrexDepthExceeded, depthEx.FailureKind);
 
         // Missing ref
