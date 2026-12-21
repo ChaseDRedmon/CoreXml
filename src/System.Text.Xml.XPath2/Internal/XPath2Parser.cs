@@ -1,33 +1,78 @@
+using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Xml.XPath;
 
 namespace System.Text.Xml.XPath2.Internal;
 
-internal sealed class XPath2Parser
+internal ref struct XPath2Parser
 {
-    private readonly List<XPath2Token> _tokens;
-    private readonly FrozenDictionary<string, string> _namespaces;
+    private readonly string _source;
+    private Span<XPath2Token> _tokens;
+    private XPath2Token[]? _rentedTokens;
+    private int _tokenCount;
+    private readonly FrozenDictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> _nsLookup;
+    private readonly bool _hasNsLookup;
     private readonly int _maxDepth;
     private readonly bool _enableXPath3;
     private int _pos;
     private int _depth;
 
-    internal XPath2Parser(string expression, FrozenDictionary<string, string> namespaces, int maxDepth, bool enableXPath3)
+    internal XPath2Parser(
+        string expression,
+        FrozenDictionary<string, string> namespaces,
+        int maxDepth,
+        bool enableXPath3,
+        Span<XPath2Token> initialBuffer)
     {
-        _namespaces = namespaces;
+        _source = expression;
+        _tokens = initialBuffer;
+        _rentedTokens = null;
+        _tokenCount = 0;
+        _hasNsLookup = namespaces.Count > 0 && namespaces.TryGetAlternateLookup(out _nsLookup);
         _maxDepth = maxDepth;
         _enableXPath3 = enableXPath3;
-        _tokens = new List<XPath2Token>(Math.Min(Math.Max(expression.Length / 2, 16), 4096));
+        _pos = 0;
+        _depth = 0;
 
-        var lexer = new XPath2Lexer(expression);
-        while (true)
+        try
         {
-            XPath2Token tok = lexer.NextToken();
-            _tokens.Add(tok);
-            if (tok.Kind == XPath2TokenKind.Eof)
-                break;
+            var lexer = new XPath2Lexer(expression);
+            while (true)
+            {
+                XPath2Token tok = lexer.NextToken();
+                if (_tokenCount == _tokens.Length)
+                    GrowTokens();
+                _tokens[_tokenCount++] = tok;
+                if (tok.Kind == XPath2TokenKind.Eof)
+                    break;
+            }
         }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    internal void Dispose()
+    {
+        if (_rentedTokens is { } rented)
+        {
+            _rentedTokens = null;
+            ArrayPool<XPath2Token>.Shared.Return(rented, clearArray: false);
+        }
+    }
+
+    private void GrowTokens()
+    {
+        int nextSize = _tokens.Length < 256 ? 256 : checked(_tokens.Length * 2);
+        XPath2Token[] next = ArrayPool<XPath2Token>.Shared.Rent(nextSize);
+        _tokens[.._tokenCount].CopyTo(next);
+        if (_rentedTokens is { } prev)
+            ArrayPool<XPath2Token>.Shared.Return(prev, clearArray: false);
+        _rentedTokens = next;
+        _tokens = next;
     }
 
     internal XPath2Expr ParseRoot()
@@ -38,18 +83,18 @@ internal sealed class XPath2Parser
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidExpression,
                 "XPST0003",
-                $"Unexpected trailing token '{Current.Text}' in XPath 2.0 expression.",
+                $"Unexpected trailing token '{Current.GetDisplayText(_source)}' in XPath 2.0 expression.",
                 Current.Position);
         }
         return expr;
     }
 
-    private XPath2Token Current => _tokens[_pos];
+    private readonly XPath2Token Current => _tokens[_pos];
 
-    private XPath2Token Peek(int offset)
+    private readonly XPath2Token Peek(int offset)
     {
         int idx = _pos + offset;
-        return idx < _tokens.Count ? _tokens[idx] : _tokens[^1];
+        return idx < _tokenCount ? _tokens[idx] : _tokens[_tokenCount - 1];
     }
 
     private XPath2Token Advance() => _tokens[_pos++];
@@ -66,7 +111,7 @@ internal sealed class XPath2Parser
 
     private bool MatchKeyword(string keyword)
     {
-        if (Current.Kind == XPath2TokenKind.Name && string.Equals(Current.Text, keyword, StringComparison.Ordinal))
+        if (Current.Kind == XPath2TokenKind.Name && Current.GetSpan(_source).SequenceEqual(keyword.AsSpan()))
         {
             _pos++;
             return true;
@@ -74,10 +119,10 @@ internal sealed class XPath2Parser
         return false;
     }
 
-    private bool IsKeyword(string keyword, int offset = 0)
+    private readonly bool IsKeyword(string keyword, int offset = 0)
     {
         XPath2Token t = Peek(offset);
-        return t.Kind == XPath2TokenKind.Name && string.Equals(t.Text, keyword, StringComparison.Ordinal);
+        return t.Kind == XPath2TokenKind.Name && t.GetSpan(_source).SequenceEqual(keyword.AsSpan());
     }
 
     private XPath2Token Expect(XPath2TokenKind kind, string description)
@@ -87,7 +132,7 @@ internal sealed class XPath2Parser
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidExpression,
                 "XPST0003",
-                $"Expected {description}, but found '{(Current.Kind == XPath2TokenKind.Eof ? "<end>" : Current.Text)}'.",
+                $"Expected {description}, but found '{Current.GetDisplayText(_source)}'.",
                 Current.Position);
         }
         return Advance();
@@ -100,7 +145,7 @@ internal sealed class XPath2Parser
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidExpression,
                 "XPST0003",
-                $"Expected keyword '{keyword}', but found '{(Current.Kind == XPath2TokenKind.Eof ? "<end>" : Current.Text)}'.",
+                $"Expected keyword '{keyword}', but found '{Current.GetDisplayText(_source)}'.",
                 Current.Position);
         }
     }
@@ -263,7 +308,7 @@ internal sealed class XPath2Parser
             XPath2TokenKind.Ge => XPath2BinaryOp.GenGe,
             XPath2TokenKind.NodeBefore => XPath2BinaryOp.NodeBefore,
             XPath2TokenKind.NodeAfter => XPath2BinaryOp.NodeAfter,
-            XPath2TokenKind.Name => Current.Text switch
+            XPath2TokenKind.Name => Current.GetSpan(_source) switch
             {
                 "eq" => XPath2BinaryOp.ValEq,
                 "ne" => XPath2BinaryOp.ValNe,
@@ -588,7 +633,8 @@ internal sealed class XPath2Parser
             }
             else if (Current.Kind == XPath2TokenKind.Name && Peek(1).Kind == XPath2TokenKind.ColonColon)
             {
-                axis = ParseAxisName(Advance().Text, _tokens[_pos - 1].Position);
+                XPath2Token axisTok = Advance();
+                axis = ParseAxisName(axisTok.GetSpan(_source), axisTok.Position);
                 Advance(); // ::
             }
 
@@ -602,7 +648,7 @@ internal sealed class XPath2Parser
         }
     }
 
-    private bool IsFunctionCallStart()
+    private readonly bool IsFunctionCallStart()
     {
         // Q{uri}local(
         if (Current.Kind == XPath2TokenKind.EQName && Peek(1).Kind == XPath2TokenKind.LParen)
@@ -615,12 +661,12 @@ internal sealed class XPath2Parser
 
         // unqualified name( -- must NOT be a KindTest
         if (Current.Kind == XPath2TokenKind.Name && Peek(1).Kind == XPath2TokenKind.LParen)
-            return !IsKindTestName(Current.Text);
+            return !IsKindTestName(Current.GetSpan(_source));
 
         return false;
     }
 
-    private static bool IsKindTestName(string name) =>
+    private static bool IsKindTestName(ReadOnlySpan<char> name) =>
         name is "node" or "text" or "comment" or "processing-instruction"
             or "element" or "attribute" or "document-node" or "namespace-node" or "item";
 
@@ -631,24 +677,25 @@ internal sealed class XPath2Parser
         {
             case XPath2TokenKind.StringLiteral:
                 Advance();
-                return new XPath2LiteralExpr(XdmItem.FromString(tok.Text));
+                return new XPath2LiteralExpr(XdmItem.FromString(tok.GetString(_source)));
             case XPath2TokenKind.IntegerLiteral:
                 Advance();
-                if (long.TryParse(tok.Text, NumberStyles.None, CultureInfo.InvariantCulture, out long lv))
+                ReadOnlySpan<char> intSpan = tok.GetSpan(_source);
+                if (long.TryParse(intSpan, NumberStyles.None, CultureInfo.InvariantCulture, out long lv))
                     return new XPath2LiteralExpr(XdmItem.FromInteger(lv));
-                if (decimal.TryParse(tok.Text, NumberStyles.None, CultureInfo.InvariantCulture, out decimal bigInt))
+                if (decimal.TryParse(intSpan, NumberStyles.None, CultureInfo.InvariantCulture, out decimal bigInt))
                     return new XPath2LiteralExpr(XdmItem.FromDecimal(bigInt));
-                throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FOAR0002", $"Integer literal '{tok.Text}' overflows decimal range.", tok.Position);
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FOAR0002", $"Integer literal '{tok.GetDisplayText(_source)}' overflows decimal range.", tok.Position);
             case XPath2TokenKind.DecimalLiteral:
                 Advance();
-                if (decimal.TryParse(tok.Text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal dv))
+                if (decimal.TryParse(tok.GetSpan(_source), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal dv))
                     return new XPath2LiteralExpr(XdmItem.FromDecimal(dv));
-                throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FOAR0002", $"Decimal literal '{tok.Text}' overflows decimal range.", tok.Position);
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FOAR0002", $"Decimal literal '{tok.GetDisplayText(_source)}' overflows decimal range.", tok.Position);
             case XPath2TokenKind.DoubleLiteral:
                 Advance();
-                if (double.TryParse(tok.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double dbl))
+                if (double.TryParse(tok.GetSpan(_source), NumberStyles.Float, CultureInfo.InvariantCulture, out double dbl))
                     return new XPath2LiteralExpr(XdmItem.FromDouble(dbl));
-                throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FOAR0002", $"Invalid double literal '{tok.Text}'.", tok.Position);
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FOAR0002", $"Invalid double literal '{tok.GetDisplayText(_source)}'.", tok.Position);
             case XPath2TokenKind.Dot:
                 Advance();
                 return XPath2ContextItemExpr.Instance;
@@ -666,7 +713,7 @@ internal sealed class XPath2Parser
                 throw new XmlXPathException(
                     XmlXPathFailureKind.InvalidExpression,
                     "XPST0003",
-                    $"Expected primary expression, found '{(tok.Kind == XPath2TokenKind.Eof ? "<end>" : tok.Text)}'.",
+                    $"Expected primary expression, found '{tok.GetDisplayText(_source)}'.",
                     tok.Position);
         }
     }
@@ -710,19 +757,21 @@ internal sealed class XPath2Parser
 
     private XPath2NodeTest ParseNodeTest(XPath2Axis axis)
     {
-        if (Current.Kind == XPath2TokenKind.Name && Peek(1).Kind == XPath2TokenKind.LParen && IsKindTestName(Current.Text))
+        if (Current.Kind == XPath2TokenKind.Name && Peek(1).Kind == XPath2TokenKind.LParen && IsKindTestName(Current.GetSpan(_source)))
             return ParseKindTest();
 
         if (Current.Kind == XPath2TokenKind.EQName)
         {
             XPath2Token eq = Advance();
+            ReadOnlySpan<char> localSpan = eq.GetSpan(_source);
+            bool anyLocal = localSpan is "*";
             return new XPath2NodeTest
             {
                 IsKindTest = false,
                 MatchAnyNamespace = false,
-                MatchAnyLocalName = string.Equals(eq.Text, "*", StringComparison.Ordinal),
-                NamespaceUri = eq.NamespaceUri ?? string.Empty,
-                LocalName = eq.Text,
+                MatchAnyLocalName = anyLocal,
+                NamespaceUri = eq.GetNamespaceUri(_source),
+                LocalName = anyLocal ? "*" : eq.GetString(_source),
             };
         }
 
@@ -742,7 +791,7 @@ internal sealed class XPath2Parser
                     MatchAnyNamespace = true,
                     MatchAnyLocalName = false,
                     NamespaceUri = string.Empty,
-                    LocalName = local.Text,
+                    LocalName = local.GetString(_source),
                 };
             }
 
@@ -759,7 +808,7 @@ internal sealed class XPath2Parser
         if (Current.Kind == XPath2TokenKind.Name)
         {
             XPath2Token first = Advance();
-            if (Current.Kind == XPath2TokenKind.Colon && Current.Position == first.Position + first.Text.Length)
+            if (Current.Kind == XPath2TokenKind.Colon && Current.Position == first.Position + first.Length)
             {
                 XPath2Token colon = Advance();
                 if (Current.Position != colon.Position + 1)
@@ -771,7 +820,7 @@ internal sealed class XPath2Parser
                         Current.Position);
                 }
 
-                string nsUri = ResolveElementNamespace(first.Text, first.Position);
+                string nsUri = ResolveElementNamespace(first.GetSpan(_source), first.Position);
                 if (Current.Kind == XPath2TokenKind.Star && Current.Position == colon.Position + 1)
                 {
                     Advance();
@@ -800,7 +849,7 @@ internal sealed class XPath2Parser
                     MatchAnyNamespace = false,
                     MatchAnyLocalName = false,
                     NamespaceUri = nsUri,
-                    LocalName = local.Text,
+                    LocalName = local.GetString(_source),
                 };
             }
 
@@ -812,14 +861,14 @@ internal sealed class XPath2Parser
                 MatchAnyNamespace = false,
                 MatchAnyLocalName = false,
                 NamespaceUri = string.Empty,
-                LocalName = first.Text,
+                LocalName = first.GetString(_source),
             };
         }
 
         throw new XmlXPathException(
             XmlXPathFailureKind.InvalidExpression,
             "XPST0003",
-            $"Expected node test, found '{(Current.Kind == XPath2TokenKind.Eof ? "<end>" : Current.Text)}'.",
+            $"Expected node test, found '{Current.GetDisplayText(_source)}'.",
             Current.Position);
     }
 
@@ -828,7 +877,8 @@ internal sealed class XPath2Parser
         XPath2Token kw = Advance();
         Expect(XPath2TokenKind.LParen, "'('");
 
-        switch (kw.Text)
+        ReadOnlySpan<char> kwSpan = kw.GetSpan(_source);
+        switch (kwSpan)
         {
             case "node":
                 Expect(XPath2TokenKind.RParen, "')'");
@@ -849,7 +899,7 @@ internal sealed class XPath2Parser
             {
                 string? target = null;
                 if (Current.Kind is XPath2TokenKind.StringLiteral or XPath2TokenKind.Name)
-                    target = Advance().Text;
+                    target = Advance().GetString(_source);
                 Expect(XPath2TokenKind.RParen, "')'");
                 return new XPath2NodeTest { IsKindTest = true, KindTest = XPath2KindTestKind.ProcessingInstruction, TargetName = target };
             }
@@ -858,7 +908,7 @@ internal sealed class XPath2Parser
                 if (Current.Kind != XPath2TokenKind.RParen)
                 {
                     // Accept document-node(element(...)) by parsing the inner KindTest.
-                    if (Current.Kind == XPath2TokenKind.Name && Peek(1).Kind == XPath2TokenKind.LParen && string.Equals(Current.Text, "element", StringComparison.Ordinal))
+                    if (Current.Kind == XPath2TokenKind.Name && Peek(1).Kind == XPath2TokenKind.LParen && Current.GetSpan(_source) is "element")
                     {
                         XPath2NodeTest inner = ParseKindTest();
                         Expect(XPath2TokenKind.RParen, "')'");
@@ -880,7 +930,7 @@ internal sealed class XPath2Parser
             case "element":
             case "attribute":
             {
-                bool isAttr = string.Equals(kw.Text, "attribute", StringComparison.Ordinal);
+                bool isAttr = kwSpan is "attribute";
                 XPath2KindTestKind kt = isAttr ? XPath2KindTestKind.Attribute : XPath2KindTestKind.Element;
                 if (Match(XPath2TokenKind.RParen))
                     return new XPath2NodeTest { IsKindTest = true, KindTest = kt, MatchAnyNamespace = true, MatchAnyLocalName = true };
@@ -917,7 +967,7 @@ internal sealed class XPath2Parser
                 };
             }
             default:
-                throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "XPST0003", $"Unknown kind test '{kw.Text}()'.", kw.Position);
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "XPST0003", $"Unknown kind test '{kw.GetDisplayText(_source)}()'.", kw.Position);
         }
     }
 
@@ -935,7 +985,7 @@ internal sealed class XPath2Parser
         XPath2NodeTest kt = default;
         XPath2AtomicTarget atomic = default;
 
-        if (Current.Kind == XPath2TokenKind.Name && Peek(1).Kind == XPath2TokenKind.LParen && IsKindTestName(Current.Text))
+        if (Current.Kind == XPath2TokenKind.Name && Peek(1).Kind == XPath2TokenKind.LParen && IsKindTestName(Current.GetSpan(_source)))
         {
             isKind = true;
             kt = ParseKindTest();
@@ -975,22 +1025,46 @@ internal sealed class XPath2Parser
 
     private XPath2AtomicTarget ParseAtomicType()
     {
-        XPath2QNameRef q = ParseElementOrTypeName(resolveDefaultXs: true);
-        if (!string.Equals(q.NamespaceUri, XPath2Namespaces.Xs, StringComparison.Ordinal))
+        ReadOnlySpan<char> nsUri;
+        ReadOnlySpan<char> localName;
+        if (Current.Kind == XPath2TokenKind.EQName)
+        {
+            XPath2Token eq = Advance();
+            nsUri = eq.GetNamespaceUriSpan(_source);
+            localName = eq.GetSpan(_source);
+        }
+        else
+        {
+            XPath2Token first = Expect(XPath2TokenKind.Name, "QName");
+            if (Current.Kind == XPath2TokenKind.Colon && Current.Position == first.Position + first.Length)
+            {
+                Advance();
+                XPath2Token local = Expect(XPath2TokenKind.Name, "local name");
+                nsUri = ResolveFunctionOrTypeNamespace(first.GetSpan(_source), first.Position);
+                localName = local.GetSpan(_source);
+            }
+            else
+            {
+                nsUri = ReadOnlySpan<char>.Empty;
+                localName = first.GetSpan(_source);
+            }
+        }
+
+        if (!nsUri.SequenceEqual(XPath2Namespaces.Xs.AsSpan()))
         {
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidType,
                 "XPST0051",
-                $"Unknown atomic type '{{{q.NamespaceUri}}}{q.LocalName}'.",
+                $"Unknown atomic type '{{{nsUri.ToString()}}}{localName.ToString()}'.",
                 Current.Position);
         }
 
-        if (!XPath2TypeSystem.TryParseAtomicTarget(q.LocalName, out XPath2AtomicTarget target))
+        if (!XPath2TypeSystem.TryParseAtomicTarget(localName, out XPath2AtomicTarget target))
         {
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidType,
                 "XPST0051",
-                $"Unsupported XML Schema atomic type 'xs:{q.LocalName}'.",
+                $"Unsupported XML Schema atomic type 'xs:{localName.ToString()}'.",
                 Current.Position);
         }
         return target;
@@ -1001,24 +1075,24 @@ internal sealed class XPath2Parser
         if (Current.Kind == XPath2TokenKind.EQName)
         {
             XPath2Token eq = Advance();
-            if (string.Equals(eq.Text, "*", StringComparison.Ordinal))
+            if (eq.GetSpan(_source) is "*")
                 throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "XPST0003", "Wildcard is not valid in variable name.", eq.Position);
-            return new XPath2QNameRef { NamespaceUri = eq.NamespaceUri ?? string.Empty, LocalName = eq.Text, Prefix = string.Empty };
+            return new XPath2QNameRef { NamespaceUri = eq.GetNamespaceUri(_source), LocalName = eq.GetString(_source), Prefix = string.Empty };
         }
 
         XPath2Token first = Expect(XPath2TokenKind.Name, "variable name");
-        if (Current.Kind == XPath2TokenKind.Colon && Current.Position == first.Position + first.Text.Length)
+        if (Current.Kind == XPath2TokenKind.Colon && Current.Position == first.Position + first.Length)
         {
             Advance();
             XPath2Token local = Expect(XPath2TokenKind.Name, "local variable name");
             return new XPath2QNameRef
             {
-                NamespaceUri = ResolveElementNamespace(first.Text, first.Position),
-                LocalName = local.Text,
-                Prefix = first.Text,
+                NamespaceUri = ResolveElementNamespace(first.GetSpan(_source), first.Position),
+                LocalName = local.GetString(_source),
+                Prefix = first.GetString(_source),
             };
         }
-        return new XPath2QNameRef { NamespaceUri = string.Empty, LocalName = first.Text, Prefix = string.Empty };
+        return new XPath2QNameRef { NamespaceUri = string.Empty, LocalName = first.GetString(_source), Prefix = string.Empty };
     }
 
     private XPath2QNameRef ParseFunctionName()
@@ -1026,25 +1100,25 @@ internal sealed class XPath2Parser
         if (Current.Kind == XPath2TokenKind.EQName)
         {
             XPath2Token eq = Advance();
-            if (string.Equals(eq.Text, "*", StringComparison.Ordinal))
+            if (eq.GetSpan(_source) is "*")
                 throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "XPST0003", "Wildcard is not valid in function name.", eq.Position);
-            return new XPath2QNameRef { NamespaceUri = eq.NamespaceUri ?? string.Empty, LocalName = eq.Text, Prefix = string.Empty };
+            return new XPath2QNameRef { NamespaceUri = eq.GetNamespaceUri(_source), LocalName = eq.GetString(_source), Prefix = string.Empty };
         }
 
         XPath2Token first = Expect(XPath2TokenKind.Name, "function name");
-        if (Current.Kind == XPath2TokenKind.Colon && Current.Position == first.Position + first.Text.Length)
+        if (Current.Kind == XPath2TokenKind.Colon && Current.Position == first.Position + first.Length)
         {
             Advance();
             XPath2Token local = Expect(XPath2TokenKind.Name, "local function name");
             return new XPath2QNameRef
             {
-                NamespaceUri = ResolveFunctionOrTypeNamespace(first.Text, first.Position),
-                LocalName = local.Text,
-                Prefix = first.Text,
+                NamespaceUri = ResolveFunctionOrTypeNamespace(first.GetSpan(_source), first.Position),
+                LocalName = local.GetString(_source),
+                Prefix = first.GetString(_source),
             };
         }
         // Default function namespace is fn:
-        return new XPath2QNameRef { NamespaceUri = XPath2Namespaces.Fn, LocalName = first.Text, Prefix = string.Empty };
+        return new XPath2QNameRef { NamespaceUri = XPath2Namespaces.Fn, LocalName = first.GetString(_source), Prefix = string.Empty };
     }
 
     private XPath2QNameRef ParseElementOrTypeName(bool resolveDefaultXs)
@@ -1052,53 +1126,54 @@ internal sealed class XPath2Parser
         if (Current.Kind == XPath2TokenKind.EQName)
         {
             XPath2Token eq = Advance();
-            return new XPath2QNameRef { NamespaceUri = eq.NamespaceUri ?? string.Empty, LocalName = eq.Text, Prefix = string.Empty };
+            return new XPath2QNameRef { NamespaceUri = eq.GetNamespaceUri(_source), LocalName = eq.GetString(_source), Prefix = string.Empty };
         }
 
         XPath2Token first = Expect(XPath2TokenKind.Name, "QName");
-        if (Current.Kind == XPath2TokenKind.Colon && Current.Position == first.Position + first.Text.Length)
+        if (Current.Kind == XPath2TokenKind.Colon && Current.Position == first.Position + first.Length)
         {
             Advance();
             XPath2Token local = Expect(XPath2TokenKind.Name, "local name");
+            ReadOnlySpan<char> prefixSpan = first.GetSpan(_source);
             string nsUri = resolveDefaultXs
-                ? ResolveFunctionOrTypeNamespace(first.Text, first.Position)
-                : ResolveElementNamespace(first.Text, first.Position);
-            return new XPath2QNameRef { NamespaceUri = nsUri, LocalName = local.Text, Prefix = first.Text };
+                ? ResolveFunctionOrTypeNamespace(prefixSpan, first.Position)
+                : ResolveElementNamespace(prefixSpan, first.Position);
+            return new XPath2QNameRef { NamespaceUri = nsUri, LocalName = local.GetString(_source), Prefix = first.GetString(_source) };
         }
-        return new XPath2QNameRef { NamespaceUri = string.Empty, LocalName = first.Text, Prefix = string.Empty };
+        return new XPath2QNameRef { NamespaceUri = string.Empty, LocalName = first.GetString(_source), Prefix = string.Empty };
     }
 
-    private string ResolveElementNamespace(string prefix, int pos)
+    private readonly string ResolveElementNamespace(ReadOnlySpan<char> prefix, int pos)
     {
-        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+        if (prefix is "xml")
             return XPath2Namespaces.Xml;
-        if (_namespaces.TryGetValue(prefix, out string? uri))
+        if (_hasNsLookup && _nsLookup.TryGetValue(prefix, out string? uri))
             return uri;
         throw new XmlXPathException(
             XmlXPathFailureKind.UnknownNamespacePrefix,
             "XPST0081",
-            $"Namespace prefix '{prefix}' is not bound in this XPath 2.0 context.",
+            $"Namespace prefix '{prefix.ToString()}' is not bound in this XPath 2.0 context.",
             pos);
     }
 
-    private string ResolveFunctionOrTypeNamespace(string prefix, int pos)
+    private readonly string ResolveFunctionOrTypeNamespace(ReadOnlySpan<char> prefix, int pos)
     {
-        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+        if (prefix is "xml")
             return XPath2Namespaces.Xml;
-        if (_namespaces.TryGetValue(prefix, out string? uri))
+        if (_hasNsLookup && _nsLookup.TryGetValue(prefix, out string? uri))
             return uri;
-        if (string.Equals(prefix, "xs", StringComparison.Ordinal))
+        if (prefix is "xs")
             return XPath2Namespaces.Xs;
-        if (string.Equals(prefix, "fn", StringComparison.Ordinal))
+        if (prefix is "fn")
             return XPath2Namespaces.Fn;
         throw new XmlXPathException(
             XmlXPathFailureKind.UnknownNamespacePrefix,
             "XPST0081",
-            $"Namespace prefix '{prefix}' is not bound in this XPath 2.0 context.",
+            $"Namespace prefix '{prefix.ToString()}' is not bound in this XPath 2.0 context.",
             pos);
     }
 
-    private static XPath2Axis ParseAxisName(string name, int pos) => name switch
+    private static XPath2Axis ParseAxisName(ReadOnlySpan<char> name, int pos) => name switch
     {
         "child" => XPath2Axis.Child,
         "descendant" => XPath2Axis.Descendant,
@@ -1116,7 +1191,7 @@ internal sealed class XPath2Parser
         _ => throw new XmlXPathException(
             XmlXPathFailureKind.InvalidExpression,
             "XPST0003",
-            $"Unknown XPath 2.0 axis '{name}::'.",
+            $"Unknown XPath 2.0 axis '{name.ToString()}::'.",
             pos),
     };
 }

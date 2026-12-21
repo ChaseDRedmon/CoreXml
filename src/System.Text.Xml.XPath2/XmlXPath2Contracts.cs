@@ -375,7 +375,12 @@ public sealed class XmlXPath2Expression
         }
 
         FrozenDictionary<string, string> nsMap = SnapshotNamespaces(namespaces);
-        var parser = new XPath2Parser(expression, nsMap, effective.MaxAstDepth, effective.EnableXPath3Subset);
+        using var parser = new XPath2Parser(
+            expression,
+            nsMap,
+            effective.MaxAstDepth,
+            effective.EnableXPath3Subset,
+            stackalloc XPath2Token[128]);
         XPath2Expr root = parser.ParseRoot();
         return new XmlXPath2Expression(expression, root, nsMap);
     }
