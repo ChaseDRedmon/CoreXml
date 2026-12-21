@@ -350,4 +350,66 @@ public sealed class CoreWcfXmlAnalyzerTests
                 new ExpectedDiagnostic("STX5012", Severity: DiagnosticSeverity.Warning, MessageContains: "SignThenEncrypt"),
             ]);
     }
+
+    [Fact]
+    public async Task STX5013_STX5014_ExplicitNullAndWeakenedBoolOptions_ReportWarnings()
+    {
+        const string source = """
+            namespace System.Text.Xml.CoreWCF.Security
+            {
+                public enum SamlSubjectConfirmationMethods { HolderOfKey = 1, SenderVouches = 4 }
+                public sealed class XuaSamlValidationOptions
+                {
+                    public SamlSubjectConfirmationMethods AllowedSubjectConfirmationMethods { get; init; }
+                    public object? SenderVouchesAttestingEntityTrustPolicy { get; init; }
+                    public object? ReplayCache { get; init; }
+                    public bool RequireMustUnderstand { get; init; } = true;
+                }
+                public sealed class WsSecuritySoapValidationOptions
+                {
+                    public object? ReplayCache { get; init; }
+                    public bool RequireHttpContentTypeActionMatch { get; init; } = true;
+                }
+                public static class Demo
+                {
+                    private static readonly object s_cache = new();
+                    public static void Run()
+                    {
+                        var xua = new XuaSamlValidationOptions
+                        {
+                            AllowedSubjectConfirmationMethods = SamlSubjectConfirmationMethods.SenderVouches,
+                            SenderVouchesAttestingEntityTrustPolicy = null,
+                            ReplayCache = null,
+                            RequireMustUnderstand = false,
+                        };
+                        var ws = new WsSecuritySoapValidationOptions
+                        {
+                            ReplayCache = null,
+                            RequireHttpContentTypeActionMatch = false,
+                        };
+                        var safe = new XuaSamlValidationOptions
+                        {
+                            AllowedSubjectConfirmationMethods = SamlSubjectConfirmationMethods.SenderVouches,
+                            SenderVouchesAttestingEntityTrustPolicy = s_cache,
+                            ReplayCache = s_cache,
+                            RequireMustUnderstand = true,
+                        };
+                        _ = xua;
+                        _ = ws;
+                        _ = safe;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreWcfSecurityAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX5013", Line: 21, Severity: DiagnosticSeverity.Warning),
+                new ExpectedDiagnostic("STX5014", Line: 23, Severity: DiagnosticSeverity.Warning, MessageContains: "SenderVouches"),
+                new ExpectedDiagnostic("STX5014", Line: 26, Severity: DiagnosticSeverity.Warning, MessageContains: "RequireMustUnderstand"),
+                new ExpectedDiagnostic("STX5013", Line: 28, Severity: DiagnosticSeverity.Warning),
+                new ExpectedDiagnostic("STX5014", Line: 31, Severity: DiagnosticSeverity.Warning, MessageContains: "RequireHttpContentTypeActionMatch"),
+            ]);
+    }
 }

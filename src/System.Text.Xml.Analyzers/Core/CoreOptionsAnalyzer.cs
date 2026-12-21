@@ -111,7 +111,45 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
 
             startContext.RegisterOperationBlockAction(
                 ctx => AnalyzeLocalOptionsMutations(ctx, symbols));
+
+            if (symbols.StxXmlSerializerContext is not null && symbols.StxXmlSourceGenerationOptionsAttribute is not null)
+            {
+                startContext.RegisterSymbolAction(
+                    ctx => AnalyzeContextAllowDtd(ctx, symbols),
+                    SymbolKind.NamedType);
+            }
         });
+    }
+
+    private static void AnalyzeContextAllowDtd(SymbolAnalysisContext context, WellKnownSymbols symbols)
+    {
+        var typeSymbol = (INamedTypeSymbol)context.Symbol;
+        if (typeSymbol.IsAbstract || !DerivesFrom(typeSymbol, symbols.StxXmlSerializerContext!))
+        {
+            return;
+        }
+
+        foreach (AttributeData attr in typeSymbol.GetAttributes())
+        {
+            if (!SymbolEqualityComparer.Default.Equals(attr.AttributeClass, symbols.StxXmlSourceGenerationOptionsAttribute))
+            {
+                continue;
+            }
+
+            foreach (KeyValuePair<string, TypedConstant> named in attr.NamedArguments)
+            {
+                if (string.Equals(named.Key, "AllowDtd", StringComparison.Ordinal) && named.Value.Value is true)
+                {
+                    Location loc = attr.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
+                        ?? typeSymbol.Locations.FirstOrDefault()
+                        ?? Location.None;
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_unsafeDtdOrExternalResourceRule,
+                        loc,
+                        "Enabling AllowDtd expands the XML entity/DTD attack surface; verify MaxCharactersFromEntities and trust boundaries"));
+                }
+            }
+        }
     }
 
     private static void AnalyzeObjectCreation(
@@ -255,16 +293,18 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
             ValidateSingleSerializerOptionValue(context, entry.Key, entry.Value);
         }
 
-        // STX1004: ExternalDtdResolver configured while AllowDtd is not enabled
+        // STX1004: ExternalDtdResolver configured (dead config when AllowDtd is false; SSRF/DTD fetch surface when AllowDtd is true)
         if (assignments.TryGetValue("ExternalDtdResolver", out ISimpleAssignmentOperation? extResolverAssign)
-            && !IsConstantNull(extResolverAssign.Value)
-            && (!assignments.TryGetValue("AllowDtd", out ISimpleAssignmentOperation? allowDtd)
-                || !IsConstantBool(allowDtd.Value, true)))
+            && !IsConstantNull(extResolverAssign.Value))
         {
+            bool allowDtdTrue = assignments.TryGetValue("AllowDtd", out ISimpleAssignmentOperation? allowDtd)
+                && IsConstantBool(allowDtd.Value, true);
             context.ReportDiagnostic(Diagnostic.Create(
                 s_unsafeDtdOrExternalResourceRule,
                 extResolverAssign.Syntax.GetLocation(),
-                "ExternalDtdResolver is configured without AllowDtd = true and will not be invoked"));
+                allowDtdTrue
+                    ? "Configuring ExternalDtdResolver with AllowDtd = true enables external DTD fetching; restrict allowed URIs and configure ExternalDtdLimits"
+                    : "ExternalDtdResolver is configured without AllowDtd = true and will not be invoked"));
         }
     }
 
@@ -421,6 +461,16 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
         if (!SymbolEqualityComparer.Default.Equals(containingType, symbols.StxXmlSerializerOptions))
         {
             return;
+        }
+
+        // Standalone XmlSerializerOptions.ExternalDtdResolver = nonNull assignment (STX1004)
+        if (string.Equals(propRef.Property.Name, "ExternalDtdResolver", StringComparison.Ordinal)
+            && !IsConstantNull(assignment.Value))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_unsafeDtdOrExternalResourceRule,
+                assignment.Syntax.GetLocation(),
+                "Configuring ExternalDtdResolver enables external DTD fetching when AllowDtd is enabled; restrict allowed URIs and configure ExternalDtdLimits"));
         }
 
         // Standalone invalid XmlSerializerOptions property value (STX1001)

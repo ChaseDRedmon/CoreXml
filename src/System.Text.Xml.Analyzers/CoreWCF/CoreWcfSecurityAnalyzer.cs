@@ -204,9 +204,10 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        // STX5013: Per-request / non-cached validation options without explicit ReplayCache
+        // STX5013: Per-request / non-cached validation options without explicit non-null ReplayCache
         if ((isXua || isWsSec || isAttachVal)
-            && !assignments.ContainsKey("ReplayCache")
+            && (!assignments.TryGetValue("ReplayCache", out ISimpleAssignmentOperation? replayAssign)
+                || IsConstantNull(replayAssign.Value))
             && IsConstructedInsideMethodOrLoop(creation, context.ContainingSymbol))
         {
             context.ReportDiagnostic(Diagnostic.Create(
@@ -223,20 +224,40 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
         }
 
         // STX5012 & STX5014 for XuaSamlValidationOptions
-        if (isXua
-            && assignments.TryGetValue("AllowedSubjectConfirmationMethods", out ISimpleAssignmentOperation? confAssign)
-            && ContainsSenderVouches(confAssign.Value)
-            && !assignments.ContainsKey("SenderVouchesAttestingEntityTrustPolicy"))
+        if (isXua)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
-                s_weakenedTrustScopeRule,
-                confAssign.Syntax.GetLocation(),
-                "Allowing SenderVouches without configuring 'SenderVouchesAttestingEntityTrustPolicy' weakens attesting-entity verification"));
+            if (assignments.TryGetValue("AllowedSubjectConfirmationMethods", out ISimpleAssignmentOperation? confAssign)
+                && ContainsSenderVouches(confAssign.Value)
+                && (!assignments.TryGetValue("SenderVouchesAttestingEntityTrustPolicy", out ISimpleAssignmentOperation? attestPolicyAssign)
+                    || IsConstantNull(attestPolicyAssign.Value)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_weakenedTrustScopeRule,
+                    confAssign.Syntax.GetLocation(),
+                    "Allowing SenderVouches without configuring 'SenderVouchesAttestingEntityTrustPolicy' weakens attesting-entity verification"));
+            }
+
+            if (assignments.TryGetValue("RequireMustUnderstand", out ISimpleAssignmentOperation? muAssign)
+                && IsConstantBool(muAssign.Value, false))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_weakenedTrustScopeRule,
+                    muAssign.Syntax.GetLocation(),
+                    "Setting RequireMustUnderstand = false weakens SOAP security header enforcement"));
+            }
         }
 
-        // STX5012 for WsSecuritySoapValidationOptions
+        // STX5012 & STX5014 for WsSecuritySoapValidationOptions
         if (isWsSec)
         {
+            if (assignments.TryGetValue("RequireHttpContentTypeActionMatch", out ISimpleAssignmentOperation? actionAssign)
+                && IsConstantBool(actionAssign.Value, false))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_weakenedTrustScopeRule,
+                    actionAssign.Syntax.GetLocation(),
+                    "Setting RequireHttpContentTypeActionMatch = false weakens SOAPAction and Content-Type binding against action-spoofing attacks"));
+            }
             if (assignments.TryGetValue("Profile", out ISimpleAssignmentOperation? profAssign)
                 && IsSignThenEncryptProfile(profAssign.Value)
                 && !assignments.ContainsKey("DecryptionKeyResolver"))
@@ -677,4 +698,10 @@ public sealed class CoreWcfSecurityAnalyzer : DiagnosticAnalyzer
 
         return op;
     }
+
+    private static bool IsConstantNull(IOperation op) =>
+        UnwrapConversion(op).ConstantValue is { HasValue: true, Value: null };
+
+    private static bool IsConstantBool(IOperation op, bool expected) =>
+        UnwrapConversion(op).ConstantValue is { HasValue: true, Value: bool b } && b == expected;
 }

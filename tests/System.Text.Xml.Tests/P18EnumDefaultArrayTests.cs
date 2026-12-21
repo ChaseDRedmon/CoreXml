@@ -75,6 +75,29 @@ public enum P18DualAttrEnum
     Both = 0
 }
 
+public enum P18SignedNegEnum
+{
+    MinNeg = -42,
+    Negative = -1,
+    Zero = 0,
+    Positive = 7
+}
+
+public sealed class P18SignedNegDefaultDto
+{
+    [DefaultValue(P18SignedNegEnum.Negative)]
+    [XmlElement("State")]
+    public P18SignedNegEnum State { get; set; }
+
+    [DefaultValue(P18SignedNegEnum.MinNeg)]
+    [XmlAttribute("min")]
+    public P18SignedNegEnum Min { get; set; }
+}
+
+[XmlSourceGenerationOptions(ApplyDefaultValuesOnRead = true)]
+[XmlSerializable(typeof(P18SignedNegDefaultDto))]
+public partial class P18SignedNegContext : XmlSerializerContext;
+
 public sealed class P18EnumEnvelope
 {
     [XmlAttribute("status")]
@@ -458,5 +481,16 @@ public sealed class P18EnumDefaultArrayTests
         Assert.IsType<P18Dog>(asyncRes.Pets[0]);
         Assert.Null(asyncRes.Pets[1]);
         Assert.IsType<P18Cat>(asyncRes.Pets[2]);
+    }
+
+    [Fact]
+    public void L13_NegativeSignedEnumDefaultValue_CompilesAndAppliesOnRead()
+    {
+        P18SignedNegDefaultDto? parsed = XmlSerializer.Deserialize<P18SignedNegDefaultDto>(
+            "<P18SignedNegDefaultDto />",
+            P18SignedNegContext.Default);
+        Assert.NotNull(parsed);
+        Assert.Equal(P18SignedNegEnum.Negative, parsed!.State);
+        Assert.Equal(P18SignedNegEnum.MinNeg, parsed.Min);
     }
 }
