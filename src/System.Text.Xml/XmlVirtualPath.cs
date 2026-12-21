@@ -106,8 +106,11 @@ public readonly record struct XmlVirtualPathOptions
     /// <summary>Gets or sets a value indicating whether leading <c>/</c> (or <c>\</c> when allowed) is permitted and stripped relative to the virtual root.</summary>
     public bool AllowAbsolutePath { get; init; }
 
-    /// <summary>Gets or sets a value indicating whether <c>#fragment</c> suffixes are permitted and returned separately.</summary>
+    /// <summary>Gets or sets a value indicating whether <c>#fragment</c> suffixes are permitted and returned separately (ignored when <see cref="AllowLiteralHash"/> is <see langword="true"/>).</summary>
     public bool AllowFragment { get; init; }
+
+    /// <summary>Gets or sets a value indicating whether <c>#</c> is treated as a literal filename character rather than splitting a URI fragment.</summary>
+    public bool AllowLiteralHash { get; init; }
 
     /// <summary>Gets or sets a value indicating whether <c>?query</c> suffixes are permitted.</summary>
     public bool AllowQuery { get; init; }
@@ -185,14 +188,17 @@ public static class XmlVirtualPath
 
         string pathPart = working;
         string? fragment = null;
-        int hashIdx = working.IndexOf('#', StringComparison.Ordinal);
-        if (hashIdx >= 0)
+        if (!options.AllowLiteralHash)
         {
-            if (!options.AllowFragment)
-                return new XmlVirtualPathResult(XmlVirtualPathStatus.FragmentProhibited);
+            int hashIdx = working.IndexOf('#', StringComparison.Ordinal);
+            if (hashIdx >= 0)
+            {
+                if (!options.AllowFragment)
+                    return new XmlVirtualPathResult(XmlVirtualPathStatus.FragmentProhibited);
 
-            fragment = working[(hashIdx + 1)..];
-            pathPart = working[..hashIdx];
+                fragment = working[(hashIdx + 1)..];
+                pathPart = working[..hashIdx];
+            }
         }
 
         if (!options.AllowQuery && pathPart.Contains('?', StringComparison.Ordinal))
@@ -221,21 +227,13 @@ public static class XmlVirtualPath
                 pathPart.AsSpan(),
                 scheme.Length,
                 allowWindowsDriveSlash: false,
+                options.PercentEncodingPolicy,
                 out string? unwrapped);
             if (unwrapStatus != XmlVirtualPathStatus.Ok)
                 return new XmlVirtualPathResult(unwrapStatus);
 
             pathPart = unwrapped!;
             unwrappedFileUri = true;
-
-            if (XmlPathConfinement.HasControlCharacters(pathPart.AsSpan()))
-                return new XmlVirtualPathResult(XmlVirtualPathStatus.ControlCharacter);
-
-            if (!options.AllowBackslashes && pathPart.Contains('\\', StringComparison.Ordinal))
-                return new XmlVirtualPathResult(XmlVirtualPathStatus.BackslashProhibited);
-
-            if (XmlPathConfinement.IsUncOrRemotePath(pathPart.AsSpan()))
-                return new XmlVirtualPathResult(XmlVirtualPathStatus.UncPath);
         }
 
         if (!unwrappedFileUri)
@@ -246,24 +244,24 @@ public static class XmlVirtualPath
                 out pathPart);
             if (pctStatus != XmlVirtualPathStatus.Ok)
                 return new XmlVirtualPathResult(pctStatus);
+        }
 
-            if (options.PercentEncodingPolicy == XmlPercentEncodingPolicy.DecodeAndValidate)
-            {
-                if (XmlPathConfinement.HasControlCharacters(pathPart.AsSpan()))
-                    return new XmlVirtualPathResult(XmlVirtualPathStatus.ControlCharacter);
+        if (unwrappedFileUri || options.PercentEncodingPolicy == XmlPercentEncodingPolicy.DecodeAndValidate)
+        {
+            if (XmlPathConfinement.HasControlCharacters(pathPart.AsSpan()))
+                return new XmlVirtualPathResult(XmlVirtualPathStatus.ControlCharacter);
 
-                if (!options.AllowBackslashes && pathPart.Contains('\\', StringComparison.Ordinal))
-                    return new XmlVirtualPathResult(XmlVirtualPathStatus.BackslashProhibited);
+            if (!options.AllowBackslashes && pathPart.Contains('\\', StringComparison.Ordinal))
+                return new XmlVirtualPathResult(XmlVirtualPathStatus.BackslashProhibited);
 
-                if (XmlPathConfinement.IsUncOrRemotePath(pathPart.AsSpan()))
-                    return new XmlVirtualPathResult(XmlVirtualPathStatus.UncPath);
+            if (XmlPathConfinement.IsUncOrRemotePath(pathPart.AsSpan()))
+                return new XmlVirtualPathResult(XmlVirtualPathStatus.UncPath);
 
-                if (XmlPathConfinement.IsWindowsDrivePrefix(pathPart.AsSpan()))
-                    return new XmlVirtualPathResult(XmlVirtualPathStatus.DrivePrefix);
+            if (XmlPathConfinement.IsWindowsDrivePrefix(pathPart.AsSpan()))
+                return new XmlVirtualPathResult(XmlVirtualPathStatus.DrivePrefix);
 
-                if (XmlPathConfinement.TryGetUriScheme(pathPart.AsSpan(), out _))
-                    return new XmlVirtualPathResult(XmlVirtualPathStatus.UriScheme);
-            }
+            if (XmlPathConfinement.TryGetUriScheme(pathPart.AsSpan(), out _))
+                return new XmlVirtualPathResult(XmlVirtualPathStatus.UriScheme);
         }
 
         if (pathPart.Length == 0)
@@ -447,12 +445,13 @@ public static class XmlVirtualPath
                     }
                     else
                     {
-                        int charCount = char.IsHighSurrogate(c) && i + 1 < span.Length ? 2 : 1;
+                        bool isSurrogatePair = char.IsHighSurrogate(c) && i + 1 < span.Length && char.IsLowSurrogate(span[i + 1]);
+                        int charCount = isSurrogatePair ? 2 : 1;
                         int maxBytes = Encoding.UTF8.GetMaxByteCount(charCount);
                         Span<byte> dest = buffer.GetSpan(maxBytes);
                         int written = Encoding.UTF8.GetBytes(span.Slice(i, charCount), dest);
                         buffer.Advance(written);
-                        if (charCount == 2)
+                        if (isSurrogatePair)
                             i++;
                     }
                 }
@@ -473,8 +472,8 @@ public static class XmlVirtualPath
                 return XmlVirtualPathStatus.PercentEncodedSeparatorOrControl;
             }
 
-            // Detect double- or multi-encoded forbidden bytes (%252f, %255c, %252e, %2500, %25252f, ...).
-            if (b == (byte)'%' && IsMultiEncodedForbidden(span, i + 3))
+            // Detect double-, multi-, or mixed-encoded forbidden bytes (%252f, %255c, %252e, %2500, %25%32%66, ...).
+            if (b == (byte)'%' && IsMultiEncodedForbidden(span))
                 return XmlVirtualPathStatus.PercentEncodedSeparatorOrControl;
 
             segHadPercent = true;
@@ -533,29 +532,41 @@ public static class XmlVirtualPath
         (decodedLength == 1 && probe[0] == '.') ||
         (decodedLength == 2 && probe[0] == '.' && probe[1] == '.');
 
-    private static bool IsMultiEncodedForbidden(ReadOnlySpan<char> span, int afterPercent25)
+    private static bool IsMultiEncodedForbidden(ReadOnlySpan<char> input)
     {
-        int pos = afterPercent25;
-        int depth = 0;
-        while (pos + 1 < span.Length && depth < 8)
+        const int MaxDecodePasses = 16;
+        string current = input.ToString();
+        for (int pass = 0; pass < MaxDecodePasses; pass++)
         {
-            int hi = FromHexDigit(span[pos]);
-            int lo = FromHexDigit(span[pos + 1]);
-            if ((hi | lo) < 0)
+            bool changed = false;
+            var sb = new StringBuilder(current.Length);
+            ReadOnlySpan<char> span = current.AsSpan();
+            for (int i = 0; i < span.Length; i++)
+            {
+                char c = span[i];
+                if (c == '%' && TryParsePercentByte(span, i, out byte b))
+                {
+                    if (pass > 0 && (IsForbiddenPercentByte(b) || b == (byte)'.'))
+                        return true;
+
+                    sb.Append((char)b);
+                    changed = true;
+                    i += 2;
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+
+            if (!changed)
                 return false;
 
-            byte next = (byte)((hi << 4) | lo);
-            if (IsForbiddenPercentByte(next) || next == (byte)'.')
-                return true;
-
-            if (next != (byte)'%')
-                return false;
-
-            pos += 2;
-            depth++;
+            current = sb.ToString();
         }
 
-        return false;
+        // Fail closed when repeated percent-decoding does not reach a fixed point within MaxDecodePasses.
+        return true;
     }
 
     private static int FromHexDigit(char c) => c switch

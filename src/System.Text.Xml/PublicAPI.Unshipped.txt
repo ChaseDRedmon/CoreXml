@@ -2713,6 +2713,8 @@ System.Text.Xml.XmlVirtualPathOptions.AllowFileUri.get -> bool
 System.Text.Xml.XmlVirtualPathOptions.AllowFileUri.init -> void
 System.Text.Xml.XmlVirtualPathOptions.AllowFragment.get -> bool
 System.Text.Xml.XmlVirtualPathOptions.AllowFragment.init -> void
+System.Text.Xml.XmlVirtualPathOptions.AllowLiteralHash.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowLiteralHash.init -> void
 System.Text.Xml.XmlVirtualPathOptions.AllowParentTraversalWithinBase.get -> bool
 System.Text.Xml.XmlVirtualPathOptions.AllowParentTraversalWithinBase.init -> void
 System.Text.Xml.XmlVirtualPathOptions.AllowQuery.get -> bool

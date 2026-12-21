@@ -56,7 +56,7 @@ internal static class LocalizationPathContainment
         AllowDotSegments = true,
         AllowEmptySegments = true,
         AllowQuery = true,
-        AllowFragment = true,
+        AllowLiteralHash = true,
         PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
     };
 

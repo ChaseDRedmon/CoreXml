@@ -187,8 +187,14 @@ public static class XmlPathConfinement
         if (value.StartsWith("file://".AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             ReadOnlySpan<char> after = value["file://".Length..];
-            if (!after.StartsWith("/".AsSpan(), StringComparison.Ordinal) &&
-                !after.StartsWith("localhost/".AsSpan(), StringComparison.OrdinalIgnoreCase))
+            if (after.StartsWith("localhost/".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                after = after["localhost".Length..];
+
+            if (after.IsEmpty || after[0] != '/')
+                return true;
+
+            if (after.StartsWith("//".AsSpan(), StringComparison.Ordinal) ||
+                after.StartsWith("/\\".AsSpan(), StringComparison.Ordinal))
             {
                 return true;
             }
@@ -336,12 +342,12 @@ public static class XmlPathConfinement
         if (IsUncOrRemotePath(fullRoot.AsSpan()))
             return new XmlPathConfinementResult(XmlPathConfinementStatus.UncPath);
 
-        XmlPathConfinementResult resolved = ResolveCanonicalPath(fullRoot, out int hops);
+        XmlPathConfinementResult resolved = ResolveCanonicalPath(fullRoot, out bool resolvedTerminalSymlink);
         if (!resolved.IsValid)
             return resolved;
 
         string canonical = TrimTrailingSeparator(resolved.CanonicalPath!);
-        if (hops > 0 && !Directory.Exists(canonical))
+        if (resolvedTerminalSymlink && !Directory.Exists(canonical))
             return new XmlPathConfinementResult(XmlPathConfinementStatus.SymlinkDetected);
 
         if (requireExists && !Directory.Exists(canonical))
@@ -423,13 +429,17 @@ public static class XmlPathConfinement
                 if (!check.IsValid)
                     return check;
             }
-            else if (TryGetLinkTarget(prefix, out _, out XmlPathConfinementStatus targetErr) is not null)
+            else
             {
-                sawSymlink = true;
-            }
-            else if (targetErr != XmlPathConfinementStatus.Ok)
-            {
-                return new XmlPathConfinementResult(targetErr, OffendingSegment: seg);
+                string? linkTarget = TryGetLinkTarget(prefix, out bool isNonLinkReparse, out XmlPathConfinementStatus targetErr);
+                if (targetErr != XmlPathConfinementStatus.Ok)
+                    return new XmlPathConfinementResult(targetErr, OffendingSegment: seg);
+
+                if (isNonLinkReparse)
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.ReparsePointDetected, OffendingSegment: seg);
+
+                if (linkTarget is not null)
+                    sawSymlink = true;
             }
         }
 
@@ -496,18 +506,13 @@ public static class XmlPathConfinement
                 pathPart.AsSpan(),
                 scheme.Length,
                 allowWindowsDriveSlash: OperatingSystem.IsWindows() && options.AllowAbsolutePathsWithinRoot,
+                options.PercentEncodingPolicy,
                 out string? unwrapped);
             if (unwrapStatus != XmlVirtualPathStatus.Ok)
                 return new XmlPathConfinementResult(MapVirtualStatus(unwrapStatus));
 
             pathPart = unwrapped!;
             unwrappedFileUri = true;
-
-            if (HasControlCharacters(pathPart.AsSpan()))
-                return new XmlPathConfinementResult(XmlPathConfinementStatus.ControlCharacter);
-
-            if (IsUncOrRemotePath(pathPart.AsSpan()))
-                return new XmlPathConfinementResult(ClassifyUncOrRemote(pathPart.AsSpan()));
         }
 
         if (!unwrappedFileUri)
@@ -518,25 +523,25 @@ public static class XmlPathConfinement
                 out pathPart);
             if (pctStatus != XmlVirtualPathStatus.Ok)
                 return new XmlPathConfinementResult(MapVirtualStatus(pctStatus));
+        }
 
-            if (options.PercentEncodingPolicy == XmlPercentEncodingPolicy.DecodeAndValidate)
+        if (unwrappedFileUri || options.PercentEncodingPolicy == XmlPercentEncodingPolicy.DecodeAndValidate)
+        {
+            if (HasControlCharacters(pathPart.AsSpan()))
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.ControlCharacter);
+
+            if (IsUncOrRemotePath(pathPart.AsSpan()))
+                return new XmlPathConfinementResult(ClassifyUncOrRemote(pathPart.AsSpan()));
+
+            if (IsWindowsDrivePrefix(pathPart.AsSpan()))
             {
-                if (HasControlCharacters(pathPart.AsSpan()))
-                    return new XmlPathConfinementResult(XmlPathConfinementStatus.ControlCharacter);
-
-                if (IsUncOrRemotePath(pathPart.AsSpan()))
-                    return new XmlPathConfinementResult(ClassifyUncOrRemote(pathPart.AsSpan()));
-
-                if (IsWindowsDrivePrefix(pathPart.AsSpan()))
-                {
-                    bool isAbsoluteDrive = pathPart.Length >= 3 && pathPart[2] is '\\' or '/';
-                    if (!isAbsoluteDrive || !options.AllowAbsolutePathsWithinRoot)
-                        return new XmlPathConfinementResult(XmlPathConfinementStatus.DrivePrefix);
-                }
-
-                if (TryGetUriScheme(pathPart.AsSpan(), out _))
-                    return new XmlPathConfinementResult(XmlPathConfinementStatus.UriScheme);
+                bool isAbsoluteDrive = pathPart.Length >= 3 && pathPart[2] is '\\' or '/';
+                if (!isAbsoluteDrive || !options.AllowAbsolutePathsWithinRoot)
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.DrivePrefix);
             }
+
+            if (TryGetUriScheme(pathPart.AsSpan(), out _))
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.UriScheme);
         }
 
         if (!options.AllowBackslashes && pathPart.Contains('\\', StringComparison.Ordinal))
@@ -566,13 +571,7 @@ public static class XmlPathConfinement
             }
             else
             {
-                string fullInput = Path.GetFullPath(pathPart);
-                if (!IsWithinRootWithValues(fullInput, rootWithSep, rootNoSep))
-                    return new XmlPathConfinementResult(XmlPathConfinementStatus.EscapesRoot);
-
-                relativeToRoot = fullInput.Length <= rootNoSep.Length
-                    ? string.Empty
-                    : fullInput[rootWithSep.Length..];
+                return WalkAbsoluteAndVerifyWithinRoot(rootNoSep, rootWithSep, pathPart, options);
             }
         }
         else
@@ -587,6 +586,7 @@ public static class XmlPathConfinement
         ReadOnlySpan<char> uri,
         int schemeLength,
         bool allowWindowsDriveSlash,
+        XmlPercentEncodingPolicy percentPolicy,
         out string? unwrapped)
     {
         unwrapped = null;
@@ -613,9 +613,13 @@ public static class XmlPathConfinement
             rawPath = afterScheme;
         }
 
+        XmlPercentEncodingPolicy effectivePolicy = percentPolicy == XmlPercentEncodingPolicy.RejectAll
+            ? XmlPercentEncodingPolicy.RejectAll
+            : XmlPercentEncodingPolicy.DecodeAndValidate;
+
         XmlVirtualPathStatus pctStatus = XmlVirtualPath.ValidateAndOptionallyDecodePercentEncoding(
             rawPath.ToString(),
-            XmlPercentEncodingPolicy.DecodeAndValidate,
+            effectivePolicy,
             out string decoded);
         if (pctStatus != XmlVirtualPathStatus.Ok)
             return pctStatus;
@@ -720,6 +724,9 @@ public static class XmlPathConfinement
                 if (++symlinkHops > MaxSymlinkHops)
                     return new XmlPathConfinementResult(XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded, OffendingSegment: seg);
 
+                if (HasControlCharacters(linkTarget.AsSpan()))
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.ControlCharacter, OffendingSegment: seg);
+
                 if (IsUncOrRemotePath(linkTarget.AsSpan()))
                     return new XmlPathConfinementResult(XmlPathConfinementStatus.UncPath, OffendingSegment: seg);
 
@@ -815,9 +822,131 @@ public static class XmlPathConfinement
         }
     }
 
-    private static XmlPathConfinementResult ResolveCanonicalPath(string fullPath, out int symlinkHops)
+    private static XmlPathConfinementResult WalkAbsoluteAndVerifyWithinRoot(
+        string rootNoSep,
+        string rootWithSep,
+        string absolutePath,
+        XmlPathConfinementOptions options)
     {
-        symlinkHops = 0;
+        string osRoot = Path.GetPathRoot(absolutePath) ?? string.Empty;
+        if (osRoot.Length == 0)
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.AbsolutePath);
+
+        var pending = new Stack<(string Segment, bool FromSymlink)>();
+        PushSegmentsReversed(pending, absolutePath[osRoot.Length..], options.AllowBackslashes, fromSymlink: false, out bool hadEmptySegment);
+        if (hadEmptySegment && !options.AllowEmptySegments)
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.InvalidSegment);
+
+        string current = osRoot;
+        int symlinkHops = 0;
+        bool sawUserSymlink = false;
+
+        while (pending.Count > 0)
+        {
+            (string seg, bool fromSymlink) = pending.Pop();
+            if (seg.Length == 0)
+            {
+                if (!options.AllowEmptySegments)
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.InvalidSegment);
+                continue;
+            }
+
+            if (string.Equals(seg, ".", StringComparison.Ordinal))
+            {
+                if (!options.AllowDotSegments)
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.InvalidSegment, OffendingSegment: seg);
+                continue;
+            }
+
+            if (string.Equals(seg, "..", StringComparison.Ordinal))
+            {
+                if (!fromSymlink && (!options.AllowParentTraversalWithinRoot || sawUserSymlink))
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.ParentTraversal, OffendingSegment: seg);
+
+                string? parent = Path.GetDirectoryName(current);
+                if (fromSymlink && IsWithinRootWithValues(current, rootWithSep, rootNoSep) &&
+                    (parent is null || !IsWithinRootWithValues(parent, rootWithSep, rootNoSep)))
+                {
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.SymlinkDetected, OffendingSegment: seg);
+                }
+
+                current = parent ?? osRoot;
+                continue;
+            }
+
+            bool insideRoot = IsWithinRootWithValues(current, rootWithSep, rootNoSep);
+            if (insideRoot && options.RejectColonInSegments && seg.Contains(':', StringComparison.Ordinal))
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.DrivePrefix, OffendingSegment: seg);
+
+            string candidate = Path.Join(current, seg);
+            if (!options.AllowDescendantSymlinks)
+            {
+                XmlPathConfinementResult check = InspectPathNoFollowCore(candidate, seg);
+                if (!check.IsValid)
+                    return check;
+
+                current = candidate;
+                continue;
+            }
+
+            string? linkTarget = TryGetLinkTarget(candidate, out bool isNonLinkReparse, out XmlPathConfinementStatus inspectError);
+            if (inspectError != XmlPathConfinementStatus.Ok)
+                return new XmlPathConfinementResult(inspectError, OffendingSegment: seg);
+
+            if (linkTarget is not null)
+            {
+                if (!fromSymlink)
+                    sawUserSymlink = true;
+
+                if (++symlinkHops > MaxSymlinkHops)
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded, OffendingSegment: seg);
+
+                if (HasControlCharacters(linkTarget.AsSpan()))
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.ControlCharacter, OffendingSegment: seg);
+
+                if (IsUncOrRemotePath(linkTarget.AsSpan()))
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.UncPath, OffendingSegment: seg);
+
+                if (Path.IsPathRooted(linkTarget))
+                {
+                    string targetRoot = Path.GetPathRoot(linkTarget) ?? osRoot;
+                    string normalizedTarget = linkTarget.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+                    if (insideRoot && !IsWithinRootWithValues(normalizedTarget, rootWithSep, rootNoSep))
+                        return new XmlPathConfinementResult(XmlPathConfinementStatus.SymlinkDetected, OffendingSegment: seg);
+
+                    current = targetRoot;
+                    PushSegmentsReversed(pending, normalizedTarget[targetRoot.Length..], allowBackslashes: true, fromSymlink: true, out _);
+                }
+                else
+                {
+                    PushSegmentsReversed(pending, linkTarget, allowBackslashes: true, fromSymlink: true, out _);
+                }
+
+                continue;
+            }
+
+            if (isNonLinkReparse)
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.ReparsePointDetected, OffendingSegment: seg);
+
+            current = candidate;
+        }
+
+        string verified = Path.GetFullPath(current);
+        if (string.Equals(verified, rootNoSep, s_pathComparison))
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.EmptyPath);
+
+        if (!verified.StartsWith(rootWithSep, s_pathComparison))
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.EscapesRoot);
+
+        string rel = verified[rootWithSep.Length..];
+        string normalizedRel = Path.DirectorySeparatorChar == '/' ? rel : rel.Replace('\\', '/');
+        return new XmlPathConfinementResult(XmlPathConfinementStatus.Ok, verified, normalizedRel);
+    }
+
+    private static XmlPathConfinementResult ResolveCanonicalPath(string fullPath, out bool resolvedTerminalSymlink)
+    {
+        int symlinkHops = 0;
+        resolvedTerminalSymlink = false;
         string osRoot = Path.GetPathRoot(fullPath) ?? string.Empty;
         if (osRoot.Length == 0)
             return new XmlPathConfinementResult(XmlPathConfinementStatus.EmptyPath);
@@ -828,7 +957,7 @@ public static class XmlPathConfinement
 
         while (pending.Count > 0)
         {
-            (string seg, _) = pending.Pop();
+            (string seg, bool fromSymlink) = pending.Pop();
             if (seg.Length == 0 || string.Equals(seg, ".", StringComparison.Ordinal))
                 continue;
 
@@ -848,9 +977,13 @@ public static class XmlPathConfinement
                 if (++symlinkHops > MaxSymlinkHops)
                     return new XmlPathConfinementResult(XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded, OffendingSegment: seg);
 
+                if (HasControlCharacters(target.AsSpan()))
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.ControlCharacter, OffendingSegment: seg);
+
                 if (IsUncOrRemotePath(target.AsSpan()))
                     return new XmlPathConfinementResult(XmlPathConfinementStatus.UncPath, OffendingSegment: seg);
 
+                resolvedTerminalSymlink = true;
                 if (Path.IsPathRooted(target))
                 {
                     string targetRoot = Path.GetPathRoot(target) ?? osRoot;
@@ -869,6 +1002,17 @@ public static class XmlPathConfinement
                 return new XmlPathConfinementResult(XmlPathConfinementStatus.ReparsePointDetected, OffendingSegment: seg);
 
             current = candidate;
+
+            // Detect dangling symlink ancestors when transitioning from a symlink expansion to a non-symlink child segment.
+            if (fromSymlink)
+            {
+                if (pending.Count > 0 && !pending.Peek().FromSymlink && !Directory.Exists(current))
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.SymlinkDetected, OffendingSegment: seg);
+            }
+            else
+            {
+                resolvedTerminalSymlink = false;
+            }
         }
 
         string canonical = Path.GetFullPath(current);

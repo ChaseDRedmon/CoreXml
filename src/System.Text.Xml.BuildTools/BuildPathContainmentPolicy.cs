@@ -83,15 +83,15 @@ public sealed class BuildPathContainmentException : InvalidOperationException
 /// </summary>
 public sealed class BuildPathContainmentPolicy
 {
-    // AllowQuery/AllowFragment stay enabled because EvaluateGlobPattern delegates to ValidateLexical
-    // and NuSpec glob patterns may contain '?' wildcards.
+    // AllowQuery and AllowLiteralHash stay enabled because BuildTools treats '#' as a literal
+    // filename character (not a URI fragment) and EvaluateGlobPattern allows '?' wildcards.
     private static readonly XmlVirtualPathOptions s_lexicalOptions = new()
     {
         AllowBackslashes = true,
         AllowDotSegments = true,
         AllowEmptySegments = true,
         AllowQuery = true,
-        AllowFragment = true,
+        AllowLiteralHash = true,
         PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
     };
 

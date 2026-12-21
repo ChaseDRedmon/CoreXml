@@ -24,7 +24,7 @@ internal static class XmlCatalogPathGuard
         AllowEmptySegments = true,
         AllowParentTraversalWithinBase = true,
         AllowAbsolutePath = true,
-        AllowFragment = true,
+        AllowLiteralHash = true,
         AllowQuery = true,
         AllowFileUri = true,
         PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
