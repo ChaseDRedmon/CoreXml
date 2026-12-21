@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Xml.Dom;
 using System.Text.Xml.Linking;
 
@@ -230,6 +231,8 @@ public sealed class XdtSchema
 /// </summary>
 public static class XdtDimensionValidator
 {
+    private static readonly HashSet<XmlExpandedName> EmptyDimensionSet = [];
+
     /// <summary>Validates <paramref name="instance"/> against <paramref name="schema"/>.</summary>
     public static XdtValidationResult Validate(XbrlInstance instance, XdtSchema schema)
     {
@@ -317,41 +320,57 @@ public static class XdtDimensionValidator
         }
 
         // 2. Validate each fact's context against matching all / notAll hypercubes.
-        var rulesByConcept = new Dictionary<XmlExpandedName, List<XdtPrimaryItemRule>>();
+        var rulesByConcept = new Dictionary<XmlExpandedName, (List<XdtPrimaryItemRule>? All, List<XdtPrimaryItemRule>? NotAll)>();
         foreach (XdtPrimaryItemRule rule in schema.PrimaryItemRules)
         {
-            if (!rulesByConcept.TryGetValue(rule.Concept, out List<XdtPrimaryItemRule>? list))
-            {
-                list = [];
-                rulesByConcept[rule.Concept] = list;
-            }
-            list.Add(rule);
+            ref (List<XdtPrimaryItemRule>? All, List<XdtPrimaryItemRule>? NotAll) bucket =
+                ref CollectionsMarshal.GetValueRefOrAddDefault(rulesByConcept, rule.Concept, out _);
+            if (rule.IsAll)
+                (bucket.All ??= []).Add(rule);
+            else
+                (bucket.NotAll ??= []).Add(rule);
         }
+
+        var contextDimCache = new Dictionary<string, (HashSet<XmlExpandedName> Segment, HashSet<XmlExpandedName> Scenario)>(StringComparer.Ordinal);
+        var hypercubeDimCache = new Dictionary<XdtHypercube, HashSet<XmlExpandedName>>(ReferenceEqualityComparer.Instance);
 
         foreach (XbrlFact fact in instance.Facts)
         {
             if (fact.ContextRef is null || !instance.Contexts.TryGetValue(fact.ContextRef, out XbrlContext? ctx))
                 continue;
-            if (!rulesByConcept.TryGetValue(fact.Name, out List<XdtPrimaryItemRule>? rules))
+            if (!rulesByConcept.TryGetValue(fact.Name, out (List<XdtPrimaryItemRule>? All, List<XdtPrimaryItemRule>? NotAll) conceptRules))
                 continue;
 
-            var segDimSet = new HashSet<XmlExpandedName>();
-            foreach (XbrlDimensionMember d in ctx.Entity.SegmentDimensions)
-                segDimSet.Add(d.Dimension);
+            ref (HashSet<XmlExpandedName> Segment, HashSet<XmlExpandedName> Scenario) dims =
+                ref CollectionsMarshal.GetValueRefOrAddDefault(contextDimCache, ctx.Id, out bool dimsCached);
+            if (!dimsCached)
+            {
+                HashSet<XmlExpandedName> segDims = EmptyDimensionSet;
+                if (ctx.Entity.SegmentDimensions.Count > 0)
+                {
+                    segDims = new HashSet<XmlExpandedName>(ctx.Entity.SegmentDimensions.Count);
+                    foreach (XbrlDimensionMember d in ctx.Entity.SegmentDimensions)
+                        segDims.Add(d.Dimension);
+                }
 
-            var scenDimSet = new HashSet<XmlExpandedName>();
-            foreach (XbrlDimensionMember d in ctx.ScenarioDimensions)
-                scenDimSet.Add(d.Dimension);
+                HashSet<XmlExpandedName> scenDims = EmptyDimensionSet;
+                if (ctx.ScenarioDimensions.Count > 0)
+                {
+                    scenDims = new HashSet<XmlExpandedName>(ctx.ScenarioDimensions.Count);
+                    foreach (XbrlDimensionMember d in ctx.ScenarioDimensions)
+                        scenDims.Add(d.Dimension);
+                }
 
-            var allRules = rules.Where(static r => r.IsAll).ToList();
-            var notAllRules = rules.Where(static r => !r.IsAll).ToList();
+                dims = (segDims, scenDims);
+            }
 
-            if (allRules.Count > 0)
+            if (conceptRules.All is { Count: > 0 } allRules)
             {
                 bool matchedAnyAll = false;
                 foreach (XdtPrimaryItemRule allRule in allRules)
                 {
-                    if (MatchesHypercube(allRule, segDimSet, scenDimSet, schema.Dimensions, out _))
+                    HashSet<XmlExpandedName> hcDimSet = GetOrBuildHypercubeDimensions(hypercubeDimCache, allRule.Hypercube);
+                    if (MatchesHypercube(allRule, dims.Segment, dims.Scenario, hcDimSet, schema.Dimensions, out _))
                     {
                         matchedAnyAll = true;
                         break;
@@ -361,7 +380,8 @@ public static class XdtDimensionValidator
                 if (!matchedAnyAll)
                 {
                     XdtPrimaryItemRule primary = allRules[0];
-                    _ = MatchesHypercube(primary, segDimSet, scenDimSet, schema.Dimensions, out string reason);
+                    HashSet<XmlExpandedName> primaryHcDims = GetOrBuildHypercubeDimensions(hypercubeDimCache, primary.Hypercube);
+                    _ = MatchesHypercube(primary, dims.Segment, dims.Scenario, primaryHcDims, schema.Dimensions, out string reason);
                     findings.Add(new XdtValidationFinding(
                         "STX_XDT_ALL_HYPERCUBE",
                         ctx.Id,
@@ -371,16 +391,20 @@ public static class XdtDimensionValidator
                 }
             }
 
-            foreach (XdtPrimaryItemRule notAllRule in notAllRules)
+            if (conceptRules.NotAll is { Count: > 0 } notAllRules)
             {
-                if (MatchesHypercube(notAllRule, segDimSet, scenDimSet, schema.Dimensions, out _))
+                foreach (XdtPrimaryItemRule notAllRule in notAllRules)
                 {
-                    findings.Add(new XdtValidationFinding(
-                        "STX_XDT_NOT_ALL_HYPERCUBE",
-                        ctx.Id,
-                        fact.Name,
-                        null,
-                        $"Fact '{fact.Name.Name}' in context '{ctx.Id}' is excluded by 'notAll' hypercube '{notAllRule.Hypercube.Name.Name}'."));
+                    HashSet<XmlExpandedName> hcDimSet = GetOrBuildHypercubeDimensions(hypercubeDimCache, notAllRule.Hypercube);
+                    if (MatchesHypercube(notAllRule, dims.Segment, dims.Scenario, hcDimSet, schema.Dimensions, out _))
+                    {
+                        findings.Add(new XdtValidationFinding(
+                            "STX_XDT_NOT_ALL_HYPERCUBE",
+                            ctx.Id,
+                            fact.Name,
+                            null,
+                            $"Fact '{fact.Name.Name}' in context '{ctx.Id}' is excluded by 'notAll' hypercube '{notAllRule.Hypercube.Name.Name}'."));
+                    }
                 }
             }
         }
@@ -388,10 +412,23 @@ public static class XdtDimensionValidator
         return new XdtValidationResult(findings.Count == 0, findings);
     }
 
+    private static HashSet<XmlExpandedName> GetOrBuildHypercubeDimensions(
+        Dictionary<XdtHypercube, HashSet<XmlExpandedName>> cache,
+        XdtHypercube hypercube)
+    {
+        if (hypercube.Dimensions.Count == 0)
+            return EmptyDimensionSet;
+        ref HashSet<XmlExpandedName>? cached = ref CollectionsMarshal.GetValueRefOrAddDefault(cache, hypercube, out bool exists);
+        if (!exists)
+            cached = new HashSet<XmlExpandedName>(hypercube.Dimensions);
+        return cached!;
+    }
+
     private static bool MatchesHypercube(
         XdtPrimaryItemRule rule,
         HashSet<XmlExpandedName> segmentDims,
         HashSet<XmlExpandedName> scenarioDims,
+        HashSet<XmlExpandedName> hcDimSet,
         IReadOnlyDictionary<XmlExpandedName, XdtDimensionDefinition> definitions,
         out string reason)
     {
@@ -400,7 +437,6 @@ public static class XdtDimensionValidator
         HashSet<XmlExpandedName> targetDims = isScenario ? scenarioDims : segmentDims;
         HashSet<XmlExpandedName> otherDims = isScenario ? segmentDims : scenarioDims;
         XdtHypercube hypercube = rule.Hypercube;
-        var hcDimSet = new HashSet<XmlExpandedName>(hypercube.Dimensions);
 
         foreach (XmlExpandedName wrongContainerDim in otherDims)
         {

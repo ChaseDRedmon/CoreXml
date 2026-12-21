@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text.Xml.Dom;
 
@@ -482,30 +483,61 @@ public static class InlineXbrlExtractor
         if (!IsKnownIxtNamespace(format.Namespace))
             throw new XbrlException(XbrlFailureKind.InvalidFormat, "STX_IXBRL_UNKNOWN_FORMAT_NS", $"Unsupported ixt format namespace '{format.Namespace}'.");
 
-        string text = raw.Trim();
-        switch (format.Name)
+        return format.Name switch
         {
-            case "numdotdecimal" or "num-dot-decimal":
-                return text.Replace(",", string.Empty, StringComparison.Ordinal)
-                           .Replace(" ", string.Empty, StringComparison.Ordinal)
-                           .Replace("\u00A0", string.Empty, StringComparison.Ordinal);
-            case "numcommadecimal" or "num-comma-decimal":
-                return text.Replace(".", string.Empty, StringComparison.Ordinal)
-                           .Replace(" ", string.Empty, StringComparison.Ordinal)
-                           .Replace("\u00A0", string.Empty, StringComparison.Ordinal)
-                           .Replace(',', '.');
-            case "numdash" or "fixedzero" or "fixed-zero":
-                return "0";
-            case "numdotcomma":
-                return text.Replace(".", string.Empty, StringComparison.Ordinal).Replace(',', '.');
-            case "numcommadot":
-                return text.Replace(",", string.Empty, StringComparison.Ordinal);
-            case "numspacedot":
-                return text.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("\u00A0", string.Empty, StringComparison.Ordinal);
-            case "numspacecomma":
-                return text.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("\u00A0", string.Empty, StringComparison.Ordinal).Replace(',', '.');
-            default:
-                throw new XbrlException(XbrlFailureKind.InvalidFormat, "STX_IXBRL_UNKNOWN_FORMAT", $"Unsupported numeric ixt format '{format.Name}'.");
+            "numdotdecimal" or "num-dot-decimal" => TransformNumeric(raw, ',', ' ', '\u00A0'),
+            "numcommadecimal" or "num-comma-decimal" => TransformNumeric(raw, '.', ' ', '\u00A0', ',', '.'),
+            "numdash" or "fixedzero" or "fixed-zero" => "0",
+            "numdotcomma" => TransformNumeric(raw, '.', replaceFrom: ',', replaceTo: '.'),
+            "numcommadot" => TransformNumeric(raw, ','),
+            "numspacedot" => TransformNumeric(raw, ' ', '\u00A0'),
+            "numspacecomma" => TransformNumeric(raw, ' ', '\u00A0', replaceFrom: ',', replaceTo: '.'),
+            _ => throw new XbrlException(XbrlFailureKind.InvalidFormat, "STX_IXBRL_UNKNOWN_FORMAT", $"Unsupported numeric ixt format '{format.Name}'."),
+        };
+    }
+
+    private static string TransformNumeric(string raw, char strip1, char strip2 = '\0', char strip3 = '\0', char replaceFrom = '\0', char replaceTo = '\0')
+    {
+        ReadOnlySpan<char> trimmed = raw.AsSpan().Trim();
+        bool needsChange = false;
+        for (int i = 0; i < trimmed.Length; i++)
+        {
+            char c = trimmed[i];
+            if (c == strip1 ||
+                (strip2 != '\0' && c == strip2) ||
+                (strip3 != '\0' && c == strip3) ||
+                (replaceFrom != '\0' && c == replaceFrom))
+            {
+                needsChange = true;
+                break;
+            }
+        }
+
+        if (!needsChange)
+            return trimmed.Length == raw.Length ? raw : new string(trimmed);
+
+        char[]? rented = trimmed.Length > 128 ? ArrayPool<char>.Shared.Rent(trimmed.Length) : null;
+        try
+        {
+            Span<char> dest = rented is not null ? rented.AsSpan(0, trimmed.Length) : stackalloc char[128];
+            int written = 0;
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                char c = trimmed[i];
+                if (c == strip1 ||
+                    (strip2 != '\0' && c == strip2) ||
+                    (strip3 != '\0' && c == strip3))
+                {
+                    continue;
+                }
+                dest[written++] = (replaceFrom != '\0' && c == replaceFrom) ? replaceTo : c;
+            }
+            return new string(dest[..written]);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
