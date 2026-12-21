@@ -715,7 +715,11 @@ System.Text.Xml.Utf8XmlReader.TryGetDouble(out double value) -> bool
 System.Text.Xml.Utf8XmlReader.TryGetGuid(out System.Guid value) -> bool
 System.Text.Xml.Utf8XmlReader.TryGetInt32(out int value) -> bool
 System.Text.Xml.Utf8XmlReader.TryGetInt64(out long value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetLocalNameRange(out int start, out int length) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetNameRange(out int start, out int length) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetPrefixRange(out int start, out int length) -> bool
 System.Text.Xml.Utf8XmlReader.TryGetTimeSpan(out System.TimeSpan value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetValueRange(out int start, out int length) -> bool
 System.Text.Xml.Utf8XmlReader.TrySkip() -> bool
 System.Text.Xml.Utf8XmlReader.Utf8XmlReader() -> void
 System.Text.Xml.Utf8XmlReader.Utf8XmlReader(System.Buffers.ReadOnlySequence<byte> xmlData, bool isFinalBlock = true, System.Text.Xml.Utf8XmlReaderState state = default(System.Text.Xml.Utf8XmlReaderState)) -> void
@@ -745,6 +749,21 @@ System.Text.Xml.Utf8XmlReaderState
 System.Text.Xml.Utf8XmlReaderState.Options.get -> System.Text.Xml.Utf8XmlReaderOptions
 System.Text.Xml.Utf8XmlReaderState.Utf8XmlReaderState() -> void
 System.Text.Xml.Utf8XmlReaderState.Utf8XmlReaderState(System.Text.Xml.Utf8XmlReaderOptions options = default(System.Text.Xml.Utf8XmlReaderOptions)) -> void
+System.Text.Xml.Utf8XmlStreamBuffer
+System.Text.Xml.Utf8XmlStreamBuffer.Advance(int consumed) -> void
+System.Text.Xml.Utf8XmlStreamBuffer.Buffer.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.Utf8XmlStreamBuffer.BufferCapacity.get -> int
+System.Text.Xml.Utf8XmlStreamBuffer.BufferOffset.get -> int
+System.Text.Xml.Utf8XmlStreamBuffer.BytesRead.get -> long
+System.Text.Xml.Utf8XmlStreamBuffer.Dispose() -> void
+System.Text.Xml.Utf8XmlStreamBuffer.GetRetainedSlice(int start, int length) -> System.ReadOnlySpan<byte>
+System.Text.Xml.Utf8XmlStreamBuffer.IsBufferLimitReached.get -> bool
+System.Text.Xml.Utf8XmlStreamBuffer.IsEndOfStream.get -> bool
+System.Text.Xml.Utf8XmlStreamBuffer.MaxBufferBytes.get -> int
+System.Text.Xml.Utf8XmlStreamBuffer.TryFill() -> bool
+System.Text.Xml.Utf8XmlStreamBuffer.TryFill(int minBytes) -> bool
+System.Text.Xml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.IO.Stream! stream, int initialBufferSize = 65536, int maxBufferBytes = 16777216, bool leaveOpen = true, bool zeroBuffersOnDispose = false) -> void
+System.Text.Xml.Utf8XmlStreamBuffer.ZeroBuffersOnDispose.get -> bool
 System.Text.Xml.Utf8XmlStreamWriter
 System.Text.Xml.Utf8XmlStreamWriter.AttributeAsync(System.Text.Xml.XmlEncodedText name, System.Text.Xml.XmlEncodedText value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 System.Text.Xml.Utf8XmlStreamWriter.AttributeAsync(System.Text.Xml.XmlEncodedText name, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask

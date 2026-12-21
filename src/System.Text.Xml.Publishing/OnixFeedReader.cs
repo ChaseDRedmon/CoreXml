@@ -128,20 +128,14 @@ public sealed class OnixFeedReader : IDisposable
         "93", "94", "95", "96", "97", "98", "99",
     };
 
-    private readonly Stream _stream;
-    private readonly bool _leaveOpen;
+    private readonly Utf8XmlStreamBuffer _streamBuffer;
     private readonly OnixFeedReaderOptions _options;
     private readonly Utf8XmlReaderOptions _xmlOptions;
-    private byte[] _buffer;
-    private int _offset;
-    private int _count;
-    private bool _eof;
     private bool _disposed;
     private bool _rootEntered;
     private bool _rootClosed;
     private bool _sawHeader;
     private bool _hasLookahead;
-    private long _bytesRead;
     private long _productCount;
     private Utf8XmlReaderState _state;
 
@@ -157,14 +151,12 @@ public sealed class OnixFeedReader : IDisposable
 
     private OnixFeedReader(Stream stream, OnixFeedReaderOptions options, bool leaveOpen)
     {
-        _stream = stream;
-        _leaveOpen = leaveOpen;
         _options = options;
         _xmlOptions = new Utf8XmlReaderOptions
         {
             MaxDepth = options.MaxDepth,
         };
-        _buffer = ArrayPool<byte>.Shared.Rent(options.BufferSize);
+        _streamBuffer = new Utf8XmlStreamBuffer(stream, options.BufferSize, options.MaxBufferedTokenBytes, leaveOpen);
         _state = new Utf8XmlReaderState(_xmlOptions);
     }
 
@@ -178,7 +170,7 @@ public sealed class OnixFeedReader : IDisposable
     public long ProductCount => _productCount;
 
     /// <summary>Gets the total number of raw bytes read from the underlying stream.</summary>
-    public long BytesRead => _bytesRead;
+    public long BytesRead => _streamBuffer.BytesRead;
 
     /// <summary>Opens a streaming <see cref="OnixFeedReader"/> over <paramref name="stream"/> with DTD/XXE prohibited.</summary>
     public static OnixFeedReader Open(Stream stream, OnixFeedReaderOptions? options = null, bool leaveOpen = false)
@@ -270,13 +262,7 @@ public sealed class OnixFeedReader : IDisposable
             return;
 
         _disposed = true;
-        byte[] buf = _buffer;
-        _buffer = [];
-        if (buf.Length > 0)
-            ArrayPool<byte>.Shared.Return(buf);
-
-        if (!_leaveOpen)
-            _stream.Dispose();
+        _streamBuffer.Dispose();
     }
 
     private void EnterRootElement()
@@ -822,36 +808,31 @@ public sealed class OnixFeedReader : IDisposable
 
         while (true)
         {
-            if (_count == 0 && !_eof)
+            if (_streamBuffer.Buffer.IsEmpty && !_streamBuffer.IsEndOfStream)
                 FillBuffer();
 
-            if (_count == 0 && _eof)
+            if (_streamBuffer.Buffer.IsEmpty && _streamBuffer.IsEndOfStream)
             {
                 _tokenType = XmlTokenType.None;
                 return false;
             }
 
-            var reader = new Utf8XmlReader(_buffer.AsSpan(_offset, _count), _eof, _state);
+            var reader = new Utf8XmlReader(_streamBuffer.Buffer, _streamBuffer.IsEndOfStream, _state);
             try
             {
                 if (reader.Read())
                 {
-                    int tokenBase = _offset;
+                    int tokenBase = _streamBuffer.BufferOffset;
                     int consumed = (int)reader.BytesConsumed;
                     _state = reader.CurrentState;
                     _tokenType = reader.TokenType;
                     _currentDepth = reader.CurrentDepth;
                     _valueIsEscaped = reader.ValueIsEscaped;
 
-                    ReadOnlySpan<byte> bufSpan = _buffer.AsSpan(tokenBase, _count);
-                    _localStart = GetSliceOffset(bufSpan, reader.LocalNameSpan, tokenBase, out _localLen);
-                    _valueStart = GetSliceOffset(bufSpan, reader.ValueSpan, tokenBase, out _valueLen);
+                    _localStart = reader.TryGetLocalNameRange(out int localRel, out _localLen) && _localLen > 0 ? tokenBase + localRel : 0;
+                    _valueStart = reader.TryGetValueRange(out int valueRel, out _valueLen) && _valueLen > 0 ? tokenBase + valueRel : 0;
 
-                    _offset += consumed;
-                    _count -= consumed;
-                    if (_count == 0)
-                        _offset = 0;
-
+                    _streamBuffer.Advance(consumed);
                     return true;
                 }
 
@@ -860,8 +841,7 @@ public sealed class OnixFeedReader : IDisposable
                 if (partialConsumed > 0)
                 {
                     _state = reader.CurrentState;
-                    _offset += partialConsumed;
-                    _count -= partialConsumed;
+                    _streamBuffer.Advance(partialConsumed);
                 }
             }
             catch (XmlProcessingException ex)
@@ -889,7 +869,7 @@ public sealed class OnixFeedReader : IDisposable
                 throw new PublishingException(kind, $"Rejected ONIX XML: {ex.Message}", innerException: ex);
             }
 
-            if (_eof)
+            if (_streamBuffer.IsEndOfStream)
                 throw new PublishingException(PublishingFailureKind.InvalidXml, "Unexpected end of ONIX XML stream.");
 
             FillBuffer();
@@ -898,60 +878,19 @@ public sealed class OnixFeedReader : IDisposable
 
     private void FillBuffer()
     {
-        if (_offset > 0 && _count > 0)
+        if (!_streamBuffer.TryFill() && _streamBuffer.IsBufferLimitReached)
         {
-            Buffer.BlockCopy(_buffer, _offset, _buffer, 0, _count);
-            _offset = 0;
+            throw new PublishingException(
+                PublishingFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"ONIX XML token exceeded MaxBufferedTokenBytes ({_options.MaxBufferedTokenBytes})."));
         }
-        else if (_count == 0)
-        {
-            _offset = 0;
-        }
-
-        if (_count == _buffer.Length)
-        {
-            if (_buffer.Length >= _options.MaxBufferedTokenBytes)
-            {
-                throw new PublishingException(
-                    PublishingFailureKind.LimitExceeded,
-                    string.Create(CultureInfo.InvariantCulture, $"ONIX XML token exceeded MaxBufferedTokenBytes ({_options.MaxBufferedTokenBytes})."));
-            }
-
-            int nextSize = (int)Math.Min((long)_buffer.Length * 2, _options.MaxBufferedTokenBytes);
-            byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-            Buffer.BlockCopy(_buffer, 0, grown, 0, _count);
-            ArrayPool<byte>.Shared.Return(_buffer);
-            _buffer = grown;
-        }
-
-        int read = _stream.Read(_buffer, _count, _buffer.Length - _count);
-        if (read == 0)
-        {
-            _eof = true;
-            return;
-        }
-
-        _bytesRead += read;
-        _count += read;
-    }
-
-    private static int GetSliceOffset(ReadOnlySpan<byte> window, ReadOnlySpan<byte> slice, int windowStart, out int length)
-    {
-        length = slice.Length;
-        if (slice.IsEmpty)
-            return 0;
-
-        int rel = (int)System.Runtime.CompilerServices.Unsafe.ByteOffset(
-            ref System.Runtime.InteropServices.MemoryMarshal.GetReference(window),
-            ref System.Runtime.InteropServices.MemoryMarshal.GetReference(slice));
-        return windowStart + rel;
     }
 
     private bool LocalNameEquals(ReadOnlySpan<byte> utf8) =>
-        _buffer.AsSpan(_localStart, _localLen).SequenceEqual(utf8);
+        _streamBuffer.GetRetainedSlice(_localStart, _localLen).SequenceEqual(utf8);
 
     private string GetLocalName() =>
-        _localLen == 0 ? string.Empty : Encoding.UTF8.GetString(_buffer, _localStart, _localLen);
+        _localLen == 0 ? string.Empty : Encoding.UTF8.GetString(_streamBuffer.GetRetainedSlice(_localStart, _localLen));
 
     private string GetTruncatedString()
     {
@@ -964,7 +903,7 @@ public sealed class OnixFeedReader : IDisposable
         if (_valueLen == 0)
             return string.Empty;
 
-        ReadOnlySpan<byte> raw = _buffer.AsSpan(_valueStart, _valueLen);
+        ReadOnlySpan<byte> raw = _streamBuffer.GetRetainedSlice(_valueStart, _valueLen);
         if (!_valueIsEscaped)
             return Encoding.UTF8.GetString(raw);
 

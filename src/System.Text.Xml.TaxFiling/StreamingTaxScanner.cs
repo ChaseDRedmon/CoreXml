@@ -88,12 +88,9 @@ internal static class StreamingTaxScanner
         TaxDiagnosticCollector diagnostics,
         IStreamingTaxHandler handler)
     {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(options.BufferSize);
+        using var streamBuffer = new Utf8XmlStreamBuffer(stream, options.BufferSize, MaxTokenBufferBytes, leaveOpen: true);
         var scanner = new ScannerState(options, diagnostics, handler);
-        int offset = 0;
-        int count = 0;
         int prevConsumed = -1;
-        bool eof = false;
         long totalConsumed = 0;
         var readerOptions = new Utf8XmlReaderOptions
         {
@@ -112,66 +109,33 @@ internal static class StreamingTaxScanner
             {
                 options.CancellationToken.ThrowIfCancellationRequested();
 
-                if (!eof && (count < buffer.Length / 2 || (prevConsumed == 0 && count < buffer.Length)))
+                if (!streamBuffer.IsEndOfStream &&
+                    (streamBuffer.Buffer.Length < streamBuffer.BufferCapacity / 2 || prevConsumed == 0))
                 {
-                    if (offset > 0)
-                    {
-                        Buffer.BlockCopy(buffer, offset, buffer, 0, count);
-                        offset = 0;
-                    }
-
-                    int read = stream.Read(buffer, count, buffer.Length - count);
-                    if (read == 0)
-                    {
-                        eof = true;
-                    }
-                    else
-                    {
-                        count += read;
-                    }
-                }
-                else if (!eof && count == buffer.Length && prevConsumed == 0)
-                {
-                    int nextSize = Math.Min(buffer.Length * 2, MaxTokenBufferBytes);
-                    if (nextSize <= buffer.Length)
+                    if (!streamBuffer.TryFill() && streamBuffer.IsBufferLimitReached)
                     {
                         diagnostics.Add("TAX-TOKEN-LIMIT", TaxDiagnosticSeverity.Error, totalConsumed, scanner.Depth, "/", "Single XML token exceeds maximum streaming buffer capacity.");
                         return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
                     }
-
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    Buffer.BlockCopy(buffer, offset, grown, 0, count);
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = grown;
-                    offset = 0;
-
-                    int read = stream.Read(buffer, count, buffer.Length - count);
-                    if (read == 0)
-                    {
-                        eof = true;
-                    }
-                    else
-                    {
-                        count += read;
-                    }
                 }
 
-                if (totalConsumed + count > options.MaxDocumentBytes)
+                ReadOnlySpan<byte> chunk = streamBuffer.Buffer;
+                if (totalConsumed + chunk.Length > options.MaxDocumentBytes)
                 {
                     diagnostics.Add("TAX-SIZE-LIMIT", TaxDiagnosticSeverity.Error, totalConsumed, scanner.Depth, "/", string.Create(CultureInfo.InvariantCulture, $"Stream exceeds MaxDocumentBytes ({options.MaxDocumentBytes})."));
                     return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
                 }
 
-                int consumed = ProcessChunk(buffer.AsSpan(offset, count), eof, ref state, readerOptions.Version, totalConsumed, ref scanner, out bool fatal);
+                bool eof = streamBuffer.IsEndOfStream;
+                int consumed = ProcessChunk(chunk, eof, ref state, readerOptions.Version, totalConsumed, ref scanner, out bool fatal);
                 prevConsumed = consumed;
-                offset += consumed;
-                count -= consumed;
+                streamBuffer.Advance(consumed);
                 totalConsumed += consumed;
 
                 if (fatal)
                     return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
 
-                if (eof && count == 0)
+                if (eof && streamBuffer.Buffer.IsEmpty)
                 {
                     scanner.FlushFinal(totalConsumed);
                     break;
@@ -190,7 +154,6 @@ internal static class StreamingTaxScanner
         finally
         {
             scanner.Dispose();
-            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
