@@ -590,13 +590,27 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         private static FileStream CreateSpillFile()
         {
             string tempPath = Path.Combine(Path.GetTempPath(), string.Create(CultureInfo.InvariantCulture, $"stx-mtom-{Guid.NewGuid():N}.tmp"));
+            const FileOptions options = FileOptions.DeleteOnClose | FileOptions.SequentialScan | FileOptions.Asynchronous;
+            if (!OperatingSystem.IsWindows())
+            {
+                return new FileStream(tempPath, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.ReadWrite,
+                    Share = FileShare.None,
+                    BufferSize = 64 * 1024,
+                    Options = options,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                });
+            }
+
             return new FileStream(
                 tempPath,
                 FileMode.CreateNew,
                 FileAccess.ReadWrite,
                 FileShare.None,
                 bufferSize: 64 * 1024,
-                FileOptions.DeleteOnClose | FileOptions.SequentialScan | FileOptions.Asynchronous);
+                options);
         }
 
         public byte[] ToMemoryBytes() => _mem!.ToArray();

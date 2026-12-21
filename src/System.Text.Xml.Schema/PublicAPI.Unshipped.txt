@@ -109,6 +109,8 @@ System.Text.Xml.Schema.XmlSchemaValidationDiagnostic.XmlSchemaValidationDiagnost
 System.Text.Xml.Schema.XmlSchemaValidationOptions
 System.Text.Xml.Schema.XmlSchemaValidationOptions.CollectLineInfo.get -> bool
 System.Text.Xml.Schema.XmlSchemaValidationOptions.CollectLineInfo.set -> void
+System.Text.Xml.Schema.XmlSchemaValidationOptions.MaxAttributeValueChars.get -> int
+System.Text.Xml.Schema.XmlSchemaValidationOptions.MaxAttributeValueChars.set -> void
 System.Text.Xml.Schema.XmlSchemaValidationOptions.MaxDepth.get -> int
 System.Text.Xml.Schema.XmlSchemaValidationOptions.MaxDepth.set -> void
 System.Text.Xml.Schema.XmlSchemaValidationOptions.MaxDiagnostics.get -> int

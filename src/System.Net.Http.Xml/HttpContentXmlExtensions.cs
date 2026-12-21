@@ -362,7 +362,11 @@ public static class HttpContentXmlExtensions
         // the labelled reader, keeping the usual contiguous UTF-8 path direct.
         return label is null || (!XmlEncoding.IsUtf16(detected) && !XmlEncoding.IsUtf32(detected) &&
             prefix is not [0, ..] &&
-            !(options?.AllowLatin1AndWindows1252 == true && prefix.StartsWith("<?xml"u8)));
+            prefix is not [0x4C, ..] &&
+            !((options?.AllowLatin1AndWindows1252 == true ||
+               options?.AllowAdditionalEncodings == true ||
+               options?.EncodingProvider is not null) &&
+              prefix.StartsWith("<?xml"u8)));
     }
 
     private sealed class PrefixedReadStream(byte[] prefix, int prefixLength, Stream inner) : Stream

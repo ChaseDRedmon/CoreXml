@@ -227,4 +227,74 @@ public sealed partial class XmlContentEncodingTests
             cancelAfterWrite?.Cancel();
         }
     }
+
+    [Fact]
+    public async Task M12_ExplicitUtf8Charset_MatchesRejectionAcrossFixedLengthAndChunked_ForAdditionalEncodingsProviderAndEbcdic()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+        byte[] iso88592 = Encoding.ASCII.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-2\"?><r/>");
+        byte[] iso88591 = Encoding.ASCII.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>");
+        byte[] ebcdic = Encoding.GetEncoding(37).GetBytes("<?xml version=\"1.0\" encoding=\"IBM037\"?><r/>");
+        Assert.Equal(0x4C, ebcdic[0]);
+
+        var additionalOpts = new System.Text.Xml.XmlSerializerOptions { AllowAdditionalEncodings = true };
+        var providerAdditionalOpts = new System.Text.Xml.XmlSerializerOptions
+        {
+            EncodingProvider = CodePagesEncodingProvider.Instance,
+            AllowAdditionalEncodings = true,
+        };
+        var providerLatin1Opts = new System.Text.Xml.XmlSerializerOptions
+        {
+            EncodingProvider = CodePagesEncodingProvider.Instance,
+            AllowLatin1AndWindows1252 = true,
+        };
+        var defaultOpts = new System.Text.Xml.XmlSerializerOptions();
+
+        await AssertMatchesFixedAndChunkedRejectionAsync(iso88592, additionalOpts);
+        await AssertMatchesFixedAndChunkedRejectionAsync(iso88591, providerAdditionalOpts);
+        await AssertMatchesFixedAndChunkedRejectionAsync(iso88591, providerLatin1Opts);
+        await AssertMatchesFixedAndChunkedRejectionAsync(ebcdic, defaultOpts);
+        await AssertMatchesFixedAndChunkedRejectionAsync(ebcdic, additionalOpts);
+
+        // Sanity check: valid UTF-8 with explicit charset=utf-8 still succeeds on both paths.
+        byte[] validUtf8 = "<?xml version=\"1.0\" encoding=\"utf-8\"?><r/>"u8.ToArray();
+        using var fixedValid = new ByteArrayContent(validUtf8);
+        fixedValid.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+        Assert.NotNull(await fixedValid.ReadFromXmlAsync<M12Root>(additionalOpts));
+
+        using var chunkedValid = new ChunkedContent(validUtf8);
+        chunkedValid.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+        Assert.NotNull(await chunkedValid.ReadFromXmlAsync<M12Root>(additionalOpts));
+    }
+
+    private static async Task AssertMatchesFixedAndChunkedRejectionAsync(byte[] payload, System.Text.Xml.XmlSerializerOptions options)
+    {
+        using var fixedContent = new ByteArrayContent(payload);
+        fixedContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+        Exception? fixedEx = await Record.ExceptionAsync(() => fixedContent.ReadFromXmlAsync<M12Root>(options));
+
+        using var chunkedContent = new ChunkedContent(payload);
+        chunkedContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+        Exception? chunkedEx = await Record.ExceptionAsync(() => chunkedContent.ReadFromXmlAsync<M12Root>(options));
+
+        Assert.NotNull(fixedEx);
+        Assert.NotNull(chunkedEx);
+        Assert.Equal(chunkedEx.GetType(), fixedEx.GetType());
+    }
+
+    [System.Text.Xml.Serialization.XmlRoot("r")]
+    public sealed class M12Root;
+
+    private sealed class ChunkedContent(byte[] data) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            stream.WriteAsync(data, 0, data.Length);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
 }

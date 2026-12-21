@@ -8,12 +8,28 @@ using System.Text.Xml.Internal.Reader;
 namespace System.Text.Xml;
 
 // Private raw-only policy. Structured writes do not consume these limits.
-internal sealed class RawXmlFragmentValidator
+internal sealed class RawXmlFragmentValidator : IDisposable
 {
     internal const int MaxContentLength = 1024 * 1024;
     internal const int MaxContextLength = 1024 * 1024;
     internal const int MaxBindings = 4096;
     private int _remainingWork = 16 * 1024 * 1024;
+    private Utf8XmlNamespaceResolver? _cachedUtf8Resolver;
+    private Utf8XmlStartTag? _cachedStartTag;
+    private long _cachedScopeVersion = -1;
+    private bool _cachedXml11;
+
+    public void Dispose() => InvalidateCachedResolver();
+
+    private void InvalidateCachedResolver()
+    {
+        _cachedStartTag?.Dispose();
+        _cachedStartTag = null;
+        _cachedUtf8Resolver?.Dispose();
+        _cachedUtf8Resolver = null;
+        _cachedScopeVersion = -1;
+        _cachedXml11 = false;
+    }
 
     internal void Charge(long units)
     {
@@ -164,7 +180,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
     private static void InvalidFragment() =>
         ThrowHelper.ThrowXmlProcessingException("A complete XML element-content fragment is required per raw call.");
 
-    internal static void ValidateUtf8(
+    internal void ValidateUtf8(
         ReadOnlySpan<byte> utf8XmlFragment,
         Utf8XmlNamespaceScope? scope,
         int bracketSuffix,
@@ -173,11 +189,15 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         int maxAttributes,
         bool fourthEdition,
         bool lexicalMode,
-        int maxNamespaceDeclarations = 0)
+        int maxNamespaceDeclarations = 0,
+        bool xml11 = false,
+        long scopeVersion = -1,
+        bool cacheScope = false)
     {
         // Validate in Utf8XmlReader FragmentMode with optional leading clampedBrackets (0..2 ']')
         // so ]]> split across adjacent Text / WriteRawUtf8 boundaries is still detected.
         int clampedBrackets = Math.Clamp(bracketSuffix, 0, 2);
+        Charge((long)clampedBrackets + utf8XmlFragment.Length);
         byte[]? staged = null;
         int stagedLen = 0;
         ReadOnlySpan<byte> inputSpan;
@@ -196,13 +216,39 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
 
         Utf8XmlNamespaceResolver? resolver = null;
         Utf8XmlStartTag? startTag = null;
+        bool usingCached = false;
+        bool completed = false;
+        int openDepth = 0;
+        XmlVersion xmlVersion = xml11 ? XmlVersion.Xml11 : XmlVersion.Xml10;
         try
         {
             if (scope is not null)
             {
-                resolver = new Utf8XmlNamespaceResolver();
-                SeedResolverFromScope(resolver, scope);
-                startTag = new Utf8XmlStartTag();
+                if (cacheScope && scopeVersion >= 0 &&
+                    _cachedUtf8Resolver is not null &&
+                    _cachedScopeVersion == scopeVersion &&
+                    _cachedXml11 == xml11)
+                {
+                    resolver = _cachedUtf8Resolver;
+                    startTag = _cachedStartTag ??= new Utf8XmlStartTag();
+                    usingCached = true;
+                }
+                else
+                {
+                    InspectScope(scope);
+                    resolver = new Utf8XmlNamespaceResolver(int.MaxValue, xmlVersion);
+                    SeedResolverFromScope(resolver, scope);
+                    startTag = new Utf8XmlStartTag();
+                    if (cacheScope && scopeVersion >= 0)
+                    {
+                        InvalidateCachedResolver();
+                        _cachedUtf8Resolver = resolver;
+                        _cachedStartTag = startTag;
+                        _cachedScopeVersion = scopeVersion;
+                        _cachedXml11 = xml11;
+                        usingCached = true;
+                    }
+                }
             }
 
             // Utf8XmlReader measures MaxNameLength in UTF-8 bytes, while Utf8XmlWriter enforces UTF-16 code units.
@@ -210,7 +256,8 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
             int readerMaxNameBytes = (int)Math.Min(int.MaxValue, (long)maxNameLength * 3L);
             var readerOptions = new Utf8XmlReaderOptions
             {
-                Edition = fourthEdition ? Xml10Edition.Fourth : Xml10Edition.Fifth,
+                Version = xmlVersion,
+                Edition = xml11 ? Xml10Edition.Fifth : (fourthEdition ? Xml10Edition.Fourth : Xml10Edition.Fifth),
                 FragmentMode = true,
                 MaxDepth = Math.Max(1, remainingDepth),
                 MaxNameLength = readerMaxNameBytes,
@@ -245,6 +292,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                             {
                                 if (!startTag!.TryReadStartTag(ref reader, resolver, stageNamespaceDeclarations: true, checkDuplicateExpandedAttributes: true))
                                     InvalidFragment();
+                                openDepth++;
 
                                 if (ExceedsUtf16NameLength(startTag.ElementNameUtf8, maxNameLength))
                                     ThrowHelper.ThrowInvalidOperationException("Raw XML fragment name length quota exceeded.");
@@ -269,7 +317,11 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                         }
 
                         case XmlTokenType.EndElement:
-                            resolver?.PopScope();
+                            if (resolver is not null)
+                            {
+                                resolver.PopScope();
+                                openDepth--;
+                            }
                             break;
 
                         case XmlTokenType.Comment:
@@ -294,6 +346,8 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
 
                     hasToken = reader.Read();
                 }
+
+                completed = openDepth == 0;
             }
             catch (XmlProcessingException ex) when (ex.FailureKind is
                 XmlProcessingFailureKind.MaxDepthExceeded or
@@ -314,8 +368,18 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         }
         finally
         {
-            startTag?.Dispose();
-            resolver?.Dispose();
+            if (usingCached)
+            {
+                if (!completed)
+                    InvalidateCachedResolver();
+                else
+                    _cachedStartTag?.Clear();
+            }
+            else
+            {
+                startTag?.Dispose();
+                resolver?.Dispose();
+            }
             if (staged is not null)
             {
                 Array.Clear(staged, 0, stagedLen);

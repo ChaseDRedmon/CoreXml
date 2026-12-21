@@ -841,4 +841,145 @@ public sealed class P30SchemaSecurityTests
         sb.Append("</xs:schema>");
         return sb.ToString();
     }
+
+    [Fact]
+    public void M10_ElementText_PreRentLimitCheck_And_AttributeValueQuota()
+    {
+        const string xsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:element name="r">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="xs:string">
+                      <xs:attribute name="a" type="xs:string"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:schema>
+            """;
+
+        XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
+
+        // Unescaped element text far above MaxElementTextChars is rejected without renting multi-MiB buffer
+        string oversizedText = "<r>" + new string('A', 4 * 1024 * 1024) + "</r>";
+        var elemOpts = new XmlSchemaValidationOptions { MaxElementTextChars = 256 };
+        XmlSchemaValidationResult elemRes = schema.Validate(oversizedText, elemOpts);
+        Assert.False(elemRes.IsValid);
+        Assert.Contains(elemRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal));
+
+        // Escaped element text above safe raw byte bound is rejected cleanly
+        string escapedText = "<r>" + string.Concat(Enumerable.Repeat("&amp;", 500)) + "</r>";
+        XmlSchemaValidationResult escElemRes = schema.Validate(escapedText, new XmlSchemaValidationOptions { MaxElementTextChars = 100 });
+        Assert.False(escElemRes.IsValid);
+        Assert.Contains(escElemRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal));
+
+        // Attribute value exact boundary passes, +1 fails with LimitExceeded
+        var attrOpts = new XmlSchemaValidationOptions { MaxAttributeValueChars = 64 };
+        Assert.True(schema.Validate("<r a=\"" + new string('x', 64) + "\">ok</r>", attrOpts).IsValid);
+
+        XmlSchemaValidationResult attrOver = schema.Validate("<r a=\"" + new string('x', 65) + "\">ok</r>", attrOpts);
+        Assert.False(attrOver.IsValid);
+        Assert.Contains(attrOver.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-attribute-value", StringComparison.Ordinal));
+
+        // Multi-byte UTF-8 attribute counting chars (64 'é' = 128 bytes <= 64 chars passes; 65 'é' = 130 bytes fails)
+        Assert.True(schema.Validate("<r a=\"" + new string('é', 64) + "\">ok</r>", attrOpts).IsValid);
+        XmlSchemaValidationResult utf8AttrOver = schema.Validate("<r a=\"" + new string('é', 65) + "\">ok</r>", attrOpts);
+        Assert.False(utf8AttrOver.IsValid);
+        Assert.Contains(utf8AttrOver.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded);
+
+        // Escaped attribute value over quota fails cleanly
+        XmlSchemaValidationResult escAttrOver = schema.Validate("<r a=\"" + string.Concat(Enumerable.Repeat("&amp;", 65)) + "\">ok</r>", attrOpts);
+        Assert.False(escAttrOver.IsValid);
+        Assert.Contains(escAttrOver.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded);
+
+        // Invalid option value rejected
+        Assert.Throws<InvalidOperationException>(() => schema.Validate("<r/>", new XmlSchemaValidationOptions { MaxAttributeValueChars = 0 }));
+
+        // Streaming runner accepts MaxDocumentBytes = long.MaxValue without overflow
+        using var ms = new MemoryStream("<r a=\"ok\">hello</r>"u8.ToArray());
+        Assert.True(schema.Validate(ms, new XmlSchemaValidationOptions { MaxDocumentBytes = long.MaxValue }).IsValid);
+    }
+
+    [Fact]
+    public void M10_Diagnostics_TruncateOversizedInvalidValues()
+    {
+        const string xsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:simpleType name="OnlyDigits">
+                <xs:restriction base="xs:string">
+                  <xs:pattern value="[0-9]+"/>
+                </xs:restriction>
+              </xs:simpleType>
+              <xs:simpleType name="UnionIntOrBool">
+                <xs:union memberTypes="xs:int xs:boolean"/>
+              </xs:simpleType>
+              <xs:element name="r">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="p" type="OnlyDigits"/>
+                    <xs:element name="u" type="UnionIntOrBool"/>
+                    <xs:element name="f" type="xs:string" fixed="expected"/>
+                    <xs:element name="i" type="xs:int"/>
+                  </xs:sequence>
+                  <xs:attribute name="fa" type="xs:string" fixed="fixedattr"/>
+                  <xs:attribute name="qa" type="xs:QName"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:schema>
+            """;
+
+        XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
+        string huge = new('Z', 100_000);
+        string surrogateBoundary = new string('A', 127) + "🚀" + "tail";
+        string xml = $"<r fa=\"{huge}\" qa=\"badprefix:{huge}\"><p>{huge}</p><u>{huge}</u><f>{huge}</f><i>{huge}</i></r>";
+
+        XmlSchemaValidationResult result = schema.Validate(xml);
+        Assert.False(result.IsValid);
+        Assert.True(result.Diagnostics.Count >= 6);
+        foreach (XmlSchemaValidationDiagnostic diag in result.Diagnostics)
+        {
+            Assert.True(diag.Message.Length <= 256, $"Diagnostic message exceeded cap ({diag.Message.Length} chars): {diag.Message}");
+            Assert.Contains("...", diag.Message, StringComparison.Ordinal);
+        }
+
+        // Surrogate pair straddling index 127/128 must not split into a lone high surrogate
+        string surrogateXml = $"<r><p>{surrogateBoundary}</p><u>ok</u><f>expected</f><i>1</i></r>";
+        XmlSchemaValidationResult surrogateRes = schema.Validate(surrogateXml);
+        XmlSchemaValidationDiagnostic surrogateDiag = Assert.Single(surrogateRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.PatternMismatch);
+        Assert.Contains("'" + new string('A', 127) + "...'", surrogateDiag.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(surrogateDiag.Message, static c => char.IsSurrogate(c));
+
+        // Oversized xsi:nil, xsi:type (unbound prefix & unknown type) must also be truncated
+        const string xsiXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:element name="r">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="a" type="xs:string" nillable="true"/>
+                    <xs:element name="b" type="xs:string"/>
+                    <xs:element name="c" type="xs:string"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:schema>
+            """;
+        XmlCompiledSchema xsiSchema = XmlCompiledSchema.Compile(xsiXsd);
+        string xsiXml = $"<r xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><a xsi:nil=\"{huge}\"/><b xsi:type=\"{huge}:Type\"/><c xsi:type=\"{huge}\"/></r>";
+        XmlSchemaValidationResult xsiRes = xsiSchema.Validate(xsiXml);
+        Assert.False(xsiRes.IsValid);
+        Assert.True(xsiRes.Diagnostics.Count >= 3);
+        foreach (XmlSchemaValidationDiagnostic diag in xsiRes.Diagnostics)
+        {
+            Assert.True(diag.Message.Length <= 384, $"XSI diagnostic message exceeded cap ({diag.Message.Length} chars): {diag.Message}");
+            Assert.Contains("...", diag.Message, StringComparison.Ordinal);
+        }
+
+        // Remaining quota == 0 with an escaped non-empty token rejects cleanly before copying/decoding
+        XmlSchemaValidationResult zeroRemRes = xsiSchema.Validate(
+            "<r><a>0123456789<![CDATA[x]]>&amp;</a><b/><c/></r>",
+            new XmlSchemaValidationOptions { MaxElementTextChars = 10 });
+        Assert.False(zeroRemRes.IsValid);
+        Assert.Contains(zeroRemRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal));
+    }
 }

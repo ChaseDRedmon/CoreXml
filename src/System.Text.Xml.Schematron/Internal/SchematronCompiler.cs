@@ -10,6 +10,8 @@ namespace System.Text.Xml.Schematron.Internal;
 internal static class SchematronCompiler
 {
     internal const string SchematronNamespace = "http://purl.oclc.org/dsdl/schematron";
+    internal const int MaxExpandedParamLength = 1_048_576;
+    internal const long MaxTotalExpandedChars = 16L * 1024 * 1024;
 
     private sealed class RawMessagePart
     {
@@ -74,7 +76,7 @@ internal static class SchematronCompiler
         internal Dictionary<string, RawDiagnostic> Diagnostics { get; } = new(StringComparer.Ordinal);
     }
 
-    internal static CompiledSchematronSchema Compile(XmlDocument doc, SchematronCompilationOptions options)
+    internal static CompiledSchematronSchema Compile(XmlDocument doc, SchematronCompilationOptions options, long initialSchemaBytes = 0)
     {
         XmlElementView root = doc.RootElement;
         if (!string.Equals(root.NamespaceUri, SchematronNamespace, StringComparison.Ordinal) ||
@@ -95,7 +97,8 @@ internal static class SchematronCompiler
 
         var activeIncludes = new HashSet<string>(StringComparer.Ordinal);
         int totalIncludes = 0;
-        ParseSchemaChildren(root, raw, options, includeDepth: 0, activeIncludes, ref totalIncludes, activeBinding);
+        long totalSchemaBytes = initialSchemaBytes;
+        ParseSchemaChildren(root, raw, options, includeDepth: 0, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding);
 
         // Build namespace context
         XmlNamespaceContext nsContext;
@@ -112,13 +115,14 @@ internal static class SchematronCompiler
         CompiledLet[] schemaLets = CompileLets(raw.SchemaLets, nsContext, options.XPathOptions, activeBinding);
 
         // Compile diagnostics
+        long remainingExpandedChars = MaxTotalExpandedChars;
         var compiledDiagnostics = new Dictionary<string, CompiledDiagnostic>(StringComparer.Ordinal);
         foreach (KeyValuePair<string, RawDiagnostic> kv in raw.Diagnostics)
         {
             compiledDiagnostics[kv.Key] = new CompiledDiagnostic
             {
                 Id = kv.Key,
-                Parts = CompileMessageParts(kv.Value.Parts, nsContext, options.XPathOptions, paramMap: null, activeBinding),
+                Parts = CompileMessageParts(kv.Value.Parts, nsContext, options.XPathOptions, paramMap: null, activeBinding, ref remainingExpandedChars),
             };
         }
 
@@ -171,7 +175,7 @@ internal static class SchematronCompiler
             // Combine concrete + abstract pattern lets
             var patternLetsRaw = new List<(string Name, string Value)>();
             for (int l = 0; l < effective.Lets.Count; l++)
-                patternLetsRaw.Add((effective.Lets[l].Name, SubstituteParams(effective.Lets[l].Value, paramMap)));
+                patternLetsRaw.Add((effective.Lets[l].Name, SubstituteParams(effective.Lets[l].Value, paramMap, MaxExpandedParamLength, ref remainingExpandedChars)));
             if (!ReferenceEquals(effective, rp))
             {
                 for (int l = 0; l < rp.Lets.Count; l++)
@@ -194,7 +198,7 @@ internal static class SchematronCompiler
                         string.Create(CultureInfo.InvariantCulture, $"Schematron rule count exceeded MaxRules ({options.MaxRules})."));
                 }
 
-                string rawContext = SubstituteParams(rawRule.Context ?? string.Empty, paramMap);
+                string rawContext = SubstituteParams(rawRule.Context ?? string.Empty, paramMap, MaxExpandedParamLength, ref remainingExpandedChars);
                 if (string.IsNullOrWhiteSpace(rawContext))
                     throw new SchematronException("STX_SCH_MISSING_CONTEXT", $"Concrete rule '{rawRule.Id}' in pattern '{rp.Id}' is missing required @context.");
 
@@ -215,7 +219,8 @@ internal static class SchematronCompiler
                     ref assertionCount,
                     options.MaxAssertions,
                     ref expansionSteps,
-                    maxExpansionSteps);
+                    maxExpansionSteps,
+                    ref remainingExpandedChars);
 
                 XmlXPathExpression contextExpr = null!;
                 ISchematronCompiledExpression? boundContextExpr = null;
@@ -234,19 +239,19 @@ internal static class SchematronCompiler
                 for (int a = 0; a < flatAssertions.Count; a++)
                 {
                     RawAssertion ra = flatAssertions[a];
-                    string testExprText = SubstituteParams(ra.Test, paramMap);
+                    string testExprText = SubstituteParams(ra.Test, paramMap, MaxExpandedParamLength, ref remainingExpandedChars);
                     if (string.IsNullOrWhiteSpace(testExprText))
                         throw new SchematronException("STX_SCH_MISSING_TEST", "Schematron assert/report is missing required @test.");
 
-                    string? assertId = ra.Id is null ? null : SubstituteParams(ra.Id, paramMap);
-                    string? assertRole = ra.Role is null ? null : SubstituteParams(ra.Role, paramMap);
-                    string? assertFlag = ra.Flag is null ? null : SubstituteParams(ra.Flag, paramMap);
+                    string? assertId = ra.Id is null ? null : SubstituteParams(ra.Id, paramMap, MaxExpandedParamLength, ref remainingExpandedChars);
+                    string? assertRole = ra.Role is null ? null : SubstituteParams(ra.Role, paramMap, MaxExpandedParamLength, ref remainingExpandedChars);
+                    string? assertFlag = ra.Flag is null ? null : SubstituteParams(ra.Flag, paramMap, MaxExpandedParamLength, ref remainingExpandedChars);
                     string[] assertDiagIds = ra.DiagnosticIds;
                     if (paramMap is { Count: > 0 } && assertDiagIds.Length > 0)
                     {
                         var subDiags = new string[assertDiagIds.Length];
                         for (int d = 0; d < assertDiagIds.Length; d++)
-                            subDiags[d] = SubstituteParams(assertDiagIds[d], paramMap);
+                            subDiags[d] = SubstituteParams(assertDiagIds[d], paramMap, MaxExpandedParamLength, ref remainingExpandedChars);
                         assertDiagIds = subDiags;
                     }
 
@@ -268,14 +273,14 @@ internal static class SchematronCompiler
                         TestText = testExprText,
                         TestExpression = testExpr,
                         BoundTestExpression = boundTestExpr,
-                        MessageParts = CompileMessageParts(ra.MessageParts, nsContext, options.XPathOptions, paramMap, activeBinding),
+                        MessageParts = CompileMessageParts(ra.MessageParts, nsContext, options.XPathOptions, paramMap, activeBinding, ref remainingExpandedChars),
                         DiagnosticIds = assertDiagIds,
                     };
                 }
 
                 compiledRules.Add(new CompiledRule
                 {
-                    Id = rawRule.Id is null ? null : SubstituteParams(rawRule.Id, paramMap),
+                    Id = rawRule.Id is null ? null : SubstituteParams(rawRule.Id, paramMap, MaxExpandedParamLength, ref remainingExpandedChars),
                     ContextText = rawContext,
                     ContextExpression = contextExpr,
                     BoundContextExpression = boundContextExpr,
@@ -380,6 +385,7 @@ internal static class SchematronCompiler
         int includeDepth,
         HashSet<string> activeIncludes,
         ref int totalIncludes,
+        ref long totalSchemaBytes,
         ISchematronQueryBinding? activeBinding)
     {
         foreach (XmlElementView child in container.EnumerateElements())
@@ -405,11 +411,11 @@ internal static class SchematronCompiler
                     raw.SchemaLets.Add(ParseLet(child));
                     break;
                 case "phase":
-                    raw.Phases.Add(ParsePhase(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding));
+                    raw.Phases.Add(ParsePhase(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding));
                     break;
                 case "pattern":
                 {
-                    RawPattern pat = ParsePattern(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding);
+                    RawPattern pat = ParsePattern(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding);
                     raw.Patterns.Add(pat);
                     if (pat.IsAbstract)
                     {
@@ -420,10 +426,10 @@ internal static class SchematronCompiler
                     break;
                 }
                 case "diagnostics":
-                    ParseDiagnostics(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding);
+                    ParseDiagnostics(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding);
                     break;
                 case "include":
-                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: null, targetRule: null, targetPhase: null, inDiagnostics: false);
+                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding, targetPattern: null, targetRule: null, targetPhase: null, inDiagnostics: false);
                     break;
             }
         }
@@ -436,6 +442,7 @@ internal static class SchematronCompiler
         int includeDepth,
         HashSet<string> activeIncludes,
         ref int totalIncludes,
+        ref long totalSchemaBytes,
         ISchematronQueryBinding? activeBinding)
     {
         string? id = el.GetAttribute("id");
@@ -458,7 +465,7 @@ internal static class SchematronCompiler
             }
             else if (string.Equals(child.LocalName, "include", StringComparison.Ordinal))
             {
-                ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: null, targetRule: null, targetPhase: phase, inDiagnostics: false);
+                ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding, targetPattern: null, targetRule: null, targetPhase: phase, inDiagnostics: false);
             }
         }
         return phase;
@@ -471,6 +478,7 @@ internal static class SchematronCompiler
         int includeDepth,
         HashSet<string> activeIncludes,
         ref int totalIncludes,
+        ref long totalSchemaBytes,
         ISchematronQueryBinding? activeBinding)
     {
         var pat = new RawPattern
@@ -501,7 +509,7 @@ internal static class SchematronCompiler
                     break;
                 case "rule":
                 {
-                    RawRule rule = ParseRule(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding);
+                    RawRule rule = ParseRule(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding);
                     pat.Rules.Add(rule);
                     if (rule.IsAbstract)
                     {
@@ -512,7 +520,7 @@ internal static class SchematronCompiler
                     break;
                 }
                 case "include":
-                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: pat, targetRule: null, targetPhase: null, inDiagnostics: false);
+                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding, targetPattern: pat, targetRule: null, targetPhase: null, inDiagnostics: false);
                     break;
             }
         }
@@ -527,6 +535,7 @@ internal static class SchematronCompiler
         int includeDepth,
         HashSet<string> activeIncludes,
         ref int totalIncludes,
+        ref long totalSchemaBytes,
         ISchematronQueryBinding? activeBinding)
     {
         var rule = new RawRule
@@ -561,7 +570,7 @@ internal static class SchematronCompiler
                     rule.Assertions.Add(ParseAssertion(child, isReport: true));
                     break;
                 case "include":
-                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: null, targetRule: rule, targetPhase: null, inDiagnostics: false);
+                    ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding, targetPattern: null, targetRule: rule, targetPhase: null, inDiagnostics: false);
                     break;
             }
         }
@@ -595,6 +604,7 @@ internal static class SchematronCompiler
         int includeDepth,
         HashSet<string> activeIncludes,
         ref int totalIncludes,
+        ref long totalSchemaBytes,
         ISchematronQueryBinding? activeBinding)
     {
         foreach (XmlElementView child in diagnosticsEl.EnumerateElements())
@@ -604,7 +614,7 @@ internal static class SchematronCompiler
 
             if (string.Equals(child.LocalName, "include", StringComparison.Ordinal))
             {
-                ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, activeBinding, targetPattern: null, targetRule: null, targetPhase: null, inDiagnostics: true);
+                ProcessInclude(child, raw, options, includeDepth, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding, targetPattern: null, targetRule: null, targetPhase: null, inDiagnostics: true);
                 continue;
             }
 
@@ -660,6 +670,7 @@ internal static class SchematronCompiler
         int includeDepth,
         HashSet<string> activeIncludes,
         ref int totalIncludes,
+        ref long totalSchemaBytes,
         ISchematronQueryBinding? activeBinding,
         RawPattern? targetPattern,
         RawRule? targetRule,
@@ -700,6 +711,14 @@ internal static class SchematronCompiler
             ReadOnlyMemory<byte>? bytes = options.IncludeResolver.ResolveInclude(href);
             if (bytes is null)
                 throw new SchematronException("STX_SCH_INCLUDE_NOT_FOUND", $"Schematron <include href='{href}'/> could not be resolved.");
+
+            if (bytes.Value.Length > options.MaxTotalSchemaBytes - totalSchemaBytes)
+            {
+                throw new SchematronException(
+                    "STX_SCH_LIMIT_SCHEMA_BYTES",
+                    string.Create(CultureInfo.InvariantCulture, $"Total Schematron schema bytes exceeded MaxTotalSchemaBytes ({options.MaxTotalSchemaBytes})."));
+            }
+            totalSchemaBytes += bytes.Value.Length;
 
             using XmlDocument includedDoc = XmlDocument.Parse(bytes.Value);
             XmlElementView incRoot = includedDoc.RootElement;
@@ -749,7 +768,7 @@ internal static class SchematronCompiler
             {
                 if (string.Equals(incRoot.LocalName, "rule", StringComparison.Ordinal))
                 {
-                    RawRule rule = ParseRule(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding);
+                    RawRule rule = ParseRule(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding);
                     targetPattern.Rules.Add(rule);
                     if (rule.IsAbstract)
                     {
@@ -765,11 +784,11 @@ internal static class SchematronCompiler
             {
                 case "schema":
                     ValidateIncludedQueryBinding(incRoot.GetAttribute("queryBinding"), activeBinding);
-                    ParseSchemaChildren(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding);
+                    ParseSchemaChildren(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding);
                     break;
                 case "pattern":
                 {
-                    RawPattern pat = ParsePattern(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding);
+                    RawPattern pat = ParsePattern(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding);
                     raw.Patterns.Add(pat);
                     if (pat.IsAbstract)
                     {
@@ -780,10 +799,10 @@ internal static class SchematronCompiler
                     break;
                 }
                 case "phase":
-                    raw.Phases.Add(ParsePhase(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding));
+                    raw.Phases.Add(ParsePhase(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding));
                     break;
                 case "diagnostics":
-                    ParseDiagnostics(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, activeBinding);
+                    ParseDiagnostics(incRoot, raw, options, includeDepth + 1, activeIncludes, ref totalIncludes, ref totalSchemaBytes, activeBinding);
                     break;
             }
         }
@@ -814,7 +833,8 @@ internal static class SchematronCompiler
         ref int totalAssertions,
         int maxAssertions,
         ref int expansionSteps,
-        int maxExpansionSteps)
+        int maxExpansionSteps,
+        ref long remainingExpandedChars)
     {
         if (depth > maxDepth)
         {
@@ -833,7 +853,7 @@ internal static class SchematronCompiler
         // First include extended abstract rules
         for (int i = 0; i < rule.ExtendsRuleIds.Count; i++)
         {
-            string extId = SubstituteParams(rule.ExtendsRuleIds[i], paramMap);
+            string extId = SubstituteParams(rule.ExtendsRuleIds[i], paramMap, MaxExpandedParamLength, ref remainingExpandedChars);
             if (!abstractRules.TryGetValue(extId, out RawRule? target))
                 throw new SchematronException("STX_SCH_UNKNOWN_ABSTRACT_RULE", $"Rule <extends rule='{extId}'/> references an unknown abstract rule.");
             if (!visiting.Add(extId))
@@ -851,12 +871,13 @@ internal static class SchematronCompiler
                 ref totalAssertions,
                 maxAssertions,
                 ref expansionSteps,
-                maxExpansionSteps);
+                maxExpansionSteps,
+                ref remainingExpandedChars);
             visiting.Remove(extId);
         }
 
         for (int i = 0; i < rule.Lets.Count; i++)
-            flatLets.Add((rule.Lets[i].Name, SubstituteParams(rule.Lets[i].Value, paramMap)));
+            flatLets.Add((rule.Lets[i].Name, SubstituteParams(rule.Lets[i].Value, paramMap, MaxExpandedParamLength, ref remainingExpandedChars)));
 
         for (int i = 0; i < rule.Assertions.Count; i++)
         {
@@ -876,22 +897,29 @@ internal static class SchematronCompiler
     /// </summary>
     internal static string SubstituteParams(string input, Dictionary<string, string>? paramMap)
     {
+        long remaining = MaxTotalExpandedChars;
+        return SubstituteParams(input, paramMap, MaxExpandedParamLength, ref remaining);
+    }
+
+    internal static string SubstituteParams(
+        string input,
+        Dictionary<string, string>? paramMap,
+        int maxOutputLength,
+        ref long remainingExpandedChars)
+    {
         if (paramMap is null || paramMap.Count == 0 || !input.Contains('$', StringComparison.Ordinal))
             return input;
 
-        var sb = new StringBuilder(input.Length + 16);
+        StringBuilder? sb = null;
+        int copiedUpTo = 0;
         int i = 0;
         while (i < input.Length)
         {
             int relDollar = input.AsSpan(i).IndexOf('$');
             if (relDollar < 0)
-            {
-                sb.Append(input, i, input.Length - i);
                 break;
-            }
             int dollar = i + relDollar;
 
-            sb.Append(input, i, dollar - i);
             int nameStart = dollar + 1;
             int nameEnd = nameStart;
             if (nameEnd < input.Length && IsParamNameStart(input[nameEnd]))
@@ -906,14 +934,42 @@ internal static class SchematronCompiler
                 string paramName = input.Substring(nameStart, nameEnd - nameStart);
                 if (paramMap.TryGetValue(paramName, out string? replacement))
                 {
+                    int literalLen = dollar - copiedUpTo;
+                    long deltaLen = (long)literalLen + replacement.Length;
+                    long projectedLen = (sb?.Length ?? 0L) + deltaLen;
+                    if (projectedLen > maxOutputLength || deltaLen > remainingExpandedChars)
+                    {
+                        throw new SchematronException(
+                            "STX_SCH_LIMIT_EXPANSION",
+                            string.Create(CultureInfo.InvariantCulture, $"Schematron parameter expansion exceeded limit ({maxOutputLength} chars per value / {MaxTotalExpandedChars} chars total)."));
+                    }
+                    remainingExpandedChars -= deltaLen;
+                    sb ??= new StringBuilder((int)Math.Min(Math.Max(input.Length + 16L, projectedLen), maxOutputLength));
+                    sb.Append(input, copiedUpTo, literalLen);
                     sb.Append(replacement);
+                    copiedUpTo = nameEnd;
                     i = nameEnd;
                     continue;
                 }
             }
 
-            sb.Append('$');
             i = dollar + 1;
+        }
+
+        if (sb is null)
+            return input;
+
+        int tailLen = input.Length - copiedUpTo;
+        if (tailLen > 0)
+        {
+            if ((long)sb.Length + tailLen > maxOutputLength || tailLen > remainingExpandedChars)
+            {
+                throw new SchematronException(
+                    "STX_SCH_LIMIT_EXPANSION",
+                    string.Create(CultureInfo.InvariantCulture, $"Schematron parameter expansion exceeded limit ({maxOutputLength} chars per value / {MaxTotalExpandedChars} chars total)."));
+            }
+            remainingExpandedChars -= tailLen;
+            sb.Append(input, copiedUpTo, tailLen);
         }
         return sb.ToString();
     }
@@ -1102,7 +1158,8 @@ internal static class SchematronCompiler
         XmlNamespaceContext ns,
         XmlXPathOptions xpathOpts,
         Dictionary<string, string>? paramMap,
-        ISchematronQueryBinding? activeBinding)
+        ISchematronQueryBinding? activeBinding,
+        ref long remainingExpandedChars)
     {
         if (rawParts.Count == 0)
             return [];
@@ -1116,12 +1173,12 @@ internal static class SchematronCompiler
                     compiled[i] = new CompiledMessagePart
                     {
                         Kind = MessagePartKind.Literal,
-                        LiteralText = SubstituteParams(rp.Text, paramMap),
+                        LiteralText = SubstituteParams(rp.Text, paramMap, MaxExpandedParamLength, ref remainingExpandedChars),
                     };
                     break;
                 case MessagePartKind.Name:
                 {
-                    string path = SubstituteParams(rp.Text, paramMap);
+                    string path = SubstituteParams(rp.Text, paramMap, MaxExpandedParamLength, ref remainingExpandedChars);
                     if (string.IsNullOrWhiteSpace(path))
                     {
                         compiled[i] = new CompiledMessagePart { Kind = MessagePartKind.Name };
@@ -1146,7 +1203,7 @@ internal static class SchematronCompiler
                 }
                 case MessagePartKind.ValueOf:
                 {
-                    string select = SubstituteParams(rp.Text, paramMap);
+                    string select = SubstituteParams(rp.Text, paramMap, MaxExpandedParamLength, ref remainingExpandedChars);
                     if (activeBinding is null)
                     {
                         compiled[i] = new CompiledMessagePart
