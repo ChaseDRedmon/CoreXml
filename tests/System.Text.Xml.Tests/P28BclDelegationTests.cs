@@ -92,6 +92,132 @@ public sealed class P28BclDelegationTests
     }
 
     [Fact]
+    public void XmlScalar_TryParseExactDecimal_EnforcesPrecisionScaleWhitespaceAndExponentRules()
+    {
+        static void AssertAccepted(string lexical, decimal expected, int? expectedScale = null, bool allowExponent = false)
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(lexical);
+            bool okUtf16 = allowExponent
+                ? XmlScalar.TryParseExactDecimal(lexical.AsSpan(), allowExponent: true, out decimal v16)
+                : XmlScalar.TryParseExactDecimal(lexical.AsSpan(), out v16);
+            bool okUtf8 = allowExponent
+                ? XmlScalar.TryParseExactDecimal(utf8, allowExponent: true, out decimal v8)
+                : XmlScalar.TryParseExactDecimal(utf8, out v8);
+
+            Assert.True(okUtf16, $"Expected UTF-16 accept (allowExponent={allowExponent}): '{lexical}'");
+            Assert.True(okUtf8, $"Expected UTF-8 accept (allowExponent={allowExponent}): '{lexical}'");
+            Assert.Equal(expected, v16);
+            Assert.Equal(expected, v8);
+            if (expectedScale is int scale)
+            {
+                Assert.Equal(scale, v16.Scale);
+                Assert.Equal(scale, v8.Scale);
+            }
+        }
+
+        static void AssertRejected(string lexical, bool allowExponent = false)
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(lexical);
+            decimal v16 = 99m;
+            decimal v8 = 99m;
+            bool okUtf16 = allowExponent
+                ? XmlScalar.TryParseExactDecimal(lexical.AsSpan(), allowExponent: true, out v16)
+                : XmlScalar.TryParseExactDecimal(lexical.AsSpan(), out v16);
+            bool okUtf8 = allowExponent
+                ? XmlScalar.TryParseExactDecimal(utf8, allowExponent: true, out v8)
+                : XmlScalar.TryParseExactDecimal(utf8, out v8);
+
+            Assert.False(okUtf16, $"Expected UTF-16 reject (allowExponent={allowExponent}): '{lexical}'");
+            Assert.False(okUtf8, $"Expected UTF-8 reject (allowExponent={allowExponent}): '{lexical}'");
+            Assert.Equal(0m, v16);
+            Assert.Equal(0m, v8);
+        }
+
+        // 28 significant digit boundaries (accepted)
+        AssertAccepted("9999999999999999999999999999", 9999999999999999999999999999m, 0);
+        AssertAccepted("-9999999999999999999999999999", -9999999999999999999999999999m, 0);
+        AssertAccepted("12345678901234567890.12345678", 12345678901234567890.12345678m, 8);
+        AssertAccepted("0.1234567890123456789012345678", 0.1234567890123456789012345678m, 28);
+        AssertAccepted("1234567890123456789012345678.00", 1234567890123456789012345678m, 1);
+
+        // 29 significant digit boundaries (rejected, even when <= decimal.MaxValue)
+        AssertRejected("12345678901234567890123456789");
+        AssertRejected("79228162514264337593543950335");
+        AssertRejected("12345678901234567890.123456789");
+        AssertRejected("1.12345678901234567890123456789");
+        AssertRejected("99999999999999999999999999999");
+
+        // Scale-28 accepted vs scale-29 rounding-to-zero rejected
+        AssertAccepted("0.0000000000000000000000000009", 0.0000000000000000000000000009m, 28);
+        AssertAccepted("-0.0000000000000000000000000009", -0.0000000000000000000000000009m, 28);
+        AssertRejected("0.00000000000000000000000000009");
+        AssertRejected("0.00000000000000000000000000001");
+
+        // Trailing and leading zeros (scale preserved when representable in System.Decimal)
+        AssertAccepted("1.20", 1.20m, 2);
+        AssertAccepted("0.000", 0.000m, 3);
+        AssertAccepted("1.0000000000000000000000000000", 1m, 28);
+        AssertAccepted("1.00000000000000000000000000000", 1m, 28);
+        AssertAccepted("0.00000000000000000000000000000", 0m, 28);
+        AssertAccepted("000000000000000000000000000000123.450", 123.450m, 3);
+        AssertAccepted("10000000000000000000000000000", 10000000000000000000000000000m, 0);
+        AssertAccepted("70000000000000000000000000000", 70000000000000000000000000000m, 0);
+        AssertRejected("80000000000000000000000000000");
+
+        // Signs, decimal point forms, and malformed tokens
+        AssertAccepted("+42.5", 42.5m, 1);
+        AssertAccepted("-42.5", -42.5m, 1);
+        AssertAccepted(".5", 0.5m, 1);
+        AssertAccepted("-.5", -0.5m, 1);
+        AssertAccepted("+.5", 0.5m, 1);
+        AssertAccepted("5.", 5m, 0);
+        AssertAccepted("-5.", -5m, 0);
+        AssertAccepted("-0", 0m, 0);
+        AssertAccepted("+0", 0m, 0);
+        AssertAccepted("-0.00", 0m, 2);
+
+        foreach (string bad in new[]
+        {
+            "", "+", "-", ".", "+.", "-.", "++1", "--1", "1.2.3",
+            "1,000.00", "1_000", "123abc",
+            " 1.0", "1.0 ", "\t1.0", "1.0\r\n", "1 0",
+            "1.5\0", "\01.5", "1\0.5",
+            "\u0661", "\uFF11",
+            "1e5", "1E5", "1e-2", "1.2e+3", "0e0",
+        })
+        {
+            AssertRejected(bad);
+        }
+
+        // Opt-in scientific notation
+        AssertAccepted("1e5", 100000m, allowExponent: true);
+        AssertAccepted("1E-2", 0.01m, 2, allowExponent: true);
+        AssertAccepted("1.20e-1", 0.12m, allowExponent: true);
+        AssertAccepted("1.2e-27", 0.0000000000000000000000000012m, 28, allowExponent: true);
+        AssertAccepted("1e-28", 0.0000000000000000000000000001m, 28, allowExponent: true);
+        AssertAccepted("1e28", 10000000000000000000000000000m, 0, allowExponent: true);
+        AssertAccepted("7e28", 70000000000000000000000000000m, 0, allowExponent: true);
+        AssertAccepted("0.000000000000000000000000000001e30", 1m, allowExponent: true);
+        AssertAccepted("0.000000000000000000000000000123e2", 0.0000000000000000000000000123m, 28, allowExponent: true);
+        AssertAccepted("0e0", 0m, allowExponent: true);
+        AssertAccepted("0e-5", 0m, allowExponent: true);
+        AssertAccepted("0e500", 0m, allowExponent: true);
+        AssertAccepted("-0.0e+2", 0m, allowExponent: true);
+
+        foreach (string badExp in new[]
+        {
+            "1e-29", "1.2e-28", "8e28", "1e29",
+            "1e", "1e+", "1e-", "1e1.5",
+            "1e99999999999999999999", "0e99999999999999999999",
+            "12345678901234567890123456789e0",
+            " 1e2", "1e2 ", "1e2\0",
+        })
+        {
+            AssertRejected(badExp, allowExponent: true);
+        }
+    }
+
+    [Fact]
     public void Scalar_TryFormatAsciiUtf8_ReturnsFalseSafelyOnShortBuffers()
     {
         Span<byte> tiny = stackalloc byte[2];

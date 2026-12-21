@@ -5,8 +5,6 @@ namespace System.Text.Xml.EInvoicing;
 
 internal static class EInvoicingDecimalEngine
 {
-    private const NumberStyles DecimalStyles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
-
     internal static bool TryParseExactDecimal(string? text, out decimal value)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -15,45 +13,7 @@ internal static class EInvoicingDecimalEngine
             return false;
         }
 
-        string trimmed = text.Trim();
-        // Reject scientific notation, grouping separators, and currency suffixes.
-        if (trimmed.IndexOfAny(['e', 'E', ',', '_']) >= 0)
-        {
-            value = 0m;
-            return false;
-        }
-
-        if (!decimal.TryParse(trimmed, DecimalStyles, CultureInfo.InvariantCulture, out value))
-            return false;
-
-        // Guard against silent System.Decimal rounding on >28 significant digits below decimal.MaxValue.
-        return trimmed.Length <= 28 || HasExactDecimalPrecision(trimmed);
-    }
-
-    private static bool HasExactDecimalPrecision(string trimmed)
-    {
-        int start = trimmed[0] is '+' or '-' ? 1 : 0;
-        int dot = trimmed.IndexOf('.', StringComparison.Ordinal);
-        int firstNonZero = -1;
-        int lastNonZero = -1;
-        int lastNonZeroFracPos = 0;
-        int digits = 0;
-        for (int i = start; i < trimmed.Length; i++)
-        {
-            if (i == dot) continue;
-            char c = trimmed[i];
-            if (c != '0')
-            {
-                if (firstNonZero < 0) firstNonZero = digits;
-                lastNonZero = digits;
-                if (dot >= 0 && i > dot)
-                    lastNonZeroFracPos = i - dot;
-            }
-            digits++;
-        }
-
-        if (firstNonZero < 0) return true;
-        return lastNonZeroFracPos <= 28 && (lastNonZero - firstNonZero + 1) <= 28;
+        return XmlScalar.TryParseExactDecimal(text.AsSpan().Trim(), out value);
     }
 
     internal static decimal RoundHalfToEven2(decimal value) =>

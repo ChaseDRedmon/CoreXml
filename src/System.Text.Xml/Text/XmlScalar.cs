@@ -11,7 +11,10 @@ namespace System.Text.Xml;
 /// </summary>
 public static class XmlScalar
 {
+    private const int MaxExactDecimalDigits = 28;
+    private const long MaxExactDecimalExponentMagnitude = (long)int.MaxValue + MaxExactDecimalDigits + 1;
     private const NumberStyles DecimalNumberStyles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+    private const NumberStyles DecimalExponentNumberStyles = DecimalNumberStyles | NumberStyles.AllowExponent;
     private const NumberStyles FloatNumberStyles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
 
     /// <summary>Parses a strict XSD <c>xs:boolean</c> lexical value (<c>true</c>, <c>false</c>, <c>1</c>, or <c>0</c>) from UTF-8 bytes.</summary>
@@ -68,6 +71,251 @@ public static class XmlScalar
             return false;
         }
         return decimal.TryParse(lexical, DecimalNumberStyles, CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>
+    /// Parses a strict XSD <c>xs:decimal</c> lexical value from UTF-8 bytes, rejecting scientific notation
+    /// and any silent rounding beyond 28 significant digits or fractional scale 28.
+    /// Trailing fractional zeros are preserved in <see cref="decimal"/>'s scale when representable.
+    /// </summary>
+    public static bool TryParseExactDecimal(ReadOnlySpan<byte> utf8Lexical, out decimal value) =>
+        TryParseExactDecimal(utf8Lexical, allowExponent: false, out value);
+
+    /// <summary>
+    /// Parses a strict XSD <c>xs:decimal</c> lexical value from characters, rejecting scientific notation
+    /// and any silent rounding beyond 28 significant digits or fractional scale 28.
+    /// Trailing fractional zeros are preserved in <see cref="decimal"/>'s scale when representable.
+    /// </summary>
+    public static bool TryParseExactDecimal(ReadOnlySpan<char> lexical, out decimal value) =>
+        TryParseExactDecimal(lexical, allowExponent: false, out value);
+
+    /// <summary>
+    /// Parses a strict decimal lexical value from UTF-8 bytes, optionally permitting scientific notation
+    /// (<c>'e'</c>/<c>'E'</c>) and rejecting any silent rounding beyond 28 significant digits or effective scale 28.
+    /// Trailing fractional zeros are preserved in <see cref="decimal"/>'s scale when representable.
+    /// </summary>
+    public static bool TryParseExactDecimal(ReadOnlySpan<byte> utf8Lexical, bool allowExponent, out decimal value)
+    {
+        value = 0m;
+        if (utf8Lexical.IsEmpty)
+            return false;
+
+        int i = utf8Lexical[0] is (byte)'+' or (byte)'-' ? 1 : 0;
+        if (i >= utf8Lexical.Length)
+            return false;
+
+        bool sawDot = false;
+        int totalDigits = 0;
+        int fracDigits = 0;
+        int firstNonZero = -1;
+        int lastNonZero = -1;
+        while (i < utf8Lexical.Length)
+        {
+            byte b = utf8Lexical[i];
+            if (b == (byte)'.')
+            {
+                if (sawDot)
+                    return false;
+                sawDot = true;
+                i++;
+                continue;
+            }
+
+            if (b is < (byte)'0' or > (byte)'9')
+                break;
+
+            if (b != (byte)'0')
+            {
+                if (firstNonZero < 0)
+                    firstNonZero = totalDigits;
+                lastNonZero = totalDigits;
+            }
+
+            totalDigits++;
+            if (sawDot)
+                fracDigits++;
+            i++;
+        }
+
+        if (totalDigits == 0)
+            return false;
+
+        long exponent = 0;
+        bool expOutOfRange = false;
+        if (i < utf8Lexical.Length)
+        {
+            if (!allowExponent || utf8Lexical[i] is not ((byte)'e' or (byte)'E'))
+                return false;
+            i++;
+            bool expNegative = false;
+            if (i < utf8Lexical.Length && utf8Lexical[i] is (byte)'+' or (byte)'-')
+            {
+                expNegative = utf8Lexical[i] == (byte)'-';
+                i++;
+            }
+
+            bool sawExpDigit = false;
+            while (i < utf8Lexical.Length)
+            {
+                byte b = utf8Lexical[i];
+                if (b is < (byte)'0' or > (byte)'9')
+                    return false;
+                sawExpDigit = true;
+                if (!expOutOfRange)
+                {
+                    long next = exponent * 10 + (b - (byte)'0');
+                    if (next > MaxExactDecimalExponentMagnitude)
+                        expOutOfRange = true;
+                    else
+                        exponent = next;
+                }
+                i++;
+            }
+
+            if (!sawExpDigit)
+                return false;
+            if (expNegative)
+                exponent = -exponent;
+        }
+
+        if (!IsWithinExactDecimalBounds(totalDigits, fracDigits, firstNonZero, lastNonZero, exponent, expOutOfRange))
+            return false;
+
+        NumberStyles styles = allowExponent ? DecimalExponentNumberStyles : DecimalNumberStyles;
+        if (!decimal.TryParse(utf8Lexical, styles, CultureInfo.InvariantCulture, out decimal candidate))
+            return false;
+
+        if (firstNonZero >= 0 && candidate == 0m)
+            return false;
+
+        value = candidate;
+        return true;
+    }
+
+    /// <summary>
+    /// Parses a strict decimal lexical value from characters, optionally permitting scientific notation
+    /// (<c>'e'</c>/<c>'E'</c>) and rejecting any silent rounding beyond 28 significant digits or effective scale 28.
+    /// Trailing fractional zeros are preserved in <see cref="decimal"/>'s scale when representable.
+    /// </summary>
+    public static bool TryParseExactDecimal(ReadOnlySpan<char> lexical, bool allowExponent, out decimal value)
+    {
+        value = 0m;
+        if (lexical.IsEmpty)
+            return false;
+
+        int i = lexical[0] is '+' or '-' ? 1 : 0;
+        if (i >= lexical.Length)
+            return false;
+
+        bool sawDot = false;
+        int totalDigits = 0;
+        int fracDigits = 0;
+        int firstNonZero = -1;
+        int lastNonZero = -1;
+        while (i < lexical.Length)
+        {
+            char c = lexical[i];
+            if (c == '.')
+            {
+                if (sawDot)
+                    return false;
+                sawDot = true;
+                i++;
+                continue;
+            }
+
+            if (c is < '0' or > '9')
+                break;
+
+            if (c != '0')
+            {
+                if (firstNonZero < 0)
+                    firstNonZero = totalDigits;
+                lastNonZero = totalDigits;
+            }
+
+            totalDigits++;
+            if (sawDot)
+                fracDigits++;
+            i++;
+        }
+
+        if (totalDigits == 0)
+            return false;
+
+        long exponent = 0;
+        bool expOutOfRange = false;
+        if (i < lexical.Length)
+        {
+            if (!allowExponent || lexical[i] is not ('e' or 'E'))
+                return false;
+            i++;
+            bool expNegative = false;
+            if (i < lexical.Length && lexical[i] is '+' or '-')
+            {
+                expNegative = lexical[i] == '-';
+                i++;
+            }
+
+            bool sawExpDigit = false;
+            while (i < lexical.Length)
+            {
+                char c = lexical[i];
+                if (c is < '0' or > '9')
+                    return false;
+                sawExpDigit = true;
+                if (!expOutOfRange)
+                {
+                    long next = exponent * 10 + (c - '0');
+                    if (next > MaxExactDecimalExponentMagnitude)
+                        expOutOfRange = true;
+                    else
+                        exponent = next;
+                }
+                i++;
+            }
+
+            if (!sawExpDigit)
+                return false;
+            if (expNegative)
+                exponent = -exponent;
+        }
+
+        if (!IsWithinExactDecimalBounds(totalDigits, fracDigits, firstNonZero, lastNonZero, exponent, expOutOfRange))
+            return false;
+
+        NumberStyles styles = allowExponent ? DecimalExponentNumberStyles : DecimalNumberStyles;
+        if (!decimal.TryParse(lexical, styles, CultureInfo.InvariantCulture, out decimal candidate))
+            return false;
+
+        if (firstNonZero >= 0 && candidate == 0m)
+            return false;
+
+        value = candidate;
+        return true;
+    }
+
+    private static bool IsWithinExactDecimalBounds(
+        int totalDigits,
+        int fracDigits,
+        int firstNonZero,
+        int lastNonZero,
+        long exponent,
+        bool expOutOfRange)
+    {
+        if (expOutOfRange)
+            return false;
+
+        if (firstNonZero < 0)
+            return true;
+
+        int sigDigits = lastNonZero - firstNonZero + 1;
+        if (sigDigits > MaxExactDecimalDigits)
+            return false;
+
+        long digitsAfterLastNonZero = totalDigits - 1 - lastNonZero;
+        long effectiveScale = (long)fracDigits - digitsAfterLastNonZero - exponent;
+        return effectiveScale is >= -MaxExactDecimalDigits and <= MaxExactDecimalDigits;
     }
 
     /// <summary>Parses a strict XSD <c>xs:double</c> lexical value (accepting <c>INF</c>, <c>-INF</c>, and <c>NaN</c> case-sensitively) from UTF-8 bytes.</summary>

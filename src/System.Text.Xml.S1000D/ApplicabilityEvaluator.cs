@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Text.Xml.Dom;
 
@@ -726,8 +725,8 @@ public static class ApplicabilityEvaluator
 
                 if (IsNumericSyntax(low.AsSpan()) || IsNumericSyntax(high.AsSpan()))
                 {
-                    if (!TryParseExactDecimal(low.AsSpan(), out decimal lowDec) ||
-                        !TryParseExactDecimal(high.AsSpan(), out decimal highDec))
+                    if (!XmlScalar.TryParseExactDecimal(low.AsSpan(), out decimal lowDec) ||
+                        !XmlScalar.TryParseExactDecimal(high.AsSpan(), out decimal highDec))
                     {
                         throw S1000DDiagnostics.Create(
                             S1000DFailureKind.InvalidApplicability,
@@ -856,8 +855,8 @@ public static class ApplicabilityEvaluator
         bool highNumeric = IsNumericSyntax(high.AsSpan());
         if (lowNumeric || highNumeric)
         {
-            if (!TryParseExactDecimal(low.AsSpan(), out decimal lowDec) ||
-                !TryParseExactDecimal(high.AsSpan(), out decimal highDec))
+            if (!XmlScalar.TryParseExactDecimal(low.AsSpan(), out decimal lowDec) ||
+                !XmlScalar.TryParseExactDecimal(high.AsSpan(), out decimal highDec))
             {
                 throw S1000DDiagnostics.Create(
                     S1000DFailureKind.InvalidApplicability,
@@ -866,7 +865,7 @@ public static class ApplicabilityEvaluator
                     privacySafe);
             }
 
-            if (!TryParseExactDecimal(actual.AsSpan(), out decimal actualDec))
+            if (!XmlScalar.TryParseExactDecimal(actual.AsSpan(), out decimal actualDec))
                 return true; // Bounds are numeric, non-numeric actual is outside numeric range.
 
             if (lowDec > highDec)
@@ -910,70 +909,6 @@ public static class ApplicabilityEvaluator
         }
 
         return seenDigit;
-    }
-
-    internal static bool TryParseExactDecimal(ReadOnlySpan<char> text, out decimal value)
-    {
-        value = 0m;
-        if (text.IsEmpty)
-            return false;
-
-        int start = text[0] is '+' or '-' ? 1 : 0;
-        if (start >= text.Length)
-            return false;
-
-        int dot = -1;
-        int totalDigits = 0;
-        int significantDigits = 0;
-        int fractionalDigits = 0;
-        int trailingZerosAfterDot = 0;
-        bool seenNonZero = false;
-
-        for (int i = start; i < text.Length; i++)
-        {
-            char c = text[i];
-            if (c == '.')
-            {
-                if (dot >= 0)
-                    return false;
-                dot = i;
-                continue;
-            }
-
-            if (c is < '0' or > '9')
-                return false;
-
-            totalDigits++;
-            if (dot >= 0)
-                fractionalDigits++;
-
-            if (c != '0')
-            {
-                seenNonZero = true;
-                trailingZerosAfterDot = 0;
-            }
-            else if (dot >= 0)
-            {
-                trailingZerosAfterDot++;
-            }
-
-            if (seenNonZero)
-                significantDigits++;
-        }
-
-        if (totalDigits == 0)
-            return false;
-
-        int effectiveScale = dot >= 0 ? fractionalDigits - trailingZerosAfterDot : 0;
-        int effectivePrecision = dot >= 0 ? significantDigits - trailingZerosAfterDot : significantDigits;
-        if (effectivePrecision > 28 || effectiveScale > 28)
-            return false;
-
-        return decimal.TryParse(
-            text,
-            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture,
-            out value);
     }
 
     internal static bool MatchesSafeRegex(string input, string pattern, bool privacySafe)
