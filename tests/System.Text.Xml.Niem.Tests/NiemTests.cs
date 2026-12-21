@@ -212,4 +212,42 @@ public sealed class NiemTests
         // MappedNotFound URI fails closed without falling through to <system>
         Assert.Throws<FileNotFoundException>(() => pkg.CompileSchema("http://example.invalid/niem/broken.xsd"));
     }
+
+    [Fact]
+    public void NiemIepdReader_ReadFromDirectory_EnforcesExactMaxBytesBoundaryAndZeroByteAtCap()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "stx-niem-cap-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            byte[] schemaBytes = Encoding.UTF8.GetBytes(TypesXsd60);
+            File.WriteAllBytes(Path.Combine(tempDir, "types.xsd"), schemaBytes);
+            File.WriteAllBytes(Path.Combine(tempDir, "empty.xml"), []);
+
+            NiemIepdPackage exact = NiemIepdReader.ReadFromDirectory(tempDir, new NiemIepdOptions
+            {
+                MaxSchemaBytes = schemaBytes.Length,
+                MaxTotalBytes = schemaBytes.Length,
+            });
+            Assert.Single(exact.SchemaPaths);
+            Assert.Single(exact.SamplePaths);
+
+            Assert.Throws<InvalidDataException>(() => NiemIepdReader.ReadFromDirectory(tempDir, new NiemIepdOptions
+            {
+                MaxSchemaBytes = schemaBytes.Length - 1,
+                MaxTotalBytes = schemaBytes.Length,
+            }));
+
+            Assert.Throws<InvalidDataException>(() => NiemIepdReader.ReadFromDirectory(tempDir, new NiemIepdOptions
+            {
+                MaxSchemaBytes = schemaBytes.Length,
+                MaxTotalBytes = schemaBytes.Length - 1,
+            }));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

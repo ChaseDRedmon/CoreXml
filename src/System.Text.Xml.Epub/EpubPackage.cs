@@ -187,25 +187,19 @@ public sealed class EpubPackage : IDisposable
         }
 
         using Stream stream = zipReader.OpenEntryStream(normalizedPath);
-        using var ms = new MemoryStream(info.UncompressedLength > 0 && info.UncompressedLength <= 1024 * 1024 ? (int)info.UncompressedLength : 0);
-        byte[] buffer = new byte[Math.Min(16384, maxBytes)];
-        long total = 0;
-        int read;
-        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        int initialCapacity = info.UncompressedLength > 0 && info.UncompressedLength <= 1024 * 1024
+            ? (int)info.UncompressedLength
+            : 0;
+        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: maxBytes);
+        if (!pooled.TryReadFrom(stream))
         {
-            total += read;
-            if (total > maxBytes)
-            {
-                throw new EpubException(
-                    EpubFailureKind.LimitExceeded,
-                    string.Create(CultureInfo.InvariantCulture, $"Entry '{normalizedPath}' exceeded MaxXmlBytes ({maxBytes}) during decompression."),
-                    normalizedPath);
-            }
-
-            ms.Write(buffer, 0, read);
+            throw new EpubException(
+                EpubFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"Entry '{normalizedPath}' exceeded MaxXmlBytes ({maxBytes}) during decompression."),
+                normalizedPath);
         }
 
-        return ms.ToArray();
+        return pooled.ToArray();
     }
 
     internal static XmlDocument ParseXmlStrict(byte[] utf8Bytes, string entryPath, int maxBytes, EpubFailureKind failureKind)

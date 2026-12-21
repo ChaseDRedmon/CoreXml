@@ -160,7 +160,14 @@ public sealed class EpubTests
             Assert.False(noTrust.IsValid);
             Assert.Contains(noTrust.Diagnostics, d => string.Equals(d.Code, "EPUB_SIG_TRUST_POLICY_MISSING", StringComparison.Ordinal));
 
-            // Valid pinned cert verifies cleanly.
+            // Valid pinned cert verifies cleanly via both sync and async paths.
+            EpubValidationResult okSync = EpubValidator.Validate(pkg, new EpubValidationOptions
+            {
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert]),
+            });
+            Assert.True(okSync.IsValid, string.Join("; ", okSync.Diagnostics));
+            Assert.Equal(1, okSync.VerifiedSignatureCount);
+
             EpubValidationResult ok = await EpubValidator.ValidateAsync(pkg, new EpubValidationOptions
             {
                 SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert]),
@@ -654,6 +661,23 @@ public sealed class EpubTests
         EpubValidationResult strict = EpubValidator.Validate(pkg, new EpubValidationOptions { RequireAccessibilityMetadata = true });
         Assert.False(strict.IsValid);
         Assert.Contains(strict.Diagnostics, d => string.Equals(d.Code, "EPUB_A11Y_MISSING_REQUIREMENT", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Open_ExactMaxXmlBytes_Succeeds_AndMinusOneFails()
+    {
+        int exactMax = Math.Max(Encoding.UTF8.GetByteCount(DefaultContainerXml), Encoding.UTF8.GetByteCount(DefaultOpf));
+        using (MemoryStream stream = BuildBasicEpub(level: CompressionLevel.Fastest))
+        using (EpubPackage pkg = EpubPackage.Open(stream, new EpubPackageLimits { MaxXmlBytes = exactMax }))
+        {
+            Assert.Equal("EPUB/package.opf", pkg.RootfilePath);
+        }
+
+        using (MemoryStream stream = BuildBasicEpub(level: CompressionLevel.Fastest))
+        {
+            EpubException ex = Assert.Throws<EpubException>(() => EpubPackage.Open(stream, new EpubPackageLimits { MaxXmlBytes = exactMax - 1 }));
+            Assert.Equal(EpubFailureKind.LimitExceeded, ex.FailureKind);
+        }
     }
 
     private static MemoryStream BuildBasicEpub(

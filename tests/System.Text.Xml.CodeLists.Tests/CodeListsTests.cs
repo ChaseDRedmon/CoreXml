@@ -419,4 +419,44 @@ public sealed class CodeListsTests
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(CurrencyGenericode));
         Assert.Equal(3, GenericodeReader.Read(stream, new CodeListOptions { MaxBytes = long.MaxValue }).RowCount);
     }
+
+    [Fact]
+    public void GenericodeReader_ReadStream_EnforcesExactMaxBytesBoundary()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes(CurrencyGenericode);
+
+        using (var exactSeekable = new MemoryStream(payload))
+            Assert.Equal(3, GenericodeReader.Read(exactSeekable, new CodeListOptions { MaxBytes = payload.Length }).RowCount);
+
+        using (var overSeekable = new MemoryStream(payload))
+            Assert.Equal(CodeListsFailureKind.LimitExceeded, Assert.Throws<CodeListsException>(() => GenericodeReader.Read(overSeekable, new CodeListOptions { MaxBytes = payload.Length - 1 })).FailureKind);
+
+        using (var exactNonSeekable = new NonSeekableReadStream(payload))
+            Assert.Equal(3, GenericodeReader.Read(exactNonSeekable, new CodeListOptions { MaxBytes = payload.Length }).RowCount);
+
+        using (var overNonSeekable = new NonSeekableReadStream(payload))
+            Assert.Equal(CodeListsFailureKind.LimitExceeded, Assert.Throws<CodeListsException>(() => GenericodeReader.Read(overNonSeekable, new CodeListOptions { MaxBytes = payload.Length - 1 })).FailureKind);
+    }
+
+    private sealed class NonSeekableReadStream(byte[] data) : Stream
+    {
+        private int _pos;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _pos; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            int n = Math.Min(buffer.Length, data.Length - _pos);
+            data.AsSpan(_pos, n).CopyTo(buffer);
+            _pos += n;
+            return n;
+        }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }
