@@ -1438,6 +1438,8 @@ internal sealed class XsdSchemaCompiler
         for (int b = 0; b < rawBranches.Length; b++)
         {
             string branch = rawBranches[b].Trim();
+            if (branch.Length == 0)
+                throw new XmlSchemaException($"Empty branch in identity constraint XPath '{xpath}'.", XmlSchemaErrorCode.SchemaCompileError);
             bool descendant = false;
             if (branch.StartsWith(".//", StringComparison.Ordinal))
             {
@@ -1466,23 +1468,28 @@ internal sealed class XsdSchemaCompiler
                 string seg = segs[s].Trim();
                 if (seg.Length == 0 || string.Equals(seg, ".", StringComparison.Ordinal))
                     continue;
-                if (seg.StartsWith("child::", StringComparison.Ordinal))
-                    seg = seg[7..];
 
                 bool isAttr = false;
-                if (seg[0] == '@')
+                if (seg.StartsWith("child::", StringComparison.Ordinal))
+                {
+                    seg = seg[7..].Trim();
+                }
+                else if (seg[0] == '@')
                 {
                     isAttr = true;
-                    seg = seg[1..];
+                    seg = seg[1..].Trim();
                 }
                 else if (seg.StartsWith("attribute::", StringComparison.Ordinal))
                 {
                     isAttr = true;
-                    seg = seg[11..];
+                    seg = seg[11..].Trim();
                 }
 
+                if (seg.Length == 0)
+                    throw new XmlSchemaException($"Empty step in identity constraint XPath '{xpath}'.", XmlSchemaErrorCode.SchemaCompileError);
+
                 if (isAttr && (!allowAttribute || s != segs.Length - 1))
-                    throw new XmlSchemaException($"Attribute step '@{seg}' is only valid as the final step of xs:field.");
+                    throw new XmlSchemaException($"Attribute step '@{seg}' is only valid as the final step of xs:field.", XmlSchemaErrorCode.SchemaCompileError);
 
                 if (string.Equals(seg, "*", StringComparison.Ordinal))
                 {
@@ -1493,6 +1500,8 @@ internal sealed class XsdSchemaCompiler
                     int colon = seg.AsSpan().IndexOf(':');
                     if (colon < 0)
                     {
+                        if (!XmlName.IsValidNCName(seg))
+                            throw new XmlSchemaException($"Invalid step '{seg}' in identity constraint XPath '{xpath}'.", XmlSchemaErrorCode.SchemaCompileError);
                         // Unprefixed steps in XSD 1.0 identity XPath always have empty namespace!
                         steps.Add(new XsdPathStep { IsAttribute = isAttr, NamespaceUri = string.Empty, LocalName = seg });
                     }
@@ -1500,8 +1509,10 @@ internal sealed class XsdSchemaCompiler
                     {
                         string prefix = seg[..colon];
                         string local = seg[(colon + 1)..];
+                        if (!XmlName.IsValidNCName(prefix) || (!string.Equals(local, "*", StringComparison.Ordinal) && !XmlName.IsValidNCName(local)))
+                            throw new XmlSchemaException($"Invalid QName step '{seg}' in identity constraint XPath '{xpath}'.", XmlSchemaErrorCode.SchemaCompileError);
                         if (!prefixes.TryGetValue(prefix, out string? nsUri))
-                            throw new XmlSchemaException($"Unbound prefix '{prefix}' in identity constraint XPath '{xpath}'.");
+                            throw new XmlSchemaException($"Unbound prefix '{prefix}' in identity constraint XPath '{xpath}'.", XmlSchemaErrorCode.SchemaCompileError);
                         if (string.Equals(local, "*", StringComparison.Ordinal))
                             steps.Add(new XsdPathStep { IsAttribute = isAttr, IsNamespaceWildcard = true, NamespaceUri = nsUri, LocalName = "*" });
                         else

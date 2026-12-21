@@ -233,4 +233,34 @@ public sealed class P30XPathSecurityTests
         Assert.False(matched);
         Assert.True(alloc < 15L * 1024 * 1024, $"CompareValues allocated {alloc:N0} bytes (expected O(N+M) < 15 MiB)");
     }
+
+    // =========================================================================
+    // L-06 (#934): MaxAstDepth enforcement on chained binary expressions
+    // =========================================================================
+
+    [Fact]
+    public void L06_ChainedBinaryOperators_RespectMaxAstDepth()
+    {
+        var opts = new XmlXPathOptions { MaxAstDepth = 64 };
+        string[] chains =
+        [
+            string.Join(" + ", Enumerable.Repeat("1", 200)),
+            string.Join(" * ", Enumerable.Repeat("1", 200)),
+            string.Join(" | ", Enumerable.Repeat("a", 200)),
+            string.Join(" or ", Enumerable.Repeat("a", 200)),
+            string.Join(" and ", Enumerable.Repeat("a", 200)),
+            string.Join(" = ", Enumerable.Repeat("1", 200)),
+            string.Join(" < ", Enumerable.Repeat("1", 200)),
+        ];
+
+        foreach (string expr in chains)
+        {
+            XmlXPathException ex = Assert.Throws<XmlXPathException>(() => XmlXPathExpression.Compile(expr, options: opts));
+            Assert.Equal(XmlXPathFailureKind.LimitExceeded, ex.FailureKind);
+            Assert.Equal("STX_XPATH_LIMIT_AST_DEPTH", ex.FailureCode);
+        }
+
+        // Shorter chain well within MaxAstDepth still compiles cleanly.
+        Assert.NotNull(XmlXPathExpression.Compile(string.Join(" + ", Enumerable.Repeat("1", 10)), options: opts));
+    }
 }
