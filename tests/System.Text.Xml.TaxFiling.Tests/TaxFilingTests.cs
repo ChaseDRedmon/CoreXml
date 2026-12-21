@@ -211,11 +211,11 @@ public sealed class TaxFilingTests
     public void TaxValidators_RefuseDtdAndXxe()
     {
         const string xxe = "<!DOCTYPE CRS_OECD [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><CRS_OECD>&e;</CRS_OECD>";
-        Assert.False(CrsV3Validator.Validate(xxe).IsValid);
-        Assert.False(Fatca201Validator.Validate(xxe).IsValid);
-        Assert.False(CbcV2Validator.Validate(xxe).IsValid);
-        Assert.False(Saft20Validator.Validate(xxe).IsValid);
-        Assert.False(IrsMefValidator.ValidateManifest(xxe).IsValid);
+        Assert.Contains(CrsV3Validator.Validate(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
+        Assert.Contains(Fatca201Validator.Validate(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
+        Assert.Contains(CbcV2Validator.Validate(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
+        Assert.Contains(Saft20Validator.Validate(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
+        Assert.Contains(IrsMefValidator.ValidateManifest(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
     }
 
     [Fact]

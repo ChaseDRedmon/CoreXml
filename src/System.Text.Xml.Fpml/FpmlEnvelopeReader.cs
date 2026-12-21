@@ -132,13 +132,12 @@ public static class FpmlEnvelopeReader
         {
             throw;
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new FpmlException(FpmlFailureKind.DtdProhibited, "STX_FPML_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.", ex);
+        }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or XmlProcessingException)
         {
-            if (ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase) ||
-                ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new FpmlException(FpmlFailureKind.DtdProhibited, "STX_FPML_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.", ex);
-            }
             throw new FpmlException(FpmlFailureKind.InvalidEnvelope, "STX_FPML_INVALID_XML", $"Failed to parse FpML document: {ex.Message}", ex);
         }
 

@@ -123,13 +123,13 @@ public sealed class DitavalFilter
         {
             doc = XmlDocument.Parse(utf8Xml, readerOptions, maxBytes);
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+        }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            PublishingFailureKind kind = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                ? PublishingFailureKind.DtdProhibited
-                : PublishingFailureKind.InvalidXml;
-            throw new PublishingException(kind, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
         }
 
         using (doc)
@@ -601,13 +601,13 @@ public sealed class DitaMapResolver
                     };
                     throw new PublishingException(fk, $"Rejected DITA DTD resource for '{uri}': {ex.Message}", uri, ex);
                 }
+                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+                {
+                    throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Failed to parse DITA document '{uri}' with DTD Infoset: {ex.Message}", uri, ex);
+                }
                 catch (Exception ex) when (ex is XmlProcessingException or FormatException)
                 {
-                    PublishingFailureKind fk = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                        || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                        ? PublishingFailureKind.DtdProhibited
-                        : PublishingFailureKind.InvalidXml;
-                    throw new PublishingException(fk, $"Failed to parse DITA document '{uri}' with DTD Infoset: {ex.Message}", uri, ex);
+                    throw new PublishingException(PublishingFailureKind.InvalidXml, $"Failed to parse DITA document '{uri}' with DTD Infoset: {ex.Message}", uri, ex);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -624,13 +624,13 @@ public sealed class DitaMapResolver
             {
                 return (XmlDocument.Parse(utf8Bytes, xmlOpts, _options.MaxDocumentBytes), null);
             }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+            {
+                throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Failed to parse DITA document '{uri}': {ex.Message}", uri, ex);
+            }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
-                PublishingFailureKind fk = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                    || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                    ? PublishingFailureKind.DtdProhibited
-                    : PublishingFailureKind.InvalidXml;
-                throw new PublishingException(fk, $"Failed to parse DITA document '{uri}': {ex.Message}", uri, ex);
+                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Failed to parse DITA document '{uri}': {ex.Message}", uri, ex);
             }
         }
 

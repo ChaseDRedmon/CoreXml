@@ -250,7 +250,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
 
     private ExceptionDispatchInfo CaptureFailure(Exception error) => ExceptionDispatchInfo.Capture(
         _normalizeParserFailures && error is Internal.Reader.ParserFailure failure
-            ? new XmlProcessingException(failure.RawMessage, failure, failure.LineNumber, failure.LinePosition)
+            ? new XmlProcessingException(failure.RawMessage, failure.FailureKind, failure, failure.LineNumber, failure.LinePosition)
             : error);
 
     private void CaptureFailureLocation(Exception error)

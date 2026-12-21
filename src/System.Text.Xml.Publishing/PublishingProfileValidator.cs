@@ -160,21 +160,17 @@ public static class PublishingProfileValidator
         {
             doc = XmlDocument.Parse(utf8Xml, xmlOpts, maxDocumentBytes);
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Invalid XML for profile '{profile}': {ex.Message}", innerException: ex);
+        }
         catch (XmlProcessingException ex)
         {
-            PublishingFailureKind fk = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                ? PublishingFailureKind.DtdProhibited
-                : PublishingFailureKind.InvalidXml;
-            throw new PublishingException(fk, $"Invalid XML for profile '{profile}': {ex.Message}", innerException: ex);
+            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid XML for profile '{profile}': {ex.Message}", innerException: ex);
         }
         catch (FormatException ex)
         {
-            PublishingFailureKind fk = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                ? PublishingFailureKind.DtdProhibited
-                : PublishingFailureKind.InvalidXml;
-            throw new PublishingException(fk, $"Invalid XML for profile '{profile}': {ex.Message}", innerException: ex);
+            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid XML for profile '{profile}': {ex.Message}", innerException: ex);
         }
 
         using (doc)

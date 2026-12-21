@@ -646,7 +646,8 @@ public sealed class PublishingTests
 
         // DTD refused.
         byte[] dtdBook = "<!DOCTYPE book [<!ENTITY x \"bad\">]><book xmlns=\"http://docbook.org/ns/docbook\"><title>&x;</title></book>"u8.ToArray();
-        Assert.Throws<PublishingException>(() => DocBookAssemblyProcessor.Process(dtdBook, resolver));
+        PublishingException docBookDtdEx = Assert.Throws<PublishingException>(() => DocBookAssemblyProcessor.Process(dtdBook, resolver));
+        Assert.Equal(PublishingFailureKind.DtdProhibited, docBookDtdEx.FailureKind);
 
         // MappedNotFound fails closed without falling through to <system>; NotMapped falls through to <system>.
         const string fbCatalogXml = """

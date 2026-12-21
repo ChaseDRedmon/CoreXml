@@ -1063,12 +1063,10 @@ public static class En16931Validator
 
     private static EInvoicingFinding ClassifyXmlError(Exception ex)
     {
-        string msg = ex.Message;
-        string code = msg.Contains("DTD", StringComparison.OrdinalIgnoreCase) ||
-                      msg.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
+        string code = ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.DtdProhibited }
             ? "XML-DTD-PROHIBITED"
             : "XML-SYNTAX";
-        return new EInvoicingFinding(code, EInvoicingSeverity.Error, "/", msg);
+        return new EInvoicingFinding(code, EInvoicingSeverity.Error, "/", ex.Message);
     }
 }
 

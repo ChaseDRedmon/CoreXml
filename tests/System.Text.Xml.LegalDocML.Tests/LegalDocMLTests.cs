@@ -115,7 +115,7 @@ public sealed class LegalDocMLTests
         const string xxe = "<!DOCTYPE akomaNtoso [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><akomaNtoso>&e;</akomaNtoso>";
         AkomaNtosoDocument doc = AkomaNtosoDocument.Parse(xxe);
         Assert.False(doc.IsValid);
-        Assert.Contains(doc.Diagnostics, d => d.Code is "AKN-DTD-PROHIBITED" or "AKN-SYNTAX");
+        Assert.Contains(doc.Diagnostics, d => string.Equals(d.Code, "AKN-DTD-PROHIBITED", StringComparison.Ordinal));
         Assert.ThrowsAny<Exception>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(xxe), new AkomaNtosoAmendmentEdit("p_1", "c1", TemporalAmendmentKind.Repeal, null, null)));
         const string aknDupEid = "<akomaNtoso xmlns=\"http://docs.oasis-open.org/legaldocml/ns/akn/3.0\"><act><body><section eId=\"dup\"/><section eId=\"dup\"/></body></act></akomaNtoso>";
         Assert.Throws<InvalidOperationException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknDupEid), new AkomaNtosoAmendmentEdit("dup", "c1", TemporalAmendmentKind.Repeal, null, null)));
