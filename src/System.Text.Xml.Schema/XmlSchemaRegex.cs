@@ -14,6 +14,7 @@ public static class XmlSchemaRegex
     private const string NameCharClass = InitialNameCharClass + @"\-\.0-9\u00B7\u0300-\u036F\u203F-\u2040";
     private const string XmlSpaceClass = @"\x20\x09\x0A\x0D";
 
+    private const int MaxQuantifierBound = 10_000;
     private static readonly TimeSpan DefaultMatchTimeout = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
@@ -56,6 +57,7 @@ public static class XmlSchemaRegex
                 XmlSchemaErrorCode.LimitExceeded);
         }
 
+        ValidateUnsupportedConstructsAndQuantifiers(xsdPattern);
         TimeSpan effectiveTimeout = matchTimeout ?? DefaultMatchTimeout;
         string translated = TranslateToDotNetPattern(xsdPattern);
         try
@@ -207,6 +209,110 @@ public static class XmlSchemaRegex
         {
             sb.Append(negate ? "[^" : "[").Append(chars).Append(']');
         }
+    }
+
+    private static void ValidateUnsupportedConstructsAndQuantifiers(string xsdPattern)
+    {
+        bool inCharClass = false;
+        int charClassDepth = 0;
+
+        for (int i = 0; i < xsdPattern.Length; i++)
+        {
+            char c = xsdPattern[i];
+            if (c == '\\' && i + 1 < xsdPattern.Length)
+            {
+                char next = xsdPattern[++i];
+                if (!inCharClass && next is >= '1' and <= '9')
+                {
+                    throw new XmlSchemaException(
+                        $"Backreferences are not supported in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+                continue;
+            }
+
+            if (c == '[')
+            {
+                inCharClass = true;
+                charClassDepth++;
+                continue;
+            }
+
+            if (c == ']' && inCharClass)
+            {
+                charClassDepth--;
+                if (charClassDepth <= 0)
+                {
+                    charClassDepth = 0;
+                    inCharClass = false;
+                }
+                continue;
+            }
+
+            if (inCharClass)
+                continue;
+
+            if (c == '(' && i + 2 < xsdPattern.Length && xsdPattern[i + 1] == '?')
+            {
+                char q1 = xsdPattern[i + 2];
+                if (q1 is '=' or '!' or '>')
+                {
+                    throw new XmlSchemaException(
+                        $"Unsupported regex group construct in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+                if (q1 == '<' && i + 3 < xsdPattern.Length && xsdPattern[i + 3] is '=' or '!')
+                {
+                    throw new XmlSchemaException(
+                        $"Unsupported regex lookbehind construct in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+            }
+            else if (c == '{')
+            {
+                int pos = i + 1;
+                if (TryParseQuantifierBound(xsdPattern, ref pos, out long minBound))
+                {
+                    bool exceeded = minBound > MaxQuantifierBound;
+                    if (pos < xsdPattern.Length && xsdPattern[pos] == ',')
+                    {
+                        pos++;
+                        if (pos < xsdPattern.Length && xsdPattern[pos] != '}')
+                        {
+                            if (!TryParseQuantifierBound(xsdPattern, ref pos, out long maxBound))
+                                continue;
+                            if (maxBound > MaxQuantifierBound)
+                                exceeded = true;
+                        }
+                    }
+
+                    if (pos < xsdPattern.Length && xsdPattern[pos] == '}')
+                    {
+                        if (exceeded)
+                        {
+                            throw new XmlSchemaException(
+                                string.Create(CultureInfo.InvariantCulture, $"XSD xs:pattern quantifier bound exceeds maximum ({MaxQuantifierBound})."),
+                                XmlSchemaErrorCode.LimitExceeded);
+                        }
+                        i = pos;
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool TryParseQuantifierBound(string pattern, ref int pos, out long value)
+    {
+        value = 0;
+        int start = pos;
+        while (pos < pattern.Length && pattern[pos] is >= '0' and <= '9')
+        {
+            int digit = pattern[pos] - '0';
+            if (value <= MaxQuantifierBound)
+                value = (value * 10) + digit;
+            pos++;
+        }
+        return pos > start;
     }
 
     private static string MapUnicodeProperty(string prop) => prop switch

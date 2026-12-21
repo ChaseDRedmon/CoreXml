@@ -80,93 +80,131 @@ internal ref struct XPathParser
     private XPathExpr ParseOrExpr()
     {
         EnterDepth();
+        int chainDepth = 0;
         try
         {
             XPathExpr left = ParseAndExpr();
             while (_current.Kind == XPathTokenKind.Or)
             {
+                EnterDepth();
+                chainDepth++;
                 Advance();
                 XPathExpr right = ParseAndExpr();
                 left = new XPathBinaryExpr(XPathBinaryOperator.Or, left, right);
             }
             return left;
         }
-        finally { ExitDepth(); }
+        finally { _depth -= chainDepth + 1; }
     }
 
     private XPathExpr ParseAndExpr()
     {
-        XPathExpr left = ParseEqualityExpr();
-        while (_current.Kind == XPathTokenKind.And)
+        int chainDepth = 0;
+        try
         {
-            Advance();
-            XPathExpr right = ParseEqualityExpr();
-            left = new XPathBinaryExpr(XPathBinaryOperator.And, left, right);
+            XPathExpr left = ParseEqualityExpr();
+            while (_current.Kind == XPathTokenKind.And)
+            {
+                EnterDepth();
+                chainDepth++;
+                Advance();
+                XPathExpr right = ParseEqualityExpr();
+                left = new XPathBinaryExpr(XPathBinaryOperator.And, left, right);
+            }
+            return left;
         }
-        return left;
+        finally { _depth -= chainDepth; }
     }
 
     private XPathExpr ParseEqualityExpr()
     {
-        XPathExpr left = ParseRelationalExpr();
-        while (_current.Kind is XPathTokenKind.Equal or XPathTokenKind.NotEqual)
+        int chainDepth = 0;
+        try
         {
-            XPathBinaryOperator op = Advance().Kind == XPathTokenKind.Equal
-                ? XPathBinaryOperator.Equal
-                : XPathBinaryOperator.NotEqual;
-            XPathExpr right = ParseRelationalExpr();
-            left = new XPathBinaryExpr(op, left, right);
+            XPathExpr left = ParseRelationalExpr();
+            while (_current.Kind is XPathTokenKind.Equal or XPathTokenKind.NotEqual)
+            {
+                EnterDepth();
+                chainDepth++;
+                XPathBinaryOperator op = Advance().Kind == XPathTokenKind.Equal
+                    ? XPathBinaryOperator.Equal
+                    : XPathBinaryOperator.NotEqual;
+                XPathExpr right = ParseRelationalExpr();
+                left = new XPathBinaryExpr(op, left, right);
+            }
+            return left;
         }
-        return left;
+        finally { _depth -= chainDepth; }
     }
 
     private XPathExpr ParseRelationalExpr()
     {
-        XPathExpr left = ParseAdditiveExpr();
-        while (_current.Kind is XPathTokenKind.LessThan or XPathTokenKind.LessOrEqual or XPathTokenKind.GreaterThan or XPathTokenKind.GreaterOrEqual)
+        int chainDepth = 0;
+        try
         {
-            XPathBinaryOperator op = Advance().Kind switch
+            XPathExpr left = ParseAdditiveExpr();
+            while (_current.Kind is XPathTokenKind.LessThan or XPathTokenKind.LessOrEqual or XPathTokenKind.GreaterThan or XPathTokenKind.GreaterOrEqual)
             {
-                XPathTokenKind.LessThan => XPathBinaryOperator.LessThan,
-                XPathTokenKind.LessOrEqual => XPathBinaryOperator.LessOrEqual,
-                XPathTokenKind.GreaterThan => XPathBinaryOperator.GreaterThan,
-                _ => XPathBinaryOperator.GreaterOrEqual,
-            };
-            XPathExpr right = ParseAdditiveExpr();
-            left = new XPathBinaryExpr(op, left, right);
+                EnterDepth();
+                chainDepth++;
+                XPathBinaryOperator op = Advance().Kind switch
+                {
+                    XPathTokenKind.LessThan => XPathBinaryOperator.LessThan,
+                    XPathTokenKind.LessOrEqual => XPathBinaryOperator.LessOrEqual,
+                    XPathTokenKind.GreaterThan => XPathBinaryOperator.GreaterThan,
+                    _ => XPathBinaryOperator.GreaterOrEqual,
+                };
+                XPathExpr right = ParseAdditiveExpr();
+                left = new XPathBinaryExpr(op, left, right);
+            }
+            return left;
         }
-        return left;
+        finally { _depth -= chainDepth; }
     }
 
     private XPathExpr ParseAdditiveExpr()
     {
-        XPathExpr left = ParseMultiplicativeExpr();
-        while (_current.Kind is XPathTokenKind.Plus or XPathTokenKind.Minus)
+        int chainDepth = 0;
+        try
         {
-            XPathBinaryOperator op = Advance().Kind == XPathTokenKind.Plus
-                ? XPathBinaryOperator.Add
-                : XPathBinaryOperator.Subtract;
-            XPathExpr right = ParseMultiplicativeExpr();
-            left = new XPathBinaryExpr(op, left, right);
+            XPathExpr left = ParseMultiplicativeExpr();
+            while (_current.Kind is XPathTokenKind.Plus or XPathTokenKind.Minus)
+            {
+                EnterDepth();
+                chainDepth++;
+                XPathBinaryOperator op = Advance().Kind == XPathTokenKind.Plus
+                    ? XPathBinaryOperator.Add
+                    : XPathBinaryOperator.Subtract;
+                XPathExpr right = ParseMultiplicativeExpr();
+                left = new XPathBinaryExpr(op, left, right);
+            }
+            return left;
         }
-        return left;
+        finally { _depth -= chainDepth; }
     }
 
     private XPathExpr ParseMultiplicativeExpr()
     {
-        XPathExpr left = ParseUnaryExpr();
-        while (_current.Kind is XPathTokenKind.Multiply or XPathTokenKind.Div or XPathTokenKind.Mod)
+        int chainDepth = 0;
+        try
         {
-            XPathBinaryOperator op = Advance().Kind switch
+            XPathExpr left = ParseUnaryExpr();
+            while (_current.Kind is XPathTokenKind.Multiply or XPathTokenKind.Div or XPathTokenKind.Mod)
             {
-                XPathTokenKind.Multiply => XPathBinaryOperator.Multiply,
-                XPathTokenKind.Div => XPathBinaryOperator.Divide,
-                _ => XPathBinaryOperator.Modulo,
-            };
-            XPathExpr right = ParseUnaryExpr();
-            left = new XPathBinaryExpr(op, left, right);
+                EnterDepth();
+                chainDepth++;
+                XPathBinaryOperator op = Advance().Kind switch
+                {
+                    XPathTokenKind.Multiply => XPathBinaryOperator.Multiply,
+                    XPathTokenKind.Div => XPathBinaryOperator.Divide,
+                    _ => XPathBinaryOperator.Modulo,
+                };
+                XPathExpr right = ParseUnaryExpr();
+                left = new XPathBinaryExpr(op, left, right);
+            }
+            return left;
         }
-        return left;
+        finally { _depth -= chainDepth; }
     }
 
     private XPathExpr ParseUnaryExpr()
@@ -186,14 +224,21 @@ internal ref struct XPathParser
 
     private XPathExpr ParseUnionExpr()
     {
-        XPathExpr left = ParsePathExpr();
-        while (_current.Kind == XPathTokenKind.Pipe)
+        int chainDepth = 0;
+        try
         {
-            Advance();
-            XPathExpr right = ParsePathExpr();
-            left = new XPathBinaryExpr(XPathBinaryOperator.Union, left, right);
+            XPathExpr left = ParsePathExpr();
+            while (_current.Kind == XPathTokenKind.Pipe)
+            {
+                EnterDepth();
+                chainDepth++;
+                Advance();
+                XPathExpr right = ParsePathExpr();
+                left = new XPathBinaryExpr(XPathBinaryOperator.Union, left, right);
+            }
+            return left;
         }
-        return left;
+        finally { _depth -= chainDepth; }
     }
 
     private XPathExpr ParsePathExpr()
