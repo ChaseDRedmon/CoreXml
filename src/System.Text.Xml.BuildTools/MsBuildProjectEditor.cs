@@ -265,24 +265,33 @@ public sealed class MsBuildProjectEditor
         XmlTriviaElement? targetGroup = FindGroup("PropertyGroup", condition);
         if (targetGroup is not null)
         {
-            string condAttr = condition is null ? string.Empty : $" Condition=\"{BuildToolsXmlHelper.EscapeXmlAttribute(condition)}\"";
-            string entryXml = $"<{name}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{name}>";
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(targetGroup);
             if (anchor is not null)
             {
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-                _patcher.InsertElementAfter(anchor, indent + entryXml);
+                _patcher.InsertElementAfter(anchor, writer =>
+                {
+                    BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+                    writer.StartElement(name);
+                    writer.Text(value);
+                    writer.FullEndElement();
+                });
                 return this;
             }
 
-            if (condition is null || string.Equals(BuildToolsXmlHelper.GetElementAttributeValue(targetGroup, "Condition"), condition, StringComparison.Ordinal))
+            bool includePropCondition = condition is not null
+                && !string.Equals(BuildToolsXmlHelper.GetElementAttributeValue(targetGroup, "Condition"), condition, StringComparison.Ordinal);
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, targetGroup, writer =>
             {
-                BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, targetGroup, entryXml, _newline);
-                return this;
-            }
+                writer.StartElement(name);
+                if (includePropCondition)
+                {
+                    writer.Attribute("Condition", condition!);
+                }
 
-            string taggedEntry = $"<{name}{condAttr}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{name}>";
-            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, targetGroup, taggedEntry, _newline);
+                writer.Text(value);
+                writer.FullEndElement();
+            }, _newline);
             return this;
         }
 
@@ -293,10 +302,23 @@ public sealed class MsBuildProjectEditor
         }
 
         string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
-        string groupCond = condition is null ? string.Empty : $" Condition=\"{BuildToolsXmlHelper.EscapeXmlAttribute(condition)}\"";
         string childIndent = groupIndent + "  ";
-        string groupFragment = $"{groupIndent}<PropertyGroup{groupCond}>{childIndent}<{name}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{name}>{groupIndent}</PropertyGroup>";
-        _patcher.InsertElementAfter(rootAnchor, groupFragment);
+        _patcher.InsertElementAfter(rootAnchor, writer =>
+        {
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: true);
+            writer.StartElement("PropertyGroup");
+            if (condition is not null)
+            {
+                writer.Attribute("Condition", condition);
+            }
+
+            BuildToolsXmlHelper.WriteWhitespace(writer, childIndent, topLevel: false);
+            writer.StartElement(name);
+            writer.Text(value);
+            writer.FullEndElement();
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: false);
+            writer.EndElement();
+        });
         return this;
     }
 
@@ -325,9 +347,7 @@ public sealed class MsBuildProjectEditor
     public MsBuildProjectEditor AddPackageReference(string packageId, string? version = null, string? condition = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
-        string verAttr = version is null ? string.Empty : $" Version=\"{BuildToolsXmlHelper.EscapeXmlAttribute(version)}\"";
-        string condAttr = condition is null ? string.Empty : $" Condition=\"{BuildToolsXmlHelper.EscapeXmlAttribute(condition)}\"";
-        return InsertItem("PackageReference", $"Include=\"{BuildToolsXmlHelper.EscapeXmlAttribute(packageId)}\"{verAttr}{condAttr}", condition);
+        return InsertItem("PackageReference", packageId, version, condition);
     }
 
     /// <summary>Removes a matching <c>&lt;PackageReference&gt;</c> item.</summary>
@@ -439,15 +459,28 @@ public sealed class MsBuildProjectEditor
             throw new KeyNotFoundException($"{itemType} '{packageId}' was not found.");
         }
 
-        string condAttr = condition is null ? string.Empty : $" Condition=\"{BuildToolsXmlHelper.EscapeXmlAttribute(condition)}\"";
-        return InsertItem(
-            itemType,
-            $"Include=\"{BuildToolsXmlHelper.EscapeXmlAttribute(packageId)}\" Version=\"{BuildToolsXmlHelper.EscapeXmlAttribute(version)}\"{condAttr}",
-            condition);
+        return InsertItem(itemType, packageId, version, condition);
     }
 
-    private MsBuildProjectEditor InsertItem(string itemType, string rawAttributes, string? condition)
+    private MsBuildProjectEditor InsertItem(string itemType, string include, string? version, string? condition)
     {
+        void WriteItem(Utf8XmlWriter writer)
+        {
+            writer.StartElement(itemType);
+            writer.Attribute("Include", include);
+            if (version is not null)
+            {
+                writer.Attribute("Version", version);
+            }
+
+            if (condition is not null)
+            {
+                writer.Attribute("Condition", condition);
+            }
+
+            writer.EndElement();
+        }
+
         IReadOnlyList<MsBuildItemEntry> existing = GetItems(itemType);
         for (int i = existing.Count - 1; i >= 0; i--)
         {
@@ -455,12 +488,15 @@ public sealed class MsBuildProjectEditor
             {
                 XmlTriviaElement anchor = existing[i].Element;
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-                _patcher.InsertElementAfter(anchor, $"{indent}<{itemType} {rawAttributes} />");
+                _patcher.InsertElementAfter(anchor, writer =>
+                {
+                    BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+                    WriteItem(writer);
+                });
                 return this;
             }
         }
 
-        string entryXml = $"<{itemType} {rawAttributes} />";
         XmlTriviaElement? targetGroup = FindGroup("ItemGroup", condition);
         if (targetGroup is not null)
         {
@@ -468,11 +504,15 @@ public sealed class MsBuildProjectEditor
             if (anchor is not null)
             {
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-                _patcher.InsertElementAfter(anchor, indent + entryXml);
+                _patcher.InsertElementAfter(anchor, writer =>
+                {
+                    BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+                    WriteItem(writer);
+                });
                 return this;
             }
 
-            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, targetGroup, entryXml, _newline);
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, targetGroup, WriteItem, _newline);
             return this;
         }
 
@@ -483,9 +523,21 @@ public sealed class MsBuildProjectEditor
         }
 
         string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
-        string groupCond = condition is null ? string.Empty : $" Condition=\"{BuildToolsXmlHelper.EscapeXmlAttribute(condition)}\"";
         string childIndent = groupIndent + "  ";
-        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<ItemGroup{groupCond}>{childIndent}{entryXml}{groupIndent}</ItemGroup>");
+        _patcher.InsertElementAfter(rootAnchor, writer =>
+        {
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: true);
+            writer.StartElement("ItemGroup");
+            if (condition is not null)
+            {
+                writer.Attribute("Condition", condition);
+            }
+
+            BuildToolsXmlHelper.WriteWhitespace(writer, childIndent, topLevel: false);
+            WriteItem(writer);
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: false);
+            writer.EndElement();
+        });
         return this;
     }
 

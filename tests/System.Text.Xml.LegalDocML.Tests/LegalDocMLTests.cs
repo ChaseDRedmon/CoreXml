@@ -116,5 +116,20 @@ public sealed class LegalDocMLTests
         Assert.Throws<InvalidOperationException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknDupEid), new AkomaNtosoAmendmentEdit("dup", "c1", TemporalAmendmentKind.Repeal, null, null)));
         const string aknValid = "<akomaNtoso xmlns=\"http://docs.oasis-open.org/legaldocml/ns/akn/3.0\"><act><body><section eId=\"s1\"><content><p eId=\"p1\">ok</p></content></section></body></act></akomaNtoso>";
         Assert.Throws<ArgumentException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknValid), new AkomaNtosoAmendmentEdit("p1", "c1", TemporalAmendmentKind.Insertion, null, "bad\x01text")));
+        Assert.Throws<ArgumentException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknValid), new AkomaNtosoAmendmentEdit("p1", "bad\x01id", TemporalAmendmentKind.Insertion, null, "ok")));
+    }
+
+    [Fact]
+    public void AkomaNtosoRedliner_AutoEscapesAndResistsInjection()
+    {
+        const string input = "<akomaNtoso xmlns=\"http://docs.oasis-open.org/legaldocml/ns/akn/3.0\"><act><body><section eId=\"s1\"><content><p eId=\"p1\">old</p></content></section></body></act></akomaNtoso>";
+        string patched = AkomaNtosoRedliner.ApplyAmendmentsToString(
+            input,
+            [new AkomaNtosoAmendmentEdit("p1", "c\"<>&1", TemporalAmendmentKind.Substitution, "", "new <tag attr=\"x\"/> & 'y'")]);
+
+        Assert.Contains("<del eId=\"c&quot;&lt;&gt;&amp;1_del\"></del>", patched, StringComparison.Ordinal);
+        Assert.Contains("<ins eId=\"c&quot;&lt;&gt;&amp;1_ins\">new &lt;tag attr=\"x\"/&gt; &amp; 'y'</ins>", patched, StringComparison.Ordinal);
+        AkomaNtosoDocument reparsed = AkomaNtosoDocument.Parse(patched);
+        Assert.True(reparsed.IsValid, string.Join("; ", reparsed.Diagnostics));
     }
 }

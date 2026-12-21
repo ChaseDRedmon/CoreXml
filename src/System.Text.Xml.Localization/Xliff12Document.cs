@@ -121,10 +121,21 @@ public sealed class Xliff12Document
             return this;
         }
 
-        string wsAttr = preserveWhitespace ? " xml:space=\"preserve\"" : string.Empty;
         string prefix = unit.Source.Element.Prefix.Length > 0 ? unit.Source.Element.Prefix + ":" : string.Empty;
+        string targetName = prefix.Length > 0 ? prefix + "target" : "target";
         string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(unit.Source.Element, _newline, "        ");
-        _patcher.InsertElementAfter(unit.Source.Element, $"{indent}<{prefix}target{wsAttr}>{LocalizationXmlHelper.EscapeXmlText(targetText)}</{prefix}target>");
+        _patcher.InsertElementAfter(unit.Source.Element, writer =>
+        {
+            LocalizationXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+            writer.StartElement(targetName);
+            if (preserveWhitespace)
+            {
+                writer.Attribute("xml:space", "preserve");
+            }
+
+            writer.Text(targetText);
+            writer.FullEndElement();
+        });
         return this;
     }
 
@@ -139,21 +150,37 @@ public sealed class Xliff12Document
         ArgumentNullException.ThrowIfNull(targetInnerXml);
 
         Xliff12TransUnit unit = FindUnit(unitId);
-        string prefix = unit.Source.Element.Prefix.Length > 0 ? unit.Source.Element.Prefix + ":" : string.Empty;
-        string wsAttr = preserveWhitespace ? " xml:space=\"preserve\"" : string.Empty;
-        string newTarget = $"<{prefix}target{wsAttr}>{targetInnerXml}</{prefix}target>";
+        byte[] innerUtf8 = Encoding.UTF8.GetBytes(targetInnerXml);
 
         if (unit.Target is not null)
         {
-            string preservedAttrs = LocalizationXmlHelper.BuildReplacementOpenAttributes(unit.Target.Element, preserveWhitespace);
-            string updatedTarget = $"<{unit.Target.Element.Name}{preservedAttrs}>{targetInnerXml}</{unit.Target.Element.Name}>";
-            _patcher.InsertElementAfter(unit.Target.Element, updatedTarget);
-            _patcher.RemoveElement(unit.Target.Element);
+            XmlTriviaElement existingTarget = unit.Target.Element;
+            _patcher.InsertElementAfter(existingTarget, writer =>
+            {
+                writer.StartElement(existingTarget.Name);
+                LocalizationXmlHelper.WritePreservedAttributes(writer, existingTarget, preserveWhitespace);
+                writer.WriteRawUtf8(innerUtf8);
+                writer.FullEndElement();
+            });
+            _patcher.RemoveElement(existingTarget);
             return this;
         }
 
+        string prefix = unit.Source.Element.Prefix.Length > 0 ? unit.Source.Element.Prefix + ":" : string.Empty;
+        string targetName = prefix.Length > 0 ? prefix + "target" : "target";
         string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(unit.Source.Element, _newline, "        ");
-        _patcher.InsertElementAfter(unit.Source.Element, indent + newTarget);
+        _patcher.InsertElementAfter(unit.Source.Element, writer =>
+        {
+            LocalizationXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+            writer.StartElement(targetName);
+            if (preserveWhitespace)
+            {
+                writer.Attribute("xml:space", "preserve");
+            }
+
+            writer.WriteRawUtf8(innerUtf8);
+            writer.FullEndElement();
+        });
         return this;
     }
 

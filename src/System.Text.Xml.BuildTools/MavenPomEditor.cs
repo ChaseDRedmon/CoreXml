@@ -216,7 +216,7 @@ public sealed class MavenPomEditor
         string prefix = props is not null
             ? BuildToolsXmlHelper.PrefixOf(props)
             : BuildToolsXmlHelper.PrefixOf(Document.Root);
-        string entryXml = $"<{prefix}{propertyName}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{prefix}{propertyName}>";
+        string entryName = prefix.Length > 0 ? prefix + propertyName : propertyName;
         if (props is not null)
         {
             XmlTriviaElement? existing = FindChild(props, propertyName);
@@ -230,11 +230,22 @@ public sealed class MavenPomEditor
             if (anchor is not null)
             {
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-                _patcher.InsertElementAfter(anchor, indent + entryXml);
+                _patcher.InsertElementAfter(anchor, writer =>
+                {
+                    BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+                    writer.StartElement(entryName);
+                    writer.Text(value);
+                    writer.FullEndElement();
+                });
                 return this;
             }
 
-            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, props, entryXml, _newline);
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, props, writer =>
+            {
+                writer.StartElement(entryName);
+                writer.Text(value);
+                writer.FullEndElement();
+            }, _newline);
             return this;
         }
 
@@ -246,7 +257,18 @@ public sealed class MavenPomEditor
 
         string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
         string childIndent = groupIndent + "  ";
-        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<{prefix}properties>{childIndent}{entryXml}{groupIndent}</{prefix}properties>");
+        string propsName = prefix.Length > 0 ? prefix + "properties" : "properties";
+        _patcher.InsertElementAfter(rootAnchor, writer =>
+        {
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: true);
+            writer.StartElement(propsName);
+            BuildToolsXmlHelper.WriteWhitespace(writer, childIndent, topLevel: false);
+            writer.StartElement(entryName);
+            writer.Text(value);
+            writer.FullEndElement();
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: false);
+            writer.EndElement();
+        });
         return this;
     }
 
@@ -278,8 +300,15 @@ public sealed class MavenPomEditor
                 }
 
                 string depPrefix = BuildToolsXmlHelper.PrefixOf(dep.Element);
+                string versionElemName = depPrefix.Length > 0 ? depPrefix + "version" : "version";
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(last, _newline, "      ");
-                _patcher.InsertElementAfter(last, $"{indent}<{depPrefix}version>{BuildToolsXmlHelper.EscapeXmlText(version)}</{depPrefix}version>");
+                _patcher.InsertElementAfter(last, writer =>
+                {
+                    BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+                    writer.StartElement(versionElemName);
+                    writer.Text(version);
+                    writer.FullEndElement();
+                });
                 return this;
             }
         }
@@ -300,18 +329,29 @@ public sealed class MavenPomEditor
         string prefix = modules is not null
             ? BuildToolsXmlHelper.PrefixOf(modules)
             : BuildToolsXmlHelper.PrefixOf(Document.Root);
-        string entry = $"<{prefix}module>{BuildToolsXmlHelper.EscapeXmlText(modulePath)}</{prefix}module>";
+        string moduleName = prefix.Length > 0 ? prefix + "module" : "module";
         if (modules is not null)
         {
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(modules);
             if (anchor is not null)
             {
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-                _patcher.InsertElementAfter(anchor, indent + entry);
+                _patcher.InsertElementAfter(anchor, writer =>
+                {
+                    BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+                    writer.StartElement(moduleName);
+                    writer.Text(modulePath);
+                    writer.FullEndElement();
+                });
                 return this;
             }
 
-            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, modules, entry, _newline);
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, modules, writer =>
+            {
+                writer.StartElement(moduleName);
+                writer.Text(modulePath);
+                writer.FullEndElement();
+            }, _newline);
             return this;
         }
 
@@ -323,7 +363,18 @@ public sealed class MavenPomEditor
 
         string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
         string childIndent = groupIndent + "  ";
-        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<{prefix}modules>{childIndent}{entry}{groupIndent}</{prefix}modules>");
+        string modulesName = prefix.Length > 0 ? prefix + "modules" : "modules";
+        _patcher.InsertElementAfter(rootAnchor, writer =>
+        {
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: true);
+            writer.StartElement(modulesName);
+            BuildToolsXmlHelper.WriteWhitespace(writer, childIndent, topLevel: false);
+            writer.StartElement(moduleName);
+            writer.Text(modulePath);
+            writer.FullEndElement();
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: false);
+            writer.EndElement();
+        });
         return this;
     }
 

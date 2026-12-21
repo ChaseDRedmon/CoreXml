@@ -2,7 +2,9 @@
 System.Text.Xml.Trivia.XmlSpanPatcher
 System.Text.Xml.Trivia.XmlSpanPatcher.Document.get -> System.Text.Xml.Trivia.XmlTriviaDocument!
 System.Text.Xml.Trivia.XmlSpanPatcher.EditCount.get -> int
+System.Text.Xml.Trivia.XmlSpanPatcher.InsertElementAfter(System.Text.Xml.Trivia.XmlTriviaElement! anchor, System.Action<System.Text.Xml.Utf8XmlWriter!>! writeFragment) -> System.Text.Xml.Trivia.XmlSpanPatcher!
 System.Text.Xml.Trivia.XmlSpanPatcher.InsertElementAfter(System.Text.Xml.Trivia.XmlTriviaElement! anchor, string! rawXmlFragment) -> System.Text.Xml.Trivia.XmlSpanPatcher!
+System.Text.Xml.Trivia.XmlSpanPatcher.InsertElementBefore(System.Text.Xml.Trivia.XmlTriviaElement! anchor, System.Action<System.Text.Xml.Utf8XmlWriter!>! writeFragment) -> System.Text.Xml.Trivia.XmlSpanPatcher!
 System.Text.Xml.Trivia.XmlSpanPatcher.InsertElementBefore(System.Text.Xml.Trivia.XmlTriviaElement! anchor, string! rawXmlFragment) -> System.Text.Xml.Trivia.XmlSpanPatcher!
 System.Text.Xml.Trivia.XmlSpanPatcher.RemoveAttribute(System.Text.Xml.Trivia.XmlTriviaAttribute! attribute) -> System.Text.Xml.Trivia.XmlSpanPatcher!
 System.Text.Xml.Trivia.XmlSpanPatcher.RemoveElement(System.Text.Xml.Trivia.XmlTriviaElement! element) -> System.Text.Xml.Trivia.XmlSpanPatcher!

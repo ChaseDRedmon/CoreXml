@@ -186,7 +186,7 @@ public sealed class BuildToolsTests
             string patched = doc.ToXmlString();
             Assert.Contains("<!-- Keep header -->", patched, StringComparison.Ordinal);
             Assert.Contains("<Project Path=\"src/App/App.csproj\" />", patched, StringComparison.Ordinal);
-            Assert.Contains("<Project Path=\"src/Lib/Lib.csproj\" />", patched, StringComparison.Ordinal);
+            Assert.Contains("<Project Path=\"src/Lib/Lib.csproj\"/>", patched, StringComparison.Ordinal);
 
             Assert.Throws<BuildPathContainmentException>(() => doc.AddProject("../escape/Evil.csproj", containment: policy));
             Assert.Throws<XmlProcessingException>(() => SlnxDocument.Parse("<!DOCTYPE Solution []><Solution />"));
@@ -558,6 +558,51 @@ public sealed class BuildToolsTests
         {
             DeleteTempDirectory(baseParent);
         }
+    }
+
+    [Fact]
+    public void BuildTools_editors_auto_escape_and_prevent_xml_injection_on_insert()
+    {
+        const string payload = "a&b<c>\"d\"'e'";
+        const string condPayload = "'$(X)' == \"a&b<c>\"";
+
+        MsBuildProjectEditor msbuild = MsBuildProjectEditor.Parse("<Project>\r\n  <PropertyGroup>\r\n    <A>1</A>\r\n  </PropertyGroup>\r\n</Project>\r\n");
+        msbuild.SetProperty("NewProp", payload);
+        msbuild.AddPackageReference("Pkg\"Id&<1>", "1.0&\"<2>", condition: condPayload);
+        string msPatched = msbuild.ToXmlString();
+        Assert.Contains("\r\n    <NewProp>", msPatched, StringComparison.Ordinal);
+        var msDoc = XDocument.Parse(msPatched, LoadOptions.PreserveWhitespace);
+        Assert.Equal(payload, msDoc.Descendants("NewProp").Single().Value);
+        XElement pkgRef = msDoc.Descendants("PackageReference").Single();
+        Assert.Equal("Pkg\"Id&<1>", pkgRef.Attribute("Include")?.Value);
+        Assert.Equal("1.0&\"<2>", pkgRef.Attribute("Version")?.Value);
+        Assert.Equal(condPayload, pkgRef.Attribute("Condition")?.Value);
+
+        SlnxDocument slnx = SlnxDocument.Parse("<Solution>\r\n  <Project Path=\"a.csproj\" />\r\n</Solution>\r\n");
+        slnx.AddProject("sub/b&c.csproj", folderName: "/f\"<1>/", typeId: "t\"&");
+        var slnxDoc = XDocument.Parse(slnx.ToXmlString(), LoadOptions.PreserveWhitespace);
+        XElement folder = slnxDoc.Descendants("Folder").Single();
+        Assert.Equal("/f\"<1>/", folder.Attribute("Name")?.Value);
+        Assert.Equal("sub/b&c.csproj", folder.Element("Project")?.Attribute("Path")?.Value);
+        Assert.Equal("t\"&", folder.Element("Project")?.Attribute("Type")?.Value);
+
+        NuspecDocument nuspec = NuspecDocument.Parse("<package><metadata><id>A</id><version>1.0</version></metadata></package>");
+        nuspec.SetMetadataValue("description", payload);
+        nuspec.AddFile("lib/a&b.dll", "lib/net10.0\"<x>", exclude: "*.tmp\"&");
+        var nuspecDoc = XDocument.Parse(nuspec.ToXmlString(), LoadOptions.PreserveWhitespace);
+        Assert.Equal(payload, nuspecDoc.Descendants("description").Single().Value);
+        XElement fileElem = nuspecDoc.Descendants("file").Single();
+        Assert.Equal("lib/a&b.dll", fileElem.Attribute("src")?.Value);
+        Assert.Equal("lib/net10.0\"<x>", fileElem.Attribute("target")?.Value);
+        Assert.Equal("*.tmp\"&", fileElem.Attribute("exclude")?.Value);
+
+        MavenPomEditor pom = MavenPomEditor.Parse("<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1.0</version></project>");
+        pom.SetProperty("p.val", payload);
+        pom.AddModule("mod&<1>");
+        var pomDoc = XDocument.Parse(pom.ToXmlString(), LoadOptions.PreserveWhitespace);
+        XNamespace mns = MavenPomEditor.Pom400Namespace;
+        Assert.Equal(payload, pomDoc.Descendants(mns + "p.val").Single().Value);
+        Assert.Equal("mod&<1>", pomDoc.Descendants(mns + "module").Single().Value);
     }
 
     private static string CreateTempDirectory()
