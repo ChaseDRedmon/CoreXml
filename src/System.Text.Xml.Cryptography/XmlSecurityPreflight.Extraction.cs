@@ -142,6 +142,8 @@ internal ref struct PreflightExtractionState
     public XmlSignatureAlgorithm SignatureAlgorithm;
     public XmlDigestAlgorithm DigestAlgorithm;
     public string? SignatureMethodUri;
+    public XmlSignatureMethodParameters? SignatureMethodParameters;
+    public bool InSignatureContext;
     public string? DigestMethodUri;
     public bool AllowSignatureMethodParams;
     public string[]? SignedInfoPrefixList;
@@ -493,8 +495,19 @@ public static partial class XmlSecurityPreflight
                         ex.OaepDigestUri = Encoding.UTF8.GetString(algSpan);
                     else if (role == ElementRole.XencMgf && hasAlgAttr)
                         ex.MgfUri = Encoding.UTF8.GetString(algSpan);
+                    else if (ex.IsCustomKeyManagement && role == ElementRole.XencKeyDerivationMethod)
+                    {
+                        ex.KdfMethodDepth = depth;
+                        if (hasAlgAttr)
+                            ex.KeyDerivationMethodUri = Encoding.UTF8.GetString(algSpan);
+                    }
                     else if (!ex.IsCustomKeyManagement && role is not (ElementRole.DsDigestMethod or ElementRole.XencMgf))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                }
+                else if (ex.EncKeyMethodDepth > 0 && ex.KdfMethodDepth == ex.EncKeyMethodDepth + 1 && depth == ex.KdfMethodDepth + 1 && role == ElementRole.DsDigestMethod)
+                {
+                    if (hasAlgAttr)
+                        ex.KdfDigestUri = Encoding.UTF8.GetString(algSpan);
                 }
                 else if (ex.CipherDataDepth == ex.EncKeyDepth + 1 && depth == ex.CipherDataDepth + 1)
                 {
@@ -708,6 +721,11 @@ public static partial class XmlSecurityPreflight
                 }
                 break;
 
+            case ElementRole.DsigMoreSignatureContext:
+                ex.InSignatureContext = true;
+                (extractLeafWriter ??= new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true)).Reset();
+                break;
+
             case ElementRole.DsReference:
                 if (hasTypeAttr && !typeSpan.IsEmpty)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_REFERENCE_TYPE");
@@ -874,6 +892,11 @@ public static partial class XmlSecurityPreflight
                 }
                 break;
 
+            case ElementRole.DsigMoreSignatureContext:
+                ex.InSignatureContext = true;
+                (extractLeafWriter ??= new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true)).Reset();
+                break;
+
             case ElementRole.DsReference:
                 if (hasTypeAttr && !typeSpan.IsEmpty)
                 {
@@ -970,7 +993,8 @@ public static partial class XmlSecurityPreflight
         if (ex.Mode is PreflightMode.EnvelopedVerify or PreflightMode.MultiSignatureVerify)
         {
             if ((ex.InDigestValue && activeRole == ElementRole.DsDigestValue) ||
-                (ex.InSignatureValue && activeRole == ElementRole.DsSignatureValue))
+                (ex.InSignatureValue && activeRole == ElementRole.DsSignatureValue) ||
+                (ex.InSignatureContext && activeRole == ElementRole.DsigMoreSignatureContext))
             {
                 return extractLeafWriter;
             }
@@ -1044,6 +1068,14 @@ public static partial class XmlSecurityPreflight
                 ex.SignatureValueBytes = extractLeafWriter!.ToArray();
                 extractLeafWriter.Reset();
                 ex.InSignatureValue = false;
+            }
+            else if (role == ElementRole.DsigMoreSignatureContext && ex.InSignatureContext)
+            {
+                if (extractLeafWriter!.WrittenCount > 255)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_SIGNATURE_CONTEXT");
+                ex.SignatureMethodParameters = new XmlSignatureMethodParameters(extractLeafWriter.ToArray());
+                extractLeafWriter.Reset();
+                ex.InSignatureContext = false;
             }
         }
     }

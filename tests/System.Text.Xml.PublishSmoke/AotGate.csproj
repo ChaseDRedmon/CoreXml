@@ -122,6 +122,7 @@
     <Analyzer Include="$(StxGeneratorAssembly)" />
     <Analyzer Include="$(StxAnalyzerAssembly)" />
     <Compile Include="Cases/aot-gate.cs" />
+    <Compile Include="Cases/aot-gate-pq.cs" />
     <Compile Include="Cases/aot-gate-xades.cs" />
     <Compile Include="Cases/aot-gate-saml2.cs" />
     <Compile Include="Cases/aot-gate-as4.cs" />

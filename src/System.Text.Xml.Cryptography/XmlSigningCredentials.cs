@@ -78,6 +78,24 @@ public sealed class XmlSigningCredentials
     }
 
     /// <summary>
+    /// Creates signing credentials backed by a borrowed <see cref="MLDsa"/> private key handle
+    /// and an optional public <see cref="X509Certificate2"/> for <c>ds:KeyInfo</c> emission.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSigningCredentials FromMlDsa(MLDsa privateKey, X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(privateKey);
+        string uri = privateKey.Algorithm == MLDsaAlgorithm.MLDsa44
+            ? XmlSecurityAlgorithmUris.MlDsa44
+            : privateKey.Algorithm == MLDsaAlgorithm.MLDsa65
+                ? XmlSecurityAlgorithmUris.MlDsa65
+                : privateKey.Algorithm == MLDsaAlgorithm.MLDsa87
+                    ? XmlSecurityAlgorithmUris.MlDsa87
+                    : throw new ArgumentException($"Unsupported ML-DSA algorithm '{privateKey.Algorithm.Name}'.", nameof(privateKey));
+        return FromKeyHandle(privateKey, uri, certificate);
+    }
+
+    /// <summary>
     /// Creates signing credentials backed by a borrowed <see cref="RSA"/> handle (including non-exportable hardware or CNG/OpenSSL keys)
     /// and an optional public <see cref="X509Certificate2"/> for <c>ds:KeyInfo</c> emission.
     /// </summary>
@@ -168,6 +186,39 @@ public sealed class XmlSigningOptions
 
     /// <summary>Gets the default signing options using <see cref="XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1"/>.</summary>
     public static XmlSigningOptions Default { get; } = new();
+
+    /// <summary>Initializes a new <see cref="XmlSigningOptions"/> instance.</summary>
+    public XmlSigningOptions()
+    {
+    }
+
+    private XmlSigningOptions(XmlSigningOptions source, XmlSecurityLimits limits)
+    {
+        _profile = source._profile;
+        _limits = limits;
+        _signatureAlgorithm = source._signatureAlgorithm;
+        _digestAlgorithm = source._digestAlgorithm;
+        _hasExplicitSignatureAlgorithm = source._hasExplicitSignatureAlgorithm;
+        _hasExplicitDigestAlgorithm = source._hasExplicitDigestAlgorithm;
+        _signatureAlgorithmUri = source._signatureAlgorithmUri;
+        _digestAlgorithmUri = source._digestAlgorithmUri;
+        _canonicalizationAlgorithm = source._canonicalizationAlgorithm;
+        _inclusiveNamespacePrefixes = source._inclusiveNamespacePrefixes;
+        IncludeKeyInfoCertificate = source.IncludeKeyInfoCertificate;
+        KeyName = source.KeyName;
+        SignatureId = source.SignatureId;
+        SignatureValueId = source.SignatureValueId;
+        CustomSignatureProvider = source.CustomSignatureProvider;
+        SignatureMethodParameters = source.SignatureMethodParameters;
+        AllowedNestedSignatureParent = source.AllowedNestedSignatureParent;
+    }
+
+    /// <summary>Returns a copy of these signing options enforcing <paramref name="limits"/> while preserving explicit algorithm selections.</summary>
+    public XmlSigningOptions WithLimits(XmlSecurityLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
+        return new XmlSigningOptions(this, limits);
+    }
 
     /// <summary>Gets or initializes the immutable signature profile enforced during signing.</summary>
     public XmlSignatureProfile Profile

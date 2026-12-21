@@ -314,6 +314,7 @@ public static class As4MessageProtector
                     {
                         Profile = pMode.SecurityProfile.SignatureProfile,
                         SignatureAlgorithm = pMode.SignatureAlgorithm,
+                        SignatureAlgorithmUri = pMode.SecurityProfile.SignatureProfile.OutboundSignatureAlgorithmUri,
                         DigestAlgorithm = pMode.DigestAlgorithm,
                         CanonicalizationAlgorithm = pMode.CanonicalizationAlgorithm,
                         CustomSignatureProvider = request.CustomSignatureProvider,
@@ -386,6 +387,7 @@ public static class As4MessageProtector
                                 Profile = pMode.SecurityProfile.EncryptionProfile,
                                 ContentEncryptionAlgorithm = pMode.ContentEncryptionAlgorithm,
                                 KeyManagementAlgorithm = pMode.KeyManagementAlgorithm,
+                                KeyManagementAlgorithmUri = pMode.SecurityProfile.EncryptionProfile.OutboundKeyManagementAlgorithmUri,
                                 KeyAgreementProvider = request.KeyAgreementProvider,
                                 Limits = limits.ToXmlSecurityLimits(),
                             };

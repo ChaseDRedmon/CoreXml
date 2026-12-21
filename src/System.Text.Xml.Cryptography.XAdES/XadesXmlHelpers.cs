@@ -391,7 +391,8 @@ internal static class XadesXmlHelpers
         IReadOnlyList<XadesTargetReferenceSpec> targetReferences,
         string signedPropertiesId,
         ReadOnlySpan<byte> signedPropertiesDigest,
-        XmlCanonicalizationAlgorithm signedPropsC14nAlg)
+        XmlCanonicalizationAlgorithm signedPropsC14nAlg,
+        string? signatureAlgorithmUri = null)
     {
         writer.StartElement("SignedInfo");
         if (includeXmlns)
@@ -402,7 +403,7 @@ internal static class XadesXmlHelpers
         writer.EndElement();
 
         writer.StartElement("SignatureMethod");
-        writer.Attribute("Algorithm", XmlSecurityAlgorithmUris.GetUri(sigAlg));
+        writer.Attribute("Algorithm", signatureAlgorithmUri ?? XmlSecurityAlgorithmUris.GetUri(sigAlg));
         writer.EndElement();
 
         // Target reference(s) in deterministic order

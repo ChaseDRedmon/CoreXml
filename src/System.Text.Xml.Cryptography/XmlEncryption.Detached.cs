@@ -1210,6 +1210,25 @@ public static partial class XmlEncryption
                                 if (++mgfCount > 1) throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
                                 StoreAttrInWriter(ref rawAttrs, ref arena, "Algorithm"u8, algWriter, out mgfAlgOff, out mgfAlgLen);
                             }
+                            else if (nsSpan.SequenceEqual(XmlSecurityAlgorithmUris.XmlEnc11NamespaceUtf8) && localSpan.SequenceEqual("KeyDerivationMethod"u8))
+                            {
+                                if (++kdfCount > 1) throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                                StoreAttrInWriter(ref rawAttrs, ref arena, "Algorithm"u8, algWriter, out kdfAlgOff, out kdfAlgLen);
+                            }
+                            else
+                            {
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                            }
+                        }
+                        else if (relDepth == 5 &&
+                            parentNs.SequenceEqual(XmlSecurityAlgorithmUris.XmlEnc11NamespaceUtf8) &&
+                            parentLocal.SequenceEqual("KeyDerivationMethod"u8))
+                        {
+                            if (nsSpan.SequenceEqual(XmlSecurityAlgorithmUris.XmlDsigNamespaceUtf8) && localSpan.SequenceEqual("DigestMethod"u8))
+                            {
+                                if (++kdfDigestCount > 1) throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
+                                StoreAttrInWriter(ref rawAttrs, ref arena, "Algorithm"u8, algWriter, out kdfDigestAlgOff, out kdfDigestAlgLen);
+                            }
                             else
                             {
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
@@ -1527,7 +1546,7 @@ public static partial class XmlEncryption
                         }
                         else
                         {
-                            if (keyMgmtDigestCount != 1 || kdfDigestCount != 0 || mgfCount != 1 ||
+                            if (keyMgmtDigestCount != 1 || kdfCount != 0 || kdfDigestCount != 0 || mgfCount != 1 ||
                                 !profile.IsKeyManagementAlgorithmAllowed(keyMgmtAlgUtf8, keyMgmtDigestAlgUtf8, mgfAlgUtf8, out parsedKeyMgmtAlg))
                             {
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENCRYPTION_ALG");

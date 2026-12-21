@@ -378,10 +378,45 @@ public static class XadesVerifier
         XmlElementView sigMethodElem = XadesXmlHelpers.FindDirectChild(signedInfo.Value, "SignatureMethod", XadesConstants.XmlDsigNamespace)
             ?? throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MISSING_SIG_METHOD", "Missing ds:SignatureMethod.");
         string? sigMethodUri = sigMethodElem.GetAttribute("Algorithm");
-        if (!XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(sigMethodUri, out XmlSignatureAlgorithm sigAlg) ||
-            !Contains(options.AllowedSignatureAlgorithms, sigAlg))
+        XmlSignatureAlgorithm sigAlg = default;
+        XmlSignatureAlgorithm? builtInSigAlg = null;
+        IXmlSignatureAlgorithmProvider? customSigProv = null;
+        if (!string.IsNullOrEmpty(sigMethodUri) &&
+            options.AllowedSignatureAlgorithmUris is not null)
+        {
+            bool uriAllowed = false;
+            for (int i = 0; i < options.AllowedSignatureAlgorithmUris.Count; i++)
+            {
+                if (string.Equals(options.AllowedSignatureAlgorithmUris[i], sigMethodUri, StringComparison.Ordinal))
+                {
+                    uriAllowed = true;
+                    break;
+                }
+            }
+            if (!uriAllowed)
+                throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_UNSUPPORTED_SIG_ALG", "Signature algorithm is disallowed.");
+            if (options.CryptoProviders.TryGetSignatureProvider(sigMethodUri, out customSigProv) && customSigProv is not null)
+            {
+                if (!customSigProv.IsSupportedOnCurrentPlatform(sigMethodUri))
+                    throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_SIGNATURE", "The registered signature algorithm provider is not supported on the current platform.");
+            }
+            else if (XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(sigMethodUri, out sigAlg))
+            {
+                builtInSigAlg = sigAlg;
+            }
+            else
+            {
+                throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_UNSUPPORTED_SIG_ALG", "Signature algorithm is disallowed.");
+            }
+        }
+        else if (!XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(sigMethodUri, out sigAlg) ||
+                 !Contains(options.AllowedSignatureAlgorithms, sigAlg))
         {
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_UNSUPPORTED_SIG_ALG", "Signature algorithm is disallowed.");
+        }
+        else
+        {
+            builtInSigAlg = sigAlg;
         }
 
         var refs = new List<ParsedReference>(4);
@@ -472,10 +507,10 @@ public static class XadesVerifier
             if (cand is null) continue;
             var evalCtx = new XmlSignerEvaluationContext(
                 cand,
-                XmlSecurityAlgorithmUris.GetUri(sigAlg),
-                sigAlg,
+                sigMethodUri!,
+                builtInSigAlg,
                 keyConstraints,
-                XmlCryptoProviderSet.Empty);
+                options.CryptoProviders);
             XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
             if (decision.IsTrusted && decision.Signer is not null)
                 trustedCandidates.Add((cand, decision));
@@ -505,7 +540,10 @@ public static class XadesVerifier
         XmlVerifiedSigner? verifiedSigner = null;
         for (int i = 0; i < trustedCandidates.Count; i++)
         {
-            if (VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, trustedCandidates[i].Cert, options.MinimumRsaKeySizeBits, options.AllowedEcCurves))
+            bool valid = customSigProv is not null
+                ? customSigProv.Verify(canonicalSignedInfo, sigBytes, sigMethodUri!, trustedCandidates[i].Cert)
+                : VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, trustedCandidates[i].Cert, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+            if (valid)
             {
                 verifiedCert = trustedCandidates[i].Cert;
                 verifiedSigner = trustedCandidates[i].Decision.Signer!;

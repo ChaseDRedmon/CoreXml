@@ -1077,6 +1077,14 @@ public static partial class XmlSecurityPreflight
                             ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
                             captureCurrentCertBase64 = false;
                             break;
+
+                        case ElementRole.DsigMoreSignatureContext:
+                            stackSpan[parentIdx].ChildSigContextCount++;
+                            if (stackSpan[parentIdx].ChildSigContextCount > 1)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_SIG_CONTEXT");
+                            ResetBase64Decoder(ref base64Decoder, Math.Min(255, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes));
+                            captureCurrentCertBase64 = false;
+                            break;
                     }
 
                     // Extraction hooks run after preflight structural/quota/allowlist validation.
@@ -1216,6 +1224,7 @@ public static partial class XmlSecurityPreflight
                         case ElementRole.DsDigestValue:
                         case ElementRole.XencCipherValue:
                         case ElementRole.Dsig11PublicKey:
+                        case ElementRole.DsigMoreSignatureContext:
                             CompleteBase64Decoder(base64Decoder!, ref decodedBase64Bytes);
                             if (extraction.Mode != PreflightMode.None)
                             {
@@ -1773,7 +1782,7 @@ public static partial class XmlSecurityPreflight
             }
             if (local.SequenceEqual("KeyDerivationMethod"u8))
             {
-                return parentRole == ElementRole.XencAgreementMethod
+                return parentRole is ElementRole.XencAgreementMethod or ElementRole.XencKeyEncryptionMethod
                     ? ElementRole.XencKeyDerivationMethod
                     : throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
             }
@@ -1798,6 +1807,13 @@ public static partial class XmlSecurityPreflight
             parentRole is ElementRole.DsCanonicalizationMethod or ElementRole.DsTransform)
         {
             return ElementRole.ExcInclusiveNamespaces;
+        }
+
+        if (ns.SequenceEqual(XmlSecurityAlgorithmUris.XmlDsigMore2026NamespaceUtf8) &&
+            local.SequenceEqual("SignatureContext"u8) &&
+            parentRole == ElementRole.DsSignatureMethod)
+        {
+            return ElementRole.DsigMoreSignatureContext;
         }
 
         if (hasEncProfile && IsStrictEncParent(parentRole))
@@ -1827,7 +1843,8 @@ public static partial class XmlSecurityPreflight
         ElementRole.DsSignatureValue or
         ElementRole.DsDigestValue or
         ElementRole.XencCipherValue or
-        ElementRole.Dsig11PublicKey;
+        ElementRole.Dsig11PublicKey or
+        ElementRole.DsigMoreSignatureContext;
 
     private static bool IsLeafRole(ElementRole role) =>
         IsBase64LeafRole(role) || role == ElementRole.DsKeyName;
@@ -2065,6 +2082,7 @@ public static partial class XmlSecurityPreflight
         Dsig11PublicKey,
         XencCipherData,
         XencCipherValue,
+        DsigMoreSignatureContext,
     }
 
     [StructLayout(LayoutKind.Auto)]
@@ -2122,6 +2140,7 @@ public static partial class XmlSecurityPreflight
         internal byte PendingAgreementKind;
         internal int ChildAgreementMethodCount;
         internal int ChildKdfCount;
+        internal int ChildSigContextCount;
         internal int ChildOriginatorKeyInfoCount;
         internal int ChildRecipientKeyInfoCount;
         internal int ChildKeyValueCount;

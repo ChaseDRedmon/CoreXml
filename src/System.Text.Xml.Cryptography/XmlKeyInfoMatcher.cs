@@ -848,7 +848,8 @@ public static class XmlKeyInfoMatcher
             System.Formats.Asn1.AsnReader algSeq = spkiSeq.ReadSequence();
             string algOid = algSeq.ReadObjectIdentifier();
             string? paramOid = null;
-            if (algSeq.HasData)
+            bool hasAlgParams = algSeq.HasData;
+            if (hasAlgParams)
             {
                 System.Formats.Asn1.Asn1Tag tag = algSeq.PeekTag();
                 if (tag == System.Formats.Asn1.Asn1Tag.ObjectIdentifier)
@@ -859,7 +860,7 @@ public static class XmlKeyInfoMatcher
             if (algSeq.HasData)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
 
-            _ = spkiSeq.ReadBitString(out _);
+            byte[] keyBitString = spkiSeq.ReadBitString(out int unusedBitCount);
             if (spkiSeq.HasData)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
 
@@ -881,6 +882,20 @@ public static class XmlKeyInfoMatcher
                 if (read != spkiDer.Length)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
             }
+            else if (TryGetMlDsaSpkiSpec(algOid, out MLDsaAlgorithm mlDsaAlg, out int expectedMlDsaKeyLen))
+            {
+                if (hasAlgParams || unusedBitCount != 0 || keyBitString.Length != expectedMlDsaKeyLen)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
+                if (PqBclInterop.IsMlDsaSupported && !PqBclInterop.TryValidateMlDsaSpki(spkiDer, mlDsaAlg))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
+            }
+            else if (TryGetMlKemSpkiSpec(algOid, out MLKemAlgorithm mlKemAlg, out int expectedMlKemKeyLen))
+            {
+                if (hasAlgParams || unusedBitCount != 0 || keyBitString.Length != expectedMlKemKeyLen)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
+                if (PqBclInterop.IsMlKemSupported && !PqBclInterop.TryValidateMlKemSpki(spkiDer, mlKemAlg))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
+            }
 
             return spkiDer;
         }
@@ -891,6 +906,52 @@ public static class XmlKeyInfoMatcher
         catch (Exception ex) when (ex is System.Formats.Asn1.AsnContentException or CryptographicException)
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI", ex);
+        }
+    }
+
+    private static bool TryGetMlDsaSpkiSpec(string oid, out MLDsaAlgorithm algorithm, out int expectedPublicKeyBytes)
+    {
+        switch (oid)
+        {
+            case "2.16.840.1.101.3.4.3.17":
+                algorithm = MLDsaAlgorithm.MLDsa44;
+                expectedPublicKeyBytes = 1312;
+                return true;
+            case "2.16.840.1.101.3.4.3.18":
+                algorithm = MLDsaAlgorithm.MLDsa65;
+                expectedPublicKeyBytes = 1952;
+                return true;
+            case "2.16.840.1.101.3.4.3.19":
+                algorithm = MLDsaAlgorithm.MLDsa87;
+                expectedPublicKeyBytes = 2592;
+                return true;
+            default:
+                algorithm = default!;
+                expectedPublicKeyBytes = 0;
+                return false;
+        }
+    }
+
+    private static bool TryGetMlKemSpkiSpec(string oid, out MLKemAlgorithm algorithm, out int expectedPublicKeyBytes)
+    {
+        switch (oid)
+        {
+            case "2.16.840.1.101.3.4.4.1":
+                algorithm = MLKemAlgorithm.MLKem512;
+                expectedPublicKeyBytes = 800;
+                return true;
+            case "2.16.840.1.101.3.4.4.2":
+                algorithm = MLKemAlgorithm.MLKem768;
+                expectedPublicKeyBytes = 1184;
+                return true;
+            case "2.16.840.1.101.3.4.4.3":
+                algorithm = MLKemAlgorithm.MLKem1024;
+                expectedPublicKeyBytes = 1568;
+                return true;
+            default:
+                algorithm = default!;
+                expectedPublicKeyBytes = 0;
+                return false;
         }
     }
 
