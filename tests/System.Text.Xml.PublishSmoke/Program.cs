@@ -400,6 +400,20 @@ internal static class Program
                 string.Equals(roundTrip.Secret, "priv-ok", StringComparison.Ordinal) &&
                 ReferenceEquals(roundTrip, roundTrip.Parent),
             "P20.1 AOT DataContract round-trip mismatch");
+
+        // L-11 (#939): deserialize DataContract HashSet/Queue/Stack without ever calling Add/Enqueue/Push in app code.
+        const string colXml =
+            "<P20SmokeTrimmedCollections xmlns=\"urn:p20:smoke\" xmlns:a=\"http://schemas.microsoft.com/2003/10/Serialization/Arrays\">" +
+            "<Tags><a:string>alpha</a:string><a:string>beta</a:string></Tags>" +
+            "<Jobs><a:int>11</a:int><a:int>22</a:int></Jobs>" +
+            "<Trail><a:string>first</a:string><a:string>second</a:string></Trail>" +
+            "</P20SmokeTrimmedCollections>";
+        P20SmokeTrimmedCollections? cols = Serializer.Deserialize<P20SmokeTrimmedCollections>(colXml, ctx);
+        Require(cols is not null &&
+                cols.Tags is { Count: 2 } && cols.Tags.Contains("alpha") && cols.Tags.Contains("beta") &&
+                cols.Jobs is { Count: 2 } && cols.Jobs.Peek() == 11 &&
+                cols.Trail is { Count: 2 } && string.Equals(cols.Trail.Peek(), "second", StringComparison.Ordinal),
+            "L-11 AOT DataContract HashSet/Queue/Stack deserialization mismatch");
     }
 
     private static async Task GeneratedMtomXop()
@@ -689,8 +703,22 @@ public sealed class P20SmokeOrder
     }
 }
 
+[DataContract(Namespace = "urn:p20:smoke")]
+public sealed class P20SmokeTrimmedCollections
+{
+    [DataMember(Order = 0)]
+    public HashSet<string>? Tags { get; set; }
+
+    [DataMember(Order = 1)]
+    public Queue<int>? Jobs { get; set; }
+
+    [DataMember(Order = 2)]
+    public Stack<string>? Trail { get; set; }
+}
+
 [XmlSourceGenerationOptions(UseDataContractAttributes = true)]
 [XmlSerializable(typeof(P20SmokeOrder))]
+[XmlSerializable(typeof(P20SmokeTrimmedCollections))]
 public partial class P20SmokeDataContractContext : XmlSerializerContext;
 
 [XmlRoot("P20SmokeMtomDoc", Namespace = "urn:p20:mtom")]

@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using System.Xml;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 using StxSerializer = System.Text.Xml.XmlSerializer;
 
@@ -528,5 +530,49 @@ public sealed class P20DataContractTests
         Assert.Equal(reflectionRoundTrip.WorkQueue!.ToArray(), genRoundTrip.WorkQueue!.ToArray());
         // Stack<T> enumerates top-to-bottom and pushes in order on deserialization (identical across source-gen & reflection)
         Assert.Equal(reflectionRoundTrip.UndoStack!.ToArray(), genRoundTrip.UndoStack!.ToArray());
+    }
+
+    [Fact]
+    public void L11_DataContract_SourceGen_Roots_Collection_Mutators_For_Aot()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Runtime.Serialization;
+            using System.Text.Xml.Serialization;
+
+            namespace DcAotTest;
+
+            [DataContract(Namespace = "urn:dc:aot")]
+            public sealed class Bag
+            {
+                [DataMember(Order = 0)] public HashSet<string>? Tags { get; set; }
+                [DataMember(Order = 1)] public Queue<string>? Jobs { get; set; }
+                [DataMember(Order = 2)] public Stack<int>? History { get; set; }
+            }
+
+            [XmlSourceGenerationOptions(UseDataContractAttributes = true)]
+            [XmlSerializable(typeof(Bag))]
+            public partial class BagContext : XmlSerializerContext;
+            """;
+
+        SyntaxTree tree = CSharpSyntaxTree.ParseText(source);
+        IEnumerable<MetadataReference> refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator)
+            .Append(typeof(StxSerializer).Assembly.Location)
+            .Distinct(StringComparer.Ordinal)
+            .Select(p => MetadataReference.CreateFromFile(p));
+        var compilation = CSharpCompilation.Create("DcAotTest", [tree], refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var generator = new System.Text.Xml.SourceGeneration.XmlSerializerGenerator();
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(generator).RunGenerators(compilation);
+        GeneratorDriverRunResult result = driver.GetRunResult();
+        Assert.Empty(result.Diagnostics);
+        string generated = string.Join("\n", result.GeneratedTrees.Select(static t => t.ToString()));
+
+        Assert.Contains("DynamicDependency(\"Add\", typeof(global::System.Collections.Generic.HashSet<string>))", generated, StringComparison.Ordinal);
+        Assert.Contains("DynamicDependency(\"Enqueue\", typeof(global::System.Collections.Generic.Queue<string>))", generated, StringComparison.Ordinal);
+        Assert.Contains("DynamicDependency(\"Push\", typeof(global::System.Collections.Generic.Stack<int>))", generated, StringComparison.Ordinal);
+        Assert.Contains("new global::System.Collections.Generic.HashSet<string>().Add(default!);", generated, StringComparison.Ordinal);
+        Assert.Contains("new global::System.Collections.Generic.Queue<string>().Enqueue(default!);", generated, StringComparison.Ordinal);
+        Assert.Contains("new global::System.Collections.Generic.Stack<int>().Push(default!);", generated, StringComparison.Ordinal);
     }
 }

@@ -323,4 +323,33 @@ public sealed class CoreOptionsAnalyzerTests
 
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
+
+    [Fact]
+    public async Task STX1004_DetectsStandaloneResolversAndAllowDtdWithExternalDtdResolver()
+    {
+        const string Source = """
+            using System.Text.Xml;
+
+            public static class Demo
+            {
+                public static void Configure(IXmlExternalResourceResolver dtdResolver)
+                {
+                    var both = new XmlSerializerOptions { AllowDtd = true, ExternalDtdResolver = dtdResolver };
+                    var opts = new XmlSerializerOptions();
+                    opts.ExternalDtdResolver = dtdResolver;
+                    opts.ExternalDtdResolver = null;
+                    _ = both;
+                }
+            }
+            """;
+
+        ExpectedDiagnostic[] expected =
+        [
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 7, Column: 47, MessageContains: "AllowDtd"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 7, Column: 64, MessageContains: "ExternalDtdLimits"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 9, Column: 9, MessageContains: "ExternalDtdLimits"),
+        ];
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
+    }
 }
