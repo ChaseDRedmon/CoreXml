@@ -636,14 +636,7 @@ public ref partial struct Utf8XmlReader
 
             // The existing DateTime profile mirrors string.Trim(), including
             // non-ASCII whitespace. Keep the ordinary numeric path byte-only.
-            raw = Utf8XmlPrimitives.TrimXmlSpace(raw);
-            if (!raw.IsEmpty && (raw[0] >= 128 || raw[^1] >= 128))
-            {
-                while (Rune.DecodeFromUtf8(raw, out Rune first, out int size) == OperationStatus.Done && Rune.IsWhiteSpace(first))
-                    raw = raw[size..];
-                while (Rune.DecodeLastFromUtf8(raw, out Rune last, out int width) == OperationStatus.Done && Rune.IsWhiteSpace(last))
-                    raw = raw[..^width];
-            }
+            raw = TrimUnicodeWhitespace(Utf8XmlPrimitives.TrimXmlSpace(raw));
             return withOffset ? ScalarCalendar.TryParseDateTimeOffsetUtf8(raw, out offset)
                               : ScalarCalendar.TryParseDateTimeUtf8(raw, out date);
         }
@@ -651,6 +644,18 @@ public ref partial struct Utf8XmlReader
         {
             if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
+    }
+
+    private static ReadOnlySpan<byte> TrimUnicodeWhitespace(ReadOnlySpan<byte> raw)
+    {
+        if (!raw.IsEmpty && (raw[0] >= 128 || raw[^1] >= 128))
+        {
+            while (Rune.DecodeFromUtf8(raw, out Rune first, out int size) == OperationStatus.Done && Rune.IsWhiteSpace(first))
+                raw = raw[size..];
+            while (Rune.DecodeLastFromUtf8(raw, out Rune last, out int width) == OperationStatus.Done && Rune.IsWhiteSpace(last))
+                raw = raw[..^width];
+        }
+        return raw;
     }
 
     private readonly bool TryGetTrimmedScalarUtf8(Span<byte> scratch, out ReadOnlySpan<byte> trimmed)

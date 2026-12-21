@@ -165,18 +165,6 @@ public ref partial struct Utf8XmlReader
         }
     }
 
-    private static ReadOnlySpan<byte> TrimUnicodeWhitespace(ReadOnlySpan<byte> raw)
-    {
-        if (!raw.IsEmpty && (raw[0] >= 128 || raw[^1] >= 128))
-        {
-            while (Rune.DecodeFromUtf8(raw, out Rune first, out int size) == OperationStatus.Done && Rune.IsWhiteSpace(first))
-                raw = raw[size..];
-            while (Rune.DecodeLastFromUtf8(raw, out Rune last, out int width) == OperationStatus.Done && Rune.IsWhiteSpace(last))
-                raw = raw[..^width];
-        }
-        return raw;
-    }
-
     /// <summary>Attempts to read a complete attribute-free <see cref="int"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
     public bool TryReadInt32Element(XmlScalarElement element, out int value)
     {
