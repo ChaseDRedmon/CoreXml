@@ -181,7 +181,8 @@ internal static class CsdbPathGuard
         XmlPathConfinement.HasControlCharacters(value);
 
     internal static bool IsUncPath(ReadOnlySpan<char> value) =>
-        XmlPathConfinement.IsUncOrRemotePath(value);
+        value.StartsWith("\\\\".AsSpan(), StringComparison.Ordinal) ||
+        value.StartsWith("//".AsSpan(), StringComparison.Ordinal);
 
     internal static string DecodeSafeFileNameKey(string rawKey)
     {

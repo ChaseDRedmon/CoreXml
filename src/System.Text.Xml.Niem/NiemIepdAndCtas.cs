@@ -160,8 +160,23 @@ public static class NiemIepdReader
         return BuildPackage(resources, effective);
     }
 
-    /// <summary>Reads an offline NIEM IEPD package from a local directory with dangling-symlink, reparse-point, traversal, and sibling-prefix guards.</summary>
-    public static NiemIepdPackage ReadFromDirectory(string rootDirectory, NiemIepdOptions? options = null)
+    /// <summary>
+    /// Reads an offline NIEM IEPD package from a local directory with dangling-symlink, reparse-point, traversal, and sibling-prefix guards.
+    /// </summary>
+    /// <remarks>
+    /// Fails closed with <see cref="UnauthorizedAccessException"/> on any symbolic link (including dangling symbolic links),
+    /// reparse point, root-boundary escape, or enumerated entry that vanishes or cannot be re-verified during directory traversal.
+    /// Throws <see cref="DirectoryNotFoundException"/> if <paramref name="rootDirectory"/> itself does not exist and is not a symbolic link or reparse point.
+    /// </remarks>
+    public static NiemIepdPackage ReadFromDirectory(string rootDirectory, NiemIepdOptions? options = null) =>
+        ReadFromDirectoryCore(rootDirectory, options, beforeEnumerateDirectory: null, beforeInspectEntry: null, beforeOpenFile: null);
+
+    internal static NiemIepdPackage ReadFromDirectoryCore(
+        string rootDirectory,
+        NiemIepdOptions? options,
+        Action<DirectoryInfo>? beforeEnumerateDirectory,
+        Action<FileSystemInfo>? beforeInspectEntry,
+        Action<string>? beforeOpenFile)
     {
         ArgumentException.ThrowIfNullOrEmpty(rootDirectory);
         NiemIepdOptions effective = options ?? new NiemIepdOptions();
@@ -194,10 +209,42 @@ public static class NiemIepdReader
         while (pendingDirs.Count > 0)
         {
             DirectoryInfo currentDir = pendingDirs.Pop();
-            foreach (FileSystemInfo fsi in currentDir.EnumerateFileSystemInfos())
+            if (!ReferenceEquals(currentDir, rootInfo))
             {
-                // Inspect LinkTarget / ReparsePoint on EVERY entry before checking Exists (catches dangling symlinks).
-                RejectIfSymlinkOrReparse(fsi, fsi.FullName);
+                beforeEnumerateDirectory?.Invoke(currentDir);
+                RejectIfSymlinkReparseOrVanished(currentDir, currentDir.FullName);
+            }
+
+            IEnumerable<FileSystemInfo> entries;
+            try
+            {
+                entries = currentDir.EnumerateFileSystemInfos();
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                throw CreateVanishedEntryException(currentDir.FullName, ex);
+            }
+
+            using IEnumerator<FileSystemInfo> enumerator = entries.GetEnumerator();
+            while (true)
+            {
+                FileSystemInfo fsi;
+                try
+                {
+                    if (!enumerator.MoveNext())
+                        break;
+                    fsi = enumerator.Current;
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    throw CreateVanishedEntryException(currentDir.FullName, ex);
+                }
+
+                beforeInspectEntry?.Invoke(fsi);
+
+                // Inspect LinkTarget / ReparsePoint on EVERY entry before checking Exists (catches dangling symlinks),
+                // then refresh and verify the enumerated entry has not vanished mid-walk.
+                RejectIfSymlinkReparseOrVanished(fsi, fsi.FullName);
 
                 string canonicalItem = Path.GetFullPath(fsi.FullName);
                 if (!canonicalItem.StartsWith(rootWithSep, s_pathComparison))
@@ -217,16 +264,38 @@ public static class NiemIepdReader
                     if (entryCount > effective.MaxEntries)
                         throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD package exceeds MaxEntries ({effective.MaxEntries})."));
 
-                    if (file.Length > effective.MaxSchemaBytes)
+                    long fileLength;
+                    try
+                    {
+                        fileLength = file.Length;
+                    }
+                    catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                    {
+                        throw CreateVanishedEntryException(canonicalItem, ex);
+                    }
+
+                    if (fileLength > effective.MaxSchemaBytes)
                         throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD entry '{file.Name}' exceeds MaxSchemaBytes ({effective.MaxSchemaBytes})."));
 
-                    if (checked(totalBytes + file.Length) > effective.MaxTotalBytes)
+                    if (checked(totalBytes + fileLength) > effective.MaxTotalBytes)
                         throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD package exceeds MaxTotalBytes ({effective.MaxTotalBytes})."));
 
                     string rel = canonicalItem[rootWithSep.Length..].Replace('\\', '/');
                     ValidateRelativePath(rel);
-                    byte[] bytes = ReadBoundedFileBytes(canonicalItem, effective.MaxSchemaBytes, totalBytes, effective.MaxTotalBytes, out long bytesRead);
-                    totalBytes = checked(totalBytes + bytesRead);
+
+                    beforeOpenFile?.Invoke(canonicalItem);
+
+                    byte[] bytes;
+                    try
+                    {
+                        bytes = ReadBoundedFileBytes(canonicalItem, effective.MaxSchemaBytes, totalBytes, effective.MaxTotalBytes, out long bytesRead);
+                        totalBytes = checked(totalBytes + bytesRead);
+                    }
+                    catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                    {
+                        throw CreateVanishedEntryException(canonicalItem, ex);
+                    }
+
                     if (!resources.TryAdd(rel, bytes))
                         throw new InvalidDataException($"Duplicate normalized IEPD entry '{rel}'.");
                 }
@@ -368,11 +437,43 @@ public static class NiemIepdReader
             _ => new UnauthorizedAccessException($"Unable to safely inspect IEPD path: '{displayPath}' ({result.Status})."),
         };
 
+    private static UnauthorizedAccessException CreateVanishedEntryException(string displayPath, Exception? innerException = null) =>
+        new($"Dangling symlink or vanished entry prohibited inside IEPD packages: '{displayPath}'.", innerException);
+
     private static void RejectIfSymlinkOrReparse(FileSystemInfo info, string displayPath)
     {
         XmlPathConfinementResult check = XmlPathConfinement.InspectEntryNoFollow(info);
         if (!check.IsValid)
             throw CreateUnauthorizedException(check, displayPath);
+    }
+
+    private static void RejectIfSymlinkReparseOrVanished(FileSystemInfo info, string displayPath)
+    {
+        // Inspect LinkTarget / ReparsePoint BEFORE Refresh/Exists so dangling symlinks always report SymlinkDetected.
+        RejectIfSymlinkOrReparse(info, displayPath);
+
+        // XmlPathConfinement.InspectEntryNoFollow intentionally returns Ok for nonexistent non-symlink paths.
+        // For already-enumerated IEPD directory entries, refresh metadata and fail closed if the entry vanished
+        // or was replaced by a symlink/reparse point between enumeration and access.
+        try
+        {
+            info.Refresh();
+            RejectIfSymlinkOrReparse(info, displayPath);
+            if (!info.Exists || info.Attributes == (FileAttributes)(-1))
+                throw CreateVanishedEntryException(displayPath);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw CreateVanishedEntryException(displayPath, ex);
+        }
+        catch (IOException ex)
+        {
+            throw new UnauthorizedAccessException($"Unable to safely inspect IEPD entry attributes: '{displayPath}'.", ex);
+        }
     }
 
     private static void ValidateRelativePath(string path)
