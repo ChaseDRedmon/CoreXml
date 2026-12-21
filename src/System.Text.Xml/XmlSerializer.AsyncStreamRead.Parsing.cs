@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Buffers.Text;
+using System.Security.Cryptography;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -148,6 +149,7 @@ public static partial class XmlSerializer
                 if (_outBuf is not null)
                 {
                     if (_outLen > 0) _outBuf.AsSpan(0, _outLen).CopyTo(next);
+                    CryptographicOperations.ZeroMemory(_outBuf);
                     ArrayPool<byte>.Shared.Return(_outBuf);
                 }
                 _outBuf = next;
@@ -157,6 +159,7 @@ public static partial class XmlSerializer
             {
                 if (_outBuf is not null)
                 {
+                    CryptographicOperations.ZeroMemory(_outBuf);
                     ArrayPool<byte>.Shared.Return(_outBuf);
                     _outBuf = null;
                 }

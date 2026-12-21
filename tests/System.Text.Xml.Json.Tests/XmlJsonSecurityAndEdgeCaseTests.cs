@@ -360,6 +360,24 @@ public sealed class XmlJsonSecurityAndEdgeCaseTests
     }
 
     [Fact]
+    public void L09_ConventionJsonToXml_NormalizesWriterErrorsToInvalidDataException()
+    {
+        var map = new XmlJsonTranscoder(new() { MaxDocumentBytes = 32, MaxDepth = 3 });
+
+        InvalidDataException ctrlEx = Assert.Throws<InvalidDataException>(() =>
+            Wire.ToXml(map, "{\"r\":\"a\\u0001b\"}"));
+        Assert.DoesNotContain("(Parameter", ctrlEx.Message, StringComparison.Ordinal);
+
+        InvalidDataException badNameEx = Assert.Throws<InvalidDataException>(() =>
+            Wire.ToXml(map, "{\"123invalid\":\"x\"}"));
+        Assert.DoesNotContain("(Parameter", badNameEx.Message, StringComparison.Ordinal);
+
+        InvalidDataException quotaEx = Assert.Throws<InvalidDataException>(() =>
+            Wire.ToXml(map, "{\"r\":\"&&&&&&&&&&\"}"));
+        Assert.DoesNotContain("(Parameter", quotaEx.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Options_and_fhir_factory_validate_ranges_and_reserved_settings()
     {
         // AttributePrefix invalid values.

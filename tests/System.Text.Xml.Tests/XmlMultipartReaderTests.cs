@@ -292,6 +292,25 @@ public sealed class XmlMultipartReaderTests
         Assert.Null(reader.ReadNextSection());
     }
 
+    [Fact]
+    public void L08_FoldedHeaders_WithZeroBuffersOnDispose_ReadCleanlyAndZeroFoldScratch()
+    {
+        var sb = new StringBuilder();
+        sb.Append("--b\r\nX-Folded: sensitive-secret");
+        for (int i = 0; i < 64; i++)
+            sb.Append("\r\n part").Append(i);
+        sb.Append("\r\n\r\nok\r\n--b--\r\n");
+
+        var opts = new XmlMultipartReaderOptions { ZeroBuffersOnDispose = true };
+        using var reader = new XmlMultipartReader(new MemoryStream(Encoding.ASCII.GetBytes(sb.ToString())), "b", opts);
+        XmlMultipartSection? s = reader.ReadNextSection();
+        Assert.NotNull(s);
+        Assert.StartsWith("sensitive-secret part0", s!.Headers["X-Folded"], StringComparison.Ordinal);
+        Assert.EndsWith("part63", s.Headers["X-Folded"], StringComparison.Ordinal);
+        Assert.Equal("ok", ReadAllSync(s.Body, 16));
+        Assert.Null(reader.ReadNextSection());
+    }
+
     private static string ReadAllSync(Stream body, int smallBufSize)
     {
         using var ms = new MemoryStream();

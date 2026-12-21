@@ -416,6 +416,19 @@ public sealed class XIncludeTests
         Assert.Equal("orig", copiedItem.GetXmlId());
     }
 
+    [Fact]
+    public void L05_XInclude_RejectsUtf16IncludedDocumentWithMismatchedEncodingDeclaration()
+    {
+        byte[] utf16BadDecl = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><part/>")];
+        const string doc = "<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\"><xi:include href=\"bad.xml\"/></doc>";
+        var resolver = new DictionaryIncludeResolver(new Dictionary<string, Func<XmlIncludeRequest, XmlIncludeResource?>>(StringComparer.Ordinal)
+        {
+            ["bad.xml"] = req => XmlIncludeResource.FromBytes(utf16BadDecl, req.Href),
+        });
+        Assert.Throws<XmlProcessingException>(() =>
+            XmlIncludeProcessor.Process(doc, new XmlIncludeOptions { Resolver = resolver }));
+    }
+
     private sealed class ThrowingReadStream : Stream
     {
         public override bool CanRead => true;

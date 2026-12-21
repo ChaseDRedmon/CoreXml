@@ -99,9 +99,9 @@ public sealed partial class StreamingTests
         Assert.Throws<InvalidDataException>(() => Wire.ToJson(text, "<Record><Code>abc&amp;</Code></Record>"));
         var depth = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDepth = 1 });
         Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, Assert.Throws<XmlProcessingException>(() => Wire.ToJson(depth, Xml)).FailureKind);
-        Assert.Throws<InvalidOperationException>(() => Wire.ToXml(depth, Json));
+        Assert.Throws<InvalidDataException>(() => Wire.ToXml(depth, Json));
         var small = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDocumentBytes = Xml.Length - 1 });
-        Assert.Throws<InvalidOperationException>(() => Wire.ToXml(small, Json));
+        Assert.Throws<InvalidDataException>(() => Wire.ToXml(small, Json));
         var exact = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDocumentBytes = Xml.Length });
         Assert.Equal(Xml, Wire.ToXml(exact, Json));
     }
@@ -174,7 +174,7 @@ public sealed partial class StreamingTests
     {
         var shallow = new XmlJsonTranscoder(new() { MaxDepth = 1 });
         Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, Assert.Throws<XmlProcessingException>(() => Wire.ToJson(shallow, "<x><y/></x>")).FailureKind);
-        Assert.Throws<InvalidOperationException>(() => Wire.ToXml(shallow, """{"x":{"y":1}}"""));
+        Assert.Throws<InvalidDataException>(() => Wire.ToXml(shallow, """{"x":{"y":1}}"""));
         var small = new XmlJsonTranscoder(new() { MaxTokenBytes = 20 });
         await using var input = new FragmentStream(Encoding.UTF8.GetBytes("<r>" + new string('x', 50) + "</r>"));
         await using var output = new MemoryStream();

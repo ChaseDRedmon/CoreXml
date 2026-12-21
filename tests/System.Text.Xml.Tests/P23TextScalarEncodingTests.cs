@@ -245,4 +245,34 @@ public sealed class P23TextScalarEncodingTests
 
         Assert.False(XmlEncoding.TryResolveTransportCharset("not-a-real-charset-xyz", out _, out _));
     }
+
+    [Theory]
+    [InlineData("utf-32", false)]
+    [InlineData("utf-32", true)]
+    [InlineData("utf-16", false)]
+    [InlineData("utf-16", true)]
+    public void L05_TranscodeXmlBufferToUtf8_AsciiBytesWithNonAsciiCompatibleDecl_ThrowNotSupported(string declared, bool allowUtf32)
+    {
+        byte[] bytes = Encoding.ASCII.GetBytes($"<?xml version=\"1.0\" encoding=\"{declared}\"?><r/>");
+        Assert.Throws<NotSupportedException>(() => XmlEncoding.TranscodeXmlBufferToUtf8(bytes, allowUtf32: allowUtf32));
+    }
+
+    [Fact]
+    public void L05_TranscodeXmlBufferToUtf8_Utf16AndUtf32MismatchedDeclarations_ThrowNotSupported()
+    {
+        byte[] utf16DeclLatin1 = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><r/>")];
+        Assert.Throws<NotSupportedException>(() => XmlEncoding.TranscodeXmlBufferToUtf8(utf16DeclLatin1));
+
+        byte[] utf16DeclUtf8 = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?><r/>")];
+        Assert.Throws<NotSupportedException>(() => XmlEncoding.TranscodeXmlBufferToUtf8(utf16DeclUtf8));
+
+        byte[] utf16LeDeclBe = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-16be\"?><r/>")];
+        Assert.Throws<NotSupportedException>(() => XmlEncoding.TranscodeXmlBufferToUtf8(utf16LeDeclBe));
+
+        byte[] utf32LeDeclLatin1 = new UTF32Encoding(bigEndian: false, byteOrderMark: false).GetBytes("<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><r/>");
+        Assert.Throws<NotSupportedException>(() => XmlEncoding.TranscodeXmlBufferToUtf8(utf32LeDeclLatin1, allowUtf32: true));
+
+        byte[] utf32LeDeclBe = new UTF32Encoding(bigEndian: false, byteOrderMark: false).GetBytes("<?xml version=\"1.0\" encoding=\"utf-32be\"?><r/>");
+        Assert.Throws<NotSupportedException>(() => XmlEncoding.TranscodeXmlBufferToUtf8(utf32LeDeclBe, allowUtf32: true));
+    }
 }

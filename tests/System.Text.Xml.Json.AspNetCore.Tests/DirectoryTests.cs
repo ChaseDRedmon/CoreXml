@@ -64,7 +64,7 @@ public sealed class DirectoryTests
         Assert.Equal("false", extensions[1].Elements().Single().Attribute("value")!.Value);
         Assert.Equal(xml, await ThroughPipesAsync(s_map, input, fromXml: false, split: length == 255));
         var limited = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxAttributes = 1 });
-        Assert.Throws<InvalidOperationException>(() => limited.JsonToXml(input, new ArrayBufferWriter<byte>()));
+        Assert.Throws<InvalidDataException>(() => limited.JsonToXml(input, new ArrayBufferWriter<byte>()));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class DirectoryTests
         Assert.Equal(Map(input, fromXml: false), sink.WrittenSpan.ToArray());
         var limited = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxBufferedBytes = 42 });
         Assert.Throws<InvalidDataException>(() => limited.JsonToXml(input, new ArrayBufferWriter<byte>()));
-        Assert.Throws<ArgumentException>(() =>
+        Assert.Throws<InvalidDataException>(() =>
             Map("""{"resourceType":"Organization","extension":[{"url":"urn:\u0000","valueString":"ok"}]}"""u8.ToArray(), fromXml: false));
     }
 
@@ -100,9 +100,9 @@ public sealed class DirectoryTests
         })
         {
             var map = XmlJsonTranscoder.ForFhirR4Directory(options);
-            Assert.Throws<InvalidOperationException>(() => map.JsonToXml(input, new ArrayBufferWriter<byte>()));
+            Assert.Throws<InvalidDataException>(() => map.JsonToXml(input, new ArrayBufferWriter<byte>()));
         }
-        Assert.Throws<ArgumentException>(() =>
+        Assert.Throws<InvalidDataException>(() =>
             Map("""{"resourceType":"Organization","name":"a\u0000b"}"""u8.ToArray(), fromXml: false));
     }
 
