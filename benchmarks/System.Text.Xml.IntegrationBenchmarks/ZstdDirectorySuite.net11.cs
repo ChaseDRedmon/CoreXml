@@ -21,7 +21,7 @@ internal static class ZstdDirectorySuite
         bool invalidPath = csvPath is not null && (string.IsNullOrWhiteSpace(csvPath) ||
             Path.EndsInDirectorySeparator(csvPath) || File.Exists(csvPath) || Directory.Exists(csvPath) ||
             File.Exists(csvPath + ".sha256") || Directory.Exists(csvPath + ".sha256"));
-        if (!verify && (invalidPath || (!validRevision && (csvPath is not null || revision != "unknown"))))
+        if (!verify && (invalidPath || (!validRevision && (csvPath is not null || !string.Equals(revision, "unknown", StringComparison.Ordinal)))))
         {
             Console.Error.WriteLine("Use a fresh CSV path and --commit with a full 40-character lowercase Git SHA.");
             return 2;
@@ -45,7 +45,7 @@ internal static class ZstdDirectorySuite
                         {
                             // Rotate the position of each mode across independent processes.
                             string mode = s_modes[(i + 2 * (trial - 1)) % s_modes.Length];
-                            Verified spec = prepared.Single(x => x.Fixture.Count == count && x.Mode == mode);
+                            Verified spec = prepared.Single(x => x.Fixture.Count == count && string.Equals(x.Mode, mode, StringComparison.Ordinal));
                             string row = await RunIsolatedAsync(spec, revision, trial);
                             Console.WriteLine(row);
                             rows.Add(row);
@@ -114,9 +114,9 @@ internal static class ZstdDirectorySuite
     internal static async Task<int> RunChildAsync(string[] args)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        if (args.Length != 8 || !int.TryParse(args[2], out int count) || !s_counts.Contains(count) ||
-            !long.TryParse(args[3], out long logical) || logical <= 0 || !s_modes.Contains(args[5], StringComparer.Ordinal) ||
-            !int.TryParse(args[6], out int wire) || wire <= 0) return 2;
+        if (args.Length != 8 || !int.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) || !s_counts.Contains(count) ||
+            !long.TryParse(args[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out long logical) || logical <= 0 || !s_modes.Contains(args[5], StringComparer.Ordinal) ||
+            !int.TryParse(args[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int wire) || wire <= 0) return 2;
 
         string mode = args[5];
         var fixture = new ZstdFixture(count, args[1], logical, args[4]);
@@ -124,7 +124,7 @@ internal static class ZstdDirectorySuite
         CancellationToken token = timeout.Token;
         await using var endpoint = await ZstdEndpoint.StartAsync(fixture, mode, token);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        if (await endpoint.DrainAsync(token, hash) != wire || Convert.ToHexString(hash.GetHashAndReset()) != args[7])
+        if (await endpoint.DrainAsync(token, hash) != wire || !string.Equals(Convert.ToHexString(hash.GetHashAndReset()), args[7], StringComparison.Ordinal))
             throw new InvalidDataException("The isolated response differs from the verified wire bytes.");
 
         int minimum = count switch { 500 => 32, 5000 => 8, _ => 3 };

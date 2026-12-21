@@ -103,7 +103,7 @@ internal sealed record ZstdFixture(int Count, string Path, long XmlBytes, string
             long before = samples.Length;
             XmlSerializer.Serialize(samples, entry, FhirDirectoryXmlContext.Default);
             sizes[i] = checked((int)(samples.Length - before));
-            if (mode == "dcz" && samples.Length >= 32768)
+            if (string.Equals(mode, "dcz", StringComparison.Ordinal) && samples.Length >= 32768)
                 return ZstdXmlDictionary.ForHttp(samples.GetBuffer().AsSpan(0, 32768));
         }
         return ZstdXmlDictionary.Train("synthetic-dir-1", samples.GetBuffer().AsSpan(0, checked((int)samples.Length)), sizes);

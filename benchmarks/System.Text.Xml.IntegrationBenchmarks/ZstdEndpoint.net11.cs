@@ -144,9 +144,9 @@ internal sealed class ZstdEndpoint : IAsyncDisposable
         {
             response.EnsureSuccessStatusCode();
             string? expected = _mode switch { "stream" or "frames" => "zstd", "dcz" => "dcz", _ => null };
-            string mediaType = _mode == "trained" ? "application/zstd" : FhirNamespaces.FhirXmlMediaType;
-            if (response.Content.Headers.ContentEncoding.SingleOrDefault() != expected ||
-                response.Content.Headers.ContentType?.MediaType != mediaType)
+            string mediaType = string.Equals(_mode, "trained", StringComparison.Ordinal) ? "application/zstd" : FhirNamespaces.FhirXmlMediaType;
+            if (!string.Equals(response.Content.Headers.ContentEncoding.SingleOrDefault(), expected, StringComparison.Ordinal) ||
+                !string.Equals(response.Content.Headers.ContentType?.MediaType, mediaType, StringComparison.Ordinal))
                 throw new InvalidDataException($"Unexpected representation for {_mode}.");
             return response;
         }
@@ -164,10 +164,10 @@ internal sealed class ZstdEndpoint : IAsyncDisposable
         if (_mode is "dcz" or "frames" or "identity")
         {
             if (!response.Headers.Vary.Contains("Accept-Encoding", StringComparer.OrdinalIgnoreCase) ||
-                (_mode == "dcz" && !response.Headers.Vary.Contains("Available-Dictionary", StringComparer.OrdinalIgnoreCase)))
+                (string.Equals(_mode, "dcz", StringComparison.Ordinal) && !response.Headers.Vary.Contains("Available-Dictionary", StringComparer.OrdinalIgnoreCase)))
                 throw new InvalidDataException("Missing cache variation.");
         }
-        if (_mode == "trained" && response.Headers.GetValues(PrivateId).Single() != _dictionary!.Id)
+        if (string.Equals(_mode, "trained", StringComparison.Ordinal) && !string.Equals(response.Headers.GetValues(PrivateId).Single(), _dictionary!.Id, StringComparison.Ordinal))
             throw new InvalidDataException("Unexpected dictionary ID.");
 
         byte[] wire = await response.Content.ReadAsByteArrayAsync(token);
@@ -189,11 +189,11 @@ internal sealed class ZstdEndpoint : IAsyncDisposable
         }
         else
         {
-            if (_mode == "dcz")
+            if (string.Equals(_mode, "dcz", StringComparison.Ordinal))
             {
                 byte[] magic = [0x5e, 0x2a, 0x4d, 0x18, 0x20, 0x00, 0x00, 0x00];
                 if (wire.Length < 40 || !wire.AsSpan(0, 8).SequenceEqual(magic) ||
-                    Convert.ToHexString(wire.AsSpan(8, 32)) != DictionaryHash)
+                    !string.Equals(Convert.ToHexString(wire.AsSpan(8, 32)), DictionaryHash, StringComparison.Ordinal))
                     throw new InvalidDataException("Invalid dcz header.");
             }
             using ZstandardDictionary? dictionary = _dictionary is null ? null : ZstandardDictionary.Create(_dictionary.Export());
@@ -210,17 +210,17 @@ internal sealed class ZstdEndpoint : IAsyncDisposable
             }
             if (position != expected.Length) throw new InvalidDataException("Short logical response.");
         }
-        if (_mode == "frames")
+        if (string.Equals(_mode, "frames", StringComparison.Ordinal))
         {
             using var test = new HttpRequestMessage(HttpMethod.Get, "/middleware");
             test.Headers.Add("Accept-Encoding", "zstd");
             using var control = await _client.SendAsync(test, token);
             control.EnsureSuccessStatusCode();
-            if (control.Content.Headers.ContentEncoding.Single() != "zstd")
+            if (!string.Equals(control.Content.Headers.ContentEncoding.Single(), "zstd", StringComparison.Ordinal))
                 throw new InvalidDataException("Zstandard middleware was not active.");
             using var decoder = new ZstandardStream(await control.Content.ReadAsStreamAsync(token), CompressionMode.Decompress);
             using var text = new StreamReader(decoder);
-            if (await text.ReadToEndAsync(token) != "compression control") throw new InvalidDataException("Middleware control failed.");
+            if (!string.Equals(await text.ReadToEndAsync(token), "compression control", StringComparison.Ordinal)) throw new InvalidDataException("Middleware control failed.");
         }
         if (_mode is "dcz" or "trained")
         {
