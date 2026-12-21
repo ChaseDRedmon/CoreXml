@@ -243,8 +243,13 @@ public sealed class WsSecuritySoapMiddleware
                     }
                 }
             }
-            catch (XmlSecurityException ex) when (bufferingFeature is not null && (bufferingFeature.Overflowed || bufferingFeature.Completed))
+            catch (Exception ex) when (
+                bufferingFeature is not null &&
+                ((ex is XmlSecurityException && (bufferingFeature.Overflowed || bufferingFeature.Completed)) ||
+                 (ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } && bufferingFeature.Overflowed)))
             {
+                XmlSecurityException secEx = ex as XmlSecurityException
+                    ?? SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
                 if (originalBodyFeature is not null)
                 {
                     context.Features.Set(originalBodyFeature);
@@ -253,8 +258,8 @@ public sealed class WsSecuritySoapMiddleware
                 EmitAudit(
                     false,
                     "response-protection",
-                    ex.FailureKind,
-                    ex.FailureCode,
+                    secEx.FailureKind,
+                    secEx.FailureCode,
                     endpointPath,
                     auth.ReplayKeyHashSha256,
                     auth.Signer.ThumbprintSha256,
@@ -266,7 +271,7 @@ public sealed class WsSecuritySoapMiddleware
                     {
                         await Soap11FaultWriter.WriteSecurityFaultAsync(
                             context.Response,
-                            ex.FailureKind,
+                            secEx.FailureKind,
                             isVersionMismatch: false,
                             context.RequestAborted).ConfigureAwait(false);
                     }
@@ -274,7 +279,7 @@ public sealed class WsSecuritySoapMiddleware
                     {
                         await Soap12FaultWriter.WriteSecurityFaultAsync(
                             context.Response,
-                            ex.FailureKind,
+                            secEx.FailureKind,
                             context.RequestAborted).ConfigureAwait(false);
                     }
                 }
@@ -415,14 +420,14 @@ public sealed class WsSecuritySoapMiddleware
     private sealed class BufferingResponseBodyFeature : IHttpResponseBodyFeature, IDisposable
     {
         private readonly XmlPooledBufferWriter _buffer;
-        private readonly BoundedWriteStream _stream;
+        private readonly OverflowTrackingStream _stream;
         private PipeWriter? _writer;
         private bool _completed;
 
         public BufferingResponseBodyFeature(int maxBytes)
         {
             _buffer = new XmlPooledBufferWriter(Math.Min(4096, Math.Max(256, maxBytes)), zeroBuffersOnDispose: true, maxBytes: maxBytes);
-            _stream = new BoundedWriteStream(_buffer, maxBytes);
+            _stream = new OverflowTrackingStream(_buffer.AsWriteStream(leaveOpen: true));
         }
 
         public XmlPooledBufferWriter Buffer => _buffer;
@@ -458,57 +463,49 @@ public sealed class WsSecuritySoapMiddleware
         }
     }
 
-    private sealed class BoundedWriteStream(XmlPooledBufferWriter inner, int maxBytes) : Stream
+    private sealed class OverflowTrackingStream(Stream inner) : Stream
     {
         public bool Overflowed { get; private set; }
         public override bool CanRead => false;
         public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => inner.WrittenCount;
-        public override long Position { get => inner.WrittenCount; set => throw new NotSupportedException(); }
-
-        public override void Flush() { }
-        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => throw new NotSupportedException(); }
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count)
         {
             ValidateBufferArguments(buffer, offset, count);
             Write(buffer.AsSpan(offset, count));
         }
-
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            CheckBound(buffer.Length);
-            if (buffer.IsEmpty)
-                return;
-            buffer.CopyTo(inner.GetSpan(buffer.Length));
-            inner.Advance(buffer.Length);
+            try { inner.Write(buffer); }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
         }
-
+        public override void WriteByte(byte value)
+        {
+            try { inner.WriteByte(value); }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
+        }
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            Write(buffer.Span);
-            return ValueTask.CompletedTask;
+            try { return inner.WriteAsync(buffer, cancellationToken); }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
         }
-
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         {
-            Write(buffer, offset, count);
-            return Task.CompletedTask;
+            try { return inner.WriteAsync(buffer, offset, count, cancellationToken); }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
         }
-
-        private void CheckBound(int addBytes)
+        protected override void Dispose(bool disposing)
         {
-            if ((long)inner.WrittenCount + addBytes > maxBytes)
-            {
-                Overflowed = true;
-                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
-            }
+            if (disposing) inner.Dispose();
+            base.Dispose(disposing);
         }
-
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
     }
 }
 

@@ -82,7 +82,7 @@ public sealed class XmlZipPackageReader : IDisposable
         if (!leaveOpen)
             stream.Dispose();
 
-        var pooledStream = new PooledReadOnlyMemoryStream(pooled);
+        var pooledStream = pooled.AsReadStream(leaveOpen: false);
         try
         {
             return new XmlZipPackageReader(pooledStream, leaveOpen: false, validated, opcMode);
@@ -91,98 +91,6 @@ public sealed class XmlZipPackageReader : IDisposable
         {
             pooledStream.Dispose();
             throw;
-        }
-    }
-
-    private sealed class PooledReadOnlyMemoryStream(XmlPooledBufferWriter owner) : Stream
-    {
-        private ReadOnlyMemory<byte> _memory = owner.WrittenMemory;
-        private int _position;
-        private bool _disposed;
-
-        public override bool CanRead => !_disposed;
-        public override bool CanSeek => !_disposed;
-        public override bool CanWrite => false;
-        public override long Length
-        {
-            get
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                return _memory.Length;
-            }
-        }
-
-        public override long Position
-        {
-            get
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                return _position;
-            }
-            set
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                if (value < 0 || value > _memory.Length)
-                    throw new ArgumentOutOfRangeException(nameof(value));
-                _position = (int)value;
-            }
-        }
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            ValidateBufferArguments(buffer, offset, count);
-            return Read(buffer.AsSpan(offset, count));
-        }
-
-        public override int Read(Span<byte> buffer)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            int available = _memory.Length - _position;
-            if (available <= 0 || buffer.IsEmpty)
-                return 0;
-            int toCopy = Math.Min(available, buffer.Length);
-            _memory.Span.Slice(_position, toCopy).CopyTo(buffer);
-            _position += toCopy;
-            return toCopy;
-        }
-
-        public override int ReadByte()
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_position >= _memory.Length)
-                return -1;
-            return _memory.Span[_position++];
-        }
-
-        public override long Seek(long offset, SeekOrigin origin)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            long target = origin switch
-            {
-                SeekOrigin.Begin => offset,
-                SeekOrigin.Current => _position + offset,
-                SeekOrigin.End => _memory.Length + offset,
-                _ => throw new ArgumentOutOfRangeException(nameof(origin)),
-            };
-            if (target < 0 || target > _memory.Length)
-                throw new IOException("Attempted to seek outside the buffered archive bounds.");
-            _position = (int)target;
-            return _position;
-        }
-
-        public override void Flush() { }
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        protected override void Dispose(bool disposing)
-        {
-            if (!_disposed && disposing)
-            {
-                _disposed = true;
-                _memory = default;
-                owner.Dispose();
-            }
-            base.Dispose(disposing);
         }
     }
 
@@ -380,9 +288,12 @@ public sealed class XmlZipPackageReader : IDisposable
     {
         using Stream stream = OpenEntryStreamCore(entry);
         // Never pre-allocate from untrusted ZIP header UncompressedLength.
-        using var ms = new MemoryStream(entry.CompressedLength > 0 ? (int)Math.Min(entry.CompressedLength, 1024 * 1024) : 256);
-        stream.CopyTo(ms);
-        return ms.ToArray();
+        // BoundedCountingStream enforces MaxEntryUncompressedBytes with XmlZipPackageException.
+        int initialCapacity = entry.CompressedLength > 0 ? (int)Math.Min(entry.CompressedLength, 1024 * 1024) : 256;
+        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: int.MaxValue);
+        if (!pooled.TryReadFrom(stream))
+            throw new XmlZipPackageException(XmlZipPackageFailureKind.MaxEntryBytesExceeded, $"Entry '{entry.NormalizedPath}' exceeded maximum contiguous buffer length.", entry.NormalizedPath);
+        return pooled.ToArray();
     }
 
     /// <summary>Disposes the reader and closes the underlying stream unless <c>leaveOpen</c> was specified.</summary>

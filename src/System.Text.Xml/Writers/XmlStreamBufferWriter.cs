@@ -18,6 +18,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
 {
     private readonly Stream _stream;
     private readonly int _bufferSize;
+    private readonly long _maxBytes;
     private readonly bool _leaveOpen;
     private readonly bool _zeroBuffersOnDispose;
     private byte[]? _buffer;
@@ -43,26 +44,36 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     /// with <see cref="CryptographicOperations.ZeroMemory"/> before returning them to
     /// <see cref="ArrayPool{T}.Shared"/> on oversized shrink or disposal. Defaults to <see langword="false"/>.
     /// </param>
+    /// <param name="maxBytes">
+    /// Hard maximum total byte count permitted across flushed and buffered writes. Must be positive.
+    /// Defaults to <see cref="long.MaxValue"/>.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="stream"/> is not writable.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bufferSize"/> is less than or equal to zero.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bufferSize"/> or <paramref name="maxBytes"/> is less than or equal to zero.</exception>
     public XmlStreamBufferWriter(
         Stream stream,
         int bufferSize = 65536,
         bool leaveOpen = true,
-        bool zeroBuffersOnDispose = false)
+        bool zeroBuffersOnDispose = false,
+        long maxBytes = long.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanWrite)
             ThrowHelper.ThrowArgumentException("Stream must be writable.", nameof(stream));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bufferSize);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
 
         _stream = stream;
         _bufferSize = bufferSize;
+        _maxBytes = maxBytes;
         _leaveOpen = leaveOpen;
         _zeroBuffersOnDispose = zeroBuffersOnDispose;
         _buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
     }
+
+    /// <summary>Gets the configured maximum total byte limit permitted by this writer.</summary>
+    public long MaxBytes => _maxBytes;
 
     /// <summary>
     /// Gets the total number of bytes accepted via <see cref="Advance(int)"/> (flushed plus currently buffered).
@@ -83,6 +94,8 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         ObjectDisposedException.ThrowIf(buf is null, this);
         if (count < 0 || count > buf.Length - _buffered)
             ThrowHelper.ThrowArgumentOutOfRangeException(nameof(count));
+        if (count > _maxBytes - BytesWritten)
+            throw new XmlProcessingException("Stream buffer writer capacity exceeded configured maximum byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
 
         _buffered += count;
         if (_buffered > _highWaterMark)
@@ -114,7 +127,8 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     public Memory<byte> GetMemory(int sizeHint = 0)
     {
         byte[] buf = EnsureAvailable(sizeHint);
-        return buf.AsMemory(_buffered, buf.Length - _buffered);
+        int available = (int)Math.Min(buf.Length - _buffered, _maxBytes - BytesWritten);
+        return buf.AsMemory(_buffered, available);
     }
 
     /// <inheritdoc />
@@ -123,7 +137,18 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     public Span<byte> GetSpan(int sizeHint = 0)
     {
         byte[] buf = EnsureAvailable(sizeHint);
-        return buf.AsSpan(_buffered, buf.Length - _buffered);
+        int available = (int)Math.Min(buf.Length - _buffered, _maxBytes - BytesWritten);
+        return buf.AsSpan(_buffered, available);
+    }
+
+    /// <summary>
+    /// Returns a writable, non-seekable <see cref="Stream"/> view over this writer that enforces <see cref="MaxBytes"/>
+    /// incrementally and preserves <see cref="FlushAsync(CancellationToken)"/> without triggering synchronous I/O.
+    /// </summary>
+    public Stream AsWriteStream(bool leaveOpen = true)
+    {
+        ObjectDisposedException.ThrowIf(_buffer is null, this);
+        return new StreamBufferWriteStream(this, leaveOpen);
     }
 
     /// <summary>
@@ -244,6 +269,82 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         }
     }
 
+    private void EnsureQuota(long additionalBytes)
+    {
+        if (additionalBytes > _maxBytes - BytesWritten)
+            throw new XmlProcessingException("Stream buffer writer capacity exceeded configured maximum byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+    }
+
+    private void WriteSpanCore(ReadOnlySpan<byte> source)
+    {
+        byte[]? buf = _buffer;
+        ObjectDisposedException.ThrowIf(buf is null, this);
+        if (source.IsEmpty)
+            return;
+        EnsureQuota(source.Length);
+
+        while (!source.IsEmpty)
+        {
+            buf = _buffer!;
+            if (_buffered == 0 && source.Length >= _bufferSize)
+            {
+                _stream.Write(source);
+                _flushedBytes += source.Length;
+                return;
+            }
+
+            int space = buf.Length - _buffered;
+            int toCopy = Math.Min(space, source.Length);
+            source[..toCopy].CopyTo(buf.AsSpan(_buffered));
+            _buffered += toCopy;
+            if (_buffered > _highWaterMark)
+                _highWaterMark = _buffered;
+            source = source[toCopy..];
+
+            if (_buffered >= _bufferSize)
+                FlushBufferCore(buf);
+        }
+    }
+
+    private async ValueTask WriteMemoryAsyncCore(ReadOnlyMemory<byte> source, CancellationToken cancellationToken)
+    {
+        byte[]? buf = _buffer;
+        ObjectDisposedException.ThrowIf(buf is null, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (source.IsEmpty)
+            return;
+        EnsureQuota(source.Length);
+
+        while (!source.IsEmpty)
+        {
+            buf = _buffer!;
+            if (_buffered == 0 && source.Length >= _bufferSize)
+            {
+                await _stream.WriteAsync(source, cancellationToken).ConfigureAwait(false);
+                _flushedBytes += source.Length;
+                return;
+            }
+
+            int space = buf.Length - _buffered;
+            int toCopy = Math.Min(space, source.Length);
+            source.Span[..toCopy].CopyTo(buf.AsSpan(_buffered));
+            _buffered += toCopy;
+            if (_buffered > _highWaterMark)
+                _highWaterMark = _buffered;
+            source = source[toCopy..];
+
+            if (_buffered >= _bufferSize)
+            {
+                await _stream.WriteAsync(buf.AsMemory(0, _buffered), cancellationToken).ConfigureAwait(false);
+                _flushedBytes += _buffered;
+                if (_zeroBuffersOnDispose && _highWaterMark > 0)
+                    CryptographicOperations.ZeroMemory(buf.AsSpan(0, Math.Min(_highWaterMark, buf.Length)));
+                _buffered = 0;
+                _highWaterMark = 0;
+            }
+        }
+    }
+
     private byte[] EnsureAvailable(int sizeHint)
     {
         byte[]? buf = _buffer;
@@ -251,6 +352,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
 
         int needed = Math.Max(sizeHint, 1);
+        EnsureQuota(needed);
         if (buf.Length - _buffered >= needed)
             return buf;
 
@@ -266,6 +368,99 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         _highWaterMark = 0;
         _isOversized = true;
         return oversized;
+    }
+
+    private sealed class StreamBufferWriteStream(XmlStreamBufferWriter owner, bool leaveOpen) : Stream
+    {
+        private bool _disposed;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => !_disposed;
+        public override long Length
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return owner.BytesWritten;
+            }
+        }
+        public override long Position
+        {
+            get => Length;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            Write(buffer.AsSpan(offset, count));
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            owner.WriteSpanCore(buffer);
+        }
+
+        public override void WriteByte(byte value)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            Span<byte> single = stackalloc byte[1];
+            single[0] = value;
+            owner.WriteSpanCore(single);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return owner.WriteMemoryAsyncCore(buffer, cancellationToken);
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ValidateBufferArguments(buffer, offset, count);
+            return owner.WriteMemoryAsyncCore(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+
+        public override void Flush()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            owner.Flush();
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return owner.FlushAsync(cancellationToken).AsTask();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    owner.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    await owner.DisposeAsync().ConfigureAwait(false);
+            }
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private void FlushBufferCore(byte[] buf)

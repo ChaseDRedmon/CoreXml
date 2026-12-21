@@ -763,6 +763,7 @@ System.Text.Xml.Utf8XmlStreamBuffer.MaxBufferBytes.get -> int
 System.Text.Xml.Utf8XmlStreamBuffer.TryFill() -> bool
 System.Text.Xml.Utf8XmlStreamBuffer.TryFill(int minBytes) -> bool
 System.Text.Xml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.IO.Stream! stream, int initialBufferSize = 65536, int maxBufferBytes = 16777216, bool leaveOpen = true, bool zeroBuffersOnDispose = false) -> void
+System.Text.Xml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.ReadOnlyMemory<byte> memory) -> void
 System.Text.Xml.Utf8XmlStreamBuffer.ZeroBuffersOnDispose.get -> bool
 System.Text.Xml.Utf8XmlStreamWriter
 System.Text.Xml.Utf8XmlStreamWriter.AttributeAsync(System.Text.Xml.XmlEncodedText name, System.Text.Xml.XmlEncodedText value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
@@ -2501,6 +2502,8 @@ System.Text.Xml.Utf8XmlNamespaceResolver.LookupNamespaceOrEmpty(System.ReadOnlyS
 static System.Text.Xml.XmlEncoding.TranscodeUtf16ToUtf8(System.ReadOnlySpan<byte> utf16Bytes, System.Text.Xml.XmlDetectedEncoding detected, System.Buffers.IBufferWriter<byte>! destination, int maxDecodedChars, int maxUtf8Bytes, out string? originalDeclaredEncoding, string! replacementDeclaredEncoding = "utf-8", bool rewriteOnlyUtf16Declaration = true) -> int
 System.Text.Xml.XmlPooledBufferWriter
 System.Text.Xml.XmlPooledBufferWriter.Advance(int count) -> void
+System.Text.Xml.XmlPooledBufferWriter.AsReadStream(bool leaveOpen = true) -> System.IO.Stream!
+System.Text.Xml.XmlPooledBufferWriter.AsWriteStream(bool leaveOpen = true) -> System.IO.Stream!
 System.Text.Xml.XmlPooledBufferWriter.Dispose() -> void
 System.Text.Xml.XmlPooledBufferWriter.GetMemory(int sizeHint = 0) -> System.Memory<byte>
 System.Text.Xml.XmlPooledBufferWriter.GetSpan(int sizeHint = 0) -> System.Span<byte>
@@ -2623,8 +2626,9 @@ static System.Text.Xml.XmlEncoding.CountUtf16Chars(System.ReadOnlySpan<byte> val
 static System.Text.Xml.Utf8XmlReader.TryUnescapeUtf8(System.ReadOnlySpan<byte> rawUtf8, System.Text.Xml.XmlTokenType tokenType, System.Text.Xml.XmlVersion xmlVersion, System.Span<byte> destination, out int bytesWritten) -> bool
 static System.Text.Xml.XmlName.IsValidName(System.ReadOnlySpan<byte> utf8Name, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth, System.Text.Xml.XmlVersion version = System.Text.Xml.XmlVersion.Xml10) -> bool
 System.Text.Xml.XmlStreamBufferWriter
-System.Text.Xml.XmlStreamBufferWriter.XmlStreamBufferWriter(System.IO.Stream! stream, int bufferSize = 65536, bool leaveOpen = true, bool zeroBuffersOnDispose = false) -> void
+System.Text.Xml.XmlStreamBufferWriter.XmlStreamBufferWriter(System.IO.Stream! stream, int bufferSize = 65536, bool leaveOpen = true, bool zeroBuffersOnDispose = false, long maxBytes = 9223372036854775807) -> void
 System.Text.Xml.XmlStreamBufferWriter.Advance(int count) -> void
+System.Text.Xml.XmlStreamBufferWriter.AsWriteStream(bool leaveOpen = true) -> System.IO.Stream!
 System.Text.Xml.XmlStreamBufferWriter.BufferedBytes.get -> int
 System.Text.Xml.XmlStreamBufferWriter.BytesWritten.get -> long
 System.Text.Xml.XmlStreamBufferWriter.Dispose() -> void
@@ -2633,6 +2637,7 @@ System.Text.Xml.XmlStreamBufferWriter.Flush() -> void
 System.Text.Xml.XmlStreamBufferWriter.FlushAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 System.Text.Xml.XmlStreamBufferWriter.GetMemory(int sizeHint = 0) -> System.Memory<byte>
 System.Text.Xml.XmlStreamBufferWriter.GetSpan(int sizeHint = 0) -> System.Span<byte>
+System.Text.Xml.XmlStreamBufferWriter.MaxBytes.get -> long
 System.Text.Xml.XmlPathConfinement
 System.Text.Xml.XmlPathConfinementOptions
 System.Text.Xml.XmlPathConfinementOptions.AllowAbsolutePathsWithinRoot.get -> bool

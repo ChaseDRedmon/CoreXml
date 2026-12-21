@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text.Xml.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -92,10 +91,7 @@ public sealed class XuaSoapSecurityMiddleware
         // Downstream middleware/service exceptions intentionally propagate out of XUA without
         // emitting a spurious second XUA audit or attempting to write a fault over a started response.
         Stream originalBody = context.Request.Body;
-        if (!MemoryMarshal.TryGetArray(bodyBuffer.WrittenMemory, out ArraySegment<byte> bodySegment) || bodySegment.Array is null)
-            throw new InvalidOperationException("Pooled buffer writer must expose an array segment.");
-
-        using var replayStream = new MemoryStream(bodySegment.Array, bodySegment.Offset, bodySegment.Count, writable: false);
+        using Stream replayStream = bodyBuffer.AsReadStream(leaveOpen: true);
         try
         {
             context.Request.Body = replayStream;
