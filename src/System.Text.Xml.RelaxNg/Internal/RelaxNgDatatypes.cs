@@ -1,7 +1,9 @@
+using System.Buffers;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Xml;
 using System.Text.Xml.Schema;
 
 namespace System.Text.Xml.RelaxNg.Internal;
@@ -113,8 +115,12 @@ internal sealed class CompiledDatatype : IEquatable<CompiledDatatype>
         _key = key;
     }
 
-    internal bool Allows(string lexical, Func<string, string?>? prefixLookup) =>
-        TryParse(lexical, prefixLookup, out DatatypeValue value) && CheckFacets(value, lexical);
+    internal bool Allows(string lexical, Func<string, string?>? prefixLookup)
+    {
+        string normalized = Normalize(lexical);
+        return RelaxNgDatatypes.TryParseBaseValue(Kind, normalized, prefixLookup, out DatatypeValue value) &&
+               CheckFacetsNormalized(value, normalized);
+    }
 
     internal bool ValueEquals(string candidate, Func<string, string?>? candidateNs, string expectedLexical, DatatypeValue expectedValue)
     {
@@ -125,26 +131,18 @@ internal sealed class CompiledDatatype : IEquatable<CompiledDatatype>
         return TryParse(candidate, candidateNs, out DatatypeValue parsed) && parsed.ValueEquals(expectedValue);
     }
 
-    internal bool TryParse(string lexical, Func<string, string?>? prefixLookup, out DatatypeValue value)
-    {
-        string normalized = WhiteSpace switch
-        {
-            XsdWhiteSpace.Replace => RelaxNgXmlTextHelpers.ReplaceXmlWhitespace(lexical),
-            XsdWhiteSpace.Collapse => RelaxNgXmlTextHelpers.CollapseXmlWhitespace(lexical),
-            _ => lexical,
-        };
+    internal bool TryParse(string lexical, Func<string, string?>? prefixLookup, out DatatypeValue value) =>
+        RelaxNgDatatypes.TryParseBaseValue(Kind, Normalize(lexical), prefixLookup, out value);
 
-        return RelaxNgDatatypes.TryParseBaseValue(Kind, normalized, prefixLookup, out value);
-    }
-
-    private bool CheckFacets(DatatypeValue value, string rawLexical)
+    private string Normalize(string lexical) => WhiteSpace switch
     {
-        string normalized = WhiteSpace switch
-        {
-            XsdWhiteSpace.Replace => RelaxNgXmlTextHelpers.ReplaceXmlWhitespace(rawLexical),
-            XsdWhiteSpace.Collapse => RelaxNgXmlTextHelpers.CollapseXmlWhitespace(rawLexical),
-            _ => rawLexical,
-        };
+        XsdWhiteSpace.Replace => RelaxNgXmlTextHelpers.ReplaceXmlWhitespace(lexical),
+        XsdWhiteSpace.Collapse => RelaxNgXmlTextHelpers.CollapseXmlWhitespace(lexical),
+        _ => lexical,
+    };
+
+    private bool CheckFacetsNormalized(DatatypeValue value, string normalized)
+    {
 
         if (Patterns.Length > 0)
         {
@@ -194,12 +192,7 @@ internal sealed class CompiledDatatype : IEquatable<CompiledDatatype>
             bool matched = false;
             for (int i = 0; i < Enumerations.Length; i++)
             {
-                string enumNormalized = WhiteSpace switch
-                {
-                    XsdWhiteSpace.Replace => RelaxNgXmlTextHelpers.ReplaceXmlWhitespace(Enumerations[i]),
-                    XsdWhiteSpace.Collapse => RelaxNgXmlTextHelpers.CollapseXmlWhitespace(Enumerations[i]),
-                    _ => Enumerations[i],
-                };
+                string enumNormalized = Normalize(Enumerations[i]);
                 if (RelaxNgDatatypes.TryParseBaseValue(Kind, enumNormalized, prefixLookup: null, out DatatypeValue enumVal) &&
                     value.ValueEquals(enumVal))
                 {
@@ -659,15 +652,6 @@ internal readonly struct DatatypeValue
 
 internal static class RelaxNgDatatypes
 {
-    private static readonly Regex LanguageRegex = new(@"\A[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
-    private static readonly Regex TimeRegex = new(@"\A(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)(?<tz>Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
-    private static readonly Regex DateTimeRegex = new(@"\A(?<y>-?(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3,}))-(?<m>0[1-9]|1[0-2])-(?<d>0[1-9]|[12][0-9]|3[01])T(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:\.[0-9]+)?|24:00:00(?:\.0+)?)(?<tz>Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
-    private static readonly Regex GYearMonthRegex = new(@"\A-?(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3,})-(?:0[1-9]|1[0-2])(?:Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
-    private static readonly Regex GYearRegex = new(@"\A-?(?:000[1-9]|00[1-9][0-9]|0[1-9][0-9]{2}|[1-9][0-9]{3,})(?:Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
-    private static readonly Regex GMonthDayRegex = new(@"\A--(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])(?:Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
-    private static readonly Regex GDayRegex = new(@"\A---(?:0[1-9]|[12][0-9]|3[01])(?:Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
-    private static readonly Regex GMonthRegex = new(@"\A--(?:0[1-9]|1[0-2])(?:Z|[+-](?:0[0-9]|1[0-3]):[0-5][0-9]|[+-]14:00)?\z", RegexOptions.NonBacktracking | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromMilliseconds(250));
-
     private static readonly BigInteger LongMin = long.MinValue;
     private static readonly BigInteger LongMax = long.MaxValue;
     private static readonly BigInteger IntMin = int.MinValue;
@@ -939,7 +923,7 @@ internal static class RelaxNgDatatypes
                 return true;
 
             case BuiltInDatatypeKind.XsdLanguage:
-                if (!LanguageRegex.IsMatch(normalized))
+                if (!IsValidLanguage(normalized))
                     return false;
                 value = DatatypeValue.ForString(normalized);
                 return true;
@@ -1031,15 +1015,30 @@ internal static class RelaxNgDatatypes
             case BuiltInDatatypeKind.XsdTime:
                 return TryParseTime(normalized, out value);
             case BuiltInDatatypeKind.XsdGYearMonth:
-                return TryParseRegexDate(GYearMonthRegex, normalized, out value);
+                if (!IsValidGYearMonth(normalized))
+                    return false;
+                value = DatatypeValue.ForString(normalized);
+                return true;
             case BuiltInDatatypeKind.XsdGYear:
-                return TryParseRegexDate(GYearRegex, normalized, out value);
+                if (!IsValidGYear(normalized))
+                    return false;
+                value = DatatypeValue.ForString(normalized);
+                return true;
             case BuiltInDatatypeKind.XsdGMonthDay:
-                return TryParseRegexDate(GMonthDayRegex, normalized, out value);
+                if (!IsValidGMonthDay(normalized))
+                    return false;
+                value = DatatypeValue.ForString(normalized);
+                return true;
             case BuiltInDatatypeKind.XsdGDay:
-                return TryParseRegexDate(GDayRegex, normalized, out value);
+                if (!IsValidGDay(normalized))
+                    return false;
+                value = DatatypeValue.ForString(normalized);
+                return true;
             case BuiltInDatatypeKind.XsdGMonth:
-                return TryParseRegexDate(GMonthRegex, normalized, out value);
+                if (!IsValidGMonth(normalized))
+                    return false;
+                value = DatatypeValue.ForString(normalized);
+                return true;
 
             case BuiltInDatatypeKind.XsdHexBinary:
                 return TryParseHexBinary(normalized, out value);
@@ -1066,13 +1065,30 @@ internal static class RelaxNgDatatypes
         value = default;
         if (normalized.Length == 0)
             return false;
-        string[] parts = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        for (int i = 0; i < parts.Length; i++)
+
+        ReadOnlySpan<char> span = normalized.AsSpan();
+        int count = 0;
+        foreach (Range range in span.Split(' '))
         {
-            bool ok = isNcName ? RelaxNgXmlTextHelpers.IsValidNcName(parts[i]) : RelaxNgXmlTextHelpers.IsValidNmToken(parts[i]);
+            ReadOnlySpan<char> token = span[range];
+            if (token.IsEmpty)
+                continue;
+            bool ok = isNcName ? RelaxNgXmlTextHelpers.IsValidNcName(token) : RelaxNgXmlTextHelpers.IsValidNmToken(token);
             if (!ok)
                 return false;
+            count++;
         }
+
+        string[] parts = new string[count];
+        int idx = 0;
+        foreach (Range range in span.Split(' '))
+        {
+            ReadOnlySpan<char> token = span[range];
+            if (token.IsEmpty)
+                continue;
+            parts[idx++] = new string(token);
+        }
+
         value = DatatypeValue.ForList(parts);
         return true;
     }
@@ -1140,25 +1156,74 @@ internal static class RelaxNgDatatypes
         return true;
     }
 
+    private static bool IsValidLanguage(ReadOnlySpan<char> s)
+    {
+        if (s.IsEmpty)
+            return false;
+
+        int i = 0;
+        int segLen = 0;
+        while (i < s.Length && char.IsAsciiLetter(s[i]))
+        {
+            segLen++;
+            if (segLen > 8)
+                return false;
+            i++;
+        }
+        if (segLen == 0)
+            return false;
+
+        while (i < s.Length)
+        {
+            if (s[i++] != '-')
+                return false;
+            segLen = 0;
+            while (i < s.Length && char.IsAsciiLetterOrDigit(s[i]))
+            {
+                segLen++;
+                if (segLen > 8)
+                    return false;
+                i++;
+            }
+            if (segLen == 0)
+                return false;
+        }
+
+        return true;
+    }
+
     private static bool TryParseDateTime(string normalized, out DatatypeValue value)
     {
         value = default;
-        Match m = DateTimeRegex.Match(normalized);
-        if (!m.Success)
-            return false;
-        int tPos = normalized.AsSpan().IndexOf('T');
-        bool isEndOfDay = tPos >= 0 && normalized.AsSpan(tPos + 1).StartsWith("24:00:00", StringComparison.Ordinal);
-        if (isEndOfDay)
+        ReadOnlySpan<char> s = normalized.AsSpan();
+        if (!XmlSchemaTemporal.TryParseDatePart(s, out int y, out int mo, out int d, out int pos) ||
+            y is < 1 or > 9999 ||
+            pos >= s.Length ||
+            s[pos] != 'T')
         {
-            if (!TryParseEndOfDay(m, hasDate: true, out DateTimeOffset eod))
-                return false;
-            value = DatatypeValue.ForDateTime(eod);
+            return false;
+        }
+        pos++;
+        if (!TryParseTimePart(s, ref pos, out int hour, out int minute, out int second, out long fracTicks, out bool is24) ||
+            !XmlSchemaTemporal.TryParseTimezone(s[pos..], out TimeSpan? tz))
+        {
+            return false;
+        }
+        TimeSpan offset = tz ?? TimeSpan.Zero;
+        if (is24 && y == 9999 && mo == 12 && d == 31)
+            return false;
+        try
+        {
+            DateTimeOffset dto = is24
+                ? new DateTimeOffset(y, mo, d, 0, 0, 0, offset).AddDays(1).ToUniversalTime()
+                : new DateTimeOffset(y, mo, d, hour, minute, second, offset).AddTicks(fracTicks).ToUniversalTime();
+            value = DatatypeValue.ForDateTime(dto);
             return true;
         }
-        if (!DateTimeOffset.TryParse(normalized, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
+        catch (ArgumentOutOfRangeException)
+        {
             return false;
-        value = DatatypeValue.ForDateTime(dto);
-        return true;
+        }
     }
 
     private static bool TryParseDate(string normalized, out DatatypeValue value)
@@ -1184,53 +1249,20 @@ internal static class RelaxNgDatatypes
     private static bool TryParseTime(string normalized, out DatatypeValue value)
     {
         value = default;
-        Match m = TimeRegex.Match(normalized);
-        if (!m.Success)
-            return false;
-        if (normalized.StartsWith("24:00:00", StringComparison.Ordinal))
-        {
-            if (!TryParseEndOfDay(m, hasDate: false, out DateTimeOffset eod))
-                return false;
-            value = DatatypeValue.ForDateTime(eod);
-            return true;
-        }
-        if (!DateTimeOffset.TryParse("2000-01-01T" + normalized, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
-            return false;
-        value = DatatypeValue.ForDateTime(dto);
-        return true;
-    }
-
-    private static bool TryParseRegexDate(Regex regex, string normalized, out DatatypeValue value)
-    {
-        value = default;
-        if (!regex.IsMatch(normalized))
-            return false;
-        value = DatatypeValue.ForString(normalized);
-        return true;
-    }
-
-    private static bool TryParseEndOfDay(Match m, bool hasDate, out DateTimeOffset dto)
-    {
-        dto = default;
-        if (!hasDate)
-        {
-            TimeSpan tz = ParseTzOffset(m.Groups["tz"].ValueSpan);
-            dto = new DateTimeOffset(2000, 1, 2, 0, 0, 0, tz).ToUniversalTime();
-            return true;
-        }
-        if (!int.TryParse(m.Groups["y"].ValueSpan, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int y) ||
-            !int.TryParse(m.Groups["m"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int mo) ||
-            !int.TryParse(m.Groups["d"].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int d) ||
-            y is < 1 or > 9999 || d > XmlSchemaTemporal.DaysInProlepticMonth(y, mo))
+        ReadOnlySpan<char> s = normalized.AsSpan();
+        int pos = 0;
+        if (!TryParseTimePart(s, ref pos, out int hour, out int minute, out int second, out long fracTicks, out bool is24) ||
+            !XmlSchemaTemporal.TryParseTimezone(s[pos..], out TimeSpan? tz))
         {
             return false;
         }
-        TimeSpan offset = ParseTzOffset(m.Groups["tz"].ValueSpan);
-        if (y == 9999 && mo == 12 && d == 31)
-            return false;
+        TimeSpan offset = tz ?? TimeSpan.Zero;
         try
         {
-            dto = new DateTimeOffset(y, mo, d, 0, 0, 0, offset).AddDays(1).ToUniversalTime();
+            DateTimeOffset dto = is24
+                ? new DateTimeOffset(2000, 1, 2, 0, 0, 0, offset).ToUniversalTime()
+                : new DateTimeOffset(2000, 1, 1, hour, minute, second, offset).AddTicks(fracTicks).ToUniversalTime();
+            value = DatatypeValue.ForDateTime(dto);
             return true;
         }
         catch (ArgumentOutOfRangeException)
@@ -1239,8 +1271,131 @@ internal static class RelaxNgDatatypes
         }
     }
 
-    private static TimeSpan ParseTzOffset(ReadOnlySpan<char> tz) =>
-        XmlSchemaTemporal.TryParseTimezone(tz, out TimeSpan? offset) && offset is { } value ? value : TimeSpan.Zero;
+    private static bool TryParseTimePart(ReadOnlySpan<char> s, ref int pos, out int hour, out int minute, out int second, out long fracTicks, out bool is24)
+    {
+        hour = minute = second = 0;
+        fracTicks = 0;
+        is24 = false;
+        if (!TryParseTwoDigits(s, ref pos, out hour))
+            return false;
+        if (pos >= s.Length || s[pos++] != ':')
+            return false;
+        if (!TryParseTwoDigits(s, ref pos, out minute) || minute > 59)
+            return false;
+        if (pos >= s.Length || s[pos++] != ':')
+            return false;
+        if (!TryParseTwoDigits(s, ref pos, out second) || second > 59)
+            return false;
+
+        if (pos < s.Length && s[pos] == '.')
+        {
+            pos++;
+            int fracStart = pos;
+            while (pos < s.Length && char.IsAsciiDigit(s[pos]))
+                pos++;
+            int fracLen = pos - fracStart;
+            if (fracLen == 0)
+                return false;
+            long scale = 1_000_000;
+            for (int i = 0; i < Math.Min(fracLen, 7); i++)
+            {
+                fracTicks += (s[fracStart + i] - '0') * scale;
+                scale /= 10;
+            }
+            if (hour == 24)
+            {
+                for (int i = 0; i < fracLen; i++)
+                {
+                    if (s[fracStart + i] != '0')
+                        return false;
+                }
+            }
+        }
+
+        if (hour == 24)
+        {
+            if (minute != 0 || second != 0 || fracTicks != 0)
+                return false;
+            is24 = true;
+            hour = 0;
+            return true;
+        }
+        return hour is >= 0 and <= 23;
+    }
+
+    private static bool IsValidGYearMonth(ReadOnlySpan<char> s)
+    {
+        int pos = 0;
+        return IsValidXsdYear(s, ref pos) &&
+               pos < s.Length && s[pos++] == '-' &&
+               TryParseTwoDigits(s, ref pos, out int month) && month is >= 1 and <= 12 &&
+               XmlSchemaTemporal.TryParseTimezone(s[pos..], out _);
+    }
+
+    private static bool IsValidGYear(ReadOnlySpan<char> s)
+    {
+        int pos = 0;
+        return IsValidXsdYear(s, ref pos) &&
+               XmlSchemaTemporal.TryParseTimezone(s[pos..], out _);
+    }
+
+    private static bool IsValidGMonthDay(ReadOnlySpan<char> s)
+    {
+        if (s.Length < 7 || s[0] != '-' || s[1] != '-')
+            return false;
+        int pos = 2;
+        return TryParseTwoDigits(s, ref pos, out int month) && month is >= 1 and <= 12 &&
+               pos < s.Length && s[pos++] == '-' &&
+               TryParseTwoDigits(s, ref pos, out int day) && day >= 1 && day <= DateTime.DaysInMonth(1972, month) &&
+               XmlSchemaTemporal.TryParseTimezone(s[pos..], out _);
+    }
+
+    private static bool IsValidGDay(ReadOnlySpan<char> s)
+    {
+        if (s.Length < 5 || s[0] != '-' || s[1] != '-' || s[2] != '-')
+            return false;
+        int pos = 3;
+        return TryParseTwoDigits(s, ref pos, out int day) && day is >= 1 and <= 31 &&
+               XmlSchemaTemporal.TryParseTimezone(s[pos..], out _);
+    }
+
+    private static bool IsValidGMonth(ReadOnlySpan<char> s)
+    {
+        if (s.Length < 4 || s[0] != '-' || s[1] != '-')
+            return false;
+        int pos = 2;
+        return TryParseTwoDigits(s, ref pos, out int month) && month is >= 1 and <= 12 &&
+               XmlSchemaTemporal.TryParseTimezone(s[pos..], out _);
+    }
+
+    private static bool IsValidXsdYear(ReadOnlySpan<char> s, ref int pos)
+    {
+        if (pos < s.Length && s[pos] == '-')
+            pos++;
+        int start = pos;
+        while (pos < s.Length && char.IsAsciiDigit(s[pos]))
+            pos++;
+        int digits = pos - start;
+        if (digits < 4)
+            return false;
+        if (digits == 4)
+            return s[start] != '0' || s[start + 1] != '0' || s[start + 2] != '0' || s[start + 3] != '0';
+        return s[start] != '0';
+    }
+
+    private static bool TryParseTwoDigits(ReadOnlySpan<char> s, ref int pos, out int value)
+    {
+        value = 0;
+        if (pos + 2 > s.Length)
+            return false;
+        uint d0 = (uint)(s[pos] - '0');
+        uint d1 = (uint)(s[pos + 1] - '0');
+        if (d0 > 9 || d1 > 9)
+            return false;
+        pos += 2;
+        value = (int)(d0 * 10 + d1);
+        return true;
+    }
 
     private static bool TryParseHexBinary(string normalized, out DatatypeValue value)
     {
@@ -1267,31 +1422,45 @@ internal static class RelaxNgDatatypes
             value = DatatypeValue.ForBinary([]);
             return true;
         }
-        // Strip XML whitespace per XSD §3.2.16
-        string compact = normalized.Contains(' ', StringComparison.Ordinal)
-            ? normalized.Replace(" ", string.Empty, StringComparison.Ordinal)
-            : normalized;
-        if ((compact.Length & 3) != 0)
-            return false;
-        // Canonical trailing-zero-bit check
-        if (compact.EndsWith("==", StringComparison.Ordinal))
+        // Strip XML whitespace per XSD §3.2.16 without allocating an intermediate string
+        char[]? rented = normalized.Length > 256 ? ArrayPool<char>.Shared.Rent(normalized.Length) : null;
+        try
         {
-            int idx = GetBase64Value(compact[^3]);
-            if (idx < 0 || (idx & 0x0F) != 0)
+            Span<char> scratch = rented is not null ? rented.AsSpan(0, normalized.Length) : stackalloc char[256];
+            int compactLen = XmlWhitespace.Remove(normalized.AsSpan(), scratch);
+            if (compactLen == 0)
+            {
+                value = DatatypeValue.ForBinary([]);
+                return true;
+            }
+            ReadOnlySpan<char> compact = scratch[..compactLen];
+            if ((compact.Length & 3) != 0)
                 return false;
-        }
-        else if (compact[^1] == '=')
-        {
-            int idx = GetBase64Value(compact[^2]);
-            if (idx < 0 || (idx & 0x03) != 0)
-                return false;
-        }
+            // Canonical trailing-zero-bit check
+            if (compact.EndsWith("==", StringComparison.Ordinal))
+            {
+                int idx = GetBase64Value(compact[^3]);
+                if (idx < 0 || (idx & 0x0F) != 0)
+                    return false;
+            }
+            else if (compact[^1] == '=')
+            {
+                int idx = GetBase64Value(compact[^2]);
+                if (idx < 0 || (idx & 0x03) != 0)
+                    return false;
+            }
 
-        byte[] buf = new byte[(compact.Length / 4) * 3];
-        if (!Convert.TryFromBase64String(compact, buf, out int written))
-            return false;
-        value = DatatypeValue.ForBinary(written == buf.Length ? buf : buf[..written]);
-        return true;
+            byte[] buf = new byte[(compact.Length / 4) * 3];
+            if (!Convert.TryFromBase64Chars(compact, buf, out int written))
+                return false;
+            value = DatatypeValue.ForBinary(written == buf.Length ? buf : buf[..written]);
+            return true;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
     }
 
     private static int GetBase64Value(char c) => c switch
