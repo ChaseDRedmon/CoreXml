@@ -1,4 +1,7 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Xml.Cryptography;
 
 namespace System.Text.Xml.Saml2;
@@ -64,9 +67,15 @@ internal static class Saml2XmlScanner
         var options = CreateStrictReaderOptions(limits);
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(options));
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
-        var seenIds = new HashSet<string>(StringComparer.Ordinal);
-        var frames = new Stack<ElementFrame>();
-        var pendingAttrs = new List<(string Prefix, string LocalName, string Value, bool IsNsDecl)>();
+        using var tag = new Utf8XmlStartTag(
+            initialByteCapacity: 512,
+            initialAttributeCapacity: 16,
+            zeroBuffersOnDispose: true,
+            maxBytes: limits.MaxXmlBytes);
+        var seenIds = new PooledUtf8IdSet();
+        Span<ElementFrame> inlineFrames = stackalloc ElementFrame[64];
+        List<ElementFrame>? overflowFrames = null;
+        int frameCount = 0;
 
         string rootLocal = string.Empty;
         string rootNs = string.Empty;
@@ -81,72 +90,190 @@ internal static class Saml2XmlScanner
         int totalEncryptedAssertionCount = 0;
         int directEncDataCount = 0;
         bool anyCipherRef = false;
-        int pendingDepth = -1;
-        bool pendingEmpty = false;
-        string pendingElemPrefix = string.Empty;
-        string pendingElemLocal = string.Empty;
-        bool hasPendingElement = false;
         int depth = 0;
 
         try
         {
-            while (reader.Read())
+            try
             {
-                XmlTokenType token = reader.TokenType;
-                if (token == XmlTokenType.Attribute)
+                bool more = reader.Read();
+                while (more)
                 {
-                    if (!hasPendingElement)
-                        throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_MALFORMED_XML");
-                    string aPrefix = DecodeUtf8String(reader.PrefixSpan);
-                    string aLocal = DecodeUtf8String(reader.LocalNameSpan);
-                    string aValue = DecodeAttributeValue(in reader);
-                    bool isNsDecl = (aPrefix.Length == 0 && string.Equals(aLocal, "xmlns", StringComparison.Ordinal)) ||
-                                    string.Equals(aPrefix, "xmlns", StringComparison.Ordinal);
-                    pendingAttrs.Add((aPrefix, aLocal, aValue, isNsDecl));
-                    continue;
-                }
-
-                if (hasPendingElement)
-                {
-                    FlushStartElement();
-                }
-
-                switch (token)
-                {
-                    case XmlTokenType.StartElement:
-                        pendingElemPrefix = DecodeUtf8String(reader.PrefixSpan);
-                        pendingElemLocal = DecodeUtf8String(reader.LocalNameSpan);
-                        pendingEmpty = reader.IsEmptyElement;
-                        pendingDepth = depth;
+                    XmlTokenType token = reader.TokenType;
+                    if (token == XmlTokenType.StartElement)
+                    {
+                        int currentDepth = depth;
                         depth++;
                         if (depth > limits.MaxDepth)
                             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_DEPTH");
-                        pendingAttrs.Clear();
-                        hasPendingElement = true;
-                        break;
 
-                    case XmlTokenType.EndElement:
-                        if (frames.Count == 0)
+                        more = tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: false);
+                        if (!more)
+                        {
+                            depth--;
+                            break;
+                        }
+
+                        ReadOnlySpan<byte> elemNs = tag.ElementNamespaceUriUtf8;
+                        ReadOnlySpan<byte> elemLocal = tag.ElementLocalNameUtf8;
+                        nsResolver.BeginAttributeCheck();
+
+                        int idAttrIndex = -1;
+                        int attrCount = tag.AttributeCount;
+                        for (int i = 0; i < attrCount; i++)
+                        {
+                            ReadOnlySpan<byte> attrNs = tag.GetAttributeNamespaceUriUtf8(i);
+                            ReadOnlySpan<byte> attrLocal = tag.GetAttributeLocalNameUtf8(i);
+                            if (!nsResolver.TryAddExpandedAttribute(attrNs, attrLocal))
+                                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_DUPLICATE_ATTRIBUTE");
+
+                            if (attrNs.IsEmpty && attrLocal.SequenceEqual("ID"u8))
+                            {
+                                ReadOnlySpan<byte> attrVal = tag.GetAttributeValueUtf8(i);
+                                if (IsWhiteSpaceOnlyUtf8(attrVal))
+                                    throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_EMPTY_ID");
+                                if (seenIds.Count >= limits.MaxIdsInDocument)
+                                    throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_IDS");
+                                if (!seenIds.TryAdd(attrVal))
+                                    throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "STX_SAML2_DUPLICATE_ID");
+                                idAttrIndex = i;
+                            }
+                        }
+
+                        bool isRoot = currentDepth == 0;
+                        bool hasParent = frameCount > 0;
+                        ElementFrame parent = hasParent
+                            ? (frameCount <= inlineFrames.Length ? inlineFrames[frameCount - 1] : overflowFrames![frameCount - inlineFrames.Length - 1])
+                            : default;
+
+                        bool isDsigNs = elemNs.SequenceEqual(XmlDsigNsUtf8);
+                        bool isEncNs = !isDsigNs && elemNs.SequenceEqual(XmlEncNsUtf8);
+                        bool isAssertionNs = !isDsigNs && !isEncNs && elemNs.SequenceEqual(AssertionNsUtf8);
+                        bool isProtocolNs = !isDsigNs && !isEncNs && !isAssertionNs && elemNs.SequenceEqual(ProtocolNsUtf8);
+
+                        bool isSignature = isDsigNs && elemLocal.SequenceEqual("Signature"u8);
+                        bool inDsig = (hasParent && parent.InDsig) || isSignature;
+
+                        if (isRoot)
+                        {
+                            rootLocal = DecodeUtf8String(elemLocal);
+                            rootNs = DecodeUtf8String(elemNs);
+                            rootId = idAttrIndex >= 0 ? DecodeUtf8String(tag.GetAttributeValueUtf8(idAttrIndex)) : null;
+                        }
+
+                        if (isSignature)
+                        {
+                            signatureCount++;
+                            if (hasParent && parent.IsRoot)
+                                rootHasDirectSig = true;
+                            else if (hasParent && parent.IsDirectAssertionOfResponse)
+                                directAssertionHasDirectSig = true;
+                        }
+
+                        if (isDsigNs && elemLocal.SequenceEqual("RetrievalMethod"u8))
+                            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_RETRIEVAL_METHOD_FORBIDDEN");
+
+                        if (isEncNs && elemLocal.SequenceEqual("CipherReference"u8))
+                            anyCipherRef = true;
+
+                        bool isAssertion = isAssertionNs && elemLocal.SequenceEqual("Assertion"u8);
+                        bool isEncryptedAssertion = isAssertionNs && !isAssertion && elemLocal.SequenceEqual("EncryptedAssertion"u8);
+                        bool isResponseRoot = isRoot && isProtocolNs && elemLocal.SequenceEqual("Response"u8);
+
+                        bool isDirectAssertionOfResponse = false;
+                        bool isDirectEncryptedAssertionOfResponse = false;
+
+                        if (isAssertion)
+                        {
+                            totalAssertionCount++;
+                            if (hasParent && parent.IsResponseRoot)
+                            {
+                                directAssertionCount++;
+                                isDirectAssertionOfResponse = true;
+                                directAssertionId = idAttrIndex >= 0 ? DecodeUtf8String(tag.GetAttributeValueUtf8(idAttrIndex)) : null;
+                            }
+                        }
+
+                        if (isEncryptedAssertion)
+                        {
+                            totalEncryptedAssertionCount++;
+                            if (hasParent && parent.IsResponseRoot)
+                            {
+                                directEncryptedAssertionCount++;
+                                isDirectEncryptedAssertionOfResponse = true;
+                            }
+                        }
+
+                        if (hasParent && parent.IsDirectEncryptedAssertionOfResponse &&
+                            isEncNs && elemLocal.SequenceEqual("EncryptedData"u8))
+                        {
+                            directEncDataCount++;
+                        }
+
+                        bool forbidComments = (hasParent && parent.ForbidCommentsAndPis) ||
+                                              IsCommentForbiddenElement(elemNs, elemLocal);
+
+                        var frame = new ElementFrame(
+                            IsRoot: isRoot,
+                            IsResponseRoot: isResponseRoot,
+                            IsDirectAssertionOfResponse: isDirectAssertionOfResponse,
+                            IsDirectEncryptedAssertionOfResponse: isDirectEncryptedAssertionOfResponse,
+                            InDsig: inDsig,
+                            ForbidCommentsAndPis: forbidComments);
+
+                        if (frameCount < inlineFrames.Length)
+                            inlineFrames[frameCount] = frame;
+                        else
+                            (overflowFrames ??= new List<ElementFrame>(16)).Add(frame);
+                        frameCount++;
+                        continue;
+                    }
+
+                    switch (token)
+                    {
+                        case XmlTokenType.EndElement:
+                            if (frameCount == 0)
+                                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_MALFORMED_XML");
+                            frameCount--;
+                            if (frameCount >= inlineFrames.Length)
+                                overflowFrames!.RemoveAt(overflowFrames.Count - 1);
+                            nsResolver.PopScope();
+                            depth--;
+                            break;
+
+                        case XmlTokenType.Comment:
+                            if (frameCount > 0)
+                            {
+                                ElementFrame top = frameCount <= inlineFrames.Length
+                                    ? inlineFrames[frameCount - 1]
+                                    : overflowFrames![frameCount - inlineFrames.Length - 1];
+                                if (top.ForbidCommentsAndPis)
+                                    throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_COMMENT_INJECTION");
+                            }
+                            break;
+
+                        case XmlTokenType.ProcessingInstruction:
+                            if (frameCount > 0)
+                            {
+                                ElementFrame top = frameCount <= inlineFrames.Length
+                                    ? inlineFrames[frameCount - 1]
+                                    : overflowFrames![frameCount - inlineFrames.Length - 1];
+                                if (top.ForbidCommentsAndPis)
+                                    throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_PI_INJECTION");
+                            }
+                            break;
+
+                        case XmlTokenType.Attribute:
                             throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_MALFORMED_XML");
-                        frames.Pop();
-                        nsResolver.PopScope();
-                        depth--;
-                        break;
+                    }
 
-                    case XmlTokenType.Comment:
-                        if (frames.Count > 0 && frames.Peek().ForbidCommentsAndPis)
-                            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_COMMENT_INJECTION");
-                        break;
-
-                    case XmlTokenType.ProcessingInstruction:
-                        if (frames.Count > 0 && frames.Peek().ForbidCommentsAndPis)
-                            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_PI_INJECTION");
-                        break;
+                    more = reader.Read();
                 }
             }
-
-            if (hasPendingElement)
-                FlushStartElement();
+            finally
+            {
+                seenIds.Dispose();
+            }
         }
         catch (XmlProcessingException ex)
         {
@@ -176,139 +303,206 @@ internal static class Saml2XmlScanner
             DirectEncryptedAssertionHasSingleEncryptedData = directEncryptedAssertionCount == 1 && directEncDataCount == 1,
             AnyCipherReference = anyCipherRef,
         };
+    }
 
-        void FlushStartElement()
+    internal static bool IsCommentForbiddenElement(ReadOnlySpan<byte> namespaceUriUtf8, ReadOnlySpan<byte> localNameUtf8)
+    {
+        if (namespaceUriUtf8.SequenceEqual(AssertionNsUtf8))
         {
-            hasPendingElement = false;
-            nsResolver.PushScope();
-            for (int i = 0; i < pendingAttrs.Count; i++)
+            return localNameUtf8.SequenceEqual("NameID"u8) ||
+                   localNameUtf8.SequenceEqual("BaseID"u8) ||
+                   localNameUtf8.SequenceEqual("Issuer"u8) ||
+                   localNameUtf8.SequenceEqual("Audience"u8) ||
+                   localNameUtf8.SequenceEqual("AuthnContextClassRef"u8) ||
+                   localNameUtf8.SequenceEqual("AuthnContextDeclRef"u8) ||
+                   localNameUtf8.SequenceEqual("AuthenticatingAuthority"u8) ||
+                   localNameUtf8.SequenceEqual("AttributeValue"u8) ||
+                   localNameUtf8.SequenceEqual("SubjectConfirmationData"u8);
+        }
+
+        if (namespaceUriUtf8.SequenceEqual(ProtocolNsUtf8))
+        {
+            return localNameUtf8.SequenceEqual("StatusMessage"u8) ||
+                   localNameUtf8.SequenceEqual("SessionIndex"u8) ||
+                   localNameUtf8.SequenceEqual("Artifact"u8) ||
+                   localNameUtf8.SequenceEqual("RequesterID"u8);
+        }
+
+        if (namespaceUriUtf8.SequenceEqual(MetadataNsUtf8))
+        {
+            return localNameUtf8.SequenceEqual("NameIDFormat"u8) ||
+                   localNameUtf8.SequenceEqual("OrganizationName"u8) ||
+                   localNameUtf8.SequenceEqual("OrganizationDisplayName"u8) ||
+                   localNameUtf8.SequenceEqual("OrganizationURL"u8) ||
+                   localNameUtf8.SequenceEqual("ServiceName"u8) ||
+                   localNameUtf8.SequenceEqual("ServiceDescription"u8) ||
+                   localNameUtf8.SequenceEqual("EmailAddress"u8) ||
+                   localNameUtf8.SequenceEqual("Company"u8) ||
+                   localNameUtf8.SequenceEqual("GivenName"u8) ||
+                   localNameUtf8.SequenceEqual("SurName"u8) ||
+                   localNameUtf8.SequenceEqual("TelephoneNumber"u8);
+        }
+
+        if (namespaceUriUtf8.SequenceEqual(XmlDsigNsUtf8))
+        {
+            return localNameUtf8.SequenceEqual("KeyName"u8) ||
+                   localNameUtf8.SequenceEqual("X509Certificate"u8);
+        }
+
+        return false;
+    }
+
+    private static bool IsWhiteSpaceOnlyUtf8(ReadOnlySpan<byte> utf8)
+    {
+        int i = 0;
+        while (i < utf8.Length)
+        {
+            byte b = utf8[i];
+            if (b < 0x80)
             {
-                var attr = pendingAttrs[i];
-                if (!attr.IsNsDecl)
+                if (!char.IsWhiteSpace((char)b))
+                    return false;
+                i++;
+                continue;
+            }
+            if (Rune.DecodeFromUtf8(utf8[i..], out Rune rune, out int consumed) != OperationStatus.Done ||
+                !Rune.IsWhiteSpace(rune))
+            {
+                return false;
+            }
+            i += consumed;
+        }
+        return true;
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private ref struct PooledUtf8IdSet
+    {
+        [StructLayout(LayoutKind.Auto)]
+        private struct Entry
+        {
+            public int OffsetPlusOne;
+            public int Length;
+            public uint Hash;
+        }
+
+        private byte[]? _arena;
+        private int _arenaUsed;
+        private Entry[]? _buckets;
+        private int _capacity;
+        private int _count;
+
+        public readonly int Count => _count;
+
+        public bool TryAdd(ReadOnlySpan<byte> idUtf8)
+        {
+            if (_buckets is null)
+            {
+                _capacity = 32;
+                _buckets = ArrayPool<Entry>.Shared.Rent(_capacity);
+                _buckets.AsSpan(0, _capacity).Clear();
+            }
+            else if (_count >= _capacity - (_capacity >> 2))
+            {
+                GrowBuckets();
+            }
+
+            uint hash = ComputeHash(idUtf8);
+            int mask = _capacity - 1;
+            int slot = (int)(hash & (uint)mask);
+            Entry[] buckets = _buckets;
+            byte[]? arena = _arena;
+            while (true)
+            {
+                ref Entry entry = ref buckets[slot];
+                if (entry.OffsetPlusOne == 0)
+                {
+                    int offset = AppendArena(idUtf8);
+                    entry.OffsetPlusOne = offset + 1;
+                    entry.Length = idUtf8.Length;
+                    entry.Hash = hash;
+                    _count++;
+                    return true;
+                }
+                if (entry.Hash == hash && entry.Length == idUtf8.Length &&
+                    arena.AsSpan(entry.OffsetPlusOne - 1, entry.Length).SequenceEqual(idUtf8))
+                {
+                    return false;
+                }
+                slot = (slot + 1) & mask;
+            }
+        }
+
+        private int AppendArena(ReadOnlySpan<byte> value)
+        {
+            int offset = _arenaUsed;
+            int required = checked(offset + value.Length);
+            if (_arena is null || required > _arena.Length)
+            {
+                int nextSize = _arena is null ? Math.Max(256, required) : (int)Math.Min(Math.Max((long)_arena.Length * 2L, required), Array.MaxLength);
+                byte[] next = ArrayPool<byte>.Shared.Rent(nextSize);
+                if (_arena is not null)
+                {
+                    if (_arenaUsed > 0)
+                        _arena.AsSpan(0, _arenaUsed).CopyTo(next);
+                    CryptographicOperations.ZeroMemory(_arena.AsSpan(0, _arenaUsed));
+                    ArrayPool<byte>.Shared.Return(_arena);
+                }
+                _arena = next;
+            }
+            if (!value.IsEmpty)
+                value.CopyTo(_arena.AsSpan(offset));
+            _arenaUsed = required;
+            return offset;
+        }
+
+        private void GrowBuckets()
+        {
+            int newCapacity = checked(_capacity * 2);
+            Entry[] next = ArrayPool<Entry>.Shared.Rent(newCapacity);
+            next.AsSpan(0, newCapacity).Clear();
+            int mask = newCapacity - 1;
+            Entry[] old = _buckets!;
+            for (int i = 0; i < _capacity; i++)
+            {
+                Entry e = old[i];
+                if (e.OffsetPlusOne == 0)
                     continue;
-                string nsPrefix = attr.Prefix.Length == 0 ? string.Empty : attr.LocalName;
-                nsResolver.Declare(nsPrefix.AsSpan(), attr.Value.AsSpan());
+                int slot = (int)(e.Hash & (uint)mask);
+                while (next[slot].OffsetPlusOne != 0)
+                    slot = (slot + 1) & mask;
+                next[slot] = e;
             }
+            ArrayPool<Entry>.Shared.Return(old, clearArray: true);
+            _buckets = next;
+            _capacity = newCapacity;
+        }
 
-            string elemNs = nsResolver.LookupNamespaceOrEmpty(pendingElemPrefix.AsSpan(), isAttribute: false);
-            nsResolver.BeginAttributeCheck();
-
-            string? idValue = null;
-            for (int i = 0; i < pendingAttrs.Count; i++)
+        public void Dispose()
+        {
+            if (_arena is not null)
             {
-                var attr = pendingAttrs[i];
-                if (attr.IsNsDecl)
-                    continue;
-                string attrNs = attr.Prefix.Length == 0
-                    ? string.Empty
-                    : nsResolver.LookupNamespaceOrEmpty(attr.Prefix.AsSpan(), isAttribute: true);
-                if (!nsResolver.TryAddExpandedAttribute(attrNs, attr.LocalName))
-                    throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_DUPLICATE_ATTRIBUTE");
-
-                if (attrNs.Length == 0 && string.Equals(attr.LocalName, "ID", StringComparison.Ordinal))
-                {
-                    if (string.IsNullOrWhiteSpace(attr.Value))
-                        throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "STX_SAML2_EMPTY_ID");
-                    if (seenIds.Count >= limits.MaxIdsInDocument)
-                        throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_IDS");
-                    if (!seenIds.Add(attr.Value))
-                        throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "STX_SAML2_DUPLICATE_ID");
-                    idValue = attr.Value;
-                }
+                if (_arenaUsed > 0)
+                    CryptographicOperations.ZeroMemory(_arena.AsSpan(0, _arenaUsed));
+                ArrayPool<byte>.Shared.Return(_arena);
+                _arena = null;
             }
-
-            bool isRoot = pendingDepth == 0;
-            ElementFrame? parent = frames.Count > 0 ? frames.Peek() : null;
-            bool inDsig = (parent?.InDsig ?? false) ||
-                          (string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
-                           string.Equals(pendingElemLocal, "Signature", StringComparison.Ordinal));
-
-            if (isRoot)
+            if (_buckets is not null)
             {
-                rootLocal = pendingElemLocal;
-                rootNs = elemNs;
-                rootId = idValue;
+                ArrayPool<Entry>.Shared.Return(_buckets, clearArray: true);
+                _buckets = null;
             }
+            _arenaUsed = 0;
+            _capacity = 0;
+            _count = 0;
+        }
 
-            if (string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
-                string.Equals(pendingElemLocal, "Signature", StringComparison.Ordinal))
-            {
-                signatureCount++;
-                if (parent is { IsRoot: true })
-                    rootHasDirectSig = true;
-                else if (parent is { IsDirectAssertionOfResponse: true })
-                    directAssertionHasDirectSig = true;
-            }
-
-            if (string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlDsigNamespace, StringComparison.Ordinal) &&
-                string.Equals(pendingElemLocal, "RetrievalMethod", StringComparison.Ordinal))
-            {
-                throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "STX_SAML2_RETRIEVAL_METHOD_FORBIDDEN");
-            }
-
-            if (string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal) &&
-                string.Equals(pendingElemLocal, "CipherReference", StringComparison.Ordinal))
-            {
-                anyCipherRef = true;
-            }
-
-            bool isAssertion = string.Equals(elemNs, Saml2Constants.AssertionNamespace, StringComparison.Ordinal) &&
-                               string.Equals(pendingElemLocal, "Assertion", StringComparison.Ordinal);
-            bool isEncryptedAssertion = string.Equals(elemNs, Saml2Constants.AssertionNamespace, StringComparison.Ordinal) &&
-                                        string.Equals(pendingElemLocal, "EncryptedAssertion", StringComparison.Ordinal);
-            bool isResponseRoot = isRoot &&
-                                  string.Equals(elemNs, Saml2Constants.ProtocolNamespace, StringComparison.Ordinal) &&
-                                  string.Equals(pendingElemLocal, "Response", StringComparison.Ordinal);
-
-            bool isDirectAssertionOfResponse = false;
-            bool isDirectEncryptedAssertionOfResponse = false;
-
-            if (isAssertion)
-            {
-                totalAssertionCount++;
-                if (parent is { IsResponseRoot: true })
-                {
-                    directAssertionCount++;
-                    isDirectAssertionOfResponse = true;
-                    directAssertionId = idValue;
-                }
-            }
-
-            if (isEncryptedAssertion)
-            {
-                totalEncryptedAssertionCount++;
-                if (parent is { IsResponseRoot: true })
-                {
-                    directEncryptedAssertionCount++;
-                    isDirectEncryptedAssertionOfResponse = true;
-                }
-            }
-
-            if (parent is { IsDirectEncryptedAssertionOfResponse: true } &&
-                string.Equals(elemNs, XmlSecurityAlgorithmUris.XmlEncNamespace, StringComparison.Ordinal) &&
-                string.Equals(pendingElemLocal, "EncryptedData", StringComparison.Ordinal))
-            {
-                directEncDataCount++;
-            }
-
-            bool forbidComments = (parent?.ForbidCommentsAndPis ?? false) ||
-                                  IsCommentForbiddenElement(elemNs, pendingElemLocal);
-
-            if (pendingEmpty)
-            {
-                nsResolver.PopScope();
-                depth--;
-            }
-            else
-            {
-                frames.Push(new ElementFrame(
-                    IsRoot: isRoot,
-                    IsResponseRoot: isResponseRoot,
-                    IsDirectAssertionOfResponse: isDirectAssertionOfResponse,
-                    IsDirectEncryptedAssertionOfResponse: isDirectEncryptedAssertionOfResponse,
-                    InDsig: inDsig,
-                    ForbidCommentsAndPis: forbidComments));
-            }
+        private static uint ComputeHash(ReadOnlySpan<byte> data)
+        {
+            // Use process-randomized System.HashCode (Marvin32) to prevent O(n^2) HashDoS on untrusted IDs.
+            var hash = new HashCode();
+            hash.AddBytes(data);
+            return (uint)hash.ToHashCode();
         }
     }
 
