@@ -1,3 +1,8 @@
+using System.Buffers;
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using System.Text.Xml.Internal;
+
 namespace System.Text.Xml;
 
 /// <summary>
@@ -52,7 +57,7 @@ public ref partial struct Utf8XmlReader
     {
         ArgumentNullException.ThrowIfNull(element);
         if (_fourthEdition || _xml11 || !_isSingleSegment || !InElementContent || _depth < 2 ||
-            !_elementStack.TopEquals(element.Name.EncodedUtf8Bytes)) return false;
+            !_elementStack.TopEquals(element.Name.EncodedUtf8Bytes, _buffer)) return false;
         ReadOnlySpan<byte> source = _buffer[_consumed..];
         ReadOnlySpan<byte> end = element.EndTagUtf8;
         ReadOnlySpan<byte> start = element.StartTagUtf8;
@@ -120,5 +125,217 @@ public ref partial struct Utf8XmlReader
         raw = text[..scan];
         _consumed += start.Length + scan + end.Length;
         return true;
+    }
+
+    private static bool TryNormalizeAndTrimScalar(ReadOnlySpan<byte> raw, bool escaped, Span<byte> scratch, out ReadOnlySpan<byte> trimmed)
+    {
+        if (!escaped)
+        {
+            trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
+            return !trimmed.IsEmpty;
+        }
+        if (raw.Length <= scratch.Length)
+        {
+            int written = UnescapeToUtf8(raw, XmlTokenType.Text, scratch, xml11: false);
+            trimmed = Utf8XmlPrimitives.TrimXmlSpace(scratch[..written]);
+            return !trimmed.IsEmpty;
+        }
+        byte[]? rented = null;
+        int length = raw.Length;
+        Span<byte> buf = length <= 512 ? stackalloc byte[length] : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
+        try
+        {
+            int copied = UnescapeToUtf8(raw, XmlTokenType.Text, buf, xml11: false);
+            ReadOnlySpan<byte> slice = Utf8XmlPrimitives.TrimXmlSpace(buf[..copied]);
+            if (slice.IsEmpty || !slice.TryCopyTo(scratch))
+            {
+                trimmed = default;
+                return false;
+            }
+            trimmed = scratch[..slice.Length];
+            return true;
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+    }
+
+    private static ReadOnlySpan<byte> TrimUnicodeWhitespace(ReadOnlySpan<byte> raw)
+    {
+        if (!raw.IsEmpty && (raw[0] >= 128 || raw[^1] >= 128))
+        {
+            while (Rune.DecodeFromUtf8(raw, out Rune first, out int size) == OperationStatus.Done && Rune.IsWhiteSpace(first))
+                raw = raw[size..];
+            while (Rune.DecodeLastFromUtf8(raw, out Rune last, out int width) == OperationStatus.Done && Rune.IsWhiteSpace(last))
+                raw = raw[..^width];
+        }
+        return raw;
+    }
+
+    /// <summary>Attempts to read a complete attribute-free <see cref="int"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
+    public bool TryReadInt32Element(XmlScalarElement element, out int value)
+    {
+        int savedConsumed = _consumed;
+        if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
+        {
+            value = 0;
+            return false;
+        }
+        Span<byte> scratch = stackalloc byte[128];
+        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
+            Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+        {
+            return true;
+        }
+        _consumed = savedConsumed;
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Attempts to read a complete attribute-free <see cref="long"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
+    public bool TryReadInt64Element(XmlScalarElement element, out long value)
+    {
+        int savedConsumed = _consumed;
+        if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
+        {
+            value = 0;
+            return false;
+        }
+        Span<byte> scratch = stackalloc byte[128];
+        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
+            Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+        {
+            return true;
+        }
+        _consumed = savedConsumed;
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Attempts to read a complete attribute-free XML Schema <see cref="bool"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
+    public bool TryReadBooleanElement(XmlScalarElement element, out bool value)
+    {
+        int savedConsumed = _consumed;
+        if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
+        {
+            value = false;
+            return false;
+        }
+        Span<byte> scratch = stackalloc byte[64];
+        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
+            XmlScalar.TryParseBoolean(trimmed, out value))
+        {
+            return true;
+        }
+        _consumed = savedConsumed;
+        value = false;
+        return false;
+    }
+
+    /// <summary>Attempts to read a complete attribute-free <see cref="decimal"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
+    public bool TryReadDecimalElement(XmlScalarElement element, out decimal value)
+    {
+        int savedConsumed = _consumed;
+        if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
+        {
+            value = 0;
+            return false;
+        }
+        Span<byte> scratch = stackalloc byte[128];
+        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
+            XmlScalar.TryParseDecimal(trimmed, out value))
+        {
+            return true;
+        }
+        _consumed = savedConsumed;
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Attempts to read a complete attribute-free XML Schema <see cref="double"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
+    public bool TryReadDoubleElement(XmlScalarElement element, out double value)
+    {
+        int savedConsumed = _consumed;
+        if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
+        {
+            value = 0;
+            return false;
+        }
+        Span<byte> scratch = stackalloc byte[128];
+        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
+            XmlScalar.TryParseDouble(trimmed, out value))
+        {
+            return true;
+        }
+        _consumed = savedConsumed;
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Attempts to read a complete attribute-free <see cref="Guid"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
+    public bool TryReadGuidElement(XmlScalarElement element, out Guid value)
+    {
+        int savedConsumed = _consumed;
+        if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
+        {
+            value = default;
+            return false;
+        }
+        Span<byte> scratch = stackalloc byte[128];
+        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
+            Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+        {
+            return true;
+        }
+        _consumed = savedConsumed;
+        value = default;
+        return false;
+    }
+
+    /// <summary>Attempts to read a complete attribute-free <see cref="DateTime"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
+    public bool TryReadDateTimeElement(XmlScalarElement element, out DateTime value)
+    {
+        int savedConsumed = _consumed;
+        if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
+        {
+            value = default;
+            return false;
+        }
+        Span<byte> scratch = stackalloc byte[128];
+        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed))
+        {
+            trimmed = TrimUnicodeWhitespace(trimmed);
+            if (!trimmed.IsEmpty && ScalarCalendar.TryParseDateTimeUtf8(trimmed, out value))
+                return true;
+        }
+        _consumed = savedConsumed;
+        value = default;
+        return false;
+    }
+
+    /// <summary>Attempts to read a complete attribute-free <see cref="DateTimeOffset"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
+    public bool TryReadDateTimeOffsetElement(XmlScalarElement element, out DateTimeOffset value)
+    {
+        int savedConsumed = _consumed;
+        if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
+        {
+            value = default;
+            return false;
+        }
+        Span<byte> scratch = stackalloc byte[128];
+        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed))
+        {
+            trimmed = TrimUnicodeWhitespace(trimmed);
+            if (!trimmed.IsEmpty && ScalarCalendar.TryParseDateTimeOffsetUtf8(trimmed, out value))
+                return true;
+        }
+        _consumed = savedConsumed;
+        value = default;
+        return false;
     }
 }
