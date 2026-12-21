@@ -1,6 +1,8 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.Unicode;
 
 namespace System.Text.Xml;
 
@@ -245,6 +247,51 @@ public sealed class Utf8XmlStartTag : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// Compares the staged element's UTF-8 local name against <paramref name="localName"/> without allocating.
+    /// </summary>
+    public bool ElementLocalNameEquals(ReadOnlySpan<char> localName) =>
+        EqualsUtf8(ElementLocalNameUtf8, localName);
+
+    /// <summary>
+    /// Compares the staged element's resolved UTF-8 namespace URI against <paramref name="namespaceUri"/> without allocating.
+    /// </summary>
+    public bool ElementNamespaceEquals(ReadOnlySpan<char> namespaceUri) =>
+        EqualsUtf8(ElementNamespaceUriUtf8, namespaceUri);
+
+    /// <summary>
+    /// Attempts to find a staged attribute by resolved namespace URI and local name and decode its value to a <see cref="string"/>.
+    /// </summary>
+    public bool TryGetAttributeString(
+        ReadOnlySpan<byte> namespaceUriUtf8,
+        ReadOnlySpan<byte> localNameUtf8,
+        [NotNullWhen(true)] out string? value)
+    {
+        if (TryGetAttributeValue(namespaceUriUtf8, localNameUtf8, out ReadOnlySpan<byte> valueUtf8))
+        {
+            value = valueUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(valueUtf8);
+            return true;
+        }
+        value = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Attempts to find a staged attribute by raw UTF-8 QName and decode its value to a <see cref="string"/>.
+    /// </summary>
+    public bool TryGetAttributeString(
+        ReadOnlySpan<byte> qNameUtf8,
+        [NotNullWhen(true)] out string? value)
+    {
+        if (TryGetAttributeValue(qNameUtf8, out ReadOnlySpan<byte> valueUtf8))
+        {
+            value = valueUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(valueUtf8);
+            return true;
+        }
+        value = null;
+        return false;
+    }
+
     /// <summary>Stages the current <see cref="XmlTokenType.StartElement"/> token from <paramref name="reader"/> and resets prior attribute state.</summary>
     public void SetElement(ref readonly Utf8XmlReader reader)
     {
@@ -382,12 +429,33 @@ public sealed class Utf8XmlStartTag : IDisposable
     /// Resolves element and non-declaration attribute namespace URIs against <paramref name="resolver"/> (in its current pushed scope).
     /// Throws <see cref="FormatException"/> on unbound prefixes or duplicate expanded attribute names (when <paramref name="checkDuplicateExpandedAttributes"/> is <see langword="true"/>).
     /// </summary>
-    public void ResolveNamespaces(Utf8XmlNamespaceResolver resolver, bool checkDuplicateExpandedAttributes = false)
+    public void ResolveNamespaces(Utf8XmlNamespaceResolver resolver, bool checkDuplicateExpandedAttributes = false) =>
+        _ = ResolveNamespacesCore(resolver, throwOnUnbound: true, out _, checkDuplicateExpandedAttributes);
+
+    /// <summary>
+    /// Attempts to resolve element and non-declaration attribute namespace URIs against <paramref name="resolver"/> (in its current pushed scope)
+    /// without throwing on unbound or reserved namespace prefixes.
+    /// Returns <see langword="false"/> and sets <paramref name="unboundPrefixUtf8"/> on failure after rolling back partial namespace resolution state.
+    /// Duplicate expanded attribute names still throw <see cref="FormatException"/> when <paramref name="checkDuplicateExpandedAttributes"/> is <see langword="true"/>.
+    /// </summary>
+    public bool TryResolveNamespaces(
+        Utf8XmlNamespaceResolver resolver,
+        out ReadOnlySpan<byte> unboundPrefixUtf8,
+        bool checkDuplicateExpandedAttributes = false) =>
+        ResolveNamespacesCore(resolver, throwOnUnbound: false, out unboundPrefixUtf8, checkDuplicateExpandedAttributes);
+
+    private bool ResolveNamespacesCore(
+        Utf8XmlNamespaceResolver resolver,
+        bool throwOnUnbound,
+        out ReadOnlySpan<byte> unboundPrefixUtf8,
+        bool checkDuplicateExpandedAttributes)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(resolver);
         if (!_hasElement)
             ThrowHelper.ThrowInvalidOperationException("No start element has been staged.");
+
+        unboundPrefixUtf8 = default;
 
         if (_namespacesResolved)
         {
@@ -404,7 +472,15 @@ public sealed class Utf8XmlStartTag : IDisposable
         try
         {
             ReadOnlySpan<byte> elemPrefix = _elemColonIndex > 0 ? _bytes.AsSpan(0, _elemColonIndex) : default;
-            ReadOnlySpan<byte> elemNs = resolver.LookupNamespace(elemPrefix, isAttribute: false);
+            if (!resolver.TryLookupNamespace(elemPrefix, isAttribute: false, out ReadOnlySpan<byte> elemNs))
+            {
+                if (throwOnUnbound)
+                    ThrowHelper.ThrowFormatException("Undeclared or reserved XML namespace prefix.");
+                ResetResolvedState();
+                unboundPrefixUtf8 = _elemColonIndex > 0 ? _bytes.AsSpan(0, _elemColonIndex) : default;
+                return false;
+            }
+
             if (!elemNs.IsEmpty)
             {
                 if ((long)_bytesUsed + elemNs.Length > _maxBytes)
@@ -440,7 +516,16 @@ public sealed class Utf8XmlStartTag : IDisposable
                 ReadOnlySpan<byte> attrPrefix = attr.ColonIndex > 0
                     ? _bytes.AsSpan(attr.NameOffset, attr.ColonIndex)
                     : default;
-                ReadOnlySpan<byte> attrNs = resolver.LookupNamespace(attrPrefix, isAttribute: true);
+                if (!resolver.TryLookupNamespace(attrPrefix, isAttribute: true, out ReadOnlySpan<byte> attrNs))
+                {
+                    if (throwOnUnbound)
+                        ThrowHelper.ThrowFormatException("Undeclared or reserved XML namespace prefix.");
+                    int failedOffset = attr.NameOffset;
+                    int failedLen = attr.ColonIndex > 0 ? attr.ColonIndex : 0;
+                    ResetResolvedState();
+                    unboundPrefixUtf8 = failedLen > 0 ? _bytes.AsSpan(failedOffset, failedLen) : default;
+                    return false;
+                }
 
                 if (checkDuplicateExpandedAttributes)
                 {
@@ -471,20 +556,50 @@ public sealed class Utf8XmlStartTag : IDisposable
             }
 
             _namespacesResolved = true;
+            return true;
         }
         catch
         {
-            _bytesUsed = _bytesUsedBeforeResolve;
-            _elemNsOffset = 0;
-            _elemNsLen = 0;
-            _namespacesResolved = false;
-            for (int i = 0; i < _attrCount; i++)
-            {
-                _attrs![i].NsOffset = 0;
-                _attrs![i].NsLength = 0;
-            }
+            ResetResolvedState();
             throw;
         }
+    }
+
+    private void ResetResolvedState()
+    {
+        _bytesUsed = _bytesUsedBeforeResolve;
+        _elemNsOffset = 0;
+        _elemNsLen = 0;
+        _namespacesResolved = false;
+        for (int i = 0; i < _attrCount; i++)
+        {
+            _attrs![i].NsOffset = 0;
+            _attrs![i].NsLength = 0;
+        }
+    }
+
+    private static bool EqualsUtf8(ReadOnlySpan<byte> utf8, ReadOnlySpan<char> expected)
+    {
+        if (utf8.Length == expected.Length)
+            return Ascii.Equals(utf8, expected);
+        if (utf8.Length < expected.Length || Ascii.IsValid(expected))
+            return false;
+
+        int bytePos = 0;
+        Span<byte> runeBytes = stackalloc byte[4];
+        int i = 0;
+        while (i < expected.Length)
+        {
+            if (Rune.DecodeFromUtf16(expected[i..], out Rune rune, out int consumed) != OperationStatus.Done)
+                return false;
+            if (!rune.TryEncodeToUtf8(runeBytes, out int len))
+                return false;
+            if (bytePos + len > utf8.Length || !utf8.Slice(bytePos, len).SequenceEqual(runeBytes[..len]))
+                return false;
+            bytePos += len;
+            i += consumed;
+        }
+        return bytePos == utf8.Length;
     }
 
     /// <summary>
