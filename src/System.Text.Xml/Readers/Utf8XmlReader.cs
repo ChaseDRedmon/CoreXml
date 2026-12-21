@@ -265,7 +265,9 @@ public readonly struct Utf8XmlReaderState
     }
 
     // Zero-allocation exact-byte stack for up to 24 entries / 256 cumulative UTF-8 bytes;
-    // transparently spills to a List<byte[]> only for deep nesting or very long names.
+    // in single-segment final-block mode (_inlineBytesUsed < 0), packs up to 32 (start, length)
+    // offsets directly into _bytes with zero extra struct size.
+    // Transparently spills to a List<byte[]> only for deep nesting or very long names.
     internal struct InlineNameStack
     {
         private NameBytes256 _bytes;
@@ -275,6 +277,12 @@ public readonly struct Utf8XmlReaderState
         private List<byte[]>? _overflow;
 
         public readonly int Count => _inlineCount + (_overflow?.Count ?? 0);
+        public readonly bool IsOffsetMode => _inlineBytesUsed < 0;
+
+        public void EnableOffsetMode()
+        {
+            _inlineBytesUsed = -1;
+        }
 
         public void Push(ReadOnlySpan<byte> name)
         {
@@ -288,23 +296,46 @@ public readonly struct Utf8XmlReaderState
             (_overflow ??= new List<byte[]>()).Add(name.ToArray());
         }
 
-        public readonly bool TopEquals(ReadOnlySpan<byte> name)
+        public void PushOffset(int start, int length, ReadOnlySpan<byte> buffer)
+        {
+            if (_overflow is null && _inlineCount < 32)
+            {
+                long packed = ((long)length << 32) | (uint)start;
+                MemoryMarshal.Cast<byte, long>((Span<byte>)_bytes)[_inlineCount++] = packed;
+                return;
+            }
+            (_overflow ??= new List<byte[]>()).Add(buffer.Slice(start, length).ToArray());
+        }
+
+        public readonly bool TopEquals(ReadOnlySpan<byte> name, ReadOnlySpan<byte> buffer)
         {
             if (_overflow is { Count: > 0 } ov)
                 return ov[^1].AsSpan().SequenceEqual(name);
             if (_inlineCount == 0) return false;
-            int len = _lengths[_inlineCount - 1];
-            if (len != name.Length) return false;
-            ReadOnlySpan<byte> top = ((ReadOnlySpan<byte>)_bytes).Slice(_inlineBytesUsed - len, len);
+            if (_inlineBytesUsed < 0)
+            {
+                long packed = MemoryMarshal.Cast<byte, long>((ReadOnlySpan<byte>)_bytes)[_inlineCount - 1];
+                int start = (int)(uint)packed;
+                int len = (int)(packed >> 32);
+                return len == name.Length && buffer.Slice(start, len).SequenceEqual(name);
+            }
+            int byteLen = _lengths[_inlineCount - 1];
+            if (byteLen != name.Length) return false;
+            ReadOnlySpan<byte> top = ((ReadOnlySpan<byte>)_bytes).Slice(_inlineBytesUsed - byteLen, byteLen);
             return top.SequenceEqual(name);
         }
 
         [UnscopedRef]
-        public readonly ReadOnlySpan<byte> TopSpan()
+        public readonly ReadOnlySpan<byte> TopSpan(ReadOnlySpan<byte> buffer)
         {
             if (_overflow is { Count: > 0 } ov)
                 return ov[^1];
             if (_inlineCount == 0) return default;
+            if (_inlineBytesUsed < 0)
+            {
+                long packed = MemoryMarshal.Cast<byte, long>((ReadOnlySpan<byte>)_bytes)[_inlineCount - 1];
+                return buffer.Slice((int)(uint)packed, (int)(packed >> 32));
+            }
             int len = _lengths[_inlineCount - 1];
             return ((ReadOnlySpan<byte>)_bytes).Slice(_inlineBytesUsed - len, len);
         }
@@ -319,8 +350,15 @@ public readonly struct Utf8XmlReaderState
             }
             if (_inlineCount > 0)
             {
-                int len = _lengths[--_inlineCount];
-                _inlineBytesUsed -= len;
+                if (_inlineBytesUsed < 0)
+                {
+                    _inlineCount--;
+                }
+                else
+                {
+                    int len = _lengths[--_inlineCount];
+                    _inlineBytesUsed -= len;
+                }
             }
         }
 
@@ -335,8 +373,15 @@ public readonly struct Utf8XmlReaderState
             }
             if (_inlineCount > 0)
             {
-                int len = _lengths[--_inlineCount];
-                _inlineBytesUsed -= len;
+                if (_inlineBytesUsed < 0)
+                {
+                    _inlineCount--;
+                }
+                else
+                {
+                    int len = _lengths[--_inlineCount];
+                    _inlineBytesUsed -= len;
+                }
             }
             return null;
         }
@@ -347,6 +392,24 @@ public readonly struct Utf8XmlReaderState
             InlineNameStack copy = this;
             copy._overflow = new List<byte[]>(_overflow);
             return copy;
+        }
+
+        public readonly InlineNameStack MaterializeForState(ReadOnlySpan<byte> buffer)
+        {
+            if (_inlineBytesUsed >= 0) return CloneIfOverflow();
+            InlineNameStack result = default;
+            ReadOnlySpan<long> entries = MemoryMarshal.Cast<byte, long>((ReadOnlySpan<byte>)_bytes);
+            for (int i = 0; i < _inlineCount; i++)
+            {
+                long packed = entries[i];
+                result.Push(buffer.Slice((int)(uint)packed, (int)(packed >> 32)));
+            }
+            if (_overflow is { Count: > 0 } ov)
+            {
+                for (int i = 0; i < ov.Count; i++)
+                    result.Push(ov[i]);
+            }
+            return result;
         }
     }
 
@@ -640,6 +703,8 @@ public ref partial struct Utf8XmlReader
         _attrCount = state._attrCount;
         _nsDeclCount = state._nsDeclCount;
         _elementStack = state._elementStack.CloneIfOverflow();
+        if (_isSingleSegment && _isFinalBlock && _elementStack.Count == 0)
+            _elementStack.EnableOffsetMode();
         _attributeNames = state._attributeNames.CloneIfOverflow();
         _syntheticEndNameBuf = default;
         _syntheticEndNameLen = 0;
@@ -689,6 +754,8 @@ public ref partial struct Utf8XmlReader
         _attrCount = state._attrCount;
         _nsDeclCount = state._nsDeclCount;
         _elementStack = state._elementStack.CloneIfOverflow();
+        if (_isSingleSegment && _isFinalBlock && _elementStack.Count == 0)
+            _elementStack.EnableOffsetMode();
         _attributeNames = state._attributeNames.CloneIfOverflow();
         _syntheticEndNameBuf = default;
         _syntheticEndNameLen = 0;
@@ -738,7 +805,7 @@ public ref partial struct Utf8XmlReader
     {
         get
         {
-            Utf8XmlReaderState.InlineNameStack elemCopy = _elementStack.CloneIfOverflow();
+            Utf8XmlReaderState.InlineNameStack elemCopy = _elementStack.MaterializeForState(_buffer);
             Utf8XmlReaderState.AttributeNames attrCopy = _attributeNames.CloneIfOverflow();
             return new(_options, _phase, _docFlags, _depth, _attrCount, _nsDeclCount, in elemCopy, in attrCopy);
         }
@@ -957,7 +1024,7 @@ public ref partial struct Utf8XmlReader
 
     private bool EmitPendingEmptyEndElement(long tokenStartIndex)
     {
-        ReadOnlySpan<byte> top = _elementStack.TopSpan();
+        ReadOnlySpan<byte> top = _elementStack.TopSpan(_buffer);
         if (top.Length <= 256)
         {
             top.CopyTo(_syntheticEndNameBuf);
@@ -1237,7 +1304,10 @@ public ref partial struct Utf8XmlReader
             }
             ReadOnlySpan<byte> name = rem[..termIdx];
             ValidateTagName(name, out int colonIndex);
-            _elementStack.Push(name);
+            if (_elementStack.IsOffsetMode)
+                _elementStack.PushOffset(_consumed + 1, name.Length, _buffer);
+            else
+                _elementStack.Push(name);
             _attributeNames.Clear();
             _attrCount = 0;
             _nsDeclCount = 0;
@@ -1790,7 +1860,7 @@ public ref partial struct Utf8XmlReader
             }
             ReadOnlySpan<byte> name = TrimEndXmlSpaceSpan(rem[..gtIdx], _xml11);
             if (name.IsEmpty) ThrowHelper.ThrowFormatException("Empty end tag name.");
-            if (!_elementStack.TopEquals(name))
+            if (!_elementStack.TopEquals(name, _buffer))
                 ThrowHelper.ThrowFormatException("Mismatched end tag name.");
             _elementStack.Pop();
             _depth--;
@@ -1899,7 +1969,7 @@ public ref partial struct Utf8XmlReader
         ReadOnlySequence<byte> nameSeq = _sequence.Slice(afterSlashPos, nameLen);
         if (nameSeq.IsSingleSegment)
         {
-            if (!_elementStack.TopEquals(nameSeq.FirstSpan))
+            if (!_elementStack.TopEquals(nameSeq.FirstSpan, _buffer))
                 ThrowHelper.ThrowFormatException("Mismatched end tag name.");
             _nameColonIndex = nameSeq.FirstSpan.IndexOf((byte)':');
         }
@@ -1911,7 +1981,7 @@ public ref partial struct Utf8XmlReader
             {
                 Span<byte> tmp = stackalloc byte[iLen];
                 nameSeq.CopyTo(tmp);
-                if (!_elementStack.TopEquals(tmp))
+                if (!_elementStack.TopEquals(tmp, _buffer))
                     ThrowHelper.ThrowFormatException("Mismatched end tag name.");
                 _nameColonIndex = tmp.IndexOf((byte)':');
             }
@@ -1922,7 +1992,7 @@ public ref partial struct Utf8XmlReader
                 {
                     Span<byte> tmp = rented.AsSpan(0, iLen);
                     nameSeq.CopyTo(tmp);
-                    if (!_elementStack.TopEquals(tmp))
+                    if (!_elementStack.TopEquals(tmp, _buffer))
                         ThrowHelper.ThrowFormatException("Mismatched end tag name.");
                     _nameColonIndex = tmp.IndexOf((byte)':');
                 }

@@ -1649,6 +1649,14 @@ System.Text.Xml.XmlScalarElement.StartTagUtf8.get -> System.ReadOnlySpan<byte>
 System.Text.Xml.XmlScalarElement.XmlScalarElement(string! localName) -> void
 System.Text.Xml.Utf8XmlReader.InElementContent.get -> bool
 System.Text.Xml.Utf8XmlReader.TryMoveToSibling(System.Text.Xml.XmlScalarElement! element) -> bool
+System.Text.Xml.Utf8XmlReader.TryReadBooleanElement(System.Text.Xml.XmlScalarElement! element, out bool value) -> bool
+System.Text.Xml.Utf8XmlReader.TryReadDateTimeElement(System.Text.Xml.XmlScalarElement! element, out System.DateTime value) -> bool
+System.Text.Xml.Utf8XmlReader.TryReadDateTimeOffsetElement(System.Text.Xml.XmlScalarElement! element, out System.DateTimeOffset value) -> bool
+System.Text.Xml.Utf8XmlReader.TryReadDecimalElement(System.Text.Xml.XmlScalarElement! element, out decimal value) -> bool
+System.Text.Xml.Utf8XmlReader.TryReadDoubleElement(System.Text.Xml.XmlScalarElement! element, out double value) -> bool
+System.Text.Xml.Utf8XmlReader.TryReadGuidElement(System.Text.Xml.XmlScalarElement! element, out System.Guid value) -> bool
+System.Text.Xml.Utf8XmlReader.TryReadInt32Element(System.Text.Xml.XmlScalarElement! element, out int value) -> bool
+System.Text.Xml.Utf8XmlReader.TryReadInt64Element(System.Text.Xml.XmlScalarElement! element, out long value) -> bool
 System.Text.Xml.Utf8XmlReader.TryReadScalarElement(System.Text.Xml.XmlScalarElement! element, out System.ReadOnlySpan<byte> raw, out bool escaped) -> bool
 System.Text.Xml.Utf8XmlWriter.FinishStartAttributeUtf8(System.Text.Xml.XmlEncodedText name, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Utf8XmlWriter.WriteAttributeElement(System.Text.Xml.XmlEncodedText elementName, System.Text.Xml.XmlEncodedText attributeName, System.ReadOnlySpan<byte> value) -> void
