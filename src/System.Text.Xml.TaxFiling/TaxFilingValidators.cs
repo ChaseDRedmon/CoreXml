@@ -404,7 +404,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
             case LeafField.RevenuesTotal:
             case LeafField.ProfitOrLoss:
             case LeafField.TaxPaid:
-                if (!StreamingTaxScanner.TryParseExactDecimalUtf8(trimmed, out decimal amount))
+                if (!XmlScalar.TryParseExactDecimal(trimmed, out decimal amount))
                 {
                     _diag.Add($"{CodePrefix}-DECIMAL", TaxDiagnosticSeverity.Error, byteOffset, depth, $"/{_currentLeaf}", "Amount must be a valid exact decimal.");
                 }
@@ -757,21 +757,21 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
                 break;
 
             case LeafField.TotalDebit:
-                if (!StreamingTaxScanner.TryParseExactDecimalUtf8(trimmed, out decimal td))
+                if (!XmlScalar.TryParseExactDecimal(trimmed, out decimal td))
                     _diag.Add("SAFT-DECIMAL", TaxDiagnosticSeverity.Error, byteOffset, depth, "/GeneralLedgerEntries/TotalDebit", "TotalDebit must be a valid exact decimal.");
                 else
                     _declaredDebit = td;
                 break;
 
             case LeafField.TotalCredit:
-                if (!StreamingTaxScanner.TryParseExactDecimalUtf8(trimmed, out decimal tc))
+                if (!XmlScalar.TryParseExactDecimal(trimmed, out decimal tc))
                     _diag.Add("SAFT-DECIMAL", TaxDiagnosticSeverity.Error, byteOffset, depth, "/GeneralLedgerEntries/TotalCredit", "TotalCredit must be a valid exact decimal.");
                 else
                     _declaredCredit = tc;
                 break;
 
             case LeafField.LineDebitAmount:
-                if (!StreamingTaxScanner.TryParseExactDecimalUtf8(trimmed, out decimal ld))
+                if (!XmlScalar.TryParseExactDecimal(trimmed, out decimal ld))
                 {
                     _diag.Add("SAFT-DECIMAL", TaxDiagnosticSeverity.Error, byteOffset, depth, "/Line/DebitAmount/Amount", "Debit Amount must be a valid exact decimal.");
                     _sumsValid = false;
@@ -792,7 +792,7 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
                 break;
 
             case LeafField.LineCreditAmount:
-                if (!StreamingTaxScanner.TryParseExactDecimalUtf8(trimmed, out decimal lc))
+                if (!XmlScalar.TryParseExactDecimal(trimmed, out decimal lc))
                 {
                     _diag.Add("SAFT-DECIMAL", TaxDiagnosticSeverity.Error, byteOffset, depth, "/Line/CreditAmount/Amount", "Credit Amount must be a valid exact decimal.");
                     _sumsValid = false;

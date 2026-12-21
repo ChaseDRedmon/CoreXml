@@ -2226,6 +2226,10 @@ static System.Text.Xml.XmlScalar.TryParseBoolean(System.ReadOnlySpan<byte> utf8L
 static System.Text.Xml.XmlScalar.TryParseBoolean(System.ReadOnlySpan<char> lexical, out bool value) -> bool
 static System.Text.Xml.XmlScalar.TryParseDecimal(System.ReadOnlySpan<byte> utf8Lexical, out decimal value) -> bool
 static System.Text.Xml.XmlScalar.TryParseDecimal(System.ReadOnlySpan<char> lexical, out decimal value) -> bool
+static System.Text.Xml.XmlScalar.TryParseExactDecimal(System.ReadOnlySpan<byte> utf8Lexical, bool allowExponent, out decimal value) -> bool
+static System.Text.Xml.XmlScalar.TryParseExactDecimal(System.ReadOnlySpan<byte> utf8Lexical, out decimal value) -> bool
+static System.Text.Xml.XmlScalar.TryParseExactDecimal(System.ReadOnlySpan<char> lexical, bool allowExponent, out decimal value) -> bool
+static System.Text.Xml.XmlScalar.TryParseExactDecimal(System.ReadOnlySpan<char> lexical, out decimal value) -> bool
 static System.Text.Xml.XmlScalar.TryParseDouble(System.ReadOnlySpan<byte> utf8Lexical, out double value) -> bool
 static System.Text.Xml.XmlScalar.TryParseDouble(System.ReadOnlySpan<char> lexical, out double value) -> bool
 static System.Text.Xml.XmlScalar.TryParseSingle(System.ReadOnlySpan<byte> utf8Lexical, out float value) -> bool

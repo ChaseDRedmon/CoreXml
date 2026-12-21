@@ -344,7 +344,7 @@ public static class XbrlTableRenderer
                         throw new XbrlException(XbrlFailureKind.FormulaError, "STX_XBRL_TABLE_EVAL", $"Failed to evaluate table expression '{exprStr}': {ex.Message}", ex);
                     }
                     string? raw = seq.IsEmpty ? null : seq[0].StringValue;
-                    decimal? dec = raw is not null && XbrlGuards.TryParseExactDecimal(raw, out decimal pd) ? pd : null;
+                    decimal? dec = raw is not null && XmlScalar.TryParseExactDecimal(raw.AsSpan().Trim(), allowExponent: true, out decimal pd) ? pd : null;
                     cells.Add(new XbrlTableCell(row.Id, col.Id, raw, dec, matched.Id));
                 }
                 else

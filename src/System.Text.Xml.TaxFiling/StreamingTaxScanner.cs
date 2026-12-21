@@ -294,59 +294,6 @@ internal static class StreamingTaxScanner
         }
     }
 
-    internal static bool TryParseExactDecimalUtf8(ReadOnlySpan<byte> utf8, out decimal value)
-    {
-        utf8 = TrimAsciiWhitespace(utf8);
-        if (utf8.IsEmpty)
-        {
-            value = 0m;
-            return false;
-        }
-
-        // Reject scientific notation, grouping commas, or trailing garbage.
-        for (int i = 0; i < utf8.Length; i++)
-        {
-            byte b = utf8[i];
-            bool ok = (b >= (byte)'0' && b <= (byte)'9') || b == (byte)'.' || (i == 0 && (b == (byte)'-' || b == (byte)'+'));
-            if (!ok)
-            {
-                value = 0m;
-                return false;
-            }
-        }
-
-        if (!Utf8Parser.TryParse(utf8, out value, out int consumed, 'G') || consumed != utf8.Length)
-            return false;
-
-        // Guard against silent System.Decimal rounding on >28 significant digits below decimal.MaxValue.
-        return utf8.Length <= 28 || HasExactDecimalPrecisionUtf8(utf8);
-    }
-
-    private static bool HasExactDecimalPrecisionUtf8(ReadOnlySpan<byte> utf8)
-    {
-        int start = utf8[0] is (byte)'+' or (byte)'-' ? 1 : 0;
-        int dot = utf8.IndexOf((byte)'.');
-        int firstNonZero = -1;
-        int lastNonZero = -1;
-        int lastNonZeroFracPos = 0;
-        int digits = 0;
-        for (int i = start; i < utf8.Length; i++)
-        {
-            if (i == dot) continue;
-            if (utf8[i] != (byte)'0')
-            {
-                if (firstNonZero < 0) firstNonZero = digits;
-                lastNonZero = digits;
-                if (dot >= 0 && i > dot)
-                    lastNonZeroFracPos = i - dot;
-            }
-            digits++;
-        }
-
-        if (firstNonZero < 0) return true;
-        return lastNonZeroFracPos <= 28 && (lastNonZero - firstNonZero + 1) <= 28;
-    }
-
     internal static bool TryParseLongUtf8(ReadOnlySpan<byte> utf8, out long value)
     {
         utf8 = TrimAsciiWhitespace(utf8);
