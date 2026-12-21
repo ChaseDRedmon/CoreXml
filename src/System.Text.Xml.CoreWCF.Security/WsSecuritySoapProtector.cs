@@ -18,6 +18,8 @@ public sealed class ValidatedSoapEnvelope : IDisposable
 {
     private byte[]? _envelopeUtf8;
     private byte[]? _verifiedBodyUtf8;
+    private byte[][]? _verifiedHeaderElementsUtf8;
+    private readonly XmlSecurityLimits _limits;
     private readonly int _securityStart;
     private readonly int _securityEnd;
     private bool _disposed;
@@ -50,32 +52,98 @@ public sealed class ValidatedSoapEnvelope : IDisposable
         byte[] envelopeUtf8,
         byte[] verifiedBodyUtf8,
         int securityStart,
-        int securityEnd)
+        int securityEnd,
+        byte[][]? verifiedHeaderElementsUtf8 = null,
+        XmlSecurityLimits? limits = null)
     {
         Context = context;
         _envelopeUtf8 = envelopeUtf8;
         _verifiedBodyUtf8 = verifiedBodyUtf8;
+        _verifiedHeaderElementsUtf8 = verifiedHeaderElementsUtf8 ?? [];
+        _limits = limits ?? XmlSecurityLimits.Default;
         _securityStart = securityStart;
         _securityEnd = securityEnd;
     }
 
     /// <summary>
-    /// Returns a UTF-8 copy of the verified/decrypted SOAP 1.2 envelope ready for CoreWCF dispatch,
-    /// optionally stripping the already-verified <c>wsse:Security</c> header.
+    /// Returns a reconstructed canonical UTF-8 SOAP envelope (matching <see cref="AuthenticatedWsSecurityContext.DetectedSoapVersion"/>)
+    /// ready for CoreWCF dispatch, containing strictly the SOAP envelope namespace declaration (stripping untrusted ancestor
+    /// <c>xmlns:*</c> bindings), canonical verified headers (comments stripped), optionally the
+    /// canonicalized <c>wsse:Security</c> header, and the canonical verified <c>s:Body</c>.
     /// Callers should zero the returned buffer once dispatch completes.
     /// </summary>
     public byte[] CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         byte[] src = _envelopeUtf8!;
-        if (!stripVerifiedSecurityHeader || _securityStart < 0 || _securityEnd <= _securityStart || _securityEnd > src.Length)
-            return src.ToArray();
+        byte[] body = _verifiedBodyUtf8!;
+        byte[][] headers = _verifiedHeaderElementsUtf8!;
 
-        int removedLen = _securityEnd - _securityStart;
-        byte[] stripped = new byte[src.Length - removedLen];
-        Buffer.BlockCopy(src, 0, stripped, 0, _securityStart);
-        Buffer.BlockCopy(src, _securityEnd, stripped, _securityStart, src.Length - _securityEnd);
-        return stripped;
+        bool isSoap11 = Context.DetectedSoapVersion == SoapEnvelopeVersions.Soap11;
+        ReadOnlySpan<byte> envStart = isSoap11
+            ? "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"u8
+            : "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\">"u8;
+        ReadOnlySpan<byte> hdrStart = "<s:Header>"u8;
+        ReadOnlySpan<byte> hdrEnd = "</s:Header>"u8;
+        ReadOnlySpan<byte> envEnd = "</s:Envelope>"u8;
+
+        byte[]? canonicalSecurity = null;
+        try
+        {
+            if (!stripVerifiedSecurityHeader && _securityStart >= 0 && _securityEnd > _securityStart && _securityEnd <= src.Length)
+            {
+                canonicalSecurity = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+                    src,
+                    new XmlCanonicalizationOptions
+                    {
+                        Algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+                        TargetSelector = WsSecuritySoapProtector.GetSecurityParentSelector(Context.DetectedSoapVersion),
+                        Limits = _limits,
+                    });
+            }
+
+            bool emitHeader = headers.Length > 0 || canonicalSecurity is not null;
+            int totalLen = envStart.Length + body.Length + envEnd.Length;
+            if (emitHeader)
+            {
+                totalLen += hdrStart.Length + hdrEnd.Length;
+                for (int i = 0; i < headers.Length; i++)
+                    totalLen += headers[i].Length;
+                if (canonicalSecurity is not null)
+                    totalLen += canonicalSecurity.Length;
+            }
+
+            byte[] output = new byte[totalLen];
+            int offset = 0;
+            envStart.CopyTo(output.AsSpan(offset));
+            offset += envStart.Length;
+            if (emitHeader)
+            {
+                hdrStart.CopyTo(output.AsSpan(offset));
+                offset += hdrStart.Length;
+                for (int i = 0; i < headers.Length; i++)
+                {
+                    headers[i].CopyTo(output.AsSpan(offset));
+                    offset += headers[i].Length;
+                }
+                if (canonicalSecurity is not null)
+                {
+                    canonicalSecurity.CopyTo(output.AsSpan(offset));
+                    offset += canonicalSecurity.Length;
+                }
+                hdrEnd.CopyTo(output.AsSpan(offset));
+                offset += hdrEnd.Length;
+            }
+            body.CopyTo(output.AsSpan(offset));
+            offset += body.Length;
+            envEnd.CopyTo(output.AsSpan(offset));
+            return output;
+        }
+        finally
+        {
+            if (canonicalSecurity is not null)
+                CryptographicOperations.ZeroMemory(canonicalSecurity);
+        }
     }
 
     /// <summary>Zeros and releases all owned XML buffers.</summary>
@@ -93,6 +161,12 @@ public sealed class ValidatedSoapEnvelope : IDisposable
         {
             CryptographicOperations.ZeroMemory(_verifiedBodyUtf8);
             _verifiedBodyUtf8 = null;
+        }
+        if (_verifiedHeaderElementsUtf8 is not null)
+        {
+            for (int i = 0; i < _verifiedHeaderElementsUtf8.Length; i++)
+                CryptographicOperations.ZeroMemory(_verifiedHeaderElementsUtf8[i]);
+            _verifiedHeaderElementsUtf8 = null;
         }
     }
 }
@@ -166,6 +240,11 @@ public static class WsSecuritySoapProtector
 
     private static readonly SoapTargetSelectors s_soap12 = new(Soap12Namespace);
     private static readonly SoapTargetSelectors s_soap11 = new(Soap11Namespace);
+
+    internal static XmlTargetSelector GetSecurityParentSelector(SoapEnvelopeVersions soapVersion) =>
+        soapVersion == SoapEnvelopeVersions.Soap11
+            ? s_soap11.SecurityParentSelector
+            : s_soap12.SecurityParentSelector;
 
     /// <summary>
     /// Protects an outbound SOAP 1.2 UTF-8 envelope according to <paramref name="options"/>:
@@ -877,6 +956,39 @@ public static class WsSecuritySoapProtector
 
                 ClaimsPrincipal principal = xuaContext?.Principal ?? CreateSignerPrincipal(bundle.Signer, options.AuthenticationType);
                 byte[] verifiedBodyBytes = bodyRef.XmlSelection!.ToUtf8Bytes();
+                var verifiedHeaders = new List<byte[]>(8);
+                byte[][]? verifiedHeaderArray = null;
+                try
+                {
+                    if (expectAction)
+                        verifiedHeaders.Add(FindVerifiedReferenceById(bundle, plainLayout.Action!.Value.WsuId!).XmlSelection!.ToUtf8Bytes());
+                    if (expectTo)
+                        verifiedHeaders.Add(FindVerifiedReferenceById(bundle, plainLayout.To!.Value.WsuId!).XmlSelection!.ToUtf8Bytes());
+                    if (expectMessageId)
+                        verifiedHeaders.Add(FindVerifiedReferenceById(bundle, plainLayout.MessageId!.Value.WsuId!).XmlSelection!.ToUtf8Bytes());
+                    if (expectRelatesTo)
+                        verifiedHeaders.Add(FindVerifiedReferenceById(bundle, plainLayout.RelatesTo!.Value.WsuId!).XmlSelection!.ToUtf8Bytes());
+                    if (expectReplyTo)
+                        verifiedHeaders.Add(FindVerifiedReferenceById(bundle, plainLayout.ReplyTo!.Value.WsuId!).XmlSelection!.ToUtf8Bytes());
+                    if (expectFaultTo)
+                        verifiedHeaders.Add(FindVerifiedReferenceById(bundle, plainLayout.FaultTo!.Value.WsuId!).XmlSelection!.ToUtf8Bytes());
+                    if (expectFrom)
+                        verifiedHeaders.Add(FindVerifiedReferenceById(bundle, plainLayout.From!.Value.WsuId!).XmlSelection!.ToUtf8Bytes());
+                    if (expectRefParams)
+                    {
+                        List<RefParamSpan> refParams = plainLayout.ReferenceParameters!;
+                        for (int i = 0; i < refParams.Count; i++)
+                            verifiedHeaders.Add(FindVerifiedReferenceById(bundle, refParams[i].Span.WsuId!).XmlSelection!.ToUtf8Bytes());
+                    }
+                    verifiedHeaderArray = [.. verifiedHeaders];
+                }
+                catch
+                {
+                    for (int i = 0; i < verifiedHeaders.Count; i++)
+                        CryptographicOperations.ZeroMemory(verifiedHeaders[i]);
+                    CryptographicOperations.ZeroMemory(verifiedBodyBytes);
+                    throw;
+                }
 
                 var authContext = new AuthenticatedWsSecurityContext(
                     options.Profile.Name,
@@ -912,7 +1024,9 @@ public static class WsSecuritySoapProtector
                     ownedEnvelope,
                     verifiedBodyBytes,
                     securityLayoutSpan.StartOffset,
-                    securityLayoutSpan.EndOffset);
+                    securityLayoutSpan.EndOffset,
+                    verifiedHeaderArray,
+                    options.Limits);
 
                 return (validated, "accepted", keyHash);
             }

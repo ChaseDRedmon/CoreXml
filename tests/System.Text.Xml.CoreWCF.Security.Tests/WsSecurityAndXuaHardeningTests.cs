@@ -1067,6 +1067,102 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         Assert.Equal("STX_XUA_REPLAY_DETECTED", xuaReplayEx.FailureCode);
     }
 
+    [Fact]
+    public void P30_M07_MaxAssertionLifetime_ExpiredTlsCertHoK_AndMinHeapReplayCache()
+    {
+        // 1. Constructor bounds on MaxAssertionLifetime
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        {
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([_clientCertA], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
+            ValidIssuers = [Issuer],
+            ValidAudiences = [Audience],
+            TimeProvider = new FixedTimeProvider(FixedNow),
+            MaxAssertionLifetime = TimeSpan.Zero,
+        }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        {
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([_clientCertA], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
+            ValidIssuers = [Issuer],
+            ValidAudiences = [Audience],
+            TimeProvider = new FixedTimeProvider(FixedNow),
+            MaxAssertionLifetime = TimeSpan.FromHours(25),
+        }));
+
+        // 2. Over-long assertion lifetime (> default 1h, and > custom 10m) rejected with STX_XUA_INVALID_LIFETIME
+        XuaSamlAssertionValidator defaultValidator = CreateXuaValidator();
+        string twoHourCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddHours(2))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
+        byte[] twoHourSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_m07_2h", twoHourCond))));
+        Assert.Equal("STX_XUA_INVALID_LIFETIME", Assert.Throws<XmlSecurityException>(() => defaultValidator.Validate(twoHourSoap)).FailureCode);
+
+        XuaSamlAssertionValidator tenMinValidator = new(new XuaSamlValidationOptions
+        {
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([_idpCert], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
+            ValidIssuers = [Issuer],
+            ValidAudiences = [Audience],
+            ReplayCache = new AlwaysAcceptReplayCache(),
+            TimeProvider = new FixedTimeProvider(FixedNow),
+            MaxAssertionLifetime = TimeSpan.FromMinutes(10),
+        });
+        string fifteenMinCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(10))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
+        byte[] fifteenMinSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_m07_15m", fifteenMinCond))));
+        Assert.Equal("STX_XUA_INVALID_LIFETIME", Assert.Throws<XmlSecurityException>(() => tenMinValidator.Validate(fifteenMinSoap)).FailureCode);
+
+        // 3. Expired and not-yet-valid TLS client certificates rejected in HoK
+        using var expiredRsa = RSA.Create(2048);
+        var expiredReq = new CertificateRequest("CN=expired-tls.invalid", expiredRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using X509Certificate2 expiredEphemeral = expiredReq.CreateSelfSigned(FixedNow.AddDays(-10), FixedNow.AddMinutes(-5));
+        using X509Certificate2 expiredTlsCert = X509CertificateLoader.LoadPkcs12(expiredEphemeral.Export(X509ContentType.Pfx), password: null);
+
+        using var futureRsa = RSA.Create(2048);
+        var futureReq = new CertificateRequest("CN=future-tls.invalid", futureRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using X509Certificate2 futureEphemeral = futureReq.CreateSelfSigned(FixedNow.AddMinutes(5), FixedNow.AddDays(10));
+        using X509Certificate2 futureTlsCert = X509CertificateLoader.LoadPkcs12(futureEphemeral.Export(X509ContentType.Pfx), password: null);
+
+        XuaSamlAssertionValidator hokTlsValidator = CreateXuaValidator(
+            methods: Saml2SubjectConfirmationMethods.HolderOfKey,
+            proofSources: HolderOfKeyProofSources.TlsClientCertificate);
+        string validCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
+
+        string expiredSubj =
+            "<saml:Subject><saml:NameID>tls-user</saml:NameID>" +
+            "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:holder-of-key\">" +
+            $"<saml:SubjectConfirmationData NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\">" +
+            $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data><ds:X509Certificate>{Convert.ToBase64String(expiredTlsCert.RawData)}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>" +
+            "</saml:SubjectConfirmationData></saml:SubjectConfirmation></saml:Subject>";
+        byte[] expiredHokSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_m07_exp_tls", validCond, expiredSubj))));
+        Assert.Equal("STX_XUA_HOK_PROOF_MISMATCH", Assert.Throws<XmlSecurityException>(() =>
+            hokTlsValidator.Validate(expiredHokSoap, new XuaProofOfPossession { TlsClientCertificate = expiredTlsCert })).FailureCode);
+
+        string futureSubj =
+            "<saml:Subject><saml:NameID>tls-user</saml:NameID>" +
+            "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:holder-of-key\">" +
+            $"<saml:SubjectConfirmationData NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\">" +
+            $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data><ds:X509Certificate>{Convert.ToBase64String(futureTlsCert.RawData)}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>" +
+            "</saml:SubjectConfirmationData></saml:SubjectConfirmation></saml:Subject>";
+        byte[] futureHokSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_m07_fut_tls", validCond, futureSubj))));
+        Assert.Equal("STX_XUA_HOK_PROOF_MISMATCH", Assert.Throws<XmlSecurityException>(() =>
+            hokTlsValidator.Validate(futureHokSoap, new XuaProofOfPossession { TlsClientCertificate = futureTlsCert })).FailureCode);
+
+        // 4. BoundedMemoryReplayCache min-heap: fast O(1) rejection when full, selective eviction on expiry, safe re-insertion.
+        var cache = new BoundedMemoryReplayCache(maxEntries: 4);
+        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k1", FixedNow.AddSeconds(10), FixedNow));
+        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k2", FixedNow.AddSeconds(30), FixedNow));
+        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k3", FixedNow.AddSeconds(60), FixedNow));
+        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k4", FixedNow.AddSeconds(90), FixedNow));
+        Assert.Equal(XmlReplayCheckResult.Unavailable, cache.CheckAndRecord("k5", FixedNow.AddSeconds(120), FixedNow));
+        Assert.Equal(XmlReplayCheckResult.Replayed, cache.CheckAndRecord("k1", FixedNow.AddSeconds(120), FixedNow));
+
+        // Re-insert k1 after it expires, verify stale heap entry for k1's old expiry does not evict new k1!
+        DateTimeOffset t15 = FixedNow.AddSeconds(15);
+        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k1", FixedNow.AddSeconds(120), t15));
+        // Now advance past k2 (30s): k2 evicts, k1 (120s) stays live!
+        DateTimeOffset t35 = FixedNow.AddSeconds(35);
+        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k5", FixedNow.AddSeconds(120), t35));
+        Assert.Equal(XmlReplayCheckResult.Replayed, cache.CheckAndRecord("k1", FixedNow.AddSeconds(180), t35));
+        // k1, k3, k4, k5 remain live so cache is full again (4/4).
+        Assert.Equal(XmlReplayCheckResult.Unavailable, cache.CheckAndRecord("k2", FixedNow.AddSeconds(180), t35));
+    }
+
     private sealed class RecordingSignerTrustPolicy(IEnumerable<X509Certificate2> trustedCerts, DateTimeOffset nowUtc) : IXmlSignerTrustPolicy
     {
         private readonly PinnedCertificateTrustPolicy _inner = new(trustedCerts, enforceValidityWindow: true, timeProvider: new FixedTimeProvider(nowUtc));
