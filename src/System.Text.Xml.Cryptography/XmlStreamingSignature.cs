@@ -1411,7 +1411,7 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, "STX_SEC_NO_TRUSTED_CANDIDATE");
 
         InlineBuffer16<(X509Certificate2 Cert, XmlTrustDecision Decision)> trustedInline = default;
-        var trustedCandidates = new StackList<(X509Certificate2 Cert, XmlTrustDecision Decision)>(trustedInline);
+        var trustedCandidates = new StackList<(X509Certificate2 Cert, XmlTrustDecision Decision)>(trustedInline, clearOnReturn: true);
         string lastTrustCode = "STX_SEC_UNTRUSTED_SIGNER";
         try
         {
@@ -1949,26 +1949,20 @@ public static class XmlStreamingSignature
                     }
                     else
                     {
-                        byte[] scratch = ArrayPool<byte>.Shared.Rent(4096);
+                        int rawLen = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
+                        if (rawLen > limits.MaxInputBytes)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+                        byte[] scratch = ArrayPool<byte>.Shared.Rent(Math.Max(rawLen, 1));
                         try
                         {
-                            while (true)
-                            {
-                                if (reader.TryCopyValueTo(scratch, out int written))
-                                {
-                                    decoder.Append(scratch.AsSpan(0, written));
-                                    break;
-                                }
-
-                                int nextCap = scratch.Length * 2;
-                                CryptographicOperations.ZeroMemory(scratch);
-                                ArrayPool<byte>.Shared.Return(scratch);
-                                scratch = ArrayPool<byte>.Shared.Rent(nextCap);
-                            }
+                            if (!reader.TryCopyValueTo(scratch.AsSpan(0, rawLen), out int written))
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
+                            decoder.Append(scratch.AsSpan(0, written));
                         }
                         finally
                         {
-                            CryptographicOperations.ZeroMemory(scratch);
+                            CryptographicOperations.ZeroMemory(scratch.AsSpan(0, rawLen));
                             ArrayPool<byte>.Shared.Return(scratch);
                         }
                     }

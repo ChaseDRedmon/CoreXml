@@ -112,4 +112,42 @@ public sealed class XPathFilter2TransformTests
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(xmlWithComment, commentSubtract));
         Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm, nonElemEx.FailureKind);
     }
+
+    [Fact]
+    public void XPathFilter2_EnforcesMaxNamespaceBindings_AndRejectsIgnoredC14nOptions()
+    {
+        byte[] manyNsXml = Encoding.UTF8.GetBytes(
+            "<Root xmlns:n1=\"urn:1\" xmlns:n2=\"urn:2\" xmlns:n3=\"urn:3\" xmlns:n4=\"urn:4\"><A/></Root>");
+        XmlDsigXPathFilter[] filters = [new(XmlDsigXPathFilterOperation.Intersect, "//A")];
+
+        var nsOpts = new XmlCanonicalizationOptions
+        {
+            Limits = new XmlSecurityLimits { MaxNamespaceBindings = 2 },
+        };
+        XmlSecurityException nsEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(manyNsXml, filters, nsOpts));
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, nsEx.FailureKind);
+
+        byte[] simpleXml = Encoding.UTF8.GetBytes("<Root><A/></Root>");
+        var excludeSigOpts = new XmlCanonicalizationOptions { ExcludeEnvelopedSignature = true };
+        XmlSecurityException excludeEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(simpleXml, filters, excludeSigOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, excludeEx.FailureKind);
+        Assert.Equal("STX_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS", excludeEx.FailureCode);
+
+        var targetOpts = new XmlCanonicalizationOptions
+        {
+            TargetSelector = XmlTargetSelector.ForElement(new XmlExpandedName("A")),
+        };
+        XmlSecurityException targetEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(simpleXml, filters, targetOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, targetEx.FailureKind);
+        Assert.Equal("STX_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS", targetEx.FailureCode);
+
+        // Defense-in-depth directly on Utf8Canonicalizer.CanonicalizeFiltered
+        XmlSecurityException directEx = Assert.Throws<XmlSecurityException>(() =>
+            Utf8Canonicalizer.CanonicalizeFiltered(simpleXml, [0b11UL], includeTopLevelNonElements: false, destination: null, hash: null, excludeSigOpts));
+        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, directEx.FailureKind);
+        Assert.Equal("STX_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS", directEx.FailureCode);
+    }
 }

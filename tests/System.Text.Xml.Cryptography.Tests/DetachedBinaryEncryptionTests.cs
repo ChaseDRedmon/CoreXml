@@ -323,6 +323,73 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
         Assert.Throws<ObjectDisposedException>(() => dec.ToArray());
     }
 
+    [Fact]
+    public async Task DetachedResults_ConcurrentDisposeAndReads_NeverDoubleReturnOrCorrupt()
+    {
+        XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(_cert, "k1");
+        byte[] payload = Enumerable.Range(0, 2048).Select(i => (byte)(i & 0xFF)).ToArray();
+
+        for (int iter = 0; iter < 50; iter++)
+        {
+            DetachedEncryptedBinaryResult enc = XmlEncryption.EncryptDetachedBinary(payload, "cid:conc@b", "urn:t", recipient);
+            DetachedEncryptedDataDescriptor desc = Assert.Single(XmlEncryption.ParseDetachedEncryptedDataDescriptors(enc.EncryptedDataXmlUtf8.Span));
+            DetachedDecryptedBinaryResult dec = XmlEncryption.DecryptDetachedBinary(enc.CipherPayload.Span, desc, new SingleRsaKeyResolver(_rsa));
+
+            using var barrier = new Barrier(4);
+            Task[] tasks =
+            [
+                Task.Run(() =>
+                {
+                    barrier.SignalAndWait();
+                    enc.Dispose();
+                }),
+                Task.Run(() =>
+                {
+                    barrier.SignalAndWait();
+                    try { _ = enc.ToCipherPayloadBytes(); } catch (ObjectDisposedException) { }
+                    try { _ = enc.ToEncryptedDataXmlUtf8Bytes(); } catch (ObjectDisposedException) { }
+                    enc.Dispose();
+                }),
+                Task.Run(() =>
+                {
+                    barrier.SignalAndWait();
+                    dec.Dispose();
+                }),
+                Task.Run(() =>
+                {
+                    barrier.SignalAndWait();
+                    try { _ = dec.ToArray(); } catch (ObjectDisposedException) { }
+                    dec.Dispose();
+                }),
+            ];
+
+            await Task.WhenAll(tasks);
+            Assert.Throws<ObjectDisposedException>(() => enc.CipherPayload);
+            Assert.Throws<ObjectDisposedException>(() => dec.Plaintext);
+        }
+    }
+
+    [Fact]
+    public void ParseDetachedEncryptedDataDescriptors_RejectsUnboundAttributePrefixAndDuplicateExpandedAttributes()
+    {
+        XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(_cert, "k1");
+        using DetachedEncryptedBinaryResult enc = XmlEncryption.EncryptDetachedBinary("hi"u8, "cid:attr@b", "urn:t", recipient);
+        string validXml = Encoding.UTF8.GetString(enc.EncryptedDataXmlUtf8.Span);
+
+        byte[] unboundAttr = Encoding.UTF8.GetBytes(validXml.Replace("<xenc:EncryptedData ", "<xenc:EncryptedData bad:x=\"1\" ", StringComparison.Ordinal));
+        XmlSecurityException unboundEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(unboundAttr));
+        Assert.Equal(XmlSecurityFailureKind.InvalidInput, unboundEx.FailureKind);
+        Assert.Equal("STX_SEC_UNBOUND_PREFIX", unboundEx.FailureCode);
+
+        byte[] dupExpandedAttr = Encoding.UTF8.GetBytes(validXml.Replace(
+            "<xenc:EncryptedData ",
+            "<xenc:EncryptedData xmlns:a=\"urn:dup\" xmlns:b=\"urn:dup\" a:k=\"1\" b:k=\"2\" ",
+            StringComparison.Ordinal));
+        XmlSecurityException dupEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(dupExpandedAttr));
+        Assert.Equal(XmlSecurityFailureKind.InvalidInput, dupEx.FailureKind);
+        Assert.Equal("STX_SEC_DUPLICATE_ATTRIBUTE", dupEx.FailureCode);
+    }
+
     private sealed class SingleRsaKeyResolver(RSA privateKey) : IXmlDecryptionKeyResolver
     {
         public bool TryResolveKey(XmlEncryptedKeyHint hint, out XmlResolvedDecryptionKey key)

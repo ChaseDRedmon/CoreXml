@@ -12,10 +12,12 @@ namespace System.Text.Xml.Cryptography;
 /// </summary>
 public sealed class DetachedEncryptedBinaryResult : IDisposable
 {
+    private readonly Lock _sync = new();
     private byte[]? _encryptedDataXmlUtf8;
     private byte[]? _cipherPayload;
     private readonly int _cipherLength;
     private readonly bool _returnCipherToPool;
+    private int _activeReaders;
     private bool _disposed;
 
     internal DetachedEncryptedBinaryResult(byte[] encryptedDataXmlUtf8, byte[] cipherPayload, int cipherLength, bool returnCipherToPool)
@@ -31,8 +33,11 @@ public sealed class DetachedEncryptedBinaryResult : IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return _encryptedDataXmlUtf8;
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _encryptedDataXmlUtf8;
+            }
         }
     }
 
@@ -41,53 +46,109 @@ public sealed class DetachedEncryptedBinaryResult : IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return _cipherPayload.AsMemory(0, _cipherLength);
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _cipherPayload.AsMemory(0, _cipherLength);
+            }
         }
     }
 
     /// <summary>Copies the UTF-8 <c>&lt;xenc:EncryptedData&gt;</c> descriptor into a new byte array.</summary>
     public byte[] ToEncryptedDataXmlUtf8Bytes()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return _encryptedDataXmlUtf8!.ToArray();
+        byte[]? xml = EnterRead(out _);
+        try
+        {
+            return xml!.ToArray();
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     /// <summary>Copies the raw binary AEAD payload into a new byte array.</summary>
     public byte[] ToCipherPayloadBytes()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return _cipherPayload.AsSpan(0, _cipherLength).ToArray();
+        EnterRead(out byte[]? cipher);
+        try
+        {
+            return cipher.AsSpan(0, _cipherLength).ToArray();
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
-    /// <summary>Zeroes the owned ciphertext buffer and releases pooled memory.</summary>
+    /// <summary>Zeroes the owned ciphertext buffer and releases any owned memory.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-
-        byte[]? cipher = _cipherPayload;
-        _cipherPayload = null;
-        if (cipher is not null)
+        byte[]? cipherToClear = null;
+        lock (_sync)
         {
-            CryptographicOperations.ZeroMemory(cipher.AsSpan(0, Math.Min(_cipherLength, cipher.Length)));
-            if (_returnCipherToPool)
-                ArrayPool<byte>.Shared.Return(cipher);
+            if (_disposed) return;
+            _disposed = true;
+            if (_activeReaders == 0)
+            {
+                cipherToClear = _cipherPayload;
+                _cipherPayload = null;
+                _encryptedDataXmlUtf8 = null;
+            }
         }
 
-        _encryptedDataXmlUtf8 = null;
+        ClearAndReleaseCipher(cipherToClear);
+    }
+
+    private byte[]? EnterRead(out byte[]? cipher)
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _activeReaders++;
+            cipher = _cipherPayload;
+            return _encryptedDataXmlUtf8;
+        }
+    }
+
+    private void ExitRead()
+    {
+        byte[]? cipherToClear = null;
+        lock (_sync)
+        {
+            _activeReaders--;
+            if (_disposed && _activeReaders == 0)
+            {
+                cipherToClear = _cipherPayload;
+                _cipherPayload = null;
+                _encryptedDataXmlUtf8 = null;
+            }
+        }
+
+        ClearAndReleaseCipher(cipherToClear);
+    }
+
+    private void ClearAndReleaseCipher(byte[]? cipher)
+    {
+        if (cipher is null) return;
+        CryptographicOperations.ZeroMemory(cipher.AsSpan(0, Math.Min(_cipherLength, cipher.Length)));
+        if (_returnCipherToPool)
+            ArrayPool<byte>.Shared.Return(cipher);
     }
 }
 
 /// <summary>
 /// Owned, disposable plaintext produced by <see cref="XmlEncryption.DecryptDetachedBinary(ReadOnlySpan{byte}, DetachedEncryptedDataDescriptor, IXmlDecryptionKeyResolver, XmlDecryptionOptions?)"/>.
-/// Disposing zeroes the pooled plaintext buffer with <see cref="CryptographicOperations.ZeroMemory"/>.
+/// Disposing zeroes the owned plaintext buffer with <see cref="CryptographicOperations.ZeroMemory"/>.
 /// </summary>
 public sealed class DetachedDecryptedBinaryResult : IDisposable
 {
+    private readonly Lock _sync = new();
     private byte[]? _buffer;
     private readonly int _length;
     private readonly bool _returnToPool;
+    private int _activeReaders;
     private bool _disposed;
 
     internal DetachedDecryptedBinaryResult(byte[] buffer, int length, bool returnToPool)
@@ -102,8 +163,11 @@ public sealed class DetachedDecryptedBinaryResult : IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return _length;
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _length;
+            }
         }
     }
 
@@ -112,32 +176,78 @@ public sealed class DetachedDecryptedBinaryResult : IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return _length == 0 ? ReadOnlyMemory<byte>.Empty : _buffer.AsMemory(0, _length);
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _length == 0 ? ReadOnlyMemory<byte>.Empty : _buffer.AsMemory(0, _length);
+            }
         }
     }
 
     /// <summary>Copies the authenticated decrypted plaintext into a new byte array.</summary>
     public byte[] ToArray()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        return _length == 0 ? [] : _buffer.AsSpan(0, _length).ToArray();
+        byte[]? buf = EnterRead();
+        try
+        {
+            return _length == 0 ? [] : buf.AsSpan(0, _length).ToArray();
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
-    /// <summary>Zeroes the plaintext buffer and returns it to <see cref="ArrayPool{T}"/>.</summary>
+    /// <summary>Zeroes the plaintext buffer and releases any owned memory.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-
-        byte[]? buf = _buffer;
-        _buffer = null;
-        if (buf is not null)
+        byte[]? bufToClear = null;
+        lock (_sync)
         {
-            CryptographicOperations.ZeroMemory(buf.AsSpan(0, Math.Min(_length, buf.Length)));
-            if (_returnToPool)
-                ArrayPool<byte>.Shared.Return(buf);
+            if (_disposed) return;
+            _disposed = true;
+            if (_activeReaders == 0)
+            {
+                bufToClear = _buffer;
+                _buffer = null;
+            }
         }
+
+        ClearAndReleaseBuffer(bufToClear);
+    }
+
+    private byte[]? EnterRead()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _activeReaders++;
+            return _buffer;
+        }
+    }
+
+    private void ExitRead()
+    {
+        byte[]? bufToClear = null;
+        lock (_sync)
+        {
+            _activeReaders--;
+            if (_disposed && _activeReaders == 0)
+            {
+                bufToClear = _buffer;
+                _buffer = null;
+            }
+        }
+
+        ClearAndReleaseBuffer(bufToClear);
+    }
+
+    private void ClearAndReleaseBuffer(byte[]? buf)
+    {
+        if (buf is null) return;
+        CryptographicOperations.ZeroMemory(buf.AsSpan(0, Math.Min(_length, buf.Length)));
+        if (_returnToPool)
+            ArrayPool<byte>.Shared.Return(buf);
     }
 }
 
@@ -286,7 +396,7 @@ public static partial class XmlEncryption
         try
         {
             cek = ArrayPool<byte>.Shared.Rent(keyBytes);
-            cipherPayload = ArrayPool<byte>.Shared.Rent(cipherTotalLen);
+            cipherPayload = new byte[cipherTotalLen];
             RandomNumberGenerator.Fill(cek.AsSpan(0, keyBytes));
             RandomNumberGenerator.Fill(cipherPayload.AsSpan(0, GcmNonceBytes));
 
@@ -321,7 +431,7 @@ public static partial class XmlEncryption
                 originatorCurveOid);
 
             transferredCipher = true;
-            return new DetachedEncryptedBinaryResult(encryptedDataXml, cipherPayload, cipherTotalLen, returnCipherToPool: true);
+            return new DetachedEncryptedBinaryResult(encryptedDataXml, cipherPayload, cipherTotalLen, returnCipherToPool: false);
         }
         finally
         {
@@ -335,10 +445,7 @@ public static partial class XmlEncryption
             if (originatorPub is not null)
                 CryptographicOperations.ZeroMemory(originatorPub);
             if (!transferredCipher && cipherPayload is not null)
-            {
                 CryptographicOperations.ZeroMemory(cipherPayload.AsSpan(0, cipherTotalLen));
-                ArrayPool<byte>.Shared.Return(cipherPayload);
-            }
         }
     }
 
@@ -397,7 +504,7 @@ public static partial class XmlEncryption
         try
         {
             cek = ArrayPool<byte>.Shared.Rent(expectedKeyBytes);
-            plaintextBuf = plaintextLen == 0 ? [] : ArrayPool<byte>.Shared.Rent(plaintextLen);
+            plaintextBuf = plaintextLen == 0 ? [] : new byte[plaintextLen];
 
             try
             {
@@ -428,7 +535,7 @@ public static partial class XmlEncryption
             }
 
             transferredPlaintext = true;
-            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, returnToPool: plaintextLen > 0);
+            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, returnToPool: false);
         }
         finally
         {
@@ -440,10 +547,7 @@ public static partial class XmlEncryption
                 ArrayPool<byte>.Shared.Return(cek);
             }
             if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
-            {
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
-                ArrayPool<byte>.Shared.Return(plaintextBuf);
-            }
         }
     }
 
@@ -494,7 +598,7 @@ public static partial class XmlEncryption
         try
         {
             cek = ArrayPool<byte>.Shared.Rent(expectedKeyBytes);
-            plaintextBuf = plaintextLen == 0 ? [] : ArrayPool<byte>.Shared.Rent(plaintextLen);
+            plaintextBuf = plaintextLen == 0 ? [] : new byte[plaintextLen];
 
             var hint = new XmlEncryptedKeyHint(descriptor.KeyName, descriptor.CertificateDer);
             _ = UnwrapKeyAgreementCek(
@@ -522,7 +626,7 @@ public static partial class XmlEncryption
             }
 
             transferredPlaintext = true;
-            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, returnToPool: plaintextLen > 0);
+            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, returnToPool: false);
         }
         finally
         {
@@ -532,10 +636,7 @@ public static partial class XmlEncryption
                 ArrayPool<byte>.Shared.Return(cek);
             }
             if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
-            {
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
-                ArrayPool<byte>.Shared.Return(plaintextBuf);
-            }
         }
     }
 
@@ -694,6 +795,16 @@ public static partial class XmlEncryption
                     if (!nsResolver.TryLookupNamespace(arena.GetSpan(prefix), isAttribute: false, out ReadOnlySpan<byte> nsUri))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNDECLARED_NAMESPACE");
                     ArenaSlice ns = nsUri.IsEmpty ? ArenaSlice.Empty : arena.Append(nsUri);
+
+                    nsResolver.BeginAttributeCheck();
+                    for (int ai = 0; ai < rawAttrs.Count; ai++)
+                    {
+                        DetachedAttrSlice attr = rawAttrs[ai];
+                        if (!nsResolver.TryLookupNamespace(arena.GetSpan(attr.Prefix), isAttribute: true, out ReadOnlySpan<byte> attrNs))
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_UNBOUND_PREFIX");
+                        if (!nsResolver.TryAddExpandedAttribute(attrNs, arena.GetSpan(attr.Local)))
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_DUPLICATE_ATTRIBUTE");
+                    }
 
                     ReadOnlySpan<byte> localSpan = arena.GetSpan(local);
                     ReadOnlySpan<byte> nsSpan = arena.GetSpan(ns);

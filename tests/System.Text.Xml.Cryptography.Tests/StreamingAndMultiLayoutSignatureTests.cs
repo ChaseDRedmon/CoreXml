@@ -778,6 +778,77 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
         public byte[] ToArray() => _inner.ToArray();
     }
 
+    [Fact]
+    public async Task L02_EnvelopingLargeEscapedBase64Object_And_Over16CandidateCerts_VerifyCleanly()
+    {
+        // Large (> 4096 B) Base64 ds:Object with XML character reference escaping to exercise HashAndExtractBase64Object scratch path.
+        byte[] binary = new byte[4500];
+        RandomNumberGenerator.Fill(binary);
+
+        using var nonSeekDest = new WriteOnlyNonSeekableStream();
+        await XmlStreamingSignature.SignEnvelopingBase64Async(new MemoryStream(binary), nonSeekDest, "obj-big", _credentials);
+        string signedXml = Encoding.UTF8.GetString(nonSeekDest.ToArray());
+        // Escape first 'A' or '+' or '=' or first character as a numeric char ref so ValueIsEscaped is true while decoded Base64 stays identical.
+        string objOpen = "<ds:Object Id=\"obj-big\">";
+        int objStart = signedXml.IndexOf(objOpen, StringComparison.Ordinal);
+        if (objStart < 0)
+        {
+            objOpen = "<Object Id=\"obj-big\">";
+            objStart = signedXml.IndexOf(objOpen, StringComparison.Ordinal);
+        }
+        Assert.True(objStart >= 0, $"Could not find Object start tag in enveloping signature: {signedXml[..Math.Min(300, signedXml.Length)]}");
+        int payloadStart = objStart + objOpen.Length;
+        char firstChar = signedXml[payloadStart];
+        string escapedXml = signedXml[..payloadStart] + $"&#{(int)firstChar};" + signedXml[(payloadStart + 1)..];
+        // Strip unsigned KeyInfo (unprefixed <KeyInfo> from BuildStandaloneSignatureUtf8 or <ds:KeyInfo>)
+        // so VerifyEnvelopingAsync evaluates all 19 candidate certs through StackList.
+        int kiStart = escapedXml.IndexOf("<ds:KeyInfo", StringComparison.Ordinal);
+        string kiCloseTag = "</ds:KeyInfo>";
+        if (kiStart < 0)
+        {
+            kiStart = escapedXml.IndexOf("<KeyInfo", StringComparison.Ordinal);
+            kiCloseTag = "</KeyInfo>";
+        }
+        int kiEnd = kiStart >= 0 ? escapedXml.IndexOf(kiCloseTag, kiStart, StringComparison.Ordinal) : -1;
+        Assert.True(kiStart >= 0 && kiEnd > kiStart, "Expected KeyInfo element in enveloping signature to strip.");
+        escapedXml = escapedXml[..kiStart] + escapedXml[(kiEnd + kiCloseTag.Length)..];
+        byte[] escapedBytes = Encoding.UTF8.GetBytes(escapedXml);
+
+        // Build trust policy with > 16 candidate certificates so StackList overflows InlineBuffer16 into ArrayPool (clearOnReturn: true).
+        var extraKeys = new List<RSA>();
+        var extraCerts = new List<X509Certificate2>();
+        try
+        {
+            for (int i = 0; i < 18; i++)
+            {
+                RSA k = RSA.Create(2048);
+                extraKeys.Add(k);
+                var req = new CertificateRequest($"CN=extra-{i}.stx.invalid", k, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+                extraCerts.Add(req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30)));
+            }
+            extraCerts.Add(_cert);
+            var manyCertPolicy = new PinnedCertificateTrustPolicy(extraCerts, requireDigitalSignatureKeyUsage: true);
+
+            // Strip KeyInfo so VerifyEnvelopingAsync evaluates all 19 candidate certs through StackList.
+            using VerifiedXmlSignatureBundle bundle = await XmlStreamingSignature.VerifyEnvelopingAsync(
+                escapedBytes,
+                "obj-big",
+                XmlEnvelopingObjectKind.Base64Binary,
+                manyCertPolicy);
+            VerifiedXmlReference objRef = bundle.GetReference("#obj-big");
+            Assert.NotNull(objRef.BinarySelection);
+            Assert.Equal(binary, objRef.BinarySelection!.ToArray());
+        }
+        finally
+        {
+            foreach (X509Certificate2 c in extraCerts)
+                if (!ReferenceEquals(c, _cert)) c.Dispose();
+            foreach (RSA k in extraKeys)
+                k.Dispose();
+        }
+    }
+
     private sealed class EnvelopingSignXmlInteropFactAttribute : FactAttribute
     {
         public EnvelopingSignXmlInteropFactAttribute()

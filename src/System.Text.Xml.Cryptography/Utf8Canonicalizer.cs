@@ -374,6 +374,11 @@ public static class Utf8Canonicalizer
         CancellationToken cancellationToken = default)
     {
         ValidateOptions(options);
+        if (options.ExcludeEnvelopedSignature ||
+            (options.TargetSelector is { } ts && (!ts.IsWholeDocument || ts.ElementName is not null)))
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS");
+        }
         if (utf8Xml.IsEmpty)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
         if (utf8Xml.Length > options.Limits.MaxInputBytes)
