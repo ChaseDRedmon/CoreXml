@@ -97,50 +97,45 @@ public static class Iso20022CatalogSchemaCompiler
         CatalogRestrictedResolver resolver = catalogResolver.Resolver;
 
         // Mirror CatalogSchemaResolver.ResolveSchema(targetNamespace: null, schemaLocation: rootSchemaUri)
-        // lookup order (URI entries first, then system entries) in a single pass per lookup so unlinked
-        // delegateURI/delegateSystem/nextCatalog catalogs accurately classify MappedNotFound vs NotMapped.
-        CatalogResolutionStatus uriStatus = resolver.ResolveUriBytes(rootSchemaUri, out ReadOnlyMemory<byte> bytes, out _);
-        if (uriStatus != CatalogResolutionStatus.Resolved)
+        // lookup order (URI entries first, system entries only when URI is NotMapped) in a single pass per lookup
+        // so MappedNotFound fails closed and unlinked delegate*/nextCatalog catalogs classify accurately.
+        CatalogResolutionStatus status = resolver.ResolveUriOrSystemBytes(rootSchemaUri, out ReadOnlyMemory<byte> bytes, out _);
+        if (status != CatalogResolutionStatus.Resolved)
         {
-            CatalogResolutionStatus systemStatus = resolver.ResolveSystemBytes(rootSchemaUri, out bytes, out _);
-            if (systemStatus != CatalogResolutionStatus.Resolved)
+            bool isMapped = status == CatalogResolutionStatus.MappedNotFound;
+            string? diagnosticUri = privacySafe ? null : rootSchemaUri;
+
+            if (!isMapped)
             {
-                bool isMapped = uriStatus == CatalogResolutionStatus.MappedNotFound ||
-                                systemStatus == CatalogResolutionStatus.MappedNotFound;
-                string? diagnosticUri = privacySafe ? null : rootSchemaUri;
-
-                if (!isMapped)
+                if (IsUncOrRemoteFileUri(rootSchemaUri))
                 {
-                    if (IsUncOrRemoteFileUri(rootSchemaUri))
-                    {
-                        throw new XmlCatalogException(
-                            privacySafe
-                                ? "UNC paths and remote file:// authorities are prohibited by offline catalog policy."
-                                : $"UNC path or remote file:// authority in '{rootSchemaUri}' is prohibited by offline catalog policy.",
-                            XmlCatalogFailureKind.UncPathProhibited,
-                            diagnosticUri);
-                    }
-
-                    if (TryGetUnmappedNonLocalScheme(rootSchemaUri, out string? scheme))
-                    {
-                        throw new XmlCatalogException(
-                            privacySafe
-                                ? $"Unmapped URI scheme '{scheme}' is prohibited by offline catalog policy."
-                                : $"Unmapped URI scheme '{scheme}' in '{rootSchemaUri}' is prohibited by offline catalog policy.",
-                            XmlCatalogFailureKind.NetworkSchemeProhibited,
-                            diagnosticUri);
-                    }
+                    throw new XmlCatalogException(
+                        privacySafe
+                            ? "UNC paths and remote file:// authorities are prohibited by offline catalog policy."
+                            : $"UNC path or remote file:// authority in '{rootSchemaUri}' is prohibited by offline catalog policy.",
+                        XmlCatalogFailureKind.UncPathProhibited,
+                        diagnosticUri);
                 }
 
-                throw new XmlCatalogException(
-                    privacySafe
-                        ? "Root schema URI could not be resolved from the catalog."
-                        : isMapped
-                            ? $"Catalog-mapped resource for root schema URI '{rootSchemaUri}' was not found."
-                            : $"Root schema URI '{rootSchemaUri}' could not be resolved from the catalog.",
-                    XmlCatalogFailureKind.ResourceNotFound,
-                    diagnosticUri);
+                if (TryGetUnmappedNonLocalScheme(rootSchemaUri, out string? scheme))
+                {
+                    throw new XmlCatalogException(
+                        privacySafe
+                            ? $"Unmapped URI scheme '{scheme}' is prohibited by offline catalog policy."
+                            : $"Unmapped URI scheme '{scheme}' in '{rootSchemaUri}' is prohibited by offline catalog policy.",
+                        XmlCatalogFailureKind.NetworkSchemeProhibited,
+                        diagnosticUri);
+                }
             }
+
+            throw new XmlCatalogException(
+                privacySafe
+                    ? "Root schema URI could not be resolved from the catalog."
+                    : isMapped
+                        ? $"Catalog-mapped resource for root schema URI '{rootSchemaUri}' was not found."
+                        : $"Root schema URI '{rootSchemaUri}' could not be resolved from the catalog.",
+                XmlCatalogFailureKind.ResourceNotFound,
+                diagnosticUri);
         }
 
         XmlSchemaCompilationOptions effectiveSchemaOptions = CloneSchemaOptions(schemaOptions, catalogResolver);

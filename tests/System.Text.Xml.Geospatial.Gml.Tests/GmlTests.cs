@@ -318,16 +318,29 @@ public sealed class GmlTests
         const string catalogXml = """
             <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
               <uri name="http://example.invalid/gml/feature.xml" uri="offline/feature.xml"/>
+              <system systemId="http://example.invalid/gml/sys-feature.xml" uri="offline/feature.xml"/>
+              <uri name="http://example.invalid/gml/missing-uri.xml" uri="offline/missing.xml"/>
+              <system systemId="http://example.invalid/gml/missing-uri.xml" uri="offline/feature.xml"/>
             </catalog>
             """;
         XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
         byte[] payload = "<ok/>"u8.ToArray();
-        var restricted = new CatalogRestrictedResolver(catalog, key => string.Equals(key, "offline/feature.xml", StringComparison.Ordinal) ? payload : null);
+        var requested = new List<string>();
+        var restricted = new CatalogRestrictedResolver(catalog, key =>
+        {
+            requested.Add(key);
+            return string.Equals(key, "offline/feature.xml", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)payload : null;
+        });
         using (XmlDocument doc = XmlDocument.Parse("<root xmlns:gml=\"http://www.opengis.net/gml/3.2\"/>"))
         {
             var resolver = new GmlReferenceResolver(doc, new GmlReferenceOptions { CatalogResolver = restricted });
             Assert.True(resolver.TryResolveOfflineResource("http://example.invalid/gml/feature.xml", out ReadOnlyMemory<byte> resolved, out _));
             Assert.Equal(payload, resolved.ToArray());
+            Assert.True(resolver.TryResolveOfflineResource("http://example.invalid/gml/sys-feature.xml", out ReadOnlyMemory<byte> sysResolved, out _));
+            Assert.Equal(payload, sysResolved.ToArray());
+            requested.Clear();
+            Assert.False(resolver.TryResolveOfflineResource("http://example.invalid/gml/missing-uri.xml", out _, out _));
+            Assert.Equal(["offline/missing.xml"], requested);
             Assert.False(resolver.TryResolveOfflineResource("http://evil.invalid/fetch.xml", out _, out _));
         }
     }

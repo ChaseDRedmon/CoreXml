@@ -228,13 +228,17 @@ public static class XbrlDtsLoader
         if (XbrlGuards.HasControlCharacters(rawUri))
             throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_CTRL_CHAR", "Reference URI contains control characters.");
 
-        CatalogResolutionStatus status = resolver.ResolveUriBytes(rawUri, out ReadOnlyMemory<byte> bytes, out string? resolvedUri);
+        CatalogResolutionStatus status = resolver.ResolveUriOrSystemBytes(rawUri, out ReadOnlyMemory<byte> bytes, out string? resolvedUri);
         if (status == CatalogResolutionStatus.Resolved)
             return (resolvedUri ?? rawUri, bytes);
 
-        status = resolver.ResolveSystemBytes(rawUri, out bytes, out resolvedUri);
-        if (status == CatalogResolutionStatus.Resolved)
-            return (resolvedUri ?? rawUri, bytes);
+        if (status == CatalogResolutionStatus.MappedNotFound)
+        {
+            throw new XbrlException(
+                XbrlFailureKind.InvalidTaxonomy,
+                "STX_XBRL_REF_NOT_FOUND",
+                $"Catalog-mapped taxonomy reference '{rawUri}' was not found.");
+        }
 
         if (XbrlGuards.IsRemoteOrUncUri(rawUri))
         {
@@ -247,9 +251,16 @@ public static class XbrlDtsLoader
         if (baseUri is not null)
         {
             string combined = XbrlGuards.NormalizeRelativePackagePath(rawUri, XbrlGuards.GetDirectoryName(baseUri));
-            status = resolver.ResolveUriBytes(combined, out bytes, out resolvedUri);
+            status = resolver.ResolveUriOrSystemBytes(combined, out bytes, out resolvedUri);
             if (status == CatalogResolutionStatus.Resolved)
                 return (resolvedUri ?? combined, bytes);
+            if (status == CatalogResolutionStatus.MappedNotFound)
+            {
+                throw new XbrlException(
+                    XbrlFailureKind.InvalidTaxonomy,
+                    "STX_XBRL_REF_NOT_FOUND",
+                    $"Catalog-mapped taxonomy reference '{rawUri}' (resolved '{combined}') was not found.");
+            }
             try
             {
                 ReadOnlyMemory<byte> direct = resolver.ResolveResource(combined);

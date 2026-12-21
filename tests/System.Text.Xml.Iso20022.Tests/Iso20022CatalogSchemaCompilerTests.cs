@@ -733,7 +733,7 @@ public sealed class Iso20022CatalogSchemaCompilerTests
     }
 
     [Fact]
-    public void CompileFromVirtualCatalog_falls_back_to_system_entry_when_uri_entry_is_mapped_missing()
+    public void CompileFromVirtualCatalog_fails_closed_when_uri_entry_is_mapped_missing_even_if_system_entry_exists()
     {
         const string fallbackCatalogXml = """
             <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
@@ -755,16 +755,22 @@ public sealed class Iso20022CatalogSchemaCompilerTests
             ["schemas/types.xsd"] = Encoding.UTF8.GetBytes(TypesXsd),
         };
 
+        var requestedKeys = new List<string>();
         XmlCatalog catalog = XmlCatalog.Parse(fallbackCatalogXml);
-        XmlCompiledSchema compiled = Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
-            catalog,
-            key => virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> bytes) ? (ReadOnlyMemory<byte>?)bytes : null,
-            EnvelopeRootUri);
+        XmlCatalogException ex = Assert.Throws<XmlCatalogException>(() =>
+            Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
+                catalog,
+                key =>
+                {
+                    requestedKeys.Add(key);
+                    return virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> bytes) ? (ReadOnlyMemory<byte>?)bytes : null;
+                },
+                EnvelopeRootUri));
 
-        Iso20022EnvelopeValidationResult ok = Iso20022EnvelopeReader.ValidateEnvelope(
-            BuildEnvelopeBytes(),
-            new Iso20022EnvelopeValidationOptions { CompiledSchema = compiled });
-        Assert.True(ok.IsValid);
+        Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, ex.FailureKind);
+        Assert.Equal(EnvelopeRootUri, ex.CatalogUri);
+        Assert.Contains("Catalog-mapped resource", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(["schemas/missing-uri-target.xsd"], requestedKeys);
     }
 
     [Theory]

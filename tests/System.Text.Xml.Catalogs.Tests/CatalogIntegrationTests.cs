@@ -586,6 +586,181 @@ public sealed class CatalogIntegrationTests
         }
     }
 
+    [Fact]
+    public void ResolveUriOrSystemBytes_PrefersUri_StopsOnMappedNotFound_AndFallsBackOnlyOnNotMapped()
+    {
+        const string rootCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="http://example.invalid/both-ok.xsd" uri="schemas/from-uri.xsd"/>
+              <system systemId="http://example.invalid/both-ok.xsd" uri="schemas/from-system.xsd"/>
+              <uri name="http://example.invalid/uri-missing-sys-ok.xsd" uri="schemas/missing-uri.xsd"/>
+              <system systemId="http://example.invalid/uri-missing-sys-ok.xsd" uri="schemas/from-system.xsd"/>
+              <system systemId="http://example.invalid/sys-only-ok.xsd" uri="schemas/from-system.xsd"/>
+              <system systemId="http://example.invalid/sys-only-missing.xsd" uri="schemas/missing-sys.xsd"/>
+              <uri name="http://example.invalid/policy-violation.xsd" uri="../escape.xsd"/>
+              <system systemId="http://example.invalid/policy-violation.xsd" uri="schemas/from-system.xsd"/>
+              <delegateURI uriStartString="http://del.invalid/" catalog="sub/del-uri.xml"/>
+              <delegateSystem systemIdStartString="http://del.invalid/" catalog="sub/del-sys.xml"/>
+            </catalog>
+            """;
+        const string delUriXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="http://del.invalid/uri-missing.xsd" uri="../schemas/missing-del-uri.xsd"/>
+            </catalog>
+            """;
+        const string delSysXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <system systemId="http://del.invalid/uri-missing.xsd" uri="../schemas/from-system.xsd"/>
+              <system systemId="http://del.invalid/sys-fallback.xsd" uri="../schemas/from-system.xsd"/>
+            </catalog>
+            """;
+
+        byte[] uriBytes = Encoding.UTF8.GetBytes("<from-uri/>");
+        byte[] sysBytes = Encoding.UTF8.GetBytes("<from-system/>");
+        var virtualFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["schemas/from-uri.xsd"] = uriBytes,
+            ["schemas/from-system.xsd"] = sysBytes,
+            ["sub/del-uri.xml"] = Encoding.UTF8.GetBytes(delUriXml),
+            ["sub/del-sys.xml"] = Encoding.UTF8.GetBytes(delSysXml),
+        };
+
+        var requestedKeys = new List<string>();
+        XmlCatalog root = XmlCatalog.Parse(rootCatalogXml);
+        var resolver = new CatalogRestrictedResolver(
+            root,
+            key =>
+            {
+                requestedKeys.Add(key);
+                return virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null;
+            });
+
+        // Null / empty -> NotMapped with default outputs
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriOrSystemBytes(null!, out ReadOnlyMemory<byte> bytes, out string? resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriOrSystemBytes(string.Empty, out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.Empty(requestedKeys);
+
+        // Resolved via <uri> wins without touching <system>
+        requestedKeys.Clear();
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriOrSystemBytes("http://example.invalid/both-ok.xsd", out bytes, out resolved));
+        Assert.Equal(uriBytes, bytes.ToArray());
+        Assert.Equal("schemas/from-uri.xsd", resolved);
+        Assert.Equal(["schemas/from-uri.xsd"], requestedKeys);
+
+        // MappedNotFound via <uri> returns immediately without falling through to <system>
+        requestedKeys.Clear();
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriOrSystemBytes("http://example.invalid/uri-missing-sys-ok.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.Equal(["schemas/missing-uri.xsd"], requestedKeys);
+
+        // NotMapped via <uri> falls through to <system>: Resolved, MappedNotFound, NotMapped
+        requestedKeys.Clear();
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriOrSystemBytes("http://example.invalid/sys-only-ok.xsd", out bytes, out resolved));
+        Assert.Equal(sysBytes, bytes.ToArray());
+        Assert.Equal("schemas/from-system.xsd", resolved);
+        Assert.Equal(["schemas/from-system.xsd"], requestedKeys);
+
+        requestedKeys.Clear();
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriOrSystemBytes("http://example.invalid/sys-only-missing.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.Equal(["schemas/missing-sys.xsd"], requestedKeys);
+
+        requestedKeys.Clear();
+        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriOrSystemBytes("http://example.invalid/unmapped.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.Empty(requestedKeys);
+
+        // Unlinked delegateURI MappedNotFound does NOT fall through to delegateSystem
+        requestedKeys.Clear();
+        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriOrSystemBytes("http://del.invalid/uri-missing.xsd", out bytes, out resolved));
+        Assert.True(bytes.IsEmpty);
+        Assert.Null(resolved);
+        Assert.Contains("schemas/missing-del-uri.xsd", requestedKeys, StringComparer.Ordinal);
+        Assert.DoesNotContain("schemas/from-system.xsd", requestedKeys, StringComparer.Ordinal);
+
+        // Unlinked delegateURI with no matching child entry returns NotMapped and falls through to delegateSystem
+        requestedKeys.Clear();
+        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriOrSystemBytes("http://del.invalid/sys-fallback.xsd", out bytes, out resolved));
+        Assert.Equal(sysBytes, bytes.ToArray());
+        Assert.Equal("schemas/from-system.xsd", resolved);
+
+        // Policy violation on <uri> propagates immediately without falling through to <system>
+        requestedKeys.Clear();
+        XmlCatalogException ex = Assert.Throws<XmlCatalogException>(() =>
+            resolver.ResolveUriOrSystemBytes("http://example.invalid/policy-violation.xsd", out _, out _));
+        Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
+        Assert.Empty(requestedKeys);
+    }
+
+    [Fact]
+    public void CatalogSchemaResolver_ResolveSchema_FailsClosedOnMappedNotFound_AndPreservesNotMappedFallback()
+    {
+        const string catalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+              <uri name="http://example.invalid/loc-missing.xsd" uri="schemas/missing-loc.xsd"/>
+              <system systemId="http://example.invalid/loc-missing.xsd" uri="schemas/ok.xsd"/>
+              <uri name="urn:ns:fallback-ok" uri="schemas/ns-ok.xsd"/>
+              <uri name="urn:ns:missing" uri="schemas/missing-ns.xsd"/>
+              <public publicId="urn:ns:missing" uri="schemas/ok.xsd"/>
+              <public publicId="urn:ns:pub-only" uri="schemas/pub-ok.xsd"/>
+              <system systemId="http://example.invalid/sys-loc.xsd" uri="schemas/sys-ok.xsd"/>
+            </catalog>
+            """;
+
+        byte[] okBytes = Encoding.UTF8.GetBytes("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema' id='ok'/>");
+        byte[] nsBytes = Encoding.UTF8.GetBytes("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema' id='ns'/>");
+        byte[] pubBytes = Encoding.UTF8.GetBytes("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema' id='pub'/>");
+        byte[] sysBytes = Encoding.UTF8.GetBytes("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema' id='sys'/>");
+        var virtualFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["schemas/ok.xsd"] = okBytes,
+            ["schemas/ns-ok.xsd"] = nsBytes,
+            ["schemas/pub-ok.xsd"] = pubBytes,
+            ["schemas/sys-ok.xsd"] = sysBytes,
+        };
+
+        var requestedKeys = new List<string>();
+        var schemaResolver = new CatalogSchemaResolver(
+            XmlCatalog.Parse(catalogXml),
+            key =>
+            {
+                requestedKeys.Add(key);
+                return virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null;
+            });
+
+        // MappedNotFound on schemaLocation <uri> returns null immediately without falling back to <system> or targetNamespace
+        requestedKeys.Clear();
+        Assert.Null(schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/loc-missing.xsd"));
+        Assert.Equal(["schemas/missing-loc.xsd"], requestedKeys);
+
+        // MappedNotFound on targetNamespace <uri> returns null immediately without falling back to <public>
+        requestedKeys.Clear();
+        Assert.Null(schemaResolver.ResolveSchema("urn:ns:missing", "http://example.invalid/unmapped.xsd"));
+        Assert.Equal(["schemas/missing-ns.xsd"], requestedKeys);
+
+        // NotMapped schemaLocation falls through to targetNamespace <uri>
+        requestedKeys.Clear();
+        Assert.Equal(nsBytes, schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/unmapped.xsd")!.Value.ToArray());
+        Assert.Equal(["schemas/ns-ok.xsd"], requestedKeys);
+
+        // NotMapped schemaLocation and targetNamespace <uri> fall through to targetNamespace <public>
+        requestedKeys.Clear();
+        Assert.Equal(pubBytes, schemaResolver.ResolveSchema("urn:ns:pub-only", "http://example.invalid/unmapped.xsd")!.Value.ToArray());
+        Assert.Equal(["schemas/pub-ok.xsd"], requestedKeys);
+
+        // NotMapped schemaLocation <uri> falls through to schemaLocation <system>
+        requestedKeys.Clear();
+        Assert.Equal(sysBytes, schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/sys-loc.xsd")!.Value.ToArray());
+        Assert.Equal(["schemas/sys-ok.xsd"], requestedKeys);
+    }
+
     private static string CreateTempDir()
     {
         string path = Path.Combine(Path.GetTempPath(), $"stx-cat-{Guid.NewGuid():N}");

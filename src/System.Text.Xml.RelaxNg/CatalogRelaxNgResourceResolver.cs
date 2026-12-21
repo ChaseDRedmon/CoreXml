@@ -65,27 +65,14 @@ public sealed class CatalogRelaxNgResourceResolver : IRelaxNgResourceResolver
 
     private bool TryResolveCandidate(string candidate, out ReadOnlyMemory<byte>? result)
     {
-        CatalogResolutionStatus uriStatus = _resolver.ResolveUriBytes(candidate, out ReadOnlyMemory<byte> bytes, out _);
-        if (uriStatus == CatalogResolutionStatus.Resolved)
+        CatalogResolutionStatus status = _resolver.ResolveUriOrSystemBytes(candidate, out ReadOnlyMemory<byte> bytes, out _);
+        if (status == CatalogResolutionStatus.Resolved)
         {
             result = bytes;
             return true;
         }
 
-        if (uriStatus == CatalogResolutionStatus.MappedNotFound)
-        {
-            result = null;
-            return true;
-        }
-
-        CatalogResolutionStatus sysStatus = _resolver.ResolveSystemBytes(candidate, out bytes, out _);
-        if (sysStatus == CatalogResolutionStatus.Resolved)
-        {
-            result = bytes;
-            return true;
-        }
-
-        if (sysStatus == CatalogResolutionStatus.MappedNotFound)
+        if (status == CatalogResolutionStatus.MappedNotFound)
         {
             result = null;
             return true;
