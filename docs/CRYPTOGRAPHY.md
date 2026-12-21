@@ -24,6 +24,51 @@
 
 ---
 
+## Post-Quantum XML Security (`ML-DSA` & `ML-KEM`, `[Experimental("STXPQC001")]`)
+
+`System.Text.Xml.Cryptography` includes native post-quantum XMLDSig (`ML-DSA-44/65/87`, FIPS 204) and XML Encryption (`ML-KEM-512/768/1024`, FIPS 203, paired with `HKDF-SHA384`/`SHA-512`, RFC 3394 `AES-256-KW`, and `AES-256-GCM`) built directly on .NET 10 / .NET 11 BCL `System.Security.Cryptography.MLDsa` and `MLKem` — **zero** third-party native cryptographic libraries.
+
+### Platform Requirements & Fail-Closed Behavior
+- **Linux:** Requires host **OpenSSL 3.5+** (verified on OpenSSL 4.1.1 with .NET `10.0.16` and `11.0.1`).
+- **Windows:** Requires Windows 11 / Windows Server CNG builds with ML-DSA/ML-KEM support.
+- **Capability probes & fail-closed guarantees:** Call `XmlCryptoProviderCapabilities.IsMlDsaSupported` / `IsMlKemSupported` (or `EnsureMlDsaSupported()` / `EnsureMlKemSupported()`). On unsupported OSes or runtimes, signing, verification, encryption, and decryption fail closed with `XmlSecurityFailureKind.UnsupportedProvider` rather than downgrading to classical algorithms.
+- **TFM routing:** .NET 10 `SYSLIB5006` X.509/SPKI interop calls are isolated inside `PqBclInterop.net10.cs` / `PqBclInterop.net11.cs` (zero `#if NET*` sprawl).
+
+### Wire Layout & Presets
+- **URI namespace (`draft-eastlake-rfc9231bis`):** Both signatures and KEM algorithms use `http://www.w3.org/2026/08/xmldsig-more#` (`#ml-dsa-44`, `#ml-dsa-65`, `#ml-dsa-87`, `#ml-kem-512`, `#ml-kem-768`, `#ml-kem-1024`).
+- **Signature context:** Optional `<dsig-more:SignatureContext>` (`xs:base64Binary`, `0..255` bytes per FIPS 204) is emitted inside `<SignatureMethod>` only when non-empty and rejected fail-closed for classical/non-parameterized algorithms or lengths `> 255` bytes.
+- **KeyInfo SPKI:** `XmlKeyInfoMatcher` parses and validates `dsig11:DEREncodedKeyValue` SPKIs for all 6 FIPS 203/204 OIDs (`2.16.840.1.101.3.4.3.17–19`, `2.16.840.1.101.3.4.4.1–3`), enforcing absent `AlgorithmIdentifier` parameters, `0` unused bits, exact raw key byte lengths (`1312`/`1952`/`2592` for ML-DSA; `800`/`1184`/`1568` for ML-KEM), and `ImportSubjectPublicKeyInfo` validation when supported on the host.
+- **High-level presets:** `Cnsa20V1` (`ML-DSA-87`, `ML-KEM-1024`, `SHA-384/512`, `AES-256-GCM`) and `PostQuantumV1` (`ML-DSA-65/87`, `ML-KEM-768/1024`, `SHA-384/512`, `AES-256-GCM`) are available across `System.Text.Xml.Cryptography`, `System.Text.Xml.Saml2`, `System.Text.Xml.CoreWCF.Security`, `System.Text.Xml.Cryptography.XAdES`, and `System.Text.Xml.As4`; directional `TransitionPostQuantumStrictClassical` presets (outbound PQ, inbound PQ or strict classical `RSA >= 3072` / `P-384+`) are included on `XmlSignatureProfile`, `XmlEncryptionProfile`, `Saml2SignatureProfiles`, and `As4SecurityProfile`.
+- **Telemetry:** `ML-DSA` and `ML-KEM + AES-256-GCM` verified/decrypted results report `XmlAlgorithmSecurityTier.PostQuantum` (paired `AES-128-GCM` or weaker ciphers preserve weakest-link `LegacyCompat`).
+
+### `[Experimental("STXPQC001")]` Graduation Gate & `CompositeMLDsa` Evaluation
+- **Graduation gate:** All PQ wire APIs and presets carry `[Experimental("STXPQC001")]` until (1) `draft-eastlake-rfc9231bis` reaches final RFC status and (2) golden cross-implementation interoperability vectors pass against `xmlsec1` and/or Apache Santuario (note: `xmlsec1` is not installed on the current verification host; FIPS 203/204 deterministic seed consistency tests and BCL roundtrips are verified).
+- **Hybrid / `CompositeMLDsa` evaluation:** Pure `ML-DSA`/`ML-KEM` plus directional transition presets (`TransitionPostQuantumStrictClassicalV1`) ship first aligned with `draft-eastlake-rfc9231bis` and CNSA 2.0. Future composite/hybrid XML URIs (using BCL `CompositeMLDsa` where available) can plug straight into the URI-keyed `IXmlSignatureAlgorithmProvider` seam via `*.net10.cs` / `*.net11.cs` file routing without `#if NET*` sprawl.
+
+### Measured PQ vs. Strict-Classical Micro-Benchmarks
+Measured on Linux x64 (Ryzen 9 5900X, OpenSSL 4.1.1, Release, 10 warmup + 50 timed iterations, median latency and managed allocations per op on a small clinical XML envelope with `#Element` encryption):
+
+| Operation | `.NET 10.0.16` Median (µs) | `.NET 10.0.16` Alloc (B) | `.NET 11.0.1` Median (µs) | `.NET 11.0.1` Alloc (B) |
+| --- | ---: | ---: | ---: | ---: |
+| Sign `RSA-PSS-3072/SHA-384` | `1,492.3` | `12,352` | `1,475.4` | `12,336` |
+| Verify `RSA-PSS-3072/SHA-384` | `252.9` | `7,792` | `199.5` | `7,760` |
+| Sign `ECDSA-P384/SHA-384` | `356.6` | `10,376` | `462.2` | `10,312` |
+| Verify `ECDSA-P384/SHA-384` | `576.9` | `5,056` | `588.5` | `5,024` |
+| Sign **`ML-DSA-65/SHA-384`** | **`924.7`** | `34,616` | **`679.7`** | `34,616` |
+| Verify **`ML-DSA-65/SHA-384`** | **`457.3`** | `29,512` | **`317.3`** | `29,016` |
+| Sign **`ML-DSA-87/SHA-384`** | **`825.9`** | `44,680` | **`797.8`** | `44,680` |
+| Verify **`ML-DSA-87/SHA-384`** | **`588.2`** | `38,464` | **`415.6`** | `37,968` |
+| Encrypt `RSA-OAEP-3072 + AES-256-GCM` | `144.6` | `13,216` | `149.0` | `13,216` |
+| Decrypt `RSA-OAEP-3072 + AES-256-GCM` | `1,445.7` | `3,496` | `1,462.3` | `3,504` |
+| Encrypt `ECDH-ES-P384/HKDF-SHA384 + AES-256-GCM` | `824.5` | `12,928` | `750.1` | `11,256` |
+| Decrypt `ECDH-ES-P384/HKDF-SHA384 + AES-256-GCM` | `591.5` | `5,608` | `593.5` | `3,960` |
+| Encrypt **`ML-KEM-768/HKDF-SHA384 + AES-256-GCM`** | **`128.5`** | `14,064` | **`113.4`** | `12,640` |
+| Decrypt **`ML-KEM-768/HKDF-SHA384 + AES-256-GCM`** | **`139.6`** | `5,464` | **`111.1`** | `4,040` |
+| Encrypt **`ML-KEM-1024/HKDF-SHA384 + AES-256-GCM`** | **`133.8`** | `15,832` | **`118.8`** | `14,408` |
+| Decrypt **`ML-KEM-1024/HKDF-SHA384 + AES-256-GCM`** | **`151.0`** | `5,968` | **`119.5`** | `4,544` |
+
+---
+
 ## Rolling Deprecation Architecture & Post-Quantum Trajectory
 
 To transition from classical asymmetric cryptography to a post-quantum-only core without rewriting the XMLDSig / XML Encryption engine, algorithms follow a 4-stage per-profile lifecycle:

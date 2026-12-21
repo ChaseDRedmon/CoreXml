@@ -29,9 +29,17 @@ internal static class As4ReceiptSignatureHelper
         XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
         XmlSignatureProfile profile = pMode.SecurityProfile.SignatureProfile;
 
-        string sigAlgUri = XmlSecurityAlgorithmUris.GetUri(pMode.SignatureAlgorithm);
-        if (!profile.IsSignatureAlgorithmAllowed(sigAlgUri, out XmlSignatureAlgorithm sigAlg))
+        string sigAlgUri = profile.CryptoProviders.TryGetSignatureProvider(profile.OutboundSignatureAlgorithmUri, out IXmlSignatureAlgorithmProvider? customSigProv) && customSigProv is not null
+            ? profile.OutboundSignatureAlgorithmUri
+            : XmlSecurityAlgorithmUris.GetUri(pMode.SignatureAlgorithm);
+        XmlSignatureAlgorithm sigAlg = default;
+        if (!profile.IsSignatureAlgorithmUriAllowed(sigAlgUri) ||
+            (customSigProv is null && !profile.IsSignatureAlgorithmAllowed(sigAlgUri, out sigAlg)))
+        {
             throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_RECEIPT_SIG_ALG_DISALLOWED");
+        }
+        if (customSigProv is not null && !customSigProv.IsSupportedOnCurrentPlatform(sigAlgUri))
+            throw As4Exception.Create(As4FailureKind.UnsupportedProvider, "AS4_UNSUPPORTED_PROVIDER_SIGNATURE");
 
         string digestAlgUri = XmlSecurityAlgorithmUris.GetUri(pMode.DigestAlgorithm);
         string c14nAlgUri = XmlSecurityAlgorithmUris.GetUri(pMode.CanonicalizationAlgorithm);
@@ -92,7 +100,27 @@ internal static class As4ReceiptSignatureHelper
             throw As4SecurityProfile.MapSecurityException(ex);
         }
 
-        byte[] sigBytes = SignBytes(canonicalSignedInfo, sigAlg, credentials, profile, customProvider);
+        byte[] sigBytes;
+        if (customSigProv is not null)
+        {
+            try
+            {
+                customSigProv.ValidateSigningKey(sigAlgUri, credentials, profile.KeyConstraints);
+                sigBytes = customSigProv.Sign(canonicalSignedInfo, sigAlgUri, credentials);
+            }
+            catch (XmlSecurityException ex)
+            {
+                throw As4SecurityProfile.MapSecurityException(ex);
+            }
+            catch (CryptographicException ex)
+            {
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGN_FAILED", ex);
+            }
+        }
+        else
+        {
+            sigBytes = SignBytes(canonicalSignedInfo, sigAlg, credentials, profile, customProvider);
+        }
         byte[] sigXml = BuildSignatureElementUtf8(signedInfoUtf8, sigBytes, credentials.Certificate, limits);
         return SpliceIntoSecurity(soapEnvelopeUtf8, sigXml);
     }
@@ -127,11 +155,29 @@ internal static class As4ReceiptSignatureHelper
         if (!profile.IsCanonicalizationAlgorithmAllowed(c14nUri, out XmlCanonicalizationAlgorithm c14nAlg))
             throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_C14N");
 
-        if (!profile.IsSignatureAlgorithmAllowed(sigAlgUri, out XmlSignatureAlgorithm sigAlg))
+        if (!profile.IsSignatureAlgorithmUriAllowed(sigAlgUri))
             throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_SIG_ALG");
 
-        if (sigAlg == XmlSignatureAlgorithm.Ed25519 && (customProvider is null || !customProvider.Supports(sigAlg)))
-            throw As4Exception.Create(As4FailureKind.UnsupportedProvider, "AS4_UNSUPPORTED_PROVIDER_SIGNATURE");
+        IXmlSignatureAlgorithmProvider? customSigProv = null;
+        XmlSignatureAlgorithm? builtInSigAlg = null;
+        XmlSignatureAlgorithm sigAlg = default;
+        if (profile.CryptoProviders.TryGetSignatureProvider(sigAlgUri, out customSigProv) && customSigProv is not null)
+        {
+            if (!customSigProv.IsSupportedOnCurrentPlatform(sigAlgUri))
+                throw As4Exception.Create(As4FailureKind.UnsupportedProvider, "AS4_UNSUPPORTED_PROVIDER_SIGNATURE");
+            if (!customSigProv.IsSignatureLengthValid(sigAlgUri, signatureValue.Length, profile.KeyConstraints))
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNATURE_INVALID");
+        }
+        else if (profile.IsSignatureAlgorithmAllowed(sigAlgUri, out sigAlg))
+        {
+            builtInSigAlg = sigAlg;
+            if (sigAlg == XmlSignatureAlgorithm.Ed25519 && (customProvider is null || !customProvider.Supports(sigAlg)))
+                throw As4Exception.Create(As4FailureKind.UnsupportedProvider, "AS4_UNSUPPORTED_PROVIDER_SIGNATURE");
+        }
+        else
+        {
+            throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_SIG_ALG");
+        }
 
         // Ensure exact expected reference set (#messaging, #body, and #timestamp if present).
         var expectedSelectors = new Dictionary<string, XmlTargetSelector>(3, StringComparer.Ordinal)
@@ -188,12 +234,15 @@ internal static class As4ReceiptSignatureHelper
         {
             X509Certificate2 candidate = candidates[i];
             if (candidate is null) continue;
-            var evalCtx = new XmlSignerEvaluationContext(candidate, sigAlgUri, sigAlg, profile.KeyConstraints, profile.CryptoProviders);
+            var evalCtx = new XmlSignerEvaluationContext(candidate, sigAlgUri, builtInSigAlg, profile.KeyConstraints, profile.CryptoProviders);
             XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
             if (!decision.IsTrusted || decision.Signer is null)
                 continue;
 
-            if (VerifyBytes(canonicalSignedInfo, signatureValue, sigAlg, candidate, profile.MinimumRsaKeySizeBits, customProvider))
+            bool validSig = customSigProv is not null
+                ? customSigProv.Verify(canonicalSignedInfo, signatureValue, sigAlgUri, candidate)
+                : VerifyBytes(canonicalSignedInfo, signatureValue, sigAlg, candidate, profile.MinimumRsaKeySizeBits, customProvider);
+            if (validSig)
             {
                 verifiedSigner = decision.Signer;
                 break;

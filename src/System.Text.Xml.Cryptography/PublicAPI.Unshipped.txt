@@ -946,3 +946,54 @@ static System.Text.Xml.Cryptography.XmlSignatureProfile.EnvelopedStrictClassical
 static System.Text.Xml.Cryptography.XmlSignatureProfile.MultiReferenceStrictClassicalExcC14nV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.XmlSigningCredentials.FromKeyHandle(object! privateKeyHandle, string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlSigningCredentials!
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.AllowsSignatureMethodParameters(string! algorithmUri) -> bool
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.IsSignatureLengthValid(string! algorithmUri, int signatureByteLength, System.Text.Xml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> bool
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.Sign(System.ReadOnlySpan<byte> canonicalSignedInfo, string! algorithmUri, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> byte[]!
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlAlgorithmUri>!
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.Supports(string! algorithmUri) -> bool
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.ValidateSigningKey(string! algorithmUri, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> void
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.ValidateVerificationKey(string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, System.Text.Xml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> System.Text.Xml.Cryptography.XmlTrustDecision!
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.Verify(System.ReadOnlySpan<byte> canonicalSignedInfo, System.ReadOnlySpan<byte> signatureBytes, string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! signerCertificate, System.Text.Xml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> bool
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.XmlMlDsaSignatureProvider(System.Collections.Generic.IEnumerable<string!>! allowedAlgorithmUris) -> void
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.Mode.get -> System.Text.Xml.Cryptography.XmlKeyManagementMode
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlAlgorithmUri>!
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.Supports(string! algorithmUri) -> bool
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.UnwrapKey(System.Text.Xml.Cryptography.XmlEncryptedKeyWireData! wireData, System.Text.Xml.Cryptography.XmlEncryptedKeyHint hint, System.Text.Xml.Cryptography.IXmlKeyMaterialResolver! keyResolver, System.Span<byte> cekDestination, System.Text.Xml.Cryptography.XmlKeyManagementContext! context) -> string!
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.WrapKey(System.ReadOnlySpan<byte> cek, string! algorithmUri, System.Text.Xml.Cryptography.XmlEncryptionRecipient! recipient, System.Text.Xml.Cryptography.XmlKeyManagementContext! context) -> System.Text.Xml.Cryptography.XmlWrappedKeyResult!
+[STXPQC001]System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.XmlMlKemKeyManagementProvider(System.Collections.Generic.IEnumerable<string!>! allowedAlgorithmUris, System.Security.Cryptography.HashAlgorithmName hkdfHash = default(System.Security.Cryptography.HashAlgorithmName)) -> void
+[STXPQC001]const System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.MaxContextBytes = 255 -> int
+[STXPQC001]const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.MlDsa44 = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44" -> string!
+[STXPQC001]const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.MlDsa65 = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65" -> string!
+[STXPQC001]const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.MlDsa87 = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87" -> string!
+[STXPQC001]const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.MlKem1024 = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024" -> string!
+[STXPQC001]const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.MlKem512 = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-512" -> string!
+[STXPQC001]const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.MlKem768 = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768" -> string!
+[STXPQC001]const System.Text.Xml.Cryptography.XmlSecurityAlgorithmUris.XmlDsigMore2026Namespace = "http://www.w3.org/2026/08/xmldsig-more#" -> string!
+[STXPQC001]static System.Text.Xml.Cryptography.StaticKeyMaterialResolver.FromMlKem(System.Security.Cryptography.MLKem! privateKey, string! keyId = "default", System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.StaticKeyMaterialResolver!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlCryptoProviderCapabilities.EnsureMlDsaSupported() -> void
+[STXPQC001]static System.Text.Xml.Cryptography.XmlCryptoProviderCapabilities.EnsureMlKemSupported() -> void
+[STXPQC001]static System.Text.Xml.Cryptography.XmlCryptoProviderCapabilities.IsMlDsaSupported.get -> bool
+[STXPQC001]static System.Text.Xml.Cryptography.XmlCryptoProviderCapabilities.IsMlKemSupported.get -> bool
+[STXPQC001]static System.Text.Xml.Cryptography.XmlEncryptionProfile.Cnsa20V1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlEncryptionProfile.DetachedCnsa20V1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlEncryptionProfile.DetachedPostQuantumV1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlEncryptionProfile.PostQuantumV1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlEncryptionProfile.TransitionPostQuantumStrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlEncryptionRecipient.FromMlKem(System.Security.Cryptography.MLKem! publicKey, string? keyName = null, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlEncryptionRecipient!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.Cnsa20.get -> System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.Default.get -> System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider.PostQuantumDefault.get -> System.Text.Xml.Cryptography.XmlMlDsaSignatureProvider!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.Cnsa20.get -> System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.Default.get -> System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider.PostQuantumDefault.get -> System.Text.Xml.Cryptography.XmlMlKemKeyManagementProvider!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlSignatureProfile.Cnsa20V1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlSignatureProfile.MultiReferenceCnsa20V1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlSignatureProfile.MultiReferencePostQuantumV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlSignatureProfile.PostQuantumV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlSignatureProfile.TransitionPostQuantumStrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.Cryptography.XmlSigningCredentials.FromMlDsa(System.Security.Cryptography.MLDsa! privateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> System.Text.Xml.Cryptography.XmlSigningCredentials!
+System.Text.Xml.Cryptography.XmlSigningOptions.WithLimits(System.Text.Xml.Cryptography.XmlSecurityLimits! limits) -> System.Text.Xml.Cryptography.XmlSigningOptions!

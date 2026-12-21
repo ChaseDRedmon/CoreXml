@@ -169,6 +169,33 @@ public static class Saml2EncryptedAssertionProcessor
         return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
     }
 
+    /// <summary>
+    /// Decrypts <c>samlp:Response/saml:EncryptedAssertion</c> using an algorithm-agnostic <see cref="IXmlKeyMaterialResolver"/>
+    /// (for example, post-quantum <c>ML-KEM-768/1024</c>), then verifies the inner signed <c>saml:Assertion</c> strictly from the decrypted authenticated bytes.
+    /// </summary>
+    public static Saml2VerifiedAssertion DecryptAndVerifyAssertion(
+        ReadOnlySpan<byte> responseXml,
+        IXmlKeyMaterialResolver keyMaterialResolver,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlDecryptionOptions? decryptionOptions = null,
+        Saml2VerificationOptions? verificationOptions = null)
+    {
+        ArgumentNullException.ThrowIfNull(keyMaterialResolver);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
+        XmlDecryptionOptions effectiveDecrypt = decryptionOptions ?? new XmlDecryptionOptions
+        {
+            Profile = Saml2EncryptionProfiles.Aes256GcmRsaOaepStrictClassicalV1,
+            Limits = effectiveVerify.Limits.ToXmlSecurityLimits(),
+        };
+
+        ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
+
+        using DecryptedXmlResult decrypted = DecryptWithKeyMaterial(responseXml, keyMaterialResolver, effectiveDecrypt);
+        return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
+    }
+
     private static void ValidateEncryptedResponseStructure(ReadOnlySpan<byte> responseXml, Saml2Limits limits)
     {
         Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(responseXml, limits);
@@ -203,6 +230,21 @@ public static class Saml2EncryptedAssertionProcessor
     private static DecryptedXmlResult DecryptWithEcdh(
         ReadOnlySpan<byte> responseXml,
         IXmlKeyAgreementDecryptionKeyResolver resolver,
+        XmlDecryptionOptions options)
+    {
+        try
+        {
+            return XmlEncryption.Decrypt(responseXml, EncryptedAssertionDataSelector, resolver, options);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw Saml2Exception.FromXmlSecurity(ex);
+        }
+    }
+
+    private static DecryptedXmlResult DecryptWithKeyMaterial(
+        ReadOnlySpan<byte> responseXml,
+        IXmlKeyMaterialResolver resolver,
         XmlDecryptionOptions options)
     {
         try

@@ -101,6 +101,21 @@ public sealed class XmlEncryptionRecipient
             keyAlgorithmUri: algorithmUri);
     }
 
+    /// <summary>Creates a recipient backed by a borrowed <see cref="MLKem"/> public key handle.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlEncryptionRecipient FromMlKem(MLKem publicKey, string? keyName = null, X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(publicKey);
+        string uri = publicKey.Algorithm == MLKemAlgorithm.MLKem512
+            ? XmlSecurityAlgorithmUris.MlKem512
+            : publicKey.Algorithm == MLKemAlgorithm.MLKem768
+                ? XmlSecurityAlgorithmUris.MlKem768
+                : publicKey.Algorithm == MLKemAlgorithm.MLKem1024
+                    ? XmlSecurityAlgorithmUris.MlKem1024
+                    : throw new ArgumentException($"Unsupported ML-KEM algorithm '{publicKey.Algorithm.Name}'.", nameof(publicKey));
+        return FromKeyHandle(publicKey, uri, keyName, certificate);
+    }
+
     /// <summary>Creates a recipient backed by a borrowed <see cref="X509Certificate2"/> public key.</summary>
     public static XmlEncryptionRecipient FromCertificate(X509Certificate2 certificate, string? keyName = null)
     {

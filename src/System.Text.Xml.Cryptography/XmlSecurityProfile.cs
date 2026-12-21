@@ -391,6 +391,141 @@ public sealed class XmlSignatureProfile
         securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
         lifecycleStage: XmlCryptoLifecycleStage.Active);
 
+#pragma warning disable STXPQC001 // Draft PQ wire presets are themselves marked [Experimental("STXPQC001")].
+    /// <summary>CNSA 2.0 enveloped XMLDSig profile: <c>ML-DSA-87</c> exclusively with <c>SHA-384/512</c> digests and Exclusive C14N 1.0.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile Cnsa20V1 { get; } = new(
+        name: "stx-xmldsig-enveloped-cnsa20/v1",
+        allowedSignatureAlgorithms: [],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false,
+        allowDetachedReferences: false,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+
+    /// <summary>Post-quantum enveloped XMLDSig profile: <c>ML-DSA-65</c> and <c>ML-DSA-87</c> with <c>SHA-384/512</c> digests.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile PostQuantumV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-pq/v1",
+        allowedSignatureAlgorithms: [],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false,
+        allowDetachedReferences: false,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa65,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+
+    /// <summary>Transition enveloped XMLDSig profile: outbound <c>ML-DSA-87</c>; inbound <c>ML-DSA-65/87</c> or strict classical (<c>RSA >= 3072</c>, <c>P-384/P-521</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile TransitionPostQuantumStrictClassicalV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-transition-pq-strict-classical/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false,
+        allowDetachedReferences: false,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+        allowedSignatureAlgorithmUris:
+        [
+            XmlSecurityAlgorithmUris.MlDsa87,
+            XmlSecurityAlgorithmUris.MlDsa65,
+            XmlSecurityAlgorithmUris.RsaPssSha384,
+            XmlSecurityAlgorithmUris.RsaPssSha512,
+            XmlSecurityAlgorithmUris.EcdsaSha384,
+            XmlSecurityAlgorithmUris.EcdsaSha512,
+            XmlSecurityAlgorithmUris.RsaSha384,
+            XmlSecurityAlgorithmUris.RsaSha512,
+        ],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+
+    /// <summary>CNSA 2.0 multi-reference XMLDSig profile: <c>ML-DSA-87</c> exclusively with <c>SHA-384/512</c> digests.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile MultiReferenceCnsa20V1 { get; } = new(
+        name: "stx-xmldsig-multiref-cnsa20/v1",
+        allowedSignatureAlgorithms: [],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+
+    /// <summary>Post-quantum multi-reference XMLDSig profile: <c>ML-DSA-65/87</c> with <c>SHA-384/512</c> digests.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile MultiReferencePostQuantumV1 { get; } = new(
+        name: "stx-xmldsig-multiref-pq/v1",
+        allowedSignatureAlgorithms: [],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa65,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+#pragma warning restore STXPQC001
+
     /// <summary>Gets the versioned profile identifier.</summary>
     public string Name { get; }
 
@@ -622,6 +757,17 @@ public sealed class XmlSignatureProfile
         string? outboundDigestAlgorithmUri = null)
     {
         ArgumentNullException.ThrowIfNull(providers);
+        XmlCryptoProviderSet merged = CryptoProviders.Merge(providers);
+        string? effectiveOutSig = outboundSignatureAlgorithmUri ?? (allowedSignatureAlgorithmUris is null ? OutboundSignatureAlgorithmUri : null);
+        XmlAlgorithmSecurityTier tier = SecurityTier;
+        XmlCryptoLifecycleStage stage = LifecycleStage;
+        if ((outboundSignatureAlgorithmUri is not null || allowedSignatureAlgorithmUris is not null) &&
+            effectiveOutSig is not null &&
+            merged.TryGetDescriptor(effectiveOutSig, out XmlAlgorithmUri desc))
+        {
+            tier = desc.SecurityTier;
+            stage = desc.LifecycleStage;
+        }
         return new XmlSignatureProfile(
             Name,
             _allowedSignatureAlgorithms,
@@ -637,13 +783,13 @@ public sealed class XmlSignatureProfile
             AllowDetachedReferences,
             AllowContentIdReferences,
             KeyConstraints,
-            CryptoProviders.Merge(providers),
+            merged,
             allowedSignatureAlgorithmUris ?? _allowedSignatureAlgorithmUris,
             allowedDigestAlgorithmUris ?? _allowedDigestAlgorithmUris,
-            outboundSignatureAlgorithmUri ?? (allowedSignatureAlgorithmUris is null ? OutboundSignatureAlgorithmUri : null),
+            effectiveOutSig,
             outboundDigestAlgorithmUri ?? (allowedDigestAlgorithmUris is null ? OutboundDigestAlgorithmUri : null),
-            SecurityTier,
-            LifecycleStage);
+            tier,
+            stage);
     }
 
     /// <summary>Returns a new <see cref="XmlSignatureProfile"/> enforcing the specified <see cref="XmlKeyConstraintPolicy"/>.</summary>
@@ -1006,6 +1152,104 @@ public sealed class XmlEncryptionProfile
         securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
         lifecycleStage: XmlCryptoLifecycleStage.Active);
 
+#pragma warning disable STXPQC001 // Draft PQ wire presets are themselves marked [Experimental("STXPQC001")].
+    /// <summary>CNSA 2.0 XML Encryption profile: <c>AES-256-GCM</c> + <c>ML-KEM-1024</c> + <c>HKDF-SHA384</c> + <c>AES-256-KW</c>.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlEncryptionProfile Cnsa20V1 { get; } = new(
+        name: "stx-xmlenc-cnsa20/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [],
+        minimumRsaKeySizeBits: 3072,
+        allowElementReplacement: true,
+        allowContentReplacement: true,
+        allowDetachedCipherReference: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithKeyManagementProvider(XmlMlKemKeyManagementProvider.Cnsa20),
+        allowedKeyManagementAlgorithmUris: [XmlSecurityAlgorithmUris.MlKem1024],
+        outboundKeyManagementAlgorithmUri: XmlSecurityAlgorithmUris.MlKem1024,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+
+    /// <summary>Post-quantum XML Encryption profile: <c>AES-256-GCM</c> + <c>ML-KEM-768/1024</c> + <c>HKDF-SHA384</c> + <c>AES-256-KW</c>.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlEncryptionProfile PostQuantumV1 { get; } = new(
+        name: "stx-xmlenc-pq/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [],
+        minimumRsaKeySizeBits: 3072,
+        allowElementReplacement: true,
+        allowContentReplacement: true,
+        allowDetachedCipherReference: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithKeyManagementProvider(XmlMlKemKeyManagementProvider.PostQuantumDefault),
+        allowedKeyManagementAlgorithmUris: [XmlSecurityAlgorithmUris.MlKem768, XmlSecurityAlgorithmUris.MlKem1024],
+        outboundKeyManagementAlgorithmUri: XmlSecurityAlgorithmUris.MlKem768,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+
+    /// <summary>Transition XML Encryption profile: outbound <c>ML-KEM-1024</c>; inbound <c>ML-KEM-768/1024</c> or strict classical (<c>RSA-OAEP >= 3072</c>, <c>ECDH-ES P-384/P-521</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlEncryptionProfile TransitionPostQuantumStrictClassicalV1 { get; } = new(
+        name: "stx-xmlenc-transition-pq-strict-classical/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms:
+        [
+            XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256,
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap,
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap,
+        ],
+        minimumRsaKeySizeBits: 3072,
+        allowElementReplacement: true,
+        allowContentReplacement: true,
+        allowDetachedCipherReference: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithKeyManagementProvider(XmlMlKemKeyManagementProvider.PostQuantumDefault),
+        allowedKeyManagementAlgorithmUris:
+        [
+            XmlSecurityAlgorithmUris.MlKem1024,
+            XmlSecurityAlgorithmUris.MlKem768,
+            XmlSecurityAlgorithmUris.RsaOaep11,
+            XmlSecurityAlgorithmUris.EcdhEs,
+        ],
+        outboundKeyManagementAlgorithmUri: XmlSecurityAlgorithmUris.MlKem1024,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+
+    /// <summary>Detached CNSA 2.0 XML Encryption profile: <c>AES-256-GCM</c> + <c>ML-KEM-1024</c> + <c>HKDF-SHA384</c> + <c>AES-256-KW</c>.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlEncryptionProfile DetachedCnsa20V1 { get; } = new(
+        name: "stx-xmlenc-detached-cnsa20/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [],
+        minimumRsaKeySizeBits: 3072,
+        allowElementReplacement: false,
+        allowContentReplacement: false,
+        allowDetachedCipherReference: true,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithKeyManagementProvider(XmlMlKemKeyManagementProvider.Cnsa20),
+        allowedKeyManagementAlgorithmUris: [XmlSecurityAlgorithmUris.MlKem1024],
+        outboundKeyManagementAlgorithmUri: XmlSecurityAlgorithmUris.MlKem1024,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+
+    /// <summary>Detached post-quantum XML Encryption profile: <c>AES-256-GCM</c> + <c>ML-KEM-768/1024</c> + <c>HKDF-SHA384</c> + <c>AES-256-KW</c>.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlEncryptionProfile DetachedPostQuantumV1 { get; } = new(
+        name: "stx-xmlenc-detached-pq/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [],
+        minimumRsaKeySizeBits: 3072,
+        allowElementReplacement: false,
+        allowContentReplacement: false,
+        allowDetachedCipherReference: true,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        cryptoProviders: XmlCryptoProviderSet.Empty.WithKeyManagementProvider(XmlMlKemKeyManagementProvider.PostQuantumDefault),
+        allowedKeyManagementAlgorithmUris: [XmlSecurityAlgorithmUris.MlKem768, XmlSecurityAlgorithmUris.MlKem1024],
+        outboundKeyManagementAlgorithmUri: XmlSecurityAlgorithmUris.MlKem768,
+        securityTier: XmlAlgorithmSecurityTier.PostQuantum,
+        lifecycleStage: XmlCryptoLifecycleStage.Preview);
+#pragma warning restore STXPQC001
+
     /// <summary>Gets the versioned profile identifier.</summary>
     public string Name { get; }
 
@@ -1174,6 +1418,17 @@ public sealed class XmlEncryptionProfile
         string? outboundKeyManagementAlgorithmUri = null)
     {
         ArgumentNullException.ThrowIfNull(providers);
+        XmlCryptoProviderSet merged = CryptoProviders.Merge(providers);
+        string? effectiveOutKm = outboundKeyManagementAlgorithmUri ?? (allowedKeyManagementAlgorithmUris is null ? OutboundKeyManagementAlgorithmUri : null);
+        XmlAlgorithmSecurityTier tier = SecurityTier;
+        XmlCryptoLifecycleStage stage = LifecycleStage;
+        if ((outboundKeyManagementAlgorithmUri is not null || allowedKeyManagementAlgorithmUris is not null) &&
+            effectiveOutKm is not null &&
+            merged.TryGetDescriptor(effectiveOutKm, out XmlAlgorithmUri kmDesc))
+        {
+            tier = kmDesc.SecurityTier;
+            stage = kmDesc.LifecycleStage;
+        }
         return new XmlEncryptionProfile(
             Name,
             _allowedContentEncryptionAlgorithms,
@@ -1183,13 +1438,13 @@ public sealed class XmlEncryptionProfile
             AllowContentReplacement,
             AllowDetachedCipherReference,
             KeyConstraints,
-            CryptoProviders.Merge(providers),
+            merged,
             allowedContentEncryptionAlgorithmUris ?? _allowedContentEncryptionAlgorithmUris,
             allowedKeyManagementAlgorithmUris ?? _allowedKeyManagementAlgorithmUris,
             outboundContentEncryptionAlgorithmUri ?? (allowedContentEncryptionAlgorithmUris is null ? OutboundContentEncryptionAlgorithmUri : null),
-            outboundKeyManagementAlgorithmUri ?? (allowedKeyManagementAlgorithmUris is null ? OutboundKeyManagementAlgorithmUri : null),
-            SecurityTier,
-            LifecycleStage);
+            effectiveOutKm,
+            tier,
+            stage);
     }
 
     /// <summary>Returns a new <see cref="XmlEncryptionProfile"/> enforcing the specified <see cref="XmlKeyConstraintPolicy"/>.</summary>

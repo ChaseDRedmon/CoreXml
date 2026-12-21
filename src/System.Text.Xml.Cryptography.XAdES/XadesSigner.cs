@@ -390,7 +390,8 @@ public static class XadesSigner
                 signedPropsId,
                 signedPropsDigest,
                 c14nAlg,
-                limits);
+                limits,
+                options.SignatureAlgorithmUri);
 
             byte[] canonicalSignedInfo;
             if (options.Packaging == XadesPackaging.Enveloped)
@@ -439,8 +440,22 @@ public static class XadesSigner
                     cancellationToken);
             }
 
-            // 5. Sign canonical SignedInfo (RSA-PKCS1 / RSA-PSS / ECDSA IEEE P1363).
-            byte[] sigBytes = SignXmlDsig(canonicalSignedInfo, sigAlg, credentials, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+            // 5. Sign canonical SignedInfo (RSA-PKCS1 / RSA-PSS / ECDSA IEEE P1363 / URI-keyed provider).
+            byte[] sigBytes;
+            if (!string.IsNullOrEmpty(options.SignatureAlgorithmUri) &&
+                options.CryptoProviders.TryGetSignatureProvider(options.SignatureAlgorithmUri, out IXmlSignatureAlgorithmProvider? customSigProv) &&
+                customSigProv is not null)
+            {
+                if (!customSigProv.IsSupportedOnCurrentPlatform(options.SignatureAlgorithmUri))
+                    throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_SIGNATURE", "The registered signature algorithm provider is not supported on the current platform.");
+                var keyPolicy = new XmlKeyConstraintPolicy(options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+                customSigProv.ValidateSigningKey(options.SignatureAlgorithmUri, credentials, keyPolicy);
+                sigBytes = customSigProv.Sign(canonicalSignedInfo, options.SignatureAlgorithmUri, credentials);
+            }
+            else
+            {
+                sigBytes = SignXmlDsig(canonicalSignedInfo, sigAlg, credentials, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+            }
 
             // 6. Emit final XAdES-B-B XML.
             byte[] finalSigXml = BuildProvisionalSignatureDocument(
@@ -660,8 +675,21 @@ public static class XadesSigner
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid XAdES level.");
         if (!Enum.IsDefined(options.Packaging))
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid XAdES packaging mode.");
-        if (!XadesConstants.IsAllowedSignatureAlgorithm(options.SignatureAlgorithm))
+        if (options.SignatureAlgorithmUri is not null)
+        {
+            if (string.IsNullOrWhiteSpace(options.SignatureAlgorithmUri) ||
+                !options.CryptoProviders.TryGetSignatureProvider(options.SignatureAlgorithmUri, out IXmlSignatureAlgorithmProvider? prov) ||
+                prov is null)
+            {
+                throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_UNSUPPORTED_SIG_ALG", "Unsupported or unregistered SignatureAlgorithmUri.");
+            }
+            if (!prov.IsSupportedOnCurrentPlatform(options.SignatureAlgorithmUri))
+                throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_SIGNATURE", "The registered signature algorithm provider is not supported on the current platform.");
+        }
+        else if (!XadesConstants.IsAllowedSignatureAlgorithm(options.SignatureAlgorithm))
+        {
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_UNSUPPORTED_SIG_ALG", "Unsupported or disallowed signature algorithm.");
+        }
         if (!XadesConstants.IsAllowedDigestAlgorithm(options.DigestAlgorithm))
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm.");
         if (!XadesConstants.IsAllowedCanonicalizationAlgorithm(options.CanonicalizationAlgorithm))
@@ -782,7 +810,8 @@ public static class XadesSigner
         string signedPropertiesId,
         ReadOnlySpan<byte> signedPropertiesDigest,
         XmlCanonicalizationAlgorithm signedPropsC14nAlg,
-        XadesLimits limits)
+        XadesLimits limits,
+        string? signatureAlgorithmUri = null)
     {
         var buf = new ArrayBufferWriter<byte>(512);
         var opts = new XmlWriterOptions
@@ -806,7 +835,8 @@ public static class XadesSigner
                 targetReferences,
                 signedPropertiesId,
                 signedPropertiesDigest,
-                signedPropsC14nAlg);
+                signedPropsC14nAlg,
+                signatureAlgorithmUri);
             w.Complete();
         }
         return buf.WrittenSpan.ToArray();

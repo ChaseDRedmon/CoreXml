@@ -434,6 +434,12 @@ public sealed class XadesSigningOptions
     /// <summary>Gets or initializes the signature algorithm (default <see cref="XmlSignatureAlgorithm.RsaSha256"/>).</summary>
     public XmlSignatureAlgorithm SignatureAlgorithm { get; init; } = XmlSignatureAlgorithm.RsaSha256;
 
+    /// <summary>Gets or initializes an optional URI-keyed signature algorithm (for example, ML-DSA). Overrides <see cref="SignatureAlgorithm"/> when set.</summary>
+    public string? SignatureAlgorithmUri { get; init; }
+
+    /// <summary>Gets or initializes the optional per-profile URI-keyed cryptographic provider set.</summary>
+    public XmlCryptoProviderSet CryptoProviders { get; init; } = XmlCryptoProviderSet.Empty;
+
     /// <summary>Gets or initializes the reference and <c>SigningCertificateV2</c> digest algorithm (default <see cref="XmlDigestAlgorithm.Sha256"/>).</summary>
     public XmlDigestAlgorithm DigestAlgorithm { get; init; } = XmlDigestAlgorithm.Sha256;
 
@@ -509,6 +515,27 @@ public sealed class XadesSigningOptions
             AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
         };
 
+#pragma warning disable STXPQC001
+    /// <summary>Creates CNSA 2.0 XAdES signing options (<c>ML-DSA-87</c>, <c>SHA-384</c> digest).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XadesSigningOptions CreateCnsa20(
+        XadesLevel level = XadesLevel.BaselineB,
+        XadesPackaging packaging = XadesPackaging.Enveloped,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha384,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments) =>
+        new()
+        {
+            Level = level,
+            Packaging = packaging,
+            SignatureAlgorithmUri = XmlSecurityAlgorithmUris.MlDsa87,
+            CryptoProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+            DigestAlgorithm = digestAlgorithm,
+            CanonicalizationAlgorithm = canonicalizationAlgorithm,
+            MinimumRsaKeySizeBits = 3072,
+            AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+        };
+#pragma warning restore STXPQC001
+
     /// <summary>Gets or initializes bounded XAdES resource limits.</summary>
     public XadesLimits Limits
     {
@@ -579,6 +606,36 @@ public sealed class XadesVerificationOptions
         MinimumRsaKeySizeBits = 3072,
         AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
     };
+
+#pragma warning disable STXPQC001
+    /// <summary>Gets CNSA 2.0 <see cref="XadesVerificationOptions"/> (<c>ML-DSA-87</c>, <c>SHA-384/512</c> digests).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XadesVerificationOptions Cnsa20 { get; } = new()
+    {
+        AllowedSignatureAlgorithmUris = [XmlSecurityAlgorithmUris.MlDsa87],
+        CryptoProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+        AllowedDigestAlgorithms = [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        MinimumRsaKeySizeBits = 3072,
+        AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+    };
+
+    /// <summary>Gets post-quantum <see cref="XadesVerificationOptions"/> (<c>ML-DSA-65/87</c>, <c>SHA-384/512</c> digests).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XadesVerificationOptions PostQuantum { get; } = new()
+    {
+        AllowedSignatureAlgorithmUris = [XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87],
+        CryptoProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+        AllowedDigestAlgorithms = [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        MinimumRsaKeySizeBits = 3072,
+        AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+    };
+#pragma warning restore STXPQC001
+
+    /// <summary>Gets or initializes optional URI-keyed signature algorithm allowlist (for example, ML-DSA). When set, overrides <see cref="AllowedSignatureAlgorithms"/>.</summary>
+    public IReadOnlyList<string>? AllowedSignatureAlgorithmUris { get; init; }
+
+    /// <summary>Gets or initializes the optional per-profile URI-keyed cryptographic provider set.</summary>
+    public XmlCryptoProviderSet CryptoProviders { get; init; } = XmlCryptoProviderSet.Empty;
 
     /// <summary>Gets or initializes the allowlisted NIST elliptic curves for ECDSA verification (default P-256, P-384, P-521).</summary>
     public IReadOnlyList<XmlEcCurve> AllowedEcCurves { get; init; } = XmlKeyConstraintPolicy.Default.AllowedEcCurves;

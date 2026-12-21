@@ -248,6 +248,62 @@ public sealed class SoapAttachmentSecurityProfile
         SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
         WsSecurityProtectionMode.SignThenEncrypt);
 
+#pragma warning disable STXPQC001
+    /// <summary>CNSA 2.0 multi-reference attachment XMLDSig profile (<c>ML-DSA-87</c>, <c>SHA-384/512</c>, <c>wsu:Id</c>, <c>cid:</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile AttachmentSignatureCnsa20V1 { get; } = AttachmentSignatureStrictClassicalV1.WithCryptoProviders(
+        XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87);
+
+    /// <summary>Post-quantum multi-reference attachment XMLDSig profile (<c>ML-DSA-65/87</c>, <c>SHA-384/512</c>, <c>wsu:Id</c>, <c>cid:</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile AttachmentSignaturePostQuantumV1 { get; } = AttachmentSignatureStrictClassicalV1.WithCryptoProviders(
+        XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa65);
+
+    /// <summary>CNSA 2.0 SwA 1.1.1 content-only signed profile (<c>ML-DSA-87</c>, <c>SHA-384/512</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static SoapAttachmentSecurityProfile SwaContentOnlySignedCnsa20V1 { get; } = new(
+        name: "stx-swa111-content-only-signed-cnsa20/v1",
+        model: SoapAttachmentSecurityModel.SwaContentOnly,
+        protectionMode: WsSecurityProtectionMode.SignedOnly,
+        encryptSoapBody: false,
+        protectedMimeHeaders: null,
+        soapProfile: new WsSecuritySoapProfile(
+            name: "stx-swa111-content-only-signed-cnsa20/v1/soap",
+            protectionMode: WsSecurityProtectionMode.SignedOnly,
+            requireActionHeader: true,
+            requireToHeader: true,
+            requireMessageIdHeader: true,
+            requireRelatesToHeader: false,
+            signRelatesToWhenPresent: true,
+            signatureProfile: AttachmentSignatureCnsa20V1,
+            encryptionProfile: XmlEncryptionProfile.Cnsa20V1),
+        attachmentEncryptionProfile: XmlEncryptionProfile.DetachedCnsa20V1);
+
+    /// <summary>CNSA 2.0 SwA 1.1.1 content-only sign-then-encrypt profile (<c>ML-DSA-87</c>, <c>ML-KEM-1024</c>, <c>AES-256-GCM</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static SoapAttachmentSecurityProfile SwaContentOnlySignThenEncryptCnsa20V1 { get; } = new(
+        name: "stx-swa111-content-only-sign-then-encrypt-cnsa20/v1",
+        model: SoapAttachmentSecurityModel.SwaContentOnly,
+        protectionMode: WsSecurityProtectionMode.SignThenEncrypt,
+        encryptSoapBody: false,
+        protectedMimeHeaders: null,
+        soapProfile: new WsSecuritySoapProfile(
+            name: "stx-swa111-content-only-sign-then-encrypt-cnsa20/v1/soap",
+            protectionMode: WsSecurityProtectionMode.SignedOnly,
+            requireActionHeader: true,
+            requireToHeader: true,
+            requireMessageIdHeader: true,
+            requireRelatesToHeader: false,
+            signRelatesToWhenPresent: true,
+            signatureProfile: AttachmentSignatureCnsa20V1,
+            encryptionProfile: XmlEncryptionProfile.Cnsa20V1),
+        attachmentEncryptionProfile: XmlEncryptionProfile.DetachedCnsa20V1);
+#pragma warning restore STXPQC001
+
     private static SoapAttachmentSecurityProfile CreateStrictClassical(
         string name,
         SoapAttachmentSecurityModel model,

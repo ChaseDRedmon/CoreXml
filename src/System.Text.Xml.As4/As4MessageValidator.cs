@@ -18,6 +18,9 @@ public sealed class As4ValidationOptions
     /// <summary>Gets or initializes the key agreement decryption key resolver (used for ECDH-ES / X25519 attachment decryption).</summary>
     public IXmlKeyAgreementDecryptionKeyResolver? KeyAgreementDecryptionKeyResolver { get; init; }
 
+    /// <summary>Gets or initializes an optional algorithm-agnostic key material resolver (used for post-quantum ML-KEM or custom key management providers).</summary>
+    public IXmlKeyMaterialResolver? KeyMaterialResolver { get; init; }
+
     /// <summary>Gets or initializes an optional bounded replay cache invoked only after signature verification succeeds.</summary>
     public IAs4ReplayCache? ReplayCache { get; init; }
 
@@ -332,13 +335,15 @@ public static class As4MessageValidator
                                 XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap or
                                 XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap;
 
-                            using DetachedDecryptedBinaryResult decResult = isKeyAgreement
-                                ? options.KeyAgreementDecryptionKeyResolver is not null
-                                    ? XmlEncryption.DecryptDetachedBinary(cipherBytes, encDesc, options.KeyAgreementDecryptionKeyResolver, decOpts)
-                                    : throw As4Exception.Create(As4FailureKind.DecryptionFailed, "AS4_MISSING_KEY_AGREEMENT_RESOLVER")
-                                : options.RsaDecryptionKeyResolver is not null
-                                    ? XmlEncryption.DecryptDetachedBinary(cipherBytes, encDesc, options.RsaDecryptionKeyResolver, decOpts)
-                                    : throw As4Exception.Create(As4FailureKind.DecryptionFailed, "AS4_MISSING_RSA_RESOLVER");
+                            using DetachedDecryptedBinaryResult decResult = options.KeyMaterialResolver is not null
+                                ? XmlEncryption.DecryptDetachedBinary(cipherBytes, encDesc, options.KeyMaterialResolver, decOpts)
+                                : isKeyAgreement
+                                    ? options.KeyAgreementDecryptionKeyResolver is not null
+                                        ? XmlEncryption.DecryptDetachedBinary(cipherBytes, encDesc, options.KeyAgreementDecryptionKeyResolver, decOpts)
+                                        : throw As4Exception.Create(As4FailureKind.DecryptionFailed, "AS4_MISSING_KEY_AGREEMENT_RESOLVER")
+                                    : options.RsaDecryptionKeyResolver is not null
+                                        ? XmlEncryption.DecryptDetachedBinary(cipherBytes, encDesc, options.RsaDecryptionKeyResolver, decOpts)
+                                        : throw As4Exception.Create(As4FailureKind.DecryptionFailed, "AS4_MISSING_RSA_RESOLVER");
 
                             decryptedBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
                             await decryptedBuffer.WriteAsync(decResult.Plaintext, cancellationToken).ConfigureAwait(false);

@@ -751,3 +751,12 @@ System.Text.Xml.Saml2.Saml2VerifiedResponse.Signer.init -> void
 static System.Text.Xml.Saml2.Saml2EncryptionProfiles.Aes256GcmEcdhEsHkdfSha384V1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
 static System.Text.Xml.Saml2.Saml2EncryptionProfiles.Aes256GcmRsaOaepStrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
 static System.Text.Xml.Saml2.Saml2SignatureProfiles.StrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.Saml2.Saml2EncryptionProfiles.Cnsa20V1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+[STXPQC001]static System.Text.Xml.Saml2.Saml2EncryptionProfiles.PostQuantumV1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+[STXPQC001]static System.Text.Xml.Saml2.Saml2SignatureProfiles.Cnsa20V1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.Saml2.Saml2SignatureProfiles.PostQuantumV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.Saml2.Saml2SignatureProfiles.TransitionPostQuantumStrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Saml2.Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(System.ReadOnlySpan<byte> responseXml, System.Text.Xml.Cryptography.IXmlKeyMaterialResolver! keyMaterialResolver, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.Cryptography.XmlDecryptionOptions? decryptionOptions = null, System.Text.Xml.Saml2.Saml2VerificationOptions? verificationOptions = null) -> System.Text.Xml.Saml2.Saml2VerifiedAssertion!
+static System.Text.Xml.Saml2.Saml2ProtocolVerifier.SignAssertion(System.ReadOnlySpan<byte> assertionXml, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Cryptography.XmlSigningOptions! options, System.Text.Xml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static System.Text.Xml.Saml2.Saml2ProtocolVerifier.SignResponse(System.ReadOnlySpan<byte> responseXml, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Cryptography.XmlSigningOptions! options, System.Text.Xml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static System.Text.Xml.Saml2.Saml2ProtocolVerifier.SignResponseAssertion(System.ReadOnlySpan<byte> responseXml, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Cryptography.XmlSigningOptions! options, System.Text.Xml.Saml2.Saml2Limits? limits = null) -> byte[]!
