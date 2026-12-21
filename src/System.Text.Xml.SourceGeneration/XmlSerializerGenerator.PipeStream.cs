@@ -95,10 +95,16 @@ public sealed partial class XmlSerializerGenerator
         bool supportIndentation,
         bool supportsUtf8Literals,
         string editionCheck,
-        string writeInteropCheck)
+        string writeInteropCheck,
+        bool canBufferWriter)
     {
         var streamable = ComputeStreamableModels(coreAssembly, module, writeModels);
-        if (streamable.Count == 0)
+        var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
+        var flatModels = canBufferWriter
+            ? writeModels.Where(m => !streamable.Contains(m) &&
+                CanEmitFlatSmallPipeCheck(coreAssembly, m, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default))).ToList()
+            : [];
+        if (streamable.Count == 0 && flatModels.Count == 0)
             return;
 
         var streamableList = writeModels.Where(m => streamable.Contains(m)).ToList();
@@ -109,6 +115,12 @@ public sealed partial class XmlSerializerGenerator
             EmitPipeModelHelpers(b, w, coreAssembly, module, m, writeModels, streamable, nsModels, supportIndentation, supportsUtf8Literals);
         }
 
+        foreach (var m in flatModels)
+        {
+            if (HasFlatRuntimeCheck(coreAssembly, m, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)))
+                EmitFlatSmallPipeHelper(w, coreAssembly, m, writeSet, streamable);
+        }
+
         using (w.Method("public override bool TrySerializeAsync(global::System.Type type, global::System.Object? value, global::System.IO.Pipelines.PipeWriter destination, global::System.Threading.CancellationToken cancellationToken, out global::System.Threading.Tasks.Task? task)"))
         {
             w.WriteThrowIfNull("destination");
@@ -116,8 +128,11 @@ public sealed partial class XmlSerializerGenerator
                 .Append(editionCheck).Append(writeInteropCheck)
                 .Append(supportIndentation ? "" : "Options.WriteIndented || ")
                 .AppendLine("Options.IgnoreReferenceCycles || Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { task = null; return false; }");
-            w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never;");
-            w.WriteLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
+            if (streamableList.Count > 0)
+            {
+                w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never;");
+                w.WriteLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
+            }
 
             foreach (var m in streamableList)
             {
@@ -157,8 +172,203 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
 
+            foreach (var m in flatModels)
+            {
+                var full = ModelSymbolCache.Get(m).FullyQualifiedName;
+                var simple = FastMethodName(m);
+                bool hasCheck = HasFlatRuntimeCheck(coreAssembly, m, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default));
+                using (w.If($"type == typeof({full})"))
+                {
+                    w.WriteLine($"var __v = value as {full};");
+                    w.WriteLine($"if (__v is null || ((global::System.Object)__v).GetType() != typeof({full})) {{ task = null; return false; }}");
+                    using (w.If("!Options.WriteIndented && Options.DefaultBufferSize >= 4096"))
+                    {
+                        using (w.If("cancellationToken.IsCancellationRequested"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromCanceled(cancellationToken);");
+                            w.WriteReturn("true");
+                        }
+                        using (w.Try())
+                        {
+                            string condition = hasCheck
+                                ? $"__IsSmallPipeFlat_{simple}(__v) && TrySerialize(type, value, destination)"
+                                : "TrySerialize(type, value, destination)";
+                            using (w.If(condition))
+                            {
+                                w.WriteLine("task = global::System.Text.Xml.Internal.PipeStreamingHelper.FlushFinalTask(destination, cancellationToken);");
+                                w.WriteReturn("true");
+                            }
+                        }
+                        using (w.Catch("global::System.Exception __ex"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromException(__ex);");
+                            w.WriteReturn("true");
+                        }
+                    }
+                    w.WriteLine("task = null;");
+                    w.WriteReturn("false");
+                }
+            }
+
             w.WriteLine("task = null;");
             w.WriteReturn("false");
+        }
+    }
+
+    private static bool CanEmitFlatSmallPipeCheck(
+        IAssemblySymbol coreAssembly,
+        INamedTypeSymbol m,
+        HashSet<INamedTypeSymbol> writeSet,
+        HashSet<INamedTypeSymbol> streamable,
+        HashSet<INamedTypeSymbol> visiting)
+    {
+        if (!visiting.Add(m))
+            return false;
+        try
+        {
+            foreach (var p in Properties(m))
+            {
+                var kind = GetKind(coreAssembly, p);
+                if (kind is null)
+                    continue;
+                if (!string.Equals(kind, "Element", StringComparison.Ordinal) &&
+                    !string.Equals(kind, "Attribute", StringComparison.Ordinal) &&
+                    !string.Equals(kind, "Text", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                var t = UnwrapNullable(coreAssembly, p.Type);
+                if (IsFlatBoundedScalar(coreAssembly, t) ||
+                    t.SpecialType == SpecialType.System_String ||
+                    IsPipeByteArrayProperty(coreAssembly, p))
+                {
+                    continue;
+                }
+
+                if (t is INamedTypeSymbol nested && writeSet.Contains(nested) && !streamable.Contains(nested))
+                {
+                    if (!CanEmitFlatSmallPipeCheck(coreAssembly, nested, writeSet, streamable, visiting))
+                        return false;
+                    continue;
+                }
+
+                return false;
+            }
+            return true;
+        }
+        finally
+        {
+            visiting.Remove(m);
+        }
+    }
+
+    private static bool IsFlatBoundedScalar(IAssemblySymbol coreAssembly, ITypeSymbol t)
+    {
+        switch (t.SpecialType)
+        {
+            case SpecialType.System_Boolean:
+            case SpecialType.System_Char:
+            case SpecialType.System_SByte:
+            case SpecialType.System_Byte:
+            case SpecialType.System_Int16:
+            case SpecialType.System_UInt16:
+            case SpecialType.System_Int32:
+            case SpecialType.System_UInt32:
+            case SpecialType.System_Int64:
+            case SpecialType.System_UInt64:
+            case SpecialType.System_Single:
+            case SpecialType.System_Double:
+            case SpecialType.System_Decimal:
+                return true;
+        }
+
+        return t is INamedTypeSymbol named &&
+            (named.TypeKind == TypeKind.Enum || CoreAssemblyCache.Get(coreAssembly).IsExtendedFastScalar(named));
+    }
+
+    private static bool HasFlatRuntimeCheck(
+        IAssemblySymbol coreAssembly,
+        INamedTypeSymbol m,
+        HashSet<INamedTypeSymbol> writeSet,
+        HashSet<INamedTypeSymbol> streamable,
+        HashSet<INamedTypeSymbol> visiting)
+    {
+        if (!visiting.Add(m))
+            return false;
+        try
+        {
+            foreach (var p in Properties(m))
+            {
+                var kind = GetKind(coreAssembly, p);
+                if (!string.Equals(kind, "Element", StringComparison.Ordinal) &&
+                    !string.Equals(kind, "Attribute", StringComparison.Ordinal) &&
+                    !string.Equals(kind, "Text", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var t = UnwrapNullable(coreAssembly, p.Type);
+                if (IsPipeByteArrayProperty(coreAssembly, p) || t.SpecialType == SpecialType.System_String)
+                    return true;
+                if (t is INamedTypeSymbol nested && writeSet.Contains(nested) && !streamable.Contains(nested) &&
+                    HasFlatRuntimeCheck(coreAssembly, nested, writeSet, streamable, visiting))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            visiting.Remove(m);
+        }
+    }
+
+    private static void EmitFlatSmallPipeHelper(
+        SourceWriter w,
+        IAssemblySymbol coreAssembly,
+        INamedTypeSymbol m,
+        HashSet<INamedTypeSymbol> writeSet,
+        HashSet<INamedTypeSymbol> streamable)
+    {
+        var full = ModelSymbolCache.Get(m).FullyQualifiedName;
+        var simple = FastMethodName(m);
+        using (w.Method($"private static bool __IsSmallPipeFlat_{simple}({full} o)"))
+        {
+            foreach (var p in Properties(m))
+            {
+                var kind = GetKind(coreAssembly, p);
+                if (!string.Equals(kind, "Element", StringComparison.Ordinal) &&
+                    !string.Equals(kind, "Attribute", StringComparison.Ordinal) &&
+                    !string.Equals(kind, "Text", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var prop = Escape(p.Name);
+                var t = UnwrapNullable(coreAssembly, p.Type);
+                if (IsPipeByteArrayProperty(coreAssembly, p))
+                {
+                    w.WriteLine($"if (o.{prop} is {{ Length: > 3072 }}) return false;");
+                }
+                else if (t.SpecialType == SpecialType.System_String)
+                {
+                    w.WriteLine($"if (o.{prop} is {{ Length: > 4096 }}) return false;");
+                }
+                else if (t is INamedTypeSymbol nested && writeSet.Contains(nested) && !streamable.Contains(nested) &&
+                    HasFlatRuntimeCheck(coreAssembly, nested, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)))
+                {
+                    var nestedSimple = FastMethodName(nested);
+                    if (nested.IsValueType && IsNullableValueType(p.Type))
+                        w.WriteLine($"if (o.{prop}.HasValue && !__IsSmallPipeFlat_{nestedSimple}(o.{prop}.GetValueOrDefault())) return false;");
+                    else if (nested.IsValueType)
+                        w.WriteLine($"if (!__IsSmallPipeFlat_{nestedSimple}(o.{prop})) return false;");
+                    else
+                        w.WriteLine($"if (o.{prop} is not null && !__IsSmallPipeFlat_{nestedSimple}(o.{prop})) return false;");
+                }
+            }
+            w.WriteReturn("true");
         }
     }
 
