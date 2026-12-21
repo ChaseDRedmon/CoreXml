@@ -16,18 +16,7 @@ public static class FastScalar
     public static bool TryParseBoolean(string text, out bool value)
     {
         ArgumentNullException.ThrowIfNull(text);
-        switch (text.AsSpan().Trim(" \t\r\n"))
-        {
-            case "true" or "1":
-                value = true;
-                return true;
-            case "false" or "0":
-                value = false;
-                return true;
-            default:
-                value = false;
-                return false;
-        }
+        return XmlScalar.TryParseBoolean(text.AsSpan().Trim(" \t\r\n"), out value);
     }
 
     public static bool ParseBoolean(string text) => Scalar.ParseBoolean(text);

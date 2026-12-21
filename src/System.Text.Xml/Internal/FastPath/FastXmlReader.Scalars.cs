@@ -115,7 +115,7 @@ public ref partial struct FastXmlReader
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
         {
-            if (Utf8XmlPrimitives.TryParseXmlBoolean(s, out value))
+            if (XmlScalar.TryParseBoolean(s, out value))
                 return true;
         }
         else if (status == SimpleReadStatus.UseTextFallback)
@@ -134,7 +134,7 @@ public ref partial struct FastXmlReader
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
         {
-            if (Utf8XmlPrimitives.TryParseXmlDouble(s, out value))
+            if (XmlScalar.TryParseDouble(s, out value))
                 return true;
         }
         else if (status == SimpleReadStatus.UseTextFallback)
@@ -156,7 +156,7 @@ public ref partial struct FastXmlReader
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
         {
-            if (Utf8XmlPrimitives.TryParseXmlSingle(s, out value))
+            if (XmlScalar.TryParseSingle(s, out value))
                 return true;
         }
         else if (status == SimpleReadStatus.UseTextFallback)
@@ -178,7 +178,7 @@ public ref partial struct FastXmlReader
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
         {
-            if (Utf8XmlPrimitives.TryParseXmlDecimal(s, out value))
+            if (XmlScalar.TryParseDecimal(s, out value))
                 return true;
         }
         else if (status == SimpleReadStatus.UseTextFallback)
