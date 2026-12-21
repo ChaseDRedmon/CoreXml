@@ -60,11 +60,17 @@ internal static class WsdlParsingSupport
 
         try
         {
-            if (resolver.TryResolveUriBytes(targetUri, out ReadOnlyMemory<byte> uriBytes, out _))
-                return uriBytes;
+            CatalogResolutionStatus status = resolver.ResolveUriOrSystemBytes(targetUri, out ReadOnlyMemory<byte> mappedBytes, out _);
+            if (status == CatalogResolutionStatus.Resolved)
+                return mappedBytes;
 
-            if (resolver.TryResolveSystemBytes(targetUri, out ReadOnlyMemory<byte> sysBytes, out _))
-                return sysBytes;
+            if (status == CatalogResolutionStatus.MappedNotFound)
+            {
+                throw new WsdlException(
+                    $"Catalog-mapped WSDL import '{targetUri}' was not found.",
+                    WsdlFailureKind.ExternalResolutionFailed,
+                    targetUri);
+            }
 
             string effective = ResolveRelativeVirtualUri(baseUri, targetUri);
             return resolver.ResolveResource(effective);
@@ -364,14 +370,28 @@ internal static class WsdlParsingSupport
 
         try
         {
-            if (resolver.TryResolveUriBytes(schemaLocation, out bytes, out _))
+            CatalogResolutionStatus status = resolver.ResolveUriOrSystemBytes(schemaLocation, out bytes, out _);
+            if (status == CatalogResolutionStatus.Resolved)
                 return true;
 
-            if (resolver.TryResolveSystemBytes(schemaLocation, out bytes, out _))
-                return true;
+            if (status == CatalogResolutionStatus.MappedNotFound)
+            {
+                bytes = default;
+                return false;
+            }
 
-            if (!string.IsNullOrEmpty(targetNamespace) && resolver.TryResolveUriBytes(targetNamespace, out bytes, out _))
-                return true;
+            if (!string.IsNullOrEmpty(targetNamespace))
+            {
+                CatalogResolutionStatus nsStatus = resolver.ResolveUriBytes(targetNamespace, out bytes, out _);
+                if (nsStatus == CatalogResolutionStatus.Resolved)
+                    return true;
+
+                if (nsStatus == CatalogResolutionStatus.MappedNotFound)
+                {
+                    bytes = default;
+                    return false;
+                }
+            }
 
             string relative = ResolveRelativeVirtualUri(baseUri, schemaLocation);
             if (!relative.Contains("://", StringComparison.Ordinal))

@@ -32,9 +32,13 @@ internal static class Wsdl11Parser
         ReadOnlyMemory<byte> bytes;
         try
         {
-            bytes = resolver.TryResolveUriBytes(wsdlUri, out ReadOnlyMemory<byte> mapped, out _)
-                ? mapped
-                : resolver.ResolveResource(wsdlUri);
+            CatalogResolutionStatus status = resolver.ResolveUriOrSystemBytes(wsdlUri, out ReadOnlyMemory<byte> mapped, out _);
+            if (status == CatalogResolutionStatus.Resolved)
+                bytes = mapped;
+            else if (status == CatalogResolutionStatus.MappedNotFound)
+                throw new WsdlException($"Catalog-mapped WSDL '{wsdlUri}' was not found.", WsdlFailureKind.ExternalResolutionFailed, wsdlUri);
+            else
+                bytes = resolver.ResolveResource(wsdlUri);
         }
         catch (XmlCatalogException ex)
         {

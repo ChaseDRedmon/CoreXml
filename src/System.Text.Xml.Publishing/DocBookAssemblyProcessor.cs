@@ -280,7 +280,7 @@ public static class DocBookAssemblyProcessor
 
                     try
                     {
-                        if (!resolver.TryResolveUriBytes(norm, out _, out _))
+                        if (resolver.ResolveUriOrSystemBytes(norm, out _, out _) != CatalogResolutionStatus.Resolved)
                         {
                             diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "DOCBOOK_ASSEMBLY_MISSING_RESOURCE", $"Assembly resource '{id}' fileref '{fileref}' could not be resolved offline.", id));
                         }

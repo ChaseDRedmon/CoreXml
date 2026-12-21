@@ -647,6 +647,61 @@ public sealed class PublishingTests
         // DTD refused.
         byte[] dtdBook = "<!DOCTYPE book [<!ENTITY x \"bad\">]><book xmlns=\"http://docbook.org/ns/docbook\"><title>&x;</title></book>"u8.ToArray();
         Assert.Throws<PublishingException>(() => DocBookAssemblyProcessor.Process(dtdBook, resolver));
+
+        // MappedNotFound fails closed without falling through to <system>; NotMapped falls through to <system>.
+        const string fbCatalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <system systemId="chapters/sys-ch1.xml" uri="chapters/ch1.xml"/>
+              <uri name="chapters/broken.xml" uri="chapters/missing.xml"/>
+              <system systemId="chapters/broken.xml" uri="chapters/ch1.xml"/>
+              <system systemId="sys-map.ditamap" uri="maps/ok.ditamap"/>
+              <uri name="broken-map.ditamap" uri="maps/missing.ditamap"/>
+              <system systemId="broken-map.ditamap" uri="maps/ok.ditamap"/>
+            </catalog>
+            """;
+        var fbFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["chapters/ch1.xml"] = "<chapter xmlns=\"http://docbook.org/ns/docbook\"><title>Intro</title><para>Hello.</para></chapter>"u8.ToArray(),
+            ["maps/ok.ditamap"] = "<map title=\"OK\"/>"u8.ToArray(),
+        };
+        var fbRequested = new List<string>();
+        var fbRestricted = new CatalogRestrictedResolver(
+            XmlCatalog.Parse(fbCatalogXml),
+            k =>
+            {
+                fbRequested.Add(k);
+                return fbFiles.TryGetValue(k, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null;
+            });
+        var fbInclude = new CatalogIncludeResolver(fbRestricted);
+
+        byte[] sysAssembly = """
+            <assembly xmlns="http://docbook.org/ns/docbook" version="5.2">
+              <resources><resource xml:id="r1" fileref="chapters/sys-ch1.xml"/></resources>
+              <structure><module resourceref="r1"/></structure>
+            </assembly>
+            """u8.ToArray();
+        Assert.True(DocBookAssemblyProcessor.Process(sysAssembly, fbInclude).IsValid);
+
+        fbRequested.Clear();
+        byte[] brokenAssembly = """
+            <assembly xmlns="http://docbook.org/ns/docbook" version="5.2">
+              <resources><resource xml:id="r1" fileref="chapters/broken.xml"/></resources>
+              <structure><module resourceref="r1"/></structure>
+            </assembly>
+            """u8.ToArray();
+        DocBookProcessResult brokenRes = DocBookAssemblyProcessor.Process(brokenAssembly, fbInclude);
+        Assert.False(brokenRes.IsValid);
+        Assert.Contains(brokenRes.Diagnostics, d => string.Equals(d.Code, "DOCBOOK_ASSEMBLY_MISSING_RESOURCE", StringComparison.Ordinal));
+        Assert.Equal(["chapters/missing.xml"], fbRequested);
+
+        var dita = new DitaMapResolver(fbRestricted);
+        DitaResolvedMap sysMap = dita.Resolve("sys-map.ditamap");
+        Assert.Equal("OK", sysMap.Title);
+
+        fbRequested.Clear();
+        PublishingException ditaEx = Assert.Throws<PublishingException>(() => dita.Resolve("broken-map.ditamap"));
+        Assert.Equal(PublishingFailureKind.UnresolvedReference, ditaEx.FailureKind);
+        Assert.Equal(["maps/missing.ditamap"], fbRequested);
     }
 
     [Fact]

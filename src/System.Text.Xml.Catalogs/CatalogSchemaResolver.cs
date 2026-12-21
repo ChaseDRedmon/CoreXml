@@ -45,17 +45,22 @@ public sealed class CatalogSchemaResolver : IXmlSchemaResolver
     {
         if (!string.IsNullOrEmpty(schemaLocation))
         {
-            if (_resolver.TryResolveUriBytes(schemaLocation, out ReadOnlyMemory<byte> bytes, out _))
+            CatalogResolutionStatus locationStatus = _resolver.ResolveUriOrSystemBytes(schemaLocation, out ReadOnlyMemory<byte> bytes, out _);
+            if (locationStatus == CatalogResolutionStatus.Resolved)
                 return bytes;
 
-            if (_resolver.TryResolveSystemBytes(schemaLocation, out bytes, out _))
-                return bytes;
+            if (locationStatus == CatalogResolutionStatus.MappedNotFound)
+                return null;
         }
 
         if (!string.IsNullOrEmpty(targetNamespace))
         {
-            if (_resolver.TryResolveUriBytes(targetNamespace, out ReadOnlyMemory<byte> bytes, out _))
+            CatalogResolutionStatus nsStatus = _resolver.ResolveUriBytes(targetNamespace, out ReadOnlyMemory<byte> bytes, out _);
+            if (nsStatus == CatalogResolutionStatus.Resolved)
                 return bytes;
+
+            if (nsStatus == CatalogResolutionStatus.MappedNotFound)
+                return null;
 
             if (_resolver.TryResolvePublicBytes(targetNamespace, out bytes, out _))
                 return bytes;

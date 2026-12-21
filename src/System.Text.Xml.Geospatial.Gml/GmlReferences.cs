@@ -138,7 +138,8 @@ public sealed class GmlReferenceResolver
             resolvedUri = null;
             return false;
         }
-        return _options.CatalogResolver.TryResolveUriBytes(uri, out bytes, out resolvedUri);
+        return _options.CatalogResolver.ResolveUriOrSystemBytes(uri, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved
+            && resolvedUri is not null;
     }
 
     /// <summary>
