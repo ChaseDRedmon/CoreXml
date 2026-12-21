@@ -622,6 +622,188 @@ public static class Iso20022EnvelopeReader
 
     private sealed class EnvelopeScanState : IDisposable
     {
+        private enum KnownElement : byte
+        {
+            Other = 0,
+            // Non-critical structural & context elements
+            AppHdr,
+            Document,
+            Signature,
+            CdtTrfTxInf,
+            Ntry,
+            Tx,
+            Fr,
+            To,
+            GrpHdr,
+            Purp,
+            CtgyPurp,
+            Rsn,
+            ClrSysId,
+            Tp,
+            ChrgsInf,
+            Chrg,
+            ChrgTp,
+            AdrLine,
+            // Contiguous range matching Iso20022Constants.DefaultCriticalElements (28 names)
+            BizMsgIdr,
+            MsgDefIdr,
+            BizSvc,
+            CreDt,
+            BICFI,
+            BIC,
+            Ccy,
+            InstdAmt,
+            IntrBkSttlmAmt,
+            Amt,
+            EqvtAmt,
+            CtrlSum,
+            IBAN,
+            Id,
+            EndToEndId,
+            TxId,
+            UETR,
+            InstrId,
+            MsgId,
+            NbOfTxs,
+            SttlmDt,
+            CreDtTm,
+            ReqdExctnDt,
+            ChrgBr,
+            LEI,
+            MmbId,
+            Cd,
+            Prtry,
+        }
+
+        private static bool IsDefaultCritical(KnownElement kind) => kind >= KnownElement.BizMsgIdr;
+
+        private static KnownElement ClassifyElement(ReadOnlySpan<byte> localName)
+        {
+            switch (localName.Length)
+            {
+                case 2:
+                    if (localName.SequenceEqual("Cd"u8)) return KnownElement.Cd;
+                    if (localName.SequenceEqual("Fr"u8)) return KnownElement.Fr;
+                    if (localName.SequenceEqual("Id"u8)) return KnownElement.Id;
+                    if (localName.SequenceEqual("To"u8)) return KnownElement.To;
+                    if (localName.SequenceEqual("Tp"u8)) return KnownElement.Tp;
+                    if (localName.SequenceEqual("Tx"u8)) return KnownElement.Tx;
+                    break;
+                case 3:
+                    if (localName.SequenceEqual("Amt"u8)) return KnownElement.Amt;
+                    if (localName.SequenceEqual("BIC"u8)) return KnownElement.BIC;
+                    if (localName.SequenceEqual("Ccy"u8)) return KnownElement.Ccy;
+                    if (localName.SequenceEqual("LEI"u8)) return KnownElement.LEI;
+                    if (localName.SequenceEqual("Rsn"u8)) return KnownElement.Rsn;
+                    break;
+                case 4:
+                    if (localName.SequenceEqual("Chrg"u8)) return KnownElement.Chrg;
+                    if (localName.SequenceEqual("IBAN"u8)) return KnownElement.IBAN;
+                    if (localName.SequenceEqual("Ntry"u8)) return KnownElement.Ntry;
+                    if (localName.SequenceEqual("Purp"u8)) return KnownElement.Purp;
+                    if (localName.SequenceEqual("TxId"u8)) return KnownElement.TxId;
+                    if (localName.SequenceEqual("UETR"u8)) return KnownElement.UETR;
+                    break;
+                case 5:
+                    if (localName.SequenceEqual("BICFI"u8)) return KnownElement.BICFI;
+                    if (localName.SequenceEqual("CreDt"u8)) return KnownElement.CreDt;
+                    if (localName.SequenceEqual("MmbId"u8)) return KnownElement.MmbId;
+                    if (localName.SequenceEqual("MsgId"u8)) return KnownElement.MsgId;
+                    if (localName.SequenceEqual("Prtry"u8)) return KnownElement.Prtry;
+                    break;
+                case 6:
+                    if (localName.SequenceEqual("AppHdr"u8)) return KnownElement.AppHdr;
+                    if (localName.SequenceEqual("BizSvc"u8)) return KnownElement.BizSvc;
+                    if (localName.SequenceEqual("ChrgBr"u8)) return KnownElement.ChrgBr;
+                    if (localName.SequenceEqual("ChrgTp"u8)) return KnownElement.ChrgTp;
+                    if (localName.SequenceEqual("GrpHdr"u8)) return KnownElement.GrpHdr;
+                    break;
+                case 7:
+                    if (localName.SequenceEqual("AdrLine"u8)) return KnownElement.AdrLine;
+                    if (localName.SequenceEqual("CreDtTm"u8)) return KnownElement.CreDtTm;
+                    if (localName.SequenceEqual("CtrlSum"u8)) return KnownElement.CtrlSum;
+                    if (localName.SequenceEqual("EqvtAmt"u8)) return KnownElement.EqvtAmt;
+                    if (localName.SequenceEqual("InstrId"u8)) return KnownElement.InstrId;
+                    if (localName.SequenceEqual("NbOfTxs"u8)) return KnownElement.NbOfTxs;
+                    if (localName.SequenceEqual("SttlmDt"u8)) return KnownElement.SttlmDt;
+                    break;
+                case 8:
+                    if (localName.SequenceEqual("ChrgsInf"u8)) return KnownElement.ChrgsInf;
+                    if (localName.SequenceEqual("ClrSysId"u8)) return KnownElement.ClrSysId;
+                    if (localName.SequenceEqual("CtgyPurp"u8)) return KnownElement.CtgyPurp;
+                    if (localName.SequenceEqual("Document"u8)) return KnownElement.Document;
+                    if (localName.SequenceEqual("InstdAmt"u8)) return KnownElement.InstdAmt;
+                    break;
+                case 9:
+                    if (localName.SequenceEqual("BizMsgIdr"u8)) return KnownElement.BizMsgIdr;
+                    if (localName.SequenceEqual("MsgDefIdr"u8)) return KnownElement.MsgDefIdr;
+                    if (localName.SequenceEqual("Signature"u8)) return KnownElement.Signature;
+                    break;
+                case 10:
+                    if (localName.SequenceEqual("EndToEndId"u8)) return KnownElement.EndToEndId;
+                    break;
+                case 11:
+                    if (localName.SequenceEqual("CdtTrfTxInf"u8)) return KnownElement.CdtTrfTxInf;
+                    if (localName.SequenceEqual("ReqdExctnDt"u8)) return KnownElement.ReqdExctnDt;
+                    break;
+                case 14:
+                    if (localName.SequenceEqual("IntrBkSttlmAmt"u8)) return KnownElement.IntrBkSttlmAmt;
+                    break;
+            }
+            return KnownElement.Other;
+        }
+
+        private static string GetKnownElementName(KnownElement kind) => kind switch
+        {
+            KnownElement.AppHdr => "AppHdr",
+            KnownElement.Document => "Document",
+            KnownElement.Signature => "Signature",
+            KnownElement.CdtTrfTxInf => "CdtTrfTxInf",
+            KnownElement.Ntry => "Ntry",
+            KnownElement.Tx => "Tx",
+            KnownElement.Fr => "Fr",
+            KnownElement.To => "To",
+            KnownElement.GrpHdr => "GrpHdr",
+            KnownElement.Purp => "Purp",
+            KnownElement.CtgyPurp => "CtgyPurp",
+            KnownElement.Rsn => "Rsn",
+            KnownElement.ClrSysId => "ClrSysId",
+            KnownElement.Tp => "Tp",
+            KnownElement.ChrgsInf => "ChrgsInf",
+            KnownElement.Chrg => "Chrg",
+            KnownElement.ChrgTp => "ChrgTp",
+            KnownElement.AdrLine => "AdrLine",
+            KnownElement.BizMsgIdr => "BizMsgIdr",
+            KnownElement.MsgDefIdr => "MsgDefIdr",
+            KnownElement.BizSvc => "BizSvc",
+            KnownElement.CreDt => "CreDt",
+            KnownElement.BICFI => "BICFI",
+            KnownElement.BIC => "BIC",
+            KnownElement.Ccy => "Ccy",
+            KnownElement.InstdAmt => "InstdAmt",
+            KnownElement.IntrBkSttlmAmt => "IntrBkSttlmAmt",
+            KnownElement.Amt => "Amt",
+            KnownElement.EqvtAmt => "EqvtAmt",
+            KnownElement.CtrlSum => "CtrlSum",
+            KnownElement.IBAN => "IBAN",
+            KnownElement.Id => "Id",
+            KnownElement.EndToEndId => "EndToEndId",
+            KnownElement.TxId => "TxId",
+            KnownElement.UETR => "UETR",
+            KnownElement.InstrId => "InstrId",
+            KnownElement.MsgId => "MsgId",
+            KnownElement.NbOfTxs => "NbOfTxs",
+            KnownElement.SttlmDt => "SttlmDt",
+            KnownElement.CreDtTm => "CreDtTm",
+            KnownElement.ReqdExctnDt => "ReqdExctnDt",
+            KnownElement.ChrgBr => "ChrgBr",
+            KnownElement.LEI => "LEI",
+            KnownElement.MmbId => "MmbId",
+            KnownElement.Cd => "Cd",
+            KnownElement.Prtry => "Prtry",
+            _ => string.Empty,
+        };
+
         private readonly Iso20022EnvelopeValidationOptions _options;
         private readonly Action<Iso20022TransactionSummary>? _onTransaction;
         private readonly bool _trackStructureOnly;
@@ -630,16 +812,21 @@ public static class Iso20022EnvelopeReader
         private readonly Utf8XmlNamespaceResolver _nsResolver = new();
         private readonly List<ElementFrame> _stack = new(16);
         private readonly ArrayBufferWriter<byte> _pendingPrefixBytes = new(32);
+        private readonly ArrayBufferWriter<byte> _pendingLocalBytes = new(32);
+        private byte[]? _unknownNameArena;
+        private int _unknownNameArenaUsed;
         private bool _inStartTag;
-        private string _pendingLocalName = string.Empty;
+        private KnownElement _pendingKind;
+        private bool _pendingHasLocalBytes;
         private string? _pendingIdValue;
         private string? _pendingCcyValue;
 
-        // Current text accumulator (bounded to prevent memory exhaustion on oversized elements)
+        // Current UTF-8 text accumulator (bounded to prevent memory exhaustion on oversized elements)
         private const int MaxElementTextChars = 256 * 1024;
-        private readonly StringBuilder _textBuffer = new(128);
+        private readonly ArrayBufferWriter<byte> _textUtf8 = new(128);
+        private int _textCharCount;
         private bool _fatal;
-        private bool _inCriticalElement;
+        private int _criticalDepthCount;
         private bool _inAppHdr;
         private bool _inDocument;
         private bool _inSignature;
@@ -721,7 +908,22 @@ public static class Iso20022EnvelopeReader
                         pfx.CopyTo(_pendingPrefixBytes.GetSpan(pfx.Length));
                         _pendingPrefixBytes.Advance(pfx.Length);
                     }
-                    _pendingLocalName = DecodeUtf8(reader.LocalNameSpan);
+                    ReadOnlySpan<byte> localSpan = reader.LocalNameSpan;
+                    _pendingKind = ClassifyElement(localSpan);
+                    _pendingLocalBytes.ResetWrittenCount();
+                    if (_pendingKind == KnownElement.Other || _stack.Count <= 1 || _options.AdditionalCriticalElements is { Count: > 0 })
+                    {
+                        if (!localSpan.IsEmpty)
+                        {
+                            localSpan.CopyTo(_pendingLocalBytes.GetSpan(localSpan.Length));
+                            _pendingLocalBytes.Advance(localSpan.Length);
+                        }
+                        _pendingHasLocalBytes = true;
+                    }
+                    else
+                    {
+                        _pendingHasLocalBytes = false;
+                    }
                     _pendingIdValue = null;
                     _pendingCcyValue = null;
                     break;
@@ -731,7 +933,7 @@ public static class Iso20022EnvelopeReader
                     ReadOnlySpan<byte> al = reader.LocalNameSpan;
                     if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> declaredPrefix))
                         _nsResolver.DeclareAttributeValue(declaredPrefix, ref reader);
-                    else if (ap.IsEmpty && al.SequenceEqual("Id"u8))
+                    else if (_stack.Count == 1 && ap.IsEmpty && al.SequenceEqual("Id"u8))
                         _pendingIdValue = reader.GetString();
                     else if (ap.IsEmpty && al.SequenceEqual("Ccy"u8))
                         _pendingCcyValue = reader.GetString();
@@ -745,19 +947,44 @@ public static class Iso20022EnvelopeReader
                 case XmlTokenType.CData:
                     if (!_inSignature && _stack.Count > 0)
                     {
-                        string chunk = reader.GetString();
-                        if (_textBuffer.Length + chunk.Length > MaxElementTextChars)
+                        if (!reader.ValueIsEscaped && !reader.HasValueSequence)
                         {
-                            AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "Element text exceeds maximum permitted length.");
-                            return;
+                            ReadOnlySpan<byte> span = reader.ValueSpan;
+                            int charCount = Ascii.IsValid(span) ? span.Length : Encoding.UTF8.GetCharCount(span);
+                            if (_textCharCount + charCount > MaxElementTextChars)
+                            {
+                                AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "Element text exceeds maximum permitted length.");
+                                return;
+                            }
+                            if (!span.IsEmpty)
+                            {
+                                span.CopyTo(_textUtf8.GetSpan(span.Length));
+                                _textUtf8.Advance(span.Length);
+                                _textCharCount += charCount;
+                            }
                         }
-                        _textBuffer.Append(chunk);
+                        else
+                        {
+                            string chunk = reader.GetString();
+                            if (_textCharCount + chunk.Length > MaxElementTextChars)
+                            {
+                                AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "Element text exceeds maximum permitted length.");
+                                return;
+                            }
+                            if (chunk.Length > 0)
+                            {
+                                int maxBytes = Encoding.UTF8.GetMaxByteCount(chunk.Length);
+                                int written = Encoding.UTF8.GetBytes(chunk, _textUtf8.GetSpan(maxBytes));
+                                _textUtf8.Advance(written);
+                                _textCharCount += chunk.Length;
+                            }
+                        }
                     }
                     break;
 
                 case XmlTokenType.Comment:
                 case XmlTokenType.ProcessingInstruction:
-                    if (_inCriticalElement)
+                    if (_criticalDepthCount > 0)
                     {
                         AddDiagnostic(
                             Iso20022ErrorCode.ForbiddenNodeInCriticalElement,
@@ -769,9 +996,44 @@ public static class Iso20022EnvelopeReader
             }
         }
 
+        private int AppendUnknownName(ReadOnlySpan<byte> utf8)
+        {
+            if (utf8.IsEmpty) return 0;
+            int offset = _unknownNameArenaUsed;
+            int needed = checked(offset + utf8.Length);
+            byte[]? arena = _unknownNameArena;
+            if (arena is null || arena.Length < needed)
+            {
+                int newSize = arena is null ? Math.Max(256, needed) : Math.Max(arena.Length * 2, needed);
+                byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
+                if (arena is not null)
+                {
+                    if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
+                    ArrayPool<byte>.Shared.Return(arena, clearArray: true);
+                }
+                arena = _unknownNameArena = next;
+            }
+            utf8.CopyTo(arena.AsSpan(offset));
+            _unknownNameArenaUsed = needed;
+            return offset;
+        }
+
+        private string GetPendingLocalNameString() =>
+            _pendingKind != KnownElement.Other
+                ? GetKnownElementName(_pendingKind)
+                : DecodeUtf8(_pendingLocalBytes.WrittenSpan);
+
+        private string GetFrameName(ElementFrame frame) =>
+            frame.Kind != KnownElement.Other
+                ? GetKnownElementName(frame.Kind)
+                : frame.NameLength == 0 || _unknownNameArena is null
+                    ? string.Empty
+                    : Encoding.UTF8.GetString(_unknownNameArena, frame.NameOffset, frame.NameLength);
+
         private void CommitStartTag()
         {
             _inStartTag = false;
+            KnownElement kind = _pendingKind;
             string? idValue = _pendingIdValue;
             string? ccyValue = _pendingCcyValue;
             _pendingIdValue = null;
@@ -788,22 +1050,35 @@ public static class Iso20022EnvelopeReader
                     _stack[depth - 1] = parent with { HasChildElements = true };
             }
 
-            bool isCritical = _options.IsCriticalElement(_pendingLocalName);
-            var frame = new ElementFrame(_pendingLocalName, ccyValue, isCritical, HasChildElements: false);
+            bool isCritical = IsDefaultCritical(kind);
+            if (!isCritical && _options.AdditionalCriticalElements is { Count: > 0 } extra)
+                isCritical = extra.Contains(GetPendingLocalNameString());
+
+            int nameOffset = -1;
+            int nameLength = 0;
+            if (kind == KnownElement.Other && _pendingHasLocalBytes)
+            {
+                ReadOnlySpan<byte> localSpan = _pendingLocalBytes.WrittenSpan;
+                nameLength = localSpan.Length;
+                nameOffset = AppendUnknownName(localSpan);
+            }
+
+            var frame = new ElementFrame(kind, nameOffset, nameLength, ccyValue, isCritical, HasChildElements: false);
             _stack.Add(frame);
-            _textBuffer.Clear();
+            _textUtf8.ResetWrittenCount();
+            _textCharCount = 0;
 
             if (isCritical)
-                _inCriticalElement = true;
+                _criticalDepthCount++;
 
             if (depth == 0)
             {
-                RootLocalName = _pendingLocalName;
+                RootLocalName = GetPendingLocalNameString();
                 RootNamespaceUri = nsUri;
             }
             else if (depth == 1)
             {
-                if (string.Equals(_pendingLocalName, Iso20022Constants.AppHdrElementName, StringComparison.Ordinal))
+                if (kind == KnownElement.AppHdr)
                 {
                     _appHdrCount++;
                     if (_appHdrCount > 1)
@@ -821,7 +1096,7 @@ public static class Iso20022EnvelopeReader
                             AddDiagnostic(Iso20022ErrorCode.UnsupportedAppHdrNamespace, "Unsupported <AppHdr> namespace (expected head.001.001.02, .03, or .04).");
                     }
                 }
-                else if (string.Equals(_pendingLocalName, Iso20022Constants.DocumentElementName, StringComparison.Ordinal))
+                else if (kind == KnownElement.Document)
                 {
                     _documentCount++;
                     if (_documentCount > 1)
@@ -850,7 +1125,7 @@ public static class Iso20022EnvelopeReader
                         }
                     }
                 }
-                else if (string.Equals(_pendingLocalName, "Signature", StringComparison.Ordinal) &&
+                else if (kind == KnownElement.Signature &&
                          string.Equals(nsUri, Iso20022Constants.XmlDsigNamespace, StringComparison.Ordinal))
                 {
                     SignatureCount++;
@@ -862,11 +1137,11 @@ public static class Iso20022EnvelopeReader
                 }
                 else
                 {
-                    AddDiagnostic(Iso20022ErrorCode.UnexpectedEnvelopeElement, $"Unexpected sibling element '{_pendingLocalName}' inside envelope root.");
+                    AddDiagnostic(Iso20022ErrorCode.UnexpectedEnvelopeElement, $"Unexpected sibling element '{GetPendingLocalNameString()}' inside envelope root.");
                 }
             }
             else if (_inDocument && !_inTransaction &&
-                     _pendingLocalName is "CdtTrfTxInf" or "Ntry" or "Tx")
+                     kind is KnownElement.CdtTrfTxInf or KnownElement.Ntry or KnownElement.Tx)
             {
                 _inTransaction = true;
                 _txDepth = depth;
@@ -884,14 +1159,13 @@ public static class Iso20022EnvelopeReader
 
             int topIdx = _stack.Count - 1;
             ElementFrame frame = _stack[topIdx];
-            string parentName = topIdx > 0 ? _stack[topIdx - 1].LocalName : string.Empty;
-            string grandParentName = topIdx > 1 ? _stack[topIdx - 2].LocalName : string.Empty;
-            string greatGrandParentName = topIdx > 2 ? _stack[topIdx - 3].LocalName : string.Empty;
+            KnownElement parentKind = topIdx > 0 ? _stack[topIdx - 1].Kind : KnownElement.Other;
+            KnownElement grandParentKind = topIdx > 1 ? _stack[topIdx - 2].Kind : KnownElement.Other;
+            KnownElement greatGrandParentKind = topIdx > 2 ? _stack[topIdx - 3].Kind : KnownElement.Other;
 
             if (!_inSignature && !_trackStructureOnly)
             {
-                string text = _textBuffer.Length > 0 ? _textBuffer.ToString() : string.Empty;
-                ValidateAndExtractLeaf(frame, parentName, grandParentName, greatGrandParentName, text);
+                ValidateAndExtractLeaf(frame, parentKind, grandParentKind, greatGrandParentKind, _textUtf8.WrittenSpan);
             }
 
             // Emit streaming transaction summary on close
@@ -921,47 +1195,40 @@ public static class Iso20022EnvelopeReader
                 _nsResolver.PopScope();
 
             _stack.RemoveAt(topIdx);
-            _textBuffer.Clear();
+            if (frame.NameOffset >= 0)
+                _unknownNameArenaUsed = frame.NameOffset;
+            _textUtf8.ResetWrittenCount();
+            _textCharCount = 0;
 
-            // Recompute _inCriticalElement
-            bool crit = false;
-            for (int i = 0; i < _stack.Count; i++)
-            {
-                if (_stack[i].IsCritical)
-                {
-                    crit = true;
-                    break;
-                }
-            }
-            _inCriticalElement = crit;
+            if (frame.IsCritical)
+                _criticalDepthCount--;
         }
 
         private void ValidateAndExtractLeaf(
             ElementFrame frame,
-            string parentName,
-            string grandParentName,
-            string greatGrandParentName,
-            string text)
+            KnownElement parentKind,
+            KnownElement grandParentKind,
+            KnownElement greatGrandParentKind,
+            ReadOnlySpan<byte> utf8Text)
         {
-            string local = frame.LocalName;
+            KnownElement kind = frame.Kind;
             bool isAmountElement = frame.CurrencyAttribute is not null ||
-                                   local is "InstdAmt" or "IntrBkSttlmAmt" or "CtrlSum" ||
-                                   (local is "Amt" or "EqvtAmt" && !frame.HasChildElements);
-            bool isDateElement = string.Equals(local, "CreDt", StringComparison.Ordinal) ||
-                                 string.Equals(local, "CreDtTm", StringComparison.Ordinal);
-            string? codeListName = _inDocument && string.Equals(local, "Cd", StringComparison.Ordinal)
-                ? parentName switch
+                                   kind is KnownElement.InstdAmt or KnownElement.IntrBkSttlmAmt or KnownElement.CtrlSum ||
+                                   (kind is KnownElement.Amt or KnownElement.EqvtAmt && !frame.HasChildElements);
+            bool isDateElement = kind is KnownElement.CreDt or KnownElement.CreDtTm;
+            string? codeListName = _inDocument && kind == KnownElement.Cd
+                ? parentKind switch
                 {
-                    "Purp" => Iso20022CodeListProvider.ExternalPurpose1Code,
-                    "CtgyPurp" => Iso20022CodeListProvider.ExternalCategoryPurpose1Code,
-                    "Rsn" => Iso20022CodeListProvider.ExternalReturnReason1Code,
-                    "ClrSysId" => Iso20022CodeListProvider.ExternalClearingSystemIdentification1Code,
-                    "Tp" when grandParentName is "ChrgsInf" or "Chrg" or "ChrgTp" ||
-                              greatGrandParentName is "ChrgsInf" => Iso20022CodeListProvider.ExternalChargeType1Code,
+                    KnownElement.Purp => Iso20022CodeListProvider.ExternalPurpose1Code,
+                    KnownElement.CtgyPurp => Iso20022CodeListProvider.ExternalCategoryPurpose1Code,
+                    KnownElement.Rsn => Iso20022CodeListProvider.ExternalReturnReason1Code,
+                    KnownElement.ClrSysId => Iso20022CodeListProvider.ExternalClearingSystemIdentification1Code,
+                    KnownElement.Tp when grandParentKind is KnownElement.ChrgsInf or KnownElement.Chrg or KnownElement.ChrgTp ||
+                                         greatGrandParentKind == KnownElement.ChrgsInf => Iso20022CodeListProvider.ExternalChargeType1Code,
                     _ => null,
                 }
                 : null;
-            bool isHeaderLeaf = _inAppHdr && local is "BizMsgIdr" or "MsgDefIdr" or "BizSvc" or "CreDt" or "BICFI";
+            bool isHeaderLeaf = _inAppHdr && kind is KnownElement.BizMsgIdr or KnownElement.MsgDefIdr or KnownElement.BizSvc or KnownElement.CreDt or KnownElement.BICFI;
 
             // Reject mixed content / unexpected child elements inside amount, date, header leaf, or code-list elements
             if (frame.HasChildElements && (isAmountElement || isDateElement || isHeaderLeaf || codeListName is not null))
@@ -970,21 +1237,24 @@ public static class Iso20022EnvelopeReader
                 return;
             }
 
-            if (text.Length == 0 && !isAmountElement && !isDateElement && !isHeaderLeaf && codeListName is null)
+            if (utf8Text.IsEmpty && !isAmountElement && !isDateElement && !isHeaderLeaf && codeListName is null)
                 return;
 
-            if (_options.ValidateCharacterSet && text.Length > 0)
+            if (_options.ValidateCharacterSet && !utf8Text.IsEmpty)
             {
-                bool allowMultiline = _options.AllowMultilineAddressFields && string.Equals(local, "AdrLine", StringComparison.Ordinal);
-                Iso20022CharsetValidationResult cs = Iso20022CharsetValidator.Validate(text, _options.CharacterSet, allowMultiline);
+                bool allowMultiline = _options.AllowMultilineAddressFields && kind == KnownElement.AdrLine;
+                Iso20022CharsetValidationResult cs = Iso20022CharsetValidator.Validate(utf8Text, _options.CharacterSet, allowMultiline);
                 if (!cs.IsValid)
                 {
+                    string badText = DecodeUtf8(utf8Text);
+                    Iso20022CharsetValidationResult charResult = Iso20022CharsetValidator.Validate(badText.AsSpan(), _options.CharacterSet, allowMultiline);
+                    if (charResult.IsValid) charResult = cs;
                     Diagnostics.Add(new Iso20022ValidationDiagnostic(
                         Iso20022ErrorCode.CharacterSetViolation,
-                        cs.ErrorMessage!,
+                        charResult.ErrorMessage!,
                         BuildCurrentPath(),
-                        cs.Position,
-                        cs.OffendingCodePoint));
+                        charResult.Position,
+                        charResult.OffendingCodePoint));
                     return;
                 }
             }
@@ -992,50 +1262,51 @@ public static class Iso20022EnvelopeReader
             // Extract & validate header fields
             if (_inAppHdr)
             {
-                switch (local)
+                switch (kind)
                 {
-                    case "BizMsgIdr":
+                    case KnownElement.BizMsgIdr:
                         if (_hasBizMsgIdr)
                         {
                             AddDiagnostic(Iso20022ErrorCode.DuplicateEnvelopeSection, "Duplicate <BizMsgIdr> element detected inside <AppHdr>.");
                             return;
                         }
                         _hasBizMsgIdr = true;
-                        _bizMsgIdr = text;
+                        _bizMsgIdr = DecodeUtf8(utf8Text);
                         break;
-                    case "MsgDefIdr":
+                    case KnownElement.MsgDefIdr:
                         if (_hasMsgDefIdr)
                         {
                             AddDiagnostic(Iso20022ErrorCode.DuplicateEnvelopeSection, "Duplicate <MsgDefIdr> element detected inside <AppHdr>.");
                             return;
                         }
                         _hasMsgDefIdr = true;
-                        _msgDefIdr = text;
+                        _msgDefIdr = DecodeUtf8(utf8Text);
                         break;
-                    case "BizSvc":
-                        _bizSvc = text;
+                    case KnownElement.BizSvc:
+                        _bizSvc = DecodeUtf8(utf8Text);
                         break;
-                    case "CreDt":
+                    case KnownElement.CreDt:
                         if (_hasCreDt)
                         {
                             AddDiagnostic(Iso20022ErrorCode.DuplicateEnvelopeSection, "Duplicate <CreDt> element detected inside <AppHdr>.");
                             return;
                         }
                         _hasCreDt = true;
-                        _rawCreDt = text;
+                        string creDtText = DecodeUtf8(utf8Text);
+                        _rawCreDt = creDtText;
                         if (_options.ValidateDateTimeTimezone)
                         {
-                            if (Iso20022DateTimeValidator.TryParseUtc(text, out DateTimeOffset utc, out Iso20022ValidationDiagnostic? err))
+                            if (Iso20022DateTimeValidator.TryParseUtc(creDtText, out DateTimeOffset utc, out Iso20022ValidationDiagnostic? err))
                                 _creDtUtc = utc;
                             else
                                 Diagnostics.Add(new Iso20022ValidationDiagnostic(err!.ErrorCode, err.Message, BuildCurrentPath()));
                         }
                         break;
-                    case "BICFI":
-                        if (HasAncestor("Fr"))
-                            _fromBic = text;
-                        else if (HasAncestor("To"))
-                            _toBic = text;
+                    case KnownElement.BICFI:
+                        if (HasAncestor(KnownElement.Fr))
+                            _fromBic = DecodeUtf8(utf8Text);
+                        else if (HasAncestor(KnownElement.To))
+                            _toBic = DecodeUtf8(utf8Text);
                         break;
                 }
                 return;
@@ -1044,29 +1315,30 @@ public static class Iso20022EnvelopeReader
             // Document fields
             if (_inDocument)
             {
-                if (string.Equals(parentName, "GrpHdr", StringComparison.Ordinal))
+                if (parentKind == KnownElement.GrpHdr)
                 {
-                    if (string.Equals(local, "MsgId", StringComparison.Ordinal))
+                    if (kind == KnownElement.MsgId)
                     {
-                        _grpMsgId = text;
+                        _grpMsgId = DecodeUtf8(utf8Text);
                     }
-                    else if (string.Equals(local, "CreDtTm", StringComparison.Ordinal) && _options.ValidateDateTimeTimezone)
+                    else if (kind == KnownElement.CreDtTm && _options.ValidateDateTimeTimezone)
                     {
-                        if (Iso20022DateTimeValidator.TryParseUtc(text, out DateTimeOffset utc, out Iso20022ValidationDiagnostic? err))
+                        if (Iso20022DateTimeValidator.TryParseUtc(DecodeUtf8(utf8Text), out DateTimeOffset utc, out Iso20022ValidationDiagnostic? err))
                             _grpCreDtTmUtc = utc;
                         else
                             Diagnostics.Add(new Iso20022ValidationDiagnostic(err!.ErrorCode, err.Message, BuildCurrentPath()));
                     }
                 }
-                else if (string.Equals(local, "CreDtTm", StringComparison.Ordinal) && _options.ValidateDateTimeTimezone)
+                else if (kind == KnownElement.CreDtTm && _options.ValidateDateTimeTimezone)
                 {
-                    if (!Iso20022DateTimeValidator.TryParseUtc(text, out _, out Iso20022ValidationDiagnostic? err))
+                    if (!Iso20022DateTimeValidator.TryParseUtc(DecodeUtf8(utf8Text), out _, out Iso20022ValidationDiagnostic? err))
                         Diagnostics.Add(new Iso20022ValidationDiagnostic(err!.ErrorCode, err.Message, BuildCurrentPath()));
                 }
 
                 // Exact decimal & currency validation on amount elements (including empty elements)
                 if (isAmountElement)
                 {
+                    string text = DecodeUtf8(utf8Text);
                     string ccyStr = frame.CurrencyAttribute ?? string.Empty;
                     if (_options.ValidateDecimals)
                     {
@@ -1088,21 +1360,22 @@ public static class Iso20022EnvelopeReader
                             Diagnostics.Add(new Iso20022ValidationDiagnostic(dec.ErrorCode, dec.ErrorMessage!, BuildCurrentPath()));
                     }
 
-                    if (_inTransaction && (local is "InstdAmt" or "IntrBkSttlmAmt" or "Amt"))
+                    if (_inTransaction && kind is KnownElement.InstdAmt or KnownElement.IntrBkSttlmAmt or KnownElement.Amt)
                     {
                         _txAmount = text;
                         _txCurrency = ccyStr;
                     }
                 }
-                else if (_inTransaction && string.Equals(local, "EndToEndId", StringComparison.Ordinal))
+                else if (_inTransaction && kind == KnownElement.EndToEndId)
                 {
-                    _txEndToEndId = text;
+                    _txEndToEndId = DecodeUtf8(utf8Text);
                 }
 
                 // External code list validation (including empty elements)
                 if (_options.ValidateCodeLists && codeListName is not null)
                 {
-                    if (string.Equals(parentName, "Purp", StringComparison.Ordinal) && _inTransaction)
+                    string text = DecodeUtf8(utf8Text);
+                    if (parentKind == KnownElement.Purp && _inTransaction)
                         _txPurposeCode = text;
 
                     if (!_options.CodeListProvider.IsValidExternalCode(codeListName, text))
@@ -1115,17 +1388,26 @@ public static class Iso20022EnvelopeReader
             }
         }
 
-        private bool HasAncestor(string localName)
+        private bool HasAncestor(KnownElement target)
         {
             for (int i = _stack.Count - 2; i >= 1; i--)
             {
-                if (string.Equals(_stack[i].LocalName, localName, StringComparison.Ordinal))
+                if (_stack[i].Kind == target)
                     return true;
             }
             return false;
         }
 
-        public void Dispose() => _nsResolver.Dispose();
+        public void Dispose()
+        {
+            if (_unknownNameArena is { } arena)
+            {
+                _unknownNameArena = null;
+                _unknownNameArenaUsed = 0;
+                ArrayPool<byte>.Shared.Return(arena, clearArray: true);
+            }
+            _nsResolver.Dispose();
+        }
 
         public void MarkFatal() => _fatal = true;
 
@@ -1229,7 +1511,7 @@ public static class Iso20022EnvelopeReader
             for (int i = 0; i < _stack.Count; i++)
             {
                 sb.Append('/');
-                sb.Append(_stack[i].LocalName);
+                sb.Append(GetFrameName(_stack[i]));
             }
             return sb.ToString();
         }
@@ -1237,7 +1519,7 @@ public static class Iso20022EnvelopeReader
         private static string DecodeUtf8(ReadOnlySpan<byte> utf8) =>
             utf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(utf8);
 
-        private readonly record struct ElementFrame(string LocalName, string? CurrencyAttribute, bool IsCritical, bool HasChildElements);
+        private readonly record struct ElementFrame(KnownElement Kind, int NameOffset, int NameLength, string? CurrencyAttribute, bool IsCritical, bool HasChildElements);
     }
 }
 
