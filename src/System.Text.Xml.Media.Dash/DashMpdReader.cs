@@ -515,18 +515,13 @@ public static class DashMpdReader
     internal static bool TryParseTimestampUtc(ReadOnlySpan<char> raw, out DateTimeOffset value)
     {
         ReadOnlySpan<char> trimmed = raw.Trim(" \t\r\n");
-        if (!XmlScalar.TryParseDateTimeOffset(trimmed, out DateTimeOffset dto))
+        if (!XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto))
         {
             value = default;
             return false;
         }
 
-        // Preserve AssumeUniversal | AdjustToUniversal semantics across host timezones.
-        bool hasZone = trimmed[^1] is 'Z' or 'z' ||
-            (trimmed.Length >= 6 && trimmed[^6] is '+' or '-' && trimmed[^3] == ':');
-        value = hasZone
-            ? dto.ToUniversalTime()
-            : new DateTimeOffset(DateTime.SpecifyKind(dto.DateTime, DateTimeKind.Utc));
+        value = dto.ToUniversalTime();
         return true;
     }
 

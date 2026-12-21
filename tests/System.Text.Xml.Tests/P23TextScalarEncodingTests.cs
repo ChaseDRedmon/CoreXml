@@ -133,8 +133,35 @@ public sealed class P23TextScalarEncodingTests
         Assert.True(XmlScalar.TryParseDateTimeOffset("2026-05-01T14:34:56+02:00".AsSpan(), out DateTimeOffset dto2));
         Assert.Equal(dto.UtcDateTime.Date, dto2.UtcDateTime.Date);
         Assert.Equal(TimeSpan.FromHours(2), dto2.Offset);
+        Assert.True(XmlScalar.TryParseDateTimeOffset("2026-05-01T12:00:00+14:00"u8, out DateTimeOffset dtoPos14));
+        Assert.Equal(TimeSpan.FromHours(14), dtoPos14.Offset);
+        Assert.True(XmlScalar.TryParseDateTimeOffset("2026-05-01T12:00:00-14:00".AsSpan(), out DateTimeOffset dtoNeg14));
+        Assert.Equal(TimeSpan.FromHours(-14), dtoNeg14.Offset);
         Assert.False(XmlScalar.TryParseDateTimeOffset("not-a-date".AsSpan(), out _));
-        Assert.False(XmlScalar.TryParseDateTimeOffset("2026-05-01T12:00:00+15:00".AsSpan(), out _));
+        foreach (string badOffset in new[]
+        {
+            "2026-05-01T12:00:00+00:60",
+            "2026-05-01T12:00:00-00:60",
+            "2026-05-01T12:00:00+12:99",
+            "2026-05-01T12:00:00+14:01",
+            "2026-05-01T12:00:00-14:01",
+            "2026-05-01T12:00:00+15:00",
+        })
+        {
+            Assert.False(XmlScalar.TryParseDateTimeOffset(Encoding.UTF8.GetBytes(badOffset), out _));
+            Assert.False(XmlScalar.TryParseDateTimeOffset(badOffset.AsSpan(), out _));
+            Assert.False(XmlScalar.TryParseDateTimeOffset(Encoding.UTF8.GetBytes(badOffset), TimeSpan.Zero, out _));
+            Assert.False(XmlScalar.TryParseDateTimeOffset(badOffset.AsSpan(), TimeSpan.Zero, out _));
+        }
+
+        Assert.True(XmlScalar.TryParseDateTimeOffset("0001-01-01T00:00:00"u8, TimeSpan.Zero, out DateTimeOffset minBound8));
+        Assert.True(XmlScalar.TryParseDateTimeOffset("0001-01-01T00:00:00".AsSpan(), TimeSpan.Zero, out DateTimeOffset minBound16));
+        Assert.Equal(new DateTimeOffset(1, 1, 1, 0, 0, 0, TimeSpan.Zero), minBound8);
+        Assert.Equal(minBound8, minBound16);
+        Assert.True(XmlScalar.TryParseDateTimeOffset("9999-12-31T23:59:59"u8, TimeSpan.Zero, out DateTimeOffset maxBound8));
+        Assert.True(XmlScalar.TryParseDateTimeOffset("9999-12-31T23:59:59".AsSpan(), TimeSpan.Zero, out DateTimeOffset maxBound16));
+        Assert.Equal(new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero), maxBound8);
+        Assert.Equal(maxBound8, maxBound16);
 
         // XmlName.IsValidXmlChars
         Assert.True(XmlName.IsValidXmlChars("hello\t\r\n world \U0001F600"));

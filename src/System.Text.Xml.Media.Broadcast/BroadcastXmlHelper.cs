@@ -103,15 +103,9 @@ internal static class BroadcastXmlHelper
             return null;
 
         ReadOnlySpan<char> trimmed = v.AsSpan().Trim(" \t\r\n");
-        if (!XmlScalar.TryParseDateTimeOffset(trimmed, out DateTimeOffset dto))
-            return null;
-
-        // Preserve AssumeUniversal | AdjustToUniversal semantics across host timezones.
-        bool hasZone = trimmed[^1] is 'Z' or 'z' ||
-            (trimmed.Length >= 6 && trimmed[^6] is '+' or '-' && trimmed[^3] == ':');
-        return hasZone
+        return XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto)
             ? dto.ToUniversalTime()
-            : new DateTimeOffset(DateTime.SpecifyKind(dto.DateTime, DateTimeKind.Utc));
+            : null;
     }
 
     public static string FormatTimestamp(DateTimeOffset dto) =>

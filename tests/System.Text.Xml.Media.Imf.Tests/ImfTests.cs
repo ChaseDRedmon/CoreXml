@@ -441,6 +441,19 @@ public sealed class ImfTests
         byte[] fracXml = Encoding.UTF8.GetBytes("<PackingList xmlns=\"http://www.smpte-ra.org/schemas/2067-2/2020/PKL\"><Id>urn:uuid:1</Id><IssueDate>2026-01-01T00:00:10.1234567Z</IssueDate><AssetList/></PackingList>");
         Assert.Equal(expectedUtc.AddTicks(1234567), ImfPackageReader.ReadPackingList(fracXml).IssueDate);
 
+        // Zoneless boundary timestamps succeed deterministically regardless of host timezone.
+        foreach ((string boundary, DateTimeOffset expectedBoundary) in new[]
+        {
+            ("0001-01-01T00:00:00", new DateTimeOffset(1, 1, 1, 0, 0, 0, TimeSpan.Zero)),
+            ("9999-12-31T23:59:59", new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero)),
+        })
+        {
+            byte[] xml = Encoding.UTF8.GetBytes($"<PackingList xmlns=\"http://www.smpte-ra.org/schemas/2067-2/2020/PKL\"><Id>urn:uuid:1</Id><IssueDate>{boundary}</IssueDate><AssetList/></PackingList>");
+            ImfPackingList pkl = ImfPackageReader.ReadPackingList(xml);
+            Assert.Equal(expectedBoundary, pkl.IssueDate);
+            Assert.Equal(TimeSpan.Zero, pkl.IssueDate!.Value.Offset);
+        }
+
         foreach (string bad in new[]
         {
             "2024/01/02 12:00:00",
@@ -449,6 +462,11 @@ public sealed class ImfTests
             "2024-01-02 12:00:00Z",
             "02/01/2024",
             "Mon, 02 Jan 2024 12:00:00 GMT",
+            "\u00A02026-01-01T00:00:10Z",
+            "2026-01-01T00:00:10Z\u00A0",
+            "2026-01-01T00:00:10+00:60",
+            "2026-01-01T00:00:10+12:99",
+            "2026-01-01T00:00:10+14:01",
         })
         {
             byte[] xml = Encoding.UTF8.GetBytes($"<PackingList xmlns=\"http://www.smpte-ra.org/schemas/2067-2/2020/PKL\"><Id>urn:uuid:1</Id><IssueDate>{bad}</IssueDate><AssetList/></PackingList>");
