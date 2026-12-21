@@ -10,6 +10,7 @@ namespace System.Text.Xml;
 public sealed class Utf8XmlStreamBuffer : IDisposable
 {
     private readonly Stream _stream;
+    private readonly ArrayPool<byte> _pool;
     private readonly int _maxBufferBytes;
     private readonly bool _leaveOpen;
     private readonly bool _zeroBuffersOnDispose;
@@ -49,19 +50,32 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
         int maxBufferBytes = 16 * 1024 * 1024,
         bool leaveOpen = true,
         bool zeroBuffersOnDispose = false)
+        : this(stream, ArrayPool<byte>.Shared, initialBufferSize, maxBufferBytes, leaveOpen, zeroBuffersOnDispose)
+    {
+    }
+
+    internal Utf8XmlStreamBuffer(
+        Stream stream,
+        ArrayPool<byte> pool,
+        int initialBufferSize = 65536,
+        int maxBufferBytes = 16 * 1024 * 1024,
+        bool leaveOpen = true,
+        bool zeroBuffersOnDispose = false)
     {
         ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(pool);
         if (!stream.CanRead)
             ThrowHelper.ThrowArgumentException("Stream must be readable.", nameof(stream));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialBufferSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBufferBytes);
 
         _stream = stream;
+        _pool = pool;
         _maxBufferBytes = maxBufferBytes;
         _leaveOpen = leaveOpen;
         _zeroBuffersOnDispose = zeroBuffersOnDispose;
         int actualInitial = Math.Min(initialBufferSize, maxBufferBytes);
-        _buffer = ArrayPool<byte>.Shared.Rent(actualInitial);
+        _buffer = pool.Rent(actualInitial);
     }
 
     /// <summary>Gets the unread byte window currently buffered from the underlying stream.</summary>
@@ -211,11 +225,11 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
                 return false;
             }
 
-            byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
+            byte[] grown = _pool.Rent(nextSize);
             if (_count > 0)
                 buf.AsSpan(0, _count).CopyTo(grown);
 
-            ArrayPool<byte>.Shared.Return(buf, clearArray: _zeroBuffersOnDispose);
+            _pool.Return(buf, clearArray: _zeroBuffersOnDispose);
             _buffer = buf = grown;
             capacity = Math.Min(buf.Length, _maxBufferBytes);
         }
@@ -252,7 +266,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
         _buffer = null;
         _offset = 0;
         _count = 0;
-        ArrayPool<byte>.Shared.Return(buf, clearArray: _zeroBuffersOnDispose);
+        _pool.Return(buf, clearArray: _zeroBuffersOnDispose);
         if (!_leaveOpen)
             _stream.Dispose();
     }

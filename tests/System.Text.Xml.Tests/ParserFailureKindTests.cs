@@ -134,5 +134,46 @@ public sealed class ParserFailureKindTests
         });
         Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, chunkEx.FailureKind);
         Assert.Equal(ParserErrorCode.ValueChunkCapacity, Assert.IsType<ParserFailure>(chunkEx.InnerException).Code);
+
+        // DOCTYPE with AllowDtd = false -> DtdProhibited
+        XmlProcessingException dtdEx = Assert.Throws<XmlProcessingException>(() =>
+        {
+            using var reader = new XmlByteReader("<!DOCTYPE r><r/>"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
+            while (reader.Read()) { }
+        });
+        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, dtdEx.FailureKind);
+        Assert.Equal(ParserErrorCode.DtdProhibited, Assert.IsType<ParserFailure>(dtdEx.InnerException).Code);
+
+        // Truncated right after <!DOCTYPE keyword with AllowDtd = false -> DtdProhibited
+        XmlProcessingException truncatedDtdEx = Assert.Throws<XmlProcessingException>(() =>
+        {
+            using var reader = new XmlByteReader("<!DOCTYPE"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
+            while (reader.Read()) { }
+        });
+        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, truncatedDtdEx.FailureKind);
+        Assert.Equal(ParserErrorCode.DtdProhibited, Assert.IsType<ParserFailure>(truncatedDtdEx.InnerException).Code);
+
+        // DOCTYPE inside root element -> MalformedDocument (Unspecified), matching StandardXmlReader
+        XmlProcessingException misplaceDtdEx = Assert.Throws<XmlProcessingException>(() =>
+        {
+            using var reader = new XmlByteReader("<r><!DOCTYPE x></r>"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
+            while (reader.Read()) { }
+        });
+        Assert.Equal(XmlProcessingFailureKind.Unspecified, misplaceDtdEx.FailureKind);
+        Assert.Equal(ParserErrorCode.MalformedDocument, Assert.IsType<ParserFailure>(misplaceDtdEx.InnerException).Code);
+
+        // Non-DOCTYPE <!DO... markup must not misreport DtdProhibited
+        XmlProcessingException nonDoctypeEx = Assert.Throws<XmlProcessingException>(() =>
+        {
+            using var reader = new XmlByteReader("<!DOG><r/>"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
+            while (reader.Read()) { }
+        });
+        Assert.Equal(XmlProcessingFailureKind.Unspecified, nonDoctypeEx.FailureKind);
+        Assert.Equal(ParserErrorCode.MalformedDocument, Assert.IsType<ParserFailure>(nonDoctypeEx.InnerException).Code);
+
+        // normalizeParserFailures: false retains fallback behavior for <!DOCTYPE
+        using var fallbackReader = new XmlByteReader("<!DOCTYPE r><r/>"u8.ToArray(), allowDtd: false, normalizeParserFailures: false);
+        Assert.Throws<XmlByteReaderFallbackException>(() => { while (fallbackReader.Read()) { } });
+        Assert.True(fallbackReader.RequiresFallback);
     }
 }

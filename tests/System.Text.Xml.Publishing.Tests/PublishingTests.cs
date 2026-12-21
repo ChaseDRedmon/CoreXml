@@ -485,7 +485,8 @@ public sealed class PublishingTests
         var mapResolver = new DitaMapResolver(
             u => nestedMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 4, DtdResolver = dtdResolver });
-        Assert.Throws<PublishingException>(() => mapResolver.Resolve("m.ditamap"));
+        PublishingException mapEx = Assert.Throws<PublishingException>(() => mapResolver.Resolve("m.ditamap"));
+        Assert.Equal(PublishingFailureKind.InvalidXml, mapEx.FailureKind);
 
         // Shallow map referencing a deeply nested topic must also enforce MaxXmlDepth.
         var nestedTopic = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -501,7 +502,8 @@ public sealed class PublishingTests
         var topicResolver = new DitaMapResolver(
             u => nestedTopic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 4, DtdResolver = dtdResolver });
-        Assert.Throws<PublishingException>(() => topicResolver.Resolve("m.ditamap"));
+        PublishingException topicEx = Assert.Throws<PublishingException>(() => topicResolver.Resolve("m.ditamap"));
+        Assert.Equal(PublishingFailureKind.InvalidXml, topicEx.FailureKind);
 
         // Same shallow map + nested topic succeeds when MaxXmlDepth is high enough.
         var allowedResolver = new DitaMapResolver(
