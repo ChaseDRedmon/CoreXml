@@ -575,49 +575,12 @@ internal sealed class XmlByteReader : CoreXmlReader
             int anStart = _pos;
             ReadOnlySpan<byte> attrNameSpan;
             bool attrHasColon = false;
-            if (_pos < _length && XmlNameCharacters.IsAsciiNcNameStartByte(_bytes[_pos]))
+            int asciiLen = Utf8XmlLexical.ScanAsciiQName(_bytes.AsSpan(anStart, _length - anStart), out int asciiColon);
+            if (asciiLen > 0)
             {
-                int p = _pos + 1;
-                int colonPos = -1;
-                bool asciiValid = true;
-                while (p < _length)
-                {
-                    byte ch = _bytes[p];
-                    if (XmlNameCharacters.IsAsciiNcNameCharacterByte(ch))
-                    {
-                        p++;
-                        continue;
-                    }
-                    if (ch == (byte)':')
-                    {
-                        if (colonPos >= 0) { asciiValid = false; break; }
-                        colonPos = p;
-                        p++;
-                        if (p >= _length || !XmlNameCharacters.IsAsciiNcNameStartByte(_bytes[p]))
-                        {
-                            asciiValid = false;
-                            break;
-                        }
-                        p++;
-                        continue;
-                    }
-                    if (ch >= 0x80)
-                        asciiValid = false;
-                    break;
-                }
-                if (asciiValid)
-                {
-                    _pos = p;
-                    attrNameSpan = _bytes.AsSpan(anStart, p - anStart);
-                    attrHasColon = colonPos >= 0;
-                }
-                else
-                {
-                    _pos = p;
-                    while (_pos < _length && IsNameByte(_bytes[_pos])) _pos++;
-                    attrNameSpan = _bytes.AsSpan(anStart, _pos - anStart);
-                    ValidateAttributeNameFallback(attrNameSpan, out attrHasColon);
-                }
+                _pos = anStart + asciiLen;
+                attrNameSpan = _bytes.AsSpan(anStart, asciiLen);
+                attrHasColon = asciiColon >= 0;
             }
             else
             {
@@ -627,7 +590,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             }
             string attrFullName = _nameTable.AddUtf8(attrNameSpan);
 
-            ulong attrMask = ComputeAttrBloomMask(attrNameSpan);
+            ulong attrMask = Utf8XmlLexical.ComputeAttributeBloomMask(attrNameSpan);
             if (usingLexicalSet)
             {
                 if (!_lexicalNames!.Add(attrFullName))
@@ -825,19 +788,6 @@ internal sealed class XmlByteReader : CoreXmlReader
             return;
         }
         hasColon = colonIndex >= 0;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong ComputeAttrBloomMask(ReadOnlySpan<byte> name)
-    {
-        int len = name.Length;
-        if (len == 0) return 1UL;
-        uint b0 = name[0];
-        uint bLast = name[len - 1];
-        uint bMid = name[len >> 1];
-        uint h1 = (b0 * 31u) ^ (bLast * 131u) ^ (uint)len;
-        uint h2 = (bMid * 37u) ^ (b0 * 17u) ^ ((uint)len * 7u);
-        return (1UL << (int)(h1 & 63u)) | (1UL << (int)(h2 & 63u));
     }
 
     private void CheckDuplicateExpandedAttribute(string atomLocal, string atomNs, bool usingExpandedSet, HashSet<(string Local, string Uri)>? expandedAttrs)
@@ -1212,15 +1162,8 @@ internal sealed class XmlByteReader : CoreXmlReader
     private static bool IsAllWhitespace(string value) =>
         Utf8XmlPrimitives.IsAllXmlSpace(value.AsSpan());
 
-    private void SkipWhitespace()
-    {
-        if (_pos >= _length || !Utf8XmlPrimitives.IsXmlSpace(_bytes[_pos])) return;
-        _pos++;
-        if (_pos >= _length || !Utf8XmlPrimitives.IsXmlSpace(_bytes[_pos])) return;
-
-        int first = XmlByteScan.IndexOfNonSpace(_bytes.AsSpan(_pos, _length - _pos));
-        _pos = first < 0 ? _length : _pos + first;
-    }
+    private void SkipWhitespace() =>
+        _pos += Utf8XmlLexical.SkipXmlSpace(_bytes.AsSpan(_pos, _length - _pos));
 
     private void RequireFallback(string reason)
     {

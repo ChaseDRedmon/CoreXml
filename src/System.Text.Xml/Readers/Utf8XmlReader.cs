@@ -426,7 +426,7 @@ public readonly struct Utf8XmlReaderState
 
         public bool TryAdd(ReadOnlySpan<byte> name)
         {
-            ulong mask = ComputeBloomMask(name);
+            ulong mask = Utf8XmlLexical.ComputeAttributeBloomMask(name);
             if ((_bloom & mask) == mask)
             {
                 ReadOnlySpan<byte> buf = _bytes;
@@ -462,19 +462,6 @@ public readonly struct Utf8XmlReaderState
             _inlineCount = 0;
             _inlineBytesUsed = 0;
             _overflow = null;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static ulong ComputeBloomMask(ReadOnlySpan<byte> name)
-        {
-            int len = name.Length;
-            if (len == 0) return 1UL;
-            uint b0 = name[0];
-            uint bLast = name[len - 1];
-            uint bMid = name[len >> 1];
-            uint h1 = (b0 * 31u) ^ (bLast * 131u) ^ (uint)len;
-            uint h2 = (bMid * 37u) ^ (b0 * 17u) ^ ((uint)len * 7u);
-            return (1UL << (int)(h1 & 63u)) | (1UL << (int)(h2 & 63u));
         }
 
         public readonly AttributeNames CloneIfOverflow()
@@ -1260,7 +1247,22 @@ public ref partial struct Utf8XmlReader
         if (_isSingleSegment || _consumed + 1 < _buffer.Length)
         {
             ReadOnlySpan<byte> rem = _buffer[(_consumed + 1)..];
-            int termIdx = FindTokenNameEndSpan(rem, _xml11);
+            int termIdx;
+            bool asciiValidated = false;
+            int asciiColonIndex = -1;
+            int localColon = -1;
+            int q = !_xml11 ? Utf8XmlLexical.ScanAsciiQName(rem, out localColon) : -1;
+            if (q > 0 && q < rem.Length &&
+                (rem[q] == (byte)'>' || rem[q] == (byte)'/' || IsXmlSpace(rem[q])))
+            {
+                termIdx = q;
+                asciiValidated = true;
+                asciiColonIndex = localColon;
+            }
+            else
+            {
+                termIdx = FindTokenNameEndSpan(rem, _xml11);
+            }
             if (termIdx < 0)
             {
                 if (!_isSingleSegment)
@@ -1303,7 +1305,17 @@ public ref partial struct Utf8XmlReader
                 return false;
             }
             ReadOnlySpan<byte> name = rem[..termIdx];
-            ValidateTagName(name, out int colonIndex);
+            int colonIndex;
+            if (asciiValidated)
+            {
+                if (name.Length > _options.MaxNameLength)
+                    ThrowHelper.ThrowReaderXmlNameLengthQuotaExceeded();
+                colonIndex = asciiColonIndex;
+            }
+            else
+            {
+                ValidateTagName(name, out colonIndex);
+            }
             if (_elementStack.IsOffsetMode)
                 _elementStack.PushOffset(_consumed + 1, name.Length, _buffer);
             else
@@ -1481,43 +1493,15 @@ public ref partial struct Utf8XmlReader
             int nameLen;
             int colonIndex = -1;
             int qAfterName = 0;
-            if (!_xml11 && !afterWs.IsEmpty && XmlNameCharacters.IsAsciiNcNameStartByte(afterWs[0]))
+            int localColon = -1;
+            int q = !_xml11 ? Utf8XmlLexical.ScanAsciiQName(afterWs, out localColon) : -1;
+            if (q > 0 && q < afterWs.Length &&
+                (afterWs[q] == (byte)'=' || IsXmlSpace(afterWs[q])))
             {
-                int q = 1;
-                int localColon = -1;
-                bool valid = false;
-                while (q < afterWs.Length)
-                {
-                    byte b = afterWs[q];
-                    if (XmlNameCharacters.IsAsciiNcNameCharacterByte(b))
-                    {
-                        q++;
-                        continue;
-                    }
-                    if (b == (byte)':')
-                    {
-                        if (localColon >= 0) break;
-                        localColon = q;
-                        q++;
-                        if (q >= afterWs.Length || !XmlNameCharacters.IsAsciiNcNameStartByte(afterWs[q])) break;
-                        q++;
-                        continue;
-                    }
-                    if (b == (byte)'=' || IsXmlSpace(b))
-                        valid = true;
-                    break;
-                }
-                if (valid)
-                {
-                    asciiValidated = true;
-                    nameLen = q;
-                    colonIndex = localColon;
-                    qAfterName = pos + q;
-                }
-                else
-                {
-                    nameLen = FindTokenNameEndSpan(afterWs, _xml11);
-                }
+                asciiValidated = true;
+                nameLen = q;
+                colonIndex = localColon;
+                qAfterName = pos + q;
             }
             else
             {
@@ -3076,9 +3060,7 @@ public ref partial struct Utf8XmlReader
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsNamespaceDeclarationName(ReadOnlySpan<byte> name) =>
-        name.Length == 5
-            ? name.SequenceEqual("xmlns"u8)
-            : name.Length > 5 && name[5] == (byte)':' && name[..5].SequenceEqual("xmlns"u8);
+        Utf8XmlLexical.IsNamespaceDeclarationName(name);
 
     private static bool IsNamespaceDeclarationName(ReadOnlySequence<byte> nameSeq)
     {
@@ -3267,13 +3249,9 @@ public ref partial struct Utf8XmlReader
     {
         hasLineEnd = false;
         needMore = false;
-        if (!xml11 && !span.IsEmpty)
-        {
-            if (!IsXmlSpace(span[0])) return 0;
-            if (span.Length > 1 && !IsXmlSpace(span[1])) return 1;
-        }
+        if (!xml11) return Utf8XmlLexical.IndexOfNonXmlSpace(span);
         int idx = XmlByteScan.IndexOfNonSpace(span);
-        if (!xml11 || idx < 0) return idx;
+        if (idx < 0) return idx;
         int pos = idx;
         while (pos < span.Length)
         {
