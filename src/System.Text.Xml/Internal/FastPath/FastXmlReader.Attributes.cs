@@ -143,7 +143,7 @@ public ref partial struct FastXmlReader
             i = SkipWhitespace(i, _attrEnd);
             if (i >= _attrEnd) break;
             int next = NextAttributeToken(i, out var name, out int equals);
-            if (IsPrefixedNamespaceDeclaration(name) && equals >= 0)
+            if (Utf8XmlLexical.IsPrefixedNamespaceDeclarationName(name) && equals >= 0)
             {
                 var pfxBytes = name.Slice(6);
                 if (pfxBytes.SequenceEqual("xml"u8)) { i = next; continue; }
@@ -179,28 +179,11 @@ public ref partial struct FastXmlReader
         }
     }
 
-    private static bool IsPrefixedNamespaceDeclaration(ReadOnlySpan<byte> name) =>
-        name.Length > 6 && name.Slice(0, 6).SequenceEqual("xmlns:"u8);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsWhitespace(byte c) => Utf8XmlPrimitives.IsXmlSpace(c);
-
     // Avoid starting a vector search for zero or one separator. Include both
     // checked bytes in the first block when the suffix fits exactly one vector.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private readonly int SkipWhitespace(int i, int end)
-    {
-        if (i >= end || !IsWhitespace(_bytes[i])) return i;
-        if (i + 1 == end || !IsWhitespace(_bytes[i + 1])) return i + 1;
-        if (end - i < 16)
-        {
-            i += 2;
-            while (i < end && IsWhitespace(_bytes[i])) i++;
-            return i;
-        }
-        int offset = XmlByteScan.IndexOfNonSpace(_bytes[i..end]);
-        return offset < 0 ? end : i + offset;
-    }
+    private readonly int SkipWhitespace(int i, int end) =>
+        i >= end ? i : i + Utf8XmlLexical.SkipXmlSpace(_bytes.Slice(i, end - i));
 
     private readonly int SkipAttributeName(int i)
     {
@@ -222,34 +205,12 @@ public ref partial struct FastXmlReader
         return offset < 0 ? _attrEnd : i + offset;
     }
 
-    /// <summary>Returns true if <paramref name="name"/> equals <paramref name="expected"/> without allocating.</summary>
-    public static bool IsName(ReadOnlySpan<byte> name, string expected)
-    {
-        // Every non-ASCII scalar needs more UTF-8 bytes than UTF-16 units,
-        // so an equal-length match must be entirely ASCII.
-        if (name.Length == expected.Length) return Ascii.Equals(name, expected);
-        if (name.Length < expected.Length || Ascii.IsValid(expected)) return false;
-        return EqualsUtf8(name, expected);
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsWhitespace(byte c) => Utf8XmlPrimitives.IsXmlSpace(c);
 
-    private static bool EqualsUtf8(ReadOnlySpan<byte> utf8, string expected)
-    {
-        int bytePos = 0;
-        Span<byte> runeBytes = stackalloc byte[4];
-        ReadOnlySpan<char> chars = expected.AsSpan();
-        int i = 0;
-        while (i < chars.Length)
-        {
-            if (Rune.DecodeFromUtf16(chars.Slice(i), out Rune rune, out int consumed) != OperationStatus.Done)
-                return false;
-            if (!rune.TryEncodeToUtf8(runeBytes, out int len)) return false;
-            if (bytePos + len > utf8.Length) return false;
-            if (!utf8.Slice(bytePos, len).SequenceEqual(runeBytes.Slice(0, len))) return false;
-            bytePos += len;
-            i += consumed;
-        }
-        return bytePos == utf8.Length;
-    }
+    /// <summary>Returns true if <paramref name="name"/> equals <paramref name="expected"/> without allocating.</summary>
+    public static bool IsName(ReadOnlySpan<byte> name, string expected) =>
+        Utf8XmlPrimitives.Utf8EqualsUtf16(name, expected);
 
     // Parses an opening tag whose '<' is at _i. Returns the tag name; positions the cursor just past '>'.
     private ReadOnlySpan<byte> ReadOpenTag()
@@ -448,7 +409,7 @@ public ref partial struct FastXmlReader
                     return false;
                 }
                 int next = NextAttributeToken(i, out var name, out _);
-                if (IsPrefixedNamespaceDeclaration(name))
+                if (Utf8XmlLexical.IsPrefixedNamespaceDeclarationName(name))
                 {
                     var pfxBytes = name.Slice(6);
                     if (IsValidFourthEditionUtf8NCName(pfxBytes) &&
@@ -465,6 +426,7 @@ public ref partial struct FastXmlReader
         bool hasNonNamespace = false;
         Span<(int Start, int Length)> seenBuf = stackalloc (int Start, int Length)[PairwiseDuplicateCap];
         int seenCount = 0;
+        ulong seenBloom = 0;
         HashSet<string>? dupSet = null;
         bool anyToken = false;
         int prefixedCount = 0;
@@ -498,12 +460,17 @@ public ref partial struct FastXmlReader
             }
             else
             {
-                for (int s = 0; s < seenCount; s++)
-                    if (_bytes.Slice(seenBuf[s].Start, seenBuf[s].Length).SequenceEqual(name)) { StructuralError = true; break; }
+                ulong nameMask = Utf8XmlLexical.ComputeAttributeBloomMask(name);
+                if ((seenBloom & nameMask) == nameMask)
+                {
+                    for (int s = 0; s < seenCount; s++)
+                        if (_bytes.Slice(seenBuf[s].Start, seenBuf[s].Length).SequenceEqual(name)) { StructuralError = true; break; }
+                }
                 seenBuf[seenCount++] = (tokenStart, name.Length);
+                seenBloom |= nameMask;
             }
 
-            bool isNsDecl = IsNamespaceDeclaration(name);
+            bool isNsDecl = Utf8XmlLexical.IsNamespaceDeclarationName(name);
             bool isXmlPrefixDecl = false;
             if (!isNsDecl)
             {
@@ -591,9 +558,6 @@ public ref partial struct FastXmlReader
         if (prefixedCount >= 2) StructuralError = true;
         return hasNonNamespace;
     }
-
-    private static bool IsNamespaceDeclaration(ReadOnlySpan<byte> name) =>
-        name.SequenceEqual("xmlns"u8) || (name.Length >= 6 && name.Slice(0, 6).SequenceEqual("xmlns:"u8));
 
     private static bool IsValidFourthEditionUtf8NCName(ReadOnlySpan<byte> utf8) =>
         XmlNameCharacters.IsUtf8NCName(utf8, fourthEdition: true);

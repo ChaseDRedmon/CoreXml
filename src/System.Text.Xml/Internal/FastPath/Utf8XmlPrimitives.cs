@@ -526,4 +526,37 @@ internal static class Utf8XmlPrimitives
 
     internal static bool IsValidXmlEncodingName(ReadOnlySpan<byte> value) =>
         !value.IsEmpty && char.IsAsciiLetter((char)value[0]) && !value[1..].ContainsAnyExcept(s_encNameBytes);
+
+    /// <summary>Returns <see langword="true"/> if <paramref name="utf8"/> equals <paramref name="utf16"/> with zero heap allocations.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool Utf8EqualsUtf16(ReadOnlySpan<byte> utf8, ReadOnlySpan<char> utf16)
+    {
+        // Every non-ASCII scalar needs more UTF-8 bytes than UTF-16 code units,
+        // so an equal-length match must be entirely ASCII.
+        if (utf8.Length == utf16.Length) return Ascii.Equals(utf8, utf16);
+        if (utf8.Length < utf16.Length || Ascii.IsValid(utf16)) return false;
+        return Utf8EqualsUtf16Slow(utf8, utf16);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Utf8EqualsUtf16Slow(ReadOnlySpan<byte> utf8, ReadOnlySpan<char> utf16)
+    {
+        int bytePos = 0;
+        Span<byte> runeBytes = stackalloc byte[4];
+        int i = 0;
+        while (i < utf16.Length)
+        {
+            if (Rune.DecodeFromUtf16(utf16.Slice(i), out Rune rune, out int consumed) != OperationStatus.Done)
+                return false;
+            if (!rune.TryEncodeToUtf8(runeBytes, out int len))
+                return false;
+            if (bytePos + len > utf8.Length)
+                return false;
+            if (!utf8.Slice(bytePos, len).SequenceEqual(runeBytes.Slice(0, len)))
+                return false;
+            bytePos += len;
+            i += consumed;
+        }
+        return bytePos == utf8.Length;
+    }
 }

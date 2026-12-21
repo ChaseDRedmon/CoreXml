@@ -1083,32 +1083,6 @@ public sealed class Utf8XmlWriter : IDisposable
             _pendingAttrArenaUsed = 0;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong ComputeAsciiBloomMask(ReadOnlySpan<byte> name)
-    {
-        int len = name.Length;
-        if (len == 0) return 1UL;
-        uint b0 = name[0];
-        uint bLast = name[len - 1];
-        uint bMid = name[len >> 1];
-        uint h1 = (b0 * 31u) ^ (bLast * 131u) ^ (uint)len;
-        uint h2 = (bMid * 37u) ^ (b0 * 17u) ^ ((uint)len * 7u);
-        return (1UL << (int)(h1 & 63u)) | (1UL << (int)(h2 & 63u));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong ComputeAsciiBloomMask(ReadOnlySpan<char> name)
-    {
-        int len = name.Length;
-        if (len == 0) return 1UL;
-        uint b0 = name[0];
-        uint bLast = name[len - 1];
-        uint bMid = name[len >> 1];
-        uint h1 = (b0 * 31u) ^ (bLast * 131u) ^ (uint)len;
-        uint h2 = (bMid * 37u) ^ (b0 * 17u) ^ ((uint)len * 7u);
-        return (1UL << (int)(h1 & 63u)) | (1UL << (int)(h2 & 63u));
-    }
-
     private void CheckAndTrackNamespaceAttribute(string name, bool isDeclaration)
     {
         var pending = _pendingAttributes;
@@ -1155,7 +1129,7 @@ public sealed class Utf8XmlWriter : IDisposable
                             if (name.Length == existingUtf8.Length && Ascii.Equals(name, existingUtf8))
                                 ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
                         }
-                        else if (Utf8EqualsUtf16(existingUtf8, name))
+                        else if (Utf8XmlPrimitives.Utf8EqualsUtf16(existingUtf8, name))
                         {
                             ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
                         }
@@ -1245,7 +1219,7 @@ public sealed class Utf8XmlWriter : IDisposable
                         if (utf8Name.SequenceEqual(existingUtf8))
                             ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
                     }
-                    else if (Utf8EqualsUtf16(utf8Name, existing.Name))
+                    else if (Utf8XmlPrimitives.Utf8EqualsUtf16(utf8Name, existing.Name))
                     {
                         ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
                     }
@@ -1343,23 +1317,6 @@ public sealed class Utf8XmlWriter : IDisposable
         return decoded;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool Utf8EqualsUtf16(ReadOnlySpan<byte> utf8Name, string existingName)
-    {
-        Span<byte> stackBuf = stackalloc byte[256];
-        byte[]? rented = utf8Name.Length > 256 ? ArrayPool<byte>.Shared.Rent(utf8Name.Length) : null;
-        Span<byte> buf = rented is not null ? rented.AsSpan(0, utf8Name.Length) : stackBuf[..utf8Name.Length];
-        try
-        {
-            OperationStatus status = System.Text.Unicode.Utf8.FromUtf16(existingName, buf, out _, out int written, replaceInvalidSequences: false);
-            return status == OperationStatus.Done && utf8Name.SequenceEqual(buf[..written]);
-        }
-        finally
-        {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
-        }
-    }
-
     private void CheckAndTrackNonNamespaceUtf8Attribute(ReadOnlySpan<byte> utf8Name, bool isAsciiName, int charCount)
     {
         if (_attributes is not null)
@@ -1374,7 +1331,7 @@ public sealed class Utf8XmlWriter : IDisposable
         int totalCount = smallStringCount + smallUtf8Count;
         if (totalCount == _maxAttributes)
             ThrowHelper.ThrowAttributeQuotaExceeded();
-        ulong asciiMask = isAsciiName ? ComputeAsciiBloomMask(utf8Name) : 0;
+        ulong asciiMask = isAsciiName ? Utf8XmlLexical.ComputeAttributeBloomMask(utf8Name) : 0;
         bool checkDuplicates = !isAsciiName || (_smallAttrBloom & asciiMask) == asciiMask;
         if (checkDuplicates)
         {
@@ -1434,7 +1391,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 if (existing.Length == utf8Name.Length && Ascii.Equals(existing, utf8Name))
                     ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
             }
-            else if (Utf8EqualsUtf16(utf8Name, existing))
+            else if (Utf8XmlPrimitives.Utf8EqualsUtf16(utf8Name, existing))
             {
                 ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
             }
@@ -1454,7 +1411,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 if (name.Length == existingUtf8.Length && Ascii.Equals(name, existingUtf8))
                     ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
             }
-            else if (Utf8EqualsUtf16(existingUtf8, name))
+            else if (Utf8XmlPrimitives.Utf8EqualsUtf16(existingUtf8, name))
             {
                 ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
             }
@@ -1502,7 +1459,7 @@ public sealed class Utf8XmlWriter : IDisposable
         if (totalCount == _maxAttributes)
             ThrowHelper.ThrowAttributeQuotaExceeded();
         bool isAscii = Ascii.IsValid(name);
-        ulong asciiMask = isAscii ? ComputeAsciiBloomMask(name.AsSpan()) : 0;
+        ulong asciiMask = isAscii ? Utf8XmlLexical.ComputeAsciiAttributeBloomMask(name.AsSpan()) : 0;
         bool checkDuplicates = !isAscii || (_smallAttrBloom & asciiMask) == asciiMask;
         if (checkDuplicates)
         {
