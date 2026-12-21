@@ -51,6 +51,39 @@ public static class Saml2SignatureProfiles
     /// SHA-384/512 digests, exact <c>ID</c> attribute matching, same-document <c>#ID</c> reference only, and single reference.
     /// </summary>
     public static XmlSignatureProfile StrictClassicalV1 { get; } = XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1;
+
+#pragma warning disable STXPQC001
+    /// <summary>CNSA 2.0 SAML 2.0 enveloped signature profile (<c>ML-DSA-87</c>, <c>SHA-384/512</c>, <c>ID</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile Cnsa20V1 { get; } = XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1.WithCryptoProviders(
+        XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87);
+
+    /// <summary>Post-quantum SAML 2.0 enveloped signature profile (<c>ML-DSA-65/87</c>, <c>SHA-384/512</c>, <c>ID</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile PostQuantumV1 { get; } = XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1.WithCryptoProviders(
+        XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa65);
+
+    /// <summary>Transition SAML 2.0 enveloped signature profile: outbound <c>ML-DSA-87</c>; inbound <c>ML-DSA-65/87</c> or strict classical.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile TransitionPostQuantumStrictClassicalV1 { get; } = XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1.WithCryptoProviders(
+        XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+        allowedSignatureAlgorithmUris:
+        [
+            XmlSecurityAlgorithmUris.MlDsa87,
+            XmlSecurityAlgorithmUris.MlDsa65,
+            XmlSecurityAlgorithmUris.RsaPssSha384,
+            XmlSecurityAlgorithmUris.RsaPssSha512,
+            XmlSecurityAlgorithmUris.EcdsaSha384,
+            XmlSecurityAlgorithmUris.EcdsaSha512,
+            XmlSecurityAlgorithmUris.RsaSha384,
+            XmlSecurityAlgorithmUris.RsaSha512,
+        ],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87);
+#pragma warning restore STXPQC001
 }
 
 /// <summary>Immutable XML Encryption 1.1 security profiles supported for SAML 2.0 <c>EncryptedAssertion</c>.</summary>
@@ -73,4 +106,14 @@ public static class Saml2EncryptionProfiles
 
     /// <summary>Strict classical SAML 2.0 encryption profile: AES-256-GCM with ECDH-ES (P-384/P-521 only), HKDF-SHA384/512, and RFC 3394 AES-256 Key Wrap.</summary>
     public static XmlEncryptionProfile Aes256GcmEcdhEsHkdfSha384V1 { get; } = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfSha384V1;
+
+#pragma warning disable STXPQC001
+    /// <summary>CNSA 2.0 SAML 2.0 encryption profile: <c>AES-256-GCM</c> + <c>ML-KEM-1024</c> + <c>HKDF-SHA384</c> + <c>AES-256-KW</c>.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlEncryptionProfile Cnsa20V1 { get; } = XmlEncryptionProfile.Cnsa20V1;
+
+    /// <summary>Post-quantum SAML 2.0 encryption profile: <c>AES-256-GCM</c> + <c>ML-KEM-768/1024</c> + <c>HKDF-SHA384</c> + <c>AES-256-KW</c>.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlEncryptionProfile PostQuantumV1 { get; } = XmlEncryptionProfile.PostQuantumV1;
+#pragma warning restore STXPQC001
 }

@@ -351,7 +351,8 @@ public static class XmlEnvelopedSignature
                             sigAlgUri,
                             cert,
                             profile,
-                            effectiveOptions.CustomSignatureProvider))
+                            effectiveOptions.CustomSignatureProvider,
+                            extraction.SignatureMethodParameters))
                         {
                             verifiedSigner = decision.Signer!;
                             verifiedCert = cert;
@@ -465,6 +466,18 @@ public static class XmlEnvelopedSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
         XmlSignatureCrypto.EnsureAlgorithmUriSupported(sigUri, profile, options.CustomSignatureProvider);
 
+        if (options.SignatureMethodParameters is { ContextBytes.IsEmpty: false } sigParams)
+        {
+            if (sigParams.ContextBytes.Length > 255)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_SIGNATURE_CONTEXT");
+            if (!profile.CryptoProviders.TryGetSignatureProvider(sigUri, out IXmlSignatureAlgorithmProvider? sigProv) ||
+                sigProv is null ||
+                !sigProv.AllowsSignatureMethodParameters(sigUri))
+            {
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_SIG_PARAMS");
+            }
+        }
+
         string digestUri = options.ResolveDigestAlgorithmUri();
         if (!profile.IsDigestAlgorithmUriAllowed(digestUri))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_DIGEST_ALG");
@@ -546,7 +559,7 @@ public static class XmlEnvelopedSignature
             using var rawSink = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
             using (var writer = new Utf8XmlWriter(rawSink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 256 * 1024, namespaceMode: true))
             {
-                WriteSignedInfoElement(writer, includeXmlns: true, c14nUri, refC14nTransformUri, sigUri, digestUri, referenceUri, prefixList, digestBytes);
+                WriteSignedInfoElement(writer, includeXmlns: true, c14nUri, refC14nTransformUri, sigUri, digestUri, referenceUri, prefixList, digestBytes, options.SignatureMethodParameters);
                 writer.Complete();
             }
 
@@ -566,7 +579,7 @@ public static class XmlEnvelopedSignature
         {
             writer.StartElement("Signature");
             writer.Attribute("xmlns", XmlSecurityAlgorithmUris.XmlDsigNamespace);
-            WriteSignedInfoElement(writer, includeXmlns: false, c14nUri, refC14nTransformUri, sigUri, digestUri, referenceUri, prefixList, digestBytes);
+            WriteSignedInfoElement(writer, includeXmlns: false, c14nUri, refC14nTransformUri, sigUri, digestUri, referenceUri, prefixList, digestBytes, options.SignatureMethodParameters);
             writer.EndElement();
             writer.Complete();
         }
@@ -601,7 +614,8 @@ public static class XmlEnvelopedSignature
         string digestUri,
         string referenceUri,
         string? prefixList,
-        ReadOnlySpan<byte> digestBytes)
+        ReadOnlySpan<byte> digestBytes,
+        XmlSignatureMethodParameters? sigMethodParams = null)
     {
         writer.StartElement("SignedInfo");
         if (includeXmlns)
@@ -611,6 +625,15 @@ public static class XmlEnvelopedSignature
         writer.EndElement();
         writer.StartElement("SignatureMethod");
         writer.Attribute("Algorithm", sigUri);
+        if (sigMethodParams is not null && !sigMethodParams.ContextBytes.IsEmpty)
+        {
+            if (sigMethodParams.ContextBytes.Length > 255)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_SIGNATURE_CONTEXT");
+            writer.StartElement("dsig-more:SignatureContext");
+            writer.Attribute("xmlns:dsig-more", "http://www.w3.org/2026/08/xmldsig-more#");
+            writer.Base64Value(sigMethodParams.ContextBytes.Span);
+            writer.EndElement();
+        }
         writer.EndElement();
         writer.StartElement("Reference");
         writer.Attribute("URI", referenceUri);
@@ -668,7 +691,7 @@ public static class XmlEnvelopedSignature
             writer.Attribute("xmlns", XmlSecurityAlgorithmUris.XmlDsigNamespace);
             if (options.SignatureId is not null)
                 writer.Attribute("Id", options.SignatureId);
-            WriteSignedInfoElement(writer, includeXmlns: false, c14nUri, refC14nTransformUri, sigUri, digestUri, referenceUri, prefixList, digestBytes);
+            WriteSignedInfoElement(writer, includeXmlns: false, c14nUri, refC14nTransformUri, sigUri, digestUri, referenceUri, prefixList, digestBytes, options.SignatureMethodParameters);
             writer.StartElement("SignatureValue");
             if (options.SignatureValueId is not null)
                 writer.Attribute("Id", options.SignatureValueId);

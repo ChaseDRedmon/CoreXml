@@ -202,13 +202,13 @@ public sealed class As4PMode
         Id = id;
         Mep = mep;
         SecurityProfile = securityProfile;
-        SignatureAlgorithm = signatureAlgorithm ?? securityProfile.AllowedSignatureAlgorithms[0];
+        SignatureAlgorithm = signatureAlgorithm ?? (securityProfile.AllowedSignatureAlgorithms.Count > 0 ? securityProfile.AllowedSignatureAlgorithms[0] : XmlSignatureAlgorithm.RsaPssSha384);
         DigestAlgorithm = digestAlgorithm ?? securityProfile.AllowedDigestAlgorithms[0];
         CanonicalizationAlgorithm = canonicalizationAlgorithm ?? securityProfile.AllowedCanonicalizationAlgorithms[0];
         ContentEncryptionAlgorithm = contentEncryptionAlgorithm ?? securityProfile.AllowedContentEncryptionAlgorithms[0];
-        KeyManagementAlgorithm = keyManagementAlgorithm ?? securityProfile.AllowedKeyManagementAlgorithms[0];
+        KeyManagementAlgorithm = keyManagementAlgorithm ?? (securityProfile.AllowedKeyManagementAlgorithms.Count > 0 ? securityProfile.AllowedKeyManagementAlgorithms[0] : XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap);
 
-        if (!securityProfile.Allows(SignatureAlgorithm))
+        if (securityProfile.AllowedSignatureAlgorithms.Count > 0 && !securityProfile.Allows(SignatureAlgorithm))
             throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_PMODE_SIG_ALG_DISALLOWED");
         if (!securityProfile.Allows(DigestAlgorithm))
             throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_PMODE_DIGEST_ALG_DISALLOWED");
@@ -216,7 +216,7 @@ public sealed class As4PMode
             throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_PMODE_C14N_ALG_DISALLOWED");
         if (!securityProfile.Allows(ContentEncryptionAlgorithm))
             throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_PMODE_ENC_ALG_DISALLOWED");
-        if (!securityProfile.Allows(KeyManagementAlgorithm))
+        if (securityProfile.AllowedKeyManagementAlgorithms.Count > 0 && !securityProfile.Allows(KeyManagementAlgorithm))
             throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_PMODE_KEY_MGMT_ALG_DISALLOWED");
 
         _allowedCompressionTypes = allowedCompressionTypes is null
@@ -287,6 +287,25 @@ public sealed class As4PMode
             CompressionEnabled = compressionEnabled,
             Limits = limits ?? As4Limits.Default,
         };
+
+#pragma warning disable STXPQC001
+    /// <summary>Creates a CNSA 2.0 EU eDelivery AS4 P-Mode (<c>ML-DSA-87</c>, <c>ML-KEM-1024</c>, <c>SHA-384</c>, <c>AES-256-GCM</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static As4PMode CreateCnsa20(string id = "edelivery-cnsa20", As4Mep mep = As4Mep.OneWayPush, bool compressionEnabled = false, As4Limits? limits = null) =>
+        new(
+            id,
+            mep,
+            As4SecurityProfile.Cnsa20,
+            signatureAlgorithm: null,
+            digestAlgorithm: XmlDigestAlgorithm.Sha384,
+            canonicalizationAlgorithm: XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+            contentEncryptionAlgorithm: XmlContentEncryptionAlgorithm.Aes256Gcm,
+            keyManagementAlgorithm: null)
+        {
+            CompressionEnabled = compressionEnabled,
+            Limits = limits ?? As4Limits.Default,
+        };
+#pragma warning restore STXPQC001
 
     internal void ValidateRuntimeLimits()
     {

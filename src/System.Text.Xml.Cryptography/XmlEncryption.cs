@@ -981,6 +981,12 @@ public static partial class XmlEncryption
         XmlAlgorithmSecurityTier kmTier = profile.CryptoProviders.TryGetDescriptor(kmAlgUri, out XmlAlgorithmUri kd)
             ? kd.SecurityTier
             : XmlSecurityAlgorithmUris.GetSecurityTier(kmAlgUri);
+        // AES-256-GCM provides 128-bit post-quantum symmetric security (Grover); preserve the asymmetric PQ/Hybrid tier when paired with it.
+        if (kmTier is XmlAlgorithmSecurityTier.PostQuantum or XmlAlgorithmSecurityTier.Hybrid &&
+            string.Equals(contentAlgUri, XmlSecurityAlgorithmUris.Aes256Gcm, StringComparison.Ordinal))
+        {
+            return kmTier;
+        }
         return contentTier >= kmTier ? contentTier : kmTier;
     }
 
@@ -1622,6 +1628,18 @@ public static partial class XmlEncryption
             writer.Attribute("Algorithm", wrapped.MgfAlgorithmUri);
             writer.EndElement();
         }
+        if (wrapped.KeyManagementMode == XmlKeyManagementMode.KeyEncapsulation &&
+            wrapped.KeyDerivationMethodUri is not null &&
+            wrapped.KdfDigestMethodUri is not null)
+        {
+            writer.StartElement("xenc11:KeyDerivationMethod");
+            writer.Attribute("xmlns:xenc11", XmlSecurityAlgorithmUris.XmlEnc11Namespace);
+            writer.Attribute("Algorithm", wrapped.KeyDerivationMethodUri);
+            writer.StartElement("ds:DigestMethod");
+            writer.Attribute("Algorithm", wrapped.KdfDigestMethodUri);
+            writer.EndElement();
+            writer.EndElement();
+        }
         writer.EndElement();
 
         if (emitCert || emitKeyName)
@@ -1646,7 +1664,26 @@ public static partial class XmlEncryption
 
         writer.StartElement("xenc:CipherData");
         writer.StartElement("xenc:CipherValue");
-        writer.Base64Value(wrapped.WrappedKeyBytes.Span);
+        if (wrapped.KeyManagementMode == XmlKeyManagementMode.KeyEncapsulation && !wrapped.KemCiphertextBytes.IsEmpty)
+        {
+            int totalLen = checked(wrapped.KemCiphertextBytes.Length + wrapped.WrappedKeyBytes.Length);
+            byte[] combined = ArrayPool<byte>.Shared.Rent(totalLen);
+            try
+            {
+                wrapped.KemCiphertextBytes.Span.CopyTo(combined);
+                wrapped.WrappedKeyBytes.Span.CopyTo(combined.AsSpan(wrapped.KemCiphertextBytes.Length));
+                writer.Base64Value(combined.AsSpan(0, totalLen));
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(combined.AsSpan(0, totalLen));
+                ArrayPool<byte>.Shared.Return(combined);
+            }
+        }
+        else
+        {
+            writer.Base64Value(wrapped.WrappedKeyBytes.Span);
+        }
         writer.EndElement();
         writer.EndElement();
         writer.EndElement();

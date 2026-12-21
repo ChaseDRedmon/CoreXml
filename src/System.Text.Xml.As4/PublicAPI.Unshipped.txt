@@ -519,3 +519,9 @@ static System.Text.Xml.As4.As4PMode.CreateEDelivery115StrictClassical(string! id
 static System.Text.Xml.As4.As4PMode.CreateEDelivery20StrictClassical(string! id = "edelivery-2.0-strict-classical", System.Text.Xml.As4.As4Mep mep = System.Text.Xml.As4.As4Mep.OneWayPush, bool compressionEnabled = false, System.Text.Xml.As4.As4Limits? limits = null) -> System.Text.Xml.As4.As4PMode!
 static System.Text.Xml.As4.As4SecurityProfile.EDelivery115StrictClassical.get -> System.Text.Xml.As4.As4SecurityProfile!
 static System.Text.Xml.As4.As4SecurityProfile.EDelivery20StrictClassical.get -> System.Text.Xml.As4.As4SecurityProfile!
+System.Text.Xml.As4.As4ValidationOptions.KeyMaterialResolver.get -> System.Text.Xml.Cryptography.IXmlKeyMaterialResolver?
+System.Text.Xml.As4.As4ValidationOptions.KeyMaterialResolver.init -> void
+[STXPQC001]static System.Text.Xml.As4.As4PMode.CreateCnsa20(string! id = "edelivery-cnsa20", System.Text.Xml.As4.As4Mep mep = System.Text.Xml.As4.As4Mep.OneWayPush, bool compressionEnabled = false, System.Text.Xml.As4.As4Limits? limits = null) -> System.Text.Xml.As4.As4PMode!
+[STXPQC001]static System.Text.Xml.As4.As4SecurityProfile.Cnsa20.get -> System.Text.Xml.As4.As4SecurityProfile!
+[STXPQC001]static System.Text.Xml.As4.As4SecurityProfile.PostQuantum.get -> System.Text.Xml.As4.As4SecurityProfile!
+[STXPQC001]static System.Text.Xml.As4.As4SecurityProfile.TransitionPostQuantumStrictClassical.get -> System.Text.Xml.As4.As4SecurityProfile!

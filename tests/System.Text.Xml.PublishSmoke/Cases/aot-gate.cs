@@ -115,6 +115,7 @@ internal static partial class AotGateProgram
             VerifyS4_8BuildToolsAndLocalization();
             VerifyDtdInfoset();
             VerifyCryptographyRoundTrips();
+            AotGatePq.VerifyPostQuantum();
             VerifyPackagingZipRoundTrips();
             await AotGateXades.VerifyXadesRoundTripsAsync();
             Saml2AotGate.Run();

@@ -125,6 +125,67 @@ public sealed class As4SecurityProfile
         minimumRsaKeySizeBits: 3072,
         keyConstraints: XmlKeyConstraintPolicy.StrictClassical);
 
+#pragma warning disable STXPQC001
+    /// <summary>CNSA 2.0 EU eDelivery AS4 preset (<c>ML-DSA-87</c>, <c>ML-KEM-1024</c>, <c>SHA-384/512</c>, <c>AES-256-GCM</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static As4SecurityProfile Cnsa20 { get; } = new(
+        name: "edelivery-as4-cnsa20",
+        version: As4ProfileVersion.EDelivery20,
+        signatureProfile: EDelivery20StrictClassical.SignatureProfile.WithCryptoProviders(
+            XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+            allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa87],
+            outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87),
+        encryptionProfile: XmlEncryptionProfile.DetachedCnsa20V1,
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm]);
+
+    /// <summary>Post-quantum EU eDelivery AS4 preset (<c>ML-DSA-65/87</c>, <c>ML-KEM-768/1024</c>, <c>SHA-384/512</c>, <c>AES-256-GCM</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static As4SecurityProfile PostQuantum { get; } = new(
+        name: "edelivery-as4-pq",
+        version: As4ProfileVersion.EDelivery20,
+        signatureProfile: EDelivery20StrictClassical.SignatureProfile.WithCryptoProviders(
+            XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+            allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87],
+            outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa65),
+        encryptionProfile: XmlEncryptionProfile.DetachedPostQuantumV1,
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm]);
+
+    /// <summary>Transition EU eDelivery AS4 preset: outbound <c>ML-DSA-87</c>/<c>ML-KEM-1024</c>; inbound PQ or strict classical.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static As4SecurityProfile TransitionPostQuantumStrictClassical { get; } = new(
+        name: "edelivery-as4-transition-pq-strict-classical",
+        version: As4ProfileVersion.EDelivery20,
+        signatureProfile: EDelivery20StrictClassical.SignatureProfile.WithCryptoProviders(
+            XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+            allowedSignatureAlgorithmUris:
+            [
+                XmlSecurityAlgorithmUris.MlDsa87,
+                XmlSecurityAlgorithmUris.MlDsa65,
+                XmlSecurityAlgorithmUris.EcdsaSha384,
+                XmlSecurityAlgorithmUris.EcdsaSha512,
+                XmlSecurityAlgorithmUris.RsaPssSha384,
+                XmlSecurityAlgorithmUris.RsaPssSha512,
+            ],
+            outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87),
+        encryptionProfile: EDelivery20StrictClassical.EncryptionProfile.WithCryptoProviders(
+            XmlCryptoProviderSet.Empty.WithKeyManagementProvider(XmlMlKemKeyManagementProvider.PostQuantumDefault),
+            allowedKeyManagementAlgorithmUris:
+            [
+                XmlSecurityAlgorithmUris.MlKem1024,
+                XmlSecurityAlgorithmUris.MlKem768,
+                XmlSecurityAlgorithmUris.EcdhEs,
+                XmlSecurityAlgorithmUris.RsaOaep11,
+            ],
+            outboundKeyManagementAlgorithmUri: XmlSecurityAlgorithmUris.MlKem1024),
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm]);
+#pragma warning restore STXPQC001
+
     /// <summary>
     /// EU eDelivery AS4 2.0 strict Ed25519 + X25519 + HKDF-SHA256 + kw-aes128 + aes128-gcm preset.
     /// Fails closed with <see cref="As4FailureKind.UnsupportedProvider"/> unless caller supplies
@@ -261,6 +322,31 @@ public sealed class As4SecurityProfile
             allowContentReplacement: false,
             allowDetachedCipherReference: true)
             .WithKeyConstraints(effectiveConstraints);
+    }
+
+    private As4SecurityProfile(
+        string name,
+        As4ProfileVersion version,
+        XmlSignatureProfile signatureProfile,
+        XmlEncryptionProfile encryptionProfile,
+        IEnumerable<XmlDigestAlgorithm> allowedDigestAlgorithms,
+        IEnumerable<XmlCanonicalizationAlgorithm> allowedCanonicalizationAlgorithms,
+        IEnumerable<XmlContentEncryptionAlgorithm> allowedContentEncryptionAlgorithms)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(signatureProfile);
+        ArgumentNullException.ThrowIfNull(encryptionProfile);
+        Name = name;
+        Version = version;
+        KeyConstraints = signatureProfile.KeyConstraints;
+        MinimumRsaKeySizeBits = signatureProfile.MinimumRsaKeySizeBits;
+        _allowedSigAlgs = [.. signatureProfile.AllowedSignatureAlgorithms];
+        _allowedDigestAlgs = [.. allowedDigestAlgorithms];
+        _allowedC14nAlgs = [.. allowedCanonicalizationAlgorithms];
+        _allowedEncAlgs = [.. allowedContentEncryptionAlgorithms];
+        _allowedKeyMgmtAlgs = [.. encryptionProfile.AllowedKeyManagementAlgorithms];
+        SignatureProfile = signatureProfile;
+        EncryptionProfile = encryptionProfile;
     }
 
     /// <summary>Returns <see langword="true"/> when <paramref name="algorithm"/> is allowed by this profile.</summary>

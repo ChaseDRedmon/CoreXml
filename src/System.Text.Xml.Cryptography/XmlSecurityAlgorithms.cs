@@ -166,12 +166,17 @@ public static class XmlSecurityAlgorithmUris
     /// <summary>XMLDSig additional algorithms namespace URI (RFC 9231, 2021).</summary>
     public const string XmlDsigMore2021Namespace = "http://www.w3.org/2021/04/xmldsig-more#";
 
+    /// <summary>Draft XMLDSig/XMLENC additional post-quantum algorithms namespace URI (<c>draft-eastlake-rfc9231bis</c>, 2026/08).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public const string XmlDsigMore2026Namespace = "http://www.w3.org/2026/08/xmldsig-more#";
+
     internal static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
     internal static ReadOnlySpan<byte> XmlDsig11NamespaceUtf8 => "http://www.w3.org/2009/xmldsig11#"u8;
     internal static ReadOnlySpan<byte> XmlEncNamespaceUtf8 => "http://www.w3.org/2001/04/xmlenc#"u8;
     internal static ReadOnlySpan<byte> XmlEnc11NamespaceUtf8 => "http://www.w3.org/2009/xmlenc11#"u8;
     internal static ReadOnlySpan<byte> XmlDsigMoreNamespaceUtf8 => "http://www.w3.org/2007/05/xmldsig-more#"u8;
     internal static ReadOnlySpan<byte> XmlDsigMore2021NamespaceUtf8 => "http://www.w3.org/2021/04/xmldsig-more#"u8;
+    internal static ReadOnlySpan<byte> XmlDsigMore2026NamespaceUtf8 => "http://www.w3.org/2026/08/xmldsig-more#"u8;
 
     /// <summary>SHA-256 digest URI.</summary>
     public const string Sha256 = "http://www.w3.org/2001/04/xmlenc#sha256";
@@ -211,6 +216,30 @@ public static class XmlSecurityAlgorithmUris
 
     /// <summary>EdDSA Ed25519 signature URI (RFC 9231 §2.3.1).</summary>
     public const string Ed25519 = "http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519";
+
+    /// <summary>ML-DSA-44 post-quantum signature URI (FIPS 204, <c>draft-eastlake-rfc9231bis</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public const string MlDsa44 = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44";
+
+    /// <summary>ML-DSA-65 post-quantum signature URI (FIPS 204, <c>draft-eastlake-rfc9231bis</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public const string MlDsa65 = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65";
+
+    /// <summary>ML-DSA-87 post-quantum signature URI (FIPS 204, <c>draft-eastlake-rfc9231bis</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public const string MlDsa87 = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87";
+
+    /// <summary>ML-KEM-512 post-quantum key encapsulation URI (FIPS 203, <c>draft-eastlake-rfc9231bis</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public const string MlKem512 = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-512";
+
+    /// <summary>ML-KEM-768 post-quantum key encapsulation URI (FIPS 203, <c>draft-eastlake-rfc9231bis</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public const string MlKem768 = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768";
+
+    /// <summary>ML-KEM-1024 post-quantum key encapsulation URI (FIPS 203, <c>draft-eastlake-rfc9231bis</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public const string MlKem1024 = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024";
 
     /// <summary>ECDH-ES key agreement URI (XML Encryption 1.1 §5.6.2).</summary>
     public const string EcdhEs = "http://www.w3.org/2009/xmlenc11#ECDH-ES";

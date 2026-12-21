@@ -502,6 +502,24 @@ public static class XmlCryptoProviderCapabilities
         XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap or
         XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap;
 
+    /// <summary>Returns <see langword="true"/> when the current host runtime supports FIPS 204 ML-DSA.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static bool IsMlDsaSupported => PqBclInterop.IsMlDsaSupported;
+
+    /// <summary>Returns <see langword="true"/> when the current host runtime supports FIPS 203 ML-KEM.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static bool IsMlKemSupported => PqBclInterop.IsMlKemSupported;
+
+    /// <summary>Throws a privacy-safe <see cref="XmlSecurityException"/> with <see cref="XmlSecurityFailureKind.UnsupportedProvider"/> when ML-DSA is unavailable.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static void EnsureMlDsaSupported() =>
+        EnsureSupportedCore(PqBclInterop.IsMlDsaSupported, "STX_SEC_UNSUPPORTED_PROVIDER_MLDSA");
+
+    /// <summary>Throws a privacy-safe <see cref="XmlSecurityException"/> with <see cref="XmlSecurityFailureKind.UnsupportedProvider"/> when ML-KEM is unavailable.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static void EnsureMlKemSupported() =>
+        EnsureSupportedCore(PqBclInterop.IsMlKemSupported, "STX_SEC_UNSUPPORTED_PROVIDER_MLKEM");
+
     /// <summary>Throws a privacy-safe <see cref="XmlSecurityException"/> with <see cref="XmlSecurityFailureKind.UnsupportedProvider"/> when the algorithm is unavailable.</summary>
     public static void EnsureSupported(XmlContentEncryptionAlgorithm algorithm) =>
         EnsureSupportedCore(IsSupported(algorithm), "STX_SEC_UNSUPPORTED_PROVIDER_CONTENT_ENC");

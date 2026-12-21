@@ -491,6 +491,21 @@ public sealed class StaticKeyMaterialResolver : IXmlKeyMaterialResolver
         return FromKeyHandle(privateKey, keyId, algorithmUri: null, certificate);
     }
 
+    /// <summary>Creates a resolver bound to a single borrowed <see cref="MLKem"/> private key handle.</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static StaticKeyMaterialResolver FromMlKem(MLKem privateKey, string keyId = "default", X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(privateKey);
+        string uri = privateKey.Algorithm == MLKemAlgorithm.MLKem512
+            ? XmlSecurityAlgorithmUris.MlKem512
+            : privateKey.Algorithm == MLKemAlgorithm.MLKem768
+                ? XmlSecurityAlgorithmUris.MlKem768
+                : privateKey.Algorithm == MLKemAlgorithm.MLKem1024
+                    ? XmlSecurityAlgorithmUris.MlKem1024
+                    : throw new ArgumentException($"Unsupported ML-KEM algorithm '{privateKey.Algorithm.Name}'.", nameof(privateKey));
+        return FromKeyHandle(privateKey, keyId, uri, certificate);
+    }
+
     /// <summary>Creates a resolver bound to a single borrowed <see cref="X509Certificate2"/> containing a private key.</summary>
     public static StaticKeyMaterialResolver FromCertificate(X509Certificate2 certificate, string? keyId = null, string? algorithmUri = null)
     {

@@ -242,6 +242,61 @@ public sealed class WsSecuritySoapProfile
         signatureProfile: WsSecuritySignatureStrictClassicalV1,
         encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1);
 
+#pragma warning disable STXPQC001
+    /// <summary>CNSA 2.0 multi-reference WS-Security XMLDSig profile (<c>ML-DSA-87</c>, <c>SHA-384/512</c>, <c>wsu:Id</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile WsSecuritySignatureCnsa20V1 { get; } = WsSecuritySignatureStrictClassicalV1.WithCryptoProviders(
+        XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87);
+
+    /// <summary>Post-quantum multi-reference WS-Security XMLDSig profile (<c>ML-DSA-65/87</c>, <c>SHA-384/512</c>, <c>wsu:Id</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static XmlSignatureProfile WsSecuritySignaturePostQuantumV1 { get; } = WsSecuritySignatureStrictClassicalV1.WithCryptoProviders(
+        XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+        allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87],
+        outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa65);
+
+    /// <summary>CNSA 2.0 SOAP 1.2 signed-only request profile (<c>ML-DSA-87</c>, <c>SHA-384/512</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static WsSecuritySoapProfile Soap12SignedBodyAndTimestampCnsa20V1 { get; } = new(
+        name: "stx-wssec-soap12-signed-body-ts-cnsa20/v1",
+        protectionMode: WsSecurityProtectionMode.SignedOnly,
+        requireActionHeader: true,
+        requireToHeader: true,
+        requireMessageIdHeader: true,
+        requireRelatesToHeader: false,
+        signRelatesToWhenPresent: true,
+        signatureProfile: WsSecuritySignatureCnsa20V1,
+        encryptionProfile: XmlEncryptionProfile.Cnsa20V1);
+
+    /// <summary>CNSA 2.0 SOAP 1.2 sign-then-encrypt request profile (<c>ML-DSA-87</c>, <c>ML-KEM-1024</c>, <c>AES-256-GCM</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static WsSecuritySoapProfile Soap12SignedAndEncryptedBodyCnsa20V1 { get; } = new(
+        name: "stx-wssec-soap12-sign-then-encrypt-body-ts-cnsa20/v1",
+        protectionMode: WsSecurityProtectionMode.SignThenEncrypt,
+        requireActionHeader: true,
+        requireToHeader: true,
+        requireMessageIdHeader: true,
+        requireRelatesToHeader: false,
+        signRelatesToWhenPresent: true,
+        signatureProfile: WsSecuritySignatureCnsa20V1,
+        encryptionProfile: XmlEncryptionProfile.Cnsa20V1);
+
+    /// <summary>Post-quantum SOAP 1.2 signed-only request profile (<c>ML-DSA-65/87</c>, <c>SHA-384/512</c>).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static WsSecuritySoapProfile Soap12SignedBodyAndTimestampPostQuantumV1 { get; } = new(
+        name: "stx-wssec-soap12-signed-body-ts-pq/v1",
+        protectionMode: WsSecurityProtectionMode.SignedOnly,
+        requireActionHeader: true,
+        requireToHeader: true,
+        requireMessageIdHeader: true,
+        requireRelatesToHeader: false,
+        signRelatesToWhenPresent: true,
+        signatureProfile: WsSecuritySignaturePostQuantumV1,
+        encryptionProfile: XmlEncryptionProfile.PostQuantumV1);
+#pragma warning restore STXPQC001
+
     /// <summary>
     /// Opt-in SOAP 1.1 request profile with <see cref="Bsp11ComplianceChecks.All"/> enabled, signing
     /// <c>wsu:Timestamp</c>, <c>soap:Body</c>, <c>a:Action</c>, <c>a:To</c>, and <c>a:MessageID</c>

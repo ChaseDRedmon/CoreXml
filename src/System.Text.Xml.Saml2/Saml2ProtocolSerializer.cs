@@ -848,6 +848,14 @@ public static class Saml2ProtocolVerifier
         Saml2Limits? limits = null) =>
         SignCore(assertionXml, Saml2Constants.AssertionElement, null, credentials, algorithm, digestAlgorithm, limits);
 
+    /// <summary>Signs a standalone <c>saml:Assertion</c> using explicit <see cref="XmlSigningOptions"/> (for example, strict classical or post-quantum profiles).</summary>
+    public static byte[] SignAssertion(
+        ReadOnlySpan<byte> assertionXml,
+        XmlSigningCredentials credentials,
+        XmlSigningOptions options,
+        Saml2Limits? limits = null) =>
+        SignCoreWithOptions(assertionXml, Saml2Constants.AssertionElement, null, credentials, options, limits);
+
     /// <summary>Signs a <c>samlp:Response</c> root element using <see cref="XmlIdAttributeRule.SamlId"/>.</summary>
     public static byte[] SignResponse(
         ReadOnlySpan<byte> responseXml,
@@ -857,6 +865,14 @@ public static class Saml2ProtocolVerifier
         Saml2Limits? limits = null) =>
         SignCore(responseXml, Saml2Constants.ResponseElement, null, credentials, algorithm, digestAlgorithm, limits);
 
+    /// <summary>Signs a <c>samlp:Response</c> root element using explicit <see cref="XmlSigningOptions"/> (for example, strict classical or post-quantum profiles).</summary>
+    public static byte[] SignResponse(
+        ReadOnlySpan<byte> responseXml,
+        XmlSigningCredentials credentials,
+        XmlSigningOptions options,
+        Saml2Limits? limits = null) =>
+        SignCoreWithOptions(responseXml, Saml2Constants.ResponseElement, null, credentials, options, limits);
+
     /// <summary>Signs the <c>saml:Assertion</c> child inside a <c>samlp:Response</c> using <see cref="XmlIdAttributeRule.SamlId"/>.</summary>
     public static byte[] SignResponseAssertion(
         ReadOnlySpan<byte> responseXml,
@@ -865,6 +881,14 @@ public static class Saml2ProtocolVerifier
         XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha256,
         Saml2Limits? limits = null) =>
         SignCore(responseXml, Saml2Constants.AssertionElement, [Saml2Constants.ResponseElement], credentials, algorithm, digestAlgorithm, limits);
+
+    /// <summary>Signs the <c>saml:Assertion</c> child inside a <c>samlp:Response</c> using explicit <see cref="XmlSigningOptions"/> (for example, strict classical or post-quantum profiles).</summary>
+    public static byte[] SignResponseAssertion(
+        ReadOnlySpan<byte> responseXml,
+        XmlSigningCredentials credentials,
+        XmlSigningOptions options,
+        Saml2Limits? limits = null) =>
+        SignCoreWithOptions(responseXml, Saml2Constants.AssertionElement, [Saml2Constants.ResponseElement], credentials, options, limits);
 
     /// <summary>Signs a <c>samlp:AuthnRequest</c> root element using <see cref="XmlIdAttributeRule.SamlId"/>.</summary>
     public static byte[] SignAuthnRequest(
@@ -1171,6 +1195,30 @@ public static class Saml2ProtocolVerifier
                     SignatureAlgorithm = algorithm,
                     DigestAlgorithm = digestAlgorithm,
                 });
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw Saml2Exception.FromXmlSecurity(ex);
+        }
+    }
+
+    private static byte[] SignCoreWithOptions(
+        ReadOnlySpan<byte> xml,
+        XmlExpandedName elementName,
+        IReadOnlyList<XmlExpandedName>? ancestorPath,
+        XmlSigningCredentials credentials,
+        XmlSigningOptions options,
+        Saml2Limits? limits)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        ArgumentNullException.ThrowIfNull(options);
+        XmlSigningOptions effectiveOptions = limits is null
+            ? options
+            : options.WithLimits(limits.ToXmlSecurityLimits());
+        XmlTargetSelector selector = XmlTargetSelector.ForIdentifiedElement(elementName, XmlIdAttributeRule.SamlId, ancestorPath);
+        try
+        {
+            return XmlEnvelopedSignature.Sign(xml, selector, credentials, effectiveOptions);
         }
         catch (XmlSecurityException ex)
         {

@@ -512,3 +512,12 @@ static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12ReplySignedB
 static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
 static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedBodyAndTimestampStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
 static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.WsSecuritySignatureStrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.AttachmentSignatureCnsa20V1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.AttachmentSignaturePostQuantumV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.SwaContentOnlySignThenEncryptCnsa20V1.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile!
+[STXPQC001]static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.SwaContentOnlySignedCnsa20V1.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile!
+[STXPQC001]static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyCnsa20V1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+[STXPQC001]static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedBodyAndTimestampCnsa20V1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+[STXPQC001]static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedBodyAndTimestampPostQuantumV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+[STXPQC001]static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.WsSecuritySignatureCnsa20V1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+[STXPQC001]static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.WsSecuritySignaturePostQuantumV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
