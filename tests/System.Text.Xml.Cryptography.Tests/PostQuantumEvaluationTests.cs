@@ -24,9 +24,9 @@ public sealed class PostQuantumEvaluationTests
     private const string DraftMlDsa44Uri = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44";
     private const string DraftMlDsa65Uri = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65";
     private const string DraftMlDsa87Uri = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87";
-    private const string DraftMlKem512Uri = "http://www.w3.org/2026/08/xmlenc-more#ml-kem-512";
-    private const string DraftMlKem768Uri = "http://www.w3.org/2026/08/xmlenc-more#ml-kem-768";
-    private const string DraftMlKem1024Uri = "http://www.w3.org/2026/08/xmlenc-more#ml-kem-1024";
+    private const string DraftMlKem512Uri = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-512";
+    private const string DraftMlKem768Uri = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768";
+    private const string DraftMlKem1024Uri = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024";
 
     [Fact]
     public void PqProviderMatrix_AllSixParameterSets_CertChainsAndStableDefaultRejection_Verified()
