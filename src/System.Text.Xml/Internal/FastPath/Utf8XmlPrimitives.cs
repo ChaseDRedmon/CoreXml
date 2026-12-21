@@ -526,16 +526,4 @@ internal static class Utf8XmlPrimitives
 
     internal static bool IsValidXmlEncodingName(ReadOnlySpan<byte> value) =>
         !value.IsEmpty && char.IsAsciiLetter((char)value[0]) && !value[1..].ContainsAnyExcept(s_encNameBytes);
-
-    internal static bool TryParseXmlBoolean(ReadOnlySpan<byte> trimmed, out bool value) =>
-        XmlScalar.TryParseBoolean(trimmed, out value);
-
-    internal static bool TryParseXmlDecimal(ReadOnlySpan<byte> trimmed, out decimal value) =>
-        XmlScalar.TryParseDecimal(trimmed, out value);
-
-    internal static bool TryParseXmlDouble(ReadOnlySpan<byte> trimmed, out double value) =>
-        XmlScalar.TryParseDouble(trimmed, out value);
-
-    internal static bool TryParseXmlSingle(ReadOnlySpan<byte> trimmed, out float value) =>
-        XmlScalar.TryParseSingle(trimmed, out value);
 }
