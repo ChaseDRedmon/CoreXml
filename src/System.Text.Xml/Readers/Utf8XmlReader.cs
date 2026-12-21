@@ -356,20 +356,25 @@ public readonly struct Utf8XmlReaderState
     {
         private NameBytes256 _bytes;
         private NameLengths24 _lengths;
+        private ulong _bloom;
         private int _inlineCount;
         private int _inlineBytesUsed;
         private NameIndex? _overflow;
 
         public bool TryAdd(ReadOnlySpan<byte> name)
         {
-            ReadOnlySpan<byte> buf = _bytes;
-            int offset = 0;
-            for (int i = 0; i < _inlineCount; i++)
+            ulong mask = ComputeBloomMask(name);
+            if ((_bloom & mask) == mask)
             {
-                int len = _lengths[i];
-                if (len == name.Length && buf.Slice(offset, len).SequenceEqual(name))
-                    return false;
-                offset += len;
+                ReadOnlySpan<byte> buf = _bytes;
+                int offset = 0;
+                for (int i = 0; i < _inlineCount; i++)
+                {
+                    int len = _lengths[i];
+                    if (len == name.Length && buf.Slice(offset, len).SequenceEqual(name))
+                        return false;
+                    offset += len;
+                }
             }
 
             if (_overflow is null && _inlineCount < 24 && name.Length <= 255 && name.Length <= 256 - _inlineBytesUsed)
@@ -377,18 +382,36 @@ public readonly struct Utf8XmlReaderState
                 name.CopyTo(((Span<byte>)_bytes).Slice(_inlineBytesUsed, name.Length));
                 _lengths[_inlineCount++] = (byte)name.Length;
                 _inlineBytesUsed += name.Length;
+                _bloom |= mask;
                 return true;
             }
 
             _overflow ??= new NameIndex();
-            return _overflow.TryAdd(name);
+            if (!_overflow.TryAdd(name))
+                return false;
+            _bloom |= mask;
+            return true;
         }
 
         public void Clear()
         {
+            _bloom = 0;
             _inlineCount = 0;
             _inlineBytesUsed = 0;
             _overflow = null;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static ulong ComputeBloomMask(ReadOnlySpan<byte> name)
+        {
+            int len = name.Length;
+            if (len == 0) return 1UL;
+            uint b0 = name[0];
+            uint bLast = name[len - 1];
+            uint bMid = name[len >> 1];
+            uint h1 = (b0 * 31u) ^ (bLast * 131u) ^ (uint)len;
+            uint h2 = (bMid * 37u) ^ (b0 * 17u) ^ ((uint)len * 7u);
+            return (1UL << (int)(h1 & 63u)) | (1UL << (int)(h2 & 63u));
         }
 
         public readonly AttributeNames CloneIfOverflow()
@@ -915,13 +938,19 @@ public ref partial struct Utf8XmlReader
         _isEmptyElement = false;
         _hasSyntheticEndName = false;
         _valueIsEscaped = false;
-        _hasNameSequence = false;
-        _hasValueSequence = false;
         _nameColonIndex = -1;
         _nameSpan = default;
-        _nameSequence = default;
+        if (_hasNameSequence)
+        {
+            _hasNameSequence = false;
+            _nameSequence = default;
+        }
         _valueSpan = default;
-        _valueSequence = default;
+        if (_hasValueSequence)
+        {
+            _hasValueSequence = false;
+            _valueSequence = default;
+        }
         _syntheticEndNameLen = 0;
         _syntheticEndNameOverflow = null;
     }
@@ -1303,18 +1332,49 @@ public ref partial struct Utf8XmlReader
         {
             bool spanIsFinal = _isSingleSegment && _isFinalBlock;
             ReadOnlySpan<byte> rem = _buffer[_consumed..];
-            int wsCount = FindNonSpaceSpan(rem, _xml11, out _, out bool needMoreAttrWs);
-            if (needMoreAttrWs)
+            int wsCount;
+            if (!_xml11 && !rem.IsEmpty)
             {
-                if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
-                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
-                return false;
+                byte r0 = rem[0];
+                if (r0 == (byte)'>')
+                {
+                    _consumed++;
+                    _phase = Utf8XmlReaderState.ReaderPhase.Content;
+                    _attributeNames.Clear();
+                    return ReadContent();
+                }
+                if (r0 == (byte)'/' && rem.Length > 1 && rem[1] == (byte)'>')
+                {
+                    long slashStart = BytesConsumed;
+                    _consumed += 2;
+                    _attributeNames.Clear();
+                    _phase = Utf8XmlReaderState.ReaderPhase.PendingEmptyEndElement;
+                    return EmitPendingEmptyEndElement(slashStart);
+                }
+                if (r0 == (byte)' ' && rem.Length > 1 && !IsXmlSpace(rem[1]))
+                {
+                    wsCount = 1;
+                }
+                else
+                {
+                    wsCount = FindNonSpaceSpan(rem, _xml11, out _, out bool needMoreAttrWs);
+                    if (needMoreAttrWs || wsCount < 0)
+                    {
+                        if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
+                        if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
+                        return false;
+                    }
+                }
             }
-            if (wsCount < 0)
+            else
             {
-                if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
-                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
-                return false;
+                wsCount = FindNonSpaceSpan(rem, _xml11, out _, out bool needMoreAttrWs);
+                if (needMoreAttrWs || wsCount < 0)
+                {
+                    if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
+                    return false;
+                }
             }
             byte first = rem[wsCount];
             if (first == (byte)'>')
@@ -1347,7 +1407,52 @@ public ref partial struct Utf8XmlReader
                 ThrowHelper.ThrowReaderAttributeQuotaExceeded();
             int pos = wsCount;
             ReadOnlySpan<byte> afterWs = rem[pos..];
-            int nameLen = FindTokenNameEndSpan(afterWs, _xml11);
+            bool asciiValidated = false;
+            int nameLen;
+            int colonIndex = -1;
+            int qAfterName = 0;
+            if (!_xml11 && !afterWs.IsEmpty && XmlNameCharacters.IsAsciiNcNameStartByte(afterWs[0]))
+            {
+                int q = 1;
+                int localColon = -1;
+                bool valid = false;
+                while (q < afterWs.Length)
+                {
+                    byte b = afterWs[q];
+                    if (XmlNameCharacters.IsAsciiNcNameCharacterByte(b))
+                    {
+                        q++;
+                        continue;
+                    }
+                    if (b == (byte)':')
+                    {
+                        if (localColon >= 0) break;
+                        localColon = q;
+                        q++;
+                        if (q >= afterWs.Length || !XmlNameCharacters.IsAsciiNcNameStartByte(afterWs[q])) break;
+                        q++;
+                        continue;
+                    }
+                    if (b == (byte)'=' || IsXmlSpace(b))
+                        valid = true;
+                    break;
+                }
+                if (valid)
+                {
+                    asciiValidated = true;
+                    nameLen = q;
+                    colonIndex = localColon;
+                    qAfterName = pos + q;
+                }
+                else
+                {
+                    nameLen = FindTokenNameEndSpan(afterWs, _xml11);
+                }
+            }
+            else
+            {
+                nameLen = FindTokenNameEndSpan(afterWs, _xml11);
+            }
             if (nameLen < 0)
             {
                 if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
@@ -1374,29 +1479,39 @@ public ref partial struct Utf8XmlReader
                     ThrowHelper.ThrowReaderAttributeQuotaExceeded();
                 }
             }
-            int eqIdx = pos + nameLen;
-            int eqWs = FindNonSpaceSpan(rem[eqIdx..], _xml11, out _, out bool needMoreEqWs);
-            if (needMoreEqWs || eqWs < 0)
+            int valStart;
+            byte quote;
+            if (asciiValidated && rem[qAfterName] == (byte)'=' && qAfterName + 1 < rem.Length && rem[qAfterName + 1] is ((byte)'"' or (byte)'\''))
             {
-                if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
-                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
-                return false;
+                quote = rem[qAfterName + 1];
+                valStart = qAfterName + 2;
             }
-            eqIdx += eqWs;
-            if (rem[eqIdx] != (byte)'=') ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
-            int qIdx = eqIdx + 1;
-            int qWs = FindNonSpaceSpan(rem[qIdx..], _xml11, out _, out bool needMoreQWs);
-            if (needMoreQWs || qWs < 0)
+            else
             {
-                if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
-                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected quote for attribute value.");
-                return false;
+                int eqIdx = pos + nameLen;
+                int eqWs = FindNonSpaceSpan(rem[eqIdx..], _xml11, out _, out bool needMoreEqWs);
+                if (needMoreEqWs || eqWs < 0)
+                {
+                    if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
+                    return false;
+                }
+                eqIdx += eqWs;
+                if (rem[eqIdx] != (byte)'=') ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
+                int qIdx = eqIdx + 1;
+                int qWs = FindNonSpaceSpan(rem[qIdx..], _xml11, out _, out bool needMoreQWs);
+                if (needMoreQWs || qWs < 0)
+                {
+                    if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected quote for attribute value.");
+                    return false;
+                }
+                qIdx += qWs;
+                quote = rem[qIdx];
+                if (quote is not ((byte)'"' or (byte)'\''))
+                    ThrowHelper.ThrowFormatException("Attribute value must be quoted.");
+                valStart = qIdx + 1;
             }
-            qIdx += qWs;
-            byte quote = rem[qIdx];
-            if (quote is not ((byte)'"' or (byte)'\''))
-                ThrowHelper.ThrowFormatException("Attribute value must be quoted.");
-            int valStart = qIdx + 1;
             ReadOnlySpan<byte> afterQuote = rem[valStart..];
             XmlTokenScan plainAttr = _xml11
                 ? (quote == (byte)'"' ? XmlTokenScan.DoubleQuoted11 : XmlTokenScan.SingleQuoted11)
@@ -1443,7 +1558,8 @@ public ref partial struct Utf8XmlReader
                 }
                 if (isLineEnd) escaped = true;
             }
-            ValidateTagName(attrName, out int colonIndex);
+            if (!asciiValidated)
+                ValidateTagName(attrName, out colonIndex);
             if (isSeparateNsDecl)
             {
                 if (_nsDeclCount >= maxNsDecls!.Value)
@@ -3081,6 +3197,11 @@ public ref partial struct Utf8XmlReader
     {
         hasLineEnd = false;
         needMore = false;
+        if (!xml11 && !span.IsEmpty)
+        {
+            if (!IsXmlSpace(span[0])) return 0;
+            if (span.Length > 1 && !IsXmlSpace(span[1])) return 1;
+        }
         int idx = XmlByteScan.IndexOfNonSpace(span);
         if (!xml11 || idx < 0) return idx;
         int pos = idx;
