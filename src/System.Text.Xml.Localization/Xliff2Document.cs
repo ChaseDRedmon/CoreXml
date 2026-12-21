@@ -55,7 +55,7 @@ public sealed class Xliff2Document
             throw new FormatException($"Expected XLIFF 2.x root element <xliff>, found <{root.Name}>.");
         }
 
-        string ns = LocalizationXmlHelper.ResolveNamespace(root);
+        string ns = root.NamespaceUri;
         if (ns.Length > 0 && !string.Equals(ns, Xliff20Namespace, StringComparison.Ordinal))
         {
             throw new FormatException($"Unsupported XLIFF 2.x namespace '{ns}'.");
@@ -87,7 +87,7 @@ public sealed class Xliff2Document
         SourceLanguage = srcLang;
         TargetLanguage = trgLang;
         _patcher = new XmlSpanPatcher(document);
-        _newline = LocalizationXmlHelper.DetectNewline(document);
+        _newline = document.DetectNewline();
         Files = ParseFiles(root);
     }
 
@@ -150,7 +150,7 @@ public sealed class Xliff2Document
 
         string prefix = segment.Source.Element.Prefix.Length > 0 ? segment.Source.Element.Prefix + ":" : string.Empty;
         string targetName = prefix.Length > 0 ? prefix + "target" : "target";
-        string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(segment.Source.Element, _newline, "        ");
+        string indent = _newline + segment.Source.Element.DetectLeadingIndent("        ", requireLineBreak: true);
         _patcher.InsertElementAfter(segment.Source.Element, writer =>
         {
             LocalizationXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -204,7 +204,7 @@ public sealed class Xliff2Document
 
         string prefix = segment.Source.Element.Prefix.Length > 0 ? segment.Source.Element.Prefix + ":" : string.Empty;
         string targetName = prefix.Length > 0 ? prefix + "target" : "target";
-        string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(segment.Source.Element, _newline, "        ");
+        string indent = _newline + segment.Source.Element.DetectLeadingIndent("        ", requireLineBreak: true);
         _patcher.InsertElementAfter(segment.Source.Element, writer =>
         {
             LocalizationXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -298,9 +298,9 @@ public sealed class Xliff2Document
                         continue;
                     }
 
-                    XmlTriviaElement sourceElem = LocalizationXmlHelper.FindChildByLocalName(part, "source")
+                    XmlTriviaElement sourceElem = part.ElementByLocalName("source")
                         ?? throw new FormatException($"XLIFF 2.x unit '{id}' segment is missing a <source> element.");
-                    XmlTriviaElement? targetElem = LocalizationXmlHelper.FindChildByLocalName(part, "target");
+                    XmlTriviaElement? targetElem = part.ElementByLocalName("target");
 
                     segments.Add(new Xliff2Segment(
                         part.GetAttribute("id")?.DecodedValue,

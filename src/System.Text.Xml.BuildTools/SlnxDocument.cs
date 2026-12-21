@@ -35,7 +35,7 @@ public sealed class SlnxDocument
 
         Document = document;
         _patcher = new XmlSpanPatcher(document);
-        _newline = BuildToolsXmlHelper.DetectNewline(document);
+        _newline = document.DetectNewline();
     }
 
     /// <summary>Gets the underlying immutable <see cref="XmlTriviaDocument"/>.</summary>
@@ -171,7 +171,7 @@ public sealed class SlnxDocument
                 XmlTriviaElement? lastInFolder = BuildToolsXmlHelper.FindLastChildElement(existingFolder);
                 if (lastInFolder is not null)
                 {
-                    string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(lastInFolder, _newline, "    ");
+                    string indent = _newline + lastInFolder.DetectLeadingIndent("    ", requireLineBreak: true);
                     _patcher.InsertElementAfter(lastInFolder, writer =>
                     {
                         BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -190,7 +190,7 @@ public sealed class SlnxDocument
                 throw new InvalidOperationException("Cannot insert a folder into an empty <Solution> element.");
             }
 
-            string folderIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
+            string folderIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
             string childIndent = folderIndent + "  ";
             _patcher.InsertElementAfter(rootAnchor, writer =>
             {
@@ -211,7 +211,7 @@ public sealed class SlnxDocument
             throw new InvalidOperationException("Cannot insert a project into an empty <Solution> element.");
         }
 
-        string rootIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "  ");
+        string rootIndent = _newline + anchor.DetectLeadingIndent("  ", requireLineBreak: true);
         _patcher.InsertElementAfter(anchor, writer =>
         {
             BuildToolsXmlHelper.WriteWhitespace(writer, rootIndent, topLevel: true);

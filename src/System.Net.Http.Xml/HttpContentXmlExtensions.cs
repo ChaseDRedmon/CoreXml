@@ -159,7 +159,7 @@ public static class HttpContentXmlExtensions
                             cancellationToken.ThrowIfCancellationRequested();
                             return Serializer.Deserialize<T>(rented.AsSpan(0, read), context);
                         }
-                        using var prefixed = new PrefixedReadStream(rented, read, stream);
+                        using var prefixed = new XmlPrefixedReadStream(rented, 0, read, stream, leaveOpen: true);
                         using var labelled = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(prefixed);
                         return await Serializer.DeserializeAsync<T>((Stream?)labelled ?? prefixed, context, cancellationToken).ConfigureAwait(false);
                     }
@@ -202,7 +202,7 @@ public static class HttpContentXmlExtensions
                             cancellationToken.ThrowIfCancellationRequested();
                             return Serializer.Deserialize(rented.AsSpan(0, read), type, context);
                         }
-                        using var prefixed = new PrefixedReadStream(rented, read, stream);
+                        using var prefixed = new XmlPrefixedReadStream(rented, 0, read, stream, leaveOpen: true);
                         using var labelled = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(prefixed);
                         return await Serializer.DeserializeAsync((Stream?)labelled ?? prefixed, type, context, cancellationToken).ConfigureAwait(false);
                     }
@@ -249,7 +249,7 @@ public static class HttpContentXmlExtensions
                                 ? Serializer.Deserialize<T>(rented.AsSpan(0, read), context)
                                 : Serializer.Deserialize<T>(rented.AsSpan(0, read), options);
                         }
-                        using var prefixed = new PrefixedReadStream(rented, read, stream);
+                        using var prefixed = new XmlPrefixedReadStream(rented, 0, read, stream, leaveOpen: true);
                         using var labelled = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(prefixed);
                         return context is not null
                             ? await Serializer.DeserializeAsync<T>((Stream?)labelled ?? prefixed, context, cancellationToken).ConfigureAwait(false)
@@ -303,7 +303,7 @@ public static class HttpContentXmlExtensions
                                 ? Serializer.Deserialize(rented.AsSpan(0, read), type, context)
                                 : Serializer.Deserialize(rented.AsSpan(0, read), type, options);
                         }
-                        using var prefixed = new PrefixedReadStream(rented, read, stream);
+                        using var prefixed = new XmlPrefixedReadStream(rented, 0, read, stream, leaveOpen: true);
                         using var labelled = encoding is null ? null : XmlEncoding.CreateUtf8TransportStream(prefixed);
                         return context is not null
                             ? await Serializer.DeserializeAsync((Stream?)labelled ?? prefixed, type, context, cancellationToken).ConfigureAwait(false)
@@ -367,53 +367,5 @@ public static class HttpContentXmlExtensions
                options?.AllowAdditionalEncodings == true ||
                options?.EncodingProvider is not null) &&
               prefix.StartsWith("<?xml"u8)));
-    }
-
-    private sealed class PrefixedReadStream(byte[] prefix, int prefixLength, Stream inner) : Stream
-    {
-        private int _offset;
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
-        public override int Read(Span<byte> buffer)
-        {
-            int rem = prefixLength - _offset;
-            if (rem > 0)
-            {
-                int copy = Math.Min(rem, buffer.Length);
-                prefix.AsSpan(_offset, copy).CopyTo(buffer);
-                _offset += copy;
-                return copy;
-            }
-            return inner.Read(buffer);
-        }
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            if (cancellationToken.IsCancellationRequested)
-                return ValueTask.FromCanceled<int>(cancellationToken);
-            int rem = prefixLength - _offset;
-            if (rem > 0)
-            {
-                int copy = Math.Min(rem, buffer.Length);
-                prefix.AsSpan(_offset, copy).CopyTo(buffer.Span);
-                _offset += copy;
-                return new ValueTask<int>(copy);
-            }
-            return inner.ReadAsync(buffer, cancellationToken);
-        }
     }
 }
