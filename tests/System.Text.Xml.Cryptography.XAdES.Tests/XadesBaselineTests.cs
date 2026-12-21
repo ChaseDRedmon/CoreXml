@@ -899,6 +899,35 @@ public sealed class XadesBaselineTests : IDisposable
             }));
     }
 
+    [Fact]
+    public async Task XadesLta_InheritedNamespaceAndXmlLangWithSpecialChars_RoundTripsViaUtf8XmlWriter()
+    {
+        byte[] xmlWithEscapedAncestorAttrs = Encoding.UTF8.GetBytes(
+            """<doc xmlns:ext="urn:example:a&amp;b&gt;c" xml:lang="en&amp;US"><payload>ok</payload></doc>""");
+        var creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
+        byte[] signed = await XadesSigner.SignAsync(xmlWithEscapedAncestorAttrs, creds, new XadesSigningOptions
+        {
+            Level = XadesLevel.BaselineLTA,
+            SigningTimeUtc = _pki.BaseTimeUtc,
+            TimestampClient = _pki.CreateOfflineTsaClient(),
+            RevocationProvider = _pki.CreateOfflineRevocationProvider(),
+            CanonicalizationAlgorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
+        });
+
+        var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+        var tsaTrust = new PinnedCertificateTrustPolicy([_pki.TsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+        var caTrust = new PinnedCertificateTrustPolicy([_pki.CaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: false);
+
+        XadesVerificationResult verified = XadesVerifier.Verify(signed, signerTrust, new XadesVerificationOptions
+        {
+            MinimumLevel = XadesLevel.BaselineLTA,
+            TimestampTrustPolicy = tsaTrust,
+            RevocationTrustPolicy = caTrust,
+            EvaluationTimeUtc = _pki.BaseTimeUtc,
+        });
+        Assert.Equal(XadesLevel.BaselineLTA, verified.VerifiedLevel);
+    }
+
     private sealed class SyncCanceledReadStream : Stream
     {
         public override bool CanRead => true;

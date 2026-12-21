@@ -1289,9 +1289,9 @@ public static class WsTrustSerializer
         if (inheritedCount == 0)
             return slice;
 
-        scratch.Reset();
-        scratch.Write(slice[..nameEndRelative]);
-        bool anyAdded = false;
+        Span<int> picked = inheritedCount <= 64 ? stackalloc int[64] : new int[inheritedCount];
+        int pickedCount = 0;
+        int maxNameLen = 1024;
 
         for (int i = 0; i < inheritedCount; i++)
         {
@@ -1312,44 +1312,64 @@ public static class WsTrustSerializer
             if (prefix.Length == 0 && uri.Length == 0)
                 continue;
 
-            anyAdded = true;
-            if (prefix.Length == 0)
-            {
-                scratch.Write(" xmlns=\""u8);
-            }
-            else
-            {
-                scratch.Write(" xmlns:"u8);
-                scratch.Write(prefix);
-                scratch.Write("=\""u8);
-            }
-            WriteXmlAttributeEscapedUtf8(scratch, uri);
-            scratch.Write("\""u8);
+            picked[pickedCount++] = i;
+            int nameLen = prefix.Length == 0 ? 5 : 6 + prefix.Length;
+            if (nameLen > maxNameLen)
+                maxNameLen = nameLen;
         }
 
-        if (!anyAdded)
+        if (pickedCount == 0)
             return slice;
 
+        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min((long)pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
+        Span<byte> stackNameBuf = stackalloc byte[128];
+        using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
+        {
+            MaxDepth = 1,
+            MaxNameLength = maxNameLen,
+            MaxAttributes = pickedCount,
+            MaxDocumentBytes = long.MaxValue,
+            NamespaceMode = true,
+        }))
+        {
+            xmlWriter.StartElementUtf8("_"u8);
+            for (int p = 0; p < pickedCount; p++)
+            {
+                (int _, byte[] prefix, byte[] uri) = bindings[picked[p]];
+                if (prefix.Length == 0)
+                {
+                    xmlWriter.AttributeUtf8("xmlns"u8, uri);
+                }
+                else
+                {
+                    int nameByteLen = 6 + prefix.Length;
+                    byte[]? rentedName = nameByteLen > stackNameBuf.Length ? ArrayPool<byte>.Shared.Rent(nameByteLen) : null;
+                    Span<byte> nameBuf = rentedName is not null ? rentedName.AsSpan(0, nameByteLen) : stackNameBuf[..nameByteLen];
+                    try
+                    {
+                        "xmlns:"u8.CopyTo(nameBuf);
+                        prefix.CopyTo(nameBuf[6..]);
+                        xmlWriter.AttributeUtf8(nameBuf, uri);
+                    }
+                    finally
+                    {
+                        if (rentedName is not null)
+                        {
+                            CryptographicOperations.ZeroMemory(rentedName.AsSpan(0, nameByteLen));
+                            ArrayPool<byte>.Shared.Return(rentedName);
+                        }
+                    }
+                }
+            }
+            xmlWriter.EndElement();
+            xmlWriter.Complete();
+        }
+
+        scratch.Reset();
+        scratch.Write(slice[..nameEndRelative]);
+        scratch.Write(attrBuffer.WrittenSpan[2..^2]);
         scratch.Write(slice[nameEndRelative..]);
         return scratch.WrittenSpan;
-    }
-
-    private static void WriteXmlAttributeEscapedUtf8(XmlPooledBufferWriter writer, ReadOnlySpan<byte> utf8)
-    {
-        for (int i = 0; i < utf8.Length; i++)
-        {
-            byte b = utf8[i];
-            switch (b)
-            {
-                case (byte)'&': writer.Write("&amp;"u8); break;
-                case (byte)'<': writer.Write("&lt;"u8); break;
-                case (byte)'"': writer.Write("&quot;"u8); break;
-                default:
-                    writer.GetSpan(1)[0] = b;
-                    writer.Advance(1);
-                    break;
-            }
-        }
     }
 
     private static void ValidateInputBounds(ReadOnlySpan<byte> utf8Xml, XmlSecurityLimits limits)

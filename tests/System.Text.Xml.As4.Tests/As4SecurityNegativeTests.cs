@@ -573,4 +573,52 @@ public sealed class As4SecurityNegativeTests
         Assert.Equal(As4FailureKind.SignatureFailed, ex3.FailureKind);
         Assert.Equal("AS4_MALFORMED_RECEIPT_SIGNATURE", ex3.FailureCode);
     }
+
+    [Theory]
+    [InlineData(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue)]
+    [InlineData(int.MaxValue - 1, int.MaxValue / 2 + 1, int.MaxValue, int.MaxValue, int.MaxValue)]
+    [InlineData(int.MaxValue - 3, 4 * 1024 * 1024, int.MaxValue, int.MaxValue - 1, 8 * 1024 * 1024)]
+    [InlineData(64, 4 * 1024 * 1024, 68, 66, 8 * 1024 * 1024)]
+    public void As4Limits_ToXmlSecurityLimits_SaturatesWithoutOverflow(
+        int maxAttachments,
+        int maxEnvelopeBytes,
+        int expectedMaxRefs,
+        int expectedMaxEncNodes,
+        int expectedMaxExpanded)
+    {
+        var limits = new As4Limits
+        {
+            MaxAttachments = maxAttachments,
+            MaxEnvelopeBytes = maxEnvelopeBytes,
+        };
+        limits.Validate();
+
+        XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
+        Assert.Equal(expectedMaxRefs, xmlLimits.MaxReferences);
+        Assert.Equal(expectedMaxEncNodes, xmlLimits.MaxEncryptedNodes);
+        Assert.Equal(expectedMaxExpanded, xmlLimits.MaxExpandedCanonicalBytes);
+    }
+
+    [Fact]
+    public async Task As4MimeCodec_ReadPackageAsync_MaxAttachmentsIntMaxValue_DoesNotOverflow()
+    {
+        const string boundary = "as4-boundary-overflow-test";
+        string mime =
+            $"--{boundary}\r\n" +
+            "Content-Type: application/soap+xml; charset=utf-8\r\n" +
+            "Content-ID: <root@example.invalid>\r\n" +
+            "\r\n" +
+            """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body/></s:Envelope>""" +
+            $"\r\n--{boundary}--\r\n";
+
+        var limits = new As4Limits { MaxAttachments = int.MaxValue };
+        limits.Validate();
+
+        using var ms = new MemoryStream(Encoding.UTF8.GetBytes(mime));
+        string ct = $"multipart/related; boundary=\"{boundary}\"; type=\"application/soap+xml\"; start=\"<root@example.invalid>\"";
+        using As4ParsedMimePackage pkg = await As4MimeCodec.ReadPackageAsync(ms, ct, limits, CancellationToken.None);
+
+        Assert.NotEmpty(pkg.SoapEnvelopeUtf8);
+        Assert.Empty(pkg.AttachmentsByCid);
+    }
 }

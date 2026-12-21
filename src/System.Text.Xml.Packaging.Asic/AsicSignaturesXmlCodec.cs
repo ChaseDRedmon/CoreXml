@@ -224,23 +224,45 @@ internal static class AsicSignaturesXmlCodec
             throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "STX_ASIC_SIGNATURES_MALFORMED", $"Signature element in '{entryPath}' is malformed or exceeds XML limits.", entryPath, ex);
         }
 
-        var extraNs = new StringBuilder();
-        foreach ((string prefix, string uri) in bindings)
+        int extraCount = 0;
+        int maxNameLen = 4096;
+        foreach ((string prefix, _) in bindings)
         {
             if (ownDeclared.Contains(prefix))
                 continue;
-            if (prefix.Length == 0)
-                extraNs.Append(" xmlns=\"").Append(EscapeXmlAttr(uri)).Append('"');
-            else
-                extraNs.Append(" xmlns:").Append(prefix).Append("=\"").Append(EscapeXmlAttr(uri)).Append('"');
+            extraCount++;
+            int nameLen = prefix.Length == 0 ? 5 : 6 + prefix.Length;
+            if (nameLen > maxNameLen)
+                maxNameLen = nameLen;
         }
 
-        if (extraNs.Length == 0)
+        if (extraCount == 0)
             return raw.ToArray();
+
+        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min((long)extraCount * 48L, 65536L), zeroBuffersOnDispose: true);
+        using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
+        {
+            MaxDepth = 1,
+            MaxNameLength = maxNameLen,
+            MaxAttributes = extraCount,
+            MaxDocumentBytes = Math.Max((long)docUtf8.Length * 6L + 1024L, 65536L),
+            NamespaceMode = true,
+        }))
+        {
+            xmlWriter.StartElementUtf8("_"u8);
+            foreach ((string prefix, string uri) in bindings)
+            {
+                if (ownDeclared.Contains(prefix))
+                    continue;
+                xmlWriter.Attribute(prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix, uri);
+            }
+            xmlWriter.EndElement();
+            xmlWriter.Complete();
+        }
 
         bool selfClosing = firstTagEnd >= 2 && raw[firstTagEnd - 2] == (byte)'/';
         int insertNsAt = selfClosing ? firstTagEnd - 2 : firstTagEnd - 1;
-        byte[] extraBytes = Encoding.UTF8.GetBytes(extraNs.ToString());
+        ReadOnlySpan<byte> extraBytes = attrBuffer.WrittenSpan[2..^2];
         byte[] result = new byte[raw.Length + extraBytes.Length];
         raw[..insertNsAt].CopyTo(result);
         extraBytes.CopyTo(result.AsSpan(insertNsAt));
@@ -272,9 +294,4 @@ internal static class AsicSignaturesXmlCodec
 
         return utf8;
     }
-
-    private static string EscapeXmlAttr(string value) =>
-        value.Replace("&", "&amp;", StringComparison.Ordinal)
-             .Replace("\"", "&quot;", StringComparison.Ordinal)
-             .Replace("<", "&lt;", StringComparison.Ordinal);
 }

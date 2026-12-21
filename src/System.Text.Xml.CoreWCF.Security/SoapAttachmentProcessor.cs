@@ -81,7 +81,7 @@ public static partial class SoapAttachmentProcessor
             throw new ArgumentOutOfRangeException(nameof(options), "TimestampLifetime must be positive and within MaxTimestampLifetime.");
         if (attachments.Count == 0)
             throw new ArgumentException("At least one attachment is required.", nameof(attachments));
-        if (attachments.Count + 1 > options.Limits.MaxParts)
+        if ((long)attachments.Count + 1L > options.Limits.MaxParts)
             throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "STX_ATT_LIMIT_PARTS");
 
         string rootCid = NormalizeContentIdToken(options.RootContentId);
@@ -393,10 +393,7 @@ public static partial class SoapAttachmentProcessor
 
             // Stage 3: Inspect SOAP 1.2 root envelope for attachment <xenc:EncryptedData><xenc:CipherData><xenc:CipherReference URI="cid:..."/> descriptors.
             stage = "attachment-decryption";
-            XmlSecurityLimits descriptorLimits = options.Limits.XmlLimits with
-            {
-                MaxEncryptedNodes = Math.Max(options.Limits.XmlLimits.MaxEncryptedNodes, options.Limits.MaxParts + 2),
-            };
+            XmlSecurityLimits descriptorLimits = CreateAttachmentDescriptorLimits(options.Limits);
             List<AttachmentEncryptionDescriptor> encDescriptors = InspectAttachmentEncryptionDescriptors(
                 soapRootBytes,
                 descriptorLimits,
@@ -823,9 +820,19 @@ public static partial class SoapAttachmentProcessor
     }
 
 
-    private static XmlSecurityLimits CreateAttachmentCryptoLimits(SoapAttachmentLimits limits)
+    internal static XmlSecurityLimits CreateAttachmentDescriptorLimits(SoapAttachmentLimits limits) =>
+        limits.XmlLimits with
+        {
+            MaxEncryptedNodes = Math.Max(limits.XmlLimits.MaxEncryptedNodes, SaturatingAdd(limits.MaxParts, 2)),
+        };
+
+    internal static XmlSecurityLimits CreateAttachmentCryptoLimits(SoapAttachmentLimits limits)
     {
-        int maxPartInt = (int)Math.Min(limits.MaxDecodedBytesPerPart + limits.MaxHeaderBytesPerPart + 4096, int.MaxValue);
+        long headerOverhead = Math.Max((long)limits.MaxHeaderBytesPerPart, 0L) + 4096L;
+        long maxPartLong = limits.MaxDecodedBytesPerPart > long.MaxValue - headerOverhead
+            ? long.MaxValue
+            : limits.MaxDecodedBytesPerPart + headerOverhead;
+        int maxPartInt = (int)Math.Clamp(maxPartLong, 1L, int.MaxValue);
         int effectiveInput = Math.Max(limits.XmlLimits.MaxInputBytes, maxPartInt);
         return new XmlSecurityLimits
         {
@@ -836,13 +843,16 @@ public static partial class SoapAttachmentProcessor
             MaxDecodedCharacters = limits.XmlLimits.MaxDecodedCharacters,
             MaxDecodedBase64Bytes = Math.Max(limits.XmlLimits.MaxDecodedBase64Bytes, maxPartInt),
             MaxExpandedCanonicalBytes = limits.XmlLimits.MaxExpandedCanonicalBytes,
-            MaxReferences = Math.Max(limits.XmlLimits.MaxReferences, limits.MaxParts + 8),
+            MaxReferences = Math.Max(limits.XmlLimits.MaxReferences, SaturatingAdd(limits.MaxParts, 8)),
             MaxTransformsPerReference = limits.XmlLimits.MaxTransformsPerReference,
             MaxIdsInDocument = limits.XmlLimits.MaxIdsInDocument,
-            MaxEncryptedNodes = Math.Max(limits.XmlLimits.MaxEncryptedNodes, limits.MaxParts + 2),
+            MaxEncryptedNodes = Math.Max(limits.XmlLimits.MaxEncryptedNodes, SaturatingAdd(limits.MaxParts, 2)),
             MaxAggregateWorkUnits = limits.XmlLimits.MaxAggregateWorkUnits,
         };
     }
+
+    private static int SaturatingAdd(int value, int delta) =>
+        (int)Math.Clamp((long)value + delta, 1L, int.MaxValue);
 
     private static VerifiedXmlReference FindRef(VerifiedXmlSignatureBundle bundle, string uri)
     {

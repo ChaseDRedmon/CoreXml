@@ -445,6 +445,30 @@ public sealed class SvgSanitizerTests
             Assert.Throws<SvgSanitizationException>(() => fewAttrs.Sanitize("""<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" viewBox="0 0 1 1"/>""", out _)).FailureKind);
     }
 
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(int.MaxValue - 1)]
+    [InlineData(int.MaxValue - 2)]
+    public void Quotas_ExtremeMaxAttributes_DoesNotOverflowWriterOrNamespaceResolver(int maxAttributes)
+    {
+        var sanitizer = new SvgSanitizer(new SvgSanitizerOptions { MaxAttributes = maxAttributes });
+        string sanitized = sanitizer.Sanitize("""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10"><a xlink:href="#x"><rect width="5" height="5"/></a></svg>""", out _);
+        Assert.Contains("xmlns=\"http://www.w3.org/2000/svg\"", sanitized, StringComparison.Ordinal);
+        Assert.Contains("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", sanitized, StringComparison.Ordinal);
+        AssertXmlReaderEquivalentStructure(sanitized);
+    }
+
+    [Fact]
+    public void Quotas_ZeroMaxAttributes_AllowsNormalizedXmlnsViaDedicatedSubQuota_AndStillRejectsRegularAttrs()
+    {
+        var zeroAttrs = new SvgSanitizer(new SvgSanitizerOptions { MaxAttributes = 0 });
+        string sanitized = zeroAttrs.Sanitize("<svg/>", out _);
+        Assert.Equal("<svg xmlns=\"http://www.w3.org/2000/svg\"/>", sanitized);
+
+        Assert.Equal(SvgSanitizationFailureKind.QuotaExceeded,
+            Assert.Throws<SvgSanitizationException>(() => zeroAttrs.Sanitize("""<svg width="1"/>""", out _)).FailureKind);
+    }
+
     [Fact]
     public void BufferWriterOverload_IsAtomicOnFailure()
     {
