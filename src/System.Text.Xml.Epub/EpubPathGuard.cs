@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
@@ -30,6 +29,7 @@ internal static class EpubConstants
 
 internal static class EpubPathGuard
 {
+    // Pure virtual-container path checks via XmlVirtualPath (no filesystem access).
     public static bool IsForbiddenEncryptionTarget(string normalizedPath) =>
         string.Equals(normalizedPath, EpubConstants.MimetypePath, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(normalizedPath, EpubConstants.ContainerPath, StringComparison.OrdinalIgnoreCase) ||
@@ -49,133 +49,52 @@ internal static class EpubPathGuard
         out string? errorReason,
         bool allowFragment = true)
     {
-        normalizedPath = null;
-        fragment = null;
+        var options = new XmlVirtualPathOptions
+        {
+            AllowBackslashes = false,
+            AllowDotSegments = true,
+            AllowEmptySegments = false,
+            AllowParentTraversalWithinBase = true,
+            AllowAbsolutePath = false,
+            AllowFragment = allowFragment,
+            AllowQuery = false,
+            AllowEmptyPathWithFragment = false,
+            PercentEncodingPolicy = XmlPercentEncodingPolicy.DecodeAndValidate,
+            MaxLength = maxPathLength,
+        };
+
+        XmlVirtualPathResult result = XmlVirtualPath.Normalize(rawReference, baseDirectory, options);
+        if (!result.IsValid)
+        {
+            normalizedPath = null;
+            fragment = null;
+            errorReason = result.Status switch
+            {
+                XmlVirtualPathStatus.EmptyPath => "Path reference is empty.",
+                XmlVirtualPathStatus.PathTooLong => string.Create(CultureInfo.InvariantCulture, $"Path reference exceeds MaxPathLength ({maxPathLength})."),
+                XmlVirtualPathStatus.ControlCharacter or XmlVirtualPathStatus.BackslashProhibited =>
+                    "Path contains control characters or backslashes.",
+                XmlVirtualPathStatus.FragmentProhibited => "Fragment identifiers are not permitted in this path reference.",
+                XmlVirtualPathStatus.QueryProhibited => "Query strings are not permitted in container-internal paths.",
+                XmlVirtualPathStatus.AbsolutePath or XmlVirtualPathStatus.UncPath or XmlVirtualPathStatus.DrivePrefix or XmlVirtualPathStatus.UriScheme =>
+                    "Absolute paths, drive prefixes, and URI schemes are not permitted in container paths.",
+                XmlVirtualPathStatus.PercentEncodedSeparatorOrControl or XmlVirtualPathStatus.MalformedPercentEncoding =>
+                    "Path contains invalid or prohibited percent-encoded sequences.",
+                XmlVirtualPathStatus.EmptySegment => "Path contains empty segment.",
+                XmlVirtualPathStatus.ParentTraversal => "Path traversal escapes package root.",
+                _ => "Path reference is invalid.",
+            };
+            return false;
+        }
+
+        normalizedPath = result.NormalizedPath!;
+        fragment = result.Fragment;
         errorReason = null;
-
-        if (string.IsNullOrEmpty(rawReference))
-        {
-            errorReason = "Path reference is empty.";
-            return false;
-        }
-
-        if (rawReference.Length > maxPathLength)
-        {
-            errorReason = string.Create(CultureInfo.InvariantCulture, $"Path reference exceeds MaxPathLength ({maxPathLength}).");
-            return false;
-        }
-
-        if (HasControlOrBackslash(rawReference))
-        {
-            errorReason = "Path contains control characters or backslashes.";
-            return false;
-        }
-
-        string pathPart = rawReference;
-        int hashIndex = rawReference.IndexOf('#', StringComparison.Ordinal);
-        if (hashIndex >= 0)
-        {
-            if (!allowFragment)
-            {
-                errorReason = "Fragment identifiers are not permitted in this path reference.";
-                return false;
-            }
-
-            fragment = rawReference[(hashIndex + 1)..];
-            pathPart = rawReference[..hashIndex];
-        }
-
-        if (pathPart.Contains('?', StringComparison.Ordinal))
-        {
-            errorReason = "Query strings are not permitted in container-internal paths.";
-            return false;
-        }
-
-        if (pathPart.Length == 0)
-        {
-            errorReason = "Path reference has no container path component.";
-            return false;
-        }
-
-        if (pathPart[0] == '/' || HasWindowsDrivePrefix(pathPart) || LooksLikeSchemeUri(pathPart))
-        {
-            errorReason = "Absolute paths, drive prefixes, and URI schemes are not permitted in container paths.";
-            return false;
-        }
-
-        // Check raw lexical segments first before decoding percent-escapes to catch encoded traversal/separators.
-        if (!TryDecodeAndValidate(pathPart, out string decoded))
-        {
-            errorReason = "Path contains invalid or prohibited percent-encoded sequences.";
-            return false;
-        }
-
-        if (HasControlOrBackslash(decoded) || (decoded.Length > 0 && decoded[0] == '/') || HasWindowsDrivePrefix(decoded) || LooksLikeSchemeUri(decoded))
-        {
-            errorReason = "Decoded path contains prohibited characters, separators, or URI scheme.";
-            return false;
-        }
-
-        var segments = new List<string>(8);
-        if (!string.IsNullOrEmpty(baseDirectory))
-        {
-            string[] baseParts = baseDirectory.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < baseParts.Length; i++)
-                segments.Add(baseParts[i]);
-        }
-
-        string[] parts = decoded.Split('/');
-        for (int i = 0; i < parts.Length; i++)
-        {
-            string seg = parts[i];
-            if (seg.Length == 0)
-            {
-                errorReason = "Path contains empty segment.";
-                return false;
-            }
-
-            if (string.Equals(seg, ".", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (string.Equals(seg, "..", StringComparison.Ordinal))
-            {
-                if (segments.Count == 0)
-                {
-                    errorReason = "Path traversal escapes package root.";
-                    return false;
-                }
-
-                segments.RemoveAt(segments.Count - 1);
-                continue;
-            }
-
-            segments.Add(seg);
-        }
-
-        if (segments.Count == 0)
-        {
-            errorReason = "Resolved path is empty.";
-            return false;
-        }
-
-        string result = string.Join('/', segments);
-        if (result.Length > maxPathLength)
-        {
-            errorReason = string.Create(CultureInfo.InvariantCulture, $"Resolved path exceeds MaxPathLength ({maxPathLength}).");
-            return false;
-        }
-
-        normalizedPath = result;
         return true;
     }
 
-    public static string GetDirectory(string normalizedPath)
-    {
-        int slash = normalizedPath.AsSpan().LastIndexOf('/');
-        return slash <= 0 ? string.Empty : normalizedPath[..slash];
-    }
+    public static string GetDirectory(string normalizedPath) =>
+        XmlVirtualPath.GetDirectory(normalizedPath);
 
     public static bool LooksLikeExternalUri(string? reference, out Uri? absoluteUri)
     {
@@ -199,124 +118,6 @@ internal static class EpubPathGuard
         return false;
     }
 
-    public static bool LooksLikeSchemeUri(string value)
-    {
-        int colon = value.IndexOf(':', StringComparison.Ordinal);
-        if (colon <= 0)
-            return false;
-
-        int slash = value.IndexOf('/', StringComparison.Ordinal);
-        if (slash >= 0 && slash < colon)
-            return false;
-
-        // First char must be ASCII letter per RFC 3986.
-        char first = value[0];
-        if (!char.IsAsciiLetter(first))
-            return false;
-
-        for (int i = 1; i < colon; i++)
-        {
-            char c = value[i];
-            if (!char.IsAsciiLetterOrDigit(c) && c is not ('+' or '-' or '.'))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static bool HasControlOrBackslash(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (c < 0x20 || c == 0x7F || c == '\\')
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool HasWindowsDrivePrefix(string value) =>
-        value.Length >= 2 && char.IsAsciiLetter(value[0]) && value[1] == ':';
-
-    private static bool TryDecodeAndValidate(string value, out string decoded)
-    {
-        if (!value.Contains('%', StringComparison.Ordinal))
-        {
-            decoded = value;
-            return true;
-        }
-
-        var buffer = new ArrayBufferWriter<byte>(value.Length);
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (c != '%')
-            {
-                if (c < 0x80)
-                {
-                    Span<byte> span = buffer.GetSpan(1);
-                    span[0] = (byte)c;
-                    buffer.Advance(1);
-                }
-                else
-                {
-                    int maxBytes = Encoding.UTF8.GetMaxByteCount(1);
-                    Span<byte> span = buffer.GetSpan(maxBytes);
-                    int written = Encoding.UTF8.GetBytes(value.AsSpan(i, char.IsHighSurrogate(c) && i + 1 < value.Length ? 2 : 1), span);
-                    buffer.Advance(written);
-                    if (char.IsHighSurrogate(c) && i + 1 < value.Length)
-                        i++;
-                }
-
-                continue;
-            }
-
-            if (i + 2 >= value.Length)
-            {
-                decoded = string.Empty;
-                return false;
-            }
-
-            int hi = HexVal(value[i + 1]);
-            int lo = HexVal(value[i + 2]);
-            if (hi < 0 || lo < 0)
-            {
-                decoded = string.Empty;
-                return false;
-            }
-
-            byte b = (byte)((hi << 4) | lo);
-            // Reject encoded control chars, slashes, and backslashes outright.
-            if (b < 0x20 || b == 0x7F || b == (byte)'/' || b == (byte)'\\')
-            {
-                decoded = string.Empty;
-                return false;
-            }
-
-            Span<byte> outSpan = buffer.GetSpan(1);
-            outSpan[0] = b;
-            buffer.Advance(1);
-            i += 2;
-        }
-
-        try
-        {
-            decoded = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(buffer.WrittenSpan);
-            return true;
-        }
-        catch (DecoderFallbackException)
-        {
-            decoded = string.Empty;
-            return false;
-        }
-    }
-
-    private static int HexVal(char c)
-    {
-        if (c is >= '0' and <= '9') return c - '0';
-        if (c is >= 'a' and <= 'f') return c - 'a' + 10;
-        if (c is >= 'A' and <= 'F') return c - 'A' + 10;
-        return -1;
-    }
+    public static bool LooksLikeSchemeUri(string value) =>
+        XmlPathConfinement.TryGetUriScheme(value.AsSpan(), out _);
 }

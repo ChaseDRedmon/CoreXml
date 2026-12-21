@@ -167,12 +167,16 @@ public static class NiemIepdReader
         NiemIepdOptions effective = options ?? new NiemIepdOptions();
         effective.Validate();
 
-        RejectControlCharsAndUnc(rootDirectory);
-        InspectRawLexicalSegmentsForTraversalAndSymlinks(rootDirectory);
-        string fullRoot = Path.GetFullPath(rootDirectory);
-        RejectControlCharsAndUnc(fullRoot);
+        // IEPD directory loading uses XmlSymlinkRootPolicy.Reject (plus lexical '..' rejection)
+        // so symlinked roots, ancestors, and link/../real_dir collapse bypasses fail closed.
+        XmlPathConfinementResult rootCheck = XmlPathConfinement.ValidateAbsolutePath(
+            rootDirectory,
+            XmlSymlinkRootPolicy.Reject,
+            rejectParentTraversal: true);
+        if (!rootCheck.IsValid)
+            throw CreateUnauthorizedException(rootCheck, rootDirectory);
 
-        // Guard root itself without gating on File.Exists so dangling symlinks are caught immediately.
+        string fullRoot = rootCheck.CanonicalPath!;
         var rootInfo = new DirectoryInfo(fullRoot);
         RejectIfSymlinkOrReparse(rootInfo, rootDirectory);
         if (!rootInfo.Exists)
@@ -327,102 +331,44 @@ public static class NiemIepdReader
         return new NiemIepdPackage(detected, catalog, resources, schemaPaths, samplePaths, metadata, options);
     }
 
-    private static void InspectRawLexicalSegmentsForTraversalAndSymlinks(string rawPath)
+    private static readonly XmlVirtualPathOptions s_relativeEntryOptions = new()
     {
-        bool isRooted = Path.IsPathRooted(rawPath);
-        string[] segments = rawPath.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        string current = isRooted && rawPath[0] is '/' or '\\'
-            ? Path.DirectorySeparatorChar.ToString()
-            : string.Empty;
+        RejectColonInSegments = true,
+        PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
+    };
 
-        for (int i = 0; i < segments.Length; i++)
+    private static UnauthorizedAccessException CreateUnauthorizedException(XmlPathConfinementResult result, string displayPath) =>
+        result.Status switch
         {
-            string seg = segments[i];
-            if (string.Equals(seg, "..", StringComparison.Ordinal))
-                throw new UnauthorizedAccessException($"Traversal segments ('..') are prohibited in IEPD root path: '{rawPath}'.");
-
-            if (string.Equals(seg, ".", StringComparison.Ordinal))
-                continue;
-
-            current = current.Length == 0
-                ? (seg.Length == 2 && seg[1] == ':' ? seg + Path.DirectorySeparatorChar : seg)
-                : Path.Combine(current, seg);
-
-            // Inspect every lexical prefix before Path.GetFullPath can collapse symlinks or '..'.
-            FileSystemInfo info = Directory.Exists(current)
-                ? new DirectoryInfo(current)
-                : new FileInfo(current);
-            if (info.LinkTarget is not null)
-                throw new UnauthorizedAccessException($"Symlink component prohibited in IEPD root path: '{current}'.");
-
-            try
-            {
-                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                    throw new UnauthorizedAccessException($"Reparse point component prohibited in IEPD root path: '{current}'.");
-            }
-            catch (FileNotFoundException ex)
-            {
-                if (info.LinkTarget is not null)
-                    throw new UnauthorizedAccessException($"Dangling symlink prohibited in IEPD root path: '{current}'.", ex);
-            }
-        }
-    }
-
-    private static void RejectControlCharsAndUnc(string path)
-    {
-        for (int i = 0; i < path.Length; i++)
-        {
-            char c = path[i];
-            if (c < 0x20 || c == 0x7F)
-                throw new UnauthorizedAccessException("IEPD path contains prohibited control characters.");
-        }
-
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
-            throw new UnauthorizedAccessException("UNC paths are prohibited for IEPD loading.");
-    }
+            XmlPathConfinementStatus.ControlCharacter => new UnauthorizedAccessException("IEPD path contains prohibited control characters."),
+            XmlPathConfinementStatus.UncPath or XmlPathConfinementStatus.RemoteFileAuthority => new UnauthorizedAccessException("UNC paths are prohibited for IEPD loading."),
+            XmlPathConfinementStatus.ParentTraversal => new UnauthorizedAccessException($"Traversal segments ('..') are prohibited in IEPD root path: '{displayPath}'."),
+            XmlPathConfinementStatus.ReparsePointDetected => new UnauthorizedAccessException($"Reparse point component prohibited in IEPD path: '{displayPath}'."),
+            XmlPathConfinementStatus.SymlinkDetected or XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded => new UnauthorizedAccessException($"Symlink component prohibited in IEPD path: '{displayPath}'."),
+            _ => new UnauthorizedAccessException($"Unable to safely inspect IEPD path: '{displayPath}' ({result.Status})."),
+        };
 
     private static void RejectIfSymlinkOrReparse(FileSystemInfo info, string displayPath)
     {
-        // Note: check LinkTarget and ReparsePoint directly without requiring Exists (catches dangling symlinks!).
-        if (info.LinkTarget is not null)
-            throw new UnauthorizedAccessException($"Symlinks are prohibited inside IEPD packages: '{displayPath}'.");
-
-        try
-        {
-            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                throw new UnauthorizedAccessException($"Reparse points are prohibited inside IEPD packages: '{displayPath}'.");
-        }
-        catch (FileNotFoundException ex)
-        {
-            throw new UnauthorizedAccessException($"Dangling symlink or vanished entry prohibited inside IEPD packages: '{displayPath}'.", ex);
-        }
-        catch (IOException ex)
-        {
-            throw new UnauthorizedAccessException($"Unable to safely inspect IEPD entry attributes: '{displayPath}'.", ex);
-        }
+        XmlPathConfinementResult check = XmlPathConfinement.InspectEntryNoFollow(info);
+        if (!check.IsValid)
+            throw CreateUnauthorizedException(check, displayPath);
     }
 
     private static void ValidateRelativePath(string path)
     {
-        if (string.IsNullOrEmpty(path) || path[0] is '/' or '\\')
-            throw new UnauthorizedAccessException($"IEPD entry path must be relative: '{path}'.");
-
-        for (int i = 0; i < path.Length; i++)
+        XmlVirtualPathResult result = XmlVirtualPath.Normalize(path, baseDirectory: null, s_relativeEntryOptions);
+        if (!result.IsValid)
         {
-            char c = path[i];
-            if (c < 0x20 || c == 0x7F || c == '\\')
-                throw new UnauthorizedAccessException($"IEPD entry path contains prohibited characters: '{path}'.");
-        }
-
-        if (path.Contains(':', StringComparison.Ordinal))
-            throw new UnauthorizedAccessException($"IEPD entry path must not contain drive or scheme qualifiers: '{path}'.");
-
-        ReadOnlySpan<char> pathSpan = path.AsSpan();
-        foreach (Range segmentRange in pathSpan.Split('/'))
-        {
-            ReadOnlySpan<char> segment = pathSpan[segmentRange];
-            if (segment.IsEmpty || segment is "." || segment is "..")
-                throw new UnauthorizedAccessException($"IEPD entry path contains invalid traversal segment: '{path}'.");
+            throw result.Status switch
+            {
+                XmlVirtualPathStatus.AbsolutePath => new UnauthorizedAccessException($"IEPD entry path must be relative: '{path}'."),
+                XmlVirtualPathStatus.ControlCharacter or XmlVirtualPathStatus.BackslashProhibited =>
+                    new UnauthorizedAccessException($"IEPD entry path contains prohibited characters: '{path}'."),
+                XmlVirtualPathStatus.DrivePrefix or XmlVirtualPathStatus.UriScheme or XmlVirtualPathStatus.ColonInSegment =>
+                    new UnauthorizedAccessException($"IEPD entry path must not contain drive or scheme qualifiers: '{path}'."),
+                _ => new UnauthorizedAccessException($"IEPD entry path contains invalid traversal segment or encoding: '{path}'."),
+            };
         }
     }
 }

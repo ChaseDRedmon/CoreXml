@@ -48,6 +48,18 @@ public sealed class ResxSecurityException : InvalidOperationException
 
 internal static class LocalizationPathContainment
 {
+    // Repository roots use XmlSymlinkRootPolicy.ResolveCanonical to handle symlinked OS/user roots
+    // (such as /var -> /private/var), while descendant symlink/reparse inspection never gates on info.Exists.
+    private static readonly XmlVirtualPathOptions s_lexicalOptions = new()
+    {
+        AllowBackslashes = true,
+        AllowDotSegments = true,
+        AllowEmptySegments = true,
+        AllowQuery = true,
+        AllowLiteralHash = true,
+        PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
+    };
+
     internal static bool TryValidate(
         string? path,
         string? repositoryRoot,
@@ -64,36 +76,9 @@ internal static class LocalizationPathContainment
             return false;
         }
 
-        for (int i = 0; i < path.Length; i++)
+        if (XmlPathConfinement.HasControlCharacters(path.AsSpan()))
         {
-            if (path[i] < 0x20 || path[i] == 0x7F)
-            {
-                diagnostic = "ResXFileRef path contains a NUL or control character.";
-                return false;
-            }
-        }
-
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
-        {
-            diagnostic = $"ResXFileRef UNC or device path '{path}' is prohibited.";
-            return false;
-        }
-
-        if (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':')
-        {
-            diagnostic = $"ResXFileRef drive-qualified path '{path}' is prohibited.";
-            return false;
-        }
-
-        if (HasUriScheme(path))
-        {
-            diagnostic = $"ResXFileRef URI scheme in path '{path}' is prohibited.";
-            return false;
-        }
-
-        if (path[0] == '/' || path[0] == '\\')
-        {
-            diagnostic = $"ResXFileRef rooted path '{path}' is prohibited.";
+            diagnostic = "ResXFileRef path contains a NUL or control character.";
             return false;
         }
 
@@ -103,148 +88,70 @@ internal static class LocalizationPathContainment
             return false;
         }
 
-        string[] rawSegments = path.Replace('\\', '/').Split('/');
-        var cleanSegments = new List<string>(rawSegments.Length);
-        for (int i = 0; i < rawSegments.Length; i++)
+        XmlVirtualPathResult lexical = XmlVirtualPath.Normalize(path, baseDirectory: null, s_lexicalOptions);
+        if (!lexical.IsValid)
         {
-            string seg = rawSegments[i];
-            if (seg.Length == 0 || string.Equals(seg, ".", StringComparison.Ordinal))
+            diagnostic = lexical.Status switch
             {
-                continue;
-            }
-
-            if (string.Equals(seg, "..", StringComparison.Ordinal))
-            {
-                diagnostic = $"ResXFileRef parent traversal '..' in path '{path}' is prohibited.";
-                return false;
-            }
-
-            cleanSegments.Add(seg);
-        }
-
-        if (cleanSegments.Count == 0)
-        {
-            diagnostic = $"ResXFileRef path '{path}' does not reference a file.";
+                XmlVirtualPathStatus.ControlCharacter => "ResXFileRef path contains a NUL or control character.",
+                XmlVirtualPathStatus.UncPath => $"ResXFileRef UNC or device path '{path}' is prohibited.",
+                XmlVirtualPathStatus.DrivePrefix => $"ResXFileRef drive-qualified path '{path}' is prohibited.",
+                XmlVirtualPathStatus.UriScheme => $"ResXFileRef URI scheme in path '{path}' is prohibited.",
+                XmlVirtualPathStatus.AbsolutePath => $"ResXFileRef rooted path '{path}' is prohibited.",
+                XmlVirtualPathStatus.ParentTraversal => $"ResXFileRef parent traversal '..' in path '{path}' is prohibited.",
+                XmlVirtualPathStatus.EmptyPath => $"ResXFileRef path '{path}' does not reference a file.",
+                _ => $"ResXFileRef path '{path}' contains a prohibited sequence ({lexical.Status}).",
+            };
             return false;
         }
 
-        normalizedRelative = string.Join('/', cleanSegments);
+        normalizedRelative = lexical.NormalizedPath!;
         if (string.IsNullOrWhiteSpace(repositoryRoot))
         {
             return true;
         }
 
-        string fullRoot = Path.GetFullPath(repositoryRoot);
-        if (Directory.Exists(fullRoot))
+        XmlPathConfinementResult rootResult = XmlPathConfinement.CanonicalizeRoot(
+            repositoryRoot,
+            XmlSymlinkRootPolicy.ResolveCanonical,
+            requireExists: false);
+        if (!rootResult.IsValid)
         {
-            FileSystemInfo? resolved = new DirectoryInfo(fullRoot).ResolveLinkTarget(returnFinalTarget: true);
-            if (resolved is not null)
-            {
-                fullRoot = Path.GetFullPath(resolved.FullName);
-            }
-        }
-
-        string trimmedRoot = TrimTrailingSeparators(fullRoot);
-        string rootWithSep = trimmedRoot.Length > 0 && trimmedRoot[^1] == Path.DirectorySeparatorChar
-            ? trimmedRoot
-            : trimmedRoot + Path.DirectorySeparatorChar;
-        string osRelative = Path.DirectorySeparatorChar == '/'
-            ? normalizedRelative
-            : normalizedRelative.Replace('/', Path.DirectorySeparatorChar);
-        string candidate = Path.GetFullPath(Path.Combine(trimmedRoot, osRelative));
-        StringComparison cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-
-        if (!candidate.StartsWith(rootWithSep, cmp))
-        {
-            diagnostic = $"ResXFileRef path '{path}' escapes repository root.";
+            diagnostic = string.Create(
+                CultureInfo.InvariantCulture,
+                $"ResXFileRef repository root failed confinement validation ({rootResult.Status}).");
+            normalizedRelative = null;
             return false;
         }
 
-        if (checkFilesystemSymlinks)
+        var resolveOptions = new XmlPathConfinementOptions
         {
-            string current = trimmedRoot;
-            for (int i = 0; i < cleanSegments.Count; i++)
+            AllowBackslashes = true,
+            AllowDotSegments = true,
+            AllowEmptySegments = true,
+            AllowQueryAndFragment = true,
+            AllowDescendantSymlinks = !checkFilesystemSymlinks,
+            PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
+        };
+
+        XmlPathConfinementResult resolved = XmlPathConfinement.ResolvePath(rootResult.CanonicalPath!, normalizedRelative, resolveOptions);
+        if (!resolved.IsValid)
+        {
+            diagnostic = resolved.Status switch
             {
-                current = Path.Combine(current, cleanSegments[i]);
-                if (IsSymlinkOrReparsePoint(current))
-                {
-                    diagnostic = string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"ResXFileRef path '{path}' traverses a symlink or reparse point at '{cleanSegments[i]}'.");
-                    return false;
-                }
-            }
+                XmlPathConfinementStatus.SymlinkDetected or
+                XmlPathConfinementStatus.ReparsePointDetected or
+                XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded or
+                XmlPathConfinementStatus.AccessDenied => string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"ResXFileRef path '{path}' traverses a symlink or reparse point at '{resolved.OffendingSegment ?? string.Empty}'."),
+                XmlPathConfinementStatus.EscapesRoot => $"ResXFileRef path '{path}' escapes repository root.",
+                _ => $"ResXFileRef path '{path}' failed containment validation ({resolved.Status}).",
+            };
+            normalizedRelative = null;
+            return false;
         }
 
         return true;
-    }
-
-    private static bool IsSymlinkOrReparsePoint(string fullPath)
-    {
-        FileSystemInfo info = File.Exists(fullPath)
-            ? new FileInfo(fullPath)
-            : Directory.Exists(fullPath)
-                ? new DirectoryInfo(fullPath)
-                : new FileInfo(fullPath);
-        if (info.LinkTarget is not null)
-        {
-            return true;
-        }
-
-        try
-        {
-            return info.Exists && info.Attributes.HasFlag(FileAttributes.ReparsePoint);
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return true;
-        }
-    }
-
-    private static bool HasUriScheme(string path)
-    {
-        int colon = path.IndexOf(':', StringComparison.Ordinal);
-        if (colon <= 0)
-        {
-            return false;
-        }
-
-        int slash = path.IndexOfAny(['/', '\\']);
-        if (slash >= 0 && slash < colon)
-        {
-            return false;
-        }
-
-        if (!char.IsAsciiLetter(path[0]))
-        {
-            return false;
-        }
-
-        for (int i = 1; i < colon; i++)
-        {
-            char c = path[i];
-            if (!char.IsAsciiLetterOrDigit(c) && c is not ('+' or '.' or '-'))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static string TrimTrailingSeparators(string path)
-    {
-        string root = Path.GetPathRoot(path) ?? string.Empty;
-        int len = path.Length;
-        while (len > root.Length && (path[len - 1] == Path.DirectorySeparatorChar || path[len - 1] == Path.AltDirectorySeparatorChar))
-        {
-            len--;
-        }
-
-        return len == path.Length ? path : path[..len];
     }
 }
