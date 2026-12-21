@@ -11,6 +11,7 @@ namespace System.Text.Xml.Geospatial.Kml;
 public sealed class KmlReader : IDisposable
 {
     private const int InitialBufferSize = 65536;
+    private const int MaxSingleTokenBytes = 16 * 1024 * 1024;
 
     private readonly Utf8XmlStreamBuffer _streamBuffer;
     private readonly KmlOptions _options;
@@ -19,18 +20,7 @@ public sealed class KmlReader : IDisposable
     private readonly List<PendingAttr> _pendingAttrs = new(8);
 
     private Utf8XmlReaderState _state;
-
-    private XmlTokenType _tokenType;
-    private int _localStart;
-    private int _localLength;
-    private int _prefixStart;
-    private int _prefixLength;
-    private int _valueStart;
-    private int _valueLength;
-    private bool _valueIsEscaped;
-    private int _currentDepth;
     private bool _disposed;
-
     private long _featureCount;
     private long _coordinateCount;
 
@@ -50,25 +40,33 @@ public sealed class KmlReader : IDisposable
 
         _options = options ?? KmlOptions.Default;
         _options.Validate();
-        _readerOptions = new Utf8XmlReaderOptions
+        _readerOptions = CreateReaderOptions(_options);
+        _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
+        _streamBuffer = new Utf8XmlStreamBuffer(utf8Xml, InitialBufferSize, maxBufferBytes: MaxSingleTokenBytes, leaveOpen);
+        _state = new Utf8XmlReaderState(_readerOptions);
+    }
+
+    private static Utf8XmlReaderOptions CreateReaderOptions(KmlOptions options) =>
+        new()
         {
-            MaxDepth = _options.MaxDepth,
-            MaxAttributes = _options.MaxAttributes,
+            MaxDepth = options.MaxDepth,
+            MaxAttributes = options.MaxAttributes,
             SkipComments = true,
             SkipProcessingInstructions = true,
             SkipWhitespace = true,
         };
-        _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
-        _streamBuffer = new Utf8XmlStreamBuffer(utf8Xml, InitialBufferSize, maxBufferBytes: 16 * 1024 * 1024, leaveOpen);
-        _state = new Utf8XmlReaderState(_readerOptions);
-    }
 
-    /// <summary>Reads a KML document from UTF-8 bytes.</summary>
+    /// <summary>Reads a KML document from UTF-8 bytes directly over <see cref="Utf8XmlReader"/>.</summary>
     public static KmlDocument Read(ReadOnlySpan<byte> utf8Xml, KmlOptions? options = null)
     {
-        using var ms = new MemoryStream(utf8Xml.ToArray(), writable: false);
-        using var reader = new KmlReader(ms, options);
-        return reader.ReadDocument();
+        KmlOptions effective = options ?? KmlOptions.Default;
+        effective.Validate();
+        Utf8XmlReaderOptions readerOptions = CreateReaderOptions(effective);
+        using var namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
+        var pendingAttrs = new List<PendingAttr>(8);
+        var state = new Utf8XmlReaderState(readerOptions);
+        var parser = new KmlDocumentParser(utf8Xml, streamBuffer: null, effective, readerOptions, namespaces, pendingAttrs, state, featureCount: 0, coordinateCount: 0);
+        return parser.ReadDocument();
     }
 
     /// <summary>Reads a KML document from a UTF-8 stream.</summary>
@@ -82,18 +80,104 @@ public sealed class KmlReader : IDisposable
     public static KmlDocument Read(string xml, KmlOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml), writable: false);
-        using var reader = new KmlReader(ms, options);
-        return reader.ReadDocument();
+        if (xml.Length == 0)
+            return Read(ReadOnlySpan<byte>.Empty, options);
+
+        KmlOptions effective = options ?? KmlOptions.Default;
+        effective.Validate();
+        int byteCount = xml.Length <= 1_000_000 ? Encoding.UTF8.GetMaxByteCount(xml.Length) : Encoding.UTF8.GetByteCount(xml);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(byteCount);
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(xml.AsSpan(), rented);
+            return Read(rented.AsSpan(0, written), effective);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     /// <summary>Reads and validates the entire KML document.</summary>
     public KmlDocument ReadDocument()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-
-        while (ReadToken())
+        var parser = new KmlDocumentParser(ReadOnlySpan<byte>.Empty, _streamBuffer, _options, _readerOptions, _namespaces, _pendingAttrs, _state, _featureCount, _coordinateCount);
+        try
         {
+            return parser.ReadDocument();
+        }
+        finally
+        {
+            _state = parser.State;
+            _featureCount = parser.FeatureCount;
+            _coordinateCount = parser.CoordinateCount;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _namespaces.Dispose();
+        _streamBuffer.Dispose();
+    }
+
+    private ref struct KmlDocumentParser
+    {
+        private readonly ReadOnlySpan<byte> _span;
+        private readonly Utf8XmlStreamBuffer? _streamBuffer;
+        private readonly KmlOptions _options;
+        private readonly Utf8XmlReaderOptions _readerOptions;
+        private readonly Utf8XmlNamespaceResolver _namespaces;
+        private readonly List<PendingAttr> _pendingAttrs;
+
+        private int _spanOffset;
+        private Utf8XmlReaderState _state;
+        private XmlTokenType _tokenType;
+        private int _localStart;
+        private int _localLength;
+        private int _prefixStart;
+        private int _prefixLength;
+        private int _valueStart;
+        private int _valueLength;
+        private bool _valueIsEscaped;
+        private int _currentDepth;
+        private long _featureCount;
+        private long _coordinateCount;
+
+        public KmlDocumentParser(
+            ReadOnlySpan<byte> span,
+            Utf8XmlStreamBuffer? streamBuffer,
+            KmlOptions options,
+            Utf8XmlReaderOptions readerOptions,
+            Utf8XmlNamespaceResolver namespaces,
+            List<PendingAttr> pendingAttrs,
+            Utf8XmlReaderState state,
+            long featureCount,
+            long coordinateCount)
+        {
+            _span = span;
+            _streamBuffer = streamBuffer;
+            _options = options;
+            _readerOptions = readerOptions;
+            _namespaces = namespaces;
+            _pendingAttrs = pendingAttrs;
+            _state = state;
+            _featureCount = featureCount;
+            _coordinateCount = coordinateCount;
+        }
+
+        public readonly Utf8XmlReaderState State => _state;
+        public readonly long FeatureCount => _featureCount;
+        public readonly long CoordinateCount => _coordinateCount;
+
+        public KmlDocument ReadDocument()
+        {
+            while (ReadToken())
+            {
             if (_tokenType != XmlTokenType.StartElement)
                 continue;
 
@@ -133,19 +217,9 @@ public sealed class KmlReader : IDisposable
         }
 
         throw new KmlException(KmlFailureKind.InvalidXml, "KML document contains no root element.");
-    }
+        }
 
-    /// <inheritdoc />
-    public void Dispose()
-    {
-        if (_disposed)
-            return;
-        _disposed = true;
-        _namespaces.Dispose();
-        _streamBuffer.Dispose();
-    }
-
-    private KmlFeature? TryReadFeature(string local, string ns)
+        private KmlFeature? TryReadFeature(string local, string ns)
     {
         if (!IsKmlNamespace(ns))
             return null;
@@ -311,7 +385,7 @@ public sealed class KmlReader : IDisposable
         throw new KmlException(KmlFailureKind.InvalidXml, "Unexpected end of KML inside <Link>.");
     }
 
-    private void EnforceLinkPolicy(string href)
+    private readonly void EnforceLinkPolicy(string href)
     {
         XmlLinkUriDecision decision = _options.LinkPolicy.Evaluate(href, _options.BaseUri);
         if (!decision.IsAllowed && _options.LinkPolicy.ThrowOnDenied)
@@ -758,7 +832,7 @@ public sealed class KmlReader : IDisposable
         _ => throw new KmlException(KmlFailureKind.InvalidStructure, $"Invalid KML boolean '{text}'."),
     };
 
-    private bool IsKmlNamespace(string ns) =>
+    private readonly bool IsKmlNamespace(string ns) =>
         !_options.RequireKmlNamespace
         || string.Equals(ns, KmlConstants.Kml22NamespaceUri, StringComparison.Ordinal)
         || string.IsNullOrEmpty(ns);
@@ -835,8 +909,29 @@ public sealed class KmlReader : IDisposable
         }
     }
 
-    private bool PeekIsAttribute()
+    private readonly bool PeekIsAttribute()
     {
+        if (_streamBuffer is null)
+        {
+            ReadOnlySpan<byte> remaining = _span[_spanOffset..];
+            if (remaining.IsEmpty)
+                return false;
+
+            var peek = new Utf8XmlReader(remaining, isFinalBlock: true, _state);
+            try
+            {
+                return peek.Read() && peek.TokenType == XmlTokenType.Attribute;
+            }
+            catch (XmlProcessingException ex)
+            {
+                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+            }
+            catch (FormatException ex)
+            {
+                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+            }
+        }
+
         while (true)
         {
             if (_streamBuffer.Buffer.IsEmpty && !_streamBuffer.IsEndOfStream)
@@ -870,6 +965,49 @@ public sealed class KmlReader : IDisposable
 
     private bool ReadToken()
     {
+        if (_streamBuffer is null)
+        {
+            ReadOnlySpan<byte> remaining = _span[_spanOffset..];
+            if (remaining.IsEmpty)
+            {
+                _tokenType = XmlTokenType.None;
+                return false;
+            }
+
+            var reader = new Utf8XmlReader(remaining, isFinalBlock: true, _state);
+            try
+            {
+                if (reader.Read())
+                {
+                    int tokenBase = _spanOffset;
+                    int consumed = (int)reader.BytesConsumed;
+                    _state = reader.CurrentState;
+                    _tokenType = reader.TokenType;
+                    _currentDepth = reader.CurrentDepth;
+                    _valueIsEscaped = reader.ValueIsEscaped;
+                    _localStart = reader.TryGetLocalNameRange(out int localRel, out _localLength) && _localLength > 0 ? tokenBase + localRel : 0;
+                    _prefixStart = reader.TryGetPrefixRange(out int prefixRel, out _prefixLength) && _prefixLength > 0 ? tokenBase + prefixRel : 0;
+                    _valueStart = reader.TryGetValueRange(out int valueRel, out _valueLength) && _valueLength > 0 ? tokenBase + valueRel : 0;
+                    if (_localLength > MaxSingleTokenBytes || _prefixLength > MaxSingleTokenBytes || _valueLength > MaxSingleTokenBytes)
+                        throw new KmlException(KmlFailureKind.LimitExceeded, "Single XML token exceeded maximum buffer size (16 MiB).");
+                    _spanOffset += consumed;
+                    return true;
+                }
+            }
+            catch (XmlProcessingException ex)
+            {
+                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+            }
+            catch (FormatException ex)
+            {
+                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+            }
+
+            _spanOffset = _span.Length;
+            _tokenType = XmlTokenType.None;
+            return false;
+        }
+
         while (true)
         {
             if (_streamBuffer.Buffer.IsEmpty && !_streamBuffer.IsEndOfStream)
@@ -927,20 +1065,23 @@ public sealed class KmlReader : IDisposable
         }
     }
 
-    private void FillBuffer()
+    private readonly void FillBuffer()
     {
-        if (!_streamBuffer.TryFill(InitialBufferSize / 2) && _streamBuffer.IsBufferLimitReached)
+        if (!_streamBuffer!.TryFill(InitialBufferSize / 2) && _streamBuffer.IsBufferLimitReached)
             throw new KmlException(KmlFailureKind.LimitExceeded, "Single XML token exceeded maximum buffer size (16 MiB).");
     }
 
-    private string GetLocalName() => _localLength == 0 ? string.Empty : Encoding.UTF8.GetString(_streamBuffer.GetRetainedSlice(_localStart, _localLength));
-    private string GetPrefix() => _prefixLength == 0 ? string.Empty : Encoding.UTF8.GetString(_streamBuffer.GetRetainedSlice(_prefixStart, _prefixLength));
+    private readonly ReadOnlySpan<byte> GetRetainedSlice(int start, int length) =>
+        _streamBuffer is null ? _span.Slice(start, length) : _streamBuffer.GetRetainedSlice(start, length);
 
-    private string GetString()
+    private readonly string GetLocalName() => _localLength == 0 ? string.Empty : Encoding.UTF8.GetString(GetRetainedSlice(_localStart, _localLength));
+    private readonly string GetPrefix() => _prefixLength == 0 ? string.Empty : Encoding.UTF8.GetString(GetRetainedSlice(_prefixStart, _prefixLength));
+
+    private readonly string GetString()
     {
         if (_valueLength == 0)
             return string.Empty;
-        ReadOnlySpan<byte> raw = _streamBuffer.GetRetainedSlice(_valueStart, _valueLength);
+        ReadOnlySpan<byte> raw = GetRetainedSlice(_valueStart, _valueLength);
         if (!_valueIsEscaped)
             return Encoding.UTF8.GetString(raw);
 
@@ -973,7 +1114,7 @@ public sealed class KmlReader : IDisposable
         }
     }
 
-    private string? FindPendingAttr(string localName)
+    private readonly string? FindPendingAttr(string localName)
     {
         for (int i = 0; i < _pendingAttrs.Count; i++)
         {
@@ -982,5 +1123,6 @@ public sealed class KmlReader : IDisposable
                 return a.Value;
         }
         return null;
+    }
     }
 }

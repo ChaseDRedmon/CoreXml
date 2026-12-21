@@ -280,6 +280,73 @@ public sealed class KmlKmzTests
         Assert.Equal("Second", root.Features[1].Name);
     }
 
+    [Fact]
+    public void KmlWriter_LargeOutput_FlushesCorrectlyAndRespectsLeaveOpen()
+    {
+        var root = new KmlContainer(isDocument: true) { Name = "LargeKml" };
+        for (int i = 0; i < 700; i++)
+        {
+            root.Features.Add(new KmlPlacemark
+            {
+                Id = $"pm-{i:D4}",
+                Name = $"Point & Label {i:D4}",
+                Geometry = new KmlPoint { Coordinate = new KmlCoordinate(-120.0 + (i * 0.1), -40.0 + (i * 0.05), 10.25 + i) },
+            });
+        }
+
+        var doc = new KmlDocument { Feature = root };
+        byte[] expected = KmlWriter.WriteToUtf8Bytes(doc);
+        Assert.True(expected.Length > 65536);
+
+        using (var keepOpen = new MemoryStream())
+        {
+            KmlWriter.Write(keepOpen, doc, leaveOpen: true);
+            Assert.True(keepOpen.CanWrite);
+            Assert.Equal(expected, keepOpen.ToArray());
+        }
+
+        var autoClose = new MemoryStream();
+        KmlWriter.Write(autoClose, doc, leaveOpen: false);
+        Assert.False(autoClose.CanWrite);
+        Assert.Throws<ObjectDisposedException>(() => autoClose.WriteByte(0));
+    }
+
+    [Fact]
+    public void KmlReader_ReadSpanAndString_MatchStreamParityAndLimits()
+    {
+        string escapedKml = SampleKml.Replace("Peak", "Peak &amp; &lt;Summit&gt;", StringComparison.Ordinal);
+        byte[] utf8 = Encoding.UTF8.GetBytes(escapedKml);
+
+        using var ms = new MemoryStream(utf8, writable: false);
+        KmlDocument fromStream = KmlReader.Read(ms);
+        KmlDocument fromSpan = KmlReader.Read(utf8.AsSpan());
+        KmlDocument fromString = KmlReader.Read(escapedKml);
+
+        foreach (KmlDocument doc in new[] { fromSpan, fromString })
+        {
+            Assert.Equal(fromStream.Hint, doc.Hint);
+            var root = Assert.IsType<KmlContainer>(doc.Feature);
+            var folder = Assert.IsType<KmlContainer>(root.Features[0]);
+            var pm1 = Assert.IsType<KmlPlacemark>(folder.Features[0]);
+            Assert.Equal("Peak & <Summit>", pm1.Name);
+            Assert.Equal("alpine", pm1.ExtendedData[0].Value);
+            var pt = Assert.IsType<KmlPoint>(pm1.Geometry);
+            Assert.Equal(-121.7567, pt.Coordinate.Longitude, 6);
+            var track = Assert.IsType<KmlGxTrack>(Assert.IsType<KmlPlacemark>(folder.Features[2]).Geometry);
+            Assert.Equal(2, track.Coordinates.Count);
+        }
+
+        byte[] dtdUtf8 = Encoding.UTF8.GetBytes("<!DOCTYPE kml><kml xmlns=\"http://www.opengis.net/kml/2.2\"/>");
+        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(dtdUtf8.AsSpan())).FailureKind);
+        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(Encoding.UTF8.GetString(dtdUtf8))).FailureKind);
+
+        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(utf8.AsSpan(), new KmlOptions { MaxDepth = 2 })).FailureKind);
+        Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(utf8.AsSpan(), new KmlOptions { MaxFeatures = 2 })).FailureKind);
+        Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(utf8.AsSpan(), new KmlOptions { MaxCoordinates = 2 })).FailureKind);
+        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(ReadOnlySpan<byte>.Empty)).FailureKind);
+        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(string.Empty)).FailureKind);
+    }
+
     private static MemoryStream CreateZip(params (string Name, byte[] Data, uint ExternalAttributes)[] entries)
     {
         var ms = new MemoryStream();

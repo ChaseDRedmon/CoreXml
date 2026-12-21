@@ -75,34 +75,17 @@ public static class GenericodeReader
         ArgumentNullException.ThrowIfNull(utf8Stream);
         CodeListOptions opts = (options ?? new CodeListOptions()).ValidateAndClone();
 
-        using var ms = new MemoryStream();
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
-        try
+        int pooledMax = (int)Math.Min(opts.MaxBytes, Array.MaxLength);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity: Math.Min(16 * 1024, pooledMax), zeroBuffersOnDispose: false, maxBytes: pooledMax);
+        if (!pooled.TryReadFrom(utf8Stream))
         {
-            long total = 0;
-            int read;
-            while ((read = utf8Stream.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                if (read > opts.MaxBytes - total)
-                {
-                    throw new CodeListsException(
-                        string.Create(CultureInfo.InvariantCulture, $"Genericode stream exceeds MaxBytes ({opts.MaxBytes})."),
-                        CodeListsFailureKind.LimitExceeded);
-                }
-
-                total += read;
-                ms.Write(buffer, 0, read);
-            }
-
-            if (ms.TryGetBuffer(out ArraySegment<byte> segment))
-                return Read(segment.AsSpan(), opts);
-
-            return Read(ms.ToArray(), opts);
+            string message = opts.MaxBytes > Array.MaxLength
+                ? string.Create(CultureInfo.InvariantCulture, $"Genericode stream exceeds maximum contiguous buffer length ({Array.MaxLength}; configured MaxBytes={opts.MaxBytes}).")
+                : string.Create(CultureInfo.InvariantCulture, $"Genericode stream exceeds MaxBytes ({opts.MaxBytes}).");
+            throw new CodeListsException(message, CodeListsFailureKind.LimitExceeded);
         }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
+
+        return Read(pooled.WrittenSpan, opts);
     }
 
     private ref struct Parser

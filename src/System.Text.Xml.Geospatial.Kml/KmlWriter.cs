@@ -9,9 +9,7 @@ namespace System.Text.Xml.Geospatial.Kml;
 public sealed class KmlWriter : IDisposable
 {
     private readonly IBufferWriter<byte> _sink;
-    private readonly Stream? _stream;
-    private readonly bool _leaveOpen;
-    private readonly PooledStreamBuffer? _streamBuffer;
+    private readonly XmlStreamBufferWriter? _streamBuffer;
     private readonly KmlOptions _options;
     private readonly Utf8XmlWriter _writer;
     private bool _rootStarted;
@@ -35,68 +33,11 @@ public sealed class KmlWriter : IDisposable
         ArgumentNullException.ThrowIfNull(destination);
         if (!destination.CanWrite)
             throw new ArgumentException("Stream must be writable.", nameof(destination));
-        _stream = destination;
-        _leaveOpen = leaveOpen;
-        _streamBuffer = new PooledStreamBuffer(destination);
+        _streamBuffer = new XmlStreamBufferWriter(destination, leaveOpen: leaveOpen);
         _sink = _streamBuffer;
         _options = options ?? KmlOptions.Default;
         _options.Validate();
         _writer = new Utf8XmlWriter(_sink, _options.MaxDepth, 1024, _options.MaxAttributes, _options.MaxDocumentBytes, namespaceMode: true, lexicalMode: true);
-    }
-
-    private sealed class PooledStreamBuffer(Stream target) : IBufferWriter<byte>, IDisposable
-    {
-        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(65536);
-        private int _pos;
-
-        public void Advance(int count)
-        {
-            _pos += count;
-            if (_pos >= 49152)
-                Flush();
-        }
-
-        public Memory<byte> GetMemory(int sizeHint = 0)
-        {
-            EnsureCapacity(sizeHint);
-            return _buffer.AsMemory(_pos);
-        }
-
-        public Span<byte> GetSpan(int sizeHint = 0)
-        {
-            EnsureCapacity(sizeHint);
-            return _buffer.AsSpan(_pos);
-        }
-
-        public void Flush()
-        {
-            if (_pos > 0)
-            {
-                target.Write(_buffer, 0, _pos);
-                _pos = 0;
-            }
-        }
-
-        private void EnsureCapacity(int sizeHint)
-        {
-            int needed = Math.Max(sizeHint, 1);
-            if (_buffer.Length - _pos >= needed)
-                return;
-            Flush();
-            if (_buffer.Length < needed)
-            {
-                byte[] grown = ArrayPool<byte>.Shared.Rent(needed);
-                ArrayPool<byte>.Shared.Return(_buffer);
-                _buffer = grown;
-            }
-        }
-
-        public void Dispose()
-        {
-            Flush();
-            ArrayPool<byte>.Shared.Return(_buffer);
-            _buffer = [];
-        }
     }
 
     /// <summary>Serializes a <see cref="KmlDocument"/> to UTF-8 bytes.</summary>
@@ -166,8 +107,6 @@ public sealed class KmlWriter : IDisposable
         }
         _disposed = true;
         _streamBuffer?.Dispose();
-        if (!_leaveOpen)
-            _stream?.Dispose();
     }
 
     private void WriteFeature(KmlFeature feature)

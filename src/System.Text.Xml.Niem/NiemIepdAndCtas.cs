@@ -245,22 +245,42 @@ public static class NiemIepdReader
         if (checked(priorTotalBytes + declared) > maxTotalBytes)
             throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD package exceeds MaxTotalBytes ({maxTotalBytes})."));
 
-        using var ms = new MemoryStream((int)Math.Min(declared, int.MaxValue));
-        byte[] chunk = new byte[Math.Min(16384, Math.Max(1, (int)Math.Min(declared, 16384)))];
-        long readTotal = 0;
-        int read;
-        while ((read = fs.Read(chunk, 0, chunk.Length)) > 0)
+        long remainingTotalBudget = maxTotalBytes - priorTotalBytes;
+        long effectiveMax = Math.Min(maxEntryBytes, remainingTotalBudget);
+        if (effectiveMax == 0)
         {
-            readTotal += read;
-            if (readTotal > maxEntryBytes)
-                throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD entry '{Path.GetFileName(path)}' grew beyond MaxSchemaBytes ({maxEntryBytes})."));
-            if (checked(priorTotalBytes + readTotal) > maxTotalBytes)
-                throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD package grew beyond MaxTotalBytes ({maxTotalBytes})."));
-            ms.Write(chunk, 0, read);
+            Span<byte> probe = stackalloc byte[1];
+            if (fs.Read(probe) > 0)
+                throw CreateBoundedReadLimitException(path, maxEntryBytes, remainingTotalBudget, maxTotalBytes, exceededBufferCap: false);
+
+            bytesRead = 0;
+            return [];
         }
 
-        bytesRead = readTotal;
-        return ms.ToArray();
+        int pooledMax = (int)Math.Min(effectiveMax, Array.MaxLength);
+        int initialCapacity = (int)Math.Min(declared, pooledMax);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: pooledMax);
+        if (!pooled.TryReadFrom(fs))
+            throw CreateBoundedReadLimitException(path, maxEntryBytes, remainingTotalBudget, maxTotalBytes, exceededBufferCap: effectiveMax > Array.MaxLength);
+
+        bytesRead = pooled.WrittenCount;
+        return pooled.ToArray();
+    }
+
+    private static InvalidDataException CreateBoundedReadLimitException(
+        string path,
+        long maxEntryBytes,
+        long remainingTotalBudget,
+        long maxTotalBytes,
+        bool exceededBufferCap)
+    {
+        if (exceededBufferCap)
+            return new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD entry '{Path.GetFileName(path)}' exceeded maximum contiguous buffer length ({Array.MaxLength})."));
+
+        if (maxEntryBytes <= remainingTotalBudget)
+            return new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD entry '{Path.GetFileName(path)}' grew beyond MaxSchemaBytes ({maxEntryBytes})."));
+
+        return new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"IEPD package grew beyond MaxTotalBytes ({maxTotalBytes})."));
     }
 
     private static NiemIepdPackage BuildPackage(Dictionary<string, byte[]> resources, NiemIepdOptions options)
