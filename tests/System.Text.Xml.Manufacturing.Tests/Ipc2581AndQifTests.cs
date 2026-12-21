@@ -278,4 +278,36 @@ public sealed class Ipc2581AndQifTests
             Assert.Null(ex.InnerException);
         }
     }
+
+    [Fact]
+    public void QifDocumentReader_header_date_uses_strict_xsd_parsing_and_preserves_offset()
+    {
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Header><Date>2025-07-01T14:30:00.1234567+02:00</Date></Header></QIFDocument>")))
+        {
+            QifDocumentSummary sum = QifDocumentReader.Read(ms);
+            Assert.Equal(new DateTimeOffset(2025, 7, 1, 14, 30, 0, TimeSpan.FromHours(2)).AddTicks(1234567), sum.Header!.CreationDate);
+        }
+
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Header><Date>2025-07-01T12:30:00Z</Date></Header></QIFDocument>")))
+        {
+            QifDocumentSummary sum = QifDocumentReader.Read(ms);
+            Assert.Equal(new DateTimeOffset(2025, 7, 1, 12, 30, 0, TimeSpan.Zero), sum.Header!.CreationDate);
+        }
+
+        foreach (string bad in new[]
+        {
+            "2024/01/02 12:00:00",
+            "Jan 2, 2024",
+            "2024-01-02 12:00:00",
+            "2024-01-02 12:00:00Z",
+            "02/01/2024",
+            "Mon, 02 Jan 2024 12:00:00 GMT",
+        })
+        {
+            using var ms = new MemoryStream(Encoding.UTF8.GetBytes($"<QIFDocument versionQIF=\"3.0.0\"><Header><Date>{bad}</Date></Header></QIFDocument>"));
+            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            Assert.Equal(ManufacturingFailureKind.InvalidValue, ex.FailureKind);
+            Assert.Equal("MFG_QIF_INVALID_DATE", ex.FailureCode);
+        }
+    }
 }

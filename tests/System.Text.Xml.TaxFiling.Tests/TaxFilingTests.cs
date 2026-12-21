@@ -265,6 +265,21 @@ public sealed class TaxFilingTests
         Assert.Contains(emRes.Diagnostics, d => string.Equals(d.Code, "MEF-TAX-YR", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void TaxValidators_ReportingPeriod_EnforcesStrictIsoDate()
+    {
+        string leapXml = ValidCrsV3.Replace("2025-12-31", " 2024-02-29 ", StringComparison.Ordinal);
+        TaxFilingValidationResult leapRes = CrsV3Validator.Validate(leapXml);
+        Assert.True(leapRes.IsValid, string.Join("; ", leapRes.Diagnostics));
+
+        foreach (string badDate in new[] { "2025-02-29", "2025-12-31Z", "2025/12/31", "2025-12-31+02:00" })
+        {
+            string badXml = ValidCrsV3.Replace("2025-12-31", badDate, StringComparison.Ordinal);
+            TaxFilingValidationResult badRes = CrsV3Validator.Validate(badXml);
+            Assert.False(badRes.IsValid, $"Expected reject for ReportingPeriod '{badDate}'");
+        }
+    }
+
     private sealed class TinyChunkStream(byte[] data, int maxChunk) : Stream
     {
         private int _pos;

@@ -97,7 +97,7 @@ public static class DashMpdPatcher
                 else if (local.SequenceEqual("originalPublishTime"u8))
                 {
                     string v = reader.GetString();
-                    if (!DateTimeOffset.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
+                    if (!DashMpdReader.TryParseTimestampUtc(v.AsSpan(), out DateTimeOffset dto))
                         throw new DashException("DASH_INVALID_PATCH_ATTR", $"Invalid originalPublishTime '{v}'.");
                     originalPublishTime = dto;
                 }
@@ -383,7 +383,7 @@ public static class DashMpdPatcher
         switch (attr)
         {
             case "publishTime":
-                if (!DateTimeOffset.TryParse(val, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
+                if (!DashMpdReader.TryParseTimestampUtc(val.AsSpan(), out DateTimeOffset dto))
                     throw new DashException("DASH_INVALID_PATCH_ATTR", $"Invalid publishTime '{val}'.");
                 mpd.PublishTime = dto;
                 break;
