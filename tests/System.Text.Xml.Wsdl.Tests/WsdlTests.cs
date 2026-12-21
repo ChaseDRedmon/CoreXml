@@ -537,4 +537,123 @@ public sealed class WsdlTests
         Assert.Single(w2.Interfaces);
         Assert.Equal("Real", w2.Interfaces[0].Name);
     }
+
+    [Fact]
+    public void Wsdl_MappedNotFound_FailsClosed_WithoutSystemOrDirectFallback()
+    {
+        const string emptyWsdl11 = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" targetNamespace="urn:ok11"/>
+            """;
+        const string emptyWsdl20 = """
+            <wsdl:description xmlns:wsdl="http://www.w3.org/ns/wsdl" targetNamespace="urn:ok20"/>
+            """;
+        const string rootWithImport = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" targetNamespace="urn:root">
+              <wsdl:import namespace="urn:imp" location="imported.wsdl"/>
+            </wsdl:definitions>
+            """;
+
+        XmlCatalog catalog = XmlCatalog.Parse("""
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="service11.wsdl" uri="missing/s11.wsdl"/>
+              <system systemId="service11.wsdl" uri="fallback/ok11.wsdl"/>
+              <system systemId="sys-only11.wsdl" uri="fallback/ok11.wsdl"/>
+              <uri name="service20.wsdl" uri="missing/s20.wsdl"/>
+              <system systemId="service20.wsdl" uri="fallback/ok20.wsdl"/>
+              <system systemId="sys-only20.wsdl" uri="fallback/ok20.wsdl"/>
+              <uri name="imported.wsdl" uri="missing/imp.wsdl"/>
+              <system systemId="imported.wsdl" uri="fallback/ok11.wsdl"/>
+            </catalog>
+            """);
+
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["service11.wsdl"] = Encoding.UTF8.GetBytes(emptyWsdl11),
+            ["service20.wsdl"] = Encoding.UTF8.GetBytes(emptyWsdl20),
+            ["imported.wsdl"] = Encoding.UTF8.GetBytes(emptyWsdl11),
+            ["base/imported.wsdl"] = Encoding.UTF8.GetBytes(emptyWsdl11),
+            ["fallback/ok11.wsdl"] = Encoding.UTF8.GetBytes(emptyWsdl11),
+            ["fallback/ok20.wsdl"] = Encoding.UTF8.GetBytes(emptyWsdl20),
+        };
+
+        var requestedKeys = new List<string>();
+        var resolver = new CatalogRestrictedResolver(
+            catalog,
+            key =>
+            {
+                requestedKeys.Add(key);
+                return files.TryGetValue(key, out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null;
+            });
+
+        // WSDL 1.1 ParseFromCatalog: MappedNotFound fails closed without <system> or direct ResolveResource fallback
+        requestedKeys.Clear();
+        WsdlException ex11 = Assert.Throws<WsdlException>(() => Wsdl11Document.ParseFromCatalog("service11.wsdl", resolver));
+        Assert.Equal(WsdlFailureKind.ExternalResolutionFailed, ex11.FailureKind);
+        Assert.Equal(["missing/s11.wsdl"], requestedKeys);
+
+        // WSDL 1.1 ParseFromCatalog: NotMapped falls through to <system>
+        requestedKeys.Clear();
+        Wsdl11Document ok11 = Wsdl11Document.ParseFromCatalog("sys-only11.wsdl", resolver);
+        Assert.Equal("urn:ok11", ok11.TargetNamespace);
+        Assert.Equal(["fallback/ok11.wsdl"], requestedKeys);
+
+        // WSDL 2.0 ParseFromCatalog: MappedNotFound fails closed without <system> or direct ResolveResource fallback
+        requestedKeys.Clear();
+        WsdlException ex20 = Assert.Throws<WsdlException>(() => Wsdl20Document.ParseFromCatalog("service20.wsdl", resolver));
+        Assert.Equal(WsdlFailureKind.ExternalResolutionFailed, ex20.FailureKind);
+        Assert.Equal(["missing/s20.wsdl"], requestedKeys);
+
+        // WSDL 2.0 ParseFromCatalog: NotMapped falls through to <system>
+        requestedKeys.Clear();
+        Wsdl20Document ok20 = Wsdl20Document.ParseFromCatalog("sys-only20.wsdl", resolver);
+        Assert.Equal("urn:ok20", ok20.TargetNamespace);
+        Assert.Equal(["fallback/ok20.wsdl"], requestedKeys);
+
+        // WSDL 1.1 <wsdl:import>: MappedNotFound fails closed without <system> or direct ResolveResource fallback
+        requestedKeys.Clear();
+        WsdlException impEx = Assert.Throws<WsdlException>(() =>
+            Wsdl11Document.Parse(rootWithImport, new WsdlParseOptions { Resolver = resolver }, "base/root.wsdl"));
+        Assert.Equal(WsdlFailureKind.ExternalResolutionFailed, impEx.FailureKind);
+        Assert.Equal(["missing/imp.wsdl"], requestedKeys);
+
+        // WSDL 1.1 inline <xs:import schemaLocation>: MappedNotFound fails closed across CollectReferencedSchemas and CompileSchemas
+        const string rootWithMissingSchema = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                              xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                              xmlns:x="urn:x"
+                              targetNamespace="urn:root">
+              <wsdl:types>
+                <xs:schema targetNamespace="urn:root">
+                  <xs:import namespace="urn:x" schemaLocation="http://example.invalid/x.xsd"/>
+                  <xs:element name="UseX" type="x:MissingType"/>
+                </xs:schema>
+              </wsdl:types>
+            </wsdl:definitions>
+            """;
+        const string fallbackXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:x">
+              <xs:simpleType name="MissingType"><xs:restriction base="xs:string"/></xs:simpleType>
+            </xs:schema>
+            """;
+        var xsdCatalog = XmlCatalog.Parse("""
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="http://example.invalid/x.xsd" uri="missing/x.xsd"/>
+              <system systemId="http://example.invalid/x.xsd" uri="fallback/x.xsd"/>
+              <uri name="urn:x" uri="fallback/x.xsd"/>
+            </catalog>
+            """);
+        var xsdRequested = new List<string>();
+        var xsdResolver = new CatalogRestrictedResolver(
+            xsdCatalog,
+            key =>
+            {
+                xsdRequested.Add(key);
+                return string.Equals(key, "fallback/x.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(fallbackXsd) : null;
+            });
+        WsdlException xsdEx = Assert.Throws<WsdlException>(() =>
+            Wsdl11Document.Parse(rootWithMissingSchema, new WsdlParseOptions { Resolver = xsdResolver }));
+        Assert.Equal(WsdlFailureKind.SchemaCompilationFailed, xsdEx.FailureKind);
+        Assert.DoesNotContain("fallback/x.xsd", xsdRequested, StringComparer.Ordinal);
+        Assert.Contains("missing/x.xsd", xsdRequested, StringComparer.Ordinal);
+    }
 }

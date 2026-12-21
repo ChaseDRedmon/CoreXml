@@ -196,6 +196,40 @@ public sealed class CatalogRestrictedResolver
     }
 
     /// <summary>
+    /// Resolves a URI reference via the catalog first (including unlinked <c>delegate*</c> and <c>nextCatalog</c>
+    /// documents), falling back to a system identifier lookup only when the URI lookup returns
+    /// <see cref="CatalogResolutionStatus.NotMapped"/>, and loads its bytes through the security containment
+    /// boundary in a single pass. Throws <see cref="XmlCatalogException"/> on security policy, cycle, depth,
+    /// or quota violations.
+    /// </summary>
+    /// <param name="uri">The URI reference or system identifier to resolve.</param>
+    /// <param name="bytes">The loaded resource bytes when <see cref="CatalogResolutionStatus.Resolved"/> is returned; otherwise <see langword="default"/>.</param>
+    /// <param name="resolvedUri">The resolved URI (or virtual key; local host paths are suppressed when <see cref="XmlCatalogOptions.PrivacySafeDiagnostics"/> is <see langword="true"/>) when resolved; otherwise <see langword="null"/>.</param>
+    /// <returns>
+    /// <see cref="CatalogResolutionStatus.NotMapped"/> if neither URI nor system catalog entries matched <paramref name="uri"/>,
+    /// <see cref="CatalogResolutionStatus.MappedNotFound"/> if a matching URI entry (or, when URI was unmapped, a matching system entry)
+    /// resolved to a missing resource, or <see cref="CatalogResolutionStatus.Resolved"/> if the resource bytes were loaded.
+    /// </returns>
+    public CatalogResolutionStatus ResolveUriOrSystemBytes(
+        string uri,
+        out ReadOnlyMemory<byte> bytes,
+        out string? resolvedUri)
+    {
+        if (string.IsNullOrEmpty(uri))
+        {
+            bytes = default;
+            resolvedUri = null;
+            return CatalogResolutionStatus.NotMapped;
+        }
+
+        CatalogResolutionStatus uriStatus = ResolveUriBytes(uri, out bytes, out resolvedUri);
+        if (uriStatus != CatalogResolutionStatus.NotMapped)
+            return uriStatus;
+
+        return ResolveSystemBytes(uri, out bytes, out resolvedUri);
+    }
+
+    /// <summary>
     /// Attempts to resolve a URI reference via the catalog and load its bytes through the security containment boundary.
     /// Returns <see langword="false"/> if the catalog has no mapping for <paramref name="uri"/> or the mapped resource does not exist;
     /// throws <see cref="XmlCatalogException"/> on security policy, cycle, depth, or quota violations.

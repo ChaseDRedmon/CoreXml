@@ -27,6 +27,7 @@ System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveExternalBytes(string? 
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveResource(string! targetUri) -> System.ReadOnlyMemory<byte>
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveSystemBytes(string! systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> System.Text.Xml.Catalogs.CatalogResolutionStatus
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveUriBytes(string! uri, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> System.Text.Xml.Catalogs.CatalogResolutionStatus
+System.Text.Xml.Catalogs.CatalogRestrictedResolver.ResolveUriOrSystemBytes(string! uri, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> System.Text.Xml.Catalogs.CatalogResolutionStatus
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolveExternalBytes(string? publicId, string? systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolvePublicBytes(string! publicId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool
 System.Text.Xml.Catalogs.CatalogRestrictedResolver.TryResolveSystemBytes(string! systemId, out System.ReadOnlyMemory<byte> bytes, out string? resolvedUri) -> bool

@@ -182,4 +182,34 @@ public sealed class NiemTests
         Assert.False(res.IsValid);
         Assert.Contains(res.Diagnostics, d => d.Code is "NIEM-DTD-PROHIBITED" or "NIEM-XML-SYNTAX");
     }
+
+    [Fact]
+    public void NiemIepdPackage_CompileSchema_UsesSystemFallbackOnlyWhenUriNotMapped()
+    {
+        const string catalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="http://example.invalid/niem/types.xsd" uri="xsd/types.xsd"/>
+              <system systemId="http://example.invalid/niem/sys-only.xsd" uri="xsd/types.xsd"/>
+              <uri name="http://example.invalid/niem/broken.xsd" uri="xsd/missing.xsd"/>
+              <system systemId="http://example.invalid/niem/broken.xsd" uri="xsd/types.xsd"/>
+            </catalog>
+            """;
+
+        using var zipStream = new MemoryStream();
+        using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(zipStream, leaveOpen: true))
+        {
+            writer.AddEntry("xml-catalog.xml", Encoding.UTF8.GetBytes(catalogXml));
+            writer.AddEntry("xsd/types.xsd", Encoding.UTF8.GetBytes(TypesXsd60));
+        }
+
+        zipStream.Position = 0;
+        NiemIepdPackage pkg = NiemIepdReader.ReadFromZip(zipStream);
+
+        // NotMapped URI falls through to <system>
+        XmlCompiledSchema sysSchema = pkg.CompileSchema("http://example.invalid/niem/sys-only.xsd");
+        Assert.NotNull(sysSchema);
+
+        // MappedNotFound URI fails closed without falling through to <system>
+        Assert.Throws<FileNotFoundException>(() => pkg.CompileSchema("http://example.invalid/niem/broken.xsd"));
+    }
 }

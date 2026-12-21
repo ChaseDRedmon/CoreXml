@@ -435,4 +435,82 @@ public sealed class XbrlTaxonomyAndDtsTests
         XbrlException ex = Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream));
         Assert.Equal(XbrlFailureKind.DtdProhibited, ex.FailureKind);
     }
+
+    [Fact]
+    public void DtsLoader_MappedNotFound_FailsClosed_WithoutSystemOrDirectFallback()
+    {
+        const string validSchema = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:test:ok"/>
+            """;
+        const string entryImportingRaw = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:test:entry">
+              <xs:import namespace="urn:stx:test:raw" schemaLocation="sub/missing-raw.xsd"/>
+            </xs:schema>
+            """;
+        const string entryImportingCombined = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:test:entry">
+              <xs:import namespace="urn:stx:test:comb" schemaLocation="missing-comb.xsd"/>
+            </xs:schema>
+            """;
+
+        XmlCatalog catalog = XmlCatalog.Parse("""
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="https://example.invalid/tax/broken-entry.xsd" uri="tax/missing-entry.xsd"/>
+              <system systemId="https://example.invalid/tax/broken-entry.xsd" uri="tax/fallback-entry.xsd"/>
+              <system systemId="https://example.invalid/tax/sys-only.xsd" uri="tax/fallback-entry.xsd"/>
+              <uri name="http://example.invalid/tax/raw-import-entry.xsd" uri="tax/raw-import-entry.xsd"/>
+              <uri name="sub/missing-raw.xsd" uri="tax/nonexistent-raw.xsd"/>
+              <system systemId="sub/missing-raw.xsd" uri="tax/fallback-entry.xsd"/>
+              <uri name="http://example.invalid/tax/comb-import-entry.xsd" uri="tax/comb-import-entry.xsd"/>
+              <uri name="tax/missing-comb.xsd" uri="tax/nonexistent-comb.xsd"/>
+              <system systemId="tax/missing-comb.xsd" uri="tax/fallback-entry.xsd"/>
+            </catalog>
+            """);
+
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["tax/fallback-entry.xsd"] = Encoding.UTF8.GetBytes(validSchema),
+            ["tax/raw-import-entry.xsd"] = Encoding.UTF8.GetBytes(entryImportingRaw),
+            ["tax/sub/missing-raw.xsd"] = Encoding.UTF8.GetBytes(validSchema),
+            ["tax/comb-import-entry.xsd"] = Encoding.UTF8.GetBytes(entryImportingCombined),
+            ["tax/missing-comb.xsd"] = Encoding.UTF8.GetBytes(validSchema),
+        };
+
+        var requestedKeys = new List<string>();
+        ReadOnlyMemory<byte>? Provider(string key)
+        {
+            requestedKeys.Add(key);
+            return files.TryGetValue(key, out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null;
+        }
+
+        // 1. MappedNotFound on remote entry URI fails closed with STX_XBRL_REF_NOT_FOUND without falling back to <system>.
+        requestedKeys.Clear();
+        XbrlException entryEx = Assert.Throws<XbrlException>(() =>
+            XbrlDtsLoader.LoadFromCatalog(catalog, Provider, ["https://example.invalid/tax/broken-entry.xsd"]));
+        Assert.Equal(XbrlFailureKind.InvalidTaxonomy, entryEx.FailureKind);
+        Assert.Equal("STX_XBRL_REF_NOT_FOUND", entryEx.Code);
+        Assert.Equal(["tax/missing-entry.xsd"], requestedKeys);
+
+        // 2. NotMapped URI falls through to <system> cleanly.
+        requestedKeys.Clear();
+        XbrlDts sysDts = XbrlDtsLoader.LoadFromCatalog(catalog, Provider, ["https://example.invalid/tax/sys-only.xsd"]);
+        Assert.Single(sysDts.LoadedDocuments);
+        Assert.Equal(["tax/fallback-entry.xsd"], requestedKeys);
+
+        // 3. MappedNotFound on raw relative import does NOT fall through to <system> or direct ResolveResource.
+        requestedKeys.Clear();
+        XbrlException rawEx = Assert.Throws<XbrlException>(() =>
+            XbrlDtsLoader.LoadFromCatalog(catalog, Provider, ["http://example.invalid/tax/raw-import-entry.xsd"]));
+        Assert.Equal(XbrlFailureKind.InvalidTaxonomy, rawEx.FailureKind);
+        Assert.Equal("STX_XBRL_REF_NOT_FOUND", rawEx.Code);
+        Assert.Equal(["tax/raw-import-entry.xsd", "tax/nonexistent-raw.xsd"], requestedKeys);
+
+        // 4. MappedNotFound on combined relative import does NOT fall through to <system> or direct ResolveResource.
+        requestedKeys.Clear();
+        XbrlException combEx = Assert.Throws<XbrlException>(() =>
+            XbrlDtsLoader.LoadFromCatalog(catalog, Provider, ["http://example.invalid/tax/comb-import-entry.xsd"]));
+        Assert.Equal(XbrlFailureKind.InvalidTaxonomy, combEx.FailureKind);
+        Assert.Equal("STX_XBRL_REF_NOT_FOUND", combEx.Code);
+        Assert.Equal(["tax/comb-import-entry.xsd", "tax/nonexistent-comb.xsd"], requestedKeys);
+    }
 }

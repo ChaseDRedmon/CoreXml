@@ -368,7 +368,9 @@ public sealed class DitaMapResolver
         _options = options ?? new DitaMapOptions();
         _options.Validate();
         _resourceProvider = uri =>
-            catalogResolver.TryResolveUriBytes(uri, out ReadOnlyMemory<byte> bytes, out _) ? bytes : null;
+            catalogResolver.ResolveUriOrSystemBytes(uri, out ReadOnlyMemory<byte> bytes, out _) == CatalogResolutionStatus.Resolved
+                ? (ReadOnlyMemory<byte>?)bytes
+                : null;
     }
 
     /// <summary>Initializes a resolver backed by an explicit in-memory resource dictionary provider (zero filesystem or network access).</summary>

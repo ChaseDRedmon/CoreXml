@@ -31,7 +31,7 @@ public sealed class NiemIepdPackage
         _options = options;
         _schemaResolver = new CatalogSchemaResolver(
             catalog,
-            key => _resources.TryGetValue(key, out byte[]? data) ? data : null,
+            key => _resources.TryGetValue(key, out byte[]? data) ? (ReadOnlyMemory<byte>?)data : null,
             new XmlCatalogOptions { MaxCatalogBytes = options.MaxCatalogBytes });
     }
 
@@ -71,7 +71,7 @@ public sealed class NiemIepdPackage
         string normalized = entrySchemaPath.Replace('\\', '/');
         if (!_resources.TryGetValue(normalized, out byte[]? entryBytes))
         {
-            if (!_schemaResolver.Resolver.TryResolveUriBytes(entrySchemaPath, out ReadOnlyMemory<byte> resolved, out _))
+            if (_schemaResolver.Resolver.ResolveUriOrSystemBytes(entrySchemaPath, out ReadOnlyMemory<byte> resolved, out _) != CatalogResolutionStatus.Resolved)
                 throw new FileNotFoundException($"Schema '{entrySchemaPath}' was not found in the offline IEPD package.");
             entryBytes = resolved.ToArray();
         }
