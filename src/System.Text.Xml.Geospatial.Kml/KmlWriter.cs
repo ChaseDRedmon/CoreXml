@@ -33,10 +33,10 @@ public sealed class KmlWriter : IDisposable
         ArgumentNullException.ThrowIfNull(destination);
         if (!destination.CanWrite)
             throw new ArgumentException("Stream must be writable.", nameof(destination));
-        _streamBuffer = new XmlStreamBufferWriter(destination, leaveOpen: leaveOpen);
-        _sink = _streamBuffer;
         _options = options ?? KmlOptions.Default;
         _options.Validate();
+        _streamBuffer = new XmlStreamBufferWriter(destination, leaveOpen: leaveOpen);
+        _sink = _streamBuffer;
         _writer = new Utf8XmlWriter(_sink, _options.MaxDepth, 1024, _options.MaxAttributes, _options.MaxDocumentBytes, namespaceMode: true, lexicalMode: true);
     }
 
@@ -98,15 +98,28 @@ public sealed class KmlWriter : IDisposable
     {
         if (_disposed)
             return;
-        if (_rootStarted && !_completed && !_faulted)
+        try
         {
-            _writer.EndElement();
-            _writer.Complete();
-            _streamBuffer?.Flush();
-            _completed = true;
+            if (_rootStarted && !_completed && !_faulted)
+            {
+                _writer.EndElement();
+                _writer.Complete();
+                _streamBuffer?.Flush();
+                _completed = true;
+            }
         }
-        _disposed = true;
-        _streamBuffer?.Dispose();
+        finally
+        {
+            _disposed = true;
+            try
+            {
+                _writer.Dispose();
+            }
+            finally
+            {
+                _streamBuffer?.Dispose();
+            }
+        }
     }
 
     private void WriteFeature(KmlFeature feature)

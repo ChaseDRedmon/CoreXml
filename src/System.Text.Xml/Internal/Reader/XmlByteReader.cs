@@ -883,8 +883,15 @@ internal sealed class XmlByteReader : CoreXmlReader
             _namespaceUri = string.Empty;
             _value = NormalizeLineEndings(content);
         }
-        else if (c3 == (byte)'D' && _pos + 3 < _length && _bytes[_pos + 3] == (byte)'O')
+        else if (c3 == (byte)'D' && _pos + 9 <= _length && _bytes.AsSpan(_pos + 2, 7).SequenceEqual("DOCTYPE"u8))
         {
+            if (_normalizeParserFailures)
+            {
+                if (_rootElementSeen || _elementStack.Count != 0)
+                    ThrowHelper.ThrowParserFailure(ParserErrorCode.MalformedDocument, "DOCTYPE must occur once before the root.", Location);
+                if (!_settings.AllowDtd)
+                    ThrowHelper.ThrowParserFailure(ParserErrorCode.DtdProhibited, "DTD processing is prohibited.", Location);
+            }
             RequireFallback("DTD is not supported by the byte reader");
             return;
         }

@@ -34,10 +34,10 @@ public sealed class GpxWriter : IDisposable
         ArgumentNullException.ThrowIfNull(destination);
         if (!destination.CanWrite)
             throw new ArgumentException("Stream must be writable.", nameof(destination));
-        _streamBuffer = new XmlStreamBufferWriter(destination, leaveOpen: leaveOpen);
-        _sink = _streamBuffer;
         _options = options ?? GpxOptions.Default;
         _options.Validate();
+        _streamBuffer = new XmlStreamBufferWriter(destination, leaveOpen: leaveOpen);
+        _sink = _streamBuffer;
         _writer = new Utf8XmlWriter(_sink, _options.MaxDepth, maxNameLength: 1024, _options.MaxAttributes, _options.MaxDocumentBytes, namespaceMode: true, lexicalMode: true);
     }
 
@@ -84,18 +84,26 @@ public sealed class GpxWriter : IDisposable
     public void WriteDocument(GpxDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        WriteStartDocument(document.Version, document.Creator);
-        if (document.Metadata is not null)
-            WriteMetadata(document.Metadata);
-        foreach (GpxPoint wpt in document.Waypoints)
-            WritePoint("wpt", wpt);
-        foreach (GpxRoute rte in document.Routes)
-            WriteRoute(rte);
-        foreach (GpxTrack trk in document.Tracks)
-            WriteTrack(trk);
-        if (document.Extensions is not null)
-            document.Extensions.WriteTo(_writer);
-        Complete();
+        try
+        {
+            WriteStartDocument(document.Version, document.Creator);
+            if (document.Metadata is not null)
+                WriteMetadata(document.Metadata);
+            foreach (GpxPoint wpt in document.Waypoints)
+                WritePoint("wpt", wpt);
+            foreach (GpxRoute rte in document.Routes)
+                WriteRoute(rte);
+            foreach (GpxTrack trk in document.Tracks)
+                WriteTrack(trk);
+            if (document.Extensions is not null)
+                document.Extensions.WriteTo(_writer);
+            Complete();
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
     }
 
     /// <summary>Writes a <c>&lt;metadata&gt;</c> element.</summary>
@@ -199,11 +207,19 @@ public sealed class GpxWriter : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_completed)
             return;
-        EnsureRootStarted();
-        _writer.EndElement();
-        _writer.Complete();
-        _streamBuffer?.Flush();
-        _completed = true;
+        try
+        {
+            EnsureRootStarted();
+            _writer.EndElement();
+            _writer.Complete();
+            _streamBuffer?.Flush();
+            _completed = true;
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
     }
 
     /// <inheritdoc />
@@ -211,10 +227,23 @@ public sealed class GpxWriter : IDisposable
     {
         if (_disposed)
             return;
-        if (_rootStarted && !_completed && !_faulted)
-            Complete();
-        _disposed = true;
-        _streamBuffer?.Dispose();
+        try
+        {
+            if (_rootStarted && !_completed && !_faulted)
+                Complete();
+        }
+        finally
+        {
+            _disposed = true;
+            try
+            {
+                _writer.Dispose();
+            }
+            finally
+            {
+                _streamBuffer?.Dispose();
+            }
+        }
     }
 
     private void WritePoint(string elementName, GpxPoint point)
