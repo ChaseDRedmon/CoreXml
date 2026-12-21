@@ -35,6 +35,15 @@ public sealed class VerifiedXmlSelection : IDisposable
     /// <summary>Gets a description of outer metadata (such as surrounding unsigned envelope elements) excluded from cryptographic coverage.</summary>
     public string UnsignedMetadataScope { get; }
 
+    /// <summary>Gets the exact ordinal signature algorithm URI verified for this selection.</summary>
+    public string AlgorithmUri { get; }
+
+    /// <summary>Gets the exact ordinal digest algorithm URI verified for this selection.</summary>
+    public string DigestAlgorithmUri { get; }
+
+    /// <summary>Gets the security tier classification of the verified signature algorithm for migration telemetry.</summary>
+    public XmlAlgorithmSecurityTier SecurityTier { get; }
+
     /// <summary>Gets the length in bytes of the owned verified UTF-8 XML slice.</summary>
     public int VerifiedUtf8Length
     {
@@ -56,7 +65,10 @@ public sealed class VerifiedXmlSelection : IDisposable
         XmlExpandedName targetName,
         string? targetId,
         XmlVerifiedSigner signer,
-        string unsignedMetadataScope)
+        string unsignedMetadataScope,
+        string algorithmUri,
+        string digestAlgorithmUri,
+        XmlAlgorithmSecurityTier securityTier)
     {
         _buffer = buffer;
         _length = length;
@@ -66,6 +78,9 @@ public sealed class VerifiedXmlSelection : IDisposable
         TargetId = targetId;
         Signer = signer;
         UnsignedMetadataScope = unsignedMetadataScope;
+        AlgorithmUri = algorithmUri;
+        DigestAlgorithmUri = digestAlgorithmUri;
+        SecurityTier = securityTier;
     }
 
     internal static VerifiedXmlSelection CreateFromSlice(
@@ -74,7 +89,10 @@ public sealed class VerifiedXmlSelection : IDisposable
         XmlExpandedName targetName,
         string? targetId,
         XmlVerifiedSigner signer,
-        string unsignedMetadataScope)
+        string unsignedMetadataScope,
+        string algorithmUri = "",
+        string digestAlgorithmUri = "",
+        XmlAlgorithmSecurityTier securityTier = XmlAlgorithmSecurityTier.ClassicalStrong)
     {
         if (verifiedUtf8.IsEmpty)
             throw new ArgumentException("Verified XML slice cannot be empty.", nameof(verifiedUtf8));
@@ -88,7 +106,10 @@ public sealed class VerifiedXmlSelection : IDisposable
             targetName,
             targetId,
             signer,
-            unsignedMetadataScope);
+            unsignedMetadataScope,
+            algorithmUri,
+            digestAlgorithmUri,
+            securityTier);
     }
 
     /// <summary>Copies the owned verified UTF-8 XML bytes into <paramref name="destination"/> without exposing internal storage.</summary>

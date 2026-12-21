@@ -463,13 +463,20 @@ public static class XadesVerifier
         if (candidates is null || candidates.Count == 0)
             throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "STX_XADES_NO_TRUSTED_SIGNER", "No trusted signer candidate certificates resolved.");
 
+        var keyConstraints = new XmlKeyConstraintPolicy(options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
         var trustedCandidates = new List<(X509Certificate2 Cert, XmlTrustDecision Decision)>(candidates.Count);
         string lastTrustCode = "STX_XADES_UNTRUSTED_SIGNER";
         for (int i = 0; i < candidates.Count; i++)
         {
             X509Certificate2 cand = candidates[i];
             if (cand is null) continue;
-            XmlTrustDecision decision = trustPolicy.EvaluateSigner(cand, sigAlg, options.MinimumRsaKeySizeBits);
+            var evalCtx = new XmlSignerEvaluationContext(
+                cand,
+                XmlSecurityAlgorithmUris.GetUri(sigAlg),
+                sigAlg,
+                keyConstraints,
+                XmlCryptoProviderSet.Empty);
+            XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
             if (decision.IsTrusted && decision.Signer is not null)
                 trustedCandidates.Add((cand, decision));
             else
@@ -498,7 +505,7 @@ public static class XadesVerifier
         XmlVerifiedSigner? verifiedSigner = null;
         for (int i = 0; i < trustedCandidates.Count; i++)
         {
-            if (VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, trustedCandidates[i].Cert, options.MinimumRsaKeySizeBits))
+            if (VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, trustedCandidates[i].Cert, options.MinimumRsaKeySizeBits, options.AllowedEcCurves))
             {
                 verifiedCert = trustedCandidates[i].Cert;
                 verifiedSigner = trustedCandidates[i].Decision.Signer!;
@@ -1235,7 +1242,8 @@ public static class XadesVerifier
         ReadOnlySpan<byte> sigBytes,
         XmlSignatureAlgorithm algorithm,
         X509Certificate2 cert,
-        int minimumRsaKeySizeBits)
+        int minimumRsaKeySizeBits,
+        IReadOnlyList<XmlEcCurve> allowedEcCurves)
     {
         HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
         switch (algorithm)
@@ -1264,6 +1272,10 @@ public static class XadesVerifier
                 try
                 {
                     XadesSigner.ValidateEcdsaCurve(ecdsa, algorithm);
+                    ECParameters ecParams = ecdsa.ExportParameters(includePrivateParameters: false);
+                    var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, allowedEcCurves);
+                    if (!keyPolicy.IsEcCurveAllowed(ecParams.Curve.Oid?.Value))
+                        return false;
                 }
                 catch (XmlSecurityException)
                 {

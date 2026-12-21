@@ -226,22 +226,28 @@ internal static partial class AotGateProgram
         byte[] mac = Iso20022LauAuthenticator.ComputeCanonicalMac(envelope, key);
         Require(Iso20022LauAuthenticator.VerifyCanonicalMac(envelope, key, mac), "ISO 20022 LAU verify failed");
 
-        // 5. Dual-reference XMLDSig (ECDSA-SHA256 Exc-C14N 1.0) sign & verify
-        using ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var req = new CertificateRequest("CN=stx-iso20022-aot", ecdsa, HashAlgorithmName.SHA256);
+        // 5. Dual-reference XMLDSig (ECDSA-SHA384 P-384 Exc-C14N 1.0) sign & verify
+        using ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var req = new CertificateRequest("CN=stx-iso20022-aot", ecdsa, HashAlgorithmName.SHA384);
         using X509Certificate2 cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
         var creds = XmlSigningCredentials.FromCertificate(cert);
         var trust = new PinnedCertificateTrustPolicy([cert]);
+        var isoStrictProfile = Iso20022SignatureProfile.Create(
+            "stx-iso20022-ecdsa-sha384-exc-c14n/v1",
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlDigestAlgorithm.Sha384,
+            XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+            minimumRsaKeySizeBits: 3072);
 
         byte[] signed = await Iso20022Signer.SignEnvelopeAsync(
             envelope,
             creds,
-            new Iso20022SigningOptions { Profile = Iso20022SignatureProfile.EcdsaSha256ExcC14nV1 }).ConfigureAwait(false);
+            new Iso20022SigningOptions { Profile = isoStrictProfile }).ConfigureAwait(false);
 
         using Iso20022VerifiedEnvelope verified = await Iso20022Verifier.VerifyEnvelopeAsync(
             signed,
             trust,
-            new Iso20022VerificationOptions { Profile = Iso20022SignatureProfile.EcdsaSha256ExcC14nV1 }).ConfigureAwait(false);
+            new Iso20022VerificationOptions { Profile = isoStrictProfile }).ConfigureAwait(false);
 
         Require(string.Equals(verified.Header.BizMsgIdr, "AOT-MSG-1", StringComparison.Ordinal), "ISO 20022 verified header mismatch");
         Require(string.Equals(verified.DocumentMetadata.MessageDefinitionId, "pain.001.001.11", StringComparison.Ordinal), "ISO 20022 verified doc mismatch");

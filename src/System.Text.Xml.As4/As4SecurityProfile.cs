@@ -29,6 +29,7 @@ public sealed class As4SecurityProfile
     /// EU eDelivery AS4 1.15 preset: RSA-SHA256 / RSA-PSS (SHA-256/384/512), SHA-256/384/512 digests,
     /// Exclusive C14N 1.0 without comments, RSA-OAEP-SHA256, AES-128/256-GCM.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EDelivery115StrictClassical), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor and AES-128-GCM; migrate to EDelivery115StrictClassical.")]
     public static As4SecurityProfile EDelivery115 { get; } = new(
         name: "edelivery-as4-1.15",
         version: As4ProfileVersion.EDelivery115,
@@ -48,11 +49,33 @@ public sealed class As4SecurityProfile
         minimumRsaKeySizeBits: 2048);
 
     /// <summary>
+    /// Strict classical EU eDelivery AS4 1.15 preset: RSA >= 3072 (RSA-PSS-SHA384/512, RSA-SHA384/512),
+    /// SHA-384/512 digests, Exclusive C14N 1.0 without comments, RSA-OAEP-SHA256, AES-256-GCM.
+    /// </summary>
+    public static As4SecurityProfile EDelivery115StrictClassical { get; } = new(
+        name: "edelivery-as4-1.15-strict-classical",
+        version: As4ProfileVersion.EDelivery115,
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256],
+        minimumRsaKeySizeBits: 3072,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical);
+
+    /// <summary>
     /// EU eDelivery AS4 2.0 preset: ECDSA-SHA256/384/512, RSA-PSS-SHA256/384/512, plus fail-closed
     /// <see cref="XmlSignatureAlgorithm.Ed25519"/> wire URI support; ECDH-ES+HKDF-SHA256+AES-128/256-KW,
     /// plus fail-closed <see cref="XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap"/> wire URI support;
     /// AES-128/256-GCM; Exclusive C14N 1.0 without comments.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EDelivery20StrictClassical), TargetEvictionVersion = "2.0", Reason = "Allows RSA-2048, P-256, and AES-128-GCM; migrate to EDelivery20StrictClassical.")]
     public static As4SecurityProfile EDelivery20 { get; } = new(
         name: "edelivery-as4-2.0",
         version: As4ProfileVersion.EDelivery20,
@@ -76,6 +99,31 @@ public sealed class As4SecurityProfile
             XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap,
         ],
         minimumRsaKeySizeBits: 2048);
+
+    /// <summary>
+    /// Strict classical EU eDelivery AS4 2.0 preset: ECDSA P-384/P-521 (rejecting P-256), RSA-PSS-SHA384/512 (>= 3072),
+    /// SHA-384/512 digests, ECDH-ES+HKDF-SHA384/512+AES-256-KW, AES-256-GCM, Exclusive C14N 1.0 without comments.
+    /// </summary>
+    public static As4SecurityProfile EDelivery20StrictClassical { get; } = new(
+        name: "edelivery-as4-2.0-strict-classical",
+        version: As4ProfileVersion.EDelivery20,
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms:
+        [
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap,
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap,
+        ],
+        minimumRsaKeySizeBits: 3072,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical);
 
     /// <summary>
     /// EU eDelivery AS4 2.0 strict Ed25519 + X25519 + HKDF-SHA256 + kw-aes128 + aes128-gcm preset.
@@ -116,6 +164,9 @@ public sealed class As4SecurityProfile
     /// <summary>Gets the minimum permitted RSA key size in bits (at least 2048).</summary>
     public int MinimumRsaKeySizeBits { get; }
 
+    /// <summary>Gets the immutable key-strength constraint policy enforced by this AS4 profile.</summary>
+    public XmlKeyConstraintPolicy KeyConstraints { get; }
+
     /// <summary>Gets the underlying <see cref="XmlSignatureProfile"/> configured for WS-Security <c>wsu:Id</c> and SwA <c>cid:</c> multi-reference signing.</summary>
     public XmlSignatureProfile SignatureProfile { get; }
 
@@ -132,6 +183,30 @@ public sealed class As4SecurityProfile
         IEnumerable<XmlContentEncryptionAlgorithm> allowedContentEncryptionAlgorithms,
         IEnumerable<XmlKeyManagementAlgorithm> allowedKeyManagementAlgorithms,
         int minimumRsaKeySizeBits = 2048)
+        : this(
+            name,
+            version,
+            allowedSignatureAlgorithms,
+            allowedDigestAlgorithms,
+            allowedCanonicalizationAlgorithms,
+            allowedContentEncryptionAlgorithms,
+            allowedKeyManagementAlgorithms,
+            minimumRsaKeySizeBits,
+            keyConstraints: null)
+    {
+    }
+
+    /// <summary>Initializes an immutable <see cref="As4SecurityProfile"/> with an explicit <see cref="XmlKeyConstraintPolicy"/>.</summary>
+    public As4SecurityProfile(
+        string name,
+        As4ProfileVersion version,
+        IEnumerable<XmlSignatureAlgorithm> allowedSignatureAlgorithms,
+        IEnumerable<XmlDigestAlgorithm> allowedDigestAlgorithms,
+        IEnumerable<XmlCanonicalizationAlgorithm> allowedCanonicalizationAlgorithms,
+        IEnumerable<XmlContentEncryptionAlgorithm> allowedContentEncryptionAlgorithms,
+        IEnumerable<XmlKeyManagementAlgorithm> allowedKeyManagementAlgorithms,
+        int minimumRsaKeySizeBits,
+        XmlKeyConstraintPolicy? keyConstraints)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (!Enum.IsDefined(version))
@@ -156,9 +231,11 @@ public sealed class As4SecurityProfile
             throw new ArgumentException("Security profile algorithm allowlists cannot be empty.", nameof(allowedSignatureAlgorithms));
         }
 
+        XmlKeyConstraintPolicy effectiveConstraints = keyConstraints ?? new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, XmlKeyConstraintPolicy.Default.AllowedEcCurves);
         Name = name;
         Version = version;
-        MinimumRsaKeySizeBits = minimumRsaKeySizeBits;
+        KeyConstraints = effectiveConstraints;
+        MinimumRsaKeySizeBits = effectiveConstraints.MinimumRsaKeySizeBits;
 
         SignatureProfile = new XmlSignatureProfile(
             name: name + "/sig",
@@ -167,21 +244,23 @@ public sealed class As4SecurityProfile
             allowedCanonicalizationAlgorithms: _allowedC14nAlgs,
             requiredTransforms: [],
             idAttributeRule: XmlIdAttributeRule.WsuId,
-            minimumRsaKeySizeBits: minimumRsaKeySizeBits,
+            minimumRsaKeySizeBits: effectiveConstraints.MinimumRsaKeySizeBits,
             allowWholeDocumentReference: false,
             allowSameDocumentIdReference: true,
             allowMultipleReferences: true,
             allowDetachedReferences: true,
-            allowContentIdReferences: true);
+            allowContentIdReferences: true)
+            .WithKeyConstraints(effectiveConstraints);
 
         EncryptionProfile = new XmlEncryptionProfile(
             name: name + "/enc",
             allowedContentEncryptionAlgorithms: _allowedEncAlgs,
             allowedKeyManagementAlgorithms: _allowedKeyMgmtAlgs,
-            minimumRsaKeySizeBits: minimumRsaKeySizeBits,
+            minimumRsaKeySizeBits: effectiveConstraints.MinimumRsaKeySizeBits,
             allowElementReplacement: false,
             allowContentReplacement: false,
-            allowDetachedCipherReference: true);
+            allowDetachedCipherReference: true)
+            .WithKeyConstraints(effectiveConstraints);
     }
 
     /// <summary>Returns <see langword="true"/> when <paramref name="algorithm"/> is allowed by this profile.</summary>

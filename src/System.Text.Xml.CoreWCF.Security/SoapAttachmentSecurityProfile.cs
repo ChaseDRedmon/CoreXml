@@ -124,6 +124,7 @@ public sealed class SoapAttachmentSecurityProfile
     /// Dedicated multi-reference XMLDSig profile unlocking message-local <c>cid:</c> attachment references
     /// alongside <c>wsu:Id</c> SOAP 1.2 targets (RSA-SHA256 >= 2048-bit, SHA-256, Exc-C14N).
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(AttachmentSignatureStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to AttachmentSignatureStrictClassicalV1.")]
     public static XmlSignatureProfile AttachmentSignatureRsaSha256V1 { get; } = new(
         name: "stx-wssec-attachment-multiref-rsa-sha256/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
@@ -138,45 +139,139 @@ public sealed class SoapAttachmentSecurityProfile
         allowDetachedReferences: true,
         allowContentIdReferences: true);
 
+    /// <summary>
+    /// Strict classical multi-reference XMLDSig profile unlocking message-local <c>cid:</c> attachment references
+    /// alongside <c>wsu:Id</c> SOAP 1.2 targets (RSA >= 3072, P-384/P-521, SHA-384/512, Exc-C14N).
+    /// </summary>
+    public static XmlSignatureProfile AttachmentSignatureStrictClassicalV1 { get; } = new XmlSignatureProfile(
+        name: "stx-wssec-attachment-multiref-strict-classical/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.WsuId,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true,
+        allowContentIdReferences: true)
+        .WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical);
+
     /// <summary>Default protected MIME headers canonicalized under <see cref="SoapAttachmentSecurityModel.SwaComplete"/>.</summary>
     public static IReadOnlyList<string> DefaultProtectedMimeHeaders { get; } =
         ImmutableArray.Create("Content-Description", "Content-Disposition", "Content-ID", "Content-Type");
 
     /// <summary>WS-Security SwA Profile 1.1.1 content-only signed profile.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(SwaContentOnlySignedStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static SoapAttachmentSecurityProfile SwaContentOnlySignedV1 { get; } = new(
         name: "stx-swa111-content-only-signed/v1",
         model: SoapAttachmentSecurityModel.SwaContentOnly,
         protectionMode: WsSecurityProtectionMode.SignedOnly);
 
     /// <summary>WS-Security SwA Profile 1.1.1 content-only sign-then-encrypt profile (AES-256-GCM + RSA-OAEP-SHA256).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(SwaContentOnlySignThenEncryptStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static SoapAttachmentSecurityProfile SwaContentOnlySignThenEncryptV1 { get; } = new(
         name: "stx-swa111-content-only-sign-then-encrypt/v1",
         model: SoapAttachmentSecurityModel.SwaContentOnly,
         protectionMode: WsSecurityProtectionMode.SignThenEncrypt);
 
     /// <summary>WS-Security SwA Profile 1.1.1 complete (protected MIME headers + content) signed profile.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(SwaCompleteSignedStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static SoapAttachmentSecurityProfile SwaCompleteSignedV1 { get; } = new(
         name: "stx-swa111-complete-signed/v1",
         model: SoapAttachmentSecurityModel.SwaComplete,
         protectionMode: WsSecurityProtectionMode.SignedOnly);
 
     /// <summary>WS-Security SwA Profile 1.1.1 complete (protected MIME headers + content) sign-then-encrypt profile.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(SwaCompleteSignThenEncryptStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static SoapAttachmentSecurityProfile SwaCompleteSignThenEncryptV1 { get; } = new(
         name: "stx-swa111-complete-sign-then-encrypt/v1",
         model: SoapAttachmentSecurityModel.SwaComplete,
         protectionMode: WsSecurityProtectionMode.SignThenEncrypt);
 
     /// <summary>W3C MTOM/XOP binary-optimized signed profile (zero Base64 string round-trip, explicit peer agreement).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(MtomXopBinarySignedStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static SoapAttachmentSecurityProfile MtomXopBinarySignedV1 { get; } = new(
         name: "stx-mtom-xop-binary-signed/v1",
         model: SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
         protectionMode: WsSecurityProtectionMode.SignedOnly);
 
     /// <summary>W3C MTOM/XOP binary-optimized sign-then-encrypt profile (AES-256-GCM + RSA-OAEP-SHA256, zero Base64 string round-trip).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(MtomXopBinarySignThenEncryptStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static SoapAttachmentSecurityProfile MtomXopBinarySignThenEncryptV1 { get; } = new(
         name: "stx-mtom-xop-binary-sign-then-encrypt/v1",
         model: SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
         protectionMode: WsSecurityProtectionMode.SignThenEncrypt);
+
+    /// <summary>Strict classical SwA 1.1.1 content-only signed profile.</summary>
+    public static SoapAttachmentSecurityProfile SwaContentOnlySignedStrictClassicalV1 { get; } = CreateStrictClassical(
+        "stx-swa111-content-only-signed-strict-classical/v1",
+        SoapAttachmentSecurityModel.SwaContentOnly,
+        WsSecurityProtectionMode.SignedOnly);
+
+    /// <summary>Strict classical SwA 1.1.1 content-only sign-then-encrypt profile.</summary>
+    public static SoapAttachmentSecurityProfile SwaContentOnlySignThenEncryptStrictClassicalV1 { get; } = CreateStrictClassical(
+        "stx-swa111-content-only-sign-then-encrypt-strict-classical/v1",
+        SoapAttachmentSecurityModel.SwaContentOnly,
+        WsSecurityProtectionMode.SignThenEncrypt);
+
+    /// <summary>Strict classical SwA 1.1.1 complete signed profile.</summary>
+    public static SoapAttachmentSecurityProfile SwaCompleteSignedStrictClassicalV1 { get; } = CreateStrictClassical(
+        "stx-swa111-complete-signed-strict-classical/v1",
+        SoapAttachmentSecurityModel.SwaComplete,
+        WsSecurityProtectionMode.SignedOnly);
+
+    /// <summary>Strict classical SwA 1.1.1 complete sign-then-encrypt profile.</summary>
+    public static SoapAttachmentSecurityProfile SwaCompleteSignThenEncryptStrictClassicalV1 { get; } = CreateStrictClassical(
+        "stx-swa111-complete-sign-then-encrypt-strict-classical/v1",
+        SoapAttachmentSecurityModel.SwaComplete,
+        WsSecurityProtectionMode.SignThenEncrypt);
+
+    /// <summary>Strict classical MTOM/XOP binary-optimized signed profile.</summary>
+    public static SoapAttachmentSecurityProfile MtomXopBinarySignedStrictClassicalV1 { get; } = CreateStrictClassical(
+        "stx-mtom-xop-binary-signed-strict-classical/v1",
+        SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
+        WsSecurityProtectionMode.SignedOnly);
+
+    /// <summary>Strict classical MTOM/XOP binary-optimized sign-then-encrypt profile.</summary>
+    public static SoapAttachmentSecurityProfile MtomXopBinarySignThenEncryptStrictClassicalV1 { get; } = CreateStrictClassical(
+        "stx-mtom-xop-binary-sign-then-encrypt-strict-classical/v1",
+        SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
+        WsSecurityProtectionMode.SignThenEncrypt);
+
+    private static SoapAttachmentSecurityProfile CreateStrictClassical(
+        string name,
+        SoapAttachmentSecurityModel model,
+        WsSecurityProtectionMode mode)
+    {
+        var soap = new WsSecuritySoapProfile(
+            name: name + "/soap",
+            protectionMode: WsSecurityProtectionMode.SignedOnly,
+            requireActionHeader: true,
+            requireToHeader: true,
+            requireMessageIdHeader: true,
+            requireRelatesToHeader: false,
+            signRelatesToWhenPresent: true,
+            signatureProfile: AttachmentSignatureStrictClassicalV1,
+            encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1);
+        return new SoapAttachmentSecurityProfile(
+            name: name,
+            model: model,
+            protectionMode: mode,
+            encryptSoapBody: false,
+            protectedMimeHeaders: null,
+            soapProfile: soap,
+            attachmentEncryptionProfile: XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256StrictClassicalV1);
+    }
 
     private readonly ImmutableArray<string> _protectedMimeHeaders;
 
@@ -192,6 +287,9 @@ public sealed class SoapAttachmentSecurityProfile
     /// <summary>Gets the underlying SOAP 1.2 envelope WS-Security profile.</summary>
     public WsSecuritySoapProfile SoapProfile { get; }
 
+    /// <summary>Gets the detached XML Encryption 1.1 profile used to encrypt and decrypt attachment parts.</summary>
+    public XmlEncryptionProfile AttachmentEncryptionProfile { get; }
+
     /// <summary>Gets the normalized list of MIME headers canonicalized and authenticated under <see cref="SoapAttachmentSecurityModel.SwaComplete"/>.</summary>
     public IReadOnlyList<string> ProtectedMimeHeaders => _protectedMimeHeaders;
 
@@ -206,6 +304,19 @@ public sealed class SoapAttachmentSecurityProfile
         bool encryptSoapBody = false,
         IEnumerable<string>? protectedMimeHeaders = null,
         WsSecuritySoapProfile? soapProfile = null)
+        : this(name, model, protectionMode, encryptSoapBody, protectedMimeHeaders, soapProfile, attachmentEncryptionProfile: null)
+    {
+    }
+
+    /// <summary>Initializes an immutable SOAP attachment security profile with an explicit detached attachment encryption profile.</summary>
+    public SoapAttachmentSecurityProfile(
+        string name,
+        SoapAttachmentSecurityModel model,
+        WsSecurityProtectionMode protectionMode,
+        bool encryptSoapBody,
+        IEnumerable<string>? protectedMimeHeaders,
+        WsSecuritySoapProfile? soapProfile,
+        XmlEncryptionProfile? attachmentEncryptionProfile)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         if (!Enum.IsDefined(model))
@@ -217,6 +328,9 @@ public sealed class SoapAttachmentSecurityProfile
         Model = model;
         ProtectionMode = protectionMode;
         EncryptSoapBody = encryptSoapBody && protectionMode == WsSecurityProtectionMode.SignThenEncrypt;
+        AttachmentEncryptionProfile = attachmentEncryptionProfile ?? XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1;
+        if (!AttachmentEncryptionProfile.AllowDetachedCipherReference)
+            throw new ArgumentException("AttachmentEncryptionProfile must enable AllowDetachedCipherReference.", nameof(attachmentEncryptionProfile));
 
         SoapProfile = soapProfile ?? new WsSecuritySoapProfile(
             name: name + "/soap",
@@ -327,8 +441,11 @@ public sealed class SoapAttachmentValidationOptions
     /// <summary>Gets or initializes the explicit caller-supplied signer trust policy.</summary>
     public required IXmlSignerTrustPolicy SignerTrustPolicy { get; init; }
 
-    /// <summary>Gets or initializes the recipient decryption key resolver (required when <see cref="SoapAttachmentSecurityProfile.ProtectionMode"/> is <see cref="WsSecurityProtectionMode.SignThenEncrypt"/>).</summary>
+    /// <summary>Gets or initializes the recipient decryption key resolver (required when <see cref="SoapAttachmentSecurityProfile.ProtectionMode"/> is <see cref="WsSecurityProtectionMode.SignThenEncrypt"/> and <see cref="KeyMaterialResolver"/> is not set).</summary>
     public IXmlDecryptionKeyResolver? DecryptionKeyResolver { get; init; }
+
+    /// <summary>Gets or initializes an optional algorithm-agnostic key material resolver for provider-backed attachment decryption.</summary>
+    public IXmlKeyMaterialResolver? KeyMaterialResolver { get; init; }
 
     /// <summary>Gets or initializes the atomic replay cache.</summary>
     public IXmlReplayCache ReplayCache { get; init; } = new BoundedMemoryReplayCache();

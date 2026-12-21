@@ -440,7 +440,7 @@ public static class XadesSigner
             }
 
             // 5. Sign canonical SignedInfo (RSA-PKCS1 / RSA-PSS / ECDSA IEEE P1363).
-            byte[] sigBytes = SignXmlDsig(canonicalSignedInfo, sigAlg, credentials, options.MinimumRsaKeySizeBits);
+            byte[] sigBytes = SignXmlDsig(canonicalSignedInfo, sigAlg, credentials, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
 
             // 6. Emit final XAdES-B-B XML.
             byte[] finalSigXml = BuildProvisionalSignatureDocument(
@@ -678,7 +678,8 @@ public static class XadesSigner
         ReadOnlySpan<byte> canonicalSignedInfo,
         XmlSignatureAlgorithm algorithm,
         XmlSigningCredentials credentials,
-        int minimumRsaKeySizeBits)
+        int minimumRsaKeySizeBits,
+        IReadOnlyList<XmlEcCurve> allowedEcCurves)
     {
         HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
         switch (algorithm)
@@ -732,6 +733,10 @@ public static class XadesSigner
                 try
                 {
                     ValidateEcdsaCurve(key, algorithm);
+                    ECParameters ecParams = key.ExportParameters(includePrivateParameters: false);
+                    var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, allowedEcCurves);
+                    if (!keyPolicy.IsEcCurveAllowed(ecParams.Curve.Oid?.Value))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_KEY_CURVE_MISMATCH", "ECDSA curve is disallowed by AllowedEcCurves.");
                     return key.SignData(canonicalSignedInfo, hashAlg, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
                 }
                 finally

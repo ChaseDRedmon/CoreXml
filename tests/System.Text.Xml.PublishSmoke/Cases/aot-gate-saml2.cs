@@ -8,11 +8,11 @@ internal static class Saml2AotGate
     public static void Run()
     {
         DateTimeOffset now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
-        using var rsa = RSA.Create(2048);
-        var req = new CertificateRequest("CN=saml2-aot.example.invalid", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var rsa = RSA.Create(3072);
+        var req = new CertificateRequest("CN=saml2-aot.example.invalid", rsa, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
         using X509Certificate2 cert = req.CreateSelfSigned(now.AddDays(-1), now.AddDays(30));
-        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var ecReq = new CertificateRequest("CN=saml2-ec-aot.example.invalid", ecdsa, HashAlgorithmName.SHA256);
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var ecReq = new CertificateRequest("CN=saml2-ec-aot.example.invalid", ecdsa, HashAlgorithmName.SHA384);
         using X509Certificate2 ecCert = ecReq.CreateSelfSigned(now.AddDays(-1), now.AddDays(30));
 
         var clock = new FixedGateClock(now);
@@ -50,10 +50,12 @@ internal static class Saml2AotGate
         byte[] signedAssertion = Saml2ProtocolVerifier.SignAssertion(
             Saml2ProtocolSerializer.WriteAssertion(assertion),
             XmlSigningCredentials.FromCertificate(ecCert),
-            XmlSignatureAlgorithm.EcdsaSha256);
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlDigestAlgorithm.Sha384);
         byte[] enc = Saml2EncryptedAssertionProcessor.EncryptAssertion(
             signedAssertion,
-            XmlEncryptionRecipient.FromCertificate(cert));
+            XmlEncryptionRecipient.FromCertificate(cert),
+            new XmlEncryptionOptions { Profile = Saml2EncryptionProfiles.Aes256GcmRsaOaepStrictClassicalV1 });
         byte[] resp = Saml2EncryptedAssertionProcessor.WrapEncryptedAssertionInResponse(
             "_aot_r1", now, new Saml2Issuer("https://idp.example.invalid"),
             new Saml2Status(new Saml2StatusCode(Saml2Constants.StatusSuccess)), enc);
@@ -61,13 +63,19 @@ internal static class Saml2AotGate
             resp,
             StaticRsaDecryptionKeyResolver.FromCertificate(cert),
             ecTrust,
-            verificationOptions: verifyOpts);
+            new XmlDecryptionOptions { Profile = Saml2EncryptionProfiles.Aes256GcmRsaOaepStrictClassicalV1 },
+            new Saml2VerificationOptions
+            {
+                TimeProvider = clock,
+                ExpectedAudience = "https://sp.example.invalid",
+                SignatureProfile = Saml2SignatureProfiles.StrictClassicalV1,
+            });
         if (!string.Equals(va.Assertion.Subject?.NameId?.Value, "aot@example.invalid", StringComparison.Ordinal))
             throw new InvalidOperationException("SAML2 EncryptedAssertion AOT check failed.");
 
-        // HTTP-Redirect DEFLATE + detached ECDSA signature
+        // HTTP-Redirect DEFLATE + detached ECDSA-P384 signature
         byte[] authnReq = Saml2ProtocolSerializer.WriteAuthnRequest(new Saml2AuthnRequest("_aot_ar1", now, new Saml2Issuer("https://sp.example.invalid")));
-        string qs = Saml2HttpRedirectBinding.EncodeRequest(authnReq, "aot-state", XmlSigningCredentials.FromCertificate(ecCert), XmlSignatureAlgorithm.EcdsaSha256);
+        string qs = Saml2HttpRedirectBinding.EncodeRequest(authnReq, "aot-state", XmlSigningCredentials.FromCertificate(ecCert), XmlSignatureAlgorithm.EcdsaSha384);
         Saml2HttpRedirectMessage redir = Saml2HttpRedirectBinding.DecodeAndVerify(qs, ecTrust);
         if (!redir.XmlPayloadUtf8.AsSpan().SequenceEqual(authnReq))
             throw new InvalidOperationException("SAML2 HTTP-Redirect AOT check failed.");

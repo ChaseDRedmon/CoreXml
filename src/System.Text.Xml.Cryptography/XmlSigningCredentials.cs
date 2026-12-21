@@ -38,12 +38,43 @@ public sealed class XmlSigningCredentials
     /// <summary>Gets the optional opt-in custom signature provider (for example, Ed25519).</summary>
     public IXmlCustomSignatureProvider? CustomSignatureProvider { get; }
 
-    private XmlSigningCredentials(RSA? rsaPrivateKey, ECDsa? ecdsaPrivateKey, X509Certificate2? certificate, IXmlCustomSignatureProvider? customSignatureProvider)
+    /// <summary>Gets the optional algorithm-agnostic borrowed private key handle (for example, <c>MLDsa</c> or a custom provider handle).</summary>
+    public object? KeyHandle { get; }
+
+    /// <summary>Gets the optional algorithm URI associated with <see cref="KeyHandle"/>.</summary>
+    public string? KeyAlgorithmUri { get; }
+
+    private XmlSigningCredentials(
+        RSA? rsaPrivateKey,
+        ECDsa? ecdsaPrivateKey,
+        X509Certificate2? certificate,
+        IXmlCustomSignatureProvider? customSignatureProvider,
+        object? keyHandle = null,
+        string? keyAlgorithmUri = null)
     {
         RsaPrivateKey = rsaPrivateKey;
         EcdsaPrivateKey = ecdsaPrivateKey;
         Certificate = certificate;
         CustomSignatureProvider = customSignatureProvider;
+        KeyHandle = keyHandle;
+        KeyAlgorithmUri = keyAlgorithmUri;
+    }
+
+    /// <summary>
+    /// Creates signing credentials backed by an algorithm-agnostic borrowed private key handle
+    /// (for example, a post-quantum or hardware-backed handle) and an optional public <see cref="X509Certificate2"/>.
+    /// </summary>
+    public static XmlSigningCredentials FromKeyHandle(object privateKeyHandle, string algorithmUri, X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(privateKeyHandle);
+        ArgumentException.ThrowIfNullOrWhiteSpace(algorithmUri);
+        return new XmlSigningCredentials(
+            rsaPrivateKey: privateKeyHandle as RSA,
+            ecdsaPrivateKey: privateKeyHandle as ECDsa,
+            certificate,
+            customSignatureProvider: null,
+            keyHandle: privateKeyHandle,
+            keyAlgorithmUri: algorithmUri);
     }
 
     /// <summary>
@@ -128,6 +159,10 @@ public sealed class XmlSigningOptions
     private readonly XmlSecurityLimits _limits = XmlSecurityLimits.Default;
     private readonly XmlSignatureAlgorithm _signatureAlgorithm = XmlSignatureAlgorithm.RsaSha256;
     private readonly XmlDigestAlgorithm _digestAlgorithm = XmlDigestAlgorithm.Sha256;
+    private readonly bool _hasExplicitSignatureAlgorithm;
+    private readonly bool _hasExplicitDigestAlgorithm;
+    private readonly string? _signatureAlgorithmUri;
+    private readonly string? _digestAlgorithmUri;
     private readonly XmlCanonicalizationAlgorithm _canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments;
     private readonly ImmutableArray<string> _inclusiveNamespacePrefixes = [];
 
@@ -165,6 +200,7 @@ public sealed class XmlSigningOptions
             if (!Enum.IsDefined(value))
                 throw new ArgumentOutOfRangeException(nameof(value));
             _signatureAlgorithm = value;
+            _hasExplicitSignatureAlgorithm = true;
         }
     }
 
@@ -177,8 +213,45 @@ public sealed class XmlSigningOptions
             if (!Enum.IsDefined(value))
                 throw new ArgumentOutOfRangeException(nameof(value));
             _digestAlgorithm = value;
+            _hasExplicitDigestAlgorithm = true;
         }
     }
+
+    /// <summary>Gets or initializes an optional URI-keyed signature algorithm to emit (overrides <see cref="SignatureAlgorithm"/> when set; inherits <see cref="XmlSignatureProfile.OutboundSignatureAlgorithmUri"/> when omitted).</summary>
+    public string? SignatureAlgorithmUri
+    {
+        get => _signatureAlgorithmUri;
+        init
+        {
+            if (value is not null)
+                ArgumentException.ThrowIfNullOrWhiteSpace(value);
+            _signatureAlgorithmUri = value;
+        }
+    }
+
+    /// <summary>Gets or initializes an optional URI-keyed digest algorithm to emit (overrides <see cref="DigestAlgorithm"/> when set; inherits <see cref="XmlSignatureProfile.OutboundDigestAlgorithmUri"/> when omitted).</summary>
+    public string? DigestAlgorithmUri
+    {
+        get => _digestAlgorithmUri;
+        init
+        {
+            if (value is not null)
+                ArgumentException.ThrowIfNullOrWhiteSpace(value);
+            _digestAlgorithmUri = value;
+        }
+    }
+
+    internal string ResolveSignatureAlgorithmUri() =>
+        _signatureAlgorithmUri ??
+        (_hasExplicitSignatureAlgorithm
+            ? XmlSecurityAlgorithmUris.GetUri(_signatureAlgorithm)
+            : _profile.OutboundSignatureAlgorithmUri);
+
+    internal string ResolveDigestAlgorithmUri() =>
+        _digestAlgorithmUri ??
+        (_hasExplicitDigestAlgorithm
+            ? XmlSecurityAlgorithmUris.GetUri(_digestAlgorithm)
+            : _profile.OutboundDigestAlgorithmUri);
 
     /// <summary>Gets or initializes the canonicalization algorithm to emit (must be permitted by <see cref="Profile"/>).</summary>
     public XmlCanonicalizationAlgorithm CanonicalizationAlgorithm
@@ -206,6 +279,9 @@ public sealed class XmlSigningOptions
 
     /// <summary>Gets or initializes an optional opt-in custom signature provider (for example, Ed25519).</summary>
     public IXmlCustomSignatureProvider? CustomSignatureProvider { get; init; }
+
+    /// <summary>Gets or initializes optional <c>ds:SignatureMethod</c> child parameter metadata (for example, ML-DSA context strings).</summary>
+    public XmlSignatureMethodParameters? SignatureMethodParameters { get; init; }
 
     /// <summary>
     /// Gets or initializes an optional parent element selector whose direct child <c>ds:Signature</c>
@@ -275,6 +351,9 @@ public sealed class XmlVerificationOptions
 
     /// <summary>Gets or initializes an optional opt-in custom signature provider (for example, Ed25519).</summary>
     public IXmlCustomSignatureProvider? CustomSignatureProvider { get; init; }
+
+    /// <summary>Gets or initializes optional <c>ds:SignatureMethod</c> child parameter metadata (for example, ML-DSA context strings).</summary>
+    public XmlSignatureMethodParameters? SignatureMethodParameters { get; init; }
 
     /// <summary>
     /// Gets or initializes an optional parent element selector whose direct child <c>ds:Signature</c>

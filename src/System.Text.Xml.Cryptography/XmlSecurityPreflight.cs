@@ -104,6 +104,8 @@ public static partial class XmlSecurityPreflight
     private static ReadOnlySpan<byte> X25519UriUtf8 => "http://www.w3.org/2021/04/xmldsig-more#x25519"u8;
     private static ReadOnlySpan<byte> HkdfUriUtf8 => "http://www.w3.org/2021/04/xmldsig-more#hkdf"u8;
     private static ReadOnlySpan<byte> Sha256UriUtf8 => "http://www.w3.org/2001/04/xmlenc#sha256"u8;
+    private static ReadOnlySpan<byte> Sha384UriUtf8 => "http://www.w3.org/2001/04/xmldsig-more#sha384"u8;
+    private static ReadOnlySpan<byte> Sha512UriUtf8 => "http://www.w3.org/2001/04/xmlenc#sha512"u8;
     private static ReadOnlySpan<byte> Mgf1Sha256UriUtf8 => "http://www.w3.org/2009/xmlenc11#mgf1sha256"u8;
     private static ReadOnlySpan<byte> XmlDsig11NamespaceUtf8 => "http://www.w3.org/2009/xmldsig11#"u8;
 
@@ -753,9 +755,28 @@ public static partial class XmlSecurityPreflight
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_SIGNATURE_METHOD");
                             if (signatureProfile is not null)
                             {
-                                if (!hasAlgorithmAttr || !signatureProfile.IsSignatureAlgorithmAllowed(algSpan, out XmlSignatureAlgorithm sigAlg))
+                                if (!hasAlgorithmAttr)
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
-                                XmlSignatureCrypto.EnsureAlgorithmSupported(sigAlg, extraction.CustomSignatureProvider);
+                                if (signatureProfile.IsSignatureAlgorithmAllowed(algSpan, out XmlSignatureAlgorithm sigAlg))
+                                {
+                                    XmlSignatureCrypto.EnsureAlgorithmSupported(sigAlg, extraction.CustomSignatureProvider);
+                                }
+                                else if (!signatureProfile.CryptoProviders.IsEmpty)
+                                {
+                                    string sigUri = Encoding.UTF8.GetString(algSpan);
+                                    if (!signatureProfile.IsSignatureAlgorithmUriAllowed(sigUri) ||
+                                        !signatureProfile.CryptoProviders.TryGetSignatureProvider(sigUri, out IXmlSignatureAlgorithmProvider? sigProv) ||
+                                        sigProv is null)
+                                    {
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
+                                    }
+                                    if (!sigProv.IsSupportedOnCurrentPlatform(sigUri))
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_SIGNATURE");
+                                }
+                                else
+                                {
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
+                                }
                             }
                             break;
 
@@ -810,9 +831,26 @@ public static partial class XmlSecurityPreflight
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_DIGEST_METHOD");
                                 if (signatureProfile is not null)
                                 {
-                                    if (!hasAlgorithmAttr || !signatureProfile.IsDigestAlgorithmAllowed(algSpan, out XmlDigestAlgorithm digestAlg))
+                                    if (!hasAlgorithmAttr)
                                         throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_DIGEST_ALG");
-                                    XmlCryptoProviderCapabilities.EnsureSupported(digestAlg);
+                                    if (signatureProfile.IsDigestAlgorithmAllowed(algSpan, out XmlDigestAlgorithm digestAlg))
+                                    {
+                                        XmlCryptoProviderCapabilities.EnsureSupported(digestAlg);
+                                    }
+                                    else if (!signatureProfile.CryptoProviders.IsEmpty)
+                                    {
+                                        string digUri = Encoding.UTF8.GetString(algSpan);
+                                        if (!signatureProfile.IsDigestAlgorithmUriAllowed(digUri) ||
+                                            !signatureProfile.CryptoProviders.TryGetDigestProvider(digUri, out IXmlDigestAlgorithmProvider? digProv) ||
+                                            digProv is null)
+                                        {
+                                            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_DIGEST_ALG");
+                                        }
+                                    }
+                                    else
+                                    {
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_DIGEST_ALG");
+                                    }
                                 }
                             }
                             else if (parentRole == ElementRole.XencKeyEncryptionMethod)
@@ -827,7 +865,15 @@ public static partial class XmlSecurityPreflight
                                 if (stackSpan[parentIdx].HasPendingKdfDigest)
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_DIGEST_METHOD");
                                 stackSpan[parentIdx].HasPendingKdfDigest = true;
-                                stackSpan[parentIdx].PendingKdfDigestValid = hasAlgorithmAttr && algSpan.SequenceEqual(Sha256UriUtf8);
+                                byte kdfDigestKind = 0;
+                                if (hasAlgorithmAttr)
+                                {
+                                    if (algSpan.SequenceEqual(Sha256UriUtf8)) kdfDigestKind = 1;
+                                    else if (algSpan.SequenceEqual(Sha384UriUtf8)) kdfDigestKind = 2;
+                                    else if (algSpan.SequenceEqual(Sha512UriUtf8)) kdfDigestKind = 3;
+                                }
+                                stackSpan[parentIdx].PendingKdfDigestKind = kdfDigestKind;
+                                stackSpan[parentIdx].PendingKdfDigestValid = kdfDigestKind != 0;
                             }
                             break;
 
@@ -897,9 +943,28 @@ public static partial class XmlSecurityPreflight
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_DUPLICATE_ENC_METHOD");
                             if (encryptionProfile is not null)
                             {
-                                if (!hasAlgorithmAttr || !encryptionProfile.IsContentEncryptionAlgorithmAllowed(algSpan, out XmlContentEncryptionAlgorithm contentAlg))
+                                if (!hasAlgorithmAttr)
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENC_ALG");
-                                XmlCryptoProviderCapabilities.EnsureSupported(contentAlg);
+                                if (encryptionProfile.IsContentEncryptionAlgorithmAllowed(algSpan, out XmlContentEncryptionAlgorithm contentAlg))
+                                {
+                                    XmlCryptoProviderCapabilities.EnsureSupported(contentAlg);
+                                }
+                                else if (!encryptionProfile.CryptoProviders.IsEmpty)
+                                {
+                                    string encUri = Encoding.UTF8.GetString(algSpan);
+                                    if (!encryptionProfile.IsContentEncryptionAlgorithmUriAllowed(encUri) ||
+                                        !encryptionProfile.CryptoProviders.TryGetContentEncryptionProvider(encUri, out IXmlContentEncryptionProvider? encProv) ||
+                                        encProv is null)
+                                    {
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENC_ALG");
+                                    }
+                                    if (!encProv.IsSupportedOnCurrentPlatform(encUri))
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_CONTENT_ENC");
+                                }
+                                else
+                                {
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENC_ALG");
+                                }
                             }
                             break;
 
@@ -919,6 +984,18 @@ public static partial class XmlSecurityPreflight
                             else if (hasAlgorithmAttr && algSpan.SequenceEqual(Aes256KeyWrapUriUtf8))
                             {
                                 frame.PendingKeyWrapBits = 256;
+                            }
+                            else if (hasAlgorithmAttr && encryptionProfile is not null && !encryptionProfile.CryptoProviders.IsEmpty)
+                            {
+                                string kmUri = Encoding.UTF8.GetString(algSpan);
+                                if (encryptionProfile.IsKeyManagementAlgorithmUriAllowed(kmUri) &&
+                                    encryptionProfile.CryptoProviders.TryGetKeyManagementProvider(kmUri, out IXmlKeyManagementProvider? kmProv) &&
+                                    kmProv is not null)
+                                {
+                                    if (!kmProv.IsSupportedOnCurrentPlatform(kmUri))
+                                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_KEYMGMT");
+                                    frame.PendingCustomKeyMgmtValid = true;
+                                }
                             }
                             break;
 
@@ -1159,7 +1236,12 @@ public static partial class XmlSecurityPreflight
                         case ElementRole.XencKeyEncryptionMethod:
                             if (encryptionProfile is not null)
                             {
-                                if (frame.PendingKeyWrapBits is 128 or 256)
+                                if (frame.PendingCustomKeyMgmtValid)
+                                {
+                                    if (depth >= 2)
+                                        elementStack.AsSpan()[depth - 2].PendingCustomKeyMgmtValid = true;
+                                }
+                                else if (frame.PendingKeyWrapBits is 128 or 256)
                                 {
                                     if (frame.HasPendingKeyMgmtDigest || frame.HasPendingKeyMgmtMgf)
                                         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
@@ -1185,6 +1267,8 @@ public static partial class XmlSecurityPreflight
                             {
                                 if (!frame.PendingKdfValid || !frame.HasPendingKdfDigest || !frame.PendingKdfDigestValid)
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_KEYMGMT_ALG");
+                                if (depth >= 2)
+                                    elementStack.AsSpan()[depth - 2].PendingKdfDigestKind = frame.PendingKdfDigestKind;
                             }
                             break;
 
@@ -1215,6 +1299,7 @@ public static partial class XmlSecurityPreflight
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCOMPLETE_ENCRYPTED_NODE");
                                 }
                                 elementStack.AsSpan()[depth - 3].PendingAgreementKind = frame.PendingAgreementKind;
+                                elementStack.AsSpan()[depth - 3].PendingKdfDigestKind = frame.PendingKdfDigestKind;
                             }
                             break;
 
@@ -1224,13 +1309,15 @@ public static partial class XmlSecurityPreflight
                                 if (frame.ChildEncMethodCount != 1 || frame.ChildCipherDataCount != 1)
                                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_INCOMPLETE_ENCRYPTED_NODE");
 
-                                if (frame.PendingKeyWrapBits is 128 or 256 || frame.PendingAgreementKind != 0)
+                                if (!frame.PendingCustomKeyMgmtValid && (frame.PendingKeyWrapBits is 128 or 256 || frame.PendingAgreementKind != 0))
                                 {
-                                    XmlKeyManagementAlgorithm agreedAlg = (frame.PendingAgreementKind, frame.PendingKeyWrapBits) switch
+                                    XmlKeyManagementAlgorithm agreedAlg = (frame.PendingAgreementKind, frame.PendingKdfDigestKind, frame.PendingKeyWrapBits) switch
                                     {
-                                        (1, 128) => XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap,
-                                        (1, 256) => XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
-                                        (2, 128) => XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap,
+                                        (1, 1, 128) => XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap,
+                                        (1, 1, 256) => XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap,
+                                        (1, 2, 256) => XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap,
+                                        (1, 3, 256) => XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap,
+                                        (2, 1, 128) => XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap,
                                         _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_KEYMGMT_ALG"),
                                     };
                                     if (!encryptionProfile.IsKeyManagementAlgorithmAllowed(agreedAlg))
@@ -1238,6 +1325,7 @@ public static partial class XmlSecurityPreflight
                                     if (extraction.KeyAgreementProvider is null || !extraction.KeyAgreementProvider.Supports(agreedAlg))
                                         XmlCryptoProviderCapabilities.EnsureSupported(agreedAlg);
                                     extraction.KeyManagementAlgorithm = agreedAlg;
+                                    extraction.KeyManagementUri = XmlSecurityAlgorithmUris.GetUri(agreedAlg);
                                     extraction.HasKeyMgmtAlg = true;
                                 }
                             }
@@ -1263,7 +1351,8 @@ public static partial class XmlSecurityPreflight
                             endOffset,
                             elementOrdinal,
                             frame.IsTarget,
-                            frame.Role);
+                            frame.Role,
+                            signatureProfile);
                     }
 
                     if (depth == nestedSignatureDepth)
@@ -2042,5 +2131,7 @@ public static partial class XmlSecurityPreflight
         internal bool PendingKdfValid;
         internal bool HasPendingKdfDigest;
         internal bool PendingKdfDigestValid;
+        internal byte PendingKdfDigestKind;
+        internal bool PendingCustomKeyMgmtValid;
     }
 }

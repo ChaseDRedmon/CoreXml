@@ -369,7 +369,13 @@ public static class Saml2HttpRedirectBinding
             if (!VerifyDetachedSignatureWithCert(signedBytes, signatureBytes, algorithm, candidate))
                 continue;
             anyCryptoMatch = true;
-            XmlTrustDecision decision = trustPolicy.EvaluateSigner(candidate, algorithm, minimumRsaKeySizeBits: 2048);
+            var evalCtx = new XmlSignerEvaluationContext(
+                candidate,
+                XmlSecurityAlgorithmUris.GetUri(algorithm),
+                algorithm,
+                XmlKeyConstraintPolicy.Default,
+                XmlCryptoProviderSet.Empty);
+            XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
             if (decision.IsTrusted && decision.Signer is not null)
                 return decision.Signer;
         }

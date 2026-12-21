@@ -200,6 +200,129 @@ internal static class XmlSignatureCrypto
         throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_SIGNATURE");
     }
 
+    internal static void EnsureAlgorithmUriSupported(
+        string signatureAlgorithmUri,
+        XmlSignatureProfile profile,
+        IXmlCustomSignatureProvider? customProvider)
+    {
+        if (profile.CryptoProviders.TryGetSignatureProvider(signatureAlgorithmUri, out IXmlSignatureAlgorithmProvider? provider) &&
+            provider is not null)
+        {
+            if (!provider.IsSupportedOnCurrentPlatform(signatureAlgorithmUri))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_SIGNATURE");
+            return;
+        }
+
+        if (XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(signatureAlgorithmUri, out XmlSignatureAlgorithm builtIn))
+        {
+            EnsureAlgorithmSupported(builtIn, customProvider);
+            return;
+        }
+
+        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
+    }
+
+    internal static byte[] SignByUri(
+        ReadOnlySpan<byte> canonicalSignedInfo,
+        string signatureAlgorithmUri,
+        XmlSigningCredentials credentials,
+        XmlSignatureProfile profile,
+        IXmlCustomSignatureProvider? customProvider,
+        XmlSignatureMethodParameters? parameters = null)
+    {
+        if (profile.CryptoProviders.TryGetSignatureProvider(signatureAlgorithmUri, out IXmlSignatureAlgorithmProvider? provider) &&
+            provider is not null)
+        {
+            if (!provider.IsSupportedOnCurrentPlatform(signatureAlgorithmUri))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_SIGNATURE");
+
+            provider.ValidateSigningKey(signatureAlgorithmUri, credentials, profile.KeyConstraints);
+
+            byte[] provSig;
+            try
+            {
+                provSig = provider.Sign(canonicalSignedInfo, signatureAlgorithmUri, credentials, parameters);
+            }
+            catch (XmlSecurityException)
+            {
+                throw;
+            }
+            catch (CryptographicException ex)
+            {
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_SIGN_FAILED", ex);
+            }
+
+            if (provSig is null || !provider.IsSignatureLengthValid(signatureAlgorithmUri, provSig.Length, profile.KeyConstraints))
+            {
+                if (provSig is not null)
+                    CryptographicOperations.ZeroMemory(provSig);
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_SIGN_FAILED");
+            }
+            return provSig;
+        }
+
+        if (XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(signatureAlgorithmUri, out XmlSignatureAlgorithm builtIn))
+        {
+            if (IsEcdsaAlgorithm(builtIn))
+            {
+                ECDsa key = credentials.AcquireEcdsaHandle(out bool shouldDispose);
+                try
+                {
+                    if (!profile.KeyConstraints.IsEcCurveAllowed(key.ExportParameters(includePrivateParameters: false).Curve.Oid?.Value))
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_KEY_CURVE_MISMATCH");
+                }
+                finally
+                {
+                    if (shouldDispose)
+                        key.Dispose();
+                }
+            }
+            return Sign(canonicalSignedInfo, builtIn, credentials, profile, customProvider);
+        }
+
+        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
+    }
+
+    internal static bool VerifyByUri(
+        ReadOnlySpan<byte> canonicalSignedInfo,
+        ReadOnlySpan<byte> signatureBytes,
+        string signatureAlgorithmUri,
+        X509Certificate2 candidateCertificate,
+        XmlSignatureProfile profile,
+        IXmlCustomSignatureProvider? customProvider,
+        XmlSignatureMethodParameters? parameters = null)
+    {
+        if (profile.CryptoProviders.TryGetSignatureProvider(signatureAlgorithmUri, out IXmlSignatureAlgorithmProvider? provider) &&
+            provider is not null)
+        {
+            if (!provider.IsSupportedOnCurrentPlatform(signatureAlgorithmUri))
+                return false;
+            if (!provider.IsSignatureLengthValid(signatureAlgorithmUri, signatureBytes.Length, profile.KeyConstraints))
+                return false;
+            try
+            {
+                return provider.Verify(canonicalSignedInfo, signatureBytes, signatureAlgorithmUri, candidateCertificate, parameters);
+            }
+            catch (CryptographicException)
+            {
+                return false;
+            }
+        }
+
+        if (XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(signatureAlgorithmUri, out XmlSignatureAlgorithm builtIn))
+        {
+            if (IsEcdsaAlgorithm(builtIn))
+            {
+                string expectedOid = GetExpectedEcdsaCurveOid(builtIn);
+                if (!profile.KeyConstraints.IsEcCurveAllowed(expectedOid))
+                    return false;
+            }
+            return Verify(canonicalSignedInfo, signatureBytes, builtIn, candidateCertificate, profile.MinimumRsaKeySizeBits, customProvider);
+        }
+
+        return false;
+    }
+
     internal static bool Verify(
         ReadOnlySpan<byte> canonicalSignedInfo,
         ReadOnlySpan<byte> signatureBytes,
