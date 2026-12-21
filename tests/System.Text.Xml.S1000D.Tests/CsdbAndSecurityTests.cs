@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Xml.Dom;
 using System.Text.Xml.Packaging.Zip;
@@ -258,5 +259,23 @@ public sealed class CsdbAndSecurityTests
         S1000DException ex = Assert.Throws<S1000DException>(() => csdb.ReadWithDtdInfoset("bad_sysid.xml"));
         Assert.Equal(S1000DFailureKind.ExternalReferenceProhibited, ex.FailureKind);
         Assert.Null(ex.InnerException);
+    }
+
+    [Fact]
+    public void CsdbPackageReader_ReadAssetBytes_EnforcesExactMaxBytesBoundary()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("<dmodule><content/></dmodule>");
+        using var ms = new MemoryStream();
+        using (XmlZipPackageWriter w = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            w.AddEntry("dm.xml", payload, CompressionLevel.Fastest);
+        }
+
+        ms.Position = 0;
+        using CsdbPackageReader csdb = CsdbPackageReader.OpenZip(ms);
+        Assert.Equal(payload, csdb.ReadAssetBytes("dm.xml", payload.Length));
+
+        S1000DException over = Assert.Throws<S1000DException>(() => csdb.ReadAssetBytes("dm.xml", payload.Length - 1));
+        Assert.Equal(S1000DFailureKind.LimitExceeded, over.FailureKind);
     }
 }

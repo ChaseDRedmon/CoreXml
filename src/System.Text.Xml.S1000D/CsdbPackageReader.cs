@@ -586,27 +586,21 @@ public sealed class CsdbPackageReader : IDisposable
 
     private static byte[] ReadStreamBounded(Stream stream, long maxBytes, bool privacySafe)
     {
-        using var ms = new MemoryStream();
-        byte[] buffer = new byte[16384];
-        long total = 0;
-        while (true)
+        int pooledMax = (int)Math.Min(maxBytes, Array.MaxLength);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity: Math.Min(16384, pooledMax), zeroBuffersOnDispose: false, maxBytes: pooledMax);
+        if (!pooled.TryReadFrom(stream))
         {
-            int read = stream.Read(buffer, 0, buffer.Length);
-            if (read == 0)
-                return ms.ToArray();
-
-            total += read;
-            if (total > maxBytes)
-            {
-                throw S1000DDiagnostics.Create(
-                    S1000DFailureKind.LimitExceeded,
-                    "S1000D_CSDB_STREAM_TOO_LARGE",
-                    "CSDB asset stream exceeded configured byte limit.",
-                    privacySafe);
-            }
-
-            ms.Write(buffer, 0, read);
+            string message = maxBytes > Array.MaxLength
+                ? "CSDB asset stream exceeded maximum contiguous buffer length."
+                : "CSDB asset stream exceeded configured byte limit.";
+            throw S1000DDiagnostics.Create(
+                S1000DFailureKind.LimitExceeded,
+                "S1000D_CSDB_STREAM_TOO_LARGE",
+                message,
+                privacySafe);
         }
+
+        return pooled.ToArray();
     }
 
     private static Dictionary<string, string> BuildDmcIndex(List<string> entryPaths, bool privacySafe)

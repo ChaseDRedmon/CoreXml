@@ -268,4 +268,35 @@ public sealed class GpxReaderWriterTests
             Assert.Equal(GpxFailureKind.InvalidValue, Assert.Throws<GpxException>(() => GpxReader.Read(xml)).FailureKind);
         }
     }
+
+    [Fact]
+    public void Write_LargeOutput_FlushesCorrectlyAndRespectsLeaveOpen()
+    {
+        var doc = new GpxDocument { Creator = "LargeTest" };
+        for (int i = 0; i < 1200; i++)
+        {
+            doc.Waypoints.Add(new GpxPoint
+            {
+                Latitude = -45.0 + (i * 0.05),
+                Longitude = -120.0 + (i * 0.1),
+                Elevation = 100.5 + i,
+                Name = $"Waypoint-{i:D4}",
+            });
+        }
+
+        byte[] expected = GpxWriter.WriteToUtf8Bytes(doc);
+        Assert.True(expected.Length > 65536);
+
+        using (var keepOpen = new MemoryStream())
+        {
+            GpxWriter.Write(keepOpen, doc, leaveOpen: true);
+            Assert.True(keepOpen.CanWrite);
+            Assert.Equal(expected, keepOpen.ToArray());
+        }
+
+        var autoClose = new MemoryStream();
+        GpxWriter.Write(autoClose, doc, leaveOpen: false);
+        Assert.False(autoClose.CanWrite);
+        Assert.Throws<ObjectDisposedException>(() => autoClose.WriteByte(0));
+    }
 }

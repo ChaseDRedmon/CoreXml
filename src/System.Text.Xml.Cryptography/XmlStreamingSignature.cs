@@ -604,6 +604,25 @@ public static class XmlStreamingSignature
         }
     }
 
+    /// <summary>Synchronously verifies a detached XMLDSig <c>ds:Signature</c> against the exact set of explicitly caller-bound detached resources.</summary>
+    public static VerifiedXmlSignatureBundle VerifyDetached(
+        ReadOnlySpan<byte> detachedSignatureXml,
+        IReadOnlyList<XmlDetachedResource> boundResources,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(boundResources);
+        if (boundResources.Count == 0)
+            throw new ArgumentException("At least one caller-bound detached resource is required.", nameof(boundResources));
+
+        var expected = new XmlExpectedReference[boundResources.Count];
+        for (int i = 0; i < boundResources.Count; i++)
+            expected[i] = XmlExpectedReference.ForDetachedResource(boundResources[i]);
+
+        XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1 };
+        return VerifyMultiReference(detachedSignatureXml, expected, expectedSignatureParent: null, trustPolicy, effective);
+    }
+
     /// <summary>Verifies a detached XMLDSig <c>ds:Signature</c> against the exact set of explicitly caller-bound detached resources.</summary>
     public static ValueTask<VerifiedXmlSignatureBundle> VerifyDetachedAsync(
         ReadOnlyMemory<byte> detachedSignatureXml,
@@ -984,6 +1003,146 @@ public static class XmlStreamingSignature
         finally
         {
             CryptographicOperations.ZeroMemory(digestBuf);
+        }
+    }
+
+    /// <summary>
+    /// Synchronously verifies a multi-reference, enveloping, or detached XMLDSig signature against an exact expected reference set.
+    /// Holds back all verified selections until <c>ds:SignedInfo</c> and every expected <c>ds:Reference</c> digest pass;
+    /// any absent, repeated, substituted, or extra reference fails closed.
+    /// </summary>
+    public static VerifiedXmlSignatureBundle VerifyMultiReference(
+        ReadOnlySpan<byte> xmlInput,
+        IReadOnlyList<XmlExpectedReference> expectedReferences,
+        XmlTargetSelector? expectedSignatureParent,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(expectedReferences);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
+        XmlSignatureProfile profile = effective.Profile;
+        XmlSecurityLimits limits = effective.Limits;
+
+        ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
+
+        using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
+
+        if (xmlInput.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
+        if (xmlInput.Length > limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+        VerifyMultiReferencePrelude(
+            xmlInput,
+            expectedReferences,
+            expectedSignatureParent,
+            effective.AllowedNestedSignatureParent,
+            trustPolicy,
+            profile,
+            limits,
+            effective.CustomSignatureProvider,
+            CancellationToken.None,
+            out XmlVerifiedSigner verifiedSigner,
+            out (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs,
+            out Dictionary<string, int>? objectOrdinalsById);
+
+        // Verify EVERY expected reference digest under strict holdback (dispose/zero all staged selections on ANY failure!).
+        var verifiedRefs = ImmutableArray.CreateBuilder<VerifiedXmlReference>(matchedPairs.Length);
+        try
+        {
+            for (int i = 0; i < matchedPairs.Length; i++)
+            {
+                (MultiInspectedRef actual, XmlExpectedReference expected, XmlTargetSelector? selector, string? objId) = matchedPairs[i];
+
+                switch (expected.Kind)
+                {
+                    case XmlReferenceKind.SameDocumentXml:
+                        verifiedRefs.Add(VerifySameDocumentXmlReference(xmlInput, actual, selector!, profile, limits, verifiedSigner, CancellationToken.None));
+                        break;
+
+                    case XmlReferenceKind.EnvelopingXmlObject:
+                        verifiedRefs.Add(VerifyEnvelopingXmlObjectReference(xmlInput, objectOrdinalsById, actual, objId!, profile, limits, verifiedSigner, CancellationToken.None));
+                        break;
+
+                    case XmlReferenceKind.EnvelopingBase64Object:
+                    {
+                        if (objectOrdinalsById is null || !objectOrdinalsById.TryGetValue(objId!, out int objOrdinal))
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "STX_SEC_OBJECT_NOT_FOUND");
+
+                        (byte[] computedDigest, VerifiedBinarySelection binSel) = HashAndExtractBase64Object(
+                            xmlInput,
+                            objOrdinal,
+                            actual.Uri,
+                            actual.DigestAlgorithm,
+                            limits);
+
+                        if (!CryptographicOperations.FixedTimeEquals(computedDigest, actual.DeclaredDigestBytes))
+                        {
+                            binSel.Dispose();
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_REFERENCE_DIGEST_MISMATCH");
+                        }
+
+                        verifiedRefs.Add(new VerifiedXmlReference(
+                            actual.Uri,
+                            XmlReferenceKind.EnvelopingBase64Object,
+                            actual.DigestAlgorithm,
+                            actual.DeclaredDigestBytes,
+                            binSel.Length,
+                            null,
+                            binSel,
+                            actual.ReferenceType));
+                        break;
+                    }
+
+                    case XmlReferenceKind.DetachedBinary:
+                    case XmlReferenceKind.DetachedBase64:
+                    case XmlReferenceKind.DetachedXml:
+                    {
+                        XmlCanonicalizationAlgorithm detachedC14nAlg = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments;
+                        if (expected.Kind == XmlReferenceKind.DetachedXml &&
+                            !XmlSecurityAlgorithmUris.TryMapTransformToCanonicalization(actual.Transforms[0], out detachedC14nAlg))
+                        {
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_C14N");
+                        }
+
+                        XmlDetachedDigestResult digestResult = expected.DetachedResource!.ComputeDigest(
+                            actual.DigestAlgorithm,
+                            limits,
+                            actual.PrefixList ?? [],
+                            detachedC14nAlg,
+                            teeHashers: null);
+                        byte[] computedDigest = digestResult.Digest;
+                        long consumedBytes = digestResult.ConsumedBytes;
+
+                        if (!CryptographicOperations.FixedTimeEquals(computedDigest, actual.DeclaredDigestBytes))
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_REFERENCE_DIGEST_MISMATCH");
+
+                        verifiedRefs.Add(new VerifiedXmlReference(
+                            actual.Uri,
+                            expected.Kind,
+                            actual.DigestAlgorithm,
+                            actual.DeclaredDigestBytes,
+                            consumedBytes,
+                            null,
+                            null,
+                            actual.ReferenceType));
+                        break;
+                    }
+                }
+            }
+
+            return new VerifiedXmlSignatureBundle(profile.Name, verifiedSigner, verifiedRefs.MoveToImmutable());
+        }
+        catch
+        {
+            for (int i = 0; i < verifiedRefs.Count; i++)
+            {
+                verifiedRefs[i].XmlSelection?.Dispose();
+                verifiedRefs[i].BinarySelection?.Dispose();
+            }
+            throw;
         }
     }
 

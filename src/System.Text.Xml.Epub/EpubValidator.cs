@@ -83,7 +83,12 @@ public static class EpubValidator
     /// <summary>Synchronously validates an opened <see cref="EpubPackage"/>.</summary>
     public static EpubValidationResult Validate(EpubPackage package, EpubValidationOptions? options = null)
     {
-        return ValidateAsync(package, options, CancellationToken.None).AsTask().GetAwaiter().GetResult();
+        ArgumentNullException.ThrowIfNull(package);
+        EpubValidationOptions opts = options ?? new EpubValidationOptions();
+        (List<EpubDiagnostic> diagnostics, Dictionary<string, EpubManifestItem> manifestById, bool hasValidNavToc, bool hasNavTitle) =
+            ValidateBeforeSignatures(package, opts);
+        int verifiedSignatures = ValidateSignaturesXml(package, opts, diagnostics);
+        return FinalizeValidation(package, opts, manifestById, hasValidNavToc, hasNavTitle, verifiedSignatures, diagnostics);
     }
 
     /// <summary>Asynchronously validates an opened <see cref="EpubPackage"/>.</summary>
@@ -96,14 +101,19 @@ public static class EpubValidator
         cancellationToken.ThrowIfCancellationRequested();
 
         EpubValidationOptions opts = options ?? new EpubValidationOptions();
-        EpubPackageLimits limits = package.Limits;
+        (List<EpubDiagnostic> diagnostics, Dictionary<string, EpubManifestItem> manifestById, bool hasValidNavToc, bool hasNavTitle) =
+            ValidateBeforeSignatures(package, opts);
+        int verifiedSignatures = await ValidateSignaturesXmlAsync(package, opts, diagnostics, cancellationToken).ConfigureAwait(false);
+        return FinalizeValidation(package, opts, manifestById, hasValidNavToc, hasNavTitle, verifiedSignatures, diagnostics);
+    }
+
+    private static (List<EpubDiagnostic> Diagnostics, Dictionary<string, EpubManifestItem> ManifestById, bool HasValidNavToc, bool HasNavTitle) ValidateBeforeSignatures(
+        EpubPackage package,
+        EpubValidationOptions opts)
+    {
         var diagnostics = new List<EpubDiagnostic>();
         diagnostics.AddRange(package.ContainerDiagnostics);
         diagnostics.AddRange(package.PackageDocument.ParseDiagnostics);
-
-        var sanitizedSvgs = new Dictionary<string, SvgSanitizationReport>(StringComparer.Ordinal);
-        bool requiresDownstreamCsp = false;
-        int verifiedSignatures = 0;
 
         // 1. Verify OCF stored-first mimetype invariant.
         try
@@ -129,8 +139,20 @@ public static class EpubValidator
         // 5. Validate META-INF/encryption.xml (fail-closed legacy DRM & forbidden target protection).
         ValidateEncryptionXml(package, manifestById, diagnostics);
 
-        // 6. Validate & verify META-INF/signatures.xml using System.Text.Xml.Cryptography.
-        verifiedSignatures = await ValidateSignaturesXmlAsync(package, opts, diagnostics, cancellationToken).ConfigureAwait(false);
+        return (diagnostics, manifestById, hasValidNavToc, hasNavTitle);
+    }
+
+    private static EpubValidationResult FinalizeValidation(
+        EpubPackage package,
+        EpubValidationOptions opts,
+        Dictionary<string, EpubManifestItem> manifestById,
+        bool hasValidNavToc,
+        bool hasNavTitle,
+        int verifiedSignatures,
+        List<EpubDiagnostic> diagnostics)
+    {
+        var sanitizedSvgs = new Dictionary<string, SvgSanitizationReport>(StringComparer.Ordinal);
+        bool requiresDownstreamCsp = false;
 
         // 7. Validate & sanitize XHTML5 / SVG content documents.
         if (opts.ValidateContentDocuments)
@@ -818,44 +840,21 @@ public static class EpubValidator
         }
     }
 
-    private static async ValueTask<int> ValidateSignaturesXmlAsync(
+    private static int ValidateSignaturesXml(
         EpubPackage package,
         EpubValidationOptions opts,
-        List<EpubDiagnostic> diagnostics,
-        CancellationToken cancellationToken)
+        List<EpubDiagnostic> diagnostics)
     {
-        if (!package.EntryExists(EpubConstants.SignaturesPath))
+        if (!TryOpenSignaturesDocument(package, diagnostics, out XmlDocument? doc))
             return 0;
 
-        XmlDocument doc;
-        try
+        using (doc!)
         {
-            doc = package.ReadXmlDocument(EpubConstants.SignaturesPath);
-        }
-        catch (EpubException ex)
-        {
-            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SIG_INVALID_XML", ex.Message, EpubConstants.SignaturesPath));
-            return 0;
-        }
-
-        using (doc)
-        {
-            XmlElementView root = doc.RootElement;
-            if (!root.LocalNameEquals("signatures"u8) || !root.NamespaceUriEquals(EpubConstants.ContainerNamespace))
-            {
-                diagnostics.Add(new EpubDiagnostic(
-                    EpubSeverity.Error,
-                    "EPUB_SIG_INVALID_ROOT",
-                    $"Expected <signatures xmlns='{EpubConstants.ContainerNamespace}'>.",
-                    EpubConstants.SignaturesPath));
-                return 0;
-            }
-
             XmlSignatureProfile profile = opts.SignatureProfile ?? DefaultSignatureProfile;
             int sigCount = 0;
             int verifiedCount = 0;
 
-            foreach (XmlElementView sig in root.EnumerateElements())
+            foreach (XmlElementView sig in doc!.RootElement.EnumerateElements())
             {
                 if (!sig.NamespaceUriEquals(EpubConstants.XmlDsigNamespace) || !sig.LocalNameEquals("Signature"u8))
                     continue;
@@ -863,206 +862,318 @@ public static class EpubValidator
                 sigCount++;
                 if (sigCount > package.Limits.MaxSignatures)
                 {
-                    diagnostics.Add(new EpubDiagnostic(
-                        EpubSeverity.Error,
-                        "EPUB_SIG_LIMIT",
-                        string.Create(CultureInfo.InvariantCulture, $"Signature count exceeded MaxSignatures ({package.Limits.MaxSignatures})."),
-                        EpubConstants.SignaturesPath));
+                    AddSignatureLimitDiagnostic(package, diagnostics);
                     return verifiedCount;
                 }
 
-                bool algValid = true;
-                var refUris = new List<string>();
-                var seenRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (XmlElementView sub in sig.EnumerateDescendants())
-                {
-                    if (sub.NamespaceUriEquals(EpubConstants.XmlDsigNamespace))
-                    {
-                        if (sub.LocalNameEquals("SignatureMethod"u8))
-                        {
-                            string? alg = sub.GetAttribute("Algorithm");
-                            if (!CheckAlgorithmUri(alg, "signature", EpubConstants.SignaturesPath, isFontObfuscationAllowed: false, diagnostics, profile))
-                                algValid = false;
-                        }
-                        else if (sub.LocalNameEquals("DigestMethod"u8))
-                        {
-                            string? alg = sub.GetAttribute("Algorithm");
-                            if (!CheckAlgorithmUri(alg, "digest", EpubConstants.SignaturesPath, isFontObfuscationAllowed: false, diagnostics, profile))
-                                algValid = false;
-                        }
-                        else if (sub.LocalNameEquals("CanonicalizationMethod"u8))
-                        {
-                            string? alg = sub.GetAttribute("Algorithm");
-                            if (string.IsNullOrEmpty(alg) || !profile.IsCanonicalizationAlgorithmAllowed(alg, out _))
-                            {
-                                diagnostics.Add(new EpubDiagnostic(
-                                    EpubSeverity.Error,
-                                    "EPUB_SIG_UNSUPPORTED_ALGORITHM",
-                                    $"Canonicalization algorithm '{alg ?? "<missing>"}' is not permitted by profile '{profile.Name}'.",
-                                    EpubConstants.SignaturesPath));
-                                algValid = false;
-                            }
-                        }
-                        else if (sub.LocalNameEquals("Transform"u8))
-                        {
-                            string? alg = sub.GetAttribute("Algorithm");
-                            if (!string.IsNullOrEmpty(alg) && IsLegacyOrWeakAlgorithmUri(alg))
-                            {
-                                diagnostics.Add(new EpubDiagnostic(
-                                    EpubSeverity.Error,
-                                    "EPUB_DRM_LEGACY_ALGORITHM_REJECTED",
-                                    $"Legacy or weak transform algorithm '{alg}' is rejected fail-closed.",
-                                    EpubConstants.SignaturesPath));
-                                algValid = false;
-                            }
-                        }
-                        else if (sub.LocalNameEquals("Reference"u8))
-                        {
-                            string? uri = sub.GetAttribute("URI");
-                            if (string.IsNullOrEmpty(uri))
-                            {
-                                diagnostics.Add(new EpubDiagnostic(
-                                    EpubSeverity.Error,
-                                    "EPUB_SIG_EMPTY_REFERENCE",
-                                    "XMLDSig <Reference> in META-INF/signatures.xml is missing a non-empty URI.",
-                                    EpubConstants.SignaturesPath));
-                                algValid = false;
-                                continue;
-                            }
-
-                            if (!EpubPathGuard.TryNormalizeContainerPath(uri, package.Limits.ZipLimits.MaxPathLength, out string? norm, out string? reason))
-                            {
-                                diagnostics.Add(new EpubDiagnostic(
-                                    EpubSeverity.Error,
-                                    "EPUB_SIG_INVALID_REFERENCE",
-                                    $"XMLDSig reference '{uri}' is invalid: {reason}",
-                                    EpubConstants.SignaturesPath));
-                                algValid = false;
-                                continue;
-                            }
-
-                            if (string.Equals(norm, EpubConstants.SignaturesPath, StringComparison.OrdinalIgnoreCase))
-                            {
-                                diagnostics.Add(new EpubDiagnostic(
-                                    EpubSeverity.Error,
-                                    "EPUB_SIG_SELF_REFERENCE",
-                                    "XMLDSig reference must not target META-INF/signatures.xml directly.",
-                                    EpubConstants.SignaturesPath));
-                                algValid = false;
-                                continue;
-                            }
-
-                            if (!seenRefs.Add(norm))
-                            {
-                                diagnostics.Add(new EpubDiagnostic(
-                                    EpubSeverity.Error,
-                                    "EPUB_SIG_DUPLICATE_REFERENCE",
-                                    string.Create(CultureInfo.InvariantCulture, $"Duplicate XMLDSig reference '{norm}' in signature #{sigCount}."),
-                                    EpubConstants.SignaturesPath));
-                                algValid = false;
-                                continue;
-                            }
-
-                            if (!package.EntryExists(norm))
-                            {
-                                diagnostics.Add(new EpubDiagnostic(
-                                    EpubSeverity.Error,
-                                    "EPUB_SIG_MISSING_TARGET",
-                                    $"XMLDSig reference '{norm}' does not exist in the EPUB archive.",
-                                    norm));
-                                algValid = false;
-                                continue;
-                            }
-
-                            refUris.Add(uri);
-                        }
-                    }
-                }
-
-                if (!algValid || refUris.Count == 0)
-                {
-                    if (refUris.Count == 0)
-                    {
-                        diagnostics.Add(new EpubDiagnostic(
-                            EpubSeverity.Error,
-                            "EPUB_SIG_NO_REFERENCES",
-                            string.Create(CultureInfo.InvariantCulture, $"XMLDSig signature #{sigCount} contains zero valid references."),
-                            EpubConstants.SignaturesPath));
-                    }
+                if (!TryPrepareSignature(sig, sigCount, package, opts, profile, diagnostics, out byte[]? signatureUtf8, out List<XmlDetachedResource>? boundResources))
                     continue;
-                }
-
-                if (opts.SignerTrustPolicy is null)
-                {
-                    diagnostics.Add(new EpubDiagnostic(
-                        EpubSeverity.Error,
-                        "EPUB_SIG_TRUST_POLICY_MISSING",
-                        string.Create(CultureInfo.InvariantCulture, $"META-INF/signatures.xml contains signature #{sigCount}, but no SignerTrustPolicy was configured. Failing closed."),
-                        EpubConstants.SignaturesPath));
-                    continue;
-                }
-
-                var boundResources = new List<XmlDetachedResource>(refUris.Count);
-                for (int i = 0; i < refUris.Count; i++)
-                {
-                    string rawUri = refUris[i];
-                    _ = EpubPathGuard.TryNormalizeContainerPath(rawUri, package.Limits.ZipLimits.MaxPathLength, out string? norm, out _);
-                    byte[] payload = package.ReadEntryBytes(norm!);
-                    boundResources.Add(XmlDetachedResource.FromBinary(rawUri, payload));
-                }
-
-                byte[] signatureUtf8;
-                try
-                {
-                    signatureUtf8 = SerializeElementWithInScopeNamespaces(sig, package.Limits.MaxXmlBytes, maxDepth: 128);
-                }
-                catch (XmlProcessingException ex)
-                {
-                    string code = ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded ? "EPUB_SIG_LIMIT" : "EPUB_SIG_INVALID_XML";
-                    diagnostics.Add(new EpubDiagnostic(
-                        EpubSeverity.Error,
-                        code,
-                        string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} could not be serialized with in-scope namespaces: {ex.Message}"),
-                        EpubConstants.SignaturesPath));
-                    continue;
-                }
 
                 try
                 {
-                    var verifyOptions = new XmlVerificationOptions
-                    {
-                        Profile = profile,
-                    };
+                    var verifyOptions = new XmlVerificationOptions { Profile = profile };
+                    using VerifiedXmlSignatureBundle verified = XmlStreamingSignature.VerifyDetached(
+                        signatureUtf8!,
+                        boundResources!,
+                        opts.SignerTrustPolicy!,
+                        verifyOptions);
+                    verifiedCount++;
+                }
+                catch (XmlSecurityException ex)
+                {
+                    AddSignatureVerificationFailedDiagnostic(sigCount, ex, diagnostics);
+                }
+            }
+
+            if (sigCount == 0)
+                AddEmptySignaturesDiagnostic(diagnostics);
+
+            return verifiedCount;
+        }
+    }
+
+    private static async ValueTask<int> ValidateSignaturesXmlAsync(
+        EpubPackage package,
+        EpubValidationOptions opts,
+        List<EpubDiagnostic> diagnostics,
+        CancellationToken cancellationToken)
+    {
+        if (!TryOpenSignaturesDocument(package, diagnostics, out XmlDocument? doc))
+            return 0;
+
+        using (doc!)
+        {
+            XmlSignatureProfile profile = opts.SignatureProfile ?? DefaultSignatureProfile;
+            int sigCount = 0;
+            int verifiedCount = 0;
+
+            foreach (XmlElementView sig in doc!.RootElement.EnumerateElements())
+            {
+                if (!sig.NamespaceUriEquals(EpubConstants.XmlDsigNamespace) || !sig.LocalNameEquals("Signature"u8))
+                    continue;
+
+                sigCount++;
+                if (sigCount > package.Limits.MaxSignatures)
+                {
+                    AddSignatureLimitDiagnostic(package, diagnostics);
+                    return verifiedCount;
+                }
+
+                if (!TryPrepareSignature(sig, sigCount, package, opts, profile, diagnostics, out byte[]? signatureUtf8, out List<XmlDetachedResource>? boundResources))
+                    continue;
+
+                try
+                {
+                    var verifyOptions = new XmlVerificationOptions { Profile = profile };
                     using VerifiedXmlSignatureBundle verified = await XmlStreamingSignature.VerifyDetachedAsync(
-                        signatureUtf8,
-                        boundResources,
-                        opts.SignerTrustPolicy,
+                        signatureUtf8!,
+                        boundResources!,
+                        opts.SignerTrustPolicy!,
                         verifyOptions,
                         cancellationToken).ConfigureAwait(false);
                     verifiedCount++;
                 }
                 catch (XmlSecurityException ex)
                 {
-                    diagnostics.Add(new EpubDiagnostic(
-                        EpubSeverity.Error,
-                        "EPUB_SIG_VERIFICATION_FAILED",
-                        string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} failed cryptographic verification ({ex.FailureCode}): {ex.Message}"),
-                        EpubConstants.SignaturesPath));
+                    AddSignatureVerificationFailedDiagnostic(sigCount, ex, diagnostics);
                 }
             }
 
             if (sigCount == 0)
-            {
-                diagnostics.Add(new EpubDiagnostic(
-                    EpubSeverity.Error,
-                    "EPUB_SIG_EMPTY_CONTAINER",
-                    "META-INF/signatures.xml contains zero <ds:Signature> elements.",
-                    EpubConstants.SignaturesPath));
-            }
+                AddEmptySignaturesDiagnostic(diagnostics);
 
             return verifiedCount;
         }
+    }
+
+    private static bool TryOpenSignaturesDocument(
+        EpubPackage package,
+        List<EpubDiagnostic> diagnostics,
+        out XmlDocument? doc)
+    {
+        doc = null;
+        if (!package.EntryExists(EpubConstants.SignaturesPath))
+            return false;
+
+        XmlDocument parsed;
+        try
+        {
+            parsed = package.ReadXmlDocument(EpubConstants.SignaturesPath);
+        }
+        catch (EpubException ex)
+        {
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SIG_INVALID_XML", ex.Message, EpubConstants.SignaturesPath));
+            return false;
+        }
+
+        XmlElementView root = parsed.RootElement;
+        if (!root.LocalNameEquals("signatures"u8) || !root.NamespaceUriEquals(EpubConstants.ContainerNamespace))
+        {
+            parsed.Dispose();
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_SIG_INVALID_ROOT",
+                $"Expected <signatures xmlns='{EpubConstants.ContainerNamespace}'>.",
+                EpubConstants.SignaturesPath));
+            return false;
+        }
+
+        doc = parsed;
+        return true;
+    }
+
+    private static void AddSignatureLimitDiagnostic(EpubPackage package, List<EpubDiagnostic> diagnostics) =>
+        diagnostics.Add(new EpubDiagnostic(
+            EpubSeverity.Error,
+            "EPUB_SIG_LIMIT",
+            string.Create(CultureInfo.InvariantCulture, $"Signature count exceeded MaxSignatures ({package.Limits.MaxSignatures})."),
+            EpubConstants.SignaturesPath));
+
+    private static void AddSignatureVerificationFailedDiagnostic(int sigCount, XmlSecurityException ex, List<EpubDiagnostic> diagnostics) =>
+        diagnostics.Add(new EpubDiagnostic(
+            EpubSeverity.Error,
+            "EPUB_SIG_VERIFICATION_FAILED",
+            string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} failed cryptographic verification ({ex.FailureCode}): {ex.Message}"),
+            EpubConstants.SignaturesPath));
+
+    private static void AddEmptySignaturesDiagnostic(List<EpubDiagnostic> diagnostics) =>
+        diagnostics.Add(new EpubDiagnostic(
+            EpubSeverity.Error,
+            "EPUB_SIG_EMPTY_CONTAINER",
+            "META-INF/signatures.xml contains zero <ds:Signature> elements.",
+            EpubConstants.SignaturesPath));
+
+    private static bool TryPrepareSignature(
+        XmlElementView sig,
+        int sigCount,
+        EpubPackage package,
+        EpubValidationOptions opts,
+        XmlSignatureProfile profile,
+        List<EpubDiagnostic> diagnostics,
+        out byte[]? signatureUtf8,
+        out List<XmlDetachedResource>? boundResources)
+    {
+        signatureUtf8 = null;
+        boundResources = null;
+
+        bool algValid = true;
+        var refUris = new List<string>();
+        var seenRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (XmlElementView sub in sig.EnumerateDescendants())
+        {
+            if (sub.NamespaceUriEquals(EpubConstants.XmlDsigNamespace))
+            {
+                if (sub.LocalNameEquals("SignatureMethod"u8))
+                {
+                    string? alg = sub.GetAttribute("Algorithm");
+                    if (!CheckAlgorithmUri(alg, "signature", EpubConstants.SignaturesPath, isFontObfuscationAllowed: false, diagnostics, profile))
+                        algValid = false;
+                }
+                else if (sub.LocalNameEquals("DigestMethod"u8))
+                {
+                    string? alg = sub.GetAttribute("Algorithm");
+                    if (!CheckAlgorithmUri(alg, "digest", EpubConstants.SignaturesPath, isFontObfuscationAllowed: false, diagnostics, profile))
+                        algValid = false;
+                }
+                else if (sub.LocalNameEquals("CanonicalizationMethod"u8))
+                {
+                    string? alg = sub.GetAttribute("Algorithm");
+                    if (string.IsNullOrEmpty(alg) || !profile.IsCanonicalizationAlgorithmAllowed(alg, out _))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_SIG_UNSUPPORTED_ALGORITHM",
+                            $"Canonicalization algorithm '{alg ?? "<missing>"}' is not permitted by profile '{profile.Name}'.",
+                            EpubConstants.SignaturesPath));
+                        algValid = false;
+                    }
+                }
+                else if (sub.LocalNameEquals("Transform"u8))
+                {
+                    string? alg = sub.GetAttribute("Algorithm");
+                    if (!string.IsNullOrEmpty(alg) && IsLegacyOrWeakAlgorithmUri(alg))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_DRM_LEGACY_ALGORITHM_REJECTED",
+                            $"Legacy or weak transform algorithm '{alg}' is rejected fail-closed.",
+                            EpubConstants.SignaturesPath));
+                        algValid = false;
+                    }
+                }
+                else if (sub.LocalNameEquals("Reference"u8))
+                {
+                    string? uri = sub.GetAttribute("URI");
+                    if (string.IsNullOrEmpty(uri))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_SIG_EMPTY_REFERENCE",
+                            "XMLDSig <Reference> in META-INF/signatures.xml is missing a non-empty URI.",
+                            EpubConstants.SignaturesPath));
+                        algValid = false;
+                        continue;
+                    }
+
+                    if (!EpubPathGuard.TryNormalizeContainerPath(uri, package.Limits.ZipLimits.MaxPathLength, out string? norm, out string? reason))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_SIG_INVALID_REFERENCE",
+                            $"XMLDSig reference '{uri}' is invalid: {reason}",
+                            EpubConstants.SignaturesPath));
+                        algValid = false;
+                        continue;
+                    }
+
+                    if (string.Equals(norm, EpubConstants.SignaturesPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_SIG_SELF_REFERENCE",
+                            "XMLDSig reference must not target META-INF/signatures.xml directly.",
+                            EpubConstants.SignaturesPath));
+                        algValid = false;
+                        continue;
+                    }
+
+                    if (!seenRefs.Add(norm))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_SIG_DUPLICATE_REFERENCE",
+                            string.Create(CultureInfo.InvariantCulture, $"Duplicate XMLDSig reference '{norm}' in signature #{sigCount}."),
+                            EpubConstants.SignaturesPath));
+                        algValid = false;
+                        continue;
+                    }
+
+                    if (!package.EntryExists(norm))
+                    {
+                        diagnostics.Add(new EpubDiagnostic(
+                            EpubSeverity.Error,
+                            "EPUB_SIG_MISSING_TARGET",
+                            $"XMLDSig reference '{norm}' does not exist in the EPUB archive.",
+                            norm));
+                        algValid = false;
+                        continue;
+                    }
+
+                    refUris.Add(uri);
+                }
+            }
+        }
+
+        if (!algValid || refUris.Count == 0)
+        {
+            if (refUris.Count == 0)
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_SIG_NO_REFERENCES",
+                    string.Create(CultureInfo.InvariantCulture, $"XMLDSig signature #{sigCount} contains zero valid references."),
+                    EpubConstants.SignaturesPath));
+            }
+            return false;
+        }
+
+        if (opts.SignerTrustPolicy is null)
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_SIG_TRUST_POLICY_MISSING",
+                string.Create(CultureInfo.InvariantCulture, $"META-INF/signatures.xml contains signature #{sigCount}, but no SignerTrustPolicy was configured. Failing closed."),
+                EpubConstants.SignaturesPath));
+            return false;
+        }
+
+        var resources = new List<XmlDetachedResource>(refUris.Count);
+        for (int i = 0; i < refUris.Count; i++)
+        {
+            string rawUri = refUris[i];
+            _ = EpubPathGuard.TryNormalizeContainerPath(rawUri, package.Limits.ZipLimits.MaxPathLength, out string? norm, out _);
+            byte[] payload = package.ReadEntryBytes(norm!);
+            resources.Add(XmlDetachedResource.FromBinary(rawUri, payload));
+        }
+
+        try
+        {
+            signatureUtf8 = SerializeElementWithInScopeNamespaces(sig, package.Limits.MaxXmlBytes, maxDepth: 128);
+        }
+        catch (XmlProcessingException ex)
+        {
+            string code = ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded ? "EPUB_SIG_LIMIT" : "EPUB_SIG_INVALID_XML";
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                code,
+                string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} could not be serialized with in-scope namespaces: {ex.Message}"),
+                EpubConstants.SignaturesPath));
+            return false;
+        }
+
+        boundResources = resources;
+        return true;
     }
 
     private static bool CheckAlgorithmUri(
