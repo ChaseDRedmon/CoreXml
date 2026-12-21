@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Catalogs;
 using System.Text.Xml.Dom;
 using System.Text.Xml.DtdInfoset;
@@ -86,13 +87,13 @@ public sealed class DitavalFilter
         "audience", "platform", "product", "props", "otherprops", "rev", "deliveryTarget",
     ];
 
-    private readonly Dictionary<(string Att, string Val), DitavalAction> _specificRules;
+    private readonly Dictionary<string, Dictionary<string, DitavalAction>> _specificRules;
     private readonly Dictionary<string, DitavalAction> _defaultByAttribute;
     private readonly DitavalAction _globalDefault;
     private readonly HashSet<string> _trackedAttributes;
 
     private DitavalFilter(
-        Dictionary<(string Att, string Val), DitavalAction> specificRules,
+        Dictionary<string, Dictionary<string, DitavalAction>> specificRules,
         Dictionary<string, DitavalAction> defaultByAttribute,
         DitavalAction globalDefault,
         HashSet<string> trackedAttributes)
@@ -105,7 +106,7 @@ public sealed class DitavalFilter
 
     /// <summary>Gets an empty filter that includes all elements.</summary>
     public static DitavalFilter IncludeAll { get; } = new(
-        new Dictionary<(string, string), DitavalAction>(),
+        new Dictionary<string, Dictionary<string, DitavalAction>>(StringComparer.Ordinal),
         new Dictionary<string, DitavalAction>(StringComparer.Ordinal),
         DitavalAction.Include,
         new HashSet<string>(s_defaultConditionalAttributes, StringComparer.Ordinal));
@@ -138,7 +139,7 @@ public sealed class DitavalFilter
             if (!root.LocalNameEquals("val"u8))
                 throw new PublishingException(PublishingFailureKind.InvalidXml, $"Expected DITAVAL root <val>, found '{root.LocalName}'.");
 
-            var specific = new Dictionary<(string, string), DitavalAction>();
+            var specific = new Dictionary<string, Dictionary<string, DitavalAction>>(StringComparer.Ordinal);
             var defaultByAtt = new Dictionary<string, DitavalAction>(StringComparer.Ordinal);
             var tracked = new HashSet<string>(s_defaultConditionalAttributes, StringComparer.Ordinal);
             DitavalAction? globalDefault = null;
@@ -179,7 +180,9 @@ public sealed class DitavalFilter
                 }
                 else
                 {
-                    if (!specific.TryAdd((att, val), action))
+                    ref Dictionary<string, DitavalAction>? byVal = ref CollectionsMarshal.GetValueRefOrAddDefault(specific, att, out _);
+                    byVal ??= new Dictionary<string, DitavalAction>(StringComparer.Ordinal);
+                    if (!byVal.TryAdd(val, action))
                         throw new PublishingException(PublishingFailureKind.DuplicateDefinition, $"Duplicate DITAVAL <prop> rule for '{att}={val}'.");
                 }
             }
@@ -207,11 +210,20 @@ public sealed class DitavalFilter
             if (string.IsNullOrWhiteSpace(value))
                 continue;
 
-            string[] tokens = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            ReadOnlySpan<char> span = value.AsSpan();
             bool anyIncluded = false;
-            for (int i = 0; i < tokens.Length; i++)
+            int pos = 0;
+            while (pos < span.Length)
             {
-                DitavalAction action = EvaluateToken(att, tokens[i]);
+                while (pos < span.Length && char.IsWhiteSpace(span[pos]))
+                    pos++;
+                if (pos >= span.Length)
+                    break;
+                int start = pos;
+                while (pos < span.Length && !char.IsWhiteSpace(span[pos]))
+                    pos++;
+
+                DitavalAction action = EvaluateToken(att, span[start..pos]);
                 if (action != DitavalAction.Exclude)
                 {
                     anyIncluded = true;
@@ -226,10 +238,13 @@ public sealed class DitavalFilter
         return true;
     }
 
-    private DitavalAction EvaluateToken(string att, string val)
+    private DitavalAction EvaluateToken(string att, ReadOnlySpan<char> val)
     {
-        if (_specificRules.TryGetValue((att, val), out DitavalAction specific))
+        if (_specificRules.TryGetValue(att, out Dictionary<string, DitavalAction>? byVal) &&
+            byVal.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(val, out DitavalAction specific))
+        {
             return specific;
+        }
         if (_defaultByAttribute.TryGetValue(att, out DitavalAction attDefault))
             return attDefault;
         return _globalDefault;
@@ -490,12 +505,18 @@ public sealed class DitaMapResolver
         public void RegisterKey(string keyName, DitaKeyDefinition def, ref int totalKeys, int maxKeys)
         {
             // OASIS DITA 1.3 precedence: earlier / parent definitions win over later / child definitions.
-            if (!_localKeys.ContainsKey(keyName))
+            if (totalKeys < maxKeys)
             {
-                if (totalKeys >= maxKeys)
-                    throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"Key definition count exceeded MaxKeys ({maxKeys})."));
-                _localKeys[keyName] = def;
-                totalKeys++;
+                ref DitaKeyDefinition? slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_localKeys, keyName, out bool exists);
+                if (!exists)
+                {
+                    slot = def;
+                    totalKeys++;
+                }
+            }
+            else if (!_localKeys.ContainsKey(keyName))
+            {
+                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"Key definition count exceeded MaxKeys ({maxKeys})."));
             }
 
             // Upward propagation of scope-qualified keys (e.g. scopeA.k1) to parent scopes.
@@ -509,16 +530,20 @@ public sealed class DitaMapResolver
         public bool TryResolve(string keyName, out DitaKeyDefinition? def)
         {
             // Walk up to root first so parent scope definitions win per OASIS DITA 1.3 §2.3.4.2.
-            KeyScope? found = null;
+            bool hasFound = false;
+            DitaKeyDefinition? found = null;
             for (KeyScope? cur = this; cur is not null; cur = cur.Parent)
             {
-                if (cur._localKeys.ContainsKey(keyName))
-                    found = cur;
+                if (cur._localKeys.TryGetValue(keyName, out DitaKeyDefinition? candidate))
+                {
+                    found = candidate;
+                    hasFound = true;
+                }
             }
 
-            if (found is not null)
+            if (hasFound)
             {
-                def = found._localKeys[keyName];
+                def = found;
                 return true;
             }
 
@@ -685,8 +710,19 @@ public sealed class DitaMapResolver
                     }
 
                     string? keywordText = ExtractKeywordText(el);
-                    foreach (string keyName in keysAttr.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                    ReadOnlySpan<char> keysSpan = keysAttr.AsSpan();
+                    int keyPos = 0;
+                    while (keyPos < keysSpan.Length)
                     {
+                        while (keyPos < keysSpan.Length && char.IsWhiteSpace(keysSpan[keyPos]))
+                            keyPos++;
+                        if (keyPos >= keysSpan.Length)
+                            break;
+                        int keyStart = keyPos;
+                        while (keyPos < keysSpan.Length && !char.IsWhiteSpace(keysSpan[keyPos]))
+                            keyPos++;
+
+                        string keyName = keysSpan[keyStart..keyPos].ToString();
                         childScope.RegisterKey(
                             keyName,
                             new DitaKeyDefinition(keyName, href, keywordText, resolvedHref, childScope.ScopePath),

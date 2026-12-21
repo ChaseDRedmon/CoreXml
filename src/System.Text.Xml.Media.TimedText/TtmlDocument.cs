@@ -759,7 +759,14 @@ public sealed class TtmlDocument
             {
                 if (state.RawStyles.Count >= state.Options.MaxStyles)
                     throw new TtmlFormatException("TTML_LIMIT_STYLES", string.Create(CultureInfo.InvariantCulture, $"Style count exceeds MaxStyles ({state.Options.MaxStyles})."));
-                IReadOnlyList<string> refs = attrBag.StyleIds is { Length: > 0 } ? attrBag.StyleIds.Split(' ', StringSplitOptions.RemoveEmptyEntries) : [];
+                IReadOnlyList<string> refs = [];
+                if (attrBag.StyleIds is { Length: > 0 })
+                {
+                    var refList = new List<string>();
+                    AddSplitSpaceTokens(refList, attrBag.StyleIds.AsSpan());
+                    if (refList.Count > 0)
+                        refs = refList;
+                }
                 IReadOnlyDictionary<string, string> props = attrBag.TtsStyles is { Count: > 0 }
                     ? new Dictionary<string, string>(attrBag.TtsStyles, StringComparer.Ordinal)
                     : EmptyStyles;
@@ -804,7 +811,7 @@ public sealed class TtmlDocument
                 string regionId = attrBag.XmlId;
                 var refs = new List<string>();
                 if (!string.IsNullOrEmpty(attrBag.StyleIds))
-                    refs.AddRange(attrBag.StyleIds.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                    AddSplitSpaceTokens(refs, attrBag.StyleIds.AsSpan());
                 Dictionary<string, string>? props = attrBag.TtsStyles is { Count: > 0 }
                     ? new Dictionary<string, string>(attrBag.TtsStyles, StringComparer.Ordinal)
                     : null;
@@ -822,7 +829,7 @@ public sealed class TtmlDocument
                         if (childLocal.SequenceEqual("style"u8))
                         {
                             if (!string.IsNullOrEmpty(attrBag.StyleIds))
-                                refs.AddRange(attrBag.StyleIds.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                                AddSplitSpaceTokens(refs, attrBag.StyleIds.AsSpan());
                             if (attrBag.TtsStyles is { Count: > 0 })
                             {
                                 props ??= new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1192,11 +1199,15 @@ public sealed class TtmlDocument
 
         if (hasRefs)
         {
-            string[] ids = styleIds!.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            for (int i = 0; i < ids.Length; i++)
+            Dictionary<string, IReadOnlyDictionary<string, string>>.AlternateLookup<ReadOnlySpan<char>> lookup =
+                state.ResolvedStyles.GetAlternateLookup<ReadOnlySpan<char>>();
+            ReadOnlySpan<char> idSpan = styleIds!.AsSpan();
+            foreach (Range r in idSpan.Split(' '))
             {
-                string id = ids[i];
-                if (state.ResolvedStyles.TryGetValue(id, out IReadOnlyDictionary<string, string>? refStyle))
+                ReadOnlySpan<char> id = idSpan[r];
+                if (id.IsEmpty)
+                    continue;
+                if (lookup.TryGetValue(id, out IReadOnlyDictionary<string, string>? refStyle))
                 {
                     if (refStyle.Count > 0)
                     {
@@ -1220,6 +1231,16 @@ public sealed class TtmlDocument
         }
 
         return merged is not null ? merged : EmptyStyles;
+    }
+
+    private static void AddSplitSpaceTokens(List<string> target, ReadOnlySpan<char> text)
+    {
+        foreach (Range r in text.Split(' '))
+        {
+            ReadOnlySpan<char> token = text[r];
+            if (!token.IsEmpty)
+                target.Add(token.ToString());
+        }
     }
 
     private static IReadOnlyDictionary<string, string> MergeDictionaries(
@@ -1448,10 +1469,31 @@ public sealed class TtmlDocument
         int mulDen = 1;
         if (!string.IsNullOrEmpty(bag.FrameRateMultiplier))
         {
-            string[] parts = bag.FrameRateMultiplier.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length != 2 ||
-                !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out mulNum) ||
-                !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out mulDen))
+            ReadOnlySpan<char> mulSpan = bag.FrameRateMultiplier.AsSpan();
+            int partCount = 0;
+            bool valid = true;
+            foreach (Range r in mulSpan.Split(' '))
+            {
+                ReadOnlySpan<char> part = mulSpan[r];
+                if (part.IsEmpty)
+                    continue;
+                if (partCount == 0)
+                {
+                    valid = int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out mulNum);
+                }
+                else if (partCount == 1)
+                {
+                    valid = int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out mulDen);
+                }
+                else
+                {
+                    valid = false;
+                }
+                partCount++;
+                if (!valid)
+                    break;
+            }
+            if (!valid || partCount != 2)
             {
                 throw new TtmlFormatException("TTML_INVALID_MULTIPLIER", $"Invalid ttp:frameRateMultiplier '{bag.FrameRateMultiplier}'.");
             }

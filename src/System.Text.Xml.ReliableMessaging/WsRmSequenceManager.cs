@@ -212,11 +212,7 @@ public sealed class WsRmSequenceManager
 
         lock (_gate)
         {
-            if (_sequences.ContainsKey(id))
-                throw new WsRmException($"Sequence '{id}' already exists.", WsRmFailureKind.DuplicateSequence);
-
-            EnsureActiveCapacity();
-            _sequences.Add(id, new SequenceEntry(id, expires));
+            AddSequenceEntryLocked(id, expires);
         }
 
         return new WsRmCreateSequenceResponse(id, expires);
@@ -229,12 +225,21 @@ public sealed class WsRmSequenceManager
 
         lock (_gate)
         {
-            if (_sequences.ContainsKey(identifier))
-                throw new WsRmException($"Sequence '{identifier}' already exists.", WsRmFailureKind.DuplicateSequence);
-
-            EnsureActiveCapacity();
-            _sequences.Add(identifier, new SequenceEntry(identifier, expires));
+            AddSequenceEntryLocked(identifier, expires);
         }
+    }
+
+    private void AddSequenceEntryLocked(string id, TimeSpan? expires)
+    {
+        if (!TryCheckActiveCapacity(out WsRmException? capacityError))
+        {
+            if (_sequences.ContainsKey(id))
+                throw new WsRmException($"Sequence '{id}' already exists.", WsRmFailureKind.DuplicateSequence);
+            throw capacityError!;
+        }
+
+        if (!_sequences.TryAdd(id, new SequenceEntry(id, expires)))
+            throw new WsRmException($"Sequence '{id}' already exists.", WsRmFailureKind.DuplicateSequence);
     }
 
     /// <summary>Allocates the next outbound message number for <paramref name="identifier"/> using checked arithmetic.</summary>
@@ -604,14 +609,15 @@ public sealed class WsRmSequenceManager
         list.Insert(insertAt, new WsRmMessageRange(newLower, newUpper));
     }
 
-    private void EnsureActiveCapacity()
+    private bool TryCheckActiveCapacity(out WsRmException? error)
     {
         long maxRetained = Math.Min((long)_limits.MaxActiveSequences * 4L, 1_000_000L);
         if (_sequences.Count >= maxRetained)
         {
-            throw new WsRmException(
+            error = new WsRmException(
                 string.Create(CultureInfo.InvariantCulture, $"Retained sequence count reached cap ({maxRetained}); call RemoveSequence to release terminated entries."),
                 WsRmFailureKind.LimitExceeded);
+            return false;
         }
 
         int active = 0;
@@ -623,10 +629,14 @@ public sealed class WsRmSequenceManager
 
         if (active >= _limits.MaxActiveSequences)
         {
-            throw new WsRmException(
+            error = new WsRmException(
                 string.Create(CultureInfo.InvariantCulture, $"Active sequence count reached MaxActiveSequences ({_limits.MaxActiveSequences})."),
                 WsRmFailureKind.LimitExceeded);
+            return false;
         }
+
+        error = null;
+        return true;
     }
 
     private SequenceEntry GetRequiredEntry(string identifier)

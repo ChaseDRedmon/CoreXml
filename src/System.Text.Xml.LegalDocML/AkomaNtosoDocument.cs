@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Xml.Dom;
 
@@ -238,10 +239,10 @@ public sealed class AkomaNtosoProvision
 /// <summary>Parsed Akoma Ntoso 1.0 (<c>akomantoso30</c>) document model with zero ambient FRBR URI fetching.</summary>
 public sealed class AkomaNtosoDocument
 {
-    private static readonly HashSet<string> s_provisionNames = new(StringComparer.Ordinal)
+    private static readonly FrozenSet<string> s_provisionNames = new[]
     {
         "title", "chapter", "section", "subsection", "article", "paragraph", "subparagraph", "clause", "item", "point",
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Gets a value indicating whether parsing completed with zero error diagnostics.</summary>
     public bool IsValid { get; }

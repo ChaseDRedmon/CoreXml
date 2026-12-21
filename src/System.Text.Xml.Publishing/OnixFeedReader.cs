@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Collections.ObjectModel;
 using System.Globalization;
 
@@ -108,7 +109,7 @@ public sealed class OnixFeedReader : IDisposable
     private static readonly ReadOnlyCollection<OnixProductIdentifier> s_emptyIds = new([]);
     private static readonly ReadOnlyCollection<OnixProductFormFeature> s_emptyFeatures = new([]);
 
-    private static readonly HashSet<string> s_knownList196Codes = new(StringComparer.Ordinal)
+    private static readonly FrozenSet<string> s_knownList196Codes = new[]
     {
         "00", "01", "02", "03", "04", "05", "06", "07", "08", "09",
         "10", "11", "12", "13", "14", "15", "16", "17", "18", "19",
@@ -116,17 +117,17 @@ public sealed class OnixFeedReader : IDisposable
         "34", "36", "37", "38", "39", "40", "51", "52", "75", "76",
         "77", "80", "81", "82", "84", "85", "86", "90", "91", "92",
         "93", "94", "95", "96", "97", "98", "99",
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
 
-    private static readonly HashSet<string> s_conformanceList196Codes = new(StringComparer.Ordinal)
+    private static readonly FrozenSet<string> s_conformanceList196Codes = new[]
     {
         "01", "02", "03", "04", "05", "06", "07", "08", "75", "76", "77", "80", "81", "82",
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
 
-    private static readonly HashSet<string> s_certifierList196Codes = new(StringComparer.Ordinal)
+    private static readonly FrozenSet<string> s_certifierList196Codes = new[]
     {
         "93", "94", "95", "96", "97", "98", "99",
-    };
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     private readonly Utf8XmlStreamBuffer _streamBuffer;
     private readonly OnixFeedReaderOptions _options;
