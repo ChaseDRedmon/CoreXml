@@ -13,9 +13,6 @@ public sealed class DtdNamedEntityTable
     private const int DefaultMaxEntries = 4096;
     private const int MaxReplacementLength = 64;
 
-    private static readonly ReadOnlyDictionary<string, string> s_emptyDictionary =
-        new(new Dictionary<string, string>(StringComparer.Ordinal));
-
     private readonly ReadOnlyDictionary<string, string> _entities;
     private readonly string _externalSubsetText;
     private readonly byte[] _externalSubsetUtf8Bytes;
@@ -35,7 +32,7 @@ public sealed class DtdNamedEntityTable
 
     /// <summary>Gets an empty named character entity table.</summary>
     public static DtdNamedEntityTable Empty { get; } =
-        new(s_emptyDictionary, string.Empty, [], isAsciiOnly: true);
+        new(ReadOnlyDictionary<string, string>.Empty, string.Empty, [], isAsciiOnly: true);
 
     /// <summary>
     /// Gets the pre-compiled allowlist of standard MathML, JATS, and publishing named character entities

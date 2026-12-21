@@ -192,4 +192,26 @@ public sealed class Iso19115MetadataTests
         Assert.NotNull(res.SchematronReport);
         Assert.Contains(res.SchematronReport!.Findings, f => string.Equals(f.AssertionId, "ins-bbox-lon", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void ValidationResult_WarningOnlyIssuesStayValid_ErrorIssuesInvalidate()
+    {
+        Iso19115MetadataRecord record = Iso19115MetadataReader.Read(Iso19115_3_2023);
+        var warningOnly = new Iso19115ValidationResult(
+            record,
+            [new Iso19115ValidationIssue("W001", "Advisory warning.", IsError: false)],
+            schemaResult: null,
+            schematronReport: null);
+        Assert.True(warningOnly.IsValid);
+
+        var withError = new Iso19115ValidationResult(
+            record,
+            [
+                new Iso19115ValidationIssue("W001", "Advisory warning.", IsError: false),
+                new Iso19115ValidationIssue("E001", "Fatal issue.", IsError: true),
+            ],
+            schemaResult: null,
+            schematronReport: null);
+        Assert.False(withError.IsValid);
+    }
 }

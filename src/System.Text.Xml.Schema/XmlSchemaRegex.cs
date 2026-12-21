@@ -143,7 +143,7 @@ public static class XmlSchemaRegex
                                     XmlSchemaErrorCode.SchemaCompileError);
                             }
 
-                            string prop = xsdPattern.Substring(i + 2, close - 1);
+                            ReadOnlySpan<char> prop = xsdPattern.AsSpan(i + 2, close - 1);
                             sb.Append('{').Append(MapUnicodeProperty(prop)).Append('}');
                             i += close + 1;
                         }
@@ -315,7 +315,7 @@ public static class XmlSchemaRegex
         return pos > start;
     }
 
-    private static string MapUnicodeProperty(string prop) => prop switch
+    private static ReadOnlySpan<char> MapUnicodeProperty(ReadOnlySpan<char> prop) => prop switch
     {
         "IsBasicLatin" => "IsBasicLatin",
         "IsLatin-1Supplement" => "IsLatin-1Supplement",
