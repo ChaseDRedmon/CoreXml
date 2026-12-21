@@ -176,7 +176,7 @@ public static partial class XmlSerializer
             ReadOnlySpan<byte> trimmed = Internal.Utf8XmlPrimitives.TrimXmlSpace(utf8);
             if (actual == typeof(bool))
             {
-                if (Internal.Utf8XmlPrimitives.TryParseXmlBoolean(trimmed, out bool bv))
+                if (XmlScalar.TryParseBoolean(trimmed, out bool bv))
                     return bv ? s_boxedTrue : s_boxedFalse;
                 return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
             }
@@ -194,7 +194,7 @@ public static partial class XmlSerializer
             }
             if (actual == typeof(decimal))
             {
-                if (Internal.Utf8XmlPrimitives.TryParseXmlDecimal(trimmed, out decimal dv))
+                if (XmlScalar.TryParseDecimal(trimmed, out decimal dv))
                     return dv;
                 return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
             }
@@ -240,13 +240,13 @@ public static partial class XmlSerializer
             }
             if (actual == typeof(double))
             {
-                if (Internal.Utf8XmlPrimitives.TryParseXmlDouble(trimmed, out double dv))
+                if (XmlScalar.TryParseDouble(trimmed, out double dv))
                     return dv;
                 return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
             }
             if (actual == typeof(float))
             {
-                if (Internal.Utf8XmlPrimitives.TryParseXmlSingle(trimmed, out float fv))
+                if (XmlScalar.TryParseSingle(trimmed, out float fv))
                     return fv;
                 return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
             }
@@ -282,7 +282,7 @@ public static partial class XmlSerializer
         private static bool ParseBooleanUtf8(ReadOnlySpan<byte> utf8)
         {
             ReadOnlySpan<byte> trimmed = Internal.Utf8XmlPrimitives.TrimXmlSpace(utf8);
-            if (Internal.Utf8XmlPrimitives.TryParseXmlBoolean(trimmed, out bool value))
+            if (XmlScalar.TryParseBoolean(trimmed, out bool value))
                 return value;
             return Scalar.ParseBoolean(Encoding.UTF8.GetString(utf8));
         }

@@ -512,7 +512,7 @@ public ref partial struct Utf8XmlReader
     {
         Span<byte> scratch = stackalloc byte[64];
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = false; return false; }
-        return Utf8XmlPrimitives.TryParseXmlBoolean(span, out value);
+        return XmlScalar.TryParseBoolean(span, out value);
     }
 
     public readonly bool GetBoolean()
@@ -525,7 +525,7 @@ public ref partial struct Utf8XmlReader
     {
         Span<byte> scratch = stackalloc byte[128];
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = 0; return false; }
-        return Utf8XmlPrimitives.TryParseXmlDouble(span, out value);
+        return XmlScalar.TryParseDouble(span, out value);
     }
 
     public readonly double GetDouble()
@@ -538,7 +538,7 @@ public ref partial struct Utf8XmlReader
     {
         Span<byte> scratch = stackalloc byte[128];
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = 0; return false; }
-        return Utf8XmlPrimitives.TryParseXmlDecimal(span, out value);
+        return XmlScalar.TryParseDecimal(span, out value);
     }
 
     public readonly decimal GetDecimal()
