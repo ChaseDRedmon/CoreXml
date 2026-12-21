@@ -661,6 +661,80 @@ sys.stdout.write(base64.b64encode(py_cont).decode("ascii") + "\n")
         Assert.Equal("42", valElem.Value);
     }
 
+    [Fact]
+    public void L01_SignThenEncrypt_AllowsSignatureKeyInfoChildren_WhileBlockingEncKeyInfoAndRetrievalMethod()
+    {
+        byte[] payload = "<Envelope><Header><ds:Signature xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">"u8.ToArray()
+            .Concat("<ds:SignedInfo/><ds:SignatureValue>AAAA</ds:SignatureValue>"u8.ToArray())
+            .Concat("<ds:KeyInfo><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"/>"u8.ToArray())
+            .Concat("<ds:KeyValue/><ds:X509Data><ds:X509IssuerSerial/></ds:X509Data></ds:KeyInfo></ds:Signature></Header>"u8.ToArray())
+            .Concat("<Body><Secret>top-secret</Secret></Body></Envelope>"u8.ToArray())
+            .ToArray();
+
+        XmlTargetSelector bodySelector = XmlTargetSelector.ForElement(new XmlExpandedName("Body"), [new XmlExpandedName("Envelope")]);
+        byte[] enc = XmlEncryption.Encrypt(
+            payload,
+            bodySelector,
+            XmlEncryptionMode.Content,
+            _recipient1);
+
+        using (DecryptedXmlResult dec = XmlEncryption.Decrypt(enc, bodySelector, _resolver1))
+        {
+            Assert.Contains("top-secret", Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+        }
+
+        // Unexpected ds:* child under <xenc:EncryptedData>/<ds:KeyInfo> must remain rejected.
+        string encXml = Encoding.UTF8.GetString(enc);
+        string badEncDataKeyInfo = encXml.Replace(
+            "<xenc:EncryptedKey",
+            "<ds:KeyName>bad</ds:KeyName><xenc:EncryptedKey",
+            StringComparison.Ordinal);
+        Assert.Equal(
+            "STX_SEC_UNEXPECTED_DS_STRUCTURE",
+            Assert.Throws<XmlSecurityException>(() =>
+                XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(badEncDataKeyInfo), bodySelector, _resolver1)).FailureCode);
+
+        // Unexpected non-ds child under <xenc:EncryptedData>/<ds:KeyInfo> must remain rejected.
+        string badEncDataKeyInfoOther = encXml.Replace(
+            "<xenc:EncryptedKey",
+            "<wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"/><xenc:EncryptedKey",
+            StringComparison.Ordinal);
+        Assert.Equal(
+            "STX_SEC_UNEXPECTED_ENC_STRUCTURE",
+            Assert.Throws<XmlSecurityException>(() =>
+                XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(badEncDataKeyInfoOther), bodySelector, _resolver1)).FailureCode);
+
+        // Unexpected child under <xenc:EncryptedKey>/<ds:KeyInfo> must remain rejected.
+        string badEncKeyKeyInfo = encXml.Replace(
+            "<ds:KeyName>",
+            "<wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"/><ds:KeyName>",
+            StringComparison.Ordinal);
+        Assert.Equal(
+            "STX_SEC_UNEXPECTED_ENC_STRUCTURE",
+            Assert.Throws<XmlSecurityException>(() =>
+                XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(badEncKeyKeyInfo), bodySelector, _resolver1)).FailureCode);
+
+        // ds:RetrievalMethod inside <ds:Signature>/<ds:KeyInfo> must remain rejected even in SignThenEncrypt!
+        string sigRetrieval = encXml.Replace(
+            "<ds:KeyValue/>",
+            "<ds:RetrievalMethod URI=\"http://127.0.0.1/key\"/>",
+            StringComparison.Ordinal);
+        Assert.Equal(
+            "STX_SEC_EXTERNAL_KEY_REF",
+            Assert.Throws<XmlSecurityException>(() =>
+                XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(sigRetrieval), bodySelector, _resolver1)).FailureCode);
+
+        // Nested <xenc:EncryptedKey> inside <ds:Signature>/<ds:KeyInfo> must be rejected.
+        string nestedEkInSig = encXml.Replace(
+            "<ds:KeyValue/>",
+            "<xenc:EncryptedKey xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"/>",
+            StringComparison.Ordinal);
+        Assert.Equal(
+            "STX_SEC_UNEXPECTED_ENC_STRUCTURE",
+            Assert.Throws<XmlSecurityException>(() =>
+                XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(nestedEkInSig), bodySelector, _resolver1)).FailureCode);
+    }
+
     private static X509Certificate2 CreateSelfSigned(RSA rsa, string subject)
     {
         var req = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

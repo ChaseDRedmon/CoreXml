@@ -1163,6 +1163,61 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         Assert.Equal(XmlReplayCheckResult.Unavailable, cache.CheckAndRecord("k2", FixedNow.AddSeconds(180), t35));
     }
 
+    [Fact]
+    public async Task L01_WsSecuritySignThenEncrypt_AllowsSignatureKeyInfoSecurityTokenReference()
+    {
+        byte[] plainSoap12 = Encoding.UTF8.GetBytes(
+            $"<s:Envelope xmlns:s=\"{Soap12Ns}\" xmlns:a=\"{WsaNs}\">" +
+            "<s:Header>" +
+            $"<a:Action s:mustUnderstand=\"1\">{EchoAction}</a:Action>" +
+            $"<a:To s:mustUnderstand=\"1\">{EndpointTo}</a:To>" +
+            "<a:MessageID>urn:uuid:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</a:MessageID>" +
+            "</s:Header>" +
+            "<s:Body><Echo>hello-ste</Echo></s:Body>" +
+            "</s:Envelope>");
+
+        byte[] protectedBytes = await WsSecuritySoapProtector.ProtectAsync(plainSoap12, new WsSecuritySoapProtectionOptions
+        {
+            Profile = WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1,
+            SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
+            EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(_idpCert, "server-enc"),
+            TimeProvider = new FixedTimeProvider(FixedNow),
+        });
+
+        // Inject <wsse:SecurityTokenReference/> into the unsigned <Signature>/<KeyInfo> block
+        // (BuildStandaloneSignatureUtf8 emits unprefixed XMLDSig elements).
+        string xml = Encoding.UTF8.GetString(protectedBytes);
+        int sigIdx = xml.IndexOf("<Signature", StringComparison.Ordinal);
+        string kiOpen = "<KeyInfo";
+        string kiCloseTag = "</KeyInfo>";
+        if (sigIdx < 0)
+        {
+            sigIdx = xml.IndexOf("<ds:Signature", StringComparison.Ordinal);
+            kiOpen = "<ds:KeyInfo";
+            kiCloseTag = "</ds:KeyInfo>";
+        }
+        int kiIdx = sigIdx >= 0 ? xml.IndexOf(kiOpen, sigIdx, StringComparison.Ordinal) : -1;
+        int kiClose = kiIdx >= 0 ? xml.IndexOf(kiCloseTag, kiIdx, StringComparison.Ordinal) : -1;
+        Assert.True(sigIdx >= 0 && kiIdx > sigIdx && kiClose > kiIdx);
+        string mutated = xml[..kiClose] + "<wsse:SecurityTokenReference/>" + xml[kiClose..];
+
+        using ValidatedSoapEnvelope validated = await WsSecuritySoapProtector.ValidateAsync(
+            Encoding.UTF8.GetBytes(mutated),
+            new WsSecuritySoapValidationOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1,
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([_clientCertA], timeProvider: new FixedTimeProvider(FixedNow)),
+                DecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromRsa(_idpRsa, "server-enc", _idpCert),
+                ReplayCache = new BoundedMemoryReplayCache(16),
+                TimeProvider = new FixedTimeProvider(FixedNow),
+            },
+            httpContentTypeAction: EchoAction);
+
+        Assert.True(validated.Context.SoapBodyIsProtected);
+        Assert.True(validated.Context.WasEncrypted);
+        Assert.Contains("hello-ste", Encoding.UTF8.GetString(validated.VerifiedBodyUtf8.Span), StringComparison.Ordinal);
+    }
+
     private sealed class RecordingSignerTrustPolicy(IEnumerable<X509Certificate2> trustedCerts, DateTimeOffset nowUtc) : IXmlSignerTrustPolicy
     {
         private readonly PinnedCertificateTrustPolicy _inner = new(trustedCerts, enforceValidityWindow: true, timeProvider: new FixedTimeProvider(nowUtc));
