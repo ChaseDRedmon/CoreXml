@@ -79,74 +79,25 @@ internal static class BuildToolsXmlHelper
         return indent.IsEmpty ? string.Empty : System.Text.Encoding.UTF8.GetString(indent);
     }
 
-    internal static string EscapeXmlAttribute(string value, char quoteChar = '"')
+    internal static void WriteWhitespace(Utf8XmlWriter writer, string whitespace, bool topLevel)
     {
-        var sb = new StringBuilder(value.Length + 8);
-        for (int i = 0; i < value.Length; i++)
+        if (whitespace.Length == 0)
         {
-            char c = value[i];
-            switch (c)
-            {
-                case '&':
-                    sb.Append("&amp;");
-                    break;
-                case '<':
-                    sb.Append("&lt;");
-                    break;
-                case '>':
-                    sb.Append("&gt;");
-                    break;
-                case '"' when quoteChar == '"':
-                    sb.Append("&quot;");
-                    break;
-                case '\'' when quoteChar == '\'':
-                    sb.Append("&apos;");
-                    break;
-                case '\r':
-                    sb.Append("&#xD;");
-                    break;
-                case '\n':
-                    sb.Append("&#xA;");
-                    break;
-                case '\t':
-                    sb.Append("&#x9;");
-                    break;
-                default:
-                    sb.Append(c);
-                    break;
-            }
+            return;
         }
 
-        return sb.ToString();
-    }
-
-    internal static string EscapeXmlText(string value)
-    {
-        var sb = new StringBuilder(value.Length + 8);
-        for (int i = 0; i < value.Length; i++)
+        if (topLevel)
         {
-            char c = value[i];
-            switch (c)
-            {
-                case '&':
-                    sb.Append("&amp;");
-                    break;
-                case '<':
-                    sb.Append("&lt;");
-                    break;
-                case '>':
-                    sb.Append("&gt;");
-                    break;
-                case '\r':
-                    sb.Append("&#xD;");
-                    break;
-                default:
-                    sb.Append(c);
-                    break;
-            }
+            writer.DocumentWhitespace(whitespace);
         }
-
-        return sb.ToString();
+        else if (!whitespace.Contains('\r', StringComparison.Ordinal))
+        {
+            writer.Text(whitespace);
+        }
+        else
+        {
+            writer.WriteRawUtf8(Encoding.UTF8.GetBytes(whitespace));
+        }
     }
 
     internal static byte[] ReadContainedFileBytes(string path, BuildPathContainmentPolicy? containment, XmlTriviaOptions options)
@@ -180,44 +131,35 @@ internal static class BuildToolsXmlHelper
     internal static string? GetElementAttributeValue(XmlTriviaElement element, string name) =>
         element.GetAttribute(name)?.DecodedValue;
 
-    internal static string FormatPreservedAttributes(XmlTriviaElement element)
-    {
-        IReadOnlyList<XmlTriviaAttribute> attrs = element.Attributes;
-        if (attrs.Count == 0)
-        {
-            return string.Empty;
-        }
-
-        var sb = new StringBuilder();
-        for (int i = 0; i < attrs.Count; i++)
-        {
-            XmlTriviaAttribute attr = attrs[i];
-            sb.Append(' ');
-            sb.Append(attr.Name);
-            sb.Append('=');
-            sb.Append(attr.QuoteChar);
-            sb.Append(EscapeXmlAttribute(attr.DecodedValue, attr.QuoteChar));
-            sb.Append(attr.QuoteChar);
-        }
-
-        return sb.ToString();
-    }
-
     internal static void ReplaceEmptyContainer(
         XmlSpanPatcher patcher,
         XmlTriviaElement container,
-        string entryXml,
+        Action<Utf8XmlWriter> writeEntry,
         string newline)
     {
         string groupIndent = DetectLeadingLineBreakAndIndent(container, newline, "  ");
         string lineIndent = groupIndent.Length > newline.Length ? groupIndent[newline.Length..] : string.Empty;
         string childIndent = newline + lineIndent + "  ";
-        string existingInner = !container.IsSelfClosing && !container.ContentSpan.IsEmpty
-            ? container.ContentSpan.DecodeUtf8(container.OwnerDocument.SourceUtf8.Span)
-            : string.Empty;
-        string attrs = FormatPreservedAttributes(container);
-        string replacement = $"<{container.Name}{attrs}>{existingInner}{childIndent}{entryXml}{newline}{lineIndent}</{container.Name}>";
-        patcher.InsertElementAfter(container, replacement);
+        patcher.InsertElementAfter(container, writer =>
+        {
+            writer.StartElement(container.Name);
+            IReadOnlyList<XmlTriviaAttribute> attrs = container.Attributes;
+            for (int i = 0; i < attrs.Count; i++)
+            {
+                XmlTriviaAttribute attr = attrs[i];
+                writer.Attribute(attr.Name, attr.DecodedValue);
+            }
+
+            if (!container.IsSelfClosing && !container.ContentSpan.IsEmpty)
+            {
+                writer.WriteRawUtf8(container.ContentSpan.Slice(container.OwnerDocument.SourceUtf8.Span));
+            }
+
+            WriteWhitespace(writer, childIndent, topLevel: false);
+            writeEntry(writer);
+            WriteWhitespace(writer, newline + lineIndent, topLevel: false);
+            writer.EndElement();
+        });
         patcher.RemoveElement(container);
     }
 

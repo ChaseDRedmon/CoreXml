@@ -153,7 +153,14 @@ public sealed class NuspecDocument
 
         string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
         string prefix = metadata.Prefix.Length > 0 ? metadata.Prefix + ":" : string.Empty;
-        _patcher.InsertElementAfter(anchor, $"{indent}<{prefix}{elementName}>{BuildToolsXmlHelper.EscapeXmlText(value)}</{prefix}{elementName}>");
+        string qualifiedName = prefix.Length > 0 ? prefix + elementName : elementName;
+        _patcher.InsertElementAfter(anchor, writer =>
+        {
+            BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+            writer.StartElement(qualifiedName);
+            writer.Text(value);
+            writer.FullEndElement();
+        });
         return this;
     }
 
@@ -176,12 +183,24 @@ public sealed class NuspecDocument
             }
         }
 
-        string excludeAttr = exclude is null ? string.Empty : $" exclude=\"{BuildToolsXmlHelper.EscapeXmlAttribute(exclude)}\"";
         XmlTriviaElement? filesElement = FindChildByLocalName(Document.Root, "files");
         string prefix = filesElement is not null
             ? BuildToolsXmlHelper.PrefixOf(filesElement)
             : BuildToolsXmlHelper.PrefixOf(Document.Root);
-        string entry = $"<{prefix}file src=\"{BuildToolsXmlHelper.EscapeXmlAttribute(src)}\" target=\"{BuildToolsXmlHelper.EscapeXmlAttribute(target)}\"{excludeAttr} />";
+        string fileElemName = prefix.Length > 0 ? prefix + "file" : "file";
+
+        void WriteFileElement(Utf8XmlWriter writer)
+        {
+            writer.StartElement(fileElemName);
+            writer.Attribute("src", src);
+            writer.Attribute("target", target);
+            if (exclude is not null)
+            {
+                writer.Attribute("exclude", exclude);
+            }
+
+            writer.EndElement();
+        }
 
         if (filesElement is not null)
         {
@@ -189,11 +208,15 @@ public sealed class NuspecDocument
             if (anchor is not null)
             {
                 string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-                _patcher.InsertElementAfter(anchor, indent + entry);
+                _patcher.InsertElementAfter(anchor, writer =>
+                {
+                    BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+                    WriteFileElement(writer);
+                });
                 return this;
             }
 
-            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, filesElement, entry, _newline);
+            BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, filesElement, WriteFileElement, _newline);
             return this;
         }
 
@@ -205,7 +228,16 @@ public sealed class NuspecDocument
 
         string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
         string childIndent = groupIndent + "  ";
-        _patcher.InsertElementAfter(rootAnchor, $"{groupIndent}<{prefix}files>{childIndent}{entry}{groupIndent}</{prefix}files>");
+        string filesElemName = prefix.Length > 0 ? prefix + "files" : "files";
+        _patcher.InsertElementAfter(rootAnchor, writer =>
+        {
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: true);
+            writer.StartElement(filesElemName);
+            BuildToolsXmlHelper.WriteWhitespace(writer, childIndent, topLevel: false);
+            WriteFileElement(writer);
+            BuildToolsXmlHelper.WriteWhitespace(writer, groupIndent, topLevel: false);
+            writer.EndElement();
+        });
         return this;
     }
 

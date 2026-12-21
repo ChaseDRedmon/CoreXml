@@ -169,4 +169,30 @@ public sealed class InlineXbrlExtractorTests
             """;
         Assert.Equal(XbrlFailureKind.InvalidInstance, Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(mixedPeriod)).FailureKind);
     }
+
+    [Fact]
+    public void Extract_EscapedInnerMarkup_PreservesEscapingNamespacesSelfClosingAndNestedExclude()
+    {
+        const string ixbrl = """
+            <html xmlns="http://www.w3.org/1999/xhtml"
+                  xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+                  xmlns:xbrli="http://www.xbrl.org/2003/instance"
+                  xmlns:eg="urn:stx:eg"
+                  xml:lang="en">
+              <body>
+                <ix:header><ix:resources>
+                  <xbrli:context id="c1"><xbrli:entity><xbrli:identifier scheme="s">1</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2025-01-01</xbrli:instant></xbrli:period></xbrli:context>
+                </ix:resources></ix:header>
+                <ix:nonNumeric id="f1" name="eg:Rich" contextRef="c1" escape="true"><div class="a&amp;&quot;b&quot;" xmlns:custom="urn:custom"><custom:tag>hi &lt;world&gt; &amp; <![CDATA[<raw>]]></custom:tag><ix:exclude>secret</ix:exclude><br/></div><span xmlns="">plain</span></ix:nonNumeric>
+              </body>
+            </html>
+            """;
+
+        XbrlInstance inst = InlineXbrlExtractor.Extract(ixbrl);
+        XbrlFact fact = Assert.Single(inst.Facts);
+        Assert.True(fact.IsEscaped);
+        Assert.Equal(
+            """<div xmlns:custom="urn:custom" class="a&amp;&quot;b&quot;"><custom:tag>hi &lt;world&gt; &amp; &lt;raw&gt;</custom:tag><br/></div><span xmlns="">plain</span>""",
+            fact.RawValue);
+    }
 }

@@ -71,30 +71,28 @@ public static class AkomaNtosoRedliner
             if (!byEid.TryGetValue(edit.TargetEid, out XmlTriviaElement? target))
                 throw new KeyNotFoundException($"No element found with eId '{edit.TargetEid}'.");
 
-            string periodAttr = edit.EffectiveDate is DateOnly d
-                ? $" period=\"#{d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}\""
-                : string.Empty;
-            string escChangeId = EscapeXml(edit.ChangeId);
-
             if (edit.Kind == TemporalAmendmentKind.Substitution)
             {
-                string escOld = EscapeXml(edit.OldText ?? string.Empty);
-                string escNew = EscapeXml(edit.NewText ?? string.Empty);
-                string fragment = $"<del eId=\"{escChangeId}_del\"{periodAttr}>{escOld}</del><ins eId=\"{escChangeId}_ins\"{periodAttr}>{escNew}</ins>";
-                patcher.InsertElementAfter(target, fragment);
+                string oldText = edit.OldText ?? string.Empty;
+                string newText = edit.NewText ?? string.Empty;
+                patcher.InsertElementAfter(target, writer =>
+                {
+                    WriteRedlineElement(writer, "del", edit.ChangeId + "_del", edit.EffectiveDate, oldText);
+                    WriteRedlineElement(writer, "ins", edit.ChangeId + "_ins", edit.EffectiveDate, newText);
+                });
                 patcher.SetAttribute(target, "status", "amended");
             }
             else if (edit.Kind == TemporalAmendmentKind.Insertion)
             {
-                string escNew = EscapeXml(edit.NewText ?? string.Empty);
-                string fragment = $"<ins eId=\"{escChangeId}\"{periodAttr}>{escNew}</ins>";
-                patcher.InsertElementAfter(target, fragment);
+                string newText = edit.NewText ?? string.Empty;
+                patcher.InsertElementAfter(target, writer =>
+                    WriteRedlineElement(writer, "ins", edit.ChangeId, edit.EffectiveDate, newText));
             }
             else if (edit.Kind == TemporalAmendmentKind.Deletion)
             {
-                string escOld = EscapeXml(edit.OldText ?? target.GetInnerText());
-                string fragment = $"<del eId=\"{escChangeId}\"{periodAttr}>{escOld}</del>";
-                patcher.InsertElementAfter(target, fragment);
+                string oldText = edit.OldText ?? target.GetInnerText();
+                patcher.InsertElementAfter(target, writer =>
+                    WriteRedlineElement(writer, "del", edit.ChangeId, edit.EffectiveDate, oldText));
                 patcher.SetAttribute(target, "status", "repealed");
             }
             else if (edit.Kind == TemporalAmendmentKind.Repeal)
@@ -125,33 +123,21 @@ public static class AkomaNtosoRedliner
         return Encoding.UTF8.GetString(result);
     }
 
-    private static string EscapeXml(string value)
+    private static void WriteRedlineElement(
+        Utf8XmlWriter writer,
+        string elementName,
+        string eId,
+        DateOnly? effectiveDate,
+        string text)
     {
-        for (int i = 0; i < value.Length; i++)
+        writer.StartElement(elementName);
+        writer.Attribute("eId", eId);
+        if (effectiveDate is DateOnly d)
         {
-            char c = value[i];
-            if (c < 0x20 && c is not ('\t' or '\r' or '\n'))
-                throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Redline text contains illegal XML 1.0 control character 0x{((int)c):X2}."), nameof(value));
+            writer.Attribute("period", string.Create(CultureInfo.InvariantCulture, $"#{d:yyyy-MM-dd}"));
         }
 
-        if (value.AsSpan().IndexOfAny(['&', '<', '>', '"', '\'']) < 0)
-            return value;
-
-        var sb = new StringBuilder(value.Length + 16);
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '>': sb.Append("&gt;"); break;
-                case '"': sb.Append("&quot;"); break;
-                case '\'': sb.Append("&apos;"); break;
-                default: sb.Append(c); break;
-            }
-        }
-
-        return sb.ToString();
+        writer.Text(text);
+        writer.FullEndElement();
     }
 }

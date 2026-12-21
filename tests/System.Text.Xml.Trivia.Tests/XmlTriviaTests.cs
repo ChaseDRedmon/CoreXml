@@ -695,4 +695,145 @@ public sealed class XmlTriviaTests
         Assert.Equal("<doc><a k=\"v\"></a   ></doc>", nestedPatched);
         Assert.Equal("v", XmlTriviaDocument.Parse(nestedPatched).Root.Element("a")!.GetAttribute("k")!.DecodedValue);
     }
+
+    [Fact]
+    public void Patch_StructuredInsertBeforeAndAfter_AutoEscapesResistsInjectionAndPreservesUntouchedBytes()
+    {
+        const string input =
+            "<?xml version='1.0' encoding='utf-8'?>\r\n" +
+            "<!-- keep me -->\r\n" +
+            "<root xmlns='urn:default' xmlns:p=\"urn:pref\" keep='1' >\r\n" +
+            "  <p:item id='a' />\r\n" +
+            "  <p:item id='b'>keep &amp; verbatim</p:item>\r\n" +
+            "</root>\r\n";
+        byte[] source = Encoding.UTF8.GetBytes(input);
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(source);
+        XmlTriviaElement a = doc.Root.Elements("p:item").First();
+        XmlTriviaElement b = doc.Root.Elements("p:item").Last();
+
+        const string evilAttr = "x\" evil=\"1\"/><injected attr=\"";
+        const string evilText = "a < b & c > d \"q\" 's' </p:item><injected/>";
+
+        string patched = new XmlSpanPatcher(doc)
+            .InsertElementBefore(a, w =>
+            {
+                w.StartElement("before");
+                w.Attribute("v", evilAttr);
+                w.Text(evilText);
+                w.EndElement();
+            })
+            .InsertElementAfter(b, w =>
+            {
+                w.DocumentWhitespace("\r\n  ");
+                w.StartElement("p:after");
+                w.Attribute("k", "line1\nline2\t\"q\"");
+                w.Text("ok");
+                w.FullEndElement();
+            })
+            .ToXmlString();
+
+        // Untouched prefix/suffix and elements preserved verbatim.
+        Assert.StartsWith("<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep me -->\r\n<root xmlns='urn:default' xmlns:p=\"urn:pref\" keep='1' >\r\n  ", patched, StringComparison.Ordinal);
+        Assert.Contains("<p:item id='a' />", patched, StringComparison.Ordinal);
+        Assert.Contains("<p:item id='b'>keep &amp; verbatim</p:item>", patched, StringComparison.Ordinal);
+        Assert.EndsWith("\r\n</root>\r\n", patched, StringComparison.Ordinal);
+
+        // No redundant xmlns declarations synthesized for inherited default or prefixed namespaces.
+        Assert.DoesNotContain("xmlns=\"urn:default\"", patched, StringComparison.Ordinal);
+        Assert.Single(patched.Split("xmlns:p=\"urn:pref\"", StringSplitOptions.None).Skip(1));
+
+        // Re-parsed tree contains zero injected nodes/attributes and round-trips exact literals.
+        XmlTriviaDocument reparsed = XmlTriviaDocument.Parse(patched);
+        Assert.Equal(4, reparsed.Root.Elements().Count());
+        XmlTriviaElement before = reparsed.Root.Element("before")!;
+        Assert.Equal(evilAttr, before.GetAttribute("v")!.DecodedValue);
+        Assert.Single(before.Attributes);
+        Assert.Equal(evilText, before.GetInnerText());
+        XmlTriviaElement after = reparsed.Root.Element("p:after")!;
+        Assert.Equal("line1\nline2\t\"q\"", after.GetAttribute("k")!.DecodedValue);
+        Assert.Equal("ok", after.GetInnerText());
+
+        // FIFO ordering across multiple structured insertions at the same offset.
+        string fifo = new XmlSpanPatcher(doc)
+            .InsertElementBefore(a, w => { w.StartElement("f1"); w.EndElement(); })
+            .InsertElementBefore(a, w => { w.StartElement("f2"); w.EndElement(); })
+            .InsertElementAfter(b, w => { w.StartElement("g1"); w.EndElement(); })
+            .InsertElementAfter(b, w => { w.StartElement("g2"); w.EndElement(); })
+            .ToXmlString();
+        Assert.Contains("<f1/><f2/><p:item id='a' />", fifo, StringComparison.Ordinal);
+        Assert.Contains("<p:item id='b'>keep &amp; verbatim</p:item><g1/><g2/>", fifo, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Patch_StructuredInsert_EnforcesDepthNamespacesAndFailClosedValidation()
+    {
+        var depthOptions = new XmlTriviaOptions { MaxDepth = 3 };
+        XmlTriviaDocument depthDoc = XmlTriviaDocument.Parse("<a><b><c/></b></a>", depthOptions);
+        XmlTriviaElement leaf = depthDoc.Root.Element("b")!.Element("c")!; // parentDepth = 2, remaining = 1
+
+        string okDepth = new XmlSpanPatcher(depthDoc)
+            .InsertElementAfter(leaf, w => { w.StartElement("d"); w.EndElement(); })
+            .ToXmlString();
+        Assert.Equal("<a><b><c/><d/></b></a>", okDepth);
+
+        XmlProcessingException afterDepthEx = Assert.Throws<XmlProcessingException>(() =>
+            new XmlSpanPatcher(depthDoc).InsertElementAfter(leaf, w =>
+            {
+                w.StartElement("d");
+                w.StartElement("e");
+                w.EndElement();
+                w.EndElement();
+            }));
+        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, afterDepthEx.FailureKind);
+
+        XmlProcessingException beforeDepthEx = Assert.Throws<XmlProcessingException>(() =>
+            new XmlSpanPatcher(depthDoc).InsertElementBefore(leaf, w =>
+            {
+                w.StartElement("d");
+                w.StartElement("e");
+                w.EndElement();
+                w.EndElement();
+            }));
+        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, beforeDepthEx.FailureKind);
+
+        // Fail closed on empty, text-only, unclosed, null, root-sibling, cross-doc, and unbound-prefix fragments.
+        var patcher = new XmlSpanPatcher(depthDoc);
+        Assert.Throws<ArgumentNullException>(() => patcher.InsertElementAfter(leaf, (Action<Utf8XmlWriter>)null!));
+        Assert.Throws<ArgumentNullException>(() => patcher.InsertElementBefore(leaf, (Action<Utf8XmlWriter>)null!));
+        Assert.Throws<FormatException>(() => patcher.InsertElementAfter(leaf, static _ => { }));
+        Assert.Throws<FormatException>(() => patcher.InsertElementAfter(leaf, static w => w.Text("only text")));
+        Assert.Throws<InvalidOperationException>(() => patcher.InsertElementAfter(leaf, static w => w.StartElement("unclosed")));
+        Assert.Throws<InvalidOperationException>(() => patcher.InsertElementAfter(depthDoc.Root, static w => { w.StartElement("x"); w.EndElement(); }));
+        Assert.Throws<InvalidOperationException>(() => patcher.InsertElementBefore(depthDoc.Root, static w => { w.StartElement("x"); w.EndElement(); }));
+        Assert.Throws<FormatException>(() => patcher.InsertElementAfter(leaf, static w => { w.StartElement("missing:x"); w.EndElement(); }));
+
+        XmlTriviaDocument otherDoc = XmlTriviaDocument.Parse("<a><b/></a>");
+        Assert.Throws<ArgumentException>(() => patcher.InsertElementAfter(otherDoc.Root.Element("b")!, static w => { w.StartElement("x"); w.EndElement(); }));
+
+        // Control char rejected without mutating patcher state.
+        Assert.Throws<ArgumentException>(() => patcher.InsertElementAfter(leaf, static w => { w.StartElement("x"); w.Text("bad\u0001text"); w.EndElement(); }));
+        Assert.Equal(0, patcher.EditCount);
+
+        // Default namespace undeclaration & prefix shadowing propagate cleanly.
+        XmlTriviaDocument nsDoc = XmlTriviaDocument.Parse("<r xmlns='urn:outer' xmlns:p='urn:p1'><m xmlns=''><x/></m></r>");
+        XmlTriviaElement inner = nsDoc.Root.Element("m")!.Element("x")!;
+        string nsPatched = new XmlSpanPatcher(nsDoc)
+            .InsertElementAfter(inner, static w => { w.StartElement("y"); w.EndElement(); })
+            .ToXmlString();
+        Assert.Equal("<r xmlns='urn:outer' xmlns:p='urn:p1'><m xmlns=''><x/><y/></m></r>", nsPatched);
+
+        // XML 1.1 RestrictedChar escapes properly when emitted via structured writer.
+        var xml11Opts = new XmlTriviaOptions { XmlVersion = XmlVersion.Xml11 };
+        XmlTriviaDocument doc11 = XmlTriviaDocument.Parse("<?xml version='1.1'?><r><a/></r>", xml11Opts);
+        string patched11 = new XmlSpanPatcher(doc11)
+            .InsertElementAfter(doc11.Root.Element("a")!, static w =>
+            {
+                w.StartElement("b");
+                w.Text("t\u0001\u001F\u0085\u2028z");
+                w.EndElement();
+            })
+            .ToXmlString();
+        XmlTriviaDocument reparsed11 = XmlTriviaDocument.Parse(patched11, xml11Opts);
+        Assert.Equal("t\u0001\u001F\u0085\u2028z", reparsed11.Root.Element("b")!.GetInnerText());
+    }
 }

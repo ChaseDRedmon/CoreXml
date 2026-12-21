@@ -49,45 +49,25 @@ internal static class LocalizationXmlHelper
     internal static bool IsXmlSpacePreserve(XmlTriviaElement element) =>
         string.Equals(element.GetAttribute("xml:space")?.DecodedValue, "preserve", StringComparison.Ordinal);
 
-    internal static string EscapeXmlAttribute(string value)
+    internal static void WriteWhitespace(Utf8XmlWriter writer, string whitespace, bool topLevel)
     {
-        var sb = new StringBuilder(value.Length + 8);
-        for (int i = 0; i < value.Length; i++)
+        if (whitespace.Length == 0)
         {
-            char c = value[i];
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '>': sb.Append("&gt;"); break;
-                case '"': sb.Append("&quot;"); break;
-                case '\r': sb.Append("&#xD;"); break;
-                case '\n': sb.Append("&#xA;"); break;
-                case '\t': sb.Append("&#x9;"); break;
-                default: sb.Append(c); break;
-            }
+            return;
         }
 
-        return sb.ToString();
-    }
-
-    internal static string EscapeXmlText(string value)
-    {
-        var sb = new StringBuilder(value.Length + 8);
-        for (int i = 0; i < value.Length; i++)
+        if (topLevel)
         {
-            char c = value[i];
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '>': sb.Append("&gt;"); break;
-                case '\r': sb.Append("&#xD;"); break;
-                default: sb.Append(c); break;
-            }
+            writer.DocumentWhitespace(whitespace);
         }
-
-        return sb.ToString();
+        else if (!whitespace.Contains('\r', StringComparison.Ordinal))
+        {
+            writer.Text(whitespace);
+        }
+        else
+        {
+            writer.WriteRawUtf8(Encoding.UTF8.GetBytes(whitespace));
+        }
     }
 
     internal static XmlTriviaElement? FindChildByLocalName(XmlTriviaElement parent, string localName)
@@ -189,9 +169,8 @@ internal static class LocalizationXmlHelper
         return false;
     }
 
-    internal static string BuildReplacementOpenAttributes(XmlTriviaElement existingElement, bool preserveWhitespace)
+    internal static void WritePreservedAttributes(Utf8XmlWriter writer, XmlTriviaElement existingElement, bool preserveWhitespace)
     {
-        var sb = new StringBuilder();
         bool sawXmlSpace = false;
         IReadOnlyList<XmlTriviaAttribute> attrs = existingElement.Attributes;
         for (int i = 0; i < attrs.Count; i++)
@@ -202,47 +181,17 @@ internal static class LocalizationXmlHelper
                 sawXmlSpace = true;
                 if (preserveWhitespace)
                 {
-                    sb.Append(" xml:space=\"preserve\"");
+                    writer.Attribute("xml:space", "preserve");
                     continue;
                 }
             }
 
-            sb.Append(' ');
-            sb.Append(attr.Name);
-            sb.Append('=');
-            sb.Append(attr.QuoteChar);
-            sb.Append(EscapeXmlAttributeForQuote(attr.DecodedValue, attr.QuoteChar));
-            sb.Append(attr.QuoteChar);
+            writer.Attribute(attr.Name, attr.DecodedValue);
         }
 
         if (preserveWhitespace && !sawXmlSpace)
         {
-            sb.Append(" xml:space=\"preserve\"");
+            writer.Attribute("xml:space", "preserve");
         }
-
-        return sb.ToString();
-    }
-
-    private static string EscapeXmlAttributeForQuote(string value, char quoteChar)
-    {
-        var sb = new StringBuilder(value.Length + 8);
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '>': sb.Append("&gt;"); break;
-                case '"' when quoteChar == '"': sb.Append("&quot;"); break;
-                case '\'' when quoteChar == '\'': sb.Append("&apos;"); break;
-                case '\r': sb.Append("&#xD;"); break;
-                case '\n': sb.Append("&#xA;"); break;
-                case '\t': sb.Append("&#x9;"); break;
-                default: sb.Append(c); break;
-            }
-        }
-
-        return sb.ToString();
     }
 }

@@ -222,6 +222,31 @@ public sealed class XmlSpanPatcher
     }
 
     /// <summary>
+    /// Inserts a structured, auto-escaped XML element fragment written via <see cref="Utf8XmlWriter"/>
+    /// immediately after <paramref name="anchor"/>.
+    /// The writer runs in <c>FragmentMode</c>, <c>NamespaceMode</c>, and <c>LexicalMode</c> with in-scope
+    /// namespaces inherited from <paramref name="anchor"/>'s parent element, and the emitted UTF-8 bytes
+    /// are validated with <see cref="Utf8XmlReader"/> (<c>FragmentMode = true</c>, DTD prohibited) against
+    /// the remaining <see cref="XmlTriviaOptions.MaxDepth"/> budget.
+    /// </summary>
+    public XmlSpanPatcher InsertElementAfter(XmlTriviaElement anchor, Action<Utf8XmlWriter> writeFragment)
+    {
+        ArgumentNullException.ThrowIfNull(anchor);
+        ArgumentNullException.ThrowIfNull(writeFragment);
+        EnsureOwned(anchor);
+        if (anchor.ParentElementIndex < 0)
+        {
+            throw new InvalidOperationException("Cannot insert a sibling element after the document root element.");
+        }
+
+        int insertOffset = anchor.FullSpan.End;
+        EnsureNotStrictlyInsideRange(insertOffset, "insertion");
+        ArenaSlice slice = ValidateAndWriteStructuredFragment(writeFragment, anchor.ParentElementIndex);
+        CommitInsertion(insertOffset, slice);
+        return this;
+    }
+
+    /// <summary>
     /// Inserts a validated XML element fragment immediately before <paramref name="anchor"/>.
     /// The fragment is validated with <see cref="Utf8XmlReader"/> (<c>FragmentMode = true</c>, DTD prohibited)
     /// against the remaining <see cref="XmlTriviaOptions.MaxDepth"/> budget at <paramref name="anchor"/>'s parent.
@@ -238,6 +263,31 @@ public sealed class XmlSpanPatcher
         int insertOffset = anchor.FullSpan.Start;
         EnsureNotStrictlyInsideRange(insertOffset, "insertion");
         ArenaSlice slice = ValidateAndWriteFragment(rawXmlFragment, anchor.ParentElementIndex);
+        CommitInsertion(insertOffset, slice);
+        return this;
+    }
+
+    /// <summary>
+    /// Inserts a structured, auto-escaped XML element fragment written via <see cref="Utf8XmlWriter"/>
+    /// immediately before <paramref name="anchor"/>.
+    /// The writer runs in <c>FragmentMode</c>, <c>NamespaceMode</c>, and <c>LexicalMode</c> with in-scope
+    /// namespaces inherited from <paramref name="anchor"/>'s parent element, and the emitted UTF-8 bytes
+    /// are validated with <see cref="Utf8XmlReader"/> (<c>FragmentMode = true</c>, DTD prohibited) against
+    /// the remaining <see cref="XmlTriviaOptions.MaxDepth"/> budget.
+    /// </summary>
+    public XmlSpanPatcher InsertElementBefore(XmlTriviaElement anchor, Action<Utf8XmlWriter> writeFragment)
+    {
+        ArgumentNullException.ThrowIfNull(anchor);
+        ArgumentNullException.ThrowIfNull(writeFragment);
+        EnsureOwned(anchor);
+        if (anchor.ParentElementIndex < 0)
+        {
+            throw new InvalidOperationException("Cannot insert a sibling element before the document root element.");
+        }
+
+        int insertOffset = anchor.FullSpan.Start;
+        EnsureNotStrictlyInsideRange(insertOffset, "insertion");
+        ArenaSlice slice = ValidateAndWriteStructuredFragment(writeFragment, anchor.ParentElementIndex);
         CommitInsertion(insertOffset, slice);
         return this;
     }
@@ -440,6 +490,127 @@ public sealed class XmlSpanPatcher
         {
             _arena.Rollback(arenaStart);
             throw;
+        }
+    }
+
+    private ArenaSlice ValidateAndWriteStructuredFragment(Action<Utf8XmlWriter> writeFragment, int parentElementIndex)
+    {
+        int parentDepth = Document.GetElementDepth(parentElementIndex);
+        int remainingDepth = Document.Options.MaxDepth - parentDepth;
+        if (remainingDepth <= 0)
+        {
+            throw new XmlProcessingException(
+                string.Create(CultureInfo.InvariantCulture, $"Inserting fragment would exceed MaxDepth limit of {Document.Options.MaxDepth}."),
+                XmlProcessingFailureKind.MaxDepthExceeded);
+        }
+
+        using var buffer = new XmlPooledBufferWriter(256);
+        var writerOptions = new XmlWriterOptions
+        {
+            XmlEdition = Document.Options.XmlEdition,
+            XmlVersion = Document.Options.XmlVersion,
+            MaxDepth = Document.Options.MaxDepth,
+            MaxNameLength = Document.Options.MaxNameLength,
+            MaxAttributes = Document.Options.MaxAttributes,
+            MaxDocumentBytes = Document.Options.MaxInputBytes,
+            NamespaceMode = true,
+            LexicalMode = true,
+            FragmentMode = true,
+        };
+
+        using (var writer = new Utf8XmlWriter(buffer, writerOptions))
+        {
+            RegisterInheritedNamespaces(writer, parentElementIndex, parentDepth);
+            writeFragment(writer);
+            writer.Complete();
+        }
+
+        ReadOnlySpan<byte> written = buffer.WrittenSpan;
+        if (written.IsEmpty)
+        {
+            throw new FormatException("Inserted XML fragment must contain at least one element.");
+        }
+
+        XmlTriviaScanner.ValidateFragment(written, Document.Options, requireElement: true, remainingDepth);
+
+        int arenaStart = _arena.Length;
+        try
+        {
+            int copied = _arena.WriteBytes(written);
+            return new ArenaSlice(arenaStart, copied);
+        }
+        catch
+        {
+            _arena.Rollback(arenaStart);
+            throw;
+        }
+    }
+
+    private void RegisterInheritedNamespaces(Utf8XmlWriter writer, int parentElementIndex, int parentDepth)
+    {
+        if (parentElementIndex < 0)
+        {
+            return;
+        }
+
+        int[]? rented = null;
+        Span<int> chain = parentDepth <= 64
+            ? stackalloc int[64]
+            : (rented = ArrayPool<int>.Shared.Rent(parentDepth));
+        try
+        {
+            int count = 0;
+            int current = parentElementIndex;
+            while (current >= 0)
+            {
+                chain[count++] = current;
+                current = Document.Elements[current].ParentElement;
+            }
+
+            ReadOnlySpan<byte> source = Document.RawBuffer;
+            AttributeRecord[] attrs = Document.Attributes;
+            XmlVersion xmlVersion = Document.Options.XmlVersion;
+
+            for (int i = count - 1; i >= 0; i--)
+            {
+                int elemIdx = chain[i];
+                int attrCount = Document.GetElementAttrCount(elemIdx);
+                if (attrCount == 0)
+                {
+                    continue;
+                }
+
+                int attrStart = Document.Elements[elemIdx].AttrStart;
+                for (int a = 0; a < attrCount; a++)
+                {
+                    ref readonly AttributeRecord attr = ref attrs[attrStart + a];
+                    ReadOnlySpan<byte> nameUtf8 = attr.NameSpan.Slice(source);
+                    if (nameUtf8.SequenceEqual("xmlns"u8))
+                    {
+                        string uri = XmlTriviaTextCodec.DecodeAttributeValue(attr.RawValueSpan.Slice(source), xmlVersion);
+                        writer.AddInheritedNamespace(string.Empty, uri);
+                    }
+                    else if (nameUtf8.StartsWith("xmlns:"u8))
+                    {
+                        ReadOnlySpan<byte> prefixUtf8 = nameUtf8[6..];
+                        if (prefixUtf8.SequenceEqual("xml"u8))
+                        {
+                            continue;
+                        }
+
+                        string prefix = XmlTriviaTextCodec.DecodeStrictUtf8(prefixUtf8);
+                        string uri = XmlTriviaTextCodec.DecodeAttributeValue(attr.RawValueSpan.Slice(source), xmlVersion);
+                        writer.AddInheritedNamespace(prefix, uri);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<int>.Shared.Return(rented);
+            }
         }
     }
 

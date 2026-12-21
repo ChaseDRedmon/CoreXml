@@ -273,32 +273,29 @@ public sealed class AndroidResourceXmlEditor
         ArgumentNullException.ThrowIfNull(rawInnerXml);
 
         XmlTriviaElement elem = FindStringElement(name);
-        var attrBuilder = new StringBuilder();
-        IReadOnlyList<XmlTriviaAttribute> attrs = elem.Attributes;
-        for (int i = 0; i < attrs.Count; i++)
+        _patcher.InsertElementAfter(elem, writer =>
         {
-            XmlTriviaAttribute attr = attrs[i];
-            if (translatable.HasValue && string.Equals(attr.Name, "translatable", StringComparison.Ordinal))
+            writer.StartElement("string");
+            IReadOnlyList<XmlTriviaAttribute> attrs = elem.Attributes;
+            for (int i = 0; i < attrs.Count; i++)
             {
-                continue;
+                XmlTriviaAttribute attr = attrs[i];
+                if (translatable.HasValue && string.Equals(attr.Name, "translatable", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                writer.Attribute(attr.Name, attr.DecodedValue);
             }
 
-            attrBuilder.Append(' ');
-            attrBuilder.Append(attr.Name);
-            attrBuilder.Append("=\"");
-            attrBuilder.Append(LocalizationXmlHelper.EscapeXmlAttribute(attr.DecodedValue));
-            attrBuilder.Append('"');
-        }
+            if (translatable.HasValue)
+            {
+                writer.Attribute("translatable", translatable.Value ? "true" : "false");
+            }
 
-        if (translatable.HasValue)
-        {
-            attrBuilder.Append(" translatable=\"");
-            attrBuilder.Append(translatable.Value ? "true" : "false");
-            attrBuilder.Append('"');
-        }
-
-        string replacement = $"<string{attrBuilder}>{rawInnerXml}</string>";
-        _patcher.InsertElementAfter(elem, replacement);
+            writer.WriteRawUtf8(Encoding.UTF8.GetBytes(rawInnerXml));
+            writer.FullEndElement();
+        });
         _patcher.RemoveElement(elem);
         return this;
     }
@@ -316,9 +313,20 @@ public sealed class AndroidResourceXmlEditor
         XmlTriviaElement? anchor = LocalizationXmlHelper.FindLastChildElement(Document.Root)
             ?? throw new InvalidOperationException("Cannot insert into an empty <resources> element.");
         string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
-        string trAttr = translatable ? string.Empty : " translatable=\"false\"";
         string payload = escape ? EscapeAndroidString(text) : text;
-        _patcher.InsertElementAfter(anchor, $"{indent}<string name=\"{LocalizationXmlHelper.EscapeXmlAttribute(name)}\"{trAttr}>{LocalizationXmlHelper.EscapeXmlText(payload)}</string>");
+        _patcher.InsertElementAfter(anchor, writer =>
+        {
+            LocalizationXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+            writer.StartElement("string");
+            writer.Attribute("name", name);
+            if (!translatable)
+            {
+                writer.Attribute("translatable", "false");
+            }
+
+            writer.Text(payload);
+            writer.FullEndElement();
+        });
         return this;
     }
 

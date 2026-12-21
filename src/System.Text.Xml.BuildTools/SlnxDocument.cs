@@ -151,8 +151,17 @@ public sealed class SlnxDocument
             containment.ResolveAndEnsureContained(projectPath);
         }
 
-        string typeAttr = typeId is null ? string.Empty : $" Type=\"{BuildToolsXmlHelper.EscapeXmlAttribute(typeId)}\"";
-        string entryXml = $"<Project Path=\"{BuildToolsXmlHelper.EscapeXmlAttribute(projectPath)}\"{typeAttr} />";
+        void WriteProjectElement(Utf8XmlWriter writer)
+        {
+            writer.StartElement("Project");
+            writer.Attribute("Path", projectPath);
+            if (typeId is not null)
+            {
+                writer.Attribute("Type", typeId);
+            }
+
+            writer.EndElement();
+        }
 
         if (folderName is not null)
         {
@@ -163,11 +172,15 @@ public sealed class SlnxDocument
                 if (lastInFolder is not null)
                 {
                     string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(lastInFolder, _newline, "    ");
-                    _patcher.InsertElementAfter(lastInFolder, indent + entryXml);
+                    _patcher.InsertElementAfter(lastInFolder, writer =>
+                    {
+                        BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+                        WriteProjectElement(writer);
+                    });
                     return this;
                 }
 
-                BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, existingFolder, entryXml, _newline);
+                BuildToolsXmlHelper.ReplaceEmptyContainer(_patcher, existingFolder, WriteProjectElement, _newline);
                 return this;
             }
 
@@ -179,9 +192,16 @@ public sealed class SlnxDocument
 
             string folderIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
             string childIndent = folderIndent + "  ";
-            _patcher.InsertElementAfter(
-                rootAnchor,
-                $"{folderIndent}<Folder Name=\"{BuildToolsXmlHelper.EscapeXmlAttribute(folderName)}\">{childIndent}{entryXml}{folderIndent}</Folder>");
+            _patcher.InsertElementAfter(rootAnchor, writer =>
+            {
+                BuildToolsXmlHelper.WriteWhitespace(writer, folderIndent, topLevel: true);
+                writer.StartElement("Folder");
+                writer.Attribute("Name", folderName);
+                BuildToolsXmlHelper.WriteWhitespace(writer, childIndent, topLevel: false);
+                WriteProjectElement(writer);
+                BuildToolsXmlHelper.WriteWhitespace(writer, folderIndent, topLevel: false);
+                writer.EndElement();
+            });
             return this;
         }
 
@@ -192,7 +212,11 @@ public sealed class SlnxDocument
         }
 
         string rootIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "  ");
-        _patcher.InsertElementAfter(anchor, rootIndent + entryXml);
+        _patcher.InsertElementAfter(anchor, writer =>
+        {
+            BuildToolsXmlHelper.WriteWhitespace(writer, rootIndent, topLevel: true);
+            WriteProjectElement(writer);
+        });
         return this;
     }
 
