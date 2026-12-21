@@ -223,56 +223,14 @@ internal static class RelaxNgXmlTextHelpers
             FoldBalancedRange(items, start + mid, count - mid, factory));
     }
 
-    internal static bool IsAllXmlWhitespace(ReadOnlySpan<char> text)
-    {
-        for (int i = 0; i < text.Length; i++)
-        {
-            if (text[i] is not (' ' or '\t' or '\r' or '\n'))
-                return false;
-        }
-        return true;
-    }
+    internal static bool IsAllXmlWhitespace(ReadOnlySpan<char> text) =>
+        XmlWhitespace.IsAllXmlWhitespace(text);
 
-    internal static string CollapseXmlWhitespace(string input)
-    {
-        ReadOnlySpan<char> span = input.AsSpan().Trim([' ', '\t', '\r', '\n']);
-        if (span.IsEmpty)
-            return string.Empty;
+    internal static string CollapseXmlWhitespace(string input) =>
+        XmlWhitespace.Collapse(input);
 
-        var sb = new StringBuilder(span.Length);
-        bool inWs = false;
-        for (int i = 0; i < span.Length; i++)
-        {
-            char c = span[i];
-            if (c is ' ' or '\t' or '\r' or '\n')
-            {
-                if (!inWs)
-                {
-                    sb.Append(' ');
-                    inWs = true;
-                }
-            }
-            else
-            {
-                sb.Append(c);
-                inWs = false;
-            }
-        }
-        return sb.ToString();
-    }
-
-    internal static string ReplaceXmlWhitespace(string input)
-    {
-        if (input.IndexOfAny('\t', '\r', '\n') < 0)
-            return input;
-        char[] chars = input.ToCharArray();
-        for (int i = 0; i < chars.Length; i++)
-        {
-            if (chars[i] is '\t' or '\r' or '\n')
-                chars[i] = ' ';
-        }
-        return new string(chars);
-    }
+    internal static string ReplaceXmlWhitespace(string input) =>
+        XmlWhitespace.Replace(input);
 
     internal static string ResolveEffectiveUri(string href, string? baseUri)
     {
