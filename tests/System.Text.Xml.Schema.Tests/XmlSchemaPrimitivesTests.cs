@@ -85,12 +85,27 @@ public sealed class XmlSchemaPrimitivesTests
     [Theory]
     [InlineData(@"(a)\1")]
     [InlineData("(?=a)a")]
+    [InlineData("(?!a)b")]
+    [InlineData("(?<=a)b")]
+    [InlineData("(?<!a)b")]
+    [InlineData("(?>a)")]
+    [InlineData("(a{1000}){1000}")]
     [InlineData("[unclosed")]
     [InlineData(@"\p{IsBasicLatin")]
     public void XmlSchemaRegex_Compile_InvalidOrUnsupportedPatternThrowsSchemaCompileError(string pattern)
     {
         XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
         Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, ex.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("a{10000000}")]
+    [InlineData("a{1,10001}")]
+    [InlineData("a{99999999999999999999}")]
+    public void XmlSchemaRegex_Compile_ExcessiveQuantifierThrowsLimitExceeded(string pattern)
+    {
+        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
+        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ex.ErrorCode);
     }
 
     [Theory]

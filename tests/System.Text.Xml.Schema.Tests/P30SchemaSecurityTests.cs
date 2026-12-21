@@ -982,4 +982,67 @@ public sealed class P30SchemaSecurityTests
         Assert.False(zeroRemRes.IsValid);
         Assert.Contains(zeroRemRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData("selector", "child::")]
+    [InlineData("field", "child::")]
+    [InlineData("field", "attribute::")]
+    [InlineData("field", "@")]
+    [InlineData("field", "child::@a")]
+    [InlineData("field", "child::attribute::a")]
+    [InlineData("selector", "p:")]
+    [InlineData("selector", ":a")]
+    [InlineData("selector", "a:b:c")]
+    [InlineData("selector", "item | ")]
+    public void L03_ParseRestrictedXPath_MalformedAxesAndEmptySteps_ThrowXmlSchemaException(string element, string xpath)
+    {
+        string constraint = string.Equals(element, "selector", StringComparison.Ordinal)
+            ? $"<xs:selector xpath=\"{xpath}\"/><xs:field xpath=\"@id\"/>"
+            : $"<xs:selector xpath=\"item\"/><xs:field xpath=\"{xpath}\"/>";
+        string xsd = $"""
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:p="urn:p">
+              <xs:element name="root">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="item" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                </xs:complexType>
+                <xs:unique name="u">
+                  {constraint}
+                </xs:unique>
+              </xs:element>
+            </xs:schema>
+            """;
+
+        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(xsd));
+        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, ex.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("(?=a)a", XmlSchemaErrorCode.SchemaCompileError)]
+    [InlineData("(?!a)b", XmlSchemaErrorCode.SchemaCompileError)]
+    [InlineData("(?<=a)b", XmlSchemaErrorCode.SchemaCompileError)]
+    [InlineData("(?<!a)b", XmlSchemaErrorCode.SchemaCompileError)]
+    [InlineData("(?>a)", XmlSchemaErrorCode.SchemaCompileError)]
+    [InlineData(@"(a)\1", XmlSchemaErrorCode.SchemaCompileError)]
+    [InlineData("a{10000000}", XmlSchemaErrorCode.LimitExceeded)]
+    [InlineData("a{99999999999999999999}", XmlSchemaErrorCode.LimitExceeded)]
+    [InlineData("(a{1000}){1000}", XmlSchemaErrorCode.SchemaCompileError)]
+    public void L04_XsdRegexPattern_UnsupportedConstructsAndHugeQuantifiers_ThrowXmlSchemaException(string pattern, XmlSchemaErrorCode expectedCode)
+    {
+        string escapedPattern = System.Security.SecurityElement.Escape(pattern)!;
+        string xsd = $"""
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:simpleType name="P">
+                <xs:restriction base="xs:string">
+                  <xs:pattern value="{escapedPattern}"/>
+                </xs:restriction>
+              </xs:simpleType>
+              <xs:element name="r" type="P"/>
+            </xs:schema>
+            """;
+
+        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(xsd));
+        Assert.Equal(expectedCode, ex.ErrorCode);
+    }
 }
