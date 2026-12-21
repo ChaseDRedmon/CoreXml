@@ -489,7 +489,7 @@ public sealed partial class XmlSerializerGenerator
                 }
                 if (CanEmitTrySerializeAsyncPipe(coreAssembly))
                 {
-                    EmitPipeStreamSerializer(b, coreAssembly, module, writeModels, nsModels, supportIndentation, supportsUtf8Literals, editionCheck, writeInteropCheck);
+                    EmitPipeStreamSerializer(b, coreAssembly, module, writeModels, nsModels, supportIndentation, supportsUtf8Literals, editionCheck, writeInteropCheck, canBufferWriter);
                 }
             }
             else
