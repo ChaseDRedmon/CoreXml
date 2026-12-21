@@ -38,8 +38,9 @@ def check_selection(path):
         "tefca": {"tefca-aspnetcore", "tefca-corewcf-soap12"},
         "carequality": {"cq-aspnetcore", "cq-corewcf-xua"},
         "fhir": {"fhir-directory"},
+        "atna": {"atna"},
     }
-    groups["healthcare"] = groups["tefca"] | groups["carequality"] | groups["fhir"]
+    groups["healthcare"] = groups["tefca"] | groups["carequality"] | groups["fhir"] | groups["atna"]
     groups["all"] = groups["aspnetcore"] | groups["corewcf"] | groups["healthcare"]
     if DLL.parent.name == "net11.0":
         groups["all"].add("zstd")
