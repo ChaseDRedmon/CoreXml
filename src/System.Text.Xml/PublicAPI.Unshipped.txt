@@ -1652,6 +1652,14 @@ System.Text.Xml.Utf8XmlReader.TryMoveToSibling(System.Text.Xml.XmlScalarElement!
 System.Text.Xml.Utf8XmlReader.TryReadScalarElement(System.Text.Xml.XmlScalarElement! element, out System.ReadOnlySpan<byte> raw, out bool escaped) -> bool
 System.Text.Xml.Utf8XmlWriter.FinishStartAttributeUtf8(System.Text.Xml.XmlEncodedText name, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Utf8XmlWriter.WriteAttributeElement(System.Text.Xml.XmlEncodedText elementName, System.Text.Xml.XmlEncodedText attributeName, System.ReadOnlySpan<byte> value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, bool value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, decimal value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, double value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, int value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, long value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, System.DateTime value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, System.DateTimeOffset value) -> void
+System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, System.Guid value) -> void
 System.Text.Xml.Utf8XmlWriter.WriteScalarElement(System.Text.Xml.XmlScalarElement! element, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.XmlRootOverride
 System.Text.Xml.XmlRootOverride.DefaultElementNamespace.get -> string?
