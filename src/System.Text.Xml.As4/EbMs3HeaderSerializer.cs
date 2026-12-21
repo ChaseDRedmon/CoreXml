@@ -924,8 +924,7 @@ public static class EbMs3HeaderSerializer
                         if (digestValue.Length == 0)
                             throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_EMPTY_DIGEST_VALUE");
                         // Validate well-formed Base64 without allocating unnecessarily on invalid input.
-                        byte[] b64Check = new byte[128];
-                        if (!Convert.TryFromBase64String(digestValue, b64Check, out _))
+                        if (!IsValidBoundedBase64Digest(digestValue))
                             throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_DIGEST_BASE64");
                         break;
 
@@ -939,6 +938,12 @@ public static class EbMs3HeaderSerializer
                 throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_MISSING_NRR_DIGEST");
 
             return new EbMs3NonRepudiationReference(uri, digestMethod, digestValue, transforms, prefixList);
+        }
+
+        private static bool IsValidBoundedBase64Digest(string digestValue)
+        {
+            Span<byte> b64Check = stackalloc byte[128];
+            return Convert.TryFromBase64String(digestValue, b64Check, out _);
         }
 
         private EbMs3Error ParseError(Dictionary<string, string> attrs)

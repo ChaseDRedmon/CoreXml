@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace System.Text.Xml.Manufacturing;
 
 /// <summary>Supported IPC-2581 specification revisions.</summary>
@@ -605,10 +608,18 @@ public static class Ipc2581Reader
                 _revCDfxCount++;
 
             string sev = string.IsNullOrEmpty(_dfxSeverity) ? "UNKNOWN" : _dfxSeverity;
-            if (!_severityCounts.ContainsKey(sev) && _severityCounts.Count >= MaxDistinctSeverities)
-                sev = "OTHER";
-            _severityCounts.TryGetValue(sev, out long count);
-            _severityCounts[sev] = count + 1;
+            if (_severityCounts.Count < MaxDistinctSeverities)
+            {
+                CollectionsMarshal.GetValueRefOrAddDefault(_severityCounts, sev, out _)++;
+            }
+            else
+            {
+                ref long existing = ref CollectionsMarshal.GetValueRefOrNullRef(_severityCounts, sev);
+                if (!Unsafe.IsNullRef(ref existing))
+                    existing++;
+                else
+                    CollectionsMarshal.GetValueRefOrAddDefault(_severityCounts, "OTHER", out _)++;
+            }
             opts.OnDfxMeasurement?.Invoke(new Ipc2581DfxMeasurement(_dfxId, _dfxSeverity, _dfxCategory, _dfxMode, _dfxRevC));
         }
 

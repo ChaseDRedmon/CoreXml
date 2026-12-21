@@ -205,14 +205,14 @@ public static class As4GzipCodec
         CancellationToken cancellationToken)
     {
         using var tail = new TrailerHoldbackStream(compressedInput);
-        long headerBytes = await ReadGzipHeaderAsync(tail, cancellationToken).ConfigureAwait(false);
-        tail.ResetDeflateCount();
-
-        uint crc = 0;
-        long totalOut = 0;
         byte[] outBuf = ArrayPool<byte>.Shared.Rent(ChunkSize);
         try
         {
+            long headerBytes = await ReadGzipHeaderAsync(tail, outBuf, cancellationToken).ConfigureAwait(false);
+            tail.ResetDeflateCount();
+
+            uint crc = 0;
+            long totalOut = 0;
             try
             {
                 using var deflate = new DeflateStream(tail, CompressionMode.Decompress, leaveOpen: true);
@@ -235,8 +235,7 @@ public static class As4GzipCodec
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_CORRUPT_DEFLATE", ex);
             }
 
-            byte[] trailer = new byte[8];
-            await tail.ReadAndVerifyEofTrailerAsync(trailer, crc, unchecked((uint)totalOut), cancellationToken).ConfigureAwait(false);
+            await tail.ReadAndVerifyEofTrailerAsync(outBuf.AsMemory(0, 8), crc, unchecked((uint)totalOut), cancellationToken).ConfigureAwait(false);
             return totalOut;
         }
         finally
@@ -318,35 +317,32 @@ public static class As4GzipCodec
         return bytes;
     }
 
-    private static async ValueTask<long> ReadGzipHeaderAsync(TrailerHoldbackStream stream, CancellationToken cancellationToken)
+    private static async ValueTask<long> ReadGzipHeaderAsync(TrailerHoldbackStream stream, byte[] scratch, CancellationToken cancellationToken)
     {
-        byte[] fixedHeader = new byte[10];
-        if (!await stream.ReadExactRawAsync(fixedHeader, cancellationToken).ConfigureAwait(false))
+        if (!await stream.ReadExactRawAsync(scratch.AsMemory(0, 10), cancellationToken).ConfigureAwait(false))
             throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRUNCATED_HEADER");
 
-        ValidateFixedHeader(fixedHeader, out byte flg);
+        ValidateFixedHeader(scratch.AsSpan(0, 10), out byte flg);
         long bytes = 10;
 
         if ((flg & FlagFextra) != 0)
         {
-            byte[] lenBuf = new byte[2];
-            if (!await stream.ReadExactRawAsync(lenBuf, cancellationToken).ConfigureAwait(false))
+            if (!await stream.ReadExactRawAsync(scratch.AsMemory(0, 2), cancellationToken).ConfigureAwait(false))
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRUNCATED_FEXTRA");
-            int xlen = BinaryPrimitives.ReadUInt16LittleEndian(lenBuf);
+            int xlen = BinaryPrimitives.ReadUInt16LittleEndian(scratch.AsSpan(0, 2));
             if (xlen > MaxHeaderFieldBytes)
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_FEXTRA_TOO_LARGE");
             bytes += 2 + xlen;
-            await SkipExactAsync(stream, xlen, cancellationToken).ConfigureAwait(false);
+            await SkipExactAsync(stream, xlen, scratch, cancellationToken).ConfigureAwait(false);
         }
 
         if ((flg & FlagFname) != 0)
-            bytes += await SkipNullTerminatedAsync(stream, cancellationToken).ConfigureAwait(false);
+            bytes += await SkipNullTerminatedAsync(stream, scratch, cancellationToken).ConfigureAwait(false);
         if ((flg & FlagFcomment) != 0)
-            bytes += await SkipNullTerminatedAsync(stream, cancellationToken).ConfigureAwait(false);
+            bytes += await SkipNullTerminatedAsync(stream, scratch, cancellationToken).ConfigureAwait(false);
         if ((flg & FlagFhcrc) != 0)
         {
-            byte[] crc16 = new byte[2];
-            if (!await stream.ReadExactRawAsync(crc16, cancellationToken).ConfigureAwait(false))
+            if (!await stream.ReadExactRawAsync(scratch.AsMemory(0, 2), cancellationToken).ConfigureAwait(false))
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRUNCATED_FHCRC");
             bytes += 2;
         }
@@ -377,9 +373,8 @@ public static class As4GzipCodec
         }
     }
 
-    private static async ValueTask SkipExactAsync(TrailerHoldbackStream stream, int count, CancellationToken cancellationToken)
+    private static async ValueTask SkipExactAsync(TrailerHoldbackStream stream, int count, byte[] scratch, CancellationToken cancellationToken)
     {
-        byte[] scratch = new byte[Math.Min(count, 256)];
         int remaining = count;
         while (remaining > 0)
         {
@@ -403,14 +398,14 @@ public static class As4GzipCodec
         throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_HEADER_FIELD_TOO_LARGE");
     }
 
-    private static async ValueTask<long> SkipNullTerminatedAsync(TrailerHoldbackStream stream, CancellationToken cancellationToken)
+    private static async ValueTask<long> SkipNullTerminatedAsync(TrailerHoldbackStream stream, byte[] scratch, CancellationToken cancellationToken)
     {
-        byte[] single = new byte[1];
+        Memory<byte> single = scratch.AsMemory(0, 1);
         for (int i = 1; i <= MaxHeaderFieldBytes; i++)
         {
             if (!await stream.ReadExactRawAsync(single, cancellationToken).ConfigureAwait(false))
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRUNCATED_HEADER");
-            if (single[0] == 0)
+            if (scratch[0] == 0)
                 return i;
         }
         throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_HEADER_FIELD_TOO_LARGE");
@@ -552,7 +547,7 @@ public static class As4GzipCodec
             VerifyTrailerValues(trailer, expectedCrc, expectedIsize);
         }
 
-        public async ValueTask ReadAndVerifyEofTrailerAsync(byte[] trailer, uint expectedCrc, uint expectedIsize, CancellationToken cancellationToken)
+        public async ValueTask ReadAndVerifyEofTrailerAsync(Memory<byte> trailer, uint expectedCrc, uint expectedIsize, CancellationToken cancellationToken)
         {
             int remaining = _filled - _pos;
             if (remaining > 8)
@@ -569,9 +564,9 @@ public static class As4GzipCodec
             if (remaining != 8)
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, remaining < 8 ? "AS4_GZIP_TRUNCATED_TRAILER" : "AS4_GZIP_TRAILING_DATA");
 
-            _buf.AsSpan(_pos, 8).CopyTo(trailer);
+            _buf.AsSpan(_pos, 8).CopyTo(trailer.Span);
             _pos = _filled;
-            VerifyTrailerValues(trailer, expectedCrc, expectedIsize);
+            VerifyTrailerValues(trailer.Span, expectedCrc, expectedIsize);
         }
 
         private static void VerifyTrailerValues(ReadOnlySpan<byte> trailer, uint expectedCrc, uint expectedIsize)

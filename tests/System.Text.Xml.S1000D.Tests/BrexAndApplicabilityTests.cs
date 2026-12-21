@@ -333,5 +333,17 @@ public sealed class BrexAndApplicabilityTests
         S1000DException dualHrefEx = Assert.Throws<S1000DException>(() => BrexValidator.Validate(dualHref, _ => null));
         Assert.Equal(S1000DFailureKind.ExternalReferenceProhibited, dualHrefEx.FailureKind);
         Assert.DoesNotContain("evil.example", dualHrefEx.Message, StringComparison.Ordinal);
+
+        // MaxValueAlternates enforced even when no ACT/CCT domain is configured, and ordinal ranges match on span path.
+        var maxAltOpts = new ApplicabilityEvaluationOptions { MaxValueAlternates = 2 };
+        Assert.Throws<S1000DException>(() =>
+            ApplicabilityEvaluator.Evaluate(
+                new ApplicabilityAssert("model", ApplicabilityPropertyType.ProductAttribute, "A|B|C"),
+                new Dictionary<(ApplicabilityPropertyType, string), string> { [(ApplicabilityPropertyType.ProductAttribute, "model")] = "A" },
+                maxAltOpts));
+        Assert.True(ApplicabilityEvaluator.Evaluate(
+            new ApplicabilityAssert("model", ApplicabilityPropertyType.ProductAttribute, "MK1~MK3"),
+            new Dictionary<(ApplicabilityPropertyType, string), string> { [(ApplicabilityPropertyType.ProductAttribute, "model")] = "MK2" },
+            maxAltOpts).IsApplicable);
     }
 }

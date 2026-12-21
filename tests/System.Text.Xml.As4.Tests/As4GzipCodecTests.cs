@@ -122,4 +122,42 @@ public sealed class As4GzipCodecTests
         Assert.Equal(As4FailureKind.InvalidGzip, Assert.Throws<As4Exception>(() =>
             As4GzipCodec.Decompress(multiMemberLarge, 1024 * 1024, 100.0)).FailureKind);
     }
+
+    [Fact]
+    public async Task DecompressAsync_Handles_Optional_Header_Flags_And_Rejects_Trailing_Data()
+    {
+        byte[] payload = Encoding.UTF8.GetBytes("<doc>header-flags-ok</doc>");
+        byte[] baseGz = As4GzipCodec.Compress(payload, maxOutputBytes: 1024);
+
+        // Build RFC 1952 header with FEXTRA | FNAME | FCOMMENT | FHCRC (0x04 | 0x08 | 0x10 | 0x02 = 0x1E)
+        byte[] extra = [0x01, 0x02, 0x03, 0x04, 0x05];
+        byte[] fname = Encoding.ASCII.GetBytes("payload.xml\0");
+        byte[] fcomment = Encoding.ASCII.GetBytes("optional-comment\0");
+        using var combined = new MemoryStream();
+        combined.Write([0x1F, 0x8B, 8, 0x1E, 0, 0, 0, 0, 0, 0xFF]);
+        combined.Write([(byte)extra.Length, 0]);
+        combined.Write(extra);
+        combined.Write(fname);
+        combined.Write(fcomment);
+        combined.Write([0x00, 0x00]); // placeholder FHCRC
+        combined.Write(baseGz, 10, baseGz.Length - 10);
+        byte[] gzWithHeaders = combined.ToArray();
+
+        using (var input = new MemoryStream(gzWithHeaders))
+        using (var output = new MemoryStream())
+        {
+            long written = await As4GzipCodec.DecompressAsync(input, output, 1024 * 1024, 100.0);
+            Assert.Equal(payload.Length, written);
+            Assert.Equal(payload, output.ToArray());
+        }
+
+        byte[] trailing = [.. gzWithHeaders, 0x00];
+        using (var input = new MemoryStream(trailing))
+        using (var output = new MemoryStream())
+        {
+            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+                await As4GzipCodec.DecompressAsync(input, output, 1024 * 1024, 100.0));
+            Assert.Equal(As4FailureKind.InvalidGzip, ex.FailureKind);
+        }
+    }
 }

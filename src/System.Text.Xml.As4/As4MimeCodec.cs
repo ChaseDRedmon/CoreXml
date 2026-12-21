@@ -69,6 +69,14 @@ internal static class As4MimeCodec
         if (string.IsNullOrEmpty(value))
             throw As4Exception.Create(As4FailureKind.MimeInjection, failureCode);
 
+        ValidateHeaderValue(value.AsSpan(), failureCode);
+    }
+
+    internal static void ValidateHeaderValue(ReadOnlySpan<char> value, string failureCode = "AS4_MIME_HEADER_INJECTION")
+    {
+        if (value.IsEmpty)
+            throw As4Exception.Create(As4FailureKind.MimeInjection, failureCode);
+
         for (int i = 0; i < value.Length; i++)
         {
             char ch = value[i];
@@ -81,50 +89,55 @@ internal static class As4MimeCodec
     {
         ValidateHeaderValue(contentTypeHeader, "AS4_MIME_CONTENT_TYPE_INJECTION");
 
-        string[] segments = contentTypeHeader.Split(';');
-        string mediaType = segments[0].Trim();
-        if (!string.Equals(mediaType, "multipart/related", StringComparison.OrdinalIgnoreCase))
-            throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_MULTIPART_TYPE");
-
+        ReadOnlySpan<char> header = contentTypeHeader.AsSpan();
+        bool sawMediaType = false;
         string? boundary = null;
         string? start = null;
         string? type = null;
 
-        for (int i = 1; i < segments.Length; i++)
+        foreach (Range segmentRange in header.Split(';'))
         {
-            string seg = segments[i].Trim();
-            if (seg.Length == 0)
+            ReadOnlySpan<char> seg = header[segmentRange].Trim();
+            if (!sawMediaType)
+            {
+                sawMediaType = true;
+                if (!seg.Equals("multipart/related", StringComparison.OrdinalIgnoreCase))
+                    throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_MULTIPART_TYPE");
+                continue;
+            }
+
+            if (seg.IsEmpty)
                 continue;
 
-            int eq = seg.IndexOf('=', StringComparison.Ordinal);
+            int eq = seg.IndexOf('=');
             if (eq <= 0)
                 throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_MALFORMED_MIME_PARAM");
 
-            string name = seg[..eq].Trim();
-            string rawVal = seg[(eq + 1)..].Trim();
+            ReadOnlySpan<char> name = seg[..eq].Trim();
+            ReadOnlySpan<char> rawVal = seg[(eq + 1)..].Trim();
             if (rawVal.Length >= 2 && rawVal[0] == '"' && rawVal[^1] == '"')
                 rawVal = rawVal[1..^1];
             ValidateHeaderValue(rawVal, "AS4_MIME_PARAM_INJECTION");
 
-            if (string.Equals(name, "boundary", StringComparison.OrdinalIgnoreCase))
+            if (name.Equals("boundary", StringComparison.OrdinalIgnoreCase))
             {
                 if (boundary is not null)
                     throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_MIME_BOUNDARY");
-                boundary = rawVal;
+                boundary = rawVal.ToString();
             }
-            else if (string.Equals(name, "start", StringComparison.OrdinalIgnoreCase))
+            else if (name.Equals("start", StringComparison.OrdinalIgnoreCase))
             {
                 if (start is not null)
                     throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_MIME_START");
-                if (!XmlXopCid.TryNormalizeHeaderContentId(rawVal, out string? normStart))
+                if (!XmlXopCid.TryNormalizeHeaderContentId(rawVal.ToString(), out string? normStart))
                     throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_MIME_START_CID");
                 start = normStart;
             }
-            else if (string.Equals(name, "type", StringComparison.OrdinalIgnoreCase))
+            else if (name.Equals("type", StringComparison.OrdinalIgnoreCase))
             {
                 if (type is not null)
                     throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_MIME_TYPE");
-                type = rawVal;
+                type = rawVal.ToString();
             }
         }
 

@@ -58,13 +58,12 @@ public sealed class BoundedAs4ReplayCache : IAs4ReplayCache
         {
             PurgeExpired(now);
 
-            if (_entries.ContainsKey(messageId))
-                return false;
-
             if (_entries.Count >= MaxEntries)
                 return false;
 
-            _entries.Add(messageId, effectiveExpiry);
+            if (!_entries.TryAdd(messageId, effectiveExpiry))
+                return false;
+
             _expiryQueue.Enqueue(messageId, effectiveExpiry);
             return true;
         }

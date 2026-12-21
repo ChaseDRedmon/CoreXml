@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Xml.Dom;
 
 namespace System.Text.Xml.EInvoicing;
@@ -96,6 +97,39 @@ internal static class EInvoicingDecimalEngine
             else
             {
                 findings.Add(duplicateRuleId, EInvoicingSeverity.Error, $"{parentLocation}/{localName}", $"Duplicate '{localName}' element is not allowed.");
+            }
+        }
+
+        return value;
+    }
+
+    internal static string? GetSingleChildText(
+        XmlElementView parent,
+        string localName,
+        string namespaceUri,
+        string rootPath,
+        string containerName,
+        int containerIndex,
+        string duplicateRuleId,
+        FindingCollector findings,
+        out int count)
+    {
+        count = 0;
+        string? value = null;
+        foreach (XmlElementView child in parent.EnumerateElements(localName, namespaceUri))
+        {
+            count++;
+            if (count == 1)
+            {
+                value = child.GetInnerText().Trim();
+            }
+            else
+            {
+                findings.Add(
+                    duplicateRuleId,
+                    EInvoicingSeverity.Error,
+                    string.Create(CultureInfo.InvariantCulture, $"{rootPath}/{containerName}[{containerIndex}]/{localName}"),
+                    $"Duplicate '{localName}' element is not allowed.");
             }
         }
 

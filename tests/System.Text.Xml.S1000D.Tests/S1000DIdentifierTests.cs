@@ -37,6 +37,9 @@ public sealed class S1000DIdentifierTests
     [InlineData("DMC-../AAA-D00-00-00-00AA-041A-A")]
     [InlineData("DMC-S1000DBIKE-AAA-D00-00-00-00AA-041A-Z")] // invalid itemLocationCode
     [InlineData("DMC-S1000DBIKE-AAA-D00-00-00-00AA-041A-A\n_001-00")]
+    [InlineData("DMC-AEROX1-A-29-10-0000-01A-520A-A-T01A-EXTRA")] // overflow dash segments
+    [InlineData("DMC-S1000DBIKE-AAA-D00-00-00-00AA-041A-A_001-00_EN-US_EXTRA")] // overflow underscore groups
+    [InlineData("DMC-S1000DBIKE-AAA-D00-00-00-00AA-041A-A_001-00-01")] // overflow suffix dash parts
     public void DmcParser_rejects_malformed_or_traversing_inputs(string raw)
     {
         Assert.False(DmcParser.TryParse(raw, out _));
@@ -80,10 +83,18 @@ public sealed class S1000DIdentifierTests
     [InlineData("ICN-U8025-00536-0001-01.SVG")] // 4-digit issue rejected
     [InlineData("ICN-U8025-00536-001-00.SVG")] // security code 00 rejected
     [InlineData("ICN-U8025-../00536-001-01.SVG")]
+    [InlineData("ICN-S1000DBIKE-AAA-D000000-0-U8025-00536-A-001-01-EXTRA.SVG")] // overflow dash segments
     public void IcnParser_rejects_invalid_identifiers(string raw)
     {
         Assert.False(IcnParser.TryParse(raw, out _));
         Assert.Throws<S1000DException>(() => IcnParser.Parse(raw));
+    }
+
+    [Fact]
+    public void PmcParser_rejects_overflow_segments()
+    {
+        Assert.False(PmcParser.TryParse("PMC-S1000DBIKE-U8025-EPWG1-00-EXTRA", out _));
+        Assert.False(PmcParser.TryParse("PMC-S1000DBIKE-U8025-EPWG1-00_005-00_EN-US_EXTRA", out _));
     }
 
     [Fact]

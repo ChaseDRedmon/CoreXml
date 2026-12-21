@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Cryptography;
 using System.Text.Xml.Cryptography.XAdES;
 using System.Text.Xml.Dom;
@@ -254,23 +255,24 @@ public static class En16931Validator
                 break;
             }
 
-            string linePath = $"{rootPath}/{lineName}[{lineCount.ToString(CultureInfo.InvariantCulture)}]";
-            string? lineAmtText = EInvoicingDecimalEngine.GetSingleChildText(line, "LineExtensionAmount", cbc, linePath, "UBL-DUP-LINE", findings, out _);
-            string? qtyText = EInvoicingDecimalEngine.GetSingleChildText(line, qtyName, cbc, linePath, "UBL-DUP-LINE", findings, out _);
+            string? linePath = null;
+            string GetLinePath() => linePath ??= string.Create(CultureInfo.InvariantCulture, $"{rootPath}/{lineName}[{lineCount}]");
+            string? lineAmtText = EInvoicingDecimalEngine.GetSingleChildText(line, "LineExtensionAmount", cbc, rootPath, lineName, lineCount, "UBL-DUP-LINE", findings, out _);
+            string? qtyText = EInvoicingDecimalEngine.GetSingleChildText(line, qtyName, cbc, rootPath, lineName, lineCount, "UBL-DUP-LINE", findings, out _);
 
             if (!EInvoicingDecimalEngine.TryParseExactDecimal(qtyText, out _))
             {
-                findings.Add("BR-22", EInvoicingSeverity.Error, $"{linePath}/{qtyName}", $"Line quantity '{qtyText}' is not a valid decimal.");
+                findings.Add("BR-22", EInvoicingSeverity.Error, $"{GetLinePath()}/{qtyName}", $"Line quantity '{qtyText}' is not a valid decimal.");
             }
 
             if (!EInvoicingDecimalEngine.TryParseExactDecimal(lineAmtText, out decimal lineAmt))
             {
-                findings.Add("BR-24", EInvoicingSeverity.Error, $"{linePath}/LineExtensionAmount", $"Line net amount '{lineAmtText}' is not a valid decimal.");
+                findings.Add("BR-24", EInvoicingSeverity.Error, $"{GetLinePath()}/LineExtensionAmount", $"Line net amount '{lineAmtText}' is not a valid decimal.");
                 lineSumValid = false;
             }
             else if (!EInvoicingDecimalEngine.TryAdd(lineSum, lineAmt, out lineSum))
             {
-                findings.Add("BR-CO-10", EInvoicingSeverity.Error, $"{linePath}/LineExtensionAmount", "Sum of line net amounts overflowed decimal range.");
+                findings.Add("BR-CO-10", EInvoicingSeverity.Error, $"{GetLinePath()}/LineExtensionAmount", "Sum of line net amounts overflowed decimal range.");
                 lineSumValid = false;
             }
             else
@@ -278,14 +280,14 @@ public static class En16931Validator
                 string? catKey = ExtractUblLineTaxCategoryKey(line);
                 if (catKey is not null)
                 {
-                    decimal existing = categorySums.GetValueOrDefault(catKey);
-                    if (EInvoicingDecimalEngine.TryAdd(existing, lineAmt, out decimal updated))
+                    ref decimal existingRef = ref CollectionsMarshal.GetValueRefOrAddDefault(categorySums, catKey, out _);
+                    if (EInvoicingDecimalEngine.TryAdd(existingRef, lineAmt, out decimal updated))
                     {
-                        categorySums[catKey] = updated;
+                        existingRef = updated;
                     }
                     else
                     {
-                        findings.Add("BR-CO-17", EInvoicingSeverity.Error, linePath, "Tax category sum overflowed decimal range.");
+                        findings.Add("BR-CO-17", EInvoicingSeverity.Error, GetLinePath(), "Tax category sum overflowed decimal range.");
                     }
                 }
             }
