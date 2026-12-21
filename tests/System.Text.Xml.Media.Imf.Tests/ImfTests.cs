@@ -376,4 +376,40 @@ public sealed class ImfTests
             Directory.Delete(sibling, recursive: true);
         }
     }
+
+    [Fact]
+    public void IssueDate_UsesStrictXsdRulesAndNormalizesToUtc()
+    {
+        var expectedUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 10, TimeSpan.Zero);
+        foreach (string valid in new[]
+        {
+            "2026-01-01T00:00:10Z",
+            "2026-01-01T02:00:10+02:00",
+            "2026-01-01T00:00:10",
+            " 2026-01-01T00:00:10Z ",
+        })
+        {
+            byte[] xml = Encoding.UTF8.GetBytes($"<PackingList xmlns=\"http://www.smpte-ra.org/schemas/2067-2/2020/PKL\"><Id>urn:uuid:1</Id><IssueDate>{valid}</IssueDate><AssetList/></PackingList>");
+            ImfPackingList pkl = ImfPackageReader.ReadPackingList(xml);
+            Assert.Equal(expectedUtc, pkl.IssueDate);
+            Assert.Equal(TimeSpan.Zero, pkl.IssueDate!.Value.Offset);
+        }
+
+        byte[] fracXml = Encoding.UTF8.GetBytes("<PackingList xmlns=\"http://www.smpte-ra.org/schemas/2067-2/2020/PKL\"><Id>urn:uuid:1</Id><IssueDate>2026-01-01T00:00:10.1234567Z</IssueDate><AssetList/></PackingList>");
+        Assert.Equal(expectedUtc.AddTicks(1234567), ImfPackageReader.ReadPackingList(fracXml).IssueDate);
+
+        foreach (string bad in new[]
+        {
+            "2024/01/02 12:00:00",
+            "Jan 2, 2024",
+            "2024-01-02 12:00:00",
+            "2024-01-02 12:00:00Z",
+            "02/01/2024",
+            "Mon, 02 Jan 2024 12:00:00 GMT",
+        })
+        {
+            byte[] xml = Encoding.UTF8.GetBytes($"<PackingList xmlns=\"http://www.smpte-ra.org/schemas/2067-2/2020/PKL\"><Id>urn:uuid:1</Id><IssueDate>{bad}</IssueDate><AssetList/></PackingList>");
+            Assert.Null(ImfPackageReader.ReadPackingList(xml).IssueDate);
+        }
+    }
 }

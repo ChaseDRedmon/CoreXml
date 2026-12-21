@@ -97,10 +97,22 @@ internal static class BroadcastXmlHelper
             ? Encoding.UTF8.GetString(uri)
             : fallback;
 
-    public static DateTimeOffset? ParseOptionalDateTimeOffset(string? v) =>
-        !string.IsNullOrWhiteSpace(v) && DateTimeOffset.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto)
-            ? dto
-            : null;
+    public static DateTimeOffset? ParseOptionalDateTimeOffset(string? v)
+    {
+        if (string.IsNullOrEmpty(v))
+            return null;
+
+        ReadOnlySpan<char> trimmed = v.AsSpan().Trim(" \t\r\n");
+        if (!XmlScalar.TryParseDateTimeOffset(trimmed, out DateTimeOffset dto))
+            return null;
+
+        // Preserve AssumeUniversal | AdjustToUniversal semantics across host timezones.
+        bool hasZone = trimmed[^1] is 'Z' or 'z' ||
+            (trimmed.Length >= 6 && trimmed[^6] is '+' or '-' && trimmed[^3] == ':');
+        return hasZone
+            ? dto.ToUniversalTime()
+            : new DateTimeOffset(DateTime.SpecifyKind(dto.DateTime, DateTimeKind.Utc));
+    }
 
     public static string FormatTimestamp(DateTimeOffset dto) =>
         dto.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture);

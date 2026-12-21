@@ -512,6 +512,58 @@ public static class XmlScalar
         return ulong.TryParse(lexical, NumberStyles.None, CultureInfo.InvariantCulture, out value);
     }
 
+    /// <summary>
+    /// Parses a strict, timezone-free four-digit Gregorian XSD <c>xs:date</c> lexical value
+    /// (<c>YYYY-MM-DD</c>, years <c>0001</c> through <c>9999</c>) into a <see cref="DateOnly"/> from UTF-8 bytes.
+    /// Negative years, years with more than four digits, and timezone suffixes are rejected.
+    /// </summary>
+    public static bool TryParseDateOnly(ReadOnlySpan<byte> utf8Lexical, out DateOnly value)
+    {
+        if (utf8Lexical.Length != 10 || utf8Lexical[4] != (byte)'-' || utf8Lexical[7] != (byte)'-')
+        {
+            value = default;
+            return false;
+        }
+
+        int year = ParseAsciiDigits(utf8Lexical, 0, 4);
+        int month = ParseAsciiDigits(utf8Lexical, 5, 2);
+        int day = ParseAsciiDigits(utf8Lexical, 8, 2);
+        if (year < 1 || month is < 1 or > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
+        {
+            value = default;
+            return false;
+        }
+
+        value = new DateOnly(year, month, day);
+        return true;
+    }
+
+    /// <summary>
+    /// Parses a strict, timezone-free four-digit Gregorian XSD <c>xs:date</c> lexical value
+    /// (<c>YYYY-MM-DD</c>, years <c>0001</c> through <c>9999</c>) into a <see cref="DateOnly"/> from characters.
+    /// Negative years, years with more than four digits, and timezone suffixes are rejected.
+    /// </summary>
+    public static bool TryParseDateOnly(ReadOnlySpan<char> lexical, out DateOnly value)
+    {
+        if (lexical.Length != 10 || lexical[4] != '-' || lexical[7] != '-')
+        {
+            value = default;
+            return false;
+        }
+
+        int year = ParseAsciiDigits(lexical, 0, 4);
+        int month = ParseAsciiDigits(lexical, 5, 2);
+        int day = ParseAsciiDigits(lexical, 8, 2);
+        if (year < 1 || month is < 1 or > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
+        {
+            value = default;
+            return false;
+        }
+
+        value = new DateOnly(year, month, day);
+        return true;
+    }
+
     /// <summary>Parses an XSD calendar/timestamp lexical value into a <see cref="DateTimeOffset"/> from UTF-8 bytes.</summary>
     public static bool TryParseDateTimeOffset(ReadOnlySpan<byte> utf8Lexical, out DateTimeOffset value) =>
         ScalarCalendar.TryParseDateTimeOffsetUtf8(utf8Lexical, out value);
@@ -541,6 +593,32 @@ public static class XmlScalar
             if (rented is not null)
                 ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    private static int ParseAsciiDigits(ReadOnlySpan<byte> span, int start, int count)
+    {
+        int value = 0;
+        for (int i = 0; i < count; i++)
+        {
+            uint digit = (uint)(span[start + i] - (byte)'0');
+            if (digit > 9)
+                return -1;
+            value = value * 10 + (int)digit;
+        }
+        return value;
+    }
+
+    private static int ParseAsciiDigits(ReadOnlySpan<char> span, int start, int count)
+    {
+        int value = 0;
+        for (int i = 0; i < count; i++)
+        {
+            uint digit = (uint)(span[start + i] - '0');
+            if (digit > 9)
+                return -1;
+            value = value * 10 + (int)digit;
+        }
+        return value;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

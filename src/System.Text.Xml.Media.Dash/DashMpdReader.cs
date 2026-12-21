@@ -512,9 +512,27 @@ public static class DashMpdReader
         throw new DashException("DASH_INVALID_ATTR", $"Invalid boolean attribute value '{value}'.");
     }
 
+    internal static bool TryParseTimestampUtc(ReadOnlySpan<char> raw, out DateTimeOffset value)
+    {
+        ReadOnlySpan<char> trimmed = raw.Trim(" \t\r\n");
+        if (!XmlScalar.TryParseDateTimeOffset(trimmed, out DateTimeOffset dto))
+        {
+            value = default;
+            return false;
+        }
+
+        // Preserve AssumeUniversal | AdjustToUniversal semantics across host timezones.
+        bool hasZone = trimmed[^1] is 'Z' or 'z' ||
+            (trimmed.Length >= 6 && trimmed[^6] is '+' or '-' && trimmed[^3] == ':');
+        value = hasZone
+            ? dto.ToUniversalTime()
+            : new DateTimeOffset(DateTime.SpecifyKind(dto.DateTime, DateTimeKind.Utc));
+        return true;
+    }
+
     private static DateTimeOffset ParseDateTimeOffset(string value, string attrName)
     {
-        if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto))
+        if (!TryParseTimestampUtc(value.AsSpan(), out DateTimeOffset dto))
             throw new DashException("DASH_INVALID_ATTR", $"Invalid ISO 8601 timestamp '{value}' for attribute '{attrName}'.");
         return dto;
     }

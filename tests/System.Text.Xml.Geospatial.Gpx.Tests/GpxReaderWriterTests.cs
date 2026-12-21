@@ -232,4 +232,40 @@ public sealed class GpxReaderWriterTests
         GpxDocument doc = GpxReader.Read(sb.ToString(), new GpxOptions { MaxDepth = 100 });
         Assert.NotNull(doc.Extensions);
     }
+
+    [Fact]
+    public void Read_TimestampParsing_UsesStrictXsdRulesAndNormalizesToUtc()
+    {
+        var expectedUtc = new DateTimeOffset(2026, 5, 1, 8, 0, 0, TimeSpan.Zero);
+        foreach (string valid in new[]
+        {
+            "2026-05-01T08:00:00Z",
+            "2026-05-01T10:00:00+02:00",
+            "2026-05-01T08:00:00",
+            " 2026-05-01T08:00:00Z ",
+        })
+        {
+            string xml = $"<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><metadata><time>{valid}</time></metadata></gpx>";
+            GpxDocument doc = GpxReader.Read(xml);
+            Assert.Equal(expectedUtc, doc.Metadata!.Time);
+            Assert.Equal(TimeSpan.Zero, doc.Metadata.Time!.Value.Offset);
+        }
+
+        GpxDocument frac = GpxReader.Read("<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"><time>2026-05-01T08:00:00.1234567Z</time></wpt></gpx>");
+        Assert.Equal(expectedUtc.AddTicks(1234567), frac.Waypoints[0].Time);
+
+        foreach (string bad in new[]
+        {
+            "2024/01/02 12:00:00",
+            "Jan 2, 2024",
+            "2024-01-02 12:00:00",
+            "2024-01-02 12:00:00Z",
+            "02/01/2024",
+            "Mon, 02 Jan 2024 12:00:00 GMT",
+        })
+        {
+            string xml = $"<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"><time>{bad}</time></wpt></gpx>";
+            Assert.Equal(GpxFailureKind.InvalidValue, Assert.Throws<GpxException>(() => GpxReader.Read(xml)).FailureKind);
+        }
+    }
 }

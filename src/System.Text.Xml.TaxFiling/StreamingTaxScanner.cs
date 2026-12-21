@@ -272,18 +272,7 @@ internal static class StreamingTaxScanner
     internal static bool IsIsoDateUtf8(ReadOnlySpan<byte> utf8)
     {
         utf8 = TrimAsciiWhitespace(utf8);
-        if (utf8.Length != 10 || utf8[4] != (byte)'-' || utf8[7] != (byte)'-')
-            return false;
-
-        Span<char> chars = stackalloc char[10];
-        for (int i = 0; i < 10; i++)
-        {
-            byte b = utf8[i];
-            if (b >= 0x80) return false;
-            chars[i] = (char)b;
-        }
-
-        return DateOnly.TryParseExact(chars, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+        return XmlScalar.TryParseDateOnly(utf8, out _);
     }
 
     internal static bool IsAsciiUpperLetters(ReadOnlySpan<byte> utf8, int exactLength)

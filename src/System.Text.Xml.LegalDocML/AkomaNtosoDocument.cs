@@ -229,7 +229,7 @@ public sealed class AkomaNtosoProvision
         if (periodDates is not null && periodDates.TryGetValue(key, out DateOnly mapped))
             return mapped;
 
-        return DateOnly.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly direct)
+        return XmlScalar.TryParseDateOnly(key.AsSpan(), out DateOnly direct)
             ? direct
             : null;
     }
@@ -376,7 +376,8 @@ public sealed class AkomaNtosoDocument
                         string? eid = ev.GetAttribute("eId");
                         string? dateText = ev.GetAttribute("date");
                         if (!string.IsNullOrEmpty(eid) &&
-                            DateOnly.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly d))
+                            dateText is not null &&
+                            XmlScalar.TryParseDateOnly(dateText.AsSpan(), out DateOnly d))
                         {
                             if (!periodDates.TryAdd(eid, d))
                                 diagnostics.Add(new AkomaNtosoDiagnostic("AKN-DUP-EVENT", $"/meta/lifecycle/eventRef[@eId='{eid}']", $"Duplicate eventRef eId '{eid}'."));

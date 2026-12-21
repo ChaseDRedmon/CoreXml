@@ -16,6 +16,9 @@ public sealed class LegalDocMLTests
         Assert.Equal("2024-01-15", work.Date);
         Assert.Equal("101", work.Number);
 
+        FrbrUri leapWork = FrbrUri.Parse("/akn/us/act/2024-02-29/1");
+        Assert.Equal("2024-02-29", leapWork.Date);
+
         FrbrUri manif = FrbrUri.Parse("/akn/eu/directive/sub/ep/2025-05-01/42/eng@2026-01-01.xml~sec_1");
         Assert.Equal(FrbrLevel.Manifestation, manif.Level);
         Assert.Equal("sub", manif.Subtype);
@@ -33,6 +36,8 @@ public sealed class LegalDocMLTests
     [InlineData("file:///etc/passwd")]
     [InlineData("/akn/us/act/../2024/1")]
     [InlineData("/akn/us/act/2024-99-99/1")]
+    [InlineData("/akn/us/act/2025-02-29/1")]
+    [InlineData("/akn/us/act/2024-01-15Z/1")]
     [InlineData("/akn/us/act/2024/1/en@2024")]
     [InlineData("/akn/us/act/2024/1\n")]
     [InlineData("/akn/us/act/2024/1/eng@2025.xml~sec$bad")]

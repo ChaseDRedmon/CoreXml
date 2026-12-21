@@ -679,8 +679,17 @@ public static class ImfPackageReader
             ? r
             : throw new ImfException("IMF_INVALID_LONG", $"Invalid long '{v}' for '{name}'.");
 
-    private static DateTimeOffset? ParseDate(string v) =>
-        DateTimeOffset.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset dto)
-            ? dto
-            : null;
+    private static DateTimeOffset? ParseDate(string v)
+    {
+        ReadOnlySpan<char> trimmed = v.AsSpan().Trim(" \t\r\n");
+        if (!XmlScalar.TryParseDateTimeOffset(trimmed, out DateTimeOffset dto))
+            return null;
+
+        // Preserve AssumeUniversal | AdjustToUniversal semantics across host timezones.
+        bool hasZone = trimmed[^1] is 'Z' or 'z' ||
+            (trimmed.Length >= 6 && trimmed[^6] is '+' or '-' && trimmed[^3] == ':');
+        return hasZone
+            ? dto.ToUniversalTime()
+            : new DateTimeOffset(DateTime.SpecifyKind(dto.DateTime, DateTimeKind.Utc));
+    }
 }
