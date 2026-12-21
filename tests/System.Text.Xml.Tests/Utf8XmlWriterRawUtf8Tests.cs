@@ -230,7 +230,7 @@ public sealed class Utf8XmlWriterRawUtf8Tests
         using (var w = new Utf8XmlWriter(depthFail, maxDepth: 2, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 4096))
         {
             w.StartElement("root");
-            Assert.Throws<InvalidOperationException>(() => w.WriteRawUtf8("<a><b/></a>"u8));
+            Assert.Throws<XmlProcessingException>(() => w.WriteRawUtf8("<a><b/></a>"u8));
         }
 
         // Attribute quota: maxAttributes=1 rejects 2 attributes.
@@ -238,7 +238,7 @@ public sealed class Utf8XmlWriterRawUtf8Tests
         using (var w = new Utf8XmlWriter(attrFail, maxDepth: 8, maxNameLength: 64, maxAttributes: 1, maxDocumentBytes: 4096))
         {
             w.StartElement("root");
-            Assert.Throws<InvalidOperationException>(() => w.WriteRawUtf8("<a x=\"1\" y=\"2\"/>"u8));
+            Assert.Throws<XmlProcessingException>(() => w.WriteRawUtf8("<a x=\"1\" y=\"2\"/>"u8));
         }
 
         // Name length quota (UTF-16 code units): 4-char multi-byte name fits maxNameLength=4, 5-char fails.
@@ -257,7 +257,7 @@ public sealed class Utf8XmlWriterRawUtf8Tests
         using (var w = new Utf8XmlWriter(nameFail, maxDepth: 8, maxNameLength: 4, maxAttributes: 8, maxDocumentBytes: 4096))
         {
             w.StartElement("root");
-            Assert.Throws<InvalidOperationException>(() => w.WriteRawUtf8("<abcde/>"u8));
+            Assert.Throws<XmlProcessingException>(() => w.WriteRawUtf8("<abcde/>"u8));
         }
 
         // Document byte quota: rejects oversized fragment before writing anything to sink.
@@ -266,7 +266,7 @@ public sealed class Utf8XmlWriterRawUtf8Tests
         {
             w.StartElement("root");
             int before = bytesFail.WrittenCount;
-            Assert.Throws<InvalidOperationException>(() => w.WriteRawUtf8("<child>0123456789</child>"u8));
+            Assert.Throws<XmlProcessingException>(() => w.WriteRawUtf8("<child>0123456789</child>"u8));
             Assert.Equal(before, bytesFail.WrittenCount);
         }
     }
@@ -302,14 +302,14 @@ public sealed class Utf8XmlWriterRawUtf8Tests
         using (var w = new Utf8XmlWriter(failRegular, maxDepth: 8, maxNameLength: 64, maxAttributes: 0, maxDocumentBytes: 4096, namespaceMode: true))
         {
             w.StartElement("root");
-            Assert.Throws<InvalidOperationException>(() => w.WriteRawUtf8("<a x=\"1\"/>"u8));
+            Assert.Throws<XmlProcessingException>(() => w.WriteRawUtf8("<a x=\"1\"/>"u8));
         }
 
         var failXmlns = new ArrayBufferWriter<byte>();
         using (var w = new Utf8XmlWriter(failXmlns, maxDepth: 8, maxNameLength: 64, maxAttributes: 0, maxDocumentBytes: 4096, namespaceMode: true))
         {
             w.StartElement("root");
-            Assert.Throws<InvalidOperationException>(() => w.WriteRawUtf8("<a xmlns=\"urn:1\"/>"u8));
+            Assert.Throws<XmlProcessingException>(() => w.WriteRawUtf8("<a xmlns=\"urn:1\"/>"u8));
         }
     }
 

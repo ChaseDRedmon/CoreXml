@@ -346,7 +346,7 @@ public sealed class P27Batch3PrimitivesTests
             writer.StartElement("a:root");
             writer.Attribute("xmlns:a", "urn:a");
             writer.Attribute("xmlns:b", "urn:b");
-            Assert.Throws<InvalidOperationException>(() => writer.Attribute("id", "1"));
+            Assert.Throws<XmlProcessingException>(() => writer.Attribute("id", "1"));
         }
 
         // Independent budgets: MaxAttributes = 2, MaxNamespaceDeclarations = 3 allows 3 xmlns + 2 regular attributes
@@ -379,7 +379,7 @@ public sealed class P27Batch3PrimitivesTests
             writer.Reset(sink);
             writer.StartElement("a:root");
             writer.Attribute("xmlns:a", "urn:a");
-            Assert.Throws<InvalidOperationException>(() =>
+            Assert.Throws<XmlProcessingException>(() =>
                 writer.WriteRawUtf8("<a:child xmlns:d=\"urn:d\" xmlns:e=\"urn:e\" xmlns:f=\"urn:f\" xmlns:g=\"urn:g\"/>"u8));
 
             // Reset retains independent budgets and rejects 4th namespace declaration
@@ -389,7 +389,7 @@ public sealed class P27Batch3PrimitivesTests
             writer.Attribute("xmlns:a", "urn:a");
             writer.Attribute("xmlns:b", "urn:b");
             writer.Attribute("xmlns:c", "urn:c");
-            Assert.Throws<InvalidOperationException>(() => writer.Attribute("xmlns:d", "urn:d"));
+            Assert.Throws<XmlProcessingException>(() => writer.Attribute("xmlns:d", "urn:d"));
 
             // Reset also rejects 3rd regular attribute while namespace budget has room
             sink.Reset();
@@ -398,7 +398,7 @@ public sealed class P27Batch3PrimitivesTests
             writer.Attribute("xmlns:a", "urn:a");
             writer.Attribute("x", "1");
             writer.Attribute("y", "2");
-            Assert.Throws<InvalidOperationException>(() => writer.Attribute("z", "3"));
+            Assert.Throws<XmlProcessingException>(() => writer.Attribute("z", "3"));
         }
 
         // Verify Utf8XmlStreamWriter propagates MaxNamespaceDeclarations too

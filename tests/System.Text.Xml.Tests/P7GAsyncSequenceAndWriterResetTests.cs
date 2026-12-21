@@ -507,7 +507,7 @@ namespace System.Text.Xml.Tests
             var sink4 = new ArrayBufferWriter<byte>();
             writer.Reset(sink4);
             writer.StartElement("clean");
-            Assert.Throws<InvalidOperationException>(() => writer.Attribute("a", "1"));
+            Assert.Throws<XmlProcessingException>(() => writer.Attribute("a", "1"));
 
             // Recover with NamespaceMode=true and verify previous prefix 'p' from doc1 did NOT leak
             var sink5 = new ArrayBufferWriter<byte>();

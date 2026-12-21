@@ -272,7 +272,7 @@ public sealed class FifthEditionBase64ContentTests
         var rejected = new CoreUtf8XmlWriter(limited, maxDocumentBytes: budget, base64Content: true);
         rejected.WriteStartElement("r");
         rejected.WriteBase64(bytes, 0, length);
-        Assert.Throws<InvalidOperationException>(() => rejected.WriteEndElement());
+        Assert.Throws<XmlProcessingException>(() => rejected.WriteEndElement());
         Assert.True(limited.Buffer.WrittenCount <= budget);
         AssertFaulted(rejected, limited);
     }

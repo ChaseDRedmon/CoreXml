@@ -45,7 +45,10 @@ public sealed class Utf8StreamWriterBoundaryTests
 
         if (oneByteShort)
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(Operation);
+            if (documentQuota)
+                await Assert.ThrowsAsync<XmlProcessingException>(Operation);
+            else
+                await Assert.ThrowsAsync<InvalidOperationException>(Operation);
             Assert.Equal("<r"u8.ToArray(), stream.ToArray());
         }
         else
@@ -78,7 +81,7 @@ public sealed class Utf8StreamWriterBoundaryTests
 
         if (oneByteShort)
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.AttributeAsync("a", Value).AsTask());
+            await Assert.ThrowsAsync<XmlProcessingException>(() => writer.AttributeAsync("a", Value).AsTask());
             Assert.Equal("<r>"u8.ToArray(), stream.ToArray());
             Assert.Equal(3L, writer.BytesWritten);
         }
@@ -119,7 +122,10 @@ public sealed class Utf8StreamWriterBoundaryTests
 
         if (oneByteShort)
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.TextAsync("é").AsTask());
+            if (documentQuota)
+                await Assert.ThrowsAsync<XmlProcessingException>(() => writer.TextAsync("é").AsTask());
+            else
+                await Assert.ThrowsAsync<InvalidOperationException>(() => writer.TextAsync("é").AsTask());
             Assert.Equal("<r>"u8.ToArray(), stream.ToArray());
         }
         else

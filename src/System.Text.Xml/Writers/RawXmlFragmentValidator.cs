@@ -34,7 +34,7 @@ internal sealed class RawXmlFragmentValidator : IDisposable
     internal void Charge(long units)
     {
         if (units < 0 || units > _remainingWork)
-            ThrowHelper.ThrowInvalidOperationException("Raw XML validation work quota exceeded.");
+            ThrowHelper.ThrowXmlProcessingException("Raw XML validation work quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
         _remainingWork -= (int)units;
     }
 
@@ -48,7 +48,7 @@ internal sealed class RawXmlFragmentValidator : IDisposable
     private static void CheckBindingCount(Utf8XmlNamespaceScope scope)
     {
         if (scope.RawBindingCount > MaxBindings)
-            ThrowHelper.ThrowInvalidOperationException("Raw XML namespace binding quota exceeded.");
+            ThrowHelper.ThrowXmlProcessingException("Raw XML namespace binding quota exceeded.", XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
     }
 
     internal void Validate(string content, Utf8XmlNamespaceScope scope, int bracketSuffix,
@@ -117,16 +117,17 @@ internal sealed class RawXmlFragmentValidator : IDisposable
                 continue;
             }
             if (closed) InvalidFragment();
-            if (reader.Name.Length > maxNameLength ||
-                (reader.NodeType == CoreXmlNodeType.Element && reader.AttributeCount > maxAttributes))
-                ThrowHelper.ThrowInvalidOperationException("Raw XML fragment name or attribute quota exceeded.");
+            if (reader.Name.Length > maxNameLength)
+                ThrowHelper.ThrowXmlProcessingException("Raw XML fragment name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
+            if (reader.NodeType == CoreXmlNodeType.Element && reader.AttributeCount > maxAttributes)
+                ThrowHelper.ThrowAttributeQuotaExceeded();
             if (reader.NodeType == CoreXmlNodeType.Element)
             {
                 for (int i = 0; i < reader.AttributeCount; i++)
                 {
                     reader.MoveToAttribute(i);
                     if (reader.Name.Length > maxNameLength)
-                        ThrowHelper.ThrowInvalidOperationException("Raw XML fragment attribute name quota exceeded.");
+                        ThrowHelper.ThrowXmlProcessingException("Raw XML fragment attribute name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
                 }
                 reader.MoveToElement();
             }
@@ -173,7 +174,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ContextLimit() =>
-        ThrowHelper.ThrowInvalidOperationException("Raw XML escaped namespace context quota exceeded.");
+        ThrowHelper.ThrowXmlProcessingException("Raw XML escaped namespace context quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -277,13 +278,13 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                         case XmlTokenType.StartElement:
                         {
                             if (remainingDepth == 0)
-                                ThrowHelper.ThrowInvalidOperationException("Element depth quota exceeded.");
+                                ThrowHelper.ThrowElementDepthQuotaExceeded();
 
                             if (resolver is null)
                             {
                                 ReadOnlySpan<byte> name = reader.NameSpan;
                                 if (ExceedsUtf16NameLength(name, maxNameLength))
-                                    ThrowHelper.ThrowInvalidOperationException("Raw XML fragment name length quota exceeded.");
+                                    ThrowHelper.ThrowXmlProcessingException("Raw XML fragment name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
                                 if (name.IndexOf((byte)':') >= 0)
                                     InvalidFragment();
                                 hasToken = reader.Read();
@@ -295,11 +296,11 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                                 openDepth++;
 
                                 if (ExceedsUtf16NameLength(startTag.ElementNameUtf8, maxNameLength))
-                                    ThrowHelper.ThrowInvalidOperationException("Raw XML fragment name length quota exceeded.");
+                                    ThrowHelper.ThrowXmlProcessingException("Raw XML fragment name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
                                 for (int i = 0; i < startTag.AttributeCount; i++)
                                 {
                                     if (ExceedsUtf16NameLength(startTag.GetAttributeNameUtf8(i), maxNameLength))
-                                        ThrowHelper.ThrowInvalidOperationException("Raw XML fragment attribute name length quota exceeded.");
+                                        ThrowHelper.ThrowXmlProcessingException("Raw XML fragment attribute name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
                                 }
                                 hasToken = true;
                             }
@@ -310,7 +311,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                         {
                             ReadOnlySpan<byte> attrName = reader.NameSpan;
                             if (ExceedsUtf16NameLength(attrName, maxNameLength))
-                                ThrowHelper.ThrowInvalidOperationException("Raw XML fragment attribute name length quota exceeded.");
+                                ThrowHelper.ThrowXmlProcessingException("Raw XML fragment attribute name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
                             if (attrName.IndexOf((byte)':') >= 0)
                                 InvalidFragment();
                             break;
@@ -334,7 +335,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                             if (!lexicalMode)
                                 ThrowHelper.ThrowInvalidOperationException("Lexical mode is required for comments, processing instructions, or CDATA in raw XML fragments.");
                             if (ExceedsUtf16NameLength(reader.NameSpan, maxNameLength))
-                                ThrowHelper.ThrowInvalidOperationException("Raw XML fragment processing instruction target length quota exceeded.");
+                                ThrowHelper.ThrowXmlProcessingException("Raw XML fragment processing instruction target length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
                             if (reader.NameSpan.IndexOf((byte)':') >= 0)
                                 InvalidFragment();
                             break;
@@ -348,14 +349,6 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                 }
 
                 completed = openDepth == 0;
-            }
-            catch (XmlProcessingException ex) when (ex.FailureKind is
-                XmlProcessingFailureKind.MaxDepthExceeded or
-                XmlProcessingFailureKind.MaxAttributesExceeded or
-                XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded or
-                XmlProcessingFailureKind.MaxNameLengthExceeded)
-            {
-                ThrowHelper.ThrowInvalidOperationException(ex.Message);
             }
             catch (FormatException ex)
             {

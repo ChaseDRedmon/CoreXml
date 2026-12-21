@@ -241,7 +241,7 @@ public sealed class FifthEditionXmlWriterTests
         var writer = new CoreUtf8XmlWriter(sink, depth, name, attributes, bytes);
         // Error categories differ between unsupported, argument and structural failures.
         var error = Xunit.Record.Exception(() => operation(writer));
-        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
+        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException or XmlProcessingException,
             $"Expected a contract rejection, got {error?.GetType().FullName ?? "no exception"}.");
         Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         byte[] before = sink.WrittenSpan.ToArray();

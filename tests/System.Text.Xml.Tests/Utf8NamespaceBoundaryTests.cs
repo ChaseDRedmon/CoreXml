@@ -72,7 +72,7 @@ public sealed class Utf8NamespaceBoundaryTests
         Assert.True(native.Read()); Assert.Equal("u", native.NamespaceURI); Assert.Equal("&", native.GetAttribute("a", "u"));
         sink = new(); w = new W(sink, 8, 64, 2, Encoding.UTF8.GetByteCount(wire) - 1, namespaceMode: true);
         w.StartElement("p:r"); w.Attribute("xmlns:p", "u");
-        Assert.Throws<InvalidOperationException>(() => w.Attribute("p:a", "&")); Assert.Empty(sink.WrittenSpan.ToArray());
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => w.Attribute("p:a", "&")); Assert.Empty(sink.WrittenSpan.ToArray());
     }
 
     [Theory]

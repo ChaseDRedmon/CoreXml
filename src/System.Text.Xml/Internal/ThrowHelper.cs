@@ -67,6 +67,11 @@ internal static class ThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowXmlProcessingException(string message, XmlProcessingFailureKind failureKind) =>
+        throw new XmlProcessingException(message, failureKind);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowXmlProcessingException(string message, Exception? innerException, int lineNumber = 0, int linePosition = 0, string? sourceUri = null) =>
         throw new XmlProcessingException(message, innerException, lineNumber, linePosition, sourceUri);
 
@@ -124,17 +129,17 @@ internal static class ThrowHelper
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowElementDepthQuotaExceeded() =>
-        throw new InvalidOperationException("Element depth quota exceeded.");
+        throw new XmlProcessingException("Element depth quota exceeded.", XmlProcessingFailureKind.MaxDepthExceeded);
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowAttributeQuotaExceeded() =>
-        throw new InvalidOperationException("Attribute quota exceeded.");
+        throw new XmlProcessingException("Attribute quota exceeded.", XmlProcessingFailureKind.MaxAttributesExceeded);
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowNamespaceDeclarationQuotaExceeded() =>
-        throw new InvalidOperationException("Namespace declaration quota exceeded.");
+        throw new XmlProcessingException("Namespace declaration quota exceeded.", XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]

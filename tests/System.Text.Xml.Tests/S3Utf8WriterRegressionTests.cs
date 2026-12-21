@@ -226,7 +226,7 @@ public sealed class S3Utf8WriterRegressionTests
         writer.StartElement("r");
         byte[] before = sink.WrittenSpan.ToArray();
 
-        Assert.Throws<InvalidOperationException>(() => writer.TextUtf8("abc"u8));
+        Assert.Throws<XmlProcessingException>(() => writer.TextUtf8("abc"u8));
         Assert.Equal(before, sink.WrittenSpan.ToArray());
         Assert.DoesNotContain((byte)'>', sink.WrittenSpan.ToArray());
     }
@@ -681,7 +681,7 @@ public sealed class S3Utf8WriterRegressionTests
             var over = new Utf8XmlWriter(overSink, 8, 64, 8, maxDocumentBytes: 5, namespaceMode: namespaceMode);
             over.StartElement("r");
             byte[] before = overSink.WrittenSpan.ToArray();
-            Assert.Throws<InvalidOperationException>(() => over.TextUtf8("abc"u8));
+            Assert.Throws<XmlProcessingException>(() => over.TextUtf8("abc"u8));
             Assert.Equal(before, overSink.WrittenSpan.ToArray());
             Assert.DoesNotContain((byte)'>', overSink.WrittenSpan.ToArray());
         }
@@ -699,7 +699,7 @@ public sealed class S3Utf8WriterRegressionTests
             over.StartElement("r");
             over.Text("");
             byte[] before = overSink.WrittenSpan.ToArray();
-            Assert.Throws<InvalidOperationException>(() => over.TextUtf8("abc"u8));
+            Assert.Throws<XmlProcessingException>(() => over.TextUtf8("abc"u8));
             Assert.Equal(before, overSink.WrittenSpan.ToArray());
         }
 
@@ -707,7 +707,7 @@ public sealed class S3Utf8WriterRegressionTests
         var escTextSink = new ArrayBufferWriter<byte>();
         var escTextWriter = new Utf8XmlWriter(escTextSink, 8, 64, 8, maxDocumentBytes: 7, namespaceMode: namespaceMode);
         escTextWriter.StartElement("r");
-        Assert.Throws<InvalidOperationException>(() => escTextWriter.TextUtf8("&"u8));
+        Assert.Throws<XmlProcessingException>(() => escTextWriter.TextUtf8("&"u8));
 
         // AttributeUtf8 exact quota: "<r a=\"xy\"/>" = 11 bytes.
         var attrFitSink = new ArrayBufferWriter<byte>();
@@ -721,7 +721,7 @@ public sealed class S3Utf8WriterRegressionTests
         var attrOverSink = new ArrayBufferWriter<byte>();
         var attrOver = new Utf8XmlWriter(attrOverSink, 8, 64, 8, maxDocumentBytes: 10, namespaceMode: namespaceMode);
         attrOver.StartElement("r");
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<XmlProcessingException>(() =>
         {
             attrOver.AttributeUtf8("a", "xy"u8);
             attrOver.EndElement();
@@ -731,7 +731,7 @@ public sealed class S3Utf8WriterRegressionTests
         var attrEscSink = new ArrayBufferWriter<byte>();
         var attrEsc = new Utf8XmlWriter(attrEscSink, 8, 64, 8, maxDocumentBytes: 11, namespaceMode: namespaceMode);
         attrEsc.StartElement("r");
-        Assert.Throws<InvalidOperationException>(() => attrEsc.AttributeUtf8("a", "&"u8));
+        Assert.Throws<XmlProcessingException>(() => attrEsc.AttributeUtf8("a", "&"u8));
         if (namespaceMode) Assert.Empty(attrEscSink.WrittenSpan.ToArray());
     }
 

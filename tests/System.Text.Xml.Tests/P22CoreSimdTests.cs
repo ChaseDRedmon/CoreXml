@@ -177,7 +177,7 @@ public sealed class P22CoreSimdTests
         using (var writer = new Utf8XmlWriter(sink1, new XmlWriterOptions { MaxDocumentBytes = 300 }))
         {
             writer.StartElement("Root");
-            Assert.Throws<InvalidOperationException>(() => writer.Text(new string('x', 500)));
+            Assert.Throws<XmlProcessingException>(() => writer.Text(new string('x', 500)));
         }
 
         // Also cover WriteEscaped multi-chunk fused path (> 1024 chars).
@@ -185,7 +185,7 @@ public sealed class P22CoreSimdTests
         using (var writer = new Utf8XmlWriter(sink2, new XmlWriterOptions { MaxDocumentBytes = 1500 }))
         {
             writer.StartElement("Root");
-            Assert.Throws<InvalidOperationException>(() => writer.Text(new string('x', 2000)));
+            Assert.Throws<XmlProcessingException>(() => writer.Text(new string('x', 2000)));
         }
     }
 

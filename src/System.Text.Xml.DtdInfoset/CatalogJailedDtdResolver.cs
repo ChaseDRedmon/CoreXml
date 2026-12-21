@@ -376,7 +376,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
             writer.Complete();
             return bufferWriter.ToArray();
         }
-        catch (Exception ex) when (DtdInfosetReader.IsWriterByteQuotaExceeded(ex))
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
             throw new XmlCatalogException(
                 "Synthesized XML catalog exceeds MaxCatalogBytes.",
