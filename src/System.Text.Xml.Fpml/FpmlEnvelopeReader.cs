@@ -674,7 +674,7 @@ public static class FpmlEnvelopeReader
                         if (!FpmlGuards.IsValidLexicalDecimal(trimmedRate))
                             throw new FpmlException(FpmlFailureKind.InvalidDecimal, "STX_FPML_BAD_RATE", $"Invalid decimal rate '{trimmedRate}'.");
                         rawRate = trimmedRate;
-                        if (FpmlGuards.TryParseExactDecimal(trimmedRate, out decimal parsedRate))
+                        if (XmlScalar.TryParseExactDecimal(trimmedRate, allowExponent: true, out decimal parsedRate))
                             rate = parsedRate;
                         break;
                     case "floatingRateIndex":
@@ -735,7 +735,7 @@ public static class FpmlEnvelopeReader
                     if (!FpmlGuards.IsValidLexicalDecimal(trimmed))
                         throw new FpmlException(FpmlFailureKind.InvalidDecimal, "STX_FPML_BAD_DECIMAL", $"Invalid decimal amount '{trimmed}'.");
                     rawAmount = trimmed;
-                    if (FpmlGuards.TryParseExactDecimal(trimmed, out decimal dec))
+                    if (XmlScalar.TryParseExactDecimal(trimmed, allowExponent: true, out decimal dec))
                         amount = dec;
                 }
                 else

@@ -106,73 +106,9 @@ internal static class ManufacturingDiagnostics
 
 internal static class ManufacturingDecimalParser
 {
-    internal static bool TryParseExactDecimal(ReadOnlySpan<char> text, out decimal value)
-    {
-        value = 0m;
-        if (text.IsEmpty)
-            return false;
-
-        int start = text[0] is '+' or '-' ? 1 : 0;
-        if (start >= text.Length)
-            return false;
-
-        int dot = -1;
-        int totalDigits = 0;
-        int significantDigits = 0;
-        int fractionalDigits = 0;
-        int trailingZerosAfterDot = 0;
-        bool seenNonZero = false;
-
-        for (int i = start; i < text.Length; i++)
-        {
-            char c = text[i];
-            if (c == '.')
-            {
-                if (dot >= 0)
-                    return false;
-                dot = i;
-                continue;
-            }
-
-            if (c is < '0' or > '9')
-                return false;
-
-            totalDigits++;
-            if (dot >= 0)
-                fractionalDigits++;
-
-            if (c != '0')
-            {
-                seenNonZero = true;
-                trailingZerosAfterDot = 0;
-            }
-            else if (dot >= 0)
-            {
-                trailingZerosAfterDot++;
-            }
-
-            if (seenNonZero)
-                significantDigits++;
-        }
-
-        if (totalDigits == 0)
-            return false;
-
-        int effectiveScale = dot >= 0 ? fractionalDigits - trailingZerosAfterDot : 0;
-        int effectivePrecision = dot >= 0 ? significantDigits - trailingZerosAfterDot : significantDigits;
-        if (effectivePrecision > 28 || effectiveScale > 28)
-            return false;
-
-        return decimal.TryParse(
-            text,
-            NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture,
-            out value);
-    }
-
     internal static decimal ParseExactDecimalOrThrow(string raw, string code, string safeMessage, bool privacySafe)
     {
-        if (!TryParseExactDecimal(raw.AsSpan(), out decimal value))
+        if (!XmlScalar.TryParseExactDecimal(raw.AsSpan(), out decimal value))
             throw ManufacturingDiagnostics.Create(ManufacturingFailureKind.NumericPrecisionExceeded, code, safeMessage, privacySafe);
 
         return value;

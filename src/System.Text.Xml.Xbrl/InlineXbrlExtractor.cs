@@ -214,7 +214,7 @@ public static class InlineXbrlExtractor
                     if (string.Equals(signAttr, "-", StringComparison.Ordinal) && !string.Equals(transformed, "0", StringComparison.Ordinal))
                         transformed = "-" + transformed;
 
-                    if (XbrlGuards.TryParseExactDecimal(transformed, out decimal parsed))
+                    if (XmlScalar.TryParseExactDecimal(transformed.AsSpan().Trim(), allowExponent: true, out decimal parsed))
                         decVal = parsed;
                     rawText = transformed;
                 }

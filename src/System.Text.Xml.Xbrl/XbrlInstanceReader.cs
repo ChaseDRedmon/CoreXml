@@ -799,7 +799,7 @@ public static class XbrlInstanceReader
                 throw new XbrlException(XbrlFailureKind.InvalidFormat, "STX_XBRL_BAD_DECIMAL", $"Numeric fact '{local}' has invalid lexical decimal value '{trimmed}'.");
 
             // Store exact System.Decimal when representable without precision loss; NEVER fall back to double/float.
-            if (XbrlGuards.TryParseExactDecimal(trimmed, out decimal parsed))
+            if (XmlScalar.TryParseExactDecimal(trimmed.AsSpan(), allowExponent: true, out decimal parsed))
                 decVal = parsed;
             rawText = trimmed;
         }

@@ -401,7 +401,7 @@ public static class OimConverter
 
                 bool isNumeric = unitRef is not null || decimals is not null || precision is not null;
                 decimal? decVal = null;
-                if (isNumeric && !isNil && XbrlGuards.TryParseExactDecimal(rawValue, out decimal parsedDec))
+                if (isNumeric && !isNil && XmlScalar.TryParseExactDecimal(rawValue.AsSpan().Trim(), allowExponent: true, out decimal parsedDec))
                     decVal = parsedDec;
 
                 facts.Add(new XbrlFact(
@@ -680,7 +680,7 @@ public static class OimConverter
             string[] fnRefs = cols[16].Length == 0 ? [] : cols[16].Split(';', StringSplitOptions.RemoveEmptyEntries);
 
             decimal? decVal = null;
-            if (kind == XbrlFactKind.Numeric && !isNil && XbrlGuards.TryParseExactDecimal(rawValue, out decimal parsed))
+            if (kind == XbrlFactKind.Numeric && !isNil && XmlScalar.TryParseExactDecimal(rawValue.AsSpan().Trim(), allowExponent: true, out decimal parsed))
                 decVal = parsed;
 
             facts.Add(new XbrlFact(id, concept, kind, contextRef, unitRef, decimals, precision, rawValue, decVal, isNil, lang, isEscaped, fnRefs));
