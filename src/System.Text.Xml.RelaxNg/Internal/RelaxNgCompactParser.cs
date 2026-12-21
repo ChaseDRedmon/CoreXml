@@ -871,8 +871,8 @@ internal static class RelaxNgCompactParser
                     string.Equals(local, "NOTATION", StringComparison.Ordinal))
                 {
                     prefixes = new Dictionary<string, string>(_namespaces, StringComparer.Ordinal);
-                    if (_defaultNamespace.Length > 0 && !prefixes.ContainsKey(string.Empty))
-                        prefixes[string.Empty] = _defaultNamespace;
+                    if (_defaultNamespace.Length > 0)
+                        prefixes.TryAdd(string.Empty, _defaultNamespace);
                 }
                 return new ValuePatternAst
                 {

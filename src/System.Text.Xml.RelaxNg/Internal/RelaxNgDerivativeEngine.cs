@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Pipelines;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Unicode;
 
 namespace System.Text.Xml.RelaxNg.Internal;
 
@@ -20,12 +21,20 @@ internal sealed class RelaxNgDerivativeContext
         EndTag = 3,
     }
 
+    internal const byte TextSensitivityNone = 0;
+    internal const byte TextSensitivityCanMatch = 1;
+    internal const byte TextSensitivityNeedsExact = 2;
+
     private readonly CompiledRelaxNgGrammar _grammar;
     private readonly RelaxNgValidationOptions _options;
     private readonly int _baseCount;
     private readonly List<PatternNode> _derivedNodes = [];
     private readonly Dictionary<(PatternNodeKind, int, int, int, int), int> _intern = [];
     private readonly Dictionary<(OpKind, int, string?, string?), int> _memo = [];
+    private Dictionary<int, byte>? _textSensitivity;
+    private HashSet<int>? _textSensitivityVisited;
+    private List<int>? _choiceScratchList;
+    private HashSet<int>? _choiceScratchVisited;
     private long _memoKeyBytes;
     private readonly long _maxMemoKeyBytes;
     private int _steps;
@@ -52,6 +61,68 @@ internal sealed class RelaxNgDerivativeContext
     {
         PatternNode node = GetNode(id);
         return node.Kind == PatternNodeKind.Ref ? IsNullable(_grammar.DefPatternIds[node.AuxIndex]) : node.Nullable;
+    }
+
+    internal byte GetTextSensitivity(int p)
+    {
+        var cache = _textSensitivity;
+        if (cache is not null && cache.TryGetValue(p, out byte cached))
+            return cached;
+
+        var visited = _textSensitivityVisited ??= [];
+        visited.Clear();
+        byte result = ComputeTextSensitivity(p, visited);
+        long maxCache = (long)_options.MaxActiveDerivativeStates * 16L;
+        cache ??= _textSensitivity = [];
+        if (cache.Count < maxCache)
+            cache[p] = result;
+        return result;
+    }
+
+    private byte ComputeTextSensitivity(int p, HashSet<int> visited)
+    {
+        if (!visited.Add(p))
+            return TextSensitivityNone;
+
+        PatternNode node = GetNode(p);
+        switch (node.Kind)
+        {
+            case PatternNodeKind.Text:
+                return TextSensitivityCanMatch;
+
+            case PatternNodeKind.Data:
+            case PatternNodeKind.DataExcept:
+            case PatternNodeKind.Value:
+            case PatternNodeKind.List:
+                return TextSensitivityCanMatch | TextSensitivityNeedsExact;
+
+            case PatternNodeKind.Choice:
+            case PatternNodeKind.Interleave:
+            {
+                byte left = ComputeTextSensitivity(node.Child1, visited);
+                if (left == (TextSensitivityCanMatch | TextSensitivityNeedsExact))
+                    return left;
+                return (byte)(left | ComputeTextSensitivity(node.Child2, visited));
+            }
+
+            case PatternNodeKind.Group:
+            {
+                byte left = ComputeTextSensitivity(node.Child1, visited);
+                if (left == (TextSensitivityCanMatch | TextSensitivityNeedsExact) || !IsNullable(node.Child1))
+                    return left;
+                return (byte)(left | ComputeTextSensitivity(node.Child2, visited));
+            }
+
+            case PatternNodeKind.After:
+            case PatternNodeKind.OneOrMore:
+                return ComputeTextSensitivity(node.Child1, visited);
+
+            case PatternNodeKind.Ref:
+                return ComputeTextSensitivity(_grammar.DefPatternIds[node.AuxIndex], visited);
+
+            default:
+                return TextSensitivityNone;
+        }
     }
 
     internal int StartTagOpen(int p, string ns, string local)
@@ -376,8 +447,10 @@ internal sealed class RelaxNgDerivativeContext
         {
             PatternNodeKind.Text or PatternNodeKind.Data or PatternNodeKind.DataExcept or PatternNodeKind.Value or PatternNodeKind.List => true,
             PatternNodeKind.After or PatternNodeKind.OneOrMore => AllowsAnyTextCore(node.Child1, visited),
-            PatternNodeKind.Choice or PatternNodeKind.Group or PatternNodeKind.Interleave =>
+            PatternNodeKind.Choice or PatternNodeKind.Interleave =>
                 AllowsAnyTextCore(node.Child1, visited) || AllowsAnyTextCore(node.Child2, visited),
+            PatternNodeKind.Group =>
+                AllowsAnyTextCore(node.Child1, visited) || (IsNullable(node.Child1) && AllowsAnyTextCore(node.Child2, visited)),
             PatternNodeKind.Ref => AllowsAnyTextCore(_grammar.DefPatternIds[node.AuxIndex], visited),
             _ => false,
         };
@@ -509,8 +582,10 @@ internal sealed class RelaxNgDerivativeContext
         // Flatten + deduplicate choice conjuncts when combining chains to prevent exponential growth
         if (GetNode(a).Kind == PatternNodeKind.Choice || GetNode(b).Kind == PatternNodeKind.Choice)
         {
-            var items = new List<int>(8);
-            var visited = new HashSet<int>();
+            var items = _choiceScratchList ??= new List<int>(8);
+            var visited = _choiceScratchVisited ??= [];
+            items.Clear();
+            visited.Clear();
             CollectChoiceItems(a, items, visited);
             CollectChoiceItems(b, items, visited);
             if (_limitExceeded)
@@ -618,6 +693,8 @@ internal sealed class RelaxNgDerivativeContext
 internal sealed class RelaxNgValidationState : IDisposable
 {
     private const int StackCharThreshold = 256;
+    private const int MaxFramePoolSize = 64;
+    private const int MaxCachedNames = 4096;
 
     [StructLayout(LayoutKind.Auto)]
     private readonly struct StagedAttribute(int prefixOff, int prefixLen, int localOff, int localLen, int valOff, int valLen, long offset)
@@ -637,7 +714,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         internal int SiblingIndex { get; set; }
         internal int SavedPatternId { get; set; }
         internal bool SkipSubtree { get; set; }
-        internal Dictionary<string, int>? ChildCounts { get; set; }
+        internal Dictionary<(string Ns, string Local), int>? ChildCounts { get; set; }
     }
 
     private readonly CompiledRelaxNgGrammar _grammar;
@@ -645,11 +722,12 @@ internal sealed class RelaxNgValidationState : IDisposable
     private readonly RelaxNgDerivativeContext _engine;
     private readonly Utf8XmlNamespaceResolver _namespaces = new();
     private readonly List<ElementFrame> _stack = new(16);
+    private readonly List<ElementFrame> _framePool = new(16);
     private readonly List<StagedAttribute> _pendingAttrs = new(8);
     private readonly List<RelaxNgDiagnostic> _diagnostics = [];
     private readonly List<RelaxNgDefaultAttribute> _defaultAttrs = [];
     private readonly Utf8LineTracker _lineTracker = new();
-    private readonly StringBuilder _textBuffer = new();
+    private readonly Dictionary<string, string> _nameCache = new(StringComparer.Ordinal);
     private readonly Func<string, string?> _prefixLookup;
 
     private byte[]? _elemNameBuf;
@@ -657,6 +735,12 @@ internal sealed class RelaxNgValidationState : IDisposable
     private int _pendingElemLocalLen;
     private byte[]? _attrArena;
     private int _attrArenaUsed;
+    private byte[]? _textUtf8;
+    private int _textUtf8Len;
+    private int _textCharCount;
+    private byte[]? _cachedNsUtf8;
+    private int _cachedNsUtf8Len;
+    private string? _cachedNsString;
 
     private int _patternId;
     private bool _inStartTag;
@@ -792,6 +876,18 @@ internal sealed class RelaxNgValidationState : IDisposable
             ArrayPool<byte>.Shared.Return(_attrArena);
             _attrArena = null;
         }
+        if (_textUtf8 is not null)
+        {
+            ArrayPool<byte>.Shared.Return(_textUtf8);
+            _textUtf8 = null;
+        }
+        if (_cachedNsUtf8 is not null)
+        {
+            ArrayPool<byte>.Shared.Return(_cachedNsUtf8);
+            _cachedNsUtf8 = null;
+        }
+        _cachedNsUtf8Len = 0;
+        _cachedNsString = null;
     }
 
     private void BeginStartTag(ref Utf8XmlReader reader, long offset, ReadOnlySpan<byte> currentChunk)
@@ -895,28 +991,21 @@ internal sealed class RelaxNgValidationState : IDisposable
         ReadOnlySpan<byte> prefixUtf8 = _pendingElemPrefixLen > 0 ? _elemNameBuf.AsSpan(0, _pendingElemPrefixLen) : default;
         ReadOnlySpan<byte> localUtf8 = _elemNameBuf.AsSpan(_pendingElemPrefixLen, _pendingElemLocalLen);
         bool bound = _namespaces.TryLookupNamespace(prefixUtf8, isAttribute: false, out ReadOnlySpan<byte> nsUtf8);
-        string ns = bound ? Encoding.UTF8.GetString(nsUtf8) : string.Empty;
-        string local = Encoding.UTF8.GetString(localUtf8);
-        string displayName = ns.Length == 0 ? local : $"{{{ns}}}{local}";
+        string ns = bound ? LookupNamespaceCached(nsUtf8) : string.Empty;
+        string local = DecodeCachedName(localUtf8);
 
         int siblingIndex = 1;
+        bool parentSkipped = false;
         if (_stack.Count > 0)
         {
             ElementFrame parent = _stack[^1];
-            parent.ChildCounts ??= new Dictionary<string, int>(StringComparer.Ordinal);
-            parent.ChildCounts.TryGetValue(displayName, out int prev);
-            siblingIndex = prev + 1;
-            parent.ChildCounts[displayName] = siblingIndex;
+            parentSkipped = parent.SkipSubtree;
+            parent.ChildCounts ??= new Dictionary<(string Ns, string Local), int>();
+            ref int prev = ref CollectionsMarshal.GetValueRefOrAddDefault(parent.ChildCounts, (ns, local), out _);
+            siblingIndex = ++prev;
         }
 
-        bool parentSkipped = _stack.Count > 0 && _stack[^1].SkipSubtree;
-        var frame = new ElementFrame
-        {
-            Name = local,
-            SiblingIndex = siblingIndex,
-            SavedPatternId = _patternId,
-            SkipSubtree = parentSkipped,
-        };
+        ElementFrame frame = RentFrame(local, siblingIndex, _patternId, parentSkipped);
         _stack.Add(frame);
 
         if (!bound)
@@ -929,7 +1018,6 @@ internal sealed class RelaxNgValidationState : IDisposable
         if (parentSkipped)
             return;
 
-        string currentPath = BuildPath();
         int opened = _engine.StartTagOpen(_patternId, ns, local);
         if (_engine.LimitExceeded)
         {
@@ -942,8 +1030,8 @@ internal sealed class RelaxNgValidationState : IDisposable
             EmitDiagnostic(
                 RelaxNgSeverity.Error,
                 RelaxNgErrorCode.UnexpectedElement,
-                $"Element '{displayName}' is not allowed here.",
-                currentPath,
+                $"Element '{FormatName(ns, local)}' is not allowed here.",
+                BuildPath(),
                 _pendingElemOffset,
                 "rng-start-tag-open",
                 currentChunk);
@@ -961,15 +1049,15 @@ internal sealed class RelaxNgValidationState : IDisposable
             ReadOnlySpan<byte> apfx = attr.PrefixLength > 0 ? arena.AsSpan(attr.PrefixOffset, attr.PrefixLength) : default;
             ReadOnlySpan<byte> aloc = arena.AsSpan(attr.LocalOffset, attr.LocalLength);
             bool aBound = _namespaces.TryLookupNamespace(apfx, isAttribute: true, out ReadOnlySpan<byte> aNsUtf8);
-            string aLocal = Encoding.UTF8.GetString(aloc);
+            string aLocal = DecodeCachedName(aloc);
             if (!aBound)
             {
-                EmitDiagnostic(RelaxNgSeverity.Error, RelaxNgErrorCode.XmlSyntaxError, $"Unbound XML namespace prefix '{Encoding.UTF8.GetString(apfx)}' on attribute '{aLocal}'.", currentPath + "/@" + aLocal, attr.Offset, "xml-ns-prefix", currentChunk);
+                EmitDiagnostic(RelaxNgSeverity.Error, RelaxNgErrorCode.XmlSyntaxError, $"Unbound XML namespace prefix '{Encoding.UTF8.GetString(apfx)}' on attribute '{aLocal}'.", BuildPath() + "/@" + aLocal, attr.Offset, "xml-ns-prefix", currentChunk);
                 frame.SkipSubtree = true;
                 return;
             }
 
-            string aNs = Encoding.UTF8.GetString(aNsUtf8);
+            string aNs = LookupNamespaceCached(aNsUtf8);
             string aVal = attr.ValueLength > 0 ? Encoding.UTF8.GetString(arena.AsSpan(attr.ValueOffset, attr.ValueLength)) : string.Empty;
             presentAttrs?.Add((aNs, aLocal));
 
@@ -987,8 +1075,8 @@ internal sealed class RelaxNgValidationState : IDisposable
                     knownAttr ? RelaxNgErrorCode.InvalidAttributeValue : RelaxNgErrorCode.UnexpectedAttribute,
                     knownAttr
                         ? $"Attribute '{FormatName(aNs, aLocal)}' value '{aVal}' does not satisfy the RELAX NG pattern."
-                        : $"Attribute '{FormatName(aNs, aLocal)}' is not allowed on element '{displayName}'.",
-                    currentPath + "/@" + aLocal,
+                        : $"Attribute '{FormatName(aNs, aLocal)}' is not allowed on element '{FormatName(ns, local)}'.",
+                    BuildPath() + "/@" + aLocal,
                     attr.Offset,
                     knownAttr ? "rng-attr-value" : "rng-attr-unexpected",
                     currentChunk);
@@ -1009,8 +1097,8 @@ internal sealed class RelaxNgValidationState : IDisposable
             EmitDiagnostic(
                 RelaxNgSeverity.Error,
                 RelaxNgErrorCode.MissingRequiredAttribute,
-                $"Element '{displayName}' is missing one or more required attributes.",
-                currentPath,
+                $"Element '{FormatName(ns, local)}' is missing one or more required attributes.",
+                BuildPath(),
                 _pendingElemOffset,
                 "rng-start-tag-close",
                 currentChunk);
@@ -1019,7 +1107,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         }
 
         if (presentAttrs is not null)
-            _engine.CollectDefaultAttributes(cur, presentAttrs, currentPath, _defaultAttrs);
+            _engine.CollectDefaultAttributes(cur, presentAttrs, BuildPath(), _defaultAttrs);
 
         _patternId = closed;
     }
@@ -1029,12 +1117,48 @@ internal sealed class RelaxNgValidationState : IDisposable
         if (_stack.Count == 0 || _stack[^1].SkipSubtree)
             return;
 
+        if (!reader.ValueIsEscaped && !reader.HasValueSequence)
+        {
+            ReadOnlySpan<byte> span = reader.ValueSpan;
+            if (span.IsEmpty)
+                return;
+
+            int charCount = Ascii.IsValid(span) ? span.Length : Encoding.UTF8.GetCharCount(span);
+            if (charCount > _options.MaxElementTextChars - _textCharCount)
+            {
+                EmitDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.LimitExceeded,
+                    string.Create(CultureInfo.InvariantCulture, $"Element text length exceeded MaxElementTextChars ({_options.MaxElementTextChars})."),
+                    BuildPath(),
+                    _currentTokenOffset,
+                    "stx-limit-element-text",
+                    currentChunk);
+                _truncated = true;
+                return;
+            }
+
+            _hasText = true;
+            _textCharCount += charCount;
+            if (!isWhitespaceToken && _textAllWhitespace && !XmlWhitespace.IsAllXmlWhitespace(span))
+                _textAllWhitespace = false;
+
+            if (_engine.GetTextSensitivity(_patternId) != RelaxNgDerivativeContext.TextSensitivityNone)
+            {
+                int newLen = checked(_textUtf8Len + span.Length);
+                EnsureByteCapacity(ref _textUtf8, newLen, _textUtf8Len, 256);
+                span.CopyTo(_textUtf8.AsSpan(_textUtf8Len, span.Length));
+                _textUtf8Len = newLen;
+            }
+            return;
+        }
+
         long byteLen = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
         if (byteLen == 0)
             return;
 
         // Worst-case UTF-8 is 3 bytes per UTF-16 code unit (BMP 3B/1, astral 4B/2); guard allocation before decoding.
-        if (byteLen > ((long)_options.MaxElementTextChars - _textBuffer.Length) * 3L)
+        if (byteLen > ((long)_options.MaxElementTextChars - _textCharCount) * 3L)
         {
             EmitDiagnostic(
                 RelaxNgSeverity.Error,
@@ -1051,7 +1175,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         string chunk = reader.GetString();
         if (chunk.Length == 0)
             return;
-        if ((long)_textBuffer.Length + chunk.Length > _options.MaxElementTextChars)
+        if (chunk.Length > _options.MaxElementTextChars - _textCharCount)
         {
             EmitDiagnostic(
                 RelaxNgSeverity.Error,
@@ -1066,9 +1190,17 @@ internal sealed class RelaxNgValidationState : IDisposable
         }
 
         _hasText = true;
+        _textCharCount += chunk.Length;
         if (!isWhitespaceToken && _textAllWhitespace && !RelaxNgXmlTextHelpers.IsAllXmlWhitespace(chunk))
             _textAllWhitespace = false;
-        _textBuffer.Append(chunk);
+
+        if (_engine.GetTextSensitivity(_patternId) != RelaxNgDerivativeContext.TextSensitivityNone)
+        {
+            int utf8Count = Encoding.UTF8.GetByteCount(chunk);
+            int newLen = checked(_textUtf8Len + utf8Count);
+            EnsureByteCapacity(ref _textUtf8, newLen, _textUtf8Len, 256);
+            _textUtf8Len += Encoding.UTF8.GetBytes(chunk, _textUtf8.AsSpan(_textUtf8Len, utf8Count));
+        }
     }
 
     private void FlushTextBeforeChildElement(ReadOnlySpan<byte> currentChunk)
@@ -1076,15 +1208,88 @@ internal sealed class RelaxNgValidationState : IDisposable
         if (!_hasText)
             return;
 
-        string text = _textBuffer.ToString();
         bool allWs = _textAllWhitespace;
-        _textBuffer.Clear();
+        int utf8Len = _textUtf8Len;
+        _textUtf8Len = 0;
+        _textCharCount = 0;
         _hasText = false;
         _textAllWhitespace = true;
 
         if (_stack.Count == 0 || _stack[^1].SkipSubtree)
             return;
 
+        byte sensitivity = _engine.GetTextSensitivity(_patternId);
+        if (allWs && (sensitivity & RelaxNgDerivativeContext.TextSensitivityNeedsExact) == 0)
+        {
+            if ((sensitivity & RelaxNgDerivativeContext.TextSensitivityCanMatch) == 0)
+                return;
+            int wsNext = _engine.ChildrenTextDeriv(_patternId, string.Empty, isAllWhitespace: true, _prefixLookup);
+            if (_engine.LimitExceeded)
+            {
+                EmitLimitExceeded(_currentTokenOffset, currentChunk);
+                return;
+            }
+            if (wsNext == CompiledRelaxNgGrammar.NotAllowedId)
+            {
+                EmitDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.ContentNotAllowed,
+                    "Text content is not allowed in this element.",
+                    BuildPath(),
+                    _currentTokenOffset,
+                    "rng-text",
+                    currentChunk);
+                _stack[^1].SkipSubtree = true;
+                return;
+            }
+            _patternId = wsNext;
+            return;
+        }
+
+        if (!allWs && (sensitivity & RelaxNgDerivativeContext.TextSensitivityCanMatch) == 0)
+        {
+            EmitDiagnostic(
+                RelaxNgSeverity.Error,
+                RelaxNgErrorCode.ContentNotAllowed,
+                "Text content is not allowed in this element.",
+                BuildPath(),
+                _currentTokenOffset,
+                "rng-text",
+                currentChunk);
+            _stack[^1].SkipSubtree = true;
+            return;
+        }
+
+        if ((sensitivity & RelaxNgDerivativeContext.TextSensitivityNeedsExact) == 0)
+        {
+            int anyTextNext = _engine.ChildrenTextDeriv(_patternId, string.Empty, isAllWhitespace: false, _prefixLookup);
+            if (_engine.LimitExceeded)
+            {
+                EmitLimitExceeded(_currentTokenOffset, currentChunk);
+                return;
+            }
+            if (anyTextNext == CompiledRelaxNgGrammar.NotAllowedId)
+            {
+                bool allowsText = _engine.AllowsAnyText(_patternId);
+                string badText = allowsText && utf8Len > 0 ? Encoding.UTF8.GetString(_textUtf8!, 0, utf8Len) : string.Empty;
+                EmitDiagnostic(
+                    RelaxNgSeverity.Error,
+                    allowsText ? RelaxNgErrorCode.InvalidTextContent : RelaxNgErrorCode.ContentNotAllowed,
+                    allowsText
+                        ? $"Text content '{Truncate(badText)}' is not valid here."
+                        : "Text content is not allowed in this element.",
+                    BuildPath(),
+                    _currentTokenOffset,
+                    "rng-text",
+                    currentChunk);
+                _stack[^1].SkipSubtree = true;
+                return;
+            }
+            _patternId = anyTextNext;
+            return;
+        }
+
+        string text = utf8Len == 0 ? string.Empty : Encoding.UTF8.GetString(_textUtf8!, 0, utf8Len);
         int next = _engine.ChildrenTextDeriv(_patternId, text, allWs, _prefixLookup);
         if (_engine.LimitExceeded)
         {
@@ -1116,17 +1321,43 @@ internal sealed class RelaxNgValidationState : IDisposable
             return;
 
         ElementFrame frame = _stack[^1];
-        string path = BuildPath();
+        string frameName = frame.Name;
+        int savedPatternId = frame.SavedPatternId;
+        bool skipSubtree = frame.SkipSubtree;
 
-        if (!frame.SkipSubtree)
+        if (!skipSubtree)
         {
-            string text = _hasText ? _textBuffer.ToString() : string.Empty;
             bool allWs = !_hasText || _textAllWhitespace;
-            _textBuffer.Clear();
+            int utf8Len = _hasText ? _textUtf8Len : 0;
+            _textUtf8Len = 0;
+            _textCharCount = 0;
             _hasText = false;
             _textAllWhitespace = true;
 
-            int afterText = _engine.ChildrenTextDeriv(_patternId, text, allWs, _prefixLookup);
+            byte sensitivity = _engine.GetTextSensitivity(_patternId);
+            int afterText;
+            string? decodedText = null;
+
+            if (allWs && (sensitivity & RelaxNgDerivativeContext.TextSensitivityNeedsExact) == 0)
+            {
+                afterText = (sensitivity & RelaxNgDerivativeContext.TextSensitivityCanMatch) == 0
+                    ? _patternId
+                    : _engine.ChildrenTextDeriv(_patternId, string.Empty, isAllWhitespace: true, _prefixLookup);
+            }
+            else if (!allWs && (sensitivity & RelaxNgDerivativeContext.TextSensitivityCanMatch) == 0)
+            {
+                afterText = CompiledRelaxNgGrammar.NotAllowedId;
+            }
+            else if ((sensitivity & RelaxNgDerivativeContext.TextSensitivityNeedsExact) == 0)
+            {
+                afterText = _engine.ChildrenTextDeriv(_patternId, string.Empty, isAllWhitespace: false, _prefixLookup);
+            }
+            else
+            {
+                decodedText = utf8Len == 0 ? string.Empty : Encoding.UTF8.GetString(_textUtf8!, 0, utf8Len);
+                afterText = _engine.ChildrenTextDeriv(_patternId, decodedText, allWs, _prefixLookup);
+            }
+
             if (_engine.LimitExceeded)
             {
                 EmitLimitExceeded(_currentTokenOffset, currentChunk);
@@ -1135,13 +1366,16 @@ internal sealed class RelaxNgValidationState : IDisposable
             if (afterText == CompiledRelaxNgGrammar.NotAllowedId)
             {
                 bool allowsText = _engine.AllowsAnyText(_patternId);
+                string badText = allowsText
+                    ? (decodedText ?? (utf8Len == 0 ? string.Empty : Encoding.UTF8.GetString(_textUtf8!, 0, utf8Len)))
+                    : string.Empty;
                 EmitDiagnostic(
                     RelaxNgSeverity.Error,
                     allowsText ? RelaxNgErrorCode.InvalidTextContent : RelaxNgErrorCode.ContentNotAllowed,
                     allowsText
-                        ? $"Text content '{Truncate(text)}' in element '{frame.Name}' is invalid."
-                        : $"Text content is not allowed inside element '{frame.Name}'.",
-                    path,
+                        ? $"Text content '{Truncate(badText)}' in element '{frameName}' is invalid."
+                        : $"Text content is not allowed inside element '{frameName}'.",
+                    BuildPath(),
                     _currentTokenOffset,
                     "rng-text",
                     currentChunk);
@@ -1160,8 +1394,8 @@ internal sealed class RelaxNgValidationState : IDisposable
                     EmitDiagnostic(
                         RelaxNgSeverity.Error,
                         RelaxNgErrorCode.MissingRequiredElement,
-                        $"Element '{frame.Name}' ended with incomplete or invalid content.",
-                        path,
+                        $"Element '{frameName}' ended with incomplete or invalid content.",
+                        BuildPath(),
                         _currentTokenOffset,
                         "rng-end-tag",
                         currentChunk);
@@ -1174,22 +1408,117 @@ internal sealed class RelaxNgValidationState : IDisposable
         }
         else
         {
-            _textBuffer.Clear();
+            _textUtf8Len = 0;
+            _textCharCount = 0;
             _hasText = false;
             _textAllWhitespace = true;
-            _patternId = frame.SavedPatternId;
+            _patternId = savedPatternId;
         }
 
         _stack.RemoveAt(_stack.Count - 1);
+        ReturnFrame(frame);
         _namespaces.PopScope();
     }
 
     private string? LookupPrefixString(string prefix)
     {
-        ReadOnlySpan<byte> prefixBytes = prefix.Length == 0 ? default : Encoding.UTF8.GetBytes(prefix);
-        if (_namespaces.TryLookupNamespace(prefixBytes, isAttribute: false, out ReadOnlySpan<byte> nsBytes))
-            return Encoding.UTF8.GetString(nsBytes);
-        return null;
+        if (prefix.Length == 0)
+        {
+            if (_namespaces.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> defaultNs))
+                return LookupNamespaceCached(defaultNs);
+            return null;
+        }
+
+        byte[]? rented = null;
+        int maxBytes = prefix.Length <= 85 ? 256 : Encoding.UTF8.GetByteCount(prefix);
+        Span<byte> buf = maxBytes <= 256
+            ? stackalloc byte[256]
+            : (rented = ArrayPool<byte>.Shared.Rent(maxBytes)).AsSpan(0, maxBytes);
+        try
+        {
+            if (Utf8.FromUtf16(prefix.AsSpan(), buf, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+                return null;
+            if (_namespaces.TryLookupNamespace(buf[..written], isAttribute: false, out ReadOnlySpan<byte> nsBytes))
+                return LookupNamespaceCached(nsBytes);
+            return null;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private string LookupNamespaceCached(ReadOnlySpan<byte> nsUtf8)
+    {
+        if (nsUtf8.IsEmpty)
+            return string.Empty;
+        if (_cachedNsString is not null && nsUtf8.SequenceEqual(_cachedNsUtf8.AsSpan(0, _cachedNsUtf8Len)))
+            return _cachedNsString;
+
+        string decoded = DecodeCachedName(nsUtf8);
+        EnsureByteCapacity(ref _cachedNsUtf8, nsUtf8.Length, 0, 128);
+        nsUtf8.CopyTo(_cachedNsUtf8);
+        _cachedNsUtf8Len = nsUtf8.Length;
+        _cachedNsString = decoded;
+        return decoded;
+    }
+
+    private string DecodeCachedName(ReadOnlySpan<byte> utf8)
+    {
+        if (utf8.IsEmpty)
+            return string.Empty;
+        if (utf8.Length > StackCharThreshold)
+            return Encoding.UTF8.GetString(utf8);
+
+        Span<char> chars = stackalloc char[StackCharThreshold];
+        if (Utf8.ToUtf16(utf8, chars, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+            return Encoding.UTF8.GetString(utf8);
+
+        ReadOnlySpan<char> span = chars[..written];
+        var lookup = _nameCache.GetAlternateLookup<ReadOnlySpan<char>>();
+        if (lookup.TryGetValue(span, out string? cached))
+            return cached;
+
+        string created = new(span);
+        if (_nameCache.Count < MaxCachedNames)
+            _nameCache[created] = created;
+        return created;
+    }
+
+    private ElementFrame RentFrame(string localName, int siblingIndex, int savedPatternId, bool skipSubtree)
+    {
+        if (_framePool.Count > 0)
+        {
+            int last = _framePool.Count - 1;
+            ElementFrame f = _framePool[last];
+            _framePool.RemoveAt(last);
+            f.Name = localName;
+            f.SiblingIndex = siblingIndex;
+            f.SavedPatternId = savedPatternId;
+            f.SkipSubtree = skipSubtree;
+            return f;
+        }
+
+        return new ElementFrame
+        {
+            Name = localName,
+            SiblingIndex = siblingIndex,
+            SavedPatternId = savedPatternId,
+            SkipSubtree = skipSubtree,
+        };
+    }
+
+    private void ReturnFrame(ElementFrame frame)
+    {
+        if (_framePool.Count >= MaxFramePoolSize)
+            return;
+        frame.Name = string.Empty;
+        frame.SiblingIndex = 0;
+        frame.SavedPatternId = 0;
+        frame.SkipSubtree = false;
+        frame.ChildCounts?.Clear();
+        _framePool.Add(frame);
     }
 
     private void EmitLimitExceeded(long offset, ReadOnlySpan<byte> currentChunk)
