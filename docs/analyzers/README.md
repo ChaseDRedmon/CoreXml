@@ -241,6 +241,7 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX9003](STX9003.md) | `System.Text.Xml.Security` | `Warning` | Yes | Deprecated or weak classical XML cryptographic algorithm enum usage |
 | [STX9004](STX9004.md) | `System.Text.Xml.Security` | `Info` | — | Dependency on System.Text.Xml.Cryptography.Legacy or LegacyCompat security tier API |
 | [STX9005](STX9005.md) | `System.Text.Xml.Security` | `Info` | Yes | Prefer RSA-PSS or ECDSA P-384+ over RSASSA-PKCS1-v1_5 signature algorithms |
+| [STX9006](STX9006.md) | `System.Text.Xml.Security` | `Warning` | — | Unauthenticated legacy AES-CBC encryption used without outer-signature guard |
 
 ### Source Generator Diagnostics (`STXG001`–`STXG011`)
 

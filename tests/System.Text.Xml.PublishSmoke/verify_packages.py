@@ -1,4 +1,4 @@
-"""Pack and verify all 50 System.Text.Xml packages as external, local-feed-only net10 and net11 consumers."""
+"""Pack and verify all 51 System.Text.Xml packages as external, local-feed-only net10 and net11 consumers."""
 
 import argparse
 import hashlib
@@ -19,6 +19,7 @@ ALL_TFM_RUNTIME = (
     "System.Text.Xml.CoreWCF",
     "System.Text.Xml.CoreWCF.Security",
     "System.Text.Xml.Cryptography",
+    "System.Text.Xml.Cryptography.Legacy",
     "System.Text.Xml.XPath",
     "System.Text.Xml.Schema",
     "System.Text.Xml.Schematron",
