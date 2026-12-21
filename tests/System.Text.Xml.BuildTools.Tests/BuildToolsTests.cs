@@ -410,6 +410,8 @@ public sealed class BuildToolsTests
     [InlineData("   ", BuildPathViolationKind.EmptyPath)]
     [InlineData("a\0b.props", BuildPathViolationKind.ControlCharacter)]
     [InlineData("file:///etc/passwd", BuildPathViolationKind.UriScheme)]
+    [InlineData("file://host/share", BuildPathViolationKind.UriScheme)]
+    [InlineData("file://host/share/a.props", BuildPathViolationKind.UriScheme)]
     [InlineData("https://example.invalid/a.props", BuildPathViolationKind.UriScheme)]
     [InlineData("jar:file:///x.jar!/a.xml", BuildPathViolationKind.UriScheme)]
     [InlineData(@"\\server\share\a.props", BuildPathViolationKind.UncPath)]
@@ -562,6 +564,22 @@ public sealed class BuildToolsTests
             BuildPathValidationResult hashLiteral = policy.Evaluate("dir/file#v2.txt");
             Assert.True(hashLiteral.IsAllowed);
             Assert.Equal("dir/file#v2.txt", hashLiteral.NormalizedRelativePath);
+
+            // Explicit file:// URI scheme with remote authority classifies as UriScheme across Evaluate and ctor,
+            // while pure UNC prefixes (\\host\share and //host/share) remain UncPath.
+            Assert.Equal(BuildPathViolationKind.UriScheme, policy.Evaluate("file://host/share").ViolationKind);
+            Assert.Equal(BuildPathViolationKind.UriScheme, policy.Evaluate("file://host/share/a.props").ViolationKind);
+            Assert.Equal(BuildPathViolationKind.UncPath, policy.Evaluate(@"\\host\share\a.props").ViolationKind);
+            Assert.Equal(BuildPathViolationKind.UncPath, policy.Evaluate("//host/share/a.props").ViolationKind);
+
+            BuildPathContainmentException fileRootEx = Assert.Throws<BuildPathContainmentException>(() => new BuildPathContainmentPolicy("file://host/share"));
+            Assert.Equal(BuildPathViolationKind.UriScheme, fileRootEx.ViolationKind);
+
+            BuildPathContainmentException uncBackslashEx = Assert.Throws<BuildPathContainmentException>(() => new BuildPathContainmentPolicy(@"\\host\share"));
+            Assert.Equal(BuildPathViolationKind.UncPath, uncBackslashEx.ViolationKind);
+
+            BuildPathContainmentException uncSlashEx = Assert.Throws<BuildPathContainmentException>(() => new BuildPathContainmentPolicy("//host/share"));
+            Assert.Equal(BuildPathViolationKind.UncPath, uncSlashEx.ViolationKind);
         }
         finally
         {

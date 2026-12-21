@@ -308,8 +308,8 @@ public sealed class BuildPathContainmentPolicy
     {
         XmlPathConfinementStatus.EmptyPath => BuildPathViolationKind.EmptyPath,
         XmlPathConfinementStatus.ControlCharacter => BuildPathViolationKind.ControlCharacter,
-        XmlPathConfinementStatus.UncPath or XmlPathConfinementStatus.RemoteFileAuthority => BuildPathViolationKind.UncPath,
-        XmlPathConfinementStatus.UriScheme => BuildPathViolationKind.UriScheme,
+        XmlPathConfinementStatus.UncPath => BuildPathViolationKind.UncPath,
+        XmlPathConfinementStatus.UriScheme or XmlPathConfinementStatus.RemoteFileAuthority => BuildPathViolationKind.UriScheme,
         XmlPathConfinementStatus.DrivePrefix when originalPath.Length >= 3 && originalPath[2] is '\\' or '/' =>
             BuildPathViolationKind.AbsoluteOrRootedPath,
         XmlPathConfinementStatus.DrivePrefix => BuildPathViolationKind.DriveRelativePath,

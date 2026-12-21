@@ -278,4 +278,52 @@ public sealed class CsdbAndSecurityTests
         S1000DException over = Assert.Throws<S1000DException>(() => csdb.ReadAssetBytes("dm.xml", payload.Length - 1));
         Assert.Equal(S1000DFailureKind.LimitExceeded, over.FailureKind);
     }
+
+    [Theory]
+    [InlineData("file://host/share", S1000DFailureKind.ExternalReferenceProhibited)]
+    [InlineData("file://host/share/dm.xml", S1000DFailureKind.ExternalReferenceProhibited)]
+    [InlineData(" file://host/share/dm.xml", S1000DFailureKind.ExternalReferenceProhibited)]
+    [InlineData("file:///etc/passwd", S1000DFailureKind.ExternalReferenceProhibited)]
+    [InlineData("https://evil.example/dm.xml", S1000DFailureKind.ExternalReferenceProhibited)]
+    [InlineData(@"\\host\share\dm.xml", S1000DFailureKind.PathTraversalBlocked)]
+    [InlineData("//host/share/dm.xml", S1000DFailureKind.PathTraversalBlocked)]
+    [InlineData(" //evil.example/a.svg", S1000DFailureKind.PathTraversalBlocked)]
+    public void CsdbPackageReader_classifies_file_host_share_as_external_reference_and_unc_as_traversal(
+        string disallowedRef,
+        S1000DFailureKind expectedFailureKind)
+    {
+        byte[] zipBytes = BuildSyntheticCsdbZip();
+        using (var ms = new MemoryStream(zipBytes))
+        using (CsdbPackageReader zipCsdb = CsdbPackageReader.OpenZip(ms))
+        {
+            S1000DException zipEx = Assert.Throws<S1000DException>(() => zipCsdb.ReadAssetBytes(disallowedRef, 1024));
+            Assert.Equal(expectedFailureKind, zipEx.FailureKind);
+            Assert.DoesNotContain("host/share", zipEx.Message, StringComparison.Ordinal);
+            Assert.Null(zipEx.InnerException);
+
+            if (expectedFailureKind == S1000DFailureKind.ExternalReferenceProhibited)
+            {
+                using XmlDocument doc = XmlDocument.Parse($"<dmodule xmlns:xlink=\"http://www.w3.org/1999/xlink\"><graphic xlink:href=\"{disallowedRef}\"/></dmodule>");
+                S1000DException icnEx = Assert.Throws<S1000DException>(() => zipCsdb.ResolveIcnReferences(doc));
+                Assert.Equal(S1000DFailureKind.ExternalReferenceProhibited, icnEx.FailureKind);
+                Assert.Null(icnEx.InnerException);
+            }
+        }
+
+        string tempDir = Path.Combine(Path.GetTempPath(), "stx-s1000d-scheme-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            using CsdbPackageReader dirCsdb = CsdbPackageReader.OpenDirectory(tempDir);
+            S1000DException dirEx = Assert.Throws<S1000DException>(() => dirCsdb.ReadAssetBytes(disallowedRef, 1024));
+            Assert.Equal(expectedFailureKind, dirEx.FailureKind);
+            Assert.DoesNotContain("host/share", dirEx.Message, StringComparison.Ordinal);
+            Assert.Null(dirEx.InnerException);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

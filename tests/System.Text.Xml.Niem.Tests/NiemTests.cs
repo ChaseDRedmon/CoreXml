@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Reflection;
 using System.Text;
 using System.Text.Xml.Niem;
 using System.Text.Xml.Packaging.Zip;
@@ -145,6 +146,146 @@ public sealed class NiemTests
         finally
         {
             Directory.Delete(tempParent, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void NiemIepdReader_ReadFromDirectory_FailsClosedOnVanishedEntriesAndDanglingSymlinks()
+    {
+        string tempParent = Path.Combine(Path.GetTempPath(), $"stx-niem-toctou-{Guid.NewGuid():N}");
+        string iepdDir = Path.Combine(tempParent, "iepd");
+        string subDir = Path.Combine(iepdDir, "xsd");
+        string siblingDir = Path.Combine(tempParent, "iepd2");
+        Directory.CreateDirectory(subDir);
+        Directory.CreateDirectory(siblingDir);
+
+        try
+        {
+            string catalogFile = Path.Combine(iepdDir, "xml-catalog.xml");
+            string typesFile = Path.Combine(subDir, "types.xsd");
+            string secretFile = Path.Combine(siblingDir, "secret.xsd");
+            File.WriteAllText(catalogFile, CatalogXml);
+            File.WriteAllText(typesFile, TypesXsd60);
+            File.WriteAllText(secretFile, TypesXsd60);
+
+            // Missing non-symlink root directory throws DirectoryNotFoundException.
+            Assert.Throws<DirectoryNotFoundException>(() => NiemIepdReader.ReadFromDirectory(Path.Combine(tempParent, "missing-root")));
+
+            // Dangling directory symlink inside the IEPD fails closed with UnauthorizedAccessException.
+            string danglingDir = Path.Combine(iepdDir, "dangling-sub");
+            Directory.CreateSymbolicLink(danglingDir, Path.Combine(siblingDir, "nonexistent-dir"));
+            Assert.Throws<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
+            DeleteDirectorySymlink(danglingDir);
+
+            // 1. Enumerated file vanishes before inspection -> fails closed with UnauthorizedAccessException.
+            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+                iepdDir,
+                beforeInspectEntry: fsi =>
+                {
+                    if (string.Equals(fsi.Name, "types.xsd", StringComparison.Ordinal) && File.Exists(typesFile))
+                        File.Delete(typesFile);
+                }));
+            File.WriteAllText(typesFile, TypesXsd60);
+
+            // 2. Enumerated file vanishes after inspection and right before open -> fails closed with UnauthorizedAccessException.
+            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+                iepdDir,
+                beforeOpenFile: path =>
+                {
+                    if (path.EndsWith("types.xsd", StringComparison.Ordinal) && File.Exists(typesFile))
+                        File.Delete(typesFile);
+                }));
+            File.WriteAllText(typesFile, TypesXsd60);
+
+            // 3. Enumerated file is swapped for a symlink before inspection -> fails closed with UnauthorizedAccessException.
+            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+                iepdDir,
+                beforeInspectEntry: fsi =>
+                {
+                    if (string.Equals(fsi.Name, "types.xsd", StringComparison.Ordinal) && File.Exists(typesFile))
+                    {
+                        File.Delete(typesFile);
+                        File.CreateSymbolicLink(typesFile, secretFile);
+                    }
+                }));
+            File.Delete(typesFile);
+            File.WriteAllText(typesFile, TypesXsd60);
+
+            // 4. Enumerated subdirectory vanishes before inspection -> fails closed with UnauthorizedAccessException.
+            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+                iepdDir,
+                beforeInspectEntry: fsi =>
+                {
+                    if (string.Equals(fsi.Name, "xsd", StringComparison.Ordinal) && Directory.Exists(subDir))
+                        Directory.Delete(subDir, recursive: true);
+                }));
+            Directory.CreateDirectory(subDir);
+            File.WriteAllText(typesFile, TypesXsd60);
+
+            // 5. Queued subdirectory vanishes between enqueue and enumeration -> fails closed with UnauthorizedAccessException.
+            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+                iepdDir,
+                beforeEnumerateDirectory: dir =>
+                {
+                    if (string.Equals(dir.Name, "xsd", StringComparison.Ordinal) && Directory.Exists(subDir))
+                        Directory.Delete(subDir, recursive: true);
+                }));
+            Directory.CreateDirectory(subDir);
+            File.WriteAllText(typesFile, TypesXsd60);
+
+            // 6. Queued subdirectory is swapped for a symlink between enqueue and enumeration -> fails closed with UnauthorizedAccessException.
+            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+                iepdDir,
+                beforeEnumerateDirectory: dir =>
+                {
+                    if (string.Equals(dir.Name, "xsd", StringComparison.Ordinal) && Directory.Exists(subDir))
+                    {
+                        Directory.Delete(subDir, recursive: true);
+                        Directory.CreateSymbolicLink(subDir, siblingDir);
+                    }
+                }));
+            DeleteDirectorySymlink(subDir);
+            Directory.CreateDirectory(subDir);
+            File.WriteAllText(typesFile, TypesXsd60);
+
+            // Restored clean directory still loads successfully.
+            NiemIepdPackage ok = NiemIepdReader.ReadFromDirectory(iepdDir);
+            Assert.Single(ok.SchemaPaths);
+        }
+        finally
+        {
+            if (Directory.Exists(tempParent))
+                Directory.Delete(tempParent, recursive: true);
+        }
+    }
+
+    private static void DeleteDirectorySymlink(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            Directory.Delete(path);
+        else
+            File.Delete(path);
+    }
+
+    private static NiemIepdPackage InvokeReadFromDirectoryCore(
+        string rootDirectory,
+        NiemIepdOptions? options = null,
+        Action<DirectoryInfo>? beforeEnumerateDirectory = null,
+        Action<FileSystemInfo>? beforeInspectEntry = null,
+        Action<string>? beforeOpenFile = null)
+    {
+        MethodInfo core = typeof(NiemIepdReader).GetMethod(
+            "ReadFromDirectoryCore",
+            BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("NiemIepdReader.ReadFromDirectoryCore was not found.");
+        try
+        {
+            return (NiemIepdPackage)core.Invoke(null, [rootDirectory, options, beforeEnumerateDirectory, beforeInspectEntry, beforeOpenFile])!;
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
         }
     }
 

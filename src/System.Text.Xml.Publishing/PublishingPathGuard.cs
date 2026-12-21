@@ -56,10 +56,7 @@ internal static class PublishingPathGuard
                     failureKind = PublishingFailureKind.LimitExceeded;
                     break;
                 case XmlVirtualPathStatus.UriScheme:
-                    errorReason = $"Network or scheme URI '{trimmed}' is prohibited in offline resolution.";
-                    failureKind = PublishingFailureKind.NetworkSchemeProhibited;
-                    break;
-                case XmlVirtualPathStatus.UncPath when trimmed.StartsWith("//", StringComparison.Ordinal):
+                case XmlVirtualPathStatus.UncPath when trimmed.StartsWith("//", StringComparison.Ordinal) || LooksLikeSchemeUri(trimmed):
                     errorReason = $"Network or scheme URI '{trimmed}' is prohibited in offline resolution.";
                     failureKind = PublishingFailureKind.NetworkSchemeProhibited;
                     break;

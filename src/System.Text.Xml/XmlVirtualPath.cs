@@ -37,7 +37,7 @@ public enum XmlVirtualPathStatus
     /// <summary>The path contained an ASCII control character (<c>&lt; 0x20</c> or <c>0x7F</c>).</summary>
     ControlCharacter = 2,
 
-    /// <summary>The path used UNC syntax (<c>\\server\share</c> or <c>//server/share</c>) or a remote <c>file://</c> authority.</summary>
+    /// <summary>The path used UNC syntax (<c>\\server\share</c> or <c>//server/share</c>) or a remote <c>file://</c> authority when <see cref="XmlVirtualPathOptions.AllowFileUri"/> is enabled.</summary>
     UncPath = 3,
 
     /// <summary>The path began with an RFC 3986 URI scheme.</summary>
@@ -183,7 +183,7 @@ public static class XmlVirtualPath
         if (!options.AllowBackslashes && working.Contains('\\', StringComparison.Ordinal))
             return new XmlVirtualPathResult(XmlVirtualPathStatus.BackslashProhibited);
 
-        if (XmlPathConfinement.IsUncOrRemotePath(working.AsSpan()))
+        if (XmlPathConfinement.IsUncPrefix(working.AsSpan()))
             return new XmlVirtualPathResult(XmlVirtualPathStatus.UncPath);
 
         string pathPart = working;
@@ -223,6 +223,9 @@ public static class XmlVirtualPath
             if (!options.AllowFileUri || !scheme.Equals("file".AsSpan(), StringComparison.OrdinalIgnoreCase))
                 return new XmlVirtualPathResult(XmlVirtualPathStatus.UriScheme);
 
+            if (XmlPathConfinement.IsUncOrRemotePath(pathPart.AsSpan()))
+                return new XmlVirtualPathResult(XmlVirtualPathStatus.UncPath);
+
             XmlVirtualPathStatus unwrapStatus = XmlPathConfinement.TryUnwrapLocalFileUri(
                 pathPart.AsSpan(),
                 scheme.Length,
@@ -254,14 +257,19 @@ public static class XmlVirtualPath
             if (!options.AllowBackslashes && pathPart.Contains('\\', StringComparison.Ordinal))
                 return new XmlVirtualPathResult(XmlVirtualPathStatus.BackslashProhibited);
 
-            if (XmlPathConfinement.IsUncOrRemotePath(pathPart.AsSpan()))
+            if (XmlPathConfinement.IsUncPrefix(pathPart.AsSpan()))
                 return new XmlVirtualPathResult(XmlVirtualPathStatus.UncPath);
 
             if (XmlPathConfinement.IsWindowsDrivePrefix(pathPart.AsSpan()))
                 return new XmlVirtualPathResult(XmlVirtualPathStatus.DrivePrefix);
 
             if (XmlPathConfinement.TryGetUriScheme(pathPart.AsSpan(), out _))
+            {
+                if (options.AllowFileUri && XmlPathConfinement.IsUncOrRemotePath(pathPart.AsSpan()))
+                    return new XmlVirtualPathResult(XmlVirtualPathStatus.UncPath);
+
                 return new XmlVirtualPathResult(XmlVirtualPathStatus.UriScheme);
+            }
         }
 
         if (pathPart.Length == 0)
@@ -413,6 +421,7 @@ public static class XmlVirtualPath
         bool segHadPercent = false;
         int segDecodedLen = 0;
         Span<char> segProbe = stackalloc char[4];
+        bool checkedMultiEncoded = false;
 
         for (int i = 0; i < span.Length; i++)
         {
@@ -473,8 +482,13 @@ public static class XmlVirtualPath
             }
 
             // Detect double-, multi-, or mixed-encoded forbidden bytes (%252f, %255c, %252e, %2500, %25%32%66, ...).
-            if (b == (byte)'%' && IsMultiEncodedForbidden(span))
-                return XmlVirtualPathStatus.PercentEncodedSeparatorOrControl;
+            // Run at most once per invocation because IsMultiEncodedForbidden inspects the entire input span.
+            if (b == (byte)'%' && !checkedMultiEncoded)
+            {
+                checkedMultiEncoded = true;
+                if (IsMultiEncodedForbidden(span))
+                    return XmlVirtualPathStatus.PercentEncodedSeparatorOrControl;
+            }
 
             segHadPercent = true;
             if (segDecodedLen < segProbe.Length)
