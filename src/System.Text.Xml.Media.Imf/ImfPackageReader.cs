@@ -611,7 +611,9 @@ public static class ImfPackageReader
                 sb.Append(reader.GetString());
             hasCurrent = reader.Read();
         }
-        return sb.ToString().Trim();
+        string raw = sb.ToString();
+        ReadOnlySpan<char> trimmed = XmlWhitespace.Trim(raw.AsSpan());
+        return trimmed.Length == raw.Length ? raw : trimmed.ToString();
     }
 
     private static void SkipBody(ref Utf8XmlReader reader, ref bool hasCurrent)
@@ -682,14 +684,8 @@ public static class ImfPackageReader
     private static DateTimeOffset? ParseDate(string v)
     {
         ReadOnlySpan<char> trimmed = v.AsSpan().Trim(" \t\r\n");
-        if (!XmlScalar.TryParseDateTimeOffset(trimmed, out DateTimeOffset dto))
-            return null;
-
-        // Preserve AssumeUniversal | AdjustToUniversal semantics across host timezones.
-        bool hasZone = trimmed[^1] is 'Z' or 'z' ||
-            (trimmed.Length >= 6 && trimmed[^6] is '+' or '-' && trimmed[^3] == ':');
-        return hasZone
+        return XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto)
             ? dto.ToUniversalTime()
-            : new DateTimeOffset(DateTime.SpecifyKind(dto.DateTime, DateTimeKind.Utc));
+            : null;
     }
 }

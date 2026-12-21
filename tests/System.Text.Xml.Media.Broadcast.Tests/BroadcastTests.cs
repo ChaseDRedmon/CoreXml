@@ -228,6 +228,22 @@ public sealed class BroadcastTests
         BxfMessage frac = BxfCodec.Read("<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"2026-01-02T12:00:00.1234567Z\"/>");
         Assert.Equal(expectedUtc.AddTicks(1234567), frac.DateTime);
 
+        // Zoneless boundary timestamps succeed deterministically regardless of host timezone.
+        foreach ((string boundary, DateTimeOffset expectedBoundary) in new[]
+        {
+            ("0001-01-01T00:00:00", new DateTimeOffset(1, 1, 1, 0, 0, 0, TimeSpan.Zero)),
+            ("9999-12-31T23:59:59", new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero)),
+        })
+        {
+            BxfMessage bxfBound = BxfCodec.Read($"<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"{boundary}\"/>");
+            Assert.Equal(expectedBoundary, bxfBound.DateTime);
+            Assert.Equal(TimeSpan.Zero, bxfBound.DateTime!.Value.Offset);
+
+            Scte224Media mediaBound = Scte224Codec.Read($"<Media xmlns=\"https://www.scte.org/schemas/224\" id=\"m\" lastUpdated=\"{boundary}\"/>");
+            Assert.Equal(expectedBoundary, mediaBound.LastUpdated);
+            Assert.Equal(TimeSpan.Zero, mediaBound.LastUpdated!.Value.Offset);
+        }
+
         foreach (string bad in new[]
         {
             "2024/01/02 12:00:00",
@@ -237,6 +253,9 @@ public sealed class BroadcastTests
             "02/01/2024",
             "Mon, 02 Jan 2024 12:00:00 GMT",
             "\u00A02026-01-02T12:00:00Z",
+            "2026-01-02T12:00:00+00:60",
+            "2026-01-02T12:00:00+12:99",
+            "2026-01-02T12:00:00+14:01",
         })
         {
             Assert.Null(BxfCodec.Read($"<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"{bad}\"/>").DateTime);

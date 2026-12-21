@@ -119,6 +119,7 @@ internal static class ManufacturingDecimalParser
 
     internal static bool TryParseSafeDateTimeOffset(ReadOnlySpan<char> text, out DateTimeOffset value)
     {
+        text = text.Trim(" \t\r\n");
         value = default;
         if (text.IsEmpty || text.Length > 64)
             return false;

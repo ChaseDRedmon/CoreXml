@@ -232,6 +232,38 @@ internal static class ScalarCalendar
         return true;
     }
 
+    internal static bool TryParseDateTimeOffsetUtf8(ReadOnlySpan<byte> text, TimeSpan defaultOffset, out DateTimeOffset result)
+    {
+        ValidateDefaultOffset(defaultOffset);
+        if (!TryParseUtf8Core(text, out DateTime value, out int zone, out TimeSpan offset))
+        {
+            result = default;
+            return false;
+        }
+        TimeSpan finalOffset = zone == 0 ? defaultOffset : offset;
+        long utcTicks = value.Ticks - finalOffset.Ticks;
+        if (utcTicks < DateTime.MinValue.Ticks || utcTicks > DateTime.MaxValue.Ticks)
+        {
+            result = default;
+            return false;
+        }
+        result = new DateTimeOffset(value, finalOffset);
+        return true;
+    }
+
+    internal static void ValidateDefaultOffset(TimeSpan defaultOffset)
+    {
+        if (defaultOffset.Ticks < -TimeSpan.TicksPerHour * 14 ||
+            defaultOffset.Ticks > TimeSpan.TicksPerHour * 14 ||
+            defaultOffset.Ticks % TimeSpan.TicksPerMinute != 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(defaultOffset),
+                defaultOffset,
+                "Default offset must be specified in whole minutes between -14:00 and +14:00.");
+        }
+    }
+
     private static bool TryParseUtf8Core(ReadOnlySpan<byte> text, out DateTime result, out int zone, out TimeSpan offset)
     {
         result = default;
@@ -248,6 +280,8 @@ internal static class ScalarCalendar
             && text[^3] == (byte)':' && DigitsUtf8(text, text.Length - 5, 2) is >= 0 and int zh
             && DigitsUtf8(text, text.Length - 2, 2) is >= 0 and int zm)
         {
+            if (zm > 59 || zh > 14 || (zh == 14 && zm != 0))
+                return false;
             int sign = text[^6] == (byte)'-' ? -1 : 1;
             offset = new TimeSpan(sign * zh, sign * zm, 0);
             zone = 2;

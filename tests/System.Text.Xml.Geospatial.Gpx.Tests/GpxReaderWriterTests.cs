@@ -254,6 +254,19 @@ public sealed class GpxReaderWriterTests
         GpxDocument frac = GpxReader.Read("<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"><time>2026-05-01T08:00:00.1234567Z</time></wpt></gpx>");
         Assert.Equal(expectedUtc.AddTicks(1234567), frac.Waypoints[0].Time);
 
+        // Zoneless boundary timestamps succeed deterministically regardless of host timezone.
+        foreach ((string boundary, DateTimeOffset expectedBoundary) in new[]
+        {
+            ("0001-01-01T00:00:00", new DateTimeOffset(1, 1, 1, 0, 0, 0, TimeSpan.Zero)),
+            ("9999-12-31T23:59:59", new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero)),
+        })
+        {
+            string xml = $"<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><metadata><time>{boundary}</time></metadata></gpx>";
+            GpxDocument doc = GpxReader.Read(xml);
+            Assert.Equal(expectedBoundary, doc.Metadata!.Time);
+            Assert.Equal(TimeSpan.Zero, doc.Metadata.Time!.Value.Offset);
+        }
+
         foreach (string bad in new[]
         {
             "2024/01/02 12:00:00",
@@ -262,6 +275,11 @@ public sealed class GpxReaderWriterTests
             "2024-01-02 12:00:00Z",
             "02/01/2024",
             "Mon, 02 Jan 2024 12:00:00 GMT",
+            "\u00A02026-05-01T08:00:00Z",
+            "2026-05-01T08:00:00Z\u00A0",
+            "2026-05-01T08:00:00+00:60",
+            "2026-05-01T08:00:00+12:99",
+            "2026-05-01T08:00:00+14:01",
         })
         {
             string xml = $"<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"><time>{bad}</time></wpt></gpx>";

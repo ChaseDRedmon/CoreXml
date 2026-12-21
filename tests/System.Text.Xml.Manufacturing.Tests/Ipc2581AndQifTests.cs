@@ -288,7 +288,7 @@ public sealed class Ipc2581AndQifTests
             Assert.Equal(new DateTimeOffset(2025, 7, 1, 14, 30, 0, TimeSpan.FromHours(2)).AddTicks(1234567), sum.Header!.CreationDate);
         }
 
-        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Header><Date>2025-07-01T12:30:00Z</Date></Header></QIFDocument>")))
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Header><Date> \t2025-07-01T12:30:00Z\r\n </Date></Header></QIFDocument>")))
         {
             QifDocumentSummary sum = QifDocumentReader.Read(ms);
             Assert.Equal(new DateTimeOffset(2025, 7, 1, 12, 30, 0, TimeSpan.Zero), sum.Header!.CreationDate);
@@ -302,6 +302,11 @@ public sealed class Ipc2581AndQifTests
             "2024-01-02 12:00:00Z",
             "02/01/2024",
             "Mon, 02 Jan 2024 12:00:00 GMT",
+            "\u00A02025-07-01T12:30:00Z",
+            "2025-07-01T12:30:00Z\u00A0",
+            "2025-07-01T12:30:00+00:60",
+            "2025-07-01T12:30:00+12:99",
+            "2025-07-01T12:30:00+14:01",
         })
         {
             using var ms = new MemoryStream(Encoding.UTF8.GetBytes($"<QIFDocument versionQIF=\"3.0.0\"><Header><Date>{bad}</Date></Header></QIFDocument>"));
