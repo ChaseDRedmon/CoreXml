@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <AssemblyName>PubMedBench</AssemblyName>
+    <RootNamespace>PubMedBench</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <IlcInstructionSet Condition="'$(PublishAot)' == 'true' And '$(IlcInstructionSet)' == ''">native</IlcInstructionSet>
+  </PropertyGroup>
+
+  <!-- Standard JIT builds reference System.Text.Xml via ProjectReference directly. -->
+  <ItemGroup Condition="'$(PublishAot)' != 'true'">
+    <ProjectReference Include="../../../src/System.Text.Xml/System.Text.Xml.csproj" />
+  </ItemGroup>
+
+  <!-- Under global -p:PublishAot=true, NuGet restore propagates PublishAot into System.Text.Xml's
+       netstandard2.0 analyzer/codefix ProjectReference (NETSDK1207). Mirror tests/System.Text.Xml.PublishSmoke/AotGate.csproj:
+       build System.Text.Xml cleanly with PublishAot stripped and pass its compiled assembly to ILC. -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <StxProjectPath>$(MSBuildThisFileDirectory)../../../src/System.Text.Xml/System.Text.Xml.csproj</StxProjectPath>
+    <StxRuntimeAssembly>$(MSBuildThisFileDirectory)../../../src/System.Text.Xml/bin/$(Configuration)/$(TargetFramework)/System.Text.Xml.dll</StxRuntimeAssembly>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <Reference Include="System.Text.Xml" HintPath="$(StxRuntimeAssembly)" />
+  </ItemGroup>
+
+  <Target Name="BuildStxRuntimeAssemblyForAot"
+          BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(PublishAot)' == 'true'">
+    <MSBuild Projects="$(StxProjectPath)"
+             Targets="Restore"
+             Condition="!Exists('$(MSBuildThisFileDirectory)../../../src/System.Text.Xml/obj/project.assets.json')"
+             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)"
+             RemoveProperties="PublishAot;OptimizationPreference;IlcInstructionSet;RuntimeIdentifier;SelfContained;PublishDir;PublishTrimmed" />
+    <MSBuild Projects="$(StxProjectPath)"
+             Targets="Build"
+             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)"
+             RemoveProperties="PublishAot;OptimizationPreference;IlcInstructionSet;RuntimeIdentifier;SelfContained;PublishDir;PublishTrimmed" />
+  </Target>
+</Project>
