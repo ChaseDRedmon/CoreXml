@@ -328,17 +328,15 @@ public sealed class Utf8XmlStartTag : IDisposable
         }
         else
         {
-            if ((long)_bytesUsed + nameLen > _maxBytes || !valueIsEscaped)
+            int remaining = _maxBytes - _bytesUsed - nameLen;
+            if (remaining < 0 || !valueIsEscaped)
                 throw new XmlProcessingException("Start tag staging buffer exceeded configured maximum bytes.", XmlProcessingFailureKind.MaxSizeExceeded);
 
-            byte[]? rentedScratch = rawValLen > 512 ? ArrayPool<byte>.Shared.Rent(rawValLen) : null;
-            Span<byte> scratch = rentedScratch is not null ? rentedScratch.AsSpan(0, rawValLen) : stackalloc byte[rawValLen];
+            byte[]? rentedScratch = remaining > 512 ? ArrayPool<byte>.Shared.Rent(remaining) : null;
+            Span<byte> scratch = rentedScratch is not null ? rentedScratch.AsSpan(0, remaining) : stackalloc byte[remaining];
             try
             {
-                if (!reader.TryCopyValueTo(scratch, out valWritten))
-                    ThrowHelper.ThrowInvalidOperationException("Failed to copy attribute value.");
-
-                if ((long)_bytesUsed + nameLen + valWritten > _maxBytes)
+                if (!reader.TryCopyValueBoundedTo(scratch, out valWritten))
                     throw new XmlProcessingException("Start tag staging buffer exceeded configured maximum bytes.", XmlProcessingFailureKind.MaxSizeExceeded);
 
                 EnsureByteCapacity(nameLen + valWritten);

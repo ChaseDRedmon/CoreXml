@@ -18,7 +18,14 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
     {
         if (_htmlDepth != 0)
         {
-            FhirNarrative.Start(_xhtml!, tag, root: false);
+            try
+            {
+                FhirNarrative.Start(_xhtml!, tag, root: false);
+            }
+            catch (Exception ex) when (ex is (ArgumentException and not ArgumentNullException) or (InvalidOperationException and not ObjectDisposedException))
+            {
+                throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+            }
             _htmlDepth++;
             return;
         }
@@ -56,7 +63,14 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
             {
                 _xhtml.Reset(_narrative);
             }
-            FhirNarrative.Start(_xhtml, tag, root: true);
+            try
+            {
+                FhirNarrative.Start(_xhtml, tag, root: true);
+            }
+            catch (Exception ex) when (ex is (ArgumentException and not ArgumentNullException) or (InvalidOperationException and not ObjectDisposedException))
+            {
+                throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+            }
             _htmlDepth = 1;
             _hasText = false;
             return;
@@ -98,7 +112,14 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
         if (_htmlDepth > 0)
         {
             _hasText |= FhirSchema.HasContent(value);
-            _xhtml!.TextUtf8(value);
+            try
+            {
+                _xhtml!.TextUtf8(value);
+            }
+            catch (Exception ex) when (ex is (ArgumentException and not ArgumentNullException) or (InvalidOperationException and not ObjectDisposedException))
+            {
+                throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+            }
         }
         else if (!value.Trim(" \r\n\t"u8).IsEmpty)
             throw new InvalidDataException("Unexpected FHIR XML character content.");
@@ -108,11 +129,25 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
     {
         if (_htmlDepth > 0)
         {
-            _xhtml!.EndElement();
+            try
+            {
+                _xhtml!.EndElement();
+            }
+            catch (Exception ex) when (ex is (ArgumentException and not ArgumentNullException) or (InvalidOperationException and not ObjectDisposedException))
+            {
+                throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+            }
             if (--_htmlDepth == 0)
             {
                 if (!_hasText) throw new InvalidDataException("Empty directory narrative.");
-                _xhtml.Complete();
+                try
+                {
+                    _xhtml.Complete();
+                }
+                catch (Exception ex) when (ex is (ArgumentException and not ArgumentNullException) or (InvalidOperationException and not ObjectDisposedException))
+                {
+                    throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+                }
                 _levels[_depth - 1].Writer.WriteStringValue(_narrative.Written);
             }
             return;

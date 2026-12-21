@@ -35,20 +35,27 @@ internal sealed class FhirJsonInput : JsonSource
     protected override int Read(ReadOnlySpan<byte> bytes, bool final)
     {
         var reader = new Utf8JsonReader(bytes, final, State);
-        while (reader.Read())
+        try
         {
-            CheckToken(reader.ValueSpan.Length);
-            ReadOnlySpan<byte> value = reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String
-                ? ReadString(ref reader) : reader.ValueSpan;
-            Token(reader.TokenType, value);
+            while (reader.Read())
+            {
+                CheckToken(reader.ValueSpan.Length);
+                ReadOnlySpan<byte> value = reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String
+                    ? ReadString(ref reader) : reader.ValueSpan;
+                Token(reader.TokenType, value);
+            }
+            if (final)
+            {
+                if (!_done) throw new InvalidDataException("Incomplete FHIR resource.");
+                Output.Complete();
+            }
+            else State = reader.CurrentState;
+            return checked((int)reader.BytesConsumed);
         }
-        if (final)
+        catch (Exception ex) when (IsWriterValidationException(ex))
         {
-            if (!_done) throw new InvalidDataException("Incomplete FHIR resource.");
-            Output.Complete();
+            throw TranslateWriterException(ex);
         }
-        else State = reader.CurrentState;
-        return checked((int)reader.BytesConsumed);
     }
 
     private void Token(JsonTokenType type, ReadOnlySpan<byte> value)

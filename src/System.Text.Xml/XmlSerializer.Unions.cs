@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
+using System.Security.Cryptography;
 using System.Text.Xml.Internal;
 using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Internal.Writer;
@@ -1089,12 +1090,14 @@ public static partial class XmlSerializer
             : options.MaxCharactersInDocument * 4L;
         using var ms = new MemoryStream();
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Clamp(options.DefaultBufferSize, 1024, 64 * 1024));
+        int maxRead = 0;
         try
         {
             long total = 0;
             while (true)
             {
                 int read = await xml.ReadAsync(rented.AsMemory(), cancellationToken).ConfigureAwait(false);
+                if (read > maxRead) maxRead = read;
                 if (read == 0) break;
                 total += read;
                 if (total > maxBytes)
@@ -1104,6 +1107,8 @@ public static partial class XmlSerializer
         }
         finally
         {
+            if (maxRead > 0)
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, maxRead));
             ArrayPool<byte>.Shared.Return(rented);
         }
 

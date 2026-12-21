@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Security.Cryptography;
 using System.Buffers.Text;
 using System.Globalization;
 using System.Text.Xml.Internal;
@@ -170,7 +171,11 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+            if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
+                ArrayPool<byte>.Shared.Return(rented);
+            }
         }
     }
 
@@ -216,7 +221,11 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+            if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
+                ArrayPool<byte>.Shared.Return(rented);
+            }
         }
     }
 
@@ -253,7 +262,105 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+            if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+    }
+
+    internal readonly bool TryCopyValueBoundedTo(Span<byte> destination, out int bytesWritten)
+    {
+        if (!_valueIsEscaped)
+        {
+            long rawLen = RawValueLength;
+            if (rawLen > destination.Length) { bytesWritten = 0; return false; }
+            if (!_hasValueSequence)
+            {
+                _valueSpan.CopyTo(destination);
+                bytesWritten = _valueSpan.Length;
+                return true;
+            }
+            _valueSequence.CopyTo(destination);
+            bytesWritten = (int)rawLen;
+            return true;
+        }
+
+        const int ChunkSize = 512;
+        Span<byte> rawChunk = stackalloc byte[ChunkSize];
+        Span<byte> outChunk = stackalloc byte[ChunkSize];
+        ReadOnlySpan<byte> remainingSpan = _hasValueSequence ? default : _valueSpan;
+        SequenceReader<byte> cursor = _hasValueSequence ? new SequenceReader<byte>(_valueSequence) : default;
+        int totalWritten = 0;
+
+        try
+        {
+            while (true)
+            {
+                long remaining = _hasValueSequence ? cursor.Remaining : remainingSpan.Length;
+                if (remaining == 0)
+                {
+                    bytesWritten = totalWritten;
+                    return true;
+                }
+
+                int count = (int)Math.Min(remaining, ChunkSize);
+                scoped ReadOnlySpan<byte> raw;
+                if (_hasValueSequence && cursor.UnreadSpan.Length < count)
+                {
+                    if (!cursor.TryCopyTo(rawChunk[..count]))
+                        ThrowHelper.ThrowFormatException("Invalid XML value.");
+                    raw = rawChunk[..count];
+                }
+                else
+                {
+                    raw = (_hasValueSequence ? cursor.UnreadSpan : remainingSpan)[..count];
+                }
+
+                if (count < remaining)
+                {
+                    if (raw[^1] == (byte)'\r')
+                    {
+                        count--;
+                    }
+                    else if (raw[^1] >= 0x80)
+                    {
+                        int start = count - 1;
+                        while (start > 0 && (raw[start] & 0xC0) == 0x80) start--;
+                        count = start;
+                        if (_xml11 && count > 0 && raw[count - 1] == (byte)'\r')
+                            count--;
+                    }
+                    else
+                    {
+                        int marker = raw.LastIndexOfAny((byte)'&', (byte)';');
+                        if (marker >= 0 && raw[marker] == (byte)'&')
+                            count = marker;
+                    }
+
+                    if (count == 0)
+                        ThrowHelper.ThrowFormatException("Invalid XML value.");
+                    raw = raw[..count];
+                }
+
+                if (_hasValueSequence) cursor.Advance(count);
+                else remainingSpan = remainingSpan[count..];
+
+                int chunkWritten = UnescapeToUtf8(raw, _tokenType, outChunk, _xml11);
+                if (chunkWritten > destination.Length - totalWritten)
+                {
+                    bytesWritten = 0;
+                    return false;
+                }
+                outChunk[..chunkWritten].CopyTo(destination[totalWritten..]);
+                totalWritten += chunkWritten;
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawChunk);
+            CryptographicOperations.ZeroMemory(outChunk);
         }
     }
 
@@ -370,6 +477,7 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(rentedOut.AsSpan(0, rawUtf8.Length));
             ArrayPool<byte>.Shared.Return(rentedOut);
         }
     }
@@ -576,7 +684,11 @@ public ref partial struct Utf8XmlReader
             }
             finally
             {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+                if (rented is not null)
+                {
+                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
             }
         }
         trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);

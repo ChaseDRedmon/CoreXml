@@ -105,16 +105,48 @@ internal abstract class TranscodeSession(XmlJsonTranscodeOptions options) : IDis
 internal sealed class BoundedWriter(IBufferWriter<byte> output, long limit) : IBufferWriter<byte>
 {
     private long _remaining = limit;
+    internal Exception? SinkException { get; private set; }
 
     public void Advance(int count)
     {
         if (count < 0 || count > _remaining) throw new InvalidDataException("Output exceeds its byte limit.");
-        output.Advance(count);
+        try
+        {
+            output.Advance(count);
+        }
+        catch (Exception ex)
+        {
+            SinkException = ex;
+            throw;
+        }
         _remaining -= count;
     }
 
-    public Memory<byte> GetMemory(int sizeHint = 0) => output.GetMemory(sizeHint);
-    public Span<byte> GetSpan(int sizeHint = 0) => output.GetSpan(sizeHint);
+    public Memory<byte> GetMemory(int sizeHint = 0)
+    {
+        try
+        {
+            return output.GetMemory(sizeHint);
+        }
+        catch (Exception ex)
+        {
+            SinkException = ex;
+            throw;
+        }
+    }
+
+    public Span<byte> GetSpan(int sizeHint = 0)
+    {
+        try
+        {
+            return output.GetSpan(sizeHint);
+        }
+        catch (Exception ex)
+        {
+            SinkException = ex;
+            throw;
+        }
+    }
 }
 
 /// <summary>One reusable byte region. The logical limit is independent of array pool bucket size.</summary>

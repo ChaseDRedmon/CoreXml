@@ -9,9 +9,11 @@ internal abstract class JsonSource : TranscodeSession
 {
     protected JsonReaderState State { get; set; }
     private readonly ByteStore _decoded;
+    protected BoundedWriter? BoundedSink { get; }
 
     protected JsonSource(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options) : base(options)
     {
+        BoundedSink = sink as BoundedWriter;
         State = new JsonReaderState(new JsonReaderOptions { MaxDepth = options.JsonDepth });
         _decoded = new ByteStore(options.MaxTokenBytes);
         Output = new Utf8XmlWriter(sink, new XmlWriterOptions
@@ -23,6 +25,15 @@ internal abstract class JsonSource : TranscodeSession
             MaxDocumentBytes = options.MaxDocumentBytes,
         });
     }
+
+    protected bool IsWriterValidationException(Exception ex) =>
+        ex is (ArgumentException and not ArgumentNullException) or (InvalidOperationException and not ObjectDisposedException) &&
+        !ReferenceEquals(ex, BoundedSink?.SinkException);
+
+    protected static InvalidDataException TranslateWriterException(Exception ex) =>
+        ex is ArgumentException
+            ? new InvalidDataException("Invalid XML character or name in JSON input.", ex)
+            : new InvalidDataException("XML output exceeds configured limits or violates XML constraints.", ex);
 
     protected Utf8XmlWriter Output { get; }
 
@@ -63,48 +74,55 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
     protected override int Read(ReadOnlySpan<byte> bytes, bool final)
     {
         var reader = new Utf8JsonReader(bytes, final, State);
-        while (reader.Read())
+        try
         {
-            ReadOnlySpan<byte> value = reader.ValueSpan;
-            CheckToken(value.Length);
-            if (reader.TokenType == JsonTokenType.PropertyName && !reader.ValueIsEscaped && _depth > 0)
+            while (reader.Read())
             {
-                Level parent = _levels[_depth - 1];
-                // Compiled keys are valid UTF-8. An exact byte match also validates
-                // this input name. Keep the selection across a split before its value.
-                if (parent.Container == Container.Object && parent.Namespace.Length == 0 &&
-                    parent.Field?.Shape is { } shape && parent.Count < shape.Members.Length)
+                ReadOnlySpan<byte> value = reader.ValueSpan;
+                CheckToken(value.Length);
+                if (reader.TokenType == JsonTokenType.PropertyName && !reader.ValueIsEscaped && _depth > 0)
                 {
-                    Field field = shape.Members[parent.Count];
-                    if (field.Simple is { } simple && value.SequenceEqual(field.KeyBytes))
+                    Level parent = _levels[_depth - 1];
+                    // Compiled keys are valid UTF-8. An exact byte match also validates
+                    // this input name. Keep the selection across a split before its value.
+                    if (parent.Container == Container.Object && parent.Namespace.Length == 0 &&
+                        parent.Field?.Shape is { } shape && parent.Count < shape.Members.Length)
                     {
-                        parent.Seen.Add(field);
-                        parent.Select(field, field.Name, field.MemberKind);
-                        if (!reader.Read()) break;
-                        value = reader.ValueSpan;
-                        CheckToken(value.Length);
-                        if (reader.TokenType is JsonTokenType.String or JsonTokenType.Number or JsonTokenType.True or JsonTokenType.False)
+                        Field field = shape.Members[parent.Count];
+                        if (field.Simple is { } simple && value.SequenceEqual(field.KeyBytes))
                         {
-                            parent.Content = true;
-                            if (reader.TokenType == JsonTokenType.String)
-                                value = ReadString(ref reader);
-                            WriteSimple(field, simple, reader.TokenType, value);
-                            continue;
+                            parent.Seen.Add(field);
+                            parent.Select(field, field.Name, field.MemberKind);
+                            if (!reader.Read()) break;
+                            value = reader.ValueSpan;
+                            CheckToken(value.Length);
+                            if (reader.TokenType is JsonTokenType.String or JsonTokenType.Number or JsonTokenType.True or JsonTokenType.False)
+                            {
+                                parent.Content = true;
+                                if (reader.TokenType == JsonTokenType.String)
+                                    value = ReadString(ref reader);
+                                WriteSimple(field, simple, reader.TokenType, value);
+                                continue;
+                            }
                         }
                     }
                 }
+                if (reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String)
+                    value = ReadString(ref reader);
+                Token(reader.TokenType, value);
             }
-            if (reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String)
-                value = ReadString(ref reader);
-            Token(reader.TokenType, value);
+            if (final)
+            {
+                EndDocument();
+                Output.Complete();
+            }
+            else State = reader.CurrentState;
+            return checked((int)reader.BytesConsumed);
         }
-        if (final)
+        catch (Exception ex) when (IsWriterValidationException(ex))
         {
-            EndDocument();
-            Output.Complete();
+            throw TranslateWriterException(ex);
         }
-        else State = reader.CurrentState;
-        return checked((int)reader.BytesConsumed);
     }
 
     private void Token(JsonTokenType type, ReadOnlySpan<byte> value)
