@@ -601,16 +601,34 @@ internal static class XbrlGuards
                 return new XmlExpandedName(qname, defaultNs);
             return new XmlExpandedName(qname, string.Empty);
         }
+        return ResolveQName(qname.AsSpan(), namespaces, useDefaultNamespace);
+    }
 
-        if (colon == 0 || colon == qname.Length - 1 || qname.AsSpan(colon + 1).IndexOf(':') >= 0)
+    internal static XmlExpandedName ResolveQName(ReadOnlySpan<char> qname, IReadOnlyDictionary<string, string> namespaces, bool useDefaultNamespace)
+    {
+        int colon = qname.IndexOf(':');
+        if (colon < 0)
+        {
+            string localOnly = new(qname);
+            if (useDefaultNamespace && namespaces.TryGetValue(string.Empty, out string? defaultNs) && defaultNs.Length > 0)
+                return new XmlExpandedName(localOnly, defaultNs);
+            return new XmlExpandedName(localOnly, string.Empty);
+        }
+
+        if (colon == 0 || colon == qname.Length - 1 || qname[(colon + 1)..].IndexOf(':') >= 0)
             throw new XbrlException(XbrlFailureKind.InvalidXml, "STX_XBRL_INVALID_QNAME", $"Invalid QName '{qname}'.");
 
-        string prefix = qname[..colon];
-        string local = qname[(colon + 1)..];
-        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+        ReadOnlySpan<char> prefix = qname[..colon];
+        string local = new(qname[(colon + 1)..]);
+        if (prefix is "xml")
             return new XmlExpandedName(local, XbrlNamespaces.Xml);
 
-        if (!namespaces.TryGetValue(prefix, out string? uri))
+        string? uri;
+        bool found = namespaces is Dictionary<string, string> dict
+            ? dict.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out uri)
+            : namespaces.TryGetValue(prefix.ToString(), out uri);
+
+        if (!found || uri is null)
             throw new XbrlException(XbrlFailureKind.InvalidXml, "STX_XBRL_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}' in QName '{qname}'.");
 
         return new XmlExpandedName(local, uri);
