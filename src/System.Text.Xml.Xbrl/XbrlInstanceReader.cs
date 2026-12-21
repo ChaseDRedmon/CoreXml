@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace System.Text.Xml.Xbrl;
 
@@ -1030,16 +1031,16 @@ public static class XbrlInstanceWriter
         string EnsurePrefix(string nsUri)
         {
             if (nsUri.Length == 0) return string.Empty;
-            if (uriToPrefix.TryGetValue(nsUri, out string? existing)) return existing;
+            ref string? existing = ref CollectionsMarshal.GetValueRefOrAddDefault(uriToPrefix, nsUri, out bool exists);
+            if (exists) return existing!;
             string p;
             do
             {
                 synthCounter++;
                 p = string.Create(CultureInfo.InvariantCulture, $"ns{synthCounter}");
             }
-            while (prefixToUri.ContainsKey(p));
-            prefixToUri[p] = nsUri;
-            uriToPrefix[nsUri] = p;
+            while (!prefixToUri.TryAdd(p, nsUri));
+            existing = p;
             return p;
         }
 

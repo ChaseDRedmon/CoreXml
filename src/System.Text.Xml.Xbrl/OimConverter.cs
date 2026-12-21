@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace System.Text.Xml.Xbrl;
@@ -706,11 +707,12 @@ public static class OimConverter
         int synth = 0;
         void Ensure(string uri)
         {
-            if (uri.Length == 0 || localUriToPrefix.ContainsKey(uri)) return;
+            if (uri.Length == 0) return;
+            ref string? mapped = ref CollectionsMarshal.GetValueRefOrAddDefault(localUriToPrefix, uri, out bool exists);
+            if (exists) return;
             string p;
-            do { p = string.Create(CultureInfo.InvariantCulture, $"ns{++synth}"); } while (prefixToUri.ContainsKey(p));
-            prefixToUri[p] = uri;
-            localUriToPrefix[uri] = p;
+            do { p = string.Create(CultureInfo.InvariantCulture, $"ns{++synth}"); } while (!prefixToUri.TryAdd(p, uri));
+            mapped = p;
         }
 
         foreach (XbrlFact f in instance.Facts) Ensure(f.Name.Namespace);
@@ -738,20 +740,54 @@ public static class OimConverter
 
     private static string FormatUnitOim(XbrlUnit unit, Dictionary<string, string> uriToPrefix)
     {
-        string num = string.Join('*', unit.NumeratorMeasures.Select(m => FormatQName(m, uriToPrefix)));
-        if (!unit.IsDivide) return num;
-        string den = string.Join('*', unit.DenominatorMeasures.Select(m => FormatQName(m, uriToPrefix)));
-        return string.Concat(num, "/", den);
+        if (!unit.IsDivide && unit.NumeratorMeasures.Count == 1)
+            return FormatQName(unit.NumeratorMeasures[0], uriToPrefix);
+
+        var sb = new StringBuilder();
+        for (int i = 0; i < unit.NumeratorMeasures.Count; i++)
+        {
+            if (i > 0) sb.Append('*');
+            sb.Append(FormatQName(unit.NumeratorMeasures[i], uriToPrefix));
+        }
+
+        if (unit.IsDivide)
+        {
+            sb.Append('/');
+            for (int i = 0; i < unit.DenominatorMeasures.Count; i++)
+            {
+                if (i > 0) sb.Append('*');
+                sb.Append(FormatQName(unit.DenominatorMeasures[i], uriToPrefix));
+            }
+        }
+
+        return sb.ToString();
     }
 
     private static XbrlUnit ParseUnitOim(string id, string unitExpr, Dictionary<string, string> namespaces)
     {
-        int slash = unitExpr.IndexOf('/', StringComparison.Ordinal);
-        string numPart = slash >= 0 ? unitExpr[..slash] : unitExpr;
-        string? denPart = slash >= 0 ? unitExpr[(slash + 1)..] : null;
-        var num = numPart.Split('*', StringSplitOptions.RemoveEmptyEntries).Select(s => XbrlGuards.ResolveQName(s, namespaces, useDefaultNamespace: false)).ToList();
-        var den = denPart is null ? [] : denPart.Split('*', StringSplitOptions.RemoveEmptyEntries).Select(s => XbrlGuards.ResolveQName(s, namespaces, useDefaultNamespace: false)).ToList();
+        ReadOnlySpan<char> expr = unitExpr.AsSpan();
+        int slash = expr.IndexOf('/');
+        ReadOnlySpan<char> numPart = slash >= 0 ? expr[..slash] : expr;
+        ReadOnlySpan<char> denPart = slash >= 0 ? expr[(slash + 1)..] : default;
+
+        var num = ParseMeasureList(numPart, namespaces);
+        List<XmlExpandedName> den = slash >= 0 ? ParseMeasureList(denPart, namespaces) : [];
         return new XbrlUnit(id, num, den);
+    }
+
+    private static List<XmlExpandedName> ParseMeasureList(ReadOnlySpan<char> part, Dictionary<string, string> namespaces)
+    {
+        var list = new List<XmlExpandedName>();
+        if (part.IsEmpty)
+            return list;
+        foreach (Range range in part.Split('*'))
+        {
+            ReadOnlySpan<char> token = part[range];
+            if (token.IsEmpty)
+                continue;
+            list.Add(XbrlGuards.ResolveQName(token, namespaces, useDefaultNamespace: false));
+        }
+        return list;
     }
 
     private static void WriteJsonDimension(Utf8JsonWriter writer, XbrlDimensionMember dim, Dictionary<string, string> uriToPrefix, bool isSegment)
