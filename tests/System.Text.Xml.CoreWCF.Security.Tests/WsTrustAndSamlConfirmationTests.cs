@@ -437,4 +437,47 @@ public sealed class WsTrustAndSamlConfirmationTests
                     Limits = limits,
                 }));
     }
+
+    [Fact]
+    public void P30_M05c_WsTrustSerializer_AlignsNameTableQuota_WrapsXmlException_AndRejectsDuplicates()
+    {
+        // 1. >16 KiB of distinct element names in <wsa:ReferenceParameters> succeeds when MaxDecodedCharacters permits it.
+        var sb = new StringBuilder();
+        sb.Append("""<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing">""");
+        sb.Append("""<wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType>""");
+        sb.Append("""<wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://rp.example.invalid/</wsa:Address><wsa:ReferenceParameters>""");
+        for (int i = 0; i < 650; i++)
+            sb.Append(CultureInfo.InvariantCulture, $"<p{i:D4}_distinct_element_name_padding_xyz xmlns=\"urn:rp\">v</p{i:D4}_distinct_element_name_padding_xyz>");
+        sb.Append("""</wsa:ReferenceParameters></wsa:EndpointReference></wsp:AppliesTo></wst:RequestSecurityToken>""");
+
+        var limits = new XmlSecurityLimits { MaxDecodedCharacters = 512 * 1024, MaxInputBytes = 512 * 1024, MaxAggregateWorkUnits = 20_000 };
+        WsTrustRequestSecurityToken parsed = WsTrustSerializer.DeserializeRst(Encoding.UTF8.GetBytes(sb.ToString()), limits);
+        Assert.Equal("https://rp.example.invalid/", parsed.AppliesTo?.Address);
+        Assert.Equal(650, parsed.AppliesTo!.ReferenceParameters.Count);
+
+        // 2. Duplicate <wst:RequestType>, <wsp:AppliesTo>, and <wst:UseKey> rejected with XmlSecurityException.
+        byte[] dupReqType = Encoding.UTF8.GetBytes(
+            """<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Renew</wst:RequestType></wst:RequestSecurityToken>""");
+        Assert.Equal("STX_WST_DUPLICATE_REQUEST_TYPE", Assert.Throws<XmlSecurityException>(() => WsTrustSerializer.DeserializeRst(dupReqType)).FailureCode);
+
+        byte[] dupAppliesTo = Encoding.UTF8.GetBytes(
+            """<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://a.invalid/</wsa:Address></wsa:EndpointReference></wsp:AppliesTo><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://b.invalid/</wsa:Address></wsa:EndpointReference></wsp:AppliesTo></wst:RequestSecurityToken>""");
+        Assert.Equal("STX_WST_DUPLICATE_APPLIES_TO", Assert.Throws<XmlSecurityException>(() => WsTrustSerializer.DeserializeRst(dupAppliesTo)).FailureCode);
+
+        using X509Certificate2 cert = CreateCertificate("DupUseKey");
+        string certB64 = Convert.ToBase64String(cert.RawData);
+        byte[] dupUseKey = Encoding.UTF8.GetBytes(
+            $$"""<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wst:UseKey><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{{certB64}}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></wst:UseKey><wst:UseKey><CustomKey/></wst:UseKey></wst:RequestSecurityToken>""");
+        Assert.Equal("STX_WST_DUPLICATE_USE_KEY", Assert.Throws<XmlSecurityException>(() => WsTrustSerializer.DeserializeRst(dupUseKey)).FailureCode);
+
+        byte[] dupRstrAppliesTo = Encoding.UTF8.GetBytes(
+            """<wst:RequestSecurityTokenResponse xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing"><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://a.invalid/</wsa:Address></wsa:EndpointReference></wsp:AppliesTo><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://b.invalid/</wsa:Address></wsa:EndpointReference></wsp:AppliesTo></wst:RequestSecurityTokenResponse>""");
+        Assert.Equal("STX_WST_DUPLICATE_APPLIES_TO", Assert.Throws<XmlSecurityException>(() => WsTrustSerializer.DeserializeRstr(dupRstrAppliesTo)).FailureCode);
+
+        // 3. Tight MaxDecodedCharacters causes XmlDictionaryReader quota XmlException -> mapped to XmlSecurityException (never raw XmlException).
+        byte[] tightEprRst = Encoding.UTF8.GetBytes(
+            """<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://a.invalid/</wsa:Address><wsa:ReferenceParameters><LongElementNameExceedingTinyNameTable xmlns="urn:x">v</LongElementNameExceedingTinyNameTable></wsa:ReferenceParameters></wsa:EndpointReference></wsp:AppliesTo></wst:RequestSecurityToken>""");
+        Assert.Throws<XmlSecurityException>(() =>
+            WsTrustSerializer.DeserializeRst(tightEprRst, new XmlSecurityLimits { MaxDecodedCharacters = 16 }));
+    }
 }

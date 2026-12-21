@@ -816,6 +816,295 @@ public sealed class SoapAttachmentSecurityTests
         }
     }
 
+    [Fact]
+    public async Task P30_M01_SpilledDecryptedAttachment_UsesPrivateUnixPermissionsAndCleansUp()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedClock(now);
+        using var senderRsa = RSA.Create(2048);
+        using var serverRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = CreateSelfSigned(senderRsa, "CN=m01-sender.invalid", now);
+        using X509Certificate2 serverCert = CreateSelfSigned(serverRsa, "CN=m01-server.invalid", now);
+
+        string stagingDir = Path.Combine(Path.GetTempPath(), "stx-m01-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // >256 KiB payload so default MaxInMemoryPartBytes spills decrypted plaintext to disk.
+            byte[] payload = new byte[(256 * 1024) + 1024];
+            RandomNumberGenerator.Fill(payload);
+
+            var limits = new SoapAttachmentLimits { StagingDirectory = stagingDir };
+            byte[] soap = Encoding.UTF8.GetBytes(
+                "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+                $"<s:Header><a:Action s:mustUnderstand=\"1\">{AttTestNames.ProvideAction}</a:Action><a:To s:mustUnderstand=\"1\">https://gw.invalid/docs</a:To><a:MessageID>urn:uuid:m01-spill</a:MessageID></s:Header>" +
+                "<s:Body><xdsb:Req xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+                "<xdsb:Document id=\"urn:uuid:doc-m01\"><xop:Include href=\"cid:doc-m01@example.invalid\"/></xdsb:Document>" +
+                "</xdsb:Req></s:Body></s:Envelope>");
+
+            using var wire = new MemoryStream();
+            string ct = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+                soap,
+                [new SoapAttachmentInput { ContentId = "doc-m01@example.invalid", PayloadBytes = payload }],
+                wire,
+                new SoapAttachmentProtectionOptions
+                {
+                    Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1,
+                    SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                    EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(serverCert, "server-enc"),
+                    Limits = limits,
+                    TimeProvider = clock,
+                });
+
+            Assert.True(Directory.Exists(stagingDir));
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                File.GetUnixFileMode(stagingDir));
+
+            using (ValidatedSoapAttachmentPackage pkg = await SoapAttachmentProcessor.ValidateMultipartAsync(
+                new MemoryStream(wire.ToArray()),
+                ct,
+                new SoapAttachmentValidationOptions
+                {
+                    Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1,
+                    SignerTrustPolicy = new PinnedCertificateTrustPolicy([senderCert], enforceValidityWindow: true, timeProvider: clock),
+                    DecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(serverCert, "server-enc"),
+                    ReplayCache = new BoundedMemoryReplayCache(16),
+                    Limits = limits,
+                    TimeProvider = clock,
+                }))
+            {
+                VerifiedSoapAttachment att = Assert.Single(pkg.Attachments);
+                Assert.True(att.WasEncrypted);
+                Assert.True(att.WasSpilledToDisk);
+                string spillPath = Assert.Single(Directory.GetFiles(stagingDir));
+                Assert.Equal(
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                    File.GetUnixFileMode(spillPath));
+                Assert.Equal(payload, att.ToArray());
+            }
+
+            Assert.Empty(Directory.GetFiles(stagingDir));
+        }
+        finally
+        {
+            if (Directory.Exists(stagingDir))
+                Directory.Delete(stagingDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task P30_M03_UnsignedOptionalHeaders_ResidualEncryption_EncryptionProfile_AndExtendedFlags()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedClock(now);
+        using var senderRsa2048 = RSA.Create(2048);
+        using var serverRsa2048 = RSA.Create(2048);
+        using X509Certificate2 senderCert = CreateSelfSigned(senderRsa2048, "CN=m03-sender.invalid", now);
+        using X509Certificate2 serverCert2048 = CreateSelfSigned(serverRsa2048, "CN=m03-server2048.invalid", now);
+
+        // (d) Unsupported extended header flags on SoapProfile fail closed in constructor.
+        Assert.Throws<ArgumentException>(() => new SoapAttachmentSecurityProfile(
+            "stx-m03-ext/v1",
+            SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
+            WsSecurityProtectionMode.SignedOnly,
+            soapProfile: new WsSecuritySoapProfile(
+                "ext-att/soap",
+                WsSecurityProtectionMode.SignedOnly,
+                signatureProfile: SoapAttachmentSecurityProfile.AttachmentSignatureRsaSha256V1)
+                .WithExtendedHeaderProtection(signReplyToWhenPresent: true)));
+
+        // (a) Reply-style profile (RequireToHeader=false, RequireMessageIdHeader=false) rejects injected unsigned <a:To> / <a:MessageID>.
+        var replySoapProfile = new WsSecuritySoapProfile(
+            "m03-reply/soap",
+            WsSecurityProtectionMode.SignedOnly,
+            requireActionHeader: true,
+            requireToHeader: false,
+            requireMessageIdHeader: false,
+            requireRelatesToHeader: false,
+            signatureProfile: SoapAttachmentSecurityProfile.AttachmentSignatureRsaSha256V1);
+        var replyAttProfile = new SoapAttachmentSecurityProfile(
+            "m03-reply/v1",
+            SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
+            WsSecurityProtectionMode.SignedOnly,
+            soapProfile: replySoapProfile);
+
+        byte[] replySoap = Encoding.UTF8.GetBytes(
+            "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+            $"<s:Header><a:Action s:mustUnderstand=\"1\">{AttTestNames.ProvideReplyAction}</a:Action></s:Header>" +
+            "<s:Body><xdsb:Resp xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+            "<xdsb:Document id=\"urn:uuid:doc-r\"><xop:Include href=\"cid:doc-r@example.invalid\"/></xdsb:Document>" +
+            "</xdsb:Resp></s:Body></s:Envelope>");
+
+        using var replyMs = new MemoryStream();
+        string replyCt = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+            replySoap,
+            [new SoapAttachmentInput { ContentId = "doc-r@example.invalid", PayloadBytes = new byte[] { 1, 2, 3, 4 } }],
+            replyMs,
+            new SoapAttachmentProtectionOptions
+            {
+                Profile = replyAttProfile,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                TimeProvider = clock,
+            });
+        string replyWire = Encoding.UTF8.GetString(replyMs.ToArray());
+
+        SoapAttachmentValidationOptions MakeReplyValOpts() => new()
+        {
+            Profile = replyAttProfile,
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([senderCert], enforceValidityWindow: true, timeProvider: clock),
+            ReplayCache = new AlwaysAcceptReplayCache(),
+            TimeProvider = clock,
+        };
+
+        string injectedTo = replyWire.Replace("</s:Header>", "<a:To>https://forged.invalid/</a:To></s:Header>", StringComparison.Ordinal);
+        XmlSecurityException toEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(injectedTo)), replyCt, MakeReplyValOpts()));
+        Assert.Equal("STX_WSSEC_MISSING_SIGNED_TO", toEx.FailureCode);
+
+        string injectedMid = replyWire.Replace("</s:Header>", "<a:MessageID>urn:uuid:forged</a:MessageID></s:Header>", StringComparison.Ordinal);
+        XmlSecurityException midEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(injectedMid)), replyCt, MakeReplyValOpts()));
+        Assert.Equal("STX_WSSEC_MISSING_SIGNED_MESSAGE_ID", midEx.FailureCode);
+
+        // (b) SignedOnly rejects inline <xenc:EncryptedData> and <xenc:EncryptedKey>.
+        string injectedEncData = replyWire.Replace(
+            "</s:Body>",
+            "<xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"><xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData></s:Body>",
+            StringComparison.Ordinal);
+        XmlSecurityException encDataEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(injectedEncData)), replyCt, MakeReplyValOpts()));
+        Assert.Equal("STX_ATT_UNEXPECTED_ENCRYPTION", encDataEx.FailureCode);
+
+        string injectedEncKey = replyWire.Replace(
+            "</s:Header>",
+            "<xenc:EncryptedKey xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"><xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedKey></s:Header>",
+            StringComparison.Ordinal);
+        XmlSecurityException encKeyEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(injectedEncKey)), replyCt, MakeReplyValOpts()));
+        Assert.Equal("STX_ATT_UNEXPECTED_ENCRYPTION", encKeyEx.FailureCode);
+
+        // (c) Custom 3072-bit EncryptionProfile on SoapProfile is enforced for SOAP body encryption.
+        var rsa3072EncProfile = new XmlEncryptionProfile(
+            "stx-m03-rsa3072/v1",
+            [XmlContentEncryptionAlgorithm.Aes256Gcm],
+            [XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256],
+            minimumRsaKeySizeBits: 3072);
+        var strictSoapProfile = new WsSecuritySoapProfile(
+            "m03-rsa3072/soap",
+            WsSecurityProtectionMode.SignThenEncrypt,
+            signatureProfile: SoapAttachmentSecurityProfile.AttachmentSignatureRsaSha256V1,
+            encryptionProfile: rsa3072EncProfile);
+        var strictAttProfile = new SoapAttachmentSecurityProfile(
+            "m03-rsa3072/v1",
+            SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
+            WsSecurityProtectionMode.SignThenEncrypt,
+            encryptSoapBody: true,
+            soapProfile: strictSoapProfile);
+
+        byte[] reqSoap = BuildTwoDocSoap12Envelope("https://gw.invalid/docs", AttTestNames.ProvideAction, "urn:uuid:m03-3072", includeXop: true);
+        await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+                reqSoap,
+                [
+                    new SoapAttachmentInput { ContentId = "doc-1@example.invalid", PayloadBytes = new byte[] { 1, 2, 3 } },
+                    new SoapAttachmentInput { ContentId = "doc-2@example.invalid", PayloadBytes = new byte[] { 4, 5, 6 } },
+                ],
+                new MemoryStream(),
+                new SoapAttachmentProtectionOptions
+                {
+                    Profile = strictAttProfile,
+                    SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                    EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(serverCert2048, "server-2048"),
+                    TimeProvider = clock,
+                }));
+    }
+
+    [Fact]
+    public async Task P30_M05b_SoapAttachmentMiddleware_XopRehydrationFailure_EmitsFaultWithoutAcceptedAudit()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedClock(now);
+        using var senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = CreateSelfSigned(senderRsa, "CN=m05b-sender.invalid", now);
+
+        byte[] payload = new byte[4096];
+        Array.Fill(payload, (byte)0x41);
+        // Declare xmlns:a locally on each header (not on s:Envelope) so InspectSoapForAttachmentVerify sees max 4
+        // active bindings at xdsb:Req (s, wsu, xdsb, xop), whereas canonical dispatch wraps verifiedBodyBytes
+        // (which hoists xmlns:s onto s:Body) in <s:Envelope xmlns:s="...">, giving 5 active bindings in
+        // ReconstructVerifiedXopIncludesForCoreWcf and deterministically throwing STX_SEC_LIMIT_NAMESPACES.
+        byte[] soap = Encoding.UTF8.GetBytes(
+            "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\">" +
+            "<s:Header>" +
+            $"<a:Action xmlns:a=\"http://www.w3.org/2005/08/addressing\" s:mustUnderstand=\"1\">{AttTestNames.ProvideAction}</a:Action>" +
+            "<a:To xmlns:a=\"http://www.w3.org/2005/08/addressing\" s:mustUnderstand=\"1\">https://gw.invalid/docs</a:To>" +
+            "<a:MessageID xmlns:a=\"http://www.w3.org/2005/08/addressing\">urn:uuid:m05b</a:MessageID>" +
+            "</s:Header>" +
+            "<s:Body><xdsb:Req xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+            "<xdsb:Document id=\"urn:uuid:doc-m05b\"><xop:Include href=\"cid:doc-m05b@example.invalid\"/></xdsb:Document>" +
+            "</xdsb:Req></s:Body></s:Envelope>");
+
+        using var wire = new MemoryStream();
+        string ct = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+            soap,
+            [new SoapAttachmentInput { ContentId = "doc-m05b@example.invalid", PayloadBytes = payload }],
+            wire,
+            new SoapAttachmentProtectionOptions
+            {
+                Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                TimeProvider = clock,
+            });
+
+        // Confirm at the tight binding limit where ValidateMultipartAsync succeeds,
+        // ReconstructVerifiedXopIncludesForCoreWcf fails with stage="xop-rehydration", 413 SOAP 1.2 fault, and zero "accepted" audit.
+        var audits = new List<SoapSecurityAuditEvent>();
+        bool sawXopRehydrationFailure = false;
+        for (int maxNs = 3; maxNs <= 10; maxNs++)
+        {
+            audits.Clear();
+            bool nextCalled = false;
+            var middleware = new SoapAttachmentMiddleware(
+                _ => { nextCalled = true; return Task.CompletedTask; },
+                new SoapAttachmentValidationOptions
+                {
+                    Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                    SignerTrustPolicy = new PinnedCertificateTrustPolicy([senderCert], enforceValidityWindow: true, timeProvider: clock),
+                    ReplayCache = new BoundedMemoryReplayCache(16),
+                    TimeProvider = clock,
+                    ReconstructXopForTextCoreWcf = true,
+                    Limits = new SoapAttachmentLimits
+                    {
+                        XmlLimits = new XmlSecurityLimits { MaxNamespaceBindings = maxNs },
+                    },
+                    AuditCallback = audits.Add,
+                });
+
+            var ctx = new DefaultHttpContext();
+            ctx.Request.Method = HttpMethods.Post;
+            ctx.Request.Path = "/xds";
+            ctx.Request.ContentType = ct;
+            ctx.Request.Body = new MemoryStream(wire.ToArray());
+            var respBody = new MemoryStream();
+            ctx.Response.Body = respBody;
+
+            await middleware.InvokeAsync(ctx);
+            if (audits.Any(a => !a.Succeeded && string.Equals(a.Stage, "xop-rehydration", StringComparison.Ordinal)))
+            {
+                sawXopRehydrationFailure = true;
+                Assert.False(nextCalled);
+                Assert.Equal(StatusCodes.Status413PayloadTooLarge, ctx.Response.StatusCode);
+                Assert.Contains("s:Fault", Encoding.UTF8.GetString(respBody.ToArray()), StringComparison.Ordinal);
+                Assert.DoesNotContain(audits, a => a.Succeeded && string.Equals(a.Stage, "accepted", StringComparison.Ordinal));
+                break;
+            }
+        }
+        Assert.True(sawXopRehydrationFailure, "Expected to trigger xop-rehydration failure via tight MaxNamespaceBindings.");
+    }
+
     private static byte[] BuildTwoDocSoap12Envelope(string toUri, string action, string msgId, bool includeXop)
     {
         string body = includeXop

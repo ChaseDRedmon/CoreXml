@@ -287,6 +287,129 @@ namespace System.Text.Xml.CoreWCF.Tests
                 encoder.ReadMessageAsync(nonSeekable, maxSizeOfHeaders: 4096, contentType: "application/soap+xml; charset=utf-8"));
         }
 
+        [Fact]
+        public async Task MtomEncoder_UsesFreshCsprngBoundaryPerMessage_AndProtectsAgainstBoundaryInjection()
+        {
+            var bindingElement = new StxMtomMessageEncodingBindingElement
+            {
+                MessageVersion = MessageVersion.Soap12WSAddressing10,
+                MtomThresholdBytes = 32,
+            };
+            MessageEncoder encoder = bindingElement.CreateMessageEncoderFactory().Encoder;
+            var bufferManager = BufferManager.CreateBufferManager(1024 * 1024, 512 * 1024);
+
+            byte[] payload1 = new byte[128];
+            Array.Fill(payload1, (byte)0x33);
+
+            string ct1 = encoder.ContentType;
+            using var ms1 = new MemoryStream();
+            using (Message msg1 = Message.CreateMessage(MessageVersion.Soap12WSAddressing10, "urn:test", new RawBinaryBodyWriter(payload1)))
+                await encoder.WriteMessageAsync(msg1, ms1);
+
+            string ct2 = encoder.ContentType;
+            string boundary1 = ExtractBoundary(ct1);
+            string boundary2 = ExtractBoundary(ct2);
+            Assert.NotEqual(boundary1, boundary2, StringComparer.Ordinal);
+
+            // Attempt to inject boundary1 into payload2: must still round-trip cleanly as a single part under boundary2!
+            byte[] payload2 = Encoding.UTF8.GetBytes($"x\r\n--{boundary1}\r\nContent-ID: <evil@x>\r\n\r\nFORGED\r\n--{boundary1}--\r\n--{boundary2}--\r\n");
+            using var ms2 = new MemoryStream();
+            using (Message msg2 = Message.CreateMessage(MessageVersion.Soap12WSAddressing10, "urn:test", new RawBinaryBodyWriter(payload2)))
+                await encoder.WriteMessageAsync(msg2, ms2);
+
+            ms1.Position = 0;
+            using (XmlMtomPackageReader r1 = XmlMtomPackageReader.Read(ms1, ct1))
+            {
+                Assert.Single(r1.AttachmentContentIds);
+            }
+
+            ms2.Position = 0;
+            using (XmlMtomPackageReader r2 = XmlMtomPackageReader.Read(ms2, ct2))
+            {
+                string cid = Assert.Single(r2.AttachmentContentIds);
+                Assert.True(r2.Resolver.TryOpenAttachment(cid, out Stream s));
+                using (s)
+                using (var decoded = new MemoryStream())
+                {
+                    await s.CopyToAsync(decoded);
+                    Assert.Equal(payload2, decoded.ToArray());
+                }
+            }
+
+            // Verify sync WriteMessage produces distinct boundaries across sequential calls too.
+            using Message syncMsg1 = Message.CreateMessage(MessageVersion.Soap12WSAddressing10, "urn:test", new RawBinaryBodyWriter(payload1));
+            using Message syncMsg2 = Message.CreateMessage(MessageVersion.Soap12WSAddressing10, "urn:test", new RawBinaryBodyWriter(payload1));
+            ArraySegment<byte> wire1 = encoder.WriteMessage(syncMsg1, 64 * 1024, bufferManager, 0);
+            string syncCt1 = encoder.ContentType;
+            ArraySegment<byte> wire2 = encoder.WriteMessage(syncMsg2, 64 * 1024, bufferManager, 0);
+            string syncCt2 = encoder.ContentType;
+            Assert.NotEqual(ExtractBoundary(syncCt1), ExtractBoundary(syncCt2), StringComparer.Ordinal);
+            using Message parsed1 = encoder.ReadMessage(wire1, bufferManager, syncCt1);
+            using Message parsed2 = encoder.ReadMessage(wire2, bufferManager, syncCt2);
+            Assert.NotNull(parsed1);
+            Assert.NotNull(parsed2);
+        }
+
+        [Fact]
+        public async Task CoreWcf_Soap12_MTOM_HttpResponsesUseFreshBoundariesAcrossRequests()
+        {
+            byte[] payload = new byte[1024];
+            Array.Fill(payload, (byte)0x55);
+            string expectedHash = Convert.ToHexString(SHA256.HashData(payload));
+            using var client = new HttpClient { BaseAddress = new Uri(_baseAddress), Timeout = TimeSpan.FromSeconds(30) };
+
+            async Task<string> SendAndReadBoundaryAsync()
+            {
+                using var reqWire = new MemoryStream();
+                string reqCt;
+                using (var pkg = new XmlMtomPackageWriter(reqWire, startInfo: "application/soap+xml", leaveOpen: true))
+                {
+                    string cid = pkg.RegisterAttachment(payload, "application/octet-stream");
+                    string soapXml =
+                        "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+                        "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+                        "<s:Header><a:Action s:mustUnderstand=\"1\">urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b</a:Action>" +
+                        $"<a:To s:mustUnderstand=\"1\">{_baseAddress}/xds/mtom12</a:To></s:Header>" +
+                        "<s:Body><ProvideAndEchoReflection xmlns=\"urn:ihe:iti:xds-b:2007\"><request>" +
+                        "<SubmissionSetId>SUB-BOUNDARY</SubmissionSetId>" +
+                        $"<Document id=\"urn:uuid:doc-b\"><xop:Include xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" href=\"cid:{cid}\"/></Document>" +
+                        "</request></ProvideAndEchoReflection></s:Body></s:Envelope>";
+                    using (Stream root = pkg.OpenRootXmlStream())
+                    {
+                        byte[] soapBytes = Encoding.UTF8.GetBytes(soapXml);
+                        root.Write(soapBytes, 0, soapBytes.Length);
+                    }
+                    pkg.Complete();
+                    reqCt = pkg.ContentTypeHeader;
+                }
+
+                using var content = new ByteArrayContent(reqWire.ToArray());
+                content.Headers.TryAddWithoutValidation("Content-Type", reqCt);
+                using HttpResponseMessage resp = await client.PostAsync("/xds/mtom12", content);
+                Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+                string respCt = resp.Content.Headers.ContentType!.ToString();
+                using Stream respStream = await resp.Content.ReadAsStreamAsync();
+                using XmlMtomPackageReader respPkg = await XmlMtomPackageReader.ReadAsync(respStream, respCt);
+                Assert.Contains(expectedHash, Encoding.UTF8.GetString(respPkg.RootXmlBytes.Span), StringComparison.Ordinal);
+                return ExtractBoundary(respCt);
+            }
+
+            string b1 = await SendAndReadBoundaryAsync();
+            string b2 = await SendAndReadBoundaryAsync();
+            Assert.NotEqual(b1, b2, StringComparer.Ordinal);
+        }
+
+        private static string ExtractBoundary(string contentType)
+        {
+            const string key = "boundary=\"";
+            int start = contentType.IndexOf(key, StringComparison.OrdinalIgnoreCase);
+            Assert.True(start >= 0, $"Missing boundary in '{contentType}'");
+            start += key.Length;
+            int end = contentType.IndexOf('"', start);
+            Assert.True(end > start, $"Unterminated boundary in '{contentType}'");
+            return contentType[start..end];
+        }
+
         private sealed class NonSeekableReadStream(byte[] data) : Stream
         {
             private int _pos;

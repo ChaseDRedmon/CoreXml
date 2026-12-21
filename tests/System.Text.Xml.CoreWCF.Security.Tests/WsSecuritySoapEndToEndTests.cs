@@ -308,6 +308,130 @@ public sealed class WsSecuritySoapEndToEndTests
     }
 
     [Fact]
+    public async Task P30_M05a_ResponseProtectionOverflow_WritesPrivacySafeSoap12FaultAndAudit()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedClock(now);
+        using var clientRsa = RSA.Create(2048);
+        using var serverRsa = RSA.Create(2048);
+        using X509Certificate2 clientCert = CreateSelfSigned(clientRsa, "CN=m05a-client.invalid", now);
+        using X509Certificate2 serverCert = CreateSelfSigned(serverRsa, "CN=m05a-server.invalid", now);
+
+        byte[] plainRequest = BuildPlainSoap12(new Uri("https://example.invalid/wssec"), WsSecTestNames.EchoAction, "urn:uuid:m05a-req", "<Ping xmlns=\"urn:example:p\">ok</Ping>");
+        byte[] protectedRequest = await WsSecuritySoapProtector.ProtectAsync(
+            plainRequest,
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(clientCert),
+                TimeProvider = clock,
+            });
+
+        var audits = new List<SoapSecurityAuditEvent>();
+        var middleware = new WsSecuritySoapMiddleware(
+            async ctx =>
+            {
+                ctx.Response.ContentType = "application/soap+xml; charset=utf-8";
+                byte[] oversized = Encoding.UTF8.GetBytes(
+                    "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><Big>" +
+                    new string('X', 2048) +
+                    "</Big></s:Body></s:Envelope>");
+                await ctx.Response.Body.WriteAsync(oversized);
+            },
+            new WsSecuritySoapValidationOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([clientCert], enforceValidityWindow: true, timeProvider: clock),
+                ReplayCache = new BoundedMemoryReplayCache(16),
+                TimeProvider = clock,
+                AuditCallback = audits.Add,
+                ResponseProtection = new WsSecuritySoapProtectionOptions
+                {
+                    Profile = WsSecuritySoapProfile.Soap12ReplySignedBodyAndTimestampV1,
+                    SigningCredentials = XmlSigningCredentials.FromCertificate(serverCert),
+                    Limits = new XmlSecurityLimits { MaxInputBytes = 1024 },
+                    TimeProvider = clock,
+                },
+            });
+
+        var httpCtx = new DefaultHttpContext();
+        httpCtx.Request.Method = HttpMethods.Post;
+        httpCtx.Request.Path = "/wssec";
+        httpCtx.Request.ContentType = $"application/soap+xml; charset=utf-8; action=\"{WsSecTestNames.EchoAction}\"";
+        httpCtx.Request.Body = new MemoryStream(protectedRequest);
+        var respBody = new MemoryStream();
+        httpCtx.Response.Body = respBody;
+
+        await middleware.InvokeAsync(httpCtx);
+
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, httpCtx.Response.StatusCode);
+        string faultXml = Encoding.UTF8.GetString(respBody.ToArray());
+        Assert.Contains("s:Fault", faultXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("XXXX", faultXml, StringComparison.Ordinal);
+        Assert.Contains(audits, a => !a.Succeeded && string.Equals(a.Stage, "response-protection", StringComparison.Ordinal) && a.FailureKind == XmlSecurityFailureKind.LimitExceeded);
+    }
+
+    [Fact]
+    public async Task P30_M06_SignedOnly_CreateDispatchEnvelope_StripsUntrustedEnvelopeXmlnsAndComments()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedClock(now);
+        using var clientRsa = RSA.Create(2048);
+        using X509Certificate2 clientCert = CreateSelfSigned(clientRsa, "CN=m06-client.invalid", now);
+
+        byte[] plainRequest = Encoding.UTF8.GetBytes(
+            "<env:Envelope xmlns:env=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\" xmlns:ext=\"urn:trusted-or-unused\">" +
+            "<env:Header>" +
+            $"<a:Action env:mustUnderstand=\"1\">{WsSecTestNames.EchoAction}</a:Action>" +
+            "<a:To env:mustUnderstand=\"1\">https://example.invalid/wssec</a:To>" +
+            "<a:MessageID>urn:uuid:m06-msg</a:MessageID>" +
+            "</env:Header>" +
+            "<env:Body><Payload xmlns=\"urn:example:p\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">hello</Payload></env:Body>" +
+            "</env:Envelope>");
+
+        byte[] signed = await WsSecuritySoapProtector.ProtectAsync(
+            plainRequest,
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(clientCert),
+                TimeProvider = clock,
+            });
+
+        // MITM mutates unsigned QName-only xmlns:ext on <env:Envelope> AND injects XML comments into signed <env:Body> and <a:Action>.
+        string tampered = Encoding.UTF8.GetString(signed)
+            .Replace("xmlns:ext=\"urn:trusted-or-unused\"", "xmlns:ext=\"urn:attacker-hijack\"", StringComparison.Ordinal)
+            .Replace("hello</Payload>", "<!--smuggled-body-->hello</Payload>", StringComparison.Ordinal)
+            .Replace($"{WsSecTestNames.EchoAction}</a:Action>", $"<!--smuggled-hdr-->{WsSecTestNames.EchoAction}</a:Action>", StringComparison.Ordinal);
+
+        using ValidatedSoapEnvelope validated = await WsSecuritySoapProtector.ValidateAsync(
+            Encoding.UTF8.GetBytes(tampered),
+            new WsSecuritySoapValidationOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([clientCert], enforceValidityWindow: true, timeProvider: clock),
+                ReplayCache = new BoundedMemoryReplayCache(16),
+                TimeProvider = clock,
+            });
+
+        string stripped = Encoding.UTF8.GetString(validated.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: true));
+        Assert.DoesNotContain("urn:attacker-hijack", stripped, StringComparison.Ordinal);
+        Assert.DoesNotContain("xmlns:ext", stripped, StringComparison.Ordinal);
+        Assert.DoesNotContain("smuggled-body", stripped, StringComparison.Ordinal);
+        Assert.DoesNotContain("smuggled-hdr", stripped, StringComparison.Ordinal);
+        Assert.DoesNotContain("<!--", stripped, StringComparison.Ordinal);
+        Assert.Contains("hello", stripped, StringComparison.Ordinal);
+
+        string withSec = Encoding.UTF8.GetString(validated.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: false));
+        Assert.DoesNotContain("urn:attacker-hijack", withSec, StringComparison.Ordinal);
+        Assert.DoesNotContain("xmlns:ext", withSec, StringComparison.Ordinal);
+        Assert.DoesNotContain("smuggled-body", withSec, StringComparison.Ordinal);
+        Assert.DoesNotContain("smuggled-hdr", withSec, StringComparison.Ordinal);
+        Assert.DoesNotContain("<!--", withSec, StringComparison.Ordinal);
+        Assert.Contains("wsse:Security", withSec, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CombinedXuaAndWsSecurity_TamperedBodyUnderIntactSamlAssertion_IsRejectedBeforeDispatch()
     {
         DateTimeOffset now = XuaTestNames.HistoricalClock;

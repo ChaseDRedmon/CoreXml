@@ -130,6 +130,9 @@ public sealed class XuaSamlValidationOptions
     /// <summary>Gets or initializes the allowed clock skew for SAML lifetime and IssueInstant checks (default: <see cref="TimeSpan.Zero"/>).</summary>
     public TimeSpan ClockSkew { get; init; } = TimeSpan.Zero;
 
+    /// <summary>Gets or initializes the maximum permitted SAML 2.0 assertion lifetime (<c>Conditions/@NotOnOrAfter - Conditions/@NotBefore</c>, default: 1 hour, max 24 hours).</summary>
+    public TimeSpan MaxAssertionLifetime { get; init; } = TimeSpan.FromHours(1);
+
     /// <summary>Gets or initializes the clock provider used for SAML lifetime and replay checks (default: <see cref="TimeProvider.System"/>).</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
@@ -316,6 +319,8 @@ public sealed class XuaSamlAssertionValidator
         ArgumentNullException.ThrowIfNull(options.TimeProvider, nameof(options));
         if (options.ClockSkew < TimeSpan.Zero || options.ClockSkew > TimeSpan.FromMinutes(15))
             throw new ArgumentOutOfRangeException(nameof(options), "ClockSkew must be between 0 and 15 minutes.");
+        if (options.MaxAssertionLifetime <= TimeSpan.Zero || options.MaxAssertionLifetime > TimeSpan.FromHours(24))
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxAssertionLifetime must be between 1 tick and 24 hours.");
         if (!Enum.IsDefined(options.VerificationMode))
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid VerificationMode.");
         if (options.AllowedSubjectConfirmationMethods == Saml2SubjectConfirmationMethods.None)
@@ -645,12 +650,12 @@ public sealed class XuaSamlAssertionValidator
         if (validated is not Saml2SecurityToken samlToken)
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_UNEXPECTED_TOKEN_TYPE");
 
-        ValidateTokenLifetime(samlToken, nowUtc, _options.ClockSkew);
+        ValidateTokenLifetime(samlToken, nowUtc, _options.ClockSkew, _options.MaxAssertionLifetime);
 
         return (principal, samlToken);
     }
 
-    private static void ValidateTokenLifetime(Saml2SecurityToken samlToken, DateTime nowUtc, TimeSpan clockSkew)
+    private static void ValidateTokenLifetime(Saml2SecurityToken samlToken, DateTime nowUtc, TimeSpan clockSkew, TimeSpan maxAssertionLifetime)
     {
         DateTime? notBefore = samlToken.Assertion.Conditions?.NotBefore;
         DateTime? expires = samlToken.Assertion.Conditions?.NotOnOrAfter;
@@ -659,7 +664,7 @@ public sealed class XuaSamlAssertionValidator
 
         DateTime nb = NormalizeUtc(notBefore.Value);
         DateTime exp = NormalizeUtc(expires.Value);
-        if (nb > exp)
+        if (nb > exp || (exp - nb) > maxAssertionLifetime)
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_INVALID_LIFETIME");
         if (nowUtc < SubtractSkewClamped(nb, clockSkew))
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_TOKEN_NOT_YET_VALID");
@@ -853,7 +858,7 @@ public sealed class XuaSamlAssertionValidator
 
         if (method == Saml2SubjectConfirmationMethods.HolderOfKey)
         {
-            ValidateHolderOfKeyProof(verifiedAssertionBytes, proofOfPossession);
+            ValidateHolderOfKeyProof(verifiedAssertionBytes, proofOfPossession, nowUtc);
         }
         else if (method == Saml2SubjectConfirmationMethods.SenderVouches)
         {
@@ -863,7 +868,7 @@ public sealed class XuaSamlAssertionValidator
         return method;
     }
 
-    private void ValidateHolderOfKeyProof(ReadOnlySpan<byte> verifiedAssertionBytes, XuaProofOfPossession? proof)
+    private void ValidateHolderOfKeyProof(ReadOnlySpan<byte> verifiedAssertionBytes, XuaProofOfPossession? proof, DateTime nowUtc)
     {
         if (proof is null)
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_XUA_HOK_MISSING_PROOF");
@@ -983,7 +988,7 @@ public sealed class XuaSamlAssertionValidator
                             kiStartBindingCount,
                             kiScratch);
 
-                        if (MatchesHolderOfKey(kiSlice, proof, allowSoapSig, allowTlsCert))
+                        if (MatchesHolderOfKey(kiSlice, proof, allowSoapSig, allowTlsCert, nowUtc))
                             return;
 
                         kiDepth = -1;
@@ -1100,7 +1105,8 @@ public sealed class XuaSamlAssertionValidator
         ReadOnlySpan<byte> keyInfoUtf8,
         XuaProofOfPossession proof,
         bool allowSoapSig,
-        bool allowTlsCert)
+        bool allowTlsCert,
+        DateTime nowUtc)
     {
         XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(keyInfoUtf8, _options.Limits);
         if (!parsed.HasKeyMaterial)
@@ -1122,12 +1128,23 @@ public sealed class XuaSamlAssertionValidator
         }
 
         if (allowTlsCert && proof.TlsClientCertificate is not null &&
+            IsCertificateWithinValidityWindow(proof.TlsClientCertificate, nowUtc, _options.ClockSkew) &&
             XmlKeyInfoMatcher.MatchesCertificate(parsed, proof.TlsClientCertificate, mode))
         {
             return true;
         }
 
         return false;
+    }
+
+    private static bool IsCertificateWithinValidityWindow(X509Certificate2 certificate, DateTime nowUtc, TimeSpan clockSkew)
+    {
+        DateTime notBeforeUtc = certificate.NotBefore.ToUniversalTime();
+        DateTime notAfterUtc = certificate.NotAfter.ToUniversalTime();
+        if (notBeforeUtc > notAfterUtc)
+            return false;
+        return nowUtc >= SubtractSkewClamped(notBeforeUtc, clockSkew) &&
+            nowUtc <= AddSkewClamped(notAfterUtc, clockSkew);
     }
 
     private void ValidateSenderVouchesAttestation(string assertionId, XuaProofOfPossession? proof)

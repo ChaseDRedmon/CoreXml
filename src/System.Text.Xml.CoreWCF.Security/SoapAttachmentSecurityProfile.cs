@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Xml.Cryptography;
@@ -229,6 +230,16 @@ public sealed class SoapAttachmentSecurityProfile
 
         if (!SoapProfile.SignatureProfile.AllowContentIdReferences)
             throw new ArgumentException("SoapProfile.SignatureProfile must enable AllowContentIdReferences.", nameof(soapProfile));
+        if (SoapProfile.SignReplyToWhenPresent ||
+            SoapProfile.SignFaultToWhenPresent ||
+            SoapProfile.SignFromWhenPresent ||
+            SoapProfile.SignReferenceParametersWhenPresent ||
+            SoapProfile.SignSamlAssertionWhenPresent)
+        {
+            throw new ArgumentException(
+                "SoapProfile extended header protection flags (SignReplyToWhenPresent, SignFaultToWhenPresent, SignFromWhenPresent, SignReferenceParametersWhenPresent, SignSamlAssertionWhenPresent) are not supported for attachment profiles.",
+                nameof(soapProfile));
+        }
 
         var headers = ImmutableArray.CreateBuilder<string>();
         IEnumerable<string> srcHeaders = protectedMimeHeaders ?? DefaultProtectedMimeHeaders;
@@ -487,6 +498,43 @@ public sealed class VerifiedSoapAttachment : IDisposable
     {
         try
         {
+            if (!File.Exists(path))
+                return;
+
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None, bufferSize: 16 * 1024);
+                long remaining = fs.Length;
+                if (remaining > 0)
+                {
+                    int rentSize = (int)Math.Min(remaining, 64 * 1024);
+                    byte[] zeroBuf = ArrayPool<byte>.Shared.Rent(rentSize);
+                    try
+                    {
+                        int clearLen = (int)Math.Min(remaining, zeroBuf.Length);
+                        zeroBuf.AsSpan(0, clearLen).Clear();
+                        while (remaining > 0)
+                        {
+                            int chunk = (int)Math.Min(remaining, zeroBuf.Length);
+                            fs.Write(zeroBuf, 0, chunk);
+                            remaining -= chunk;
+                        }
+                        fs.Flush();
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(zeroBuf);
+                    }
+                }
+                fs.SetLength(0);
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+
             if (File.Exists(path))
                 File.Delete(path);
         }
