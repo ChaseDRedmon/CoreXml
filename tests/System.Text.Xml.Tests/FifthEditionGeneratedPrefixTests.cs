@@ -167,7 +167,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         var sink = new ArrayBufferWriter<byte>();
         var w = Create(sink, attributes, bytes, name);
         var error = Xunit.Record.Exception(() => action(w));
-        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException, error?.ToString());
+        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException or XmlProcessingException, error?.ToString());
         Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         Assert.Empty(sink.WrittenSpan.ToArray());
         Assert.Throws<InvalidOperationException>(() => w.Flush());

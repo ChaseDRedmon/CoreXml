@@ -307,7 +307,7 @@ public sealed class P3TokenClosureTests
         }
         else
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.FullEndElementAsync().AsTask());
+            await Assert.ThrowsAsync<XmlProcessingException>(() => writer.FullEndElementAsync().AsTask());
             Assert.Empty(stream.ToArray()); Assert.Equal(0L, writer.BytesWritten); Assert.Equal(0L, writer.CompletedWriteBytes);
         }
     }

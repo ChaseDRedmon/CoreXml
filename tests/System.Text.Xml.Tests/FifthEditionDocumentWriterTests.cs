@@ -140,7 +140,7 @@ public sealed class FifthEditionDocumentWriterTests
         int budget = Encoding.UTF8.GetByteCount(Declaration) - 1;
         var sink = new Sink();
         var writer = new CoreUtf8XmlWriter(sink, maxDocumentBytes: budget, documentOperations: true);
-        Assert.Throws<InvalidOperationException>(() => writer.WriteStartDocument());
+        Assert.Throws<XmlProcessingException>(() => writer.WriteStartDocument());
         Assert.True(sink.Buffer.WrittenCount <= budget);
         AssertFaulted(writer, sink);
     }
@@ -162,7 +162,7 @@ public sealed class FifthEditionDocumentWriterTests
         var shortWriter = new CoreUtf8XmlWriter(shortSink, maxDocumentBytes: budget - 1, documentOperations: true);
         shortWriter.WriteStartDocument();
         shortWriter.WriteStartElement("r");
-        Assert.Throws<InvalidOperationException>(() => shortWriter.WriteEndElement());
+        Assert.Throws<XmlProcessingException>(() => shortWriter.WriteEndElement());
         Assert.True(shortSink.Buffer.WrittenCount <= budget - 1);
         AssertFaulted(shortWriter, shortSink);
     }
@@ -431,7 +431,7 @@ public sealed class FifthEditionDocumentWriterTests
         }
         else
         {
-            Assert.Throws<InvalidOperationException>(() => writer.WriteEndElement());
+            Assert.Throws<XmlProcessingException>(() => writer.WriteEndElement());
             Assert.True(sink.Buffer.WrittenCount <= budget);
             AssertFaulted(writer, sink);
         }

@@ -416,7 +416,7 @@ public sealed class EditableNodeTests
         var smallSink = new ArrayBufferWriter<byte>();
         using var smallWriter = new CoreUtf8XmlWriter(smallSink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 64);
         smallWriter.WriteStartElement("n");
-        Assert.Throws<InvalidOperationException>(() => new XmlElementNodeConverter().Write(smallWriter, bigNode, XmlSerializerOptions.Default));
+        Assert.Throws<XmlProcessingException>(() => new XmlElementNodeConverter().Write(smallWriter, bigNode, XmlSerializerOptions.Default));
     }
 
     private static XElement Render(XmlNode node)

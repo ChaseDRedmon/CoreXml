@@ -201,7 +201,7 @@ public sealed class P30MediumCoreSecurityTests
                 budgetWriter.WriteRawUtf8("x"u8);
                 budgetWriter.EndElement();
             }
-            catch (InvalidOperationException ex) when (ex.Message.Contains("work quota", StringComparison.OrdinalIgnoreCase))
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && ex.Message.Contains("work quota", StringComparison.OrdinalIgnoreCase))
             {
                 threw = true;
                 break;

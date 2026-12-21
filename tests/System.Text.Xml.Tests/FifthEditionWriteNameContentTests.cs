@@ -182,12 +182,12 @@ public sealed class FifthEditionWriteNameContentTests
         var shortSink = new Sink();
         var shortWriter = new CoreUtf8XmlWriter(shortSink, maxNameLength: 4, maxDocumentBytes: 12, nameContent: true);
         shortWriter.WriteStartElement("r"); shortWriter.WriteName(name);
-        Assert.Throws<InvalidOperationException>(() => shortWriter.WriteEndElement());
+        Assert.Throws<XmlProcessingException>(() => shortWriter.WriteEndElement());
         Assert.InRange(shortSink.Buffer.WrittenCount, 0, 12); Faulted(shortWriter, shortSink);
         var contentSink = new Sink();
         var contentWriter = new CoreUtf8XmlWriter(contentSink, maxNameLength: 4, maxDocumentBytes: 8, nameContent: true);
         contentWriter.WriteStartElement("r");
-        Assert.Throws<InvalidOperationException>(() => contentWriter.WriteName(name));
+        Assert.Throws<XmlProcessingException>(() => contentWriter.WriteName(name));
         Assert.InRange(contentSink.Buffer.WrittenCount, 0, 8); Faulted(contentWriter, contentSink);
     }
 

@@ -158,7 +158,7 @@ public sealed class FifthEditionNamespaceWriterTests
             w.WriteStartAttribute("a"); w.WriteString("staged"); w.WriteEndAttribute();
             w.WriteEndElement(); w.Flush();
         });
-        Assert.True(error is ArgumentException or InvalidOperationException);
+        Assert.True(error is ArgumentException or InvalidOperationException or XmlProcessingException);
         Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         Assert.Equal(before, sink.WrittenSpan.ToArray());
         Assert.Throws<InvalidOperationException>(() => w.WriteEndAttribute());
@@ -227,7 +227,7 @@ public sealed class FifthEditionNamespaceWriterTests
         var sink = new ArrayBufferWriter<byte>();
         var w = new CoreUtf8XmlWriter(sink, maxDepth: depth, maxNameLength: name, maxAttributes: attributes, maxDocumentBytes: bytes, namespaceAware: true);
         var error = Xunit.Record.Exception(() => action(w));
-        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
+        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException or XmlProcessingException,
             $"Expected contract rejection, got {error?.GetType().Name ?? "no exception"}");
         // Start tags, including generated declarations, must validate before any current-tag bytes.
         Assert.Equal(Encoding.UTF8.GetBytes(priorWire), sink.WrittenSpan.ToArray());

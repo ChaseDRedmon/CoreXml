@@ -198,7 +198,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
             writer.AttributeUtf8(Encoding.UTF8.GetBytes($"k{i}"), "v"u8);
 
         // Quota enforced before spill.
-        Assert.Throws<InvalidOperationException>(() => writer.AttributeUtf8("k8"u8, "v"u8));
+        Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8("k8"u8, "v"u8));
 
         // Consecutive element resets small list and arena cleanly.
         var sink2 = new ArrayBufferWriter<byte>();
@@ -292,7 +292,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
             var sink = new ArrayBufferWriter<byte>();
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 3, maxAttributes: 8, maxDocumentBytes: 1024, namespaceMode: false);
             writer.StartElement("r");
-            Assert.Throws<ArgumentException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("abcd"), "v"u8));
+            Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("abcd"), "v"u8));
         }
         // maxAttributes guard
         {
@@ -300,14 +300,14 @@ public sealed class Utf8XmlWriterS1bPerfTests
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 1, maxDocumentBytes: 1024, namespaceMode: true);
             writer.StartElement("r");
             writer.AttributeUtf8(XmlEncodedText.EncodeName("a"), "1"u8);
-            Assert.Throws<InvalidOperationException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("b"), "2"u8));
+            Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("b"), "2"u8));
         }
         // maxDocumentBytes guard
         {
             var sink = new ArrayBufferWriter<byte>();
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 8, namespaceMode: false);
             writer.StartElement("r");
-            Assert.Throws<InvalidOperationException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("a"), "123456"u8));
+            Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("a"), "123456"u8));
         }
         // maxPendingTagBytes guard
         {
@@ -315,7 +315,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 1024,
                 namespaceMode: true, lexicalMode: false, maxPendingTagBytes: 10);
             writer.StartElement("r");
-            Assert.Throws<InvalidOperationException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("attr"), "12345"u8));
+            Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("attr"), "12345"u8));
         }
         // Fourth Edition rejects Fifth-only name (e.g. U+02C2 / U+037F / U+10000)
         {
@@ -477,7 +477,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
         var sink = new ArrayBufferWriter<byte>();
         using var w3 = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 5);
         w3.StartElementUtf8("r"u8); // 2 bytes
-        Assert.Throws<InvalidOperationException>(() => w3.AttributeUtf8("a"u8, ""u8)); // needs 5 more bytes
+        Assert.Throws<XmlProcessingException>(() => w3.AttributeUtf8("a"u8, ""u8)); // needs 5 more bytes
     }
 
     [Theory]

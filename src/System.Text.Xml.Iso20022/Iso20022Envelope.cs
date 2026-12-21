@@ -580,10 +580,11 @@ public static class Iso20022EnvelopeReader
 
     internal static EnvelopeStructureInfo InspectEnvelopeStructure(
         ReadOnlySpan<byte> utf8Xml,
-        Iso20022EnvelopeValidationOptions options)
+        Iso20022EnvelopeValidationOptions options,
+        bool treatDuplicateDocumentAsInjection = false)
     {
         Iso20022Utf8Guard.EnsureValidPreamble(utf8Xml);
-        using var state = new EnvelopeScanState(options, onTransaction: null, trackStructureOnly: true);
+        using var state = new EnvelopeScanState(options, onTransaction: null, trackStructureOnly: true, treatDuplicateDocumentAsInjection);
         var readerOptions = new Utf8XmlReaderOptions
         {
             MaxDepth = options.MaxDepth,
@@ -624,6 +625,7 @@ public static class Iso20022EnvelopeReader
         private readonly Iso20022EnvelopeValidationOptions _options;
         private readonly Action<Iso20022TransactionSummary>? _onTransaction;
         private readonly bool _trackStructureOnly;
+        private readonly bool _treatDuplicateDocumentAsInjection;
 
         private readonly Utf8XmlNamespaceResolver _nsResolver = new();
         private readonly List<ElementFrame> _stack = new(16);
@@ -686,11 +688,13 @@ public static class Iso20022EnvelopeReader
         public EnvelopeScanState(
             Iso20022EnvelopeValidationOptions options,
             Action<Iso20022TransactionSummary>? onTransaction,
-            bool trackStructureOnly = false)
+            bool trackStructureOnly = false,
+            bool treatDuplicateDocumentAsInjection = false)
         {
             _options = options;
             _onTransaction = onTransaction;
             _trackStructureOnly = trackStructureOnly;
+            _treatDuplicateDocumentAsInjection = treatDuplicateDocumentAsInjection;
         }
 
         public void ConsumeToken(ref Utf8XmlReader reader)
@@ -822,7 +826,13 @@ public static class Iso20022EnvelopeReader
                     _documentCount++;
                     if (_documentCount > 1)
                     {
-                        AddDiagnostic(Iso20022ErrorCode.DuplicateEnvelopeSection, "Duplicate <Document> element detected inside envelope root.");
+                        AddDiagnostic(
+                            _treatDuplicateDocumentAsInjection
+                                ? Iso20022ErrorCode.UnsignedDocumentInjection
+                                : Iso20022ErrorCode.DuplicateEnvelopeSection,
+                            _treatDuplicateDocumentAsInjection
+                                ? "Multiple <Document> elements detected inside ISO 20022 envelope (unsigned document injection rejected)."
+                                : "Duplicate <Document> element detected inside envelope root.");
                     }
                     else
                     {

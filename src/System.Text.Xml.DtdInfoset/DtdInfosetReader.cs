@@ -324,7 +324,7 @@ public static class DtdInfosetReader
                 writer.Complete();
                 inWriter = false;
             }
-            catch (Exception ex) when (inWriter && IsWriterByteQuotaExceeded(ex))
+            catch (XmlProcessingException ex) when (inWriter && ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
             {
                 throw CreateOutputLimitException(options.MaxOutputBytes, ex);
             }
@@ -379,7 +379,7 @@ public static class DtdInfosetReader
                 writer.Complete();
                 inWriter = false;
             }
-            catch (Exception ex) when (inWriter && IsWriterByteQuotaExceeded(ex))
+            catch (XmlProcessingException ex) when (inWriter && ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
             {
                 throw CreateOutputLimitException(options.MaxOutputBytes, ex);
             }
@@ -400,15 +400,6 @@ public static class DtdInfosetReader
             document?.Dispose();
         }
     }
-
-    internal static bool IsWriterByteQuotaExceeded(Exception ex) =>
-        ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } ||
-        (ex is InvalidOperationException && ex.Message is
-            "Document byte quota exceeded." or
-            "Raw XML document byte quota exceeded." or
-            "Attribute value byte quota exceeded." or
-            "Attribute element byte quota exceeded." or
-            "Pending start tag byte quota exceeded.");
 
     private static XmlProcessingException CreateOutputLimitException(int maxBytes, Exception inner) =>
         new(

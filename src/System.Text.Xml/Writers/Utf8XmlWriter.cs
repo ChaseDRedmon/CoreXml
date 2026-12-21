@@ -377,8 +377,10 @@ public sealed class Utf8XmlWriter : IDisposable
         try
         {
             byte[] utf8 = name.RawUtf8Bytes;
-            if (utf8.Length == 0 || name.Utf16Length > _maxNameLength)
-                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(name));
+            if (utf8.Length == 0)
+                ThrowHelper.ThrowArgumentException("Empty name is not allowed.", nameof(name));
+            if (name.Utf16Length > _maxNameLength)
+                ThrowHelper.ThrowXmlProcessingException("XML name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
             bool allowQName = _namespaceScope is not null;
             if (allowQName ? !name.IsValidQName(_fourthEdition) : !name.IsValidNcName(_fourthEdition))
                 ThrowHelper.ThrowArgumentException(_fourthEdition
@@ -441,7 +443,7 @@ public sealed class Utf8XmlWriter : IDisposable
             }
             int charCount = isAscii ? utf8Name.Length : Utf8.GetCharCount(utf8Name);
             if (charCount > _maxNameLength)
-                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
+                ThrowHelper.ThrowXmlProcessingException("XML name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
             if (_elements.Count == _maxDepth)
                 ThrowHelper.ThrowElementDepthQuotaExceeded();
             if (_rootStarted && _elements.Count == 0 && !_fragmentMode)
@@ -533,7 +535,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
             if (value.Length > _maxDocumentBytes - _bytesWritten - _pendingTagBytes ||
                 (_namespaceScope is not null && value.Length > _maxPendingTagBytes - _pendingTagBytes))
-                ThrowHelper.ThrowInvalidOperationException("Attribute value byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Attribute value byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             ValidateName(name, allowQName: true, out int colonIndex, out bool validQName, out bool isAsciiName);
             if (_namespaceScope is null && string.Equals(name, "xmlns", StringComparison.Ordinal))
                 ThrowHelper.ThrowArgumentException("Namespace declarations are not supported.", nameof(name));
@@ -589,7 +591,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
             if (utf8Value.Length > _maxDocumentBytes - _bytesWritten - _pendingTagBytes ||
                 (_namespaceScope is not null && utf8Value.Length > _maxPendingTagBytes - _pendingTagBytes))
-                ThrowHelper.ThrowInvalidOperationException("Attribute value byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Attribute value byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             int utf8Colon = -1;
             if (_namespaceScope is null)
             {
@@ -601,7 +603,7 @@ public sealed class Utf8XmlWriter : IDisposable
                     ThrowHelper.ThrowArgumentException("Namespace declarations are not supported.", nameof(utf8Name));
                 int charCount = isAsciiName ? utf8Name.Length : Utf8.GetCharCount(utf8Name);
                 if (charCount > _maxNameLength)
-                    ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
+                    ThrowHelper.ThrowXmlProcessingException("XML name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
                 long escapedBytes = 0;
                 if (_xml11) ValidateXml11Utf8Characters(utf8Value);
                 else escapedBytes = ValidateAndMeasureUtf8Attribute(utf8Value);
@@ -627,7 +629,7 @@ public sealed class Utf8XmlWriter : IDisposable
                         : "An XML 1.0 Fifth Edition QName is required.", nameof(utf8Name));
                 int charCount = isAsciiName ? utf8Name.Length : Utf8.GetCharCount(utf8Name);
                 if (charCount > _maxNameLength)
-                    ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
+                    ThrowHelper.ThrowXmlProcessingException("XML name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
                 long escapedBytes = _xml11 ? ValidateAndMeasureXml11Utf8Attribute(utf8Value) : ValidateAndMeasureUtf8Attribute(utf8Value);
                 bool isDeclaration = utf8Name.Length == 5
                     ? utf8Name.SequenceEqual("xmlns"u8)
@@ -671,11 +673,13 @@ public sealed class Utf8XmlWriter : IDisposable
             if (!_startOpen)
                 ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
             byte[] nameUtf8 = name.RawUtf8Bytes;
-            if (nameUtf8.Length == 0 || name.Utf16Length > _maxNameLength)
-                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(name));
+            if (nameUtf8.Length == 0)
+                ThrowHelper.ThrowArgumentException("Empty name is not allowed.", nameof(name));
+            if (name.Utf16Length > _maxNameLength)
+                ThrowHelper.ThrowXmlProcessingException("XML name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
             if (utf8Value.Length > _maxDocumentBytes - _bytesWritten - _pendingTagBytes ||
                 (_namespaceScope is not null && utf8Value.Length > _maxPendingTagBytes - _pendingTagBytes))
-                ThrowHelper.ThrowInvalidOperationException("Attribute value byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Attribute value byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             bool allowQName = _namespaceScope is not null;
             if (allowQName ? !name.IsValidQName(_fourthEdition) : !name.IsValidNcName(_fourthEdition))
                 ThrowHelper.ThrowArgumentException(_fourthEdition
@@ -740,8 +744,10 @@ public sealed class Utf8XmlWriter : IDisposable
             if (!_startOpen)
                 ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
             byte[] nameUtf8 = name.RawUtf8Bytes;
-            if (nameUtf8.Length == 0 || name.Utf16Length > _maxNameLength)
-                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(name));
+            if (nameUtf8.Length == 0)
+                ThrowHelper.ThrowArgumentException("Empty name is not allowed.", nameof(name));
+            if (name.Utf16Length > _maxNameLength)
+                ThrowHelper.ThrowXmlProcessingException("XML name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
             bool allowQName = _namespaceScope is not null;
             if (allowQName ? !name.IsValidQName(_fourthEdition) : !name.IsValidNcName(_fourthEdition))
                 ThrowHelper.ThrowArgumentException(_fourthEdition
@@ -781,8 +787,10 @@ public sealed class Utf8XmlWriter : IDisposable
             if (!_startOpen)
                 ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
             byte[] nameUtf8 = name.RawUtf8Bytes;
-            if (nameUtf8.Length == 0 || name.Utf16Length > _maxNameLength)
-                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(name));
+            if (nameUtf8.Length == 0)
+                ThrowHelper.ThrowArgumentException("Empty name is not allowed.", nameof(name));
+            if (name.Utf16Length > _maxNameLength)
+                ThrowHelper.ThrowXmlProcessingException("XML name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
             if (!value.IsPreEscapedAttribute)
                 ThrowHelper.ThrowArgumentException("A pre-encoded XML attribute value is required (use XmlEncodedText.EncodeAttributeValue).", nameof(value));
             bool allowQName = _namespaceScope is not null;
@@ -1508,7 +1516,7 @@ public sealed class Utf8XmlWriter : IDisposable
             CloseStart();
             if (ascii.IsEmpty) return;
             if (ascii.Length > _maxDocumentBytes - _bytesWritten)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             _inSinkCallback = true;
             try
             {
@@ -1538,7 +1546,7 @@ public sealed class Utf8XmlWriter : IDisposable
             byte[] utf8 = value.RawUtf8Bytes;
             long pendingBytes = _startOpen ? (_namespaceScope is not null ? _pendingTagBytes - 1 : 1) : 0;
             if (utf8.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             CloseStart();
             if (utf8.Length != 0) WriteUtf8Direct(utf8);
         }
@@ -1677,7 +1685,7 @@ public sealed class Utf8XmlWriter : IDisposable
             long length = 1L + local.Length + 1L + attrLocal.Length + 2L + escaped + close.Length;
             CloseStart();
             if (length > _maxDocumentBytes - _bytesWritten || length > _maxPendingTagBytes)
-                ThrowHelper.ThrowInvalidOperationException("Attribute element byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Attribute element byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
 
             if (length > 1024)
             {
@@ -1757,7 +1765,7 @@ public sealed class Utf8XmlWriter : IDisposable
             CloseStart();
             long length = (long)start.Length + value.Length + end.Length;
             if (length > _maxDocumentBytes - _bytesWritten)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             int escape = special < 0 ? -1 : XmlEscapeScan.IndexOf(value, attribute: false);
             if (length > 1024 || (escape >= 0 && XmlEscapeScan.IndexOf(value[(escape + 1)..], attribute: false) >= 0))
             {
@@ -1775,7 +1783,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 entity = EscapeEntity(value[escape]);
                 length += entity.Length - 1;
                 if (length > _maxDocumentBytes - _bytesWritten)
-                    ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                    ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             }
 
             _inSinkCallback = true;
@@ -1818,7 +1826,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowInvalidOperationException("TextUtf8 requires an element.");
             long pendingBytes = _startOpen ? (_namespaceScope is not null ? _pendingTagBytes - 1 : 1) : 0;
             if (value.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             if (_xml11) ValidateXml11Utf8Characters(value);
             else ValidateUtf8XmlCharacters(value);
             CloseStart();
@@ -1980,7 +1988,7 @@ public sealed class Utf8XmlWriter : IDisposable
     private void FlushEscapedUtf8Chunk(ReadOnlySpan<byte> chunk)
     {
         if (chunk.Length > _maxDocumentBytes - _bytesWritten)
-            ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+            ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
         _inSinkCallback = true;
         try
         {
@@ -2027,7 +2035,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 int length = Math.Min(value.Length, base64 ? 768 : scratch.Length / 2);
                 int bytes = base64 ? 4 * ((length + 2) / 3) : length * 2;
                 if (bytes > _maxDocumentBytes - _bytesWritten)
-                    ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                    ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
                 // Encode before callbacks: even an aliasing sink cannot alter this chunk's bytes.
                 if (base64)
                 {
@@ -2175,11 +2183,11 @@ public sealed class Utf8XmlWriter : IDisposable
         // Check remaining document byte quota before allocating validation scratch or closing the pending start tag.
         long pendingBytes = _startOpen ? (_namespaceScope is not null ? _pendingTagBytes - 1 : 1) : 0;
         if (utf8XmlFragment.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
-            ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+            ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
 
         long depthLimitLong = (long)_maxDepth - _elements.Count;
         if (depthLimitLong < 0)
-            ThrowHelper.ThrowInvalidOperationException("Element depth quota exceeded.");
+            ThrowHelper.ThrowElementDepthQuotaExceeded();
         int depthLimit = (int)Math.Min(depthLimitLong, int.MaxValue);
 
         var validator = _rawValidator ??= new RawXmlFragmentValidator();
@@ -2242,7 +2250,7 @@ public sealed class Utf8XmlWriter : IDisposable
         int pendingCount = _pendingAttributes?.Count ?? 0;
         if (_pendingTagBytes > RawXmlFragmentValidator.MaxContextLength ||
             pendingCount > RawXmlFragmentValidator.MaxBindings)
-            ThrowHelper.ThrowInvalidOperationException("Raw XML pending tag quota exceeded.");
+            ThrowHelper.ThrowXmlProcessingException("Raw XML pending tag quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
         long depthLimit = 1L + _maxDepth - _elements.Count;
         if (depthLimit is < 1 or > 1024)
             ThrowHelper.ThrowInvalidOperationException("Raw XML combined depth must be between 1 and 1024.");
@@ -2252,7 +2260,7 @@ public sealed class Utf8XmlWriter : IDisposable
         int bytes = Utf8.GetByteCount(value);
         long pendingBytes = _startOpen ? _pendingTagBytes - 1 : 0; // reserved /> becomes >
         if (bytes > _maxDocumentBytes - _bytesWritten - pendingBytes)
-            ThrowHelper.ThrowInvalidOperationException("Raw XML document byte quota exceeded.");
+            ThrowHelper.ThrowXmlProcessingException("Raw XML document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
         // Charge both tentative and final pending-tag inspections before namespace validation.
         validator.Charge(2L * (_pendingTagBytes + pendingCount));
         validator.InspectScope(_namespaceScope);
@@ -2453,7 +2461,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowInvalidOperationException("Content requires an element.");
             CloseStart();
             if (utf8.Length > _maxDocumentBytes - _bytesWritten)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             if (!utf8.IsEmpty)
                 WriteUtf8Direct(utf8);
         }
@@ -2511,7 +2519,7 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             int total = entry.Utf8ByteCount + 3;
             if (total > _maxDocumentBytes - _bytesWritten)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             _inSinkCallback = true;
             try
             {
@@ -2597,7 +2605,7 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             int exactBytes = (int)wireTagBytes;
             if (exactBytes > _maxDocumentBytes - _bytesWritten)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             _inSinkCallback = true;
             try
             {
@@ -2823,7 +2831,7 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             int total = utf8Name.Length + 1;
             if (total > _maxDocumentBytes - _bytesWritten)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             _inSinkCallback = true;
             try
             {
@@ -2847,7 +2855,7 @@ public sealed class Utf8XmlWriter : IDisposable
     {
         int exactBytes = (int)(4L + utf8Name.Length + escapedBytes);
         if (exactBytes > _maxDocumentBytes - _bytesWritten)
-            ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+            ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
         _inSinkCallback = true;
         try
         {
@@ -2883,7 +2891,7 @@ public sealed class Utf8XmlWriter : IDisposable
         {
             int total = nameBytes + 1;
             if (total > _maxDocumentBytes - _bytesWritten)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             _inSinkCallback = true;
             try
             {
@@ -2978,7 +2986,7 @@ public sealed class Utf8XmlWriter : IDisposable
     {
         if (bytes.IsEmpty) return;
         if (bytes.Length > _maxDocumentBytes - _bytesWritten)
-            ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+            ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
         _inSinkCallback = true;
         try
         {
@@ -2998,7 +3006,7 @@ public sealed class Utf8XmlWriter : IDisposable
     {
         if (bytes > _maxPendingTagBytes - _pendingTagBytes ||
             bytes > _maxDocumentBytes - _bytesWritten - _pendingTagBytes)
-            ThrowHelper.ThrowInvalidOperationException("Pending start tag byte quota exceeded.");
+            ThrowHelper.ThrowXmlProcessingException("Pending start tag byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
         _pendingTagBytes += bytes;
     }
 
@@ -3092,8 +3100,10 @@ public sealed class Utf8XmlWriter : IDisposable
     private void ValidateName(string name, bool allowQName, out int colonIndex, out bool validQName, out bool isAscii)
     {
         ArgumentNullException.ThrowIfNull(name);
-        if (name.Length == 0 || name.Length > _maxNameLength)
-            ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(name));
+        if (name.Length == 0)
+            ThrowHelper.ThrowArgumentException("Empty name is not allowed.", nameof(name));
+        if (name.Length > _maxNameLength)
+            ThrowHelper.ThrowXmlProcessingException("XML name length quota exceeded.", XmlProcessingFailureKind.MaxNameLengthExceeded);
         bool allowColon = allowQName && _namespaceScope is not null;
         colonIndex = -1;
         validQName = true;
@@ -3671,7 +3681,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 return;
             }
             if (length > _maxDocumentBytes - _bytesWritten)
-                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             _inSinkCallback = true;
             try
             {

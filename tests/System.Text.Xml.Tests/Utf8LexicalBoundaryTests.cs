@@ -99,7 +99,7 @@ public sealed class Utf8LexicalBoundaryTests
         var sink = new ArrayBufferWriter<byte>(); var w = Writer(sink, 13);
         w.Comment("é"); w.StartElement("r"); w.EndElement(); w.Complete(); Assert.Equal(bytes, sink.WrittenSpan.ToArray());
         sink = new(); w = Writer(sink, 12); w.Comment("é"); w.StartElement("r");
-        Assert.Throws<InvalidOperationException>(() => w.EndElement());
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => w.EndElement());
     }
 
     [Fact]

@@ -80,7 +80,7 @@ public sealed class Utf8TokenTransportTests
         using var stream = new AsyncOnlyStream();
         var writer = new Utf8XmlStreamWriter(stream,8,64,8,4096,8,namespaceMode:true);
         await writer.StartElementAsync("r");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.AttributeAsync("a","&").AsTask());
+        await Assert.ThrowsAsync<XmlProcessingException>(() => writer.AttributeAsync("a","&").AsTask());
         Assert.Equal(0,stream.WriteCalls); Assert.Empty(stream.Output.ToArray());
     }
 

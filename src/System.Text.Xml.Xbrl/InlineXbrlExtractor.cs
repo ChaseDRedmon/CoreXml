@@ -359,7 +359,7 @@ public static class InlineXbrlExtractor
                 AppendInnerMarkupExcluding(element, writer, activeNamespaces);
                 writer.Complete();
             }
-            catch (Exception ex) when (IsWriterByteQuotaExceeded(ex))
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
             {
                 throw new XbrlException(
                     XbrlFailureKind.LimitExceeded,
@@ -375,15 +375,6 @@ public static class InlineXbrlExtractor
         AppendTextExcluding(element, sb);
         return sb.ToString();
     }
-
-    private static bool IsWriterByteQuotaExceeded(Exception ex) =>
-        ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } ||
-        (ex is InvalidOperationException && ex.Message is
-            "Document byte quota exceeded." or
-            "Raw XML document byte quota exceeded." or
-            "Attribute value byte quota exceeded." or
-            "Attribute element byte quota exceeded." or
-            "Pending start tag byte quota exceeded.");
 
     private static void AppendTextExcluding(XmlElementView element, StringBuilder sb)
     {

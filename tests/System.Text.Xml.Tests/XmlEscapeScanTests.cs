@@ -184,7 +184,7 @@ public sealed class XmlEscapeScanTests
         limited.StartElement("e");
         limited.Text(value);
         limited.Text(">");
-        Assert.Throws<InvalidOperationException>(() => limited.EndElement());
+        Assert.Throws<XmlProcessingException>(() => limited.EndElement());
         Assert.True(output.WrittenCount < limit);
     }
 
@@ -217,7 +217,7 @@ public sealed class XmlEscapeScanTests
         Assert.True(Utf8XmlPrimitives.HasOnlyValidXmlChars(value));
         Write(value, expected.Length);
         Assert.True(expected.AsSpan().SequenceEqual(output.WrittenSpan));
-        Assert.Throws<InvalidOperationException>(() => Write(value, expected.Length - 1));
+        Assert.Throws<XmlProcessingException>(() => Write(value, expected.Length - 1));
 
         byte[] pendingTag = Encoding.UTF8.GetBytes($"<e a=\"{prefix}{escaped}\"/>");
         output.ResetWrittenCount();
@@ -235,7 +235,7 @@ public sealed class XmlEscapeScanTests
                    lexicalMode: false, maxPendingTagBytes: pendingTag.Length - 1))
         {
             limited.StartElement("e");
-            Assert.Throws<InvalidOperationException>(() => limited.Attribute("a", value));
+            Assert.Throws<XmlProcessingException>(() => limited.Attribute("a", value));
             Assert.Equal(0, output.WrittenCount);
         }
 
@@ -272,7 +272,7 @@ public sealed class XmlEscapeScanTests
 
         Write(value, limit);
         Assert.Equal(xml, Encoding.UTF8.GetString(output.WrittenSpan));
-        Assert.Throws<InvalidOperationException>(() => Write(value, limit - 1));
+        Assert.Throws<XmlProcessingException>(() => Write(value, limit - 1));
         Assert.Throws<ArgumentException>(() => Write(value + "\uFFFE", limit + 100));
         Assert.Throws<ArgumentException>(() => Write(value + "\u001f", limit + 100));
         if (!utf8) Assert.Throws<ArgumentException>(() => Write(value + "\uD800", limit + 100));
@@ -362,7 +362,7 @@ public sealed class XmlEscapeScanTests
 
         Write(expected.Length);
         Assert.True(expected.AsSpan().SequenceEqual(output.WrittenSpan));
-        Assert.Throws<InvalidOperationException>(() => Write(expected.Length - 1));
+        Assert.Throws<XmlProcessingException>(() => Write(expected.Length - 1));
 
         output.ResetWrittenCount();
         using var invalid = new Utf8XmlWriter(output, 8, 32, 4, expected.Length + 100, namespaceMode: true);
@@ -483,8 +483,8 @@ public sealed class XmlEscapeScanTests
             {
                 Write(limit, limit, utf8Name);
                 Assert.True(expected.AsSpan().SequenceEqual(output.WrittenSpan));
-                Assert.Throws<InvalidOperationException>(() => Write(limit - 1, limit, utf8Name));
-                Assert.Throws<InvalidOperationException>(() => Write(limit, limit - 1, utf8Name));
+                Assert.Throws<XmlProcessingException>(() => Write(limit - 1, limit, utf8Name));
+                Assert.Throws<XmlProcessingException>(() => Write(limit, limit - 1, utf8Name));
             }
         }
     }
@@ -537,7 +537,7 @@ public sealed class XmlEscapeScanTests
             }
             Write(expected.Length);
             Assert.Equal(expected, output.WrittenSpan.ToArray());
-            Assert.Throws<InvalidOperationException>(() => Write(expected.Length - 1));
+            Assert.Throws<XmlProcessingException>(() => Write(expected.Length - 1));
             Assert.True(output.WrittenCount < expected.Length);
         }
     }
