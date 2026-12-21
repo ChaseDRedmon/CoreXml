@@ -1,0 +1,259 @@
+using System.Buffers;
+using System.IO;
+
+namespace System.Text.Xml;
+
+/// <summary>
+/// A bounded, pooled sliding-window buffer adapter for feeding a readable <see cref="Stream"/>
+/// into <see cref="Utf8XmlReader"/> across arbitrary chunk boundaries.
+/// </summary>
+public sealed class Utf8XmlStreamBuffer : IDisposable
+{
+    private readonly Stream _stream;
+    private readonly int _maxBufferBytes;
+    private readonly bool _leaveOpen;
+    private readonly bool _zeroBuffersOnDispose;
+    private byte[]? _buffer;
+    private int _offset;
+    private int _count;
+    private bool _eof;
+    private bool _limitReached;
+    private long _bytesRead;
+
+    /// <summary>
+    /// Initializes a new <see cref="Utf8XmlStreamBuffer"/> over <paramref name="stream"/>.
+    /// </summary>
+    /// <param name="stream">The readable source stream.</param>
+    /// <param name="initialBufferSize">
+    /// The initial rented buffer capacity in bytes (clamped to <paramref name="maxBufferBytes"/>).
+    /// Must be positive. Defaults to <c>65536</c>.
+    /// </param>
+    /// <param name="maxBufferBytes">
+    /// The maximum buffer capacity in bytes permitted when growing for large tokens.
+    /// Must be positive. Defaults to <c>16777216</c> (16 MiB).
+    /// </param>
+    /// <param name="leaveOpen">
+    /// <see langword="true"/> to leave <paramref name="stream"/> open when this buffer is disposed;
+    /// <see langword="false"/> to dispose it. Defaults to <see langword="true"/>.
+    /// </param>
+    /// <param name="zeroBuffersOnDispose">
+    /// When <see langword="true"/>, clears rented buffers before returning them to
+    /// <see cref="ArrayPool{T}.Shared"/> on growth or disposal. Defaults to <see langword="false"/>.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="stream"/> is not readable.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="initialBufferSize"/> or <paramref name="maxBufferBytes"/> is less than or equal to zero.</exception>
+    public Utf8XmlStreamBuffer(
+        Stream stream,
+        int initialBufferSize = 65536,
+        int maxBufferBytes = 16 * 1024 * 1024,
+        bool leaveOpen = true,
+        bool zeroBuffersOnDispose = false)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        if (!stream.CanRead)
+            ThrowHelper.ThrowArgumentException("Stream must be readable.", nameof(stream));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialBufferSize);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBufferBytes);
+
+        _stream = stream;
+        _maxBufferBytes = maxBufferBytes;
+        _leaveOpen = leaveOpen;
+        _zeroBuffersOnDispose = zeroBuffersOnDispose;
+        int actualInitial = Math.Min(initialBufferSize, maxBufferBytes);
+        _buffer = ArrayPool<byte>.Shared.Rent(actualInitial);
+    }
+
+    /// <summary>Gets the unread byte window currently buffered from the underlying stream.</summary>
+    /// <exception cref="ObjectDisposedException">This buffer has been disposed.</exception>
+    public ReadOnlySpan<byte> Buffer
+    {
+        get
+        {
+            byte[]? buf = _buffer;
+            ObjectDisposedException.ThrowIf(buf is null, this);
+            return buf.AsSpan(_offset, _count);
+        }
+    }
+
+    /// <summary>
+    /// Gets the start index of <see cref="Buffer"/> within the current backing buffer.
+    /// Add this value to relative ranges returned by <see cref="Utf8XmlReader"/> before calling
+    /// <see cref="Advance(int)"/>; captured offsets remain valid in <see cref="GetRetainedSlice(int, int)"/>
+    /// until the next fill or disposal.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">This buffer has been disposed.</exception>
+    public int BufferOffset
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_buffer is null, this);
+            return _offset;
+        }
+    }
+
+    /// <summary>Gets the effective capacity of the current backing buffer in bytes (never exceeding <see cref="MaxBufferBytes"/>).</summary>
+    /// <exception cref="ObjectDisposedException">This buffer has been disposed.</exception>
+    public int BufferCapacity
+    {
+        get
+        {
+            byte[]? buf = _buffer;
+            ObjectDisposedException.ThrowIf(buf is null, this);
+            return Math.Min(buf.Length, _maxBufferBytes);
+        }
+    }
+
+    /// <summary>Gets the configured maximum buffer capacity in bytes.</summary>
+    public int MaxBufferBytes => _maxBufferBytes;
+
+    /// <summary>Gets a value indicating whether the underlying stream has reported EOF (returned 0 bytes).</summary>
+    public bool IsEndOfStream => _eof;
+
+    /// <summary>
+    /// Gets a value indicating whether the last fill attempt could not proceed because the buffer is full
+    /// at <see cref="MaxBufferBytes"/>.
+    /// </summary>
+    public bool IsBufferLimitReached => _limitReached;
+
+    /// <summary>Gets the total number of raw bytes read from the underlying stream.</summary>
+    public long BytesRead => _bytesRead;
+
+    /// <summary>Gets whether rented buffers are cleared before returning them to <see cref="ArrayPool{T}.Shared"/>.</summary>
+    public bool ZeroBuffersOnDispose => _zeroBuffersOnDispose;
+
+    /// <summary>
+    /// Returns a slice of the currently retained backing buffer (from index <c>0</c> through the end of unread data).
+    /// Valid until the next <see cref="TryFill()"/>, <see cref="TryFill(int)"/>, or <see cref="Dispose()"/> call.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">This buffer has been disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="start"/> or <paramref name="length"/> falls outside retained data.</exception>
+    public ReadOnlySpan<byte> GetRetainedSlice(int start, int length)
+    {
+        byte[]? buf = _buffer;
+        ObjectDisposedException.ThrowIf(buf is null, this);
+        return buf.AsSpan(0, _offset + _count).Slice(start, length);
+    }
+
+    /// <summary>
+    /// Advances the unread window by <paramref name="consumed"/> bytes without compacting or overwriting retained bytes.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">This buffer has been disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="consumed"/> is negative or exceeds the unread byte count.</exception>
+    public void Advance(int consumed)
+    {
+        ObjectDisposedException.ThrowIf(_buffer is null, this);
+        if (consumed < 0 || consumed > _count)
+            ThrowHelper.ThrowArgumentOutOfRangeException(nameof(consumed));
+
+        _offset += consumed;
+        _count -= consumed;
+    }
+
+    /// <summary>
+    /// Compacts unread bytes, doubles the buffer up to <see cref="MaxBufferBytes"/> if full,
+    /// and performs a single <see cref="Stream.Read(byte[], int, int)"/> call into the free tail.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> if at least one byte was read from the stream;
+    /// <see langword="false"/> if EOF was reached or <see cref="IsBufferLimitReached"/> is <see langword="true"/>.
+    /// </returns>
+    /// <exception cref="ObjectDisposedException">This buffer has been disposed.</exception>
+    public bool TryFill() => TryFill(minBytes: 0);
+
+    /// <summary>
+    /// Compacts unread bytes, doubles the buffer up to <see cref="MaxBufferBytes"/> if full,
+    /// and reads from the underlying stream until at least <paramref name="minBytes"/> unread bytes
+    /// are buffered, the buffer capacity is filled, or EOF is reached.
+    /// </summary>
+    /// <param name="minBytes">
+    /// Target minimum unread byte count before returning. <c>0</c> performs a single
+    /// <see cref="Stream.Read(byte[], int, int)"/> call; <see cref="int.MaxValue"/> fills all free space.
+    /// </param>
+    /// <returns>
+    /// <see langword="true"/> if at least one byte was read from the stream;
+    /// <see langword="false"/> if EOF was reached or <see cref="IsBufferLimitReached"/> is <see langword="true"/>.
+    /// </returns>
+    /// <exception cref="ObjectDisposedException">This buffer has been disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="minBytes"/> is negative.</exception>
+    public bool TryFill(int minBytes)
+    {
+        byte[]? buf = _buffer;
+        ObjectDisposedException.ThrowIf(buf is null, this);
+        if (minBytes < 0)
+            ThrowHelper.ThrowArgumentOutOfRangeException(nameof(minBytes));
+
+        if (_eof)
+            return false;
+
+        if (_offset > 0)
+        {
+            if (_count > 0)
+                buf.AsSpan(_offset, _count).CopyTo(buf);
+            _offset = 0;
+        }
+
+        int capacity = Math.Min(buf.Length, _maxBufferBytes);
+        if (_count == capacity)
+        {
+            if (capacity >= _maxBufferBytes)
+            {
+                _limitReached = true;
+                return false;
+            }
+
+            long doubled = (long)buf.Length * 2;
+            int maxAlloc = Math.Min(_maxBufferBytes, Array.MaxLength);
+            int nextSize = (int)Math.Min(doubled, maxAlloc);
+            if (nextSize <= capacity)
+            {
+                _limitReached = true;
+                return false;
+            }
+
+            byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
+            if (_count > 0)
+                buf.AsSpan(0, _count).CopyTo(grown);
+
+            ArrayPool<byte>.Shared.Return(buf, clearArray: _zeroBuffersOnDispose);
+            _buffer = buf = grown;
+            capacity = Math.Min(buf.Length, _maxBufferBytes);
+        }
+
+        _limitReached = false;
+        int target = Math.Min(minBytes, capacity);
+        int totalRead = 0;
+        while (_count < capacity)
+        {
+            int read = _stream.Read(buf, _count, capacity - _count);
+            if (read == 0)
+            {
+                _eof = true;
+                break;
+            }
+
+            _count += read;
+            _bytesRead += read;
+            totalRead += read;
+            if (_count >= target)
+                break;
+        }
+
+        return totalRead > 0;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        byte[]? buf = _buffer;
+        if (buf is null)
+            return;
+
+        _buffer = null;
+        _offset = 0;
+        _count = 0;
+        ArrayPool<byte>.Shared.Return(buf, clearArray: _zeroBuffersOnDispose);
+        if (!_leaveOpen)
+            _stream.Dispose();
+    }
+}

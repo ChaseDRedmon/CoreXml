@@ -771,6 +771,104 @@ public ref partial struct Utf8XmlReader
     /// <summary>Raw UTF-8 value sequence when <see cref="HasValueSequence"/> is true.</summary>
     public readonly ReadOnlySequence<byte> ValueSequence => _valueSequence;
 
+    /// <summary>
+    /// Attempts to get the zero-based byte offset and length of the current token's raw UTF-8 QName
+    /// (or processing-instruction target) within the current single-segment input span.
+    /// Returns <see langword="false"/> for multi-segment sequence inputs or synthetic self-closing
+    /// <see cref="XmlTokenType.EndElement"/> tokens whose names reside in reader-internal storage.
+    /// </summary>
+    public readonly bool TryGetNameRange(out int start, out int length)
+    {
+        if (_hasNameSequence || _hasSyntheticEndName)
+        {
+            start = 0;
+            length = 0;
+            return false;
+        }
+        return TryGetBufferRange(_nameSpan, out start, out length);
+    }
+
+    /// <summary>
+    /// Attempts to get the zero-based byte offset and length of the current token's UTF-8 prefix
+    /// within the current single-segment input span. Returns <see langword="true"/> with <c>start = 0</c>
+    /// and <c>length = 0</c> for unprefixed single-segment non-synthetic tokens; returns <see langword="false"/>
+    /// for multi-segment sequence inputs or synthetic self-closing <see cref="XmlTokenType.EndElement"/> tokens.
+    /// </summary>
+    public readonly bool TryGetPrefixRange(out int start, out int length)
+    {
+        if (_hasNameSequence || _hasSyntheticEndName || !_isSingleSegment)
+        {
+            start = 0;
+            length = 0;
+            return false;
+        }
+        if (_nameColonIndex < 0)
+        {
+            start = 0;
+            length = 0;
+            return true;
+        }
+        return TryGetBufferRange(_nameSpan[.._nameColonIndex], out start, out length);
+    }
+
+    /// <summary>
+    /// Attempts to get the zero-based byte offset and length of the current token's UTF-8 local name
+    /// within the current single-segment input span. Returns <see langword="false"/> for multi-segment
+    /// sequence inputs or synthetic self-closing <see cref="XmlTokenType.EndElement"/> tokens.
+    /// </summary>
+    public readonly bool TryGetLocalNameRange(out int start, out int length)
+    {
+        if (_hasNameSequence || _hasSyntheticEndName)
+        {
+            start = 0;
+            length = 0;
+            return false;
+        }
+        ReadOnlySpan<byte> local = _nameColonIndex < 0 ? _nameSpan : _nameSpan[(_nameColonIndex + 1)..];
+        return TryGetBufferRange(local, out start, out length);
+    }
+
+    /// <summary>
+    /// Attempts to get the zero-based byte offset and length of the current token's raw UTF-8 value
+    /// within the current single-segment input span. Returns <see langword="false"/> for multi-segment sequence inputs.
+    /// </summary>
+    public readonly bool TryGetValueRange(out int start, out int length)
+    {
+        if (_hasValueSequence)
+        {
+            start = 0;
+            length = 0;
+            return false;
+        }
+        return TryGetBufferRange(_valueSpan, out start, out length);
+    }
+
+    private readonly bool TryGetBufferRange(ReadOnlySpan<byte> slice, out int start, out int length)
+    {
+        if (!_isSingleSegment)
+        {
+            start = 0;
+            length = 0;
+            return false;
+        }
+        if (slice.IsEmpty)
+        {
+            start = 0;
+            length = 0;
+            return true;
+        }
+        nint offset = Unsafe.ByteOffset(ref MemoryMarshal.GetReference(_buffer), ref MemoryMarshal.GetReference(slice));
+        if (offset < 0 || offset > _buffer.Length - slice.Length)
+        {
+            start = 0;
+            length = 0;
+            return false;
+        }
+        start = (int)offset;
+        length = slice.Length;
+        return true;
+    }
+
     /// <summary>Advances to the next XML token. Returns <c>false</c> at EOF or when more data is required (<see cref="IsFinalBlock"/> is <c>false</c>).</summary>
     public bool Read()
     {

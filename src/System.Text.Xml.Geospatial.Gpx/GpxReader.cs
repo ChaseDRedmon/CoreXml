@@ -67,22 +67,14 @@ public sealed class GpxReader : IDisposable
 {
     private const int InitialBufferSize = 65536;
 
-    private readonly Stream? _stream;
-    private readonly bool _leaveOpen;
+    private readonly Utf8XmlStreamBuffer _streamBuffer;
     private readonly GpxOptions _options;
     private readonly Utf8XmlReaderOptions _readerOptions;
     private readonly Utf8XmlNamespaceResolver _namespaces;
 
-    private byte[] _buffer;
-    private bool _ownsBuffer;
-    private int _offset;
-    private int _count;
-    private bool _eof;
     private Utf8XmlReaderState _state;
 
     private XmlTokenType _tokenType;
-    private int _nameStart;
-    private int _nameLength;
     private int _localStart;
     private int _localLength;
     private int _prefixStart;
@@ -116,14 +108,11 @@ public sealed class GpxReader : IDisposable
         if (!utf8Xml.CanRead)
             throw new ArgumentException("Stream must be readable.", nameof(utf8Xml));
 
-        _stream = utf8Xml;
-        _leaveOpen = leaveOpen;
         _options = options ?? GpxOptions.Default;
         _options.Validate();
         _readerOptions = CreateReaderOptions(_options);
         _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
-        _buffer = ArrayPool<byte>.Shared.Rent(InitialBufferSize);
-        _ownsBuffer = true;
+        _streamBuffer = new Utf8XmlStreamBuffer(utf8Xml, InitialBufferSize, maxBufferBytes: 16 * 1024 * 1024, leaveOpen);
         _state = new Utf8XmlReaderState(_readerOptions);
     }
 
@@ -134,10 +123,8 @@ public sealed class GpxReader : IDisposable
         _options.Validate();
         _readerOptions = CreateReaderOptions(_options);
         _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
-        _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(1, Math.Min(utf8Xml.Length, InitialBufferSize)));
-        _ownsBuffer = true;
-        _stream = new ReadOnlyMemorySliceStream(utf8Xml);
-        _leaveOpen = false;
+        int initialBuffer = Math.Max(1, Math.Min(utf8Xml.Length, InitialBufferSize));
+        _streamBuffer = new Utf8XmlStreamBuffer(new ReadOnlyMemorySliceStream(utf8Xml), initialBuffer, maxBufferBytes: 16 * 1024 * 1024, leaveOpen: false);
         _state = new Utf8XmlReaderState(_readerOptions);
     }
 
@@ -322,13 +309,7 @@ public sealed class GpxReader : IDisposable
             return;
         _disposed = true;
         _namespaces.Dispose();
-        if (_ownsBuffer)
-        {
-            ArrayPool<byte>.Shared.Return(_buffer);
-            _ownsBuffer = false;
-        }
-        if (!_leaveOpen)
-            _stream?.Dispose();
+        _streamBuffer.Dispose();
     }
 
     private static Utf8XmlReaderOptions CreateReaderOptions(GpxOptions options)
@@ -890,12 +871,12 @@ public sealed class GpxReader : IDisposable
     {
         while (true)
         {
-            if (_count == 0 && !_eof)
-                FillBuffer(forceGrow: false);
-            if (_count == 0 && _eof)
+            if (_streamBuffer.Buffer.IsEmpty && !_streamBuffer.IsEndOfStream)
+                FillBuffer();
+            if (_streamBuffer.Buffer.IsEmpty && _streamBuffer.IsEndOfStream)
                 return false;
 
-            var peek = new Utf8XmlReader(_buffer.AsSpan(_offset, _count), _eof, _state);
+            var peek = new Utf8XmlReader(_streamBuffer.Buffer, _streamBuffer.IsEndOfStream, _state);
             try
             {
                 if (peek.Read())
@@ -910,11 +891,11 @@ public sealed class GpxReader : IDisposable
                 throw new GpxException(GpxFailureKind.InvalidXml, ex.Message, ex);
             }
 
-            if (_eof)
+            if (_streamBuffer.IsEndOfStream)
                 return false;
-            int prev = _count;
-            FillBuffer(forceGrow: prev >= _buffer.Length);
-            if (_count == prev && _eof)
+            int prev = _streamBuffer.Buffer.Length;
+            FillBuffer();
+            if (_streamBuffer.Buffer.Length == prev && _streamBuffer.IsEndOfStream)
                 continue;
         }
     }
@@ -923,32 +904,37 @@ public sealed class GpxReader : IDisposable
     {
         while (true)
         {
-            if (_count == 0 && !_eof)
-                FillBuffer(forceGrow: false);
-            if (_count == 0 && _eof)
+            if (_streamBuffer.Buffer.IsEmpty && !_streamBuffer.IsEndOfStream)
+                FillBuffer();
+            if (_streamBuffer.Buffer.IsEmpty && _streamBuffer.IsEndOfStream)
             {
                 _tokenType = XmlTokenType.None;
                 return false;
             }
 
-            var reader = new Utf8XmlReader(_buffer.AsSpan(_offset, _count), _eof, _state);
+            var reader = new Utf8XmlReader(_streamBuffer.Buffer, _streamBuffer.IsEndOfStream, _state);
             try
             {
                 if (reader.Read())
                 {
-                    int tokenBase = _offset;
+                    int tokenBase = _streamBuffer.BufferOffset;
                     int consumed = (int)reader.BytesConsumed;
                     _state = reader.CurrentState;
                     _tokenType = reader.TokenType;
                     _currentDepth = reader.CurrentDepth;
                     _valueIsEscaped = reader.ValueIsEscaped;
-                    CaptureSlice(reader.NameSpan, tokenBase, out _nameStart, out _nameLength);
-                    CaptureSlice(reader.LocalNameSpan, tokenBase, out _localStart, out _localLength);
-                    CaptureSlice(reader.PrefixSpan, tokenBase, out _prefixStart, out _prefixLength);
-                    CaptureSlice(reader.ValueSpan, tokenBase, out _valueStart, out _valueLength);
-                    _offset += consumed;
-                    _count -= consumed;
+                    _localStart = reader.TryGetLocalNameRange(out int localRel, out _localLength) && _localLength > 0 ? tokenBase + localRel : 0;
+                    _prefixStart = reader.TryGetPrefixRange(out int prefixRel, out _prefixLength) && _prefixLength > 0 ? tokenBase + prefixRel : 0;
+                    _valueStart = reader.TryGetValueRange(out int valueRel, out _valueLength) && _valueLength > 0 ? tokenBase + valueRel : 0;
+                    _streamBuffer.Advance(consumed);
                     return true;
+                }
+
+                int partialConsumed = (int)reader.BytesConsumed;
+                if (partialConsumed > 0)
+                {
+                    _state = reader.CurrentState;
+                    _streamBuffer.Advance(partialConsumed);
                 }
             }
             catch (XmlProcessingException ex)
@@ -960,83 +946,33 @@ public sealed class GpxReader : IDisposable
                 throw new GpxException(GpxFailureKind.InvalidXml, ex.Message, ex);
             }
 
-            if (_eof)
+            if (_streamBuffer.IsEndOfStream)
             {
                 _tokenType = XmlTokenType.None;
                 return false;
             }
 
-            int prev = _count;
-            FillBuffer(forceGrow: prev >= _buffer.Length);
-            if (_count == prev && _eof)
+            int prev = _streamBuffer.Buffer.Length;
+            FillBuffer();
+            if (_streamBuffer.Buffer.Length == prev && _streamBuffer.IsEndOfStream)
                 continue;
         }
     }
 
-    private void FillBuffer(bool forceGrow)
+    private void FillBuffer()
     {
-        if (_stream is null)
-        {
-            _eof = true;
-            return;
-        }
-
-        if (forceGrow)
-        {
-            int maxGrow = 16 * 1024 * 1024;
-            if (_buffer.Length >= maxGrow)
-                throw new GpxException(GpxFailureKind.LimitExceeded, "Single XML token exceeded maximum buffer size (16 MiB).");
-            int nextSize = Math.Min(checked(_buffer.Length * 2), maxGrow);
-            byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-            if (_count > 0)
-                _buffer.AsSpan(_offset, _count).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(_buffer);
-            _buffer = grown;
-            _offset = 0;
-        }
-        else if (_offset > 0)
-        {
-            if (_count > 0)
-                _buffer.AsSpan(_offset, _count).CopyTo(_buffer);
-            _offset = 0;
-        }
-
-        int space = _buffer.Length - _count;
-        while (space > 0)
-        {
-            int read = _stream.Read(_buffer, _count, space);
-            if (read == 0)
-            {
-                _eof = true;
-                break;
-            }
-            _count += read;
-            space -= read;
-            if (_count >= InitialBufferSize / 2)
-                break;
-        }
+        if (!_streamBuffer.TryFill(InitialBufferSize / 2) && _streamBuffer.IsBufferLimitReached)
+            throw new GpxException(GpxFailureKind.LimitExceeded, "Single XML token exceeded maximum buffer size (16 MiB).");
     }
 
-    private void CaptureSlice(ReadOnlySpan<byte> slice, int tokenBase, out int start, out int length)
-    {
-        if (slice.IsEmpty)
-        {
-            start = 0;
-            length = 0;
-            return;
-        }
-        length = slice.Length;
-        start = tokenBase + (int)System.Runtime.CompilerServices.Unsafe.ByteOffset(ref _buffer[tokenBase], ref System.Runtime.InteropServices.MemoryMarshal.GetReference(slice));
-    }
-
-    private string GetLocalName() => _localLength == 0 ? string.Empty : Encoding.UTF8.GetString(_buffer.AsSpan(_localStart, _localLength));
-    private string GetPrefix() => _prefixLength == 0 ? string.Empty : Encoding.UTF8.GetString(_buffer.AsSpan(_prefixStart, _prefixLength));
+    private string GetLocalName() => _localLength == 0 ? string.Empty : Encoding.UTF8.GetString(_streamBuffer.GetRetainedSlice(_localStart, _localLength));
+    private string GetPrefix() => _prefixLength == 0 ? string.Empty : Encoding.UTF8.GetString(_streamBuffer.GetRetainedSlice(_prefixStart, _prefixLength));
 
     private string GetString()
     {
         if (_valueLength == 0)
             return string.Empty;
-        ReadOnlySpan<byte> raw = _buffer.AsSpan(_valueStart, _valueLength);
+        ReadOnlySpan<byte> raw = _streamBuffer.GetRetainedSlice(_valueStart, _valueLength);
         if (!_valueIsEscaped)
             return Encoding.UTF8.GetString(raw);
 

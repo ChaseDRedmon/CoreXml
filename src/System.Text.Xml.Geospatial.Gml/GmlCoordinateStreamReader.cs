@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace System.Text.Xml.Geospatial.Gml;
 
@@ -253,8 +252,7 @@ public sealed class GmlCoordinateStreamReader : IDisposable
 {
     private const int DefaultBufferSize = 65536;
 
-    private readonly Stream _stream;
-    private readonly bool _leaveOpen;
+    private readonly Utf8XmlStreamBuffer _streamBuffer;
     private readonly GmlCoordinateOptions _options;
     private readonly Utf8XmlReaderOptions _readerOptions;
     private readonly Utf8XmlNamespaceResolver _namespaces;
@@ -262,10 +260,6 @@ public sealed class GmlCoordinateStreamReader : IDisposable
     private readonly Stack<GmlSrsMetadata> _srsStack = new(8);
     private readonly List<PendingAttr> _pendingAttrs = new(8);
 
-    private byte[] _buffer;
-    private int _offset;
-    private int _count;
-    private bool _eof;
     private Utf8XmlReaderState _state;
 
     private XmlTokenType _tokenType;
@@ -305,8 +299,6 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         if (bufferSize < 256)
             throw new ArgumentOutOfRangeException(nameof(bufferSize), "bufferSize must be at least 256 bytes.");
 
-        _stream = utf8XmlStream;
-        _leaveOpen = leaveOpen;
         _options = options ?? GmlCoordinateOptions.Default;
         _options.Validate();
         _readerOptions = new Utf8XmlReaderOptions
@@ -319,8 +311,8 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         };
         _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
         _decoder = new GmlPosListChunkDecoder(_options);
-        _buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
-        _peakRentedBytes = _buffer.Length + _decoder.CarryBufferCapacity;
+        _streamBuffer = new Utf8XmlStreamBuffer(utf8XmlStream, bufferSize, maxBufferBytes: 16 * 1024 * 1024, leaveOpen);
+        _peakRentedBytes = _streamBuffer.BufferCapacity + _decoder.CarryBufferCapacity;
         _state = new Utf8XmlReaderState(_readerOptions);
         _srsStack.Push(new GmlSrsMetadata(null, _options.DefaultSrsDimension, [], []));
     }
@@ -356,8 +348,8 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         {
             if (_tokenType == XmlTokenType.StartElement)
             {
-                ReadOnlySpan<byte> localSpan = _buffer.AsSpan(_localStart, _localLength);
-                ReadOnlySpan<byte> prefixSpan = _buffer.AsSpan(_prefixStart, _prefixLength);
+                ReadOnlySpan<byte> localSpan = _streamBuffer.GetRetainedSlice(_localStart, _localLength);
+                ReadOnlySpan<byte> prefixSpan = _streamBuffer.GetRetainedSlice(_prefixStart, _prefixLength);
                 bool isPosListName = localSpan.SequenceEqual("posList"u8);
 
                 string? prefixCopy = prefixSpan.IsEmpty ? null : Encoding.UTF8.GetString(prefixSpan);
@@ -412,7 +404,7 @@ public sealed class GmlCoordinateStreamReader : IDisposable
             {
                 ReadOnlySpan<byte> chunk = _usingUnescapedScratch
                     ? _unescapedScratch.AsSpan(_activeTextStart, _activeTextEnd - _activeTextStart)
-                    : _buffer.AsSpan(_activeTextStart, _activeTextEnd - _activeTextStart);
+                    : _streamBuffer.GetRetainedSlice(_activeTextStart, _activeTextEnd - _activeTextStart);
 
                 _decoder.Decode(chunk, isFinalBlock: false, destination[writtenTotal..], out int consumed, out int wrote);
                 _activeTextStart += consumed;
@@ -444,7 +436,7 @@ public sealed class GmlCoordinateStreamReader : IDisposable
                 }
                 else
                 {
-                    int decodedLen = UnescapeToScratch(_buffer.AsSpan(_valueStart, _valueLength), _tokenType);
+                    int decodedLen = UnescapeToScratch(_streamBuffer.GetRetainedSlice(_valueStart, _valueLength), _tokenType);
                     _usingUnescapedScratch = true;
                     _activeTextStart = 0;
                     _activeTextEnd = decodedLen;
@@ -483,18 +475,12 @@ public sealed class GmlCoordinateStreamReader : IDisposable
             return;
         _disposed = true;
         _namespaces.Dispose();
-        if (_buffer.Length > 0)
-        {
-            ArrayPool<byte>.Shared.Return(_buffer);
-            _buffer = [];
-        }
+        _streamBuffer.Dispose();
         if (_unescapedScratch is not null)
         {
             ArrayPool<byte>.Shared.Return(_unescapedScratch);
             _unescapedScratch = null;
         }
-        if (!_leaveOpen)
-            _stream.Dispose();
     }
 
     private void AccountDoubles(int count)
@@ -613,8 +599,8 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         while (PeekIsAttribute())
         {
             _ = ReadToken();
-            string prefix = _prefixLength == 0 ? string.Empty : Encoding.UTF8.GetString(_buffer.AsSpan(_prefixStart, _prefixLength));
-            string local = Encoding.UTF8.GetString(_buffer.AsSpan(_localStart, _localLength));
+            string prefix = _prefixLength == 0 ? string.Empty : Encoding.UTF8.GetString(_streamBuffer.GetRetainedSlice(_prefixStart, _prefixLength));
+            string local = Encoding.UTF8.GetString(_streamBuffer.GetRetainedSlice(_localStart, _localLength));
             string value = GetTokenString();
             if ((string.IsNullOrEmpty(prefix) && string.Equals(local, "xmlns", StringComparison.Ordinal))
                 || string.Equals(prefix, "xmlns", StringComparison.Ordinal))
@@ -630,12 +616,12 @@ public sealed class GmlCoordinateStreamReader : IDisposable
     {
         while (true)
         {
-            if (_count == 0 && !_eof)
-                FillBuffer(forceGrow: false);
-            if (_count == 0 && _eof)
+            if (_streamBuffer.Buffer.IsEmpty && !_streamBuffer.IsEndOfStream)
+                FillBuffer();
+            if (_streamBuffer.Buffer.IsEmpty && _streamBuffer.IsEndOfStream)
                 return false;
 
-            var peek = new Utf8XmlReader(_buffer.AsSpan(_offset, _count), _eof, _state);
+            var peek = new Utf8XmlReader(_streamBuffer.Buffer, _streamBuffer.IsEndOfStream, _state);
             try
             {
                 if (peek.Read())
@@ -650,11 +636,11 @@ public sealed class GmlCoordinateStreamReader : IDisposable
                 throw new GmlException(GmlFailureKind.InvalidXml, ex.Message, innerException: ex);
             }
 
-            if (_eof)
+            if (_streamBuffer.IsEndOfStream)
                 return false;
-            int prev = _count;
-            FillBuffer(forceGrow: prev >= _buffer.Length);
-            if (_count == prev && _eof)
+            int prev = _streamBuffer.Buffer.Length;
+            FillBuffer();
+            if (_streamBuffer.Buffer.Length == prev && _streamBuffer.IsEndOfStream)
                 continue;
         }
     }
@@ -663,31 +649,37 @@ public sealed class GmlCoordinateStreamReader : IDisposable
     {
         while (true)
         {
-            if (_count == 0 && !_eof)
-                FillBuffer(forceGrow: false);
-            if (_count == 0 && _eof)
+            if (_streamBuffer.Buffer.IsEmpty && !_streamBuffer.IsEndOfStream)
+                FillBuffer();
+            if (_streamBuffer.Buffer.IsEmpty && _streamBuffer.IsEndOfStream)
             {
                 _tokenType = XmlTokenType.None;
                 return false;
             }
 
-            var reader = new Utf8XmlReader(_buffer.AsSpan(_offset, _count), _eof, _state);
+            var reader = new Utf8XmlReader(_streamBuffer.Buffer, _streamBuffer.IsEndOfStream, _state);
             try
             {
                 if (reader.Read())
                 {
-                    int tokenBase = _offset;
+                    int tokenBase = _streamBuffer.BufferOffset;
                     int consumed = (int)reader.BytesConsumed;
                     _state = reader.CurrentState;
                     _tokenType = reader.TokenType;
                     _currentDepth = reader.CurrentDepth;
                     _valueIsEscaped = reader.ValueIsEscaped;
-                    CaptureSlice(reader.LocalNameSpan, tokenBase, out _localStart, out _localLength);
-                    CaptureSlice(reader.PrefixSpan, tokenBase, out _prefixStart, out _prefixLength);
-                    CaptureSlice(reader.ValueSpan, tokenBase, out _valueStart, out _valueLength);
-                    _offset += consumed;
-                    _count -= consumed;
+                    _localStart = reader.TryGetLocalNameRange(out int localRel, out _localLength) && _localLength > 0 ? tokenBase + localRel : 0;
+                    _prefixStart = reader.TryGetPrefixRange(out int prefixRel, out _prefixLength) && _prefixLength > 0 ? tokenBase + prefixRel : 0;
+                    _valueStart = reader.TryGetValueRange(out int valueRel, out _valueLength) && _valueLength > 0 ? tokenBase + valueRel : 0;
+                    _streamBuffer.Advance(consumed);
                     return true;
+                }
+
+                int partialConsumed = (int)reader.BytesConsumed;
+                if (partialConsumed > 0)
+                {
+                    _state = reader.CurrentState;
+                    _streamBuffer.Advance(partialConsumed);
                 }
             }
             catch (XmlProcessingException ex)
@@ -699,73 +691,31 @@ public sealed class GmlCoordinateStreamReader : IDisposable
                 throw new GmlException(GmlFailureKind.InvalidXml, ex.Message, innerException: ex);
             }
 
-            if (_eof)
+            if (_streamBuffer.IsEndOfStream)
             {
                 _tokenType = XmlTokenType.None;
                 return false;
             }
 
-            int prev = _count;
-            FillBuffer(forceGrow: prev >= _buffer.Length);
-            if (_count == prev && _eof)
+            int prev = _streamBuffer.Buffer.Length;
+            FillBuffer();
+            if (_streamBuffer.Buffer.Length == prev && _streamBuffer.IsEndOfStream)
                 continue;
         }
     }
 
-    private void FillBuffer(bool forceGrow)
+    private void FillBuffer()
     {
-        if (forceGrow)
-        {
-            const int maxGrow = 16 * 1024 * 1024;
-            if (_buffer.Length >= maxGrow)
-                throw new GmlException(GmlFailureKind.LimitExceeded, "Single XML token exceeded maximum buffer size (16 MiB).");
-            int nextSize = Math.Min(checked(_buffer.Length * 2), maxGrow);
-            byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-            if (_count > 0)
-                _buffer.AsSpan(_offset, _count).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(_buffer);
-            _buffer = grown;
-            _offset = 0;
-            UpdatePeakRented();
-        }
-        else if (_offset > 0)
-        {
-            if (_count > 0)
-                _buffer.AsSpan(_offset, _count).CopyTo(_buffer);
-            _offset = 0;
-        }
-
-        int space = _buffer.Length - _count;
-        while (space > 0)
-        {
-            int read = _stream.Read(_buffer, _count, space);
-            if (read == 0)
-            {
-                _eof = true;
-                break;
-            }
-            _count += read;
-            space -= read;
-        }
+        if (!_streamBuffer.TryFill(int.MaxValue) && _streamBuffer.IsBufferLimitReached)
+            throw new GmlException(GmlFailureKind.LimitExceeded, "Single XML token exceeded maximum buffer size (16 MiB).");
+        UpdatePeakRented();
     }
 
     private void UpdatePeakRented()
     {
-        int current = _buffer.Length + _decoder.CarryBufferCapacity + (_unescapedScratch?.Length ?? 0);
+        int current = _streamBuffer.BufferCapacity + _decoder.CarryBufferCapacity + (_unescapedScratch?.Length ?? 0);
         if (current > _peakRentedBytes)
             _peakRentedBytes = current;
-    }
-
-    private void CaptureSlice(ReadOnlySpan<byte> slice, int tokenBase, out int start, out int length)
-    {
-        if (slice.IsEmpty)
-        {
-            start = 0;
-            length = 0;
-            return;
-        }
-        length = slice.Length;
-        start = tokenBase + (int)Unsafe.ByteOffset(ref _buffer[tokenBase], ref MemoryMarshal.GetReference(slice));
     }
 
     private int UnescapeToScratch(ReadOnlySpan<byte> raw, XmlTokenType tokenType)
@@ -802,7 +752,7 @@ public sealed class GmlCoordinateStreamReader : IDisposable
     {
         if (_valueLength == 0)
             return string.Empty;
-        ReadOnlySpan<byte> raw = _buffer.AsSpan(_valueStart, _valueLength);
+        ReadOnlySpan<byte> raw = _streamBuffer.GetRetainedSlice(_valueStart, _valueLength);
         if (!_valueIsEscaped)
             return Encoding.UTF8.GetString(raw);
         int written = UnescapeToScratch(raw, _tokenType);
