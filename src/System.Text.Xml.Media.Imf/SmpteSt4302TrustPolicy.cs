@@ -68,6 +68,32 @@ public sealed class SmpteSt4302TrustPolicy : IXmlSignerTrustPolicy
         return _innerPolicy.EvaluateSigner(verifiedCertificate, algorithm, effectiveMinBits);
     }
 
+    /// <inheritdoc/>
+    public XmlTrustDecision EvaluateSigner(XmlSignerEvaluationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.BuiltInAlgorithm is not (
+            XmlSignatureAlgorithm.RsaSha256 or
+            XmlSignatureAlgorithm.RsaSha384 or
+            XmlSignatureAlgorithm.RsaSha512 or
+            XmlSignatureAlgorithm.RsaPssSha256 or
+            XmlSignatureAlgorithm.RsaPssSha384 or
+            XmlSignatureAlgorithm.RsaPssSha512))
+        {
+            return XmlTrustDecision.Untrusted("IMF_ST4302_ALGORITHM_REJECTED");
+        }
+
+        int effectiveMinBits = Math.Max(MinimumRsaKeySizeBits, context.KeyConstraints.MinimumRsaKeySizeBits);
+        var effectiveConstraints = new XmlKeyConstraintPolicy(effectiveMinBits, context.KeyConstraints.AllowedEcCurves);
+        var innerContext = new XmlSignerEvaluationContext(
+            context.VerifiedCertificate,
+            context.AlgorithmUri,
+            context.BuiltInAlgorithm,
+            effectiveConstraints,
+            context.Providers);
+        return _innerPolicy.EvaluateSigner(innerContext);
+    }
+
     /// <summary>
     /// Verifies an enveloped RSA-SHA256+ signed IMF Packing List (<c>PKL</c>) via <see cref="VerifiedXmlSelection"/>
     /// and parses the verified XML bytes exclusively. Rejects SHA-1 XMLDSig fail-closed.

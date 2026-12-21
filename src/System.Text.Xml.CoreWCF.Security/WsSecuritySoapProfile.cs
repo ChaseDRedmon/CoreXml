@@ -97,6 +97,7 @@ public sealed class WsSecuritySoapProfile
     /// Multi-reference WS-Security XMLDSig profile using <c>wsu:Id</c>, RSA-SHA256 (>= 2048-bit),
     /// SHA-256 digests, and Exclusive C14N 1.0 without comments.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(WsSecuritySignatureStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to WsSecuritySignatureStrictClassicalV1.")]
     public static XmlSignatureProfile WsSecuritySignatureRsaSha256V1 { get; } = new(
         name: "stx-wssec-multiref-rsa-sha256-exc-c14n/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
@@ -111,9 +112,37 @@ public sealed class WsSecuritySoapProfile
         allowDetachedReferences: false);
 
     /// <summary>
+    /// Strict classical multi-reference WS-Security XMLDSig profile using <c>wsu:Id</c>,
+    /// RSA-PSS-SHA384/512 or RSA-SHA384/512 (>= 3072-bit), ECDSA P-384/P-521 (rejecting P-256),
+    /// SHA-384/512 digests, and Exclusive C14N 1.0 without comments.
+    /// </summary>
+    public static XmlSignatureProfile WsSecuritySignatureStrictClassicalV1 { get; } = new XmlSignatureProfile(
+        name: "stx-wssec-multiref-strict-classical-exc-c14n/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.WsuId,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: true,
+        allowDetachedReferences: false)
+        .WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical);
+
+    /// <summary>
     /// SOAP 1.2 request profile signing <c>wsu:Timestamp</c>, <c>s:Body</c>, <c>a:Action</c>, <c>a:To</c>,
     /// and <c>a:MessageID</c> (plus <c>a:RelatesTo</c> when present), without encryption.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Soap12SignedBodyAndTimestampStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Soap12SignedBodyAndTimestampStrictClassicalV1.")]
     public static WsSecuritySoapProfile Soap12SignedBodyAndTimestampV1 { get; } = new(
         name: "stx-wssec-soap12-signed-body-ts/v1",
         protectionMode: WsSecurityProtectionMode.SignedOnly,
@@ -127,6 +156,7 @@ public sealed class WsSecuritySoapProfile
     /// SOAP 1.2 request profile using sign-then-encrypt over <c>wsu:Timestamp</c>, <c>s:Body</c> (<c>#Content</c> AES-256-GCM),
     /// <c>a:Action</c>, <c>a:To</c>, and <c>a:MessageID</c> (plus <c>a:RelatesTo</c> when present).
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Soap12SignedAndEncryptedBodyStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Soap12SignedAndEncryptedBodyStrictClassicalV1.")]
     public static WsSecuritySoapProfile Soap12SignedAndEncryptedBodyV1 { get; } = new(
         name: "stx-wssec-soap12-sign-then-encrypt-body-ts/v1",
         protectionMode: WsSecurityProtectionMode.SignThenEncrypt,
@@ -140,6 +170,7 @@ public sealed class WsSecuritySoapProfile
     /// SOAP 1.2 reply/fault profile signing <c>wsu:Timestamp</c>, <c>s:Body</c>, <c>a:Action</c>,
     /// and <c>a:RelatesTo</c> (plus <c>a:To</c> and <c>a:MessageID</c> when present), without encryption.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Soap12ReplySignedBodyAndTimestampStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Soap12ReplySignedBodyAndTimestampStrictClassicalV1.")]
     public static WsSecuritySoapProfile Soap12ReplySignedBodyAndTimestampV1 { get; } = new(
         name: "stx-wssec-soap12-reply-signed-body-ts/v1",
         protectionMode: WsSecurityProtectionMode.SignedOnly,
@@ -153,6 +184,7 @@ public sealed class WsSecuritySoapProfile
     /// SOAP 1.2 reply/fault profile using sign-then-encrypt over <c>wsu:Timestamp</c>, <c>s:Body</c> (<c>#Content</c> AES-256-GCM),
     /// <c>a:Action</c>, and <c>a:RelatesTo</c> (plus <c>a:To</c> and <c>a:MessageID</c> when present).
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Soap12ReplySignedAndEncryptedBodyStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Soap12ReplySignedAndEncryptedBodyStrictClassicalV1.")]
     public static WsSecuritySoapProfile Soap12ReplySignedAndEncryptedBodyV1 { get; } = new(
         name: "stx-wssec-soap12-reply-sign-then-encrypt-body-ts/v1",
         protectionMode: WsSecurityProtectionMode.SignThenEncrypt,
@@ -161,6 +193,54 @@ public sealed class WsSecuritySoapProfile
         requireMessageIdHeader: false,
         requireRelatesToHeader: true,
         signRelatesToWhenPresent: true);
+
+    /// <summary>Strict classical SOAP 1.2 signed-only request profile (RSA >= 3072, P-384/P-521, SHA-384/512).</summary>
+    public static WsSecuritySoapProfile Soap12SignedBodyAndTimestampStrictClassicalV1 { get; } = new(
+        name: "stx-wssec-soap12-signed-body-ts-strict-classical/v1",
+        protectionMode: WsSecurityProtectionMode.SignedOnly,
+        requireActionHeader: true,
+        requireToHeader: true,
+        requireMessageIdHeader: true,
+        requireRelatesToHeader: false,
+        signRelatesToWhenPresent: true,
+        signatureProfile: WsSecuritySignatureStrictClassicalV1,
+        encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1);
+
+    /// <summary>Strict classical SOAP 1.2 sign-then-encrypt request profile (RSA >= 3072, P-384/P-521, SHA-384/512, AES-256-GCM).</summary>
+    public static WsSecuritySoapProfile Soap12SignedAndEncryptedBodyStrictClassicalV1 { get; } = new(
+        name: "stx-wssec-soap12-sign-then-encrypt-body-ts-strict-classical/v1",
+        protectionMode: WsSecurityProtectionMode.SignThenEncrypt,
+        requireActionHeader: true,
+        requireToHeader: true,
+        requireMessageIdHeader: true,
+        requireRelatesToHeader: false,
+        signRelatesToWhenPresent: true,
+        signatureProfile: WsSecuritySignatureStrictClassicalV1,
+        encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1);
+
+    /// <summary>Strict classical SOAP 1.2 signed-only reply/fault profile (RSA >= 3072, P-384/P-521, SHA-384/512).</summary>
+    public static WsSecuritySoapProfile Soap12ReplySignedBodyAndTimestampStrictClassicalV1 { get; } = new(
+        name: "stx-wssec-soap12-reply-signed-body-ts-strict-classical/v1",
+        protectionMode: WsSecurityProtectionMode.SignedOnly,
+        requireActionHeader: true,
+        requireToHeader: false,
+        requireMessageIdHeader: false,
+        requireRelatesToHeader: true,
+        signRelatesToWhenPresent: true,
+        signatureProfile: WsSecuritySignatureStrictClassicalV1,
+        encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1);
+
+    /// <summary>Strict classical SOAP 1.2 sign-then-encrypt reply/fault profile (RSA >= 3072, P-384/P-521, SHA-384/512, AES-256-GCM).</summary>
+    public static WsSecuritySoapProfile Soap12ReplySignedAndEncryptedBodyStrictClassicalV1 { get; } = new(
+        name: "stx-wssec-soap12-reply-sign-then-encrypt-body-ts-strict-classical/v1",
+        protectionMode: WsSecurityProtectionMode.SignThenEncrypt,
+        requireActionHeader: true,
+        requireToHeader: false,
+        requireMessageIdHeader: false,
+        requireRelatesToHeader: true,
+        signRelatesToWhenPresent: true,
+        signatureProfile: WsSecuritySignatureStrictClassicalV1,
+        encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1);
 
     /// <summary>
     /// Opt-in SOAP 1.1 request profile with <see cref="Bsp11ComplianceChecks.All"/> enabled, signing
@@ -460,6 +540,18 @@ public sealed class WsSecuritySoapProtectionOptions
 
     /// <summary>Gets or initializes an optional <c>ds:KeyName</c> hint emitted in <c>ds:KeyInfo</c>.</summary>
     public string? KeyName { get; init; }
+
+    /// <summary>Gets or initializes an optional outbound signature algorithm URI override (must be allowed by <see cref="Profile"/>).</summary>
+    public string? SignatureAlgorithmUri { get; init; }
+
+    /// <summary>Gets or initializes an optional outbound digest algorithm URI override (must be allowed by <see cref="Profile"/>).</summary>
+    public string? DigestAlgorithmUri { get; init; }
+
+    /// <summary>Gets or initializes an optional outbound content encryption algorithm URI override (must be allowed by <see cref="Profile"/>).</summary>
+    public string? ContentEncryptionAlgorithmUri { get; init; }
+
+    /// <summary>Gets or initializes an optional outbound key management algorithm URI override (must be allowed by <see cref="Profile"/>).</summary>
+    public string? KeyManagementAlgorithmUri { get; init; }
 }
 
 /// <summary>Options for validating (and decrypting when configured) inbound SOAP 1.2 envelopes before CoreWCF dispatch.</summary>
@@ -475,8 +567,11 @@ public sealed class WsSecuritySoapValidationOptions
     /// <summary>Gets or initializes the explicit caller-supplied signer trust policy.</summary>
     public required IXmlSignerTrustPolicy SignerTrustPolicy { get; init; }
 
-    /// <summary>Gets or initializes the recipient decryption key resolver (required when <see cref="WsSecuritySoapProfile.ProtectionMode"/> is <see cref="WsSecurityProtectionMode.SignThenEncrypt"/>).</summary>
+    /// <summary>Gets or initializes the recipient decryption key resolver (required when <see cref="WsSecuritySoapProfile.ProtectionMode"/> is <see cref="WsSecurityProtectionMode.SignThenEncrypt"/> and <see cref="KeyMaterialResolver"/> is not set).</summary>
     public IXmlDecryptionKeyResolver? DecryptionKeyResolver { get; init; }
+
+    /// <summary>Gets or initializes an optional algorithm-agnostic key material resolver for provider-backed decryption.</summary>
+    public IXmlKeyMaterialResolver? KeyMaterialResolver { get; init; }
 
     /// <summary>Gets or initializes the atomic replay cache used for <c>a:MessageID</c> / timestamp replay detection.</summary>
     public IXmlReplayCache ReplayCache { get; init; } = new BoundedMemoryReplayCache();

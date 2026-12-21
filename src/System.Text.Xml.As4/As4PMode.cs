@@ -256,6 +256,38 @@ public sealed class As4PMode
             Limits = limits ?? As4Limits.Default,
         };
 
+    /// <summary>Creates a strict classical EU eDelivery AS4 1.15 P-Mode (RSA-PSS-SHA384 >= 3072, SHA-384, AES-256-GCM).</summary>
+    public static As4PMode CreateEDelivery115StrictClassical(string id = "edelivery-1.15-strict-classical", As4Mep mep = As4Mep.OneWayPush, bool compressionEnabled = false, As4Limits? limits = null) =>
+        new(
+            id,
+            mep,
+            As4SecurityProfile.EDelivery115StrictClassical,
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlDigestAlgorithm.Sha384,
+            XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+            XmlContentEncryptionAlgorithm.Aes256Gcm,
+            XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256)
+        {
+            CompressionEnabled = compressionEnabled,
+            Limits = limits ?? As4Limits.Default,
+        };
+
+    /// <summary>Creates a strict classical EU eDelivery AS4 2.0 P-Mode (ECDSA-SHA384 P-384, SHA-384, ECDH-ES/HKDF-SHA384/AES-256-KW/AES-256-GCM).</summary>
+    public static As4PMode CreateEDelivery20StrictClassical(string id = "edelivery-2.0-strict-classical", As4Mep mep = As4Mep.OneWayPush, bool compressionEnabled = false, As4Limits? limits = null) =>
+        new(
+            id,
+            mep,
+            As4SecurityProfile.EDelivery20StrictClassical,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlDigestAlgorithm.Sha384,
+            XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+            XmlContentEncryptionAlgorithm.Aes256Gcm,
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap)
+        {
+            CompressionEnabled = compressionEnabled,
+            Limits = limits ?? As4Limits.Default,
+        };
+
     internal void ValidateRuntimeLimits()
     {
         Limits.Validate();

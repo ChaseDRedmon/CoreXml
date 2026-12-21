@@ -467,6 +467,8 @@ public static class WsSecuritySoapProtector
                 Limits = options.Limits,
                 IncludeKeyInfoCertificate = options.IncludeKeyInfoCertificate,
                 KeyName = options.KeyName,
+                SignatureAlgorithmUri = options.SignatureAlgorithmUri,
+                DigestAlgorithmUri = options.DigestAlgorithmUri,
                 AllowedNestedSignatureParent = coverSamlAssertion && layout.DirectAssertionHasNestedSignature
                     ? selectors.AssertionParentSelector
                     : null,
@@ -528,11 +530,13 @@ public static class WsSecuritySoapProtector
                 return result;
             }
 
-            // Sign-Then-Encrypt: encrypt <s:Body> content (#Content) with XML Encryption 1.1 AES-256-GCM + RSA-OAEP-SHA256.
+            // Sign-Then-Encrypt: encrypt <s:Body> content (#Content) using the profile's XML Encryption settings.
             var encOptions = new XmlEncryptionOptions
             {
                 Profile = options.Profile.EncryptionProfile,
                 Limits = options.Limits,
+                ContentEncryptionAlgorithmUri = options.ContentEncryptionAlgorithmUri,
+                KeyManagementAlgorithmUri = options.KeyManagementAlgorithmUri,
             };
 
             return XmlEncryption.Encrypt(
@@ -659,12 +663,19 @@ public static class WsSecuritySoapProtector
                     Profile = options.Profile.EncryptionProfile,
                     Limits = options.Limits,
                 };
-                using DecryptedXmlResult decrypted = XmlEncryption.Decrypt(
-                    soap12EnvelopeUtf8.Span,
-                    selectors.BodyTargetSelector,
-                    options.DecryptionKeyResolver!,
-                    decOptions,
-                    cancellationToken);
+                using DecryptedXmlResult decrypted = options.KeyMaterialResolver is not null
+                    ? XmlEncryption.Decrypt(
+                        soap12EnvelopeUtf8.Span,
+                        selectors.BodyTargetSelector,
+                        options.KeyMaterialResolver,
+                        decOptions,
+                        cancellationToken)
+                    : XmlEncryption.Decrypt(
+                        soap12EnvelopeUtf8.Span,
+                        selectors.BodyTargetSelector,
+                        options.DecryptionKeyResolver!,
+                        decOptions,
+                        cancellationToken);
 
                 decryptedEnvelope = decrypted.ToReconstructedDocumentUtf8Bytes();
                 wasEncrypted = true;
@@ -1070,8 +1081,12 @@ public static class WsSecuritySoapProtector
         ArgumentNullException.ThrowIfNull(options.TimeProvider, nameof(options));
         ArgumentNullException.ThrowIfNull(options.Limits, nameof(options));
 
-        if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt && options.DecryptionKeyResolver is null)
-            throw new ArgumentException("DecryptionKeyResolver is required when ProtectionMode is SignThenEncrypt.", nameof(options));
+        if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt &&
+            options.DecryptionKeyResolver is null &&
+            options.KeyMaterialResolver is null)
+        {
+            throw new ArgumentException("DecryptionKeyResolver or KeyMaterialResolver is required when ProtectionMode is SignThenEncrypt.", nameof(options));
+        }
         if (options.RequireXuaAssertion && options.XuaValidator is null)
             throw new ArgumentException("XuaValidator is required when RequireXuaAssertion is true.", nameof(options));
         if (options.ClockSkew < TimeSpan.Zero || options.ClockSkew > TimeSpan.FromMinutes(15))

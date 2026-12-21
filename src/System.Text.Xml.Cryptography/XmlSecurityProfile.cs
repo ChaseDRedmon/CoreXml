@@ -72,6 +72,7 @@ public sealed class XmlSignatureProfile
     /// Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
     /// minimum 2048-bit RSA key, single reference.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedStrictClassicalExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to RSA >= 3072 or P-384+ strict classical presets.")]
     public static XmlSignatureProfile EnvelopedRsaSha256ExcC14nV1 { get; } = new(
         name: "stx-xmldsig-enveloped-rsa-sha256-exc-c14n/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
@@ -89,6 +90,7 @@ public sealed class XmlSignatureProfile
     /// Canonical XML 1.1 without comments, exact transform sequence [EnvelopedSignature, InclusiveC14n11WithoutComments],
     /// minimum 2048-bit RSA key, single reference.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedStrictClassicalExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static XmlSignatureProfile EnvelopedRsaSha256C14n11V1 { get; } = new(
         name: "stx-xmldsig-enveloped-rsa-sha256-c14n11/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
@@ -106,6 +108,7 @@ public sealed class XmlSignatureProfile
     /// Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
     /// exact <c>ID</c> attribute matching, same-document <c>#ID</c> reference only.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Saml2EnvelopedStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Saml2EnvelopedStrictClassicalV1.")]
     public static XmlSignatureProfile Saml2EnvelopedRsaSha256V1 { get; } = new(
         name: "stx-xmldsig-saml2-enveloped-rsa-sha256/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
@@ -191,6 +194,7 @@ public sealed class XmlSignatureProfile
     /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
     /// single reference.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedEcdsaSha384ExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses NIST P-256; migrate to P-384/P-521.")]
     public static XmlSignatureProfile EnvelopedEcdsaSha256ExcC14nV1 { get; } = new(
         name: "stx-xmldsig-enveloped-ecdsa-sha256-exc-c14n/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.EcdsaSha256],
@@ -208,6 +212,7 @@ public sealed class XmlSignatureProfile
     /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
     /// minimum 2048-bit RSA key, single reference.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedRsaPssSha384ExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to EnvelopedRsaPssSha384ExcC14nV1.")]
     public static XmlSignatureProfile EnvelopedRsaPssSha256ExcC14nV1 { get; } = new(
         name: "stx-xmldsig-enveloped-rsa-pss-sha256-exc-c14n/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaPssSha256],
@@ -225,6 +230,7 @@ public sealed class XmlSignatureProfile
     /// (RSA-SHA256/384/512, RSASSA-PSS-SHA256/384/512, ECDSA-SHA256/384/512), SHA-256/384/512 digests,
     /// and Exclusive C14N 1.0 without comments.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(MultiReferenceStrictClassicalExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Allows RSA-2048 and P-256; migrate to MultiReferenceStrictClassicalExcC14nV1.")]
     public static XmlSignatureProfile MultiReferenceModernExcC14nV1 { get; } = new(
         name: "stx-xmldsig-multiref-modern-exc-c14n/v1",
         allowedSignatureAlgorithms:
@@ -248,6 +254,142 @@ public sealed class XmlSignatureProfile
         allowSameDocumentIdReference: true,
         allowMultipleReferences: true,
         allowDetachedReferences: true);
+
+    /// <summary>
+    /// Strict classical enveloped XMLDSig profile enforcing RSA >= 3072 (<c>RSA-PSS-SHA384/512</c> preferred;
+    /// optional <c>RSA-SHA384/512</c>), <c>ECDSA P-384/P-521</c> (rejecting P-256), and <c>SHA-384/512</c> digests.
+    /// Note that RSA-3072 and P-384 are interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopedStrictClassicalExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-strict-classical-exc-c14n/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false,
+        allowDetachedReferences: false,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
+        lifecycleStage: XmlCryptoLifecycleStage.Active);
+
+    /// <summary>
+    /// Strict classical enveloped XMLDSig profile using RSASSA-PSS with SHA-384 and MGF1-SHA384 (RSA >= 3072).
+    /// Interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopedRsaPssSha384ExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-rsa-pss-sha384-exc-c14n/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaPssSha384],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false,
+        allowDetachedReferences: false,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
+        lifecycleStage: XmlCryptoLifecycleStage.Active);
+
+    /// <summary>
+    /// Strict classical enveloped XMLDSig profile using ECDSA-SHA384 (NIST P-384, rejecting P-256) and SHA-384 digests.
+    /// Interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0.
+    /// </summary>
+    public static XmlSignatureProfile EnvelopedEcdsaSha384ExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-enveloped-ecdsa-sha384-exc-c14n/v1",
+        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.EcdsaSha384],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: true,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false,
+        allowDetachedReferences: false,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
+        lifecycleStage: XmlCryptoLifecycleStage.Active);
+
+    /// <summary>
+    /// Strict classical SAML 2.0 enveloped XMLDSig profile enforcing RSA >= 3072, P-384/P-521 (rejecting P-256),
+    /// SHA-384/512 digests, exact <c>ID</c> matching, and same-document <c>#ID</c> reference only.
+    /// Interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0.
+    /// </summary>
+    public static XmlSignatureProfile Saml2EnvelopedStrictClassicalV1 { get; } = new(
+        name: "stx-xmldsig-saml2-enveloped-strict-classical/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+        idAttributeRule: XmlIdAttributeRule.SamlId,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: false,
+        allowDetachedReferences: false,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
+        lifecycleStage: XmlCryptoLifecycleStage.Active);
+
+    /// <summary>
+    /// Strict classical bounded multi-reference XMLDSig profile enforcing RSA >= 3072, P-384/P-521 (rejecting P-256),
+    /// and SHA-384/512 digests. Interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0.
+    /// </summary>
+    public static XmlSignatureProfile MultiReferenceStrictClassicalExcC14nV1 { get; } = new(
+        name: "stx-xmldsig-multiref-strict-classical-exc-c14n/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        additionalIdAttributeRules: null,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: true,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true,
+        allowContentIdReferences: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
+        lifecycleStage: XmlCryptoLifecycleStage.Active);
 
     /// <summary>Gets the versioned profile identifier.</summary>
     public string Name { get; }
@@ -273,6 +415,36 @@ public sealed class XmlSignatureProfile
     /// <summary>Gets the minimum permitted RSA key size in bits (at least 2048).</summary>
     public int MinimumRsaKeySizeBits { get; }
 
+    /// <summary>Gets the immutable key-strength constraint policy enforced by this profile.</summary>
+    public XmlKeyConstraintPolicy KeyConstraints { get; }
+
+    /// <summary>Gets the allowlisted NIST elliptic curves for ECDSA signing and verification.</summary>
+    public IReadOnlyList<XmlEcCurve> AllowedEcCurves => KeyConstraints.AllowedEcCurves;
+
+    /// <summary>Gets the minimum permitted elliptic curve bit length derived from <see cref="AllowedEcCurves"/>.</summary>
+    public int MinimumEcCurveBits => KeyConstraints.MinimumEcCurveBits;
+
+    /// <summary>Gets the immutable per-profile URI-keyed cryptographic provider set.</summary>
+    public XmlCryptoProviderSet CryptoProviders { get; }
+
+    /// <summary>Gets the immutable allowlist of permitted signature algorithm URIs (built-in and provider-supplied).</summary>
+    public IReadOnlyList<string> AllowedSignatureAlgorithmUris => _allowedSignatureAlgorithmUris;
+
+    /// <summary>Gets the immutable allowlist of permitted digest algorithm URIs (built-in and provider-supplied).</summary>
+    public IReadOnlyList<string> AllowedDigestAlgorithmUris => _allowedDigestAlgorithmUris;
+
+    /// <summary>Gets the default outbound signature algorithm URI emitted when signing options do not override it.</summary>
+    public string OutboundSignatureAlgorithmUri { get; }
+
+    /// <summary>Gets the default outbound digest algorithm URI emitted when signing options do not override it.</summary>
+    public string OutboundDigestAlgorithmUri { get; }
+
+    /// <summary>Gets the security tier classification of this profile.</summary>
+    public XmlAlgorithmSecurityTier SecurityTier { get; }
+
+    /// <summary>Gets the rolling deprecation lifecycle stage of this profile.</summary>
+    public XmlCryptoLifecycleStage LifecycleStage { get; }
+
     /// <summary>Gets whether whole-document empty-URI references (<c>URI=""</c>) are permitted.</summary>
     public bool AllowWholeDocumentReference { get; }
 
@@ -290,6 +462,8 @@ public sealed class XmlSignatureProfile
 
     private readonly ImmutableArray<XmlSignatureAlgorithm> _allowedSignatureAlgorithms;
     private readonly ImmutableArray<XmlDigestAlgorithm> _allowedDigestAlgorithms;
+    private readonly ImmutableArray<string> _allowedSignatureAlgorithmUris;
+    private readonly ImmutableArray<string> _allowedDigestAlgorithmUris;
     private readonly ImmutableArray<XmlCanonicalizationAlgorithm> _allowedCanonicalizationAlgorithms;
     private readonly ImmutableArray<XmlTransformAlgorithm> _requiredTransforms;
     private readonly ImmutableArray<XmlIdAttributeRule> _additionalIdAttributeRules;
@@ -338,7 +512,15 @@ public sealed class XmlSignatureProfile
         bool allowSameDocumentIdReference,
         bool allowMultipleReferences,
         bool allowDetachedReferences,
-        bool allowContentIdReferences)
+        bool allowContentIdReferences,
+        XmlKeyConstraintPolicy? keyConstraints = null,
+        XmlCryptoProviderSet? cryptoProviders = null,
+        IEnumerable<string>? allowedSignatureAlgorithmUris = null,
+        IEnumerable<string>? allowedDigestAlgorithmUris = null,
+        string? outboundSignatureAlgorithmUri = null,
+        string? outboundDigestAlgorithmUri = null,
+        XmlAlgorithmSecurityTier? securityTier = null,
+        XmlCryptoLifecycleStage? lifecycleStage = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(allowedSignatureAlgorithms);
@@ -354,10 +536,45 @@ public sealed class XmlSignatureProfile
         if (allowContentIdReferences && !allowDetachedReferences)
             throw new ArgumentException("AllowContentIdReferences requires AllowDetachedReferences to be true.", nameof(allowContentIdReferences));
 
-        _allowedSignatureAlgorithms = SnapshotEnums(allowedSignatureAlgorithms, nameof(allowedSignatureAlgorithms), allowEmpty: false);
-        _allowedDigestAlgorithms = SnapshotEnums(allowedDigestAlgorithms, nameof(allowedDigestAlgorithms), allowEmpty: false);
+        XmlCryptoProviderSet providers = cryptoProviders ?? XmlCryptoProviderSet.Empty;
+        ImmutableArray<string> resolvedSigUris = MergeAlgorithmUris(
+            allowedSignatureAlgorithms.Select(XmlSecurityAlgorithmUris.GetUri),
+            allowedSignatureAlgorithmUris,
+            nameof(allowedSignatureAlgorithmUris));
+        ImmutableArray<string> resolvedDigUris = MergeAlgorithmUris(
+            allowedDigestAlgorithms.Select(XmlSecurityAlgorithmUris.GetUri),
+            allowedDigestAlgorithmUris,
+            nameof(allowedDigestAlgorithmUris));
+
+        _allowedSignatureAlgorithms = SnapshotEnums(
+            allowedSignatureAlgorithmUris is null
+                ? allowedSignatureAlgorithms
+                : allowedSignatureAlgorithms.Where(a => resolvedSigUris.Contains(XmlSecurityAlgorithmUris.GetUri(a), StringComparer.Ordinal)),
+            nameof(allowedSignatureAlgorithms),
+            allowEmpty: allowedSignatureAlgorithmUris is not null);
+        _allowedDigestAlgorithms = SnapshotEnums(
+            allowedDigestAlgorithmUris is null
+                ? allowedDigestAlgorithms
+                : allowedDigestAlgorithms.Where(a => resolvedDigUris.Contains(XmlSecurityAlgorithmUris.GetUri(a), StringComparer.Ordinal)),
+            nameof(allowedDigestAlgorithms),
+            allowEmpty: allowedDigestAlgorithmUris is not null);
         _allowedCanonicalizationAlgorithms = SnapshotEnums(allowedCanonicalizationAlgorithms, nameof(allowedCanonicalizationAlgorithms), allowEmpty: false);
         _requiredTransforms = SnapshotEnums(requiredTransforms, nameof(requiredTransforms), allowEmpty: true);
+
+        _allowedSignatureAlgorithmUris = resolvedSigUris;
+        _allowedDigestAlgorithmUris = resolvedDigUris;
+
+        if (_allowedSignatureAlgorithmUris.IsEmpty)
+            throw new ArgumentException("At least one allowed signature algorithm URI is required.", nameof(allowedSignatureAlgorithms));
+        if (_allowedDigestAlgorithmUris.IsEmpty)
+            throw new ArgumentException("At least one allowed digest algorithm URI is required.", nameof(allowedDigestAlgorithms));
+
+        string outSig = outboundSignatureAlgorithmUri ?? _allowedSignatureAlgorithmUris[0];
+        string outDig = outboundDigestAlgorithmUri ?? _allowedDigestAlgorithmUris[0];
+        if (!_allowedSignatureAlgorithmUris.Contains(outSig, StringComparer.Ordinal))
+            throw new ArgumentException($"Outbound signature algorithm URI '{outSig}' must be included in allowed URIs.", nameof(outboundSignatureAlgorithmUri));
+        if (!_allowedDigestAlgorithmUris.Contains(outDig, StringComparer.Ordinal))
+            throw new ArgumentException($"Outbound digest algorithm URI '{outDig}' must be included in allowed URIs.", nameof(outboundDigestAlgorithmUri));
 
         if (additionalIdAttributeRules is null)
         {
@@ -376,14 +593,114 @@ public sealed class XmlSignatureProfile
             _additionalIdAttributeRules = extraBuilder.ToImmutable();
         }
 
+        XmlKeyConstraintPolicy effectiveConstraints = keyConstraints ?? new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, XmlKeyConstraintPolicy.Default.AllowedEcCurves);
+
         Name = name;
         IdAttributeRule = idAttributeRule;
-        MinimumRsaKeySizeBits = minimumRsaKeySizeBits;
+        KeyConstraints = effectiveConstraints;
+        MinimumRsaKeySizeBits = effectiveConstraints.MinimumRsaKeySizeBits;
+        CryptoProviders = providers;
+        OutboundSignatureAlgorithmUri = outSig;
+        OutboundDigestAlgorithmUri = outDig;
+        SecurityTier = securityTier ?? (effectiveConstraints.MinimumRsaKeySizeBits >= 3072 && !effectiveConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256)
+            ? XmlAlgorithmSecurityTier.ClassicalStrong
+            : XmlAlgorithmSecurityTier.LegacyCompat);
+        LifecycleStage = lifecycleStage ?? (SecurityTier == XmlAlgorithmSecurityTier.LegacyCompat ? XmlCryptoLifecycleStage.Deprecated : XmlCryptoLifecycleStage.Active);
         AllowWholeDocumentReference = allowWholeDocumentReference;
         AllowSameDocumentIdReference = allowSameDocumentIdReference;
         AllowMultipleReferences = allowMultipleReferences;
         AllowDetachedReferences = allowDetachedReferences;
         AllowContentIdReferences = allowContentIdReferences;
+    }
+
+    /// <summary>Returns a new <see cref="XmlSignatureProfile"/> with an attached per-profile <see cref="XmlCryptoProviderSet"/> and optional expanded inbound algorithm URI allowlists.</summary>
+    public XmlSignatureProfile WithCryptoProviders(
+        XmlCryptoProviderSet providers,
+        IEnumerable<string>? allowedSignatureAlgorithmUris = null,
+        IEnumerable<string>? allowedDigestAlgorithmUris = null,
+        string? outboundSignatureAlgorithmUri = null,
+        string? outboundDigestAlgorithmUri = null)
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+        return new XmlSignatureProfile(
+            Name,
+            _allowedSignatureAlgorithms,
+            _allowedDigestAlgorithms,
+            _allowedCanonicalizationAlgorithms,
+            _requiredTransforms,
+            IdAttributeRule,
+            _additionalIdAttributeRules,
+            MinimumRsaKeySizeBits,
+            AllowWholeDocumentReference,
+            AllowSameDocumentIdReference,
+            AllowMultipleReferences,
+            AllowDetachedReferences,
+            AllowContentIdReferences,
+            KeyConstraints,
+            CryptoProviders.Merge(providers),
+            allowedSignatureAlgorithmUris ?? _allowedSignatureAlgorithmUris,
+            allowedDigestAlgorithmUris ?? _allowedDigestAlgorithmUris,
+            outboundSignatureAlgorithmUri ?? (allowedSignatureAlgorithmUris is null ? OutboundSignatureAlgorithmUri : null),
+            outboundDigestAlgorithmUri ?? (allowedDigestAlgorithmUris is null ? OutboundDigestAlgorithmUri : null),
+            SecurityTier,
+            LifecycleStage);
+    }
+
+    /// <summary>Returns a new <see cref="XmlSignatureProfile"/> enforcing the specified <see cref="XmlKeyConstraintPolicy"/>.</summary>
+    public XmlSignatureProfile WithKeyConstraints(XmlKeyConstraintPolicy keyConstraints)
+    {
+        ArgumentNullException.ThrowIfNull(keyConstraints);
+        return new XmlSignatureProfile(
+            Name,
+            _allowedSignatureAlgorithms,
+            _allowedDigestAlgorithms,
+            _allowedCanonicalizationAlgorithms,
+            _requiredTransforms,
+            IdAttributeRule,
+            _additionalIdAttributeRules,
+            keyConstraints.MinimumRsaKeySizeBits,
+            AllowWholeDocumentReference,
+            AllowSameDocumentIdReference,
+            AllowMultipleReferences,
+            AllowDetachedReferences,
+            AllowContentIdReferences,
+            keyConstraints,
+            CryptoProviders,
+            _allowedSignatureAlgorithmUris,
+            _allowedDigestAlgorithmUris,
+            OutboundSignatureAlgorithmUri,
+            OutboundDigestAlgorithmUri,
+            securityTier: null,
+            lifecycleStage: null);
+    }
+
+    /// <summary>Returns a new <see cref="XmlSignatureProfile"/> with explicit outbound default algorithm URIs (which must already be in the inbound allowlists).</summary>
+    public XmlSignatureProfile WithOutboundAlgorithms(string signatureAlgorithmUri, string digestAlgorithmUri)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(signatureAlgorithmUri);
+        ArgumentException.ThrowIfNullOrWhiteSpace(digestAlgorithmUri);
+        return new XmlSignatureProfile(
+            Name,
+            _allowedSignatureAlgorithms,
+            _allowedDigestAlgorithms,
+            _allowedCanonicalizationAlgorithms,
+            _requiredTransforms,
+            IdAttributeRule,
+            _additionalIdAttributeRules,
+            MinimumRsaKeySizeBits,
+            AllowWholeDocumentReference,
+            AllowSameDocumentIdReference,
+            AllowMultipleReferences,
+            AllowDetachedReferences,
+            AllowContentIdReferences,
+            KeyConstraints,
+            CryptoProviders,
+            _allowedSignatureAlgorithmUris,
+            _allowedDigestAlgorithmUris,
+            signatureAlgorithmUri,
+            digestAlgorithmUri,
+            SecurityTier,
+            LifecycleStage);
     }
 
     /// <summary>Returns a new <see cref="XmlSignatureProfile"/> allowing the specified additional ID attribute rules alongside <see cref="IdAttributeRule"/>.</summary>
@@ -410,7 +727,51 @@ public sealed class XmlSignatureProfile
             AllowSameDocumentIdReference,
             AllowMultipleReferences,
             AllowDetachedReferences,
-            AllowContentIdReferences);
+            AllowContentIdReferences,
+            KeyConstraints,
+            CryptoProviders,
+            _allowedSignatureAlgorithmUris,
+            _allowedDigestAlgorithmUris,
+            OutboundSignatureAlgorithmUri,
+            OutboundDigestAlgorithmUri,
+            SecurityTier,
+            LifecycleStage);
+    }
+
+    /// <summary>Returns <see langword="true"/> if the signature algorithm URI is permitted by this profile (built-in or registered provider).</summary>
+    public bool IsSignatureAlgorithmUriAllowed(string? uri) =>
+        !string.IsNullOrEmpty(uri) && _allowedSignatureAlgorithmUris.Contains(uri, StringComparer.Ordinal);
+
+    /// <summary>Returns <see langword="true"/> if the digest algorithm URI is permitted by this profile (built-in or registered provider).</summary>
+    public bool IsDigestAlgorithmUriAllowed(string? uri) =>
+        !string.IsNullOrEmpty(uri) && _allowedDigestAlgorithmUris.Contains(uri, StringComparer.Ordinal);
+
+    internal static ImmutableArray<string> MergeAlgorithmUris(
+        IEnumerable<string> builtIns,
+        IEnumerable<string>? explicitUris,
+        string paramName)
+    {
+        var builder = ImmutableArray.CreateBuilder<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (explicitUris is not null)
+        {
+            foreach (string uri in explicitUris)
+            {
+                if (string.IsNullOrWhiteSpace(uri))
+                    throw new ArgumentException("Algorithm URI allowlist cannot contain null or whitespace entries.", paramName);
+                if (seen.Add(uri))
+                    builder.Add(uri);
+            }
+        }
+        else
+        {
+            foreach (string uri in builtIns)
+            {
+                if (seen.Add(uri))
+                    builder.Add(uri);
+            }
+        }
+        return builder.ToImmutable();
     }
 
     /// <summary>Returns <see langword="true"/> when <paramref name="rule"/> equals <see cref="IdAttributeRule"/> or any entry in <see cref="AdditionalIdAttributeRules"/>.</summary>
@@ -507,6 +868,7 @@ public sealed class XmlEncryptionProfile
     /// RSA-OAEP (SHA-256 digest and MGF1-SHA256) key transport; element and content modes permitted;
     /// detached <c>&lt;xenc:CipherReference&gt;</c> explicitly disabled.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256GcmRsaOaepSha256StrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Aes256GcmRsaOaepSha256StrictClassicalV1.")]
     public static XmlEncryptionProfile Aes256GcmRsaOaepSha256V1 { get; } = new(
         name: "stx-xmlenc11-aes256-gcm-rsa-oaep-sha256/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
@@ -520,6 +882,7 @@ public sealed class XmlEncryptionProfile
     /// with RSA-OAEP (SHA-256 + MGF1-SHA256) key transport and explicit <c>&lt;xenc:CipherReference&gt;</c> descriptors
     /// (for SOAP SwA/MTOM attachment encryption). Disabled in <see cref="Aes256GcmRsaOaepSha256V1"/>.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(DetachedAes256GcmRsaOaepSha256StrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static XmlEncryptionProfile DetachedAes256GcmRsaOaepSha256V1 { get; } = new(
         name: "stx-xmlenc11-detached-aes256-gcm-rsa-oaep-sha256/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
@@ -533,6 +896,7 @@ public sealed class XmlEncryptionProfile
     /// Opt-in XML Encryption 1.1 profile: AES-256-GCM content encryption with ECDH-ES (NIST P-256/P-384/P-521),
     /// HKDF-SHA256 key derivation, and RFC 3394 AES-256 Key Wrap; element and content modes permitted.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256GcmEcdhEsHkdfSha384V1), TargetEvictionVersion = "2.0", Reason = "Permits NIST P-256; migrate to Aes256GcmEcdhEsHkdfSha384V1.")]
     public static XmlEncryptionProfile Aes256GcmEcdhEsHkdfV1 { get; } = new(
         name: "stx-xmlenc11-aes256-gcm-ecdh-es-hkdf/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
@@ -545,6 +909,7 @@ public sealed class XmlEncryptionProfile
     /// Opt-in XML Encryption 1.1 profile: AES-128-GCM content encryption with ECDH-ES (NIST P-256/P-384/P-521),
     /// HKDF-SHA256 key derivation, and RFC 3394 AES-128 Key Wrap; element and content modes permitted.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256GcmEcdhEsHkdfSha384V1), TargetEvictionVersion = "2.0", Reason = "Uses AES-128-GCM and permits NIST P-256; migrate to Aes256GcmEcdhEsHkdfSha384V1.")]
     public static XmlEncryptionProfile Aes128GcmEcdhEsHkdfV1 { get; } = new(
         name: "stx-xmlenc11-aes128-gcm-ecdh-es-hkdf/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes128Gcm],
@@ -557,6 +922,7 @@ public sealed class XmlEncryptionProfile
     /// Opt-in detached binary XML Encryption 1.1 profile: raw binary AES-256-GCM (<c>IV[12] || CT || TAG[16]</c>)
     /// with ECDH-ES, HKDF-SHA256, RFC 3394 AES-256 Key Wrap, and explicit <c>&lt;xenc:CipherReference&gt;</c> descriptors.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(DetachedAes256GcmEcdhEsHkdfSha384V1), TargetEvictionVersion = "2.0", Reason = "Permits NIST P-256; migrate to DetachedAes256GcmEcdhEsHkdfSha384V1.")]
     public static XmlEncryptionProfile DetachedAes256GcmEcdhEsHkdfV1 { get; } = new(
         name: "stx-xmlenc11-detached-aes256-gcm-ecdh-es-hkdf/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
@@ -567,67 +933,78 @@ public sealed class XmlEncryptionProfile
         allowDetachedCipherReference: true);
 
     /// <summary>
-    /// Opt-in enveloped XMLDSig profile using ECDSA-SHA256 (NIST P-256, IEEE P1363 fixed concatenation):
-    /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
-    /// single reference.
+    /// Strict classical XML Encryption 1.1 profile: AES-256-GCM with RSA-OAEP (SHA-256 + MGF1-SHA256), RSA >= 3072.
+    /// Interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0.
     /// </summary>
-    public static XmlSignatureProfile EnvelopedEcdsaSha256ExcC14nV1 { get; } = new(
-        name: "stx-xmldsig-enveloped-ecdsa-sha256-exc-c14n/v1",
-        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.EcdsaSha256],
-        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
-        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
-        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
-        idAttributeRule: XmlIdAttributeRule.Id,
-        minimumRsaKeySizeBits: 2048,
-        allowWholeDocumentReference: true,
-        allowSameDocumentIdReference: true,
-        allowMultipleReferences: false);
+    public static XmlEncryptionProfile Aes256GcmRsaOaepSha256StrictClassicalV1 { get; } = new(
+        name: "stx-xmlenc11-aes256-gcm-rsa-oaep-sha256-strict-classical/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256],
+        minimumRsaKeySizeBits: 3072,
+        allowElementReplacement: true,
+        allowContentReplacement: true,
+        allowDetachedCipherReference: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
+        lifecycleStage: XmlCryptoLifecycleStage.Active);
 
     /// <summary>
-    /// Opt-in enveloped XMLDSig profile using RSASSA-PSS with SHA-256 and MGF1-SHA256:
-    /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
-    /// minimum 2048-bit RSA key, single reference.
+    /// Strict classical detached binary XML Encryption 1.1 profile: AES-256-GCM with RSA-OAEP (SHA-256 + MGF1-SHA256), RSA >= 3072.
+    /// Interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0.
     /// </summary>
-    public static XmlSignatureProfile EnvelopedRsaPssSha256ExcC14nV1 { get; } = new(
-        name: "stx-xmldsig-enveloped-rsa-pss-sha256-exc-c14n/v1",
-        allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaPssSha256],
-        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
-        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
-        requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
-        idAttributeRule: XmlIdAttributeRule.Id,
-        minimumRsaKeySizeBits: 2048,
-        allowWholeDocumentReference: true,
-        allowSameDocumentIdReference: true,
-        allowMultipleReferences: false);
+    public static XmlEncryptionProfile DetachedAes256GcmRsaOaepSha256StrictClassicalV1 { get; } = new(
+        name: "stx-xmlenc11-detached-aes256-gcm-rsa-oaep-sha256-strict-classical/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256],
+        minimumRsaKeySizeBits: 3072,
+        allowElementReplacement: false,
+        allowContentReplacement: false,
+        allowDetachedCipherReference: true,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
+        lifecycleStage: XmlCryptoLifecycleStage.Active);
 
     /// <summary>
-    /// Opt-in bounded multi-reference XMLDSig profile allowing modern BCL signature algorithms
-    /// (RSA-SHA256/384/512, RSASSA-PSS-SHA256/384/512, ECDSA-SHA256/384/512), SHA-256/384/512 digests,
-    /// and Exclusive C14N 1.0 without comments.
+    /// Strict classical XML Encryption 1.1 profile: AES-256-GCM with ECDH-ES (P-384/P-521 only, rejecting P-256),
+    /// HKDF-SHA384/512, and RFC 3394 AES-256 Key Wrap.
+    /// Interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0.
     /// </summary>
-    public static XmlSignatureProfile MultiReferenceModernExcC14nV1 { get; } = new(
-        name: "stx-xmldsig-multiref-modern-exc-c14n/v1",
-        allowedSignatureAlgorithms:
+    public static XmlEncryptionProfile Aes256GcmEcdhEsHkdfSha384V1 { get; } = new(
+        name: "stx-xmlenc11-aes256-gcm-ecdh-es-hkdf-sha384/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms:
         [
-            XmlSignatureAlgorithm.RsaSha256,
-            XmlSignatureAlgorithm.RsaSha384,
-            XmlSignatureAlgorithm.RsaSha512,
-            XmlSignatureAlgorithm.RsaPssSha256,
-            XmlSignatureAlgorithm.RsaPssSha384,
-            XmlSignatureAlgorithm.RsaPssSha512,
-            XmlSignatureAlgorithm.EcdsaSha256,
-            XmlSignatureAlgorithm.EcdsaSha384,
-            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap,
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap,
         ],
-        allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256, XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
-        allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
-        requiredTransforms: [],
-        idAttributeRule: XmlIdAttributeRule.Id,
-        minimumRsaKeySizeBits: 2048,
-        allowWholeDocumentReference: false,
-        allowSameDocumentIdReference: true,
-        allowMultipleReferences: true,
-        allowDetachedReferences: true);
+        minimumRsaKeySizeBits: 3072,
+        allowElementReplacement: true,
+        allowContentReplacement: true,
+        allowDetachedCipherReference: false,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
+        lifecycleStage: XmlCryptoLifecycleStage.Active);
+
+    /// <summary>
+    /// Strict classical detached binary XML Encryption 1.1 profile: AES-256-GCM with ECDH-ES (P-384/P-521 only, rejecting P-256),
+    /// HKDF-SHA384/512, and RFC 3394 AES-256 Key Wrap.
+    /// Interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0.
+    /// </summary>
+    public static XmlEncryptionProfile DetachedAes256GcmEcdhEsHkdfSha384V1 { get; } = new(
+        name: "stx-xmlenc11-detached-aes256-gcm-ecdh-es-hkdf-sha384/v1",
+        allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
+        allowedKeyManagementAlgorithms:
+        [
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap,
+            XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap,
+        ],
+        minimumRsaKeySizeBits: 3072,
+        allowElementReplacement: false,
+        allowContentReplacement: false,
+        allowDetachedCipherReference: true,
+        keyConstraints: XmlKeyConstraintPolicy.StrictClassical,
+        securityTier: XmlAlgorithmSecurityTier.ClassicalStrong,
+        lifecycleStage: XmlCryptoLifecycleStage.Active);
 
     /// <summary>Gets the versioned profile identifier.</summary>
     public string Name { get; }
@@ -640,6 +1017,36 @@ public sealed class XmlEncryptionProfile
 
     /// <summary>Gets the minimum permitted RSA recipient key size in bits (at least 2048).</summary>
     public int MinimumRsaKeySizeBits { get; }
+
+    /// <summary>Gets the immutable key-strength constraint policy enforced by this profile.</summary>
+    public XmlKeyConstraintPolicy KeyConstraints { get; }
+
+    /// <summary>Gets the allowlisted NIST elliptic curves for ECDH-ES key agreement.</summary>
+    public IReadOnlyList<XmlEcCurve> AllowedEcCurves => KeyConstraints.AllowedEcCurves;
+
+    /// <summary>Gets the minimum permitted elliptic curve bit length derived from <see cref="AllowedEcCurves"/>.</summary>
+    public int MinimumEcCurveBits => KeyConstraints.MinimumEcCurveBits;
+
+    /// <summary>Gets the immutable per-profile URI-keyed cryptographic provider set.</summary>
+    public XmlCryptoProviderSet CryptoProviders { get; }
+
+    /// <summary>Gets the immutable allowlist of permitted content encryption algorithm URIs.</summary>
+    public IReadOnlyList<string> AllowedContentEncryptionAlgorithmUris => _allowedContentEncryptionAlgorithmUris;
+
+    /// <summary>Gets the immutable allowlist of permitted key management algorithm URIs.</summary>
+    public IReadOnlyList<string> AllowedKeyManagementAlgorithmUris => _allowedKeyManagementAlgorithmUris;
+
+    /// <summary>Gets the default outbound content encryption algorithm URI.</summary>
+    public string OutboundContentEncryptionAlgorithmUri { get; }
+
+    /// <summary>Gets the default outbound key management algorithm URI.</summary>
+    public string OutboundKeyManagementAlgorithmUri { get; }
+
+    /// <summary>Gets the security tier classification of this profile.</summary>
+    public XmlAlgorithmSecurityTier SecurityTier { get; }
+
+    /// <summary>Gets the rolling deprecation lifecycle stage of this profile.</summary>
+    public XmlCryptoLifecycleStage LifecycleStage { get; }
 
     /// <summary>Gets whether element replacement (<c>#Element</c>) is permitted.</summary>
     public bool AllowElementReplacement { get; }
@@ -655,6 +1062,8 @@ public sealed class XmlEncryptionProfile
 
     private readonly ImmutableArray<XmlContentEncryptionAlgorithm> _allowedContentEncryptionAlgorithms;
     private readonly ImmutableArray<XmlKeyManagementAlgorithm> _allowedKeyManagementAlgorithms;
+    private readonly ImmutableArray<string> _allowedContentEncryptionAlgorithmUris;
+    private readonly ImmutableArray<string> _allowedKeyManagementAlgorithmUris;
 
     /// <summary>Initializes an immutable, versioned XML Encryption 1.1 profile.</summary>
     public XmlEncryptionProfile(
@@ -665,6 +1074,34 @@ public sealed class XmlEncryptionProfile
         bool allowElementReplacement = true,
         bool allowContentReplacement = true,
         bool allowDetachedCipherReference = false)
+        : this(
+            name,
+            allowedContentEncryptionAlgorithms,
+            allowedKeyManagementAlgorithms,
+            minimumRsaKeySizeBits,
+            allowElementReplacement,
+            allowContentReplacement,
+            allowDetachedCipherReference,
+            keyConstraints: null)
+    {
+    }
+
+    private XmlEncryptionProfile(
+        string name,
+        IEnumerable<XmlContentEncryptionAlgorithm> allowedContentEncryptionAlgorithms,
+        IEnumerable<XmlKeyManagementAlgorithm> allowedKeyManagementAlgorithms,
+        int minimumRsaKeySizeBits,
+        bool allowElementReplacement,
+        bool allowContentReplacement,
+        bool allowDetachedCipherReference,
+        XmlKeyConstraintPolicy? keyConstraints,
+        XmlCryptoProviderSet? cryptoProviders = null,
+        IEnumerable<string>? allowedContentEncryptionAlgorithmUris = null,
+        IEnumerable<string>? allowedKeyManagementAlgorithmUris = null,
+        string? outboundContentEncryptionAlgorithmUri = null,
+        string? outboundKeyManagementAlgorithmUri = null,
+        XmlAlgorithmSecurityTier? securityTier = null,
+        XmlCryptoLifecycleStage? lifecycleStage = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(allowedContentEncryptionAlgorithms);
@@ -675,15 +1112,138 @@ public sealed class XmlEncryptionProfile
         if (!allowElementReplacement && !allowContentReplacement && !allowDetachedCipherReference)
             throw new ArgumentException("At least one encryption mode (element, content, or detached CipherReference) must be permitted.", nameof(allowElementReplacement));
 
-        _allowedContentEncryptionAlgorithms = XmlSignatureProfile.SnapshotEnums(allowedContentEncryptionAlgorithms, nameof(allowedContentEncryptionAlgorithms), allowEmpty: false);
-        _allowedKeyManagementAlgorithms = XmlSignatureProfile.SnapshotEnums(allowedKeyManagementAlgorithms, nameof(allowedKeyManagementAlgorithms), allowEmpty: false);
+        ImmutableArray<string> resolvedContentUris = XmlSignatureProfile.MergeAlgorithmUris(
+            allowedContentEncryptionAlgorithms.Select(XmlSecurityAlgorithmUris.GetUri),
+            allowedContentEncryptionAlgorithmUris,
+            nameof(allowedContentEncryptionAlgorithmUris));
+        ImmutableArray<string> resolvedKmUris = XmlSignatureProfile.MergeAlgorithmUris(
+            allowedKeyManagementAlgorithms.Select(XmlSecurityAlgorithmUris.GetUri),
+            allowedKeyManagementAlgorithmUris,
+            nameof(allowedKeyManagementAlgorithmUris));
+
+        _allowedContentEncryptionAlgorithms = XmlSignatureProfile.SnapshotEnums(
+            allowedContentEncryptionAlgorithmUris is null
+                ? allowedContentEncryptionAlgorithms
+                : allowedContentEncryptionAlgorithms.Where(a => resolvedContentUris.Contains(XmlSecurityAlgorithmUris.GetUri(a), StringComparer.Ordinal)),
+            nameof(allowedContentEncryptionAlgorithms),
+            allowEmpty: allowedContentEncryptionAlgorithmUris is not null);
+        _allowedKeyManagementAlgorithms = XmlSignatureProfile.SnapshotEnums(
+            allowedKeyManagementAlgorithmUris is null
+                ? allowedKeyManagementAlgorithms
+                : allowedKeyManagementAlgorithms.Where(a => resolvedKmUris.Contains(XmlSecurityAlgorithmUris.GetUri(a), StringComparer.Ordinal)),
+            nameof(allowedKeyManagementAlgorithms),
+            allowEmpty: allowedKeyManagementAlgorithmUris is not null);
+        _allowedContentEncryptionAlgorithmUris = resolvedContentUris;
+        _allowedKeyManagementAlgorithmUris = resolvedKmUris;
+
+        if (_allowedContentEncryptionAlgorithmUris.IsEmpty)
+            throw new ArgumentException("At least one allowed content encryption algorithm URI is required.", nameof(allowedContentEncryptionAlgorithms));
+        if (_allowedKeyManagementAlgorithmUris.IsEmpty)
+            throw new ArgumentException("At least one allowed key management algorithm URI is required.", nameof(allowedKeyManagementAlgorithms));
+
+        string outEnc = outboundContentEncryptionAlgorithmUri ?? _allowedContentEncryptionAlgorithmUris[0];
+        string outKm = outboundKeyManagementAlgorithmUri ?? _allowedKeyManagementAlgorithmUris[0];
+        if (!_allowedContentEncryptionAlgorithmUris.Contains(outEnc, StringComparer.Ordinal))
+            throw new ArgumentException($"Outbound content encryption algorithm URI '{outEnc}' must be included in allowed URIs.", nameof(outboundContentEncryptionAlgorithmUri));
+        if (!_allowedKeyManagementAlgorithmUris.Contains(outKm, StringComparer.Ordinal))
+            throw new ArgumentException($"Outbound key management algorithm URI '{outKm}' must be included in allowed URIs.", nameof(outboundKeyManagementAlgorithmUri));
+
+        XmlKeyConstraintPolicy effectiveConstraints = keyConstraints ?? new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, XmlKeyConstraintPolicy.Default.AllowedEcCurves);
 
         Name = name;
-        MinimumRsaKeySizeBits = minimumRsaKeySizeBits;
+        KeyConstraints = effectiveConstraints;
+        MinimumRsaKeySizeBits = effectiveConstraints.MinimumRsaKeySizeBits;
+        CryptoProviders = cryptoProviders ?? XmlCryptoProviderSet.Empty;
+        OutboundContentEncryptionAlgorithmUri = outEnc;
+        OutboundKeyManagementAlgorithmUri = outKm;
+        SecurityTier = securityTier ?? (effectiveConstraints.MinimumRsaKeySizeBits >= 3072 && !effectiveConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256)
+            ? XmlAlgorithmSecurityTier.ClassicalStrong
+            : XmlAlgorithmSecurityTier.LegacyCompat);
+        LifecycleStage = lifecycleStage ?? (SecurityTier == XmlAlgorithmSecurityTier.LegacyCompat ? XmlCryptoLifecycleStage.Deprecated : XmlCryptoLifecycleStage.Active);
         AllowElementReplacement = allowElementReplacement;
         AllowContentReplacement = allowContentReplacement;
         AllowDetachedCipherReference = allowDetachedCipherReference;
     }
+
+    /// <summary>Returns a new <see cref="XmlEncryptionProfile"/> with an attached per-profile <see cref="XmlCryptoProviderSet"/> and optional expanded inbound algorithm URI allowlists.</summary>
+    public XmlEncryptionProfile WithCryptoProviders(
+        XmlCryptoProviderSet providers,
+        IEnumerable<string>? allowedContentEncryptionAlgorithmUris = null,
+        IEnumerable<string>? allowedKeyManagementAlgorithmUris = null,
+        string? outboundContentEncryptionAlgorithmUri = null,
+        string? outboundKeyManagementAlgorithmUri = null)
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+        return new XmlEncryptionProfile(
+            Name,
+            _allowedContentEncryptionAlgorithms,
+            _allowedKeyManagementAlgorithms,
+            MinimumRsaKeySizeBits,
+            AllowElementReplacement,
+            AllowContentReplacement,
+            AllowDetachedCipherReference,
+            KeyConstraints,
+            CryptoProviders.Merge(providers),
+            allowedContentEncryptionAlgorithmUris ?? _allowedContentEncryptionAlgorithmUris,
+            allowedKeyManagementAlgorithmUris ?? _allowedKeyManagementAlgorithmUris,
+            outboundContentEncryptionAlgorithmUri ?? (allowedContentEncryptionAlgorithmUris is null ? OutboundContentEncryptionAlgorithmUri : null),
+            outboundKeyManagementAlgorithmUri ?? (allowedKeyManagementAlgorithmUris is null ? OutboundKeyManagementAlgorithmUri : null),
+            SecurityTier,
+            LifecycleStage);
+    }
+
+    /// <summary>Returns a new <see cref="XmlEncryptionProfile"/> enforcing the specified <see cref="XmlKeyConstraintPolicy"/>.</summary>
+    public XmlEncryptionProfile WithKeyConstraints(XmlKeyConstraintPolicy keyConstraints)
+    {
+        ArgumentNullException.ThrowIfNull(keyConstraints);
+        return new XmlEncryptionProfile(
+            Name,
+            _allowedContentEncryptionAlgorithms,
+            _allowedKeyManagementAlgorithms,
+            keyConstraints.MinimumRsaKeySizeBits,
+            AllowElementReplacement,
+            AllowContentReplacement,
+            AllowDetachedCipherReference,
+            keyConstraints,
+            CryptoProviders,
+            _allowedContentEncryptionAlgorithmUris,
+            _allowedKeyManagementAlgorithmUris,
+            OutboundContentEncryptionAlgorithmUri,
+            OutboundKeyManagementAlgorithmUri,
+            securityTier: null,
+            lifecycleStage: null);
+    }
+
+    /// <summary>Returns a new <see cref="XmlEncryptionProfile"/> with explicit outbound default algorithm URIs (which must already be in the inbound allowlists).</summary>
+    public XmlEncryptionProfile WithOutboundAlgorithms(string contentEncryptionAlgorithmUri, string keyManagementAlgorithmUri)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(contentEncryptionAlgorithmUri);
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyManagementAlgorithmUri);
+        return new XmlEncryptionProfile(
+            Name,
+            _allowedContentEncryptionAlgorithms,
+            _allowedKeyManagementAlgorithms,
+            MinimumRsaKeySizeBits,
+            AllowElementReplacement,
+            AllowContentReplacement,
+            AllowDetachedCipherReference,
+            KeyConstraints,
+            CryptoProviders,
+            _allowedContentEncryptionAlgorithmUris,
+            _allowedKeyManagementAlgorithmUris,
+            contentEncryptionAlgorithmUri,
+            keyManagementAlgorithmUri,
+            SecurityTier,
+            LifecycleStage);
+    }
+
+    /// <summary>Returns <see langword="true"/> if the content encryption URI is permitted by this profile (built-in or registered provider).</summary>
+    public bool IsContentEncryptionAlgorithmUriAllowed(string? uri) =>
+        !string.IsNullOrEmpty(uri) && _allowedContentEncryptionAlgorithmUris.Contains(uri, StringComparer.Ordinal);
+
+    /// <summary>Returns <see langword="true"/> if the key management URI is permitted by this profile (built-in or registered provider).</summary>
+    public bool IsKeyManagementAlgorithmUriAllowed(string? uri) =>
+        !string.IsNullOrEmpty(uri) && _allowedKeyManagementAlgorithmUris.Contains(uri, StringComparer.Ordinal);
 
     /// <summary>Returns <see langword="true"/> if the content encryption URI is permitted by this profile.</summary>
     public bool IsContentEncryptionAlgorithmAllowed(string? uri, out XmlContentEncryptionAlgorithm algorithm) =>

@@ -60,15 +60,22 @@ internal static partial class AotGateProgram
             Require(digest.BytesHashed == 64 * 1024 && digest.Digest.Length == 32, "S4.7 IMF fixity hash check failed");
         }
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        using (RSA rsa = RSA.Create(2048))
+        using (RSA rsa = RSA.Create(3072))
         {
-            var req = new CertificateRequest("CN=stx-imf-aot.example.invalid", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var req = new CertificateRequest("CN=stx-imf-aot.example.invalid", rsa, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
             req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
             using X509Certificate2 cert = req.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
             var imfTrust = new SmpteSt4302TrustPolicy([cert]);
             byte[] pklUtf8 = "<PackingList xmlns=\"http://www.smpte-ra.org/schemas/2067-2/2020/PKL\"><Id>urn:uuid:11111111-1111-1111-1111-111111111111</Id><Issuer>AOT</Issuer><Creator>AOT</Creator><AssetList/></PackingList>"u8.ToArray();
-            byte[] signedPkl = XmlEnvelopedSignature.Sign(pklUtf8, XmlTargetSelector.ForWholeDocument(new XmlExpandedName("PackingList", "http://www.smpte-ra.org/schemas/2067-2/2020/PKL")), XmlSigningCredentials.FromCertificate(cert));
-            using ImfVerifiedDocument<ImfPackingList> verified = SmpteSt4302TrustPolicy.VerifySignedPackingList(signedPkl, imfTrust);
+            byte[] signedPkl = XmlEnvelopedSignature.Sign(
+                pklUtf8,
+                XmlTargetSelector.ForWholeDocument(new XmlExpandedName("PackingList", "http://www.smpte-ra.org/schemas/2067-2/2020/PKL")),
+                XmlSigningCredentials.FromCertificate(cert),
+                new XmlSigningOptions { Profile = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1 });
+            using ImfVerifiedDocument<ImfPackingList> verified = SmpteSt4302TrustPolicy.VerifySignedPackingList(
+                signedPkl,
+                imfTrust,
+                new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1 });
             Require(verified.Document.HasXmlSignature, "S4.7 IMF signed PKL verification failed");
         }
 

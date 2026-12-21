@@ -188,7 +188,8 @@ internal static class As4ReceiptSignatureHelper
         {
             X509Certificate2 candidate = candidates[i];
             if (candidate is null) continue;
-            XmlTrustDecision decision = trustPolicy.EvaluateSigner(candidate, sigAlg, profile.MinimumRsaKeySizeBits);
+            var evalCtx = new XmlSignerEvaluationContext(candidate, sigAlgUri, sigAlg, profile.KeyConstraints, profile.CryptoProviders);
+            XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
             if (!decision.IsTrusted || decision.Signer is null)
                 continue;
 

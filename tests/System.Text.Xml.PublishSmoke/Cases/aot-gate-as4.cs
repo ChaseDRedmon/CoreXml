@@ -11,20 +11,20 @@ internal static class AotGateAs4
     public static async Task VerifyAs4Async()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        using RSA senderRsa = RSA.Create(2048);
-        var senderReq = new CertificateRequest("CN=aot-as4-tx.example.invalid", senderRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using RSA senderRsa = RSA.Create(3072);
+        var senderReq = new CertificateRequest("CN=aot-as4-tx.example.invalid", senderRsa, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
         senderReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, critical: true));
         using X509Certificate2 senderCert = senderReq.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
 
-        using RSA rxRsa = RSA.Create(2048);
-        var rxReq = new CertificateRequest("CN=aot-as4-rx.example.invalid", rxRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using RSA rxRsa = RSA.Create(3072);
+        var rxReq = new CertificateRequest("CN=aot-as4-rx.example.invalid", rxRsa, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
         rxReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, critical: true));
         using X509Certificate2 rxCert = rxReq.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
 
         byte[] payload = Encoding.UTF8.GetBytes("<As4AotPayload xmlns=\"urn:stx:as4\">ok</As4AotPayload>");
 
-        // 1. eDelivery AS4 1.15 round-trip + GZip + NRR receipt
-        As4PMode pMode115 = As4PMode.CreateEDelivery115("aot-1.15", As4Mep.OneWayPush, compressionEnabled: true);
+        // 1. eDelivery AS4 1.15 strict classical round-trip + GZip + NRR receipt
+        As4PMode pMode115 = As4PMode.CreateEDelivery115StrictClassical("aot-1.15", As4Mep.OneWayPush, compressionEnabled: true);
         var userMsg = new EbMs3Messaging(UserMessage: new EbMs3UserMessage(
             new EbMs3MessageInfo(now, "aot-msg-1@tx.example.invalid"),
             new EbMs3PartyInfo(
@@ -64,14 +64,14 @@ internal static class AotGateAs4
                 throw new InvalidOperationException("AS4 1.15 AOT receipt empty.");
         }
 
-        // 2. eDelivery AS4 2.0 (ECDSA-P256 + ECDH-ES/HKDF/AES-256-KW/AES-256-GCM) round-trip
-        using ECDsa ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var ecReq = new CertificateRequest("CN=aot-as4-ec.example.invalid", ec, HashAlgorithmName.SHA256);
+        // 2. eDelivery AS4 2.0 strict classical (ECDSA-P384 + ECDH-ES/HKDF-SHA384/AES-256-KW/AES-256-GCM) round-trip
+        using ECDsa ec = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var ecReq = new CertificateRequest("CN=aot-as4-ec.example.invalid", ec, HashAlgorithmName.SHA384);
         ecReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
         using X509Certificate2 ecCert = ecReq.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
-        using ECDiffieHellman ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        using ECDiffieHellman ecdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP384);
 
-        As4PMode pMode20 = As4PMode.CreateEDelivery20("aot-2.0", As4Mep.OneWayPush, compressionEnabled: true);
+        As4PMode pMode20 = As4PMode.CreateEDelivery20StrictClassical("aot-2.0", As4Mep.OneWayPush, compressionEnabled: true);
         using (As4ProtectedMessage sent20 = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
         {
             Messaging = userMsg,

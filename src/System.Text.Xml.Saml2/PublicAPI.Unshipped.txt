@@ -748,3 +748,6 @@ System.Text.Xml.Saml2.Saml2VerifiedResponse.Response.init -> void
 System.Text.Xml.Saml2.Saml2VerifiedResponse.Saml2VerifiedResponse(System.Text.Xml.Saml2.Saml2Response! Response, System.Text.Xml.Saml2.Saml2Assertion! Assertion, System.Text.Xml.Cryptography.XmlVerifiedSigner! Signer, bool IsResponseSigned, string! ProfileName) -> void
 System.Text.Xml.Saml2.Saml2VerifiedResponse.Signer.get -> System.Text.Xml.Cryptography.XmlVerifiedSigner!
 System.Text.Xml.Saml2.Saml2VerifiedResponse.Signer.init -> void
+static System.Text.Xml.Saml2.Saml2EncryptionProfiles.Aes256GcmEcdhEsHkdfSha384V1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+static System.Text.Xml.Saml2.Saml2EncryptionProfiles.Aes256GcmRsaOaepStrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+static System.Text.Xml.Saml2.Saml2SignatureProfiles.StrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!

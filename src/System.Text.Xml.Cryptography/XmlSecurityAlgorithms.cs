@@ -124,6 +124,12 @@ public enum XmlKeyManagementAlgorithm
 
     /// <summary>X25519 with HKDF-SHA256 and RFC 3394 AES-128 Key Wrap. Requires an opt-in <see cref="IXmlKeyAgreementProvider"/>; fails closed by default.</summary>
     X25519HkdfSha256Aes128KeyWrap = 4,
+
+    /// <summary>ECDH-ES (NIST P-384/P-521 preferred) with HKDF-SHA384 and RFC 3394 AES-256 Key Wrap.</summary>
+    EcdhEsHkdfSha384Aes256KeyWrap = 5,
+
+    /// <summary>ECDH-ES (NIST P-384/P-521 preferred) with HKDF-SHA512 and RFC 3394 AES-256 Key Wrap.</summary>
+    EcdhEsHkdfSha512Aes256KeyWrap = 6,
 }
 
 /// <summary>Allowlisted HMAC algorithms for Local Authentication (LAU).</summary>
@@ -335,6 +341,8 @@ public static class XmlSecurityAlgorithmUris
         XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256 => RsaOaep11,
         XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap => EcdhEs,
         XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap => EcdhEs,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap => EcdhEs,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap => EcdhEs,
         XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap => X25519,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
     };
@@ -449,7 +457,7 @@ public static class XmlSecurityAlgorithmUris
         return false;
     }
 
-    /// <summary>Attempts to resolve a fixed allowlisted key agreement tuple (agreement URI, HKDF KDF URI, SHA-256 digest URI, and AES Key Wrap URI).</summary>
+    /// <summary>Attempts to resolve a fixed allowlisted key agreement tuple (agreement URI, HKDF KDF URI, SHA-256/384/512 digest URI, and AES Key Wrap URI).</summary>
     public static bool TryParseKeyAgreementAlgorithm(
         string? agreementUri,
         string? keyDerivationUri,
@@ -457,8 +465,7 @@ public static class XmlSecurityAlgorithmUris
         string? keyWrapUri,
         out XmlKeyManagementAlgorithm algorithm)
     {
-        if (!string.Equals(keyDerivationUri, Hkdf, StringComparison.Ordinal) ||
-            !string.Equals(digestMethodUri, Sha256, StringComparison.Ordinal))
+        if (!string.Equals(keyDerivationUri, Hkdf, StringComparison.Ordinal))
         {
             algorithm = default;
             return false;
@@ -466,18 +473,35 @@ public static class XmlSecurityAlgorithmUris
 
         if (string.Equals(agreementUri, EcdhEs, StringComparison.Ordinal))
         {
-            if (string.Equals(keyWrapUri, Aes128KeyWrap, StringComparison.Ordinal))
+            if (string.Equals(digestMethodUri, Sha256, StringComparison.Ordinal))
             {
-                algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap;
-                return true;
+                if (string.Equals(keyWrapUri, Aes128KeyWrap, StringComparison.Ordinal))
+                {
+                    algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap;
+                    return true;
+                }
+                if (string.Equals(keyWrapUri, Aes256KeyWrap, StringComparison.Ordinal))
+                {
+                    algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap;
+                    return true;
+                }
             }
-            if (string.Equals(keyWrapUri, Aes256KeyWrap, StringComparison.Ordinal))
+            else if (string.Equals(keyWrapUri, Aes256KeyWrap, StringComparison.Ordinal))
             {
-                algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap;
-                return true;
+                if (string.Equals(digestMethodUri, Sha384, StringComparison.Ordinal))
+                {
+                    algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap;
+                    return true;
+                }
+                if (string.Equals(digestMethodUri, Sha512, StringComparison.Ordinal))
+                {
+                    algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap;
+                    return true;
+                }
             }
         }
         else if (string.Equals(agreementUri, X25519, StringComparison.Ordinal) &&
+                 string.Equals(digestMethodUri, Sha256, StringComparison.Ordinal) &&
                  string.Equals(keyWrapUri, Aes128KeyWrap, StringComparison.Ordinal))
         {
             algorithm = XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap;
@@ -713,8 +737,7 @@ public static class XmlSecurityAlgorithmUris
         ReadOnlySpan<byte> keyWrapUriUtf8,
         out XmlKeyManagementAlgorithm algorithm)
     {
-        if (!keyDerivationUriUtf8.SequenceEqual("http://www.w3.org/2021/04/xmldsig-more#hkdf"u8) ||
-            !digestMethodUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#sha256"u8))
+        if (!keyDerivationUriUtf8.SequenceEqual("http://www.w3.org/2021/04/xmldsig-more#hkdf"u8))
         {
             algorithm = default;
             return false;
@@ -722,18 +745,35 @@ public static class XmlSecurityAlgorithmUris
 
         if (agreementUriUtf8.SequenceEqual("http://www.w3.org/2009/xmlenc11#ECDH-ES"u8))
         {
-            if (keyWrapUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#kw-aes128"u8))
+            if (digestMethodUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#sha256"u8))
             {
-                algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap;
-                return true;
+                if (keyWrapUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#kw-aes128"u8))
+                {
+                    algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap;
+                    return true;
+                }
+                if (keyWrapUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#kw-aes256"u8))
+                {
+                    algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap;
+                    return true;
+                }
             }
-            if (keyWrapUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#kw-aes256"u8))
+            else if (keyWrapUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#kw-aes256"u8))
             {
-                algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap;
-                return true;
+                if (digestMethodUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmldsig-more#sha384"u8))
+                {
+                    algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap;
+                    return true;
+                }
+                if (digestMethodUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#sha512"u8))
+                {
+                    algorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap;
+                    return true;
+                }
             }
         }
         else if (agreementUriUtf8.SequenceEqual("http://www.w3.org/2021/04/xmldsig-more#x25519"u8) &&
+                 digestMethodUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#sha256"u8) &&
                  keyWrapUriUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#kw-aes128"u8))
         {
             algorithm = XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap;
@@ -747,6 +787,8 @@ public static class XmlSecurityAlgorithmUris
     internal static bool IsKeyAgreement(XmlKeyManagementAlgorithm algorithm) =>
         algorithm is XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap
             or XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap
+            or XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap
+            or XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap
             or XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap;
 
     internal static string GetKeyWrapUri(XmlKeyManagementAlgorithm algorithm) => algorithm switch
@@ -754,6 +796,8 @@ public static class XmlSecurityAlgorithmUris
         XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap => Aes128KeyWrap,
         XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap => Aes128KeyWrap,
         XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap => Aes256KeyWrap,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap => Aes256KeyWrap,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap => Aes256KeyWrap,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
     };
 
@@ -762,8 +806,72 @@ public static class XmlSecurityAlgorithmUris
         XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap => 16,
         XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap => 16,
         XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap => 32,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap => 32,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap => 32,
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
     };
+
+    internal static System.Security.Cryptography.HashAlgorithmName GetKeyAgreementHkdfHashAlgorithmName(XmlKeyManagementAlgorithm algorithm) => algorithm switch
+    {
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap
+            or XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap
+            or XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap => System.Security.Cryptography.HashAlgorithmName.SHA256,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap => System.Security.Cryptography.HashAlgorithmName.SHA384,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap => System.Security.Cryptography.HashAlgorithmName.SHA512,
+        _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
+    };
+
+    internal static string GetKeyAgreementHkdfDigestUri(XmlKeyManagementAlgorithm algorithm) => algorithm switch
+    {
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap
+            or XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap
+            or XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap => Sha256,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap => Sha384,
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap => Sha512,
+        _ => throw new ArgumentOutOfRangeException(nameof(algorithm)),
+    };
+
+    /// <summary>Classifies a built-in or provider algorithm URI into an <see cref="XmlAlgorithmSecurityTier"/> for migration telemetry.</summary>
+    public static XmlAlgorithmSecurityTier GetSecurityTier(string? algorithmUri, int? rsaKeySizeBits = null)
+    {
+        if (string.IsNullOrEmpty(algorithmUri))
+            return XmlAlgorithmSecurityTier.LegacyCompat;
+
+        if (algorithmUri.Contains("ml-dsa", StringComparison.OrdinalIgnoreCase) ||
+            algorithmUri.Contains("ml-kem", StringComparison.OrdinalIgnoreCase) ||
+            algorithmUri.Contains("slh-dsa", StringComparison.OrdinalIgnoreCase))
+        {
+            return algorithmUri.Contains("hybrid", StringComparison.OrdinalIgnoreCase) ||
+                   algorithmUri.Contains("composite", StringComparison.OrdinalIgnoreCase)
+                ? XmlAlgorithmSecurityTier.Hybrid
+                : XmlAlgorithmSecurityTier.PostQuantum;
+        }
+
+        if (algorithmUri.Contains("sha1", StringComparison.OrdinalIgnoreCase) ||
+            algorithmUri.Contains("sha-1", StringComparison.OrdinalIgnoreCase) ||
+            algorithmUri.Contains("md5", StringComparison.OrdinalIgnoreCase) ||
+            algorithmUri.Contains("cbc", StringComparison.OrdinalIgnoreCase) ||
+            algorithmUri.Contains("rsa-1_5", StringComparison.OrdinalIgnoreCase) ||
+            algorithmUri.Contains("rsa-oaep-mgf1p", StringComparison.OrdinalIgnoreCase))
+        {
+            return XmlAlgorithmSecurityTier.LegacyCompat;
+        }
+
+        return algorithmUri switch
+        {
+            Aes128Gcm or Aes128KeyWrap or EcdsaSha256 => XmlAlgorithmSecurityTier.LegacyCompat,
+            RsaSha256 or RsaSha384 or RsaSha512 or RsaPssSha256 or RsaPssSha384 or RsaPssSha512 or RsaOaep11
+                when rsaKeySizeBits is < 3072 => XmlAlgorithmSecurityTier.LegacyCompat,
+            Sha256 or Sha384 or Sha512
+                or RsaSha256 or RsaSha384 or RsaSha512
+                or RsaPssSha256 or RsaPssSha384 or RsaPssSha512
+                or EcdsaSha384 or EcdsaSha512
+                or Aes256Gcm or Aes256KeyWrap
+                or RsaOaep11 or EcdhEs or Hkdf
+                or HmacSha256 or HmacSha384 or HmacSha512 => XmlAlgorithmSecurityTier.ClassicalStrong,
+            _ => XmlAlgorithmSecurityTier.LegacyCompat,
+        };
+    }
 
     internal static bool IsExclusive(XmlCanonicalizationAlgorithm algorithm) =>
         algorithm is XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments;

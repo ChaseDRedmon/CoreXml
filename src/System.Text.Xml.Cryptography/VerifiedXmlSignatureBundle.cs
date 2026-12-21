@@ -160,6 +160,9 @@ public sealed class VerifiedXmlReference
     /// <summary>Gets the optional verified <c>ds:Reference</c> <c>Type</c> URI when explicitly required and matched.</summary>
     public string? ReferenceType { get; }
 
+    /// <summary>Gets the exact ordinal digest algorithm URI verified for this reference.</summary>
+    public string DigestAlgorithmUri { get; }
+
     internal VerifiedXmlReference(
         string referenceUri,
         XmlReferenceKind kind,
@@ -168,11 +171,13 @@ public sealed class VerifiedXmlReference
         long consumedBytes,
         VerifiedXmlSelection? xmlSelection,
         VerifiedBinarySelection? binarySelection,
-        string? referenceType = null)
+        string? referenceType = null,
+        string? digestAlgorithmUri = null)
     {
         ReferenceUri = referenceUri;
         Kind = kind;
         DigestAlgorithm = digestAlgorithm;
+        DigestAlgorithmUri = digestAlgorithmUri ?? (Enum.IsDefined(digestAlgorithm) ? XmlSecurityAlgorithmUris.GetUri(digestAlgorithm) : string.Empty);
         DigestBytes = digestBytes;
         ConsumedBytes = consumedBytes;
         XmlSelection = xmlSelection;
@@ -197,6 +202,12 @@ public sealed class VerifiedXmlSignatureBundle : IDisposable
     /// <summary>Gets the non-sensitive metadata describing the trusted signer.</summary>
     public XmlVerifiedSigner Signer { get; }
 
+    /// <summary>Gets the exact ordinal signature algorithm URI verified for this bundle.</summary>
+    public string AlgorithmUri { get; }
+
+    /// <summary>Gets the security tier classification of the verified signature algorithm for migration telemetry.</summary>
+    public XmlAlgorithmSecurityTier SecurityTier { get; }
+
     /// <summary>Gets all verified references in declaration order.</summary>
     public IReadOnlyList<VerifiedXmlReference> References
     {
@@ -210,11 +221,15 @@ public sealed class VerifiedXmlSignatureBundle : IDisposable
     internal VerifiedXmlSignatureBundle(
         string profileName,
         XmlVerifiedSigner signer,
-        ImmutableArray<VerifiedXmlReference> references)
+        ImmutableArray<VerifiedXmlReference> references,
+        string algorithmUri = "",
+        XmlAlgorithmSecurityTier securityTier = XmlAlgorithmSecurityTier.ClassicalStrong)
     {
         ProfileName = profileName;
         Signer = signer;
         _references = references;
+        AlgorithmUri = algorithmUri;
+        SecurityTier = securityTier;
     }
 
     /// <summary>Retrieves the verified reference matching <paramref name="referenceUri"/> exactly.</summary>

@@ -1,6 +1,6 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **106 Roslyn diagnostics (`STX1001`–`STX7016`)** and **69 automated IDE / `dotnet format` code fixes** (including code fixes for `STXG001`–`STXG011` source generator diagnostics) covering all 13 target packages (14 total packable packages including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, and stock CoreWCF.
+`System.Text.Xml` ships **111 Roslyn diagnostics (`STX1001`–`STX7016`, `STX9001`–`STX9005`)** and **73 automated IDE / `dotnet format` code fixes** (including code fixes for `STXG001`–`STXG011` source generator diagnostics) covering all 13 target packages (14 total packable packages including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, and stock CoreWCF.
 
 ## Installation
 
@@ -231,6 +231,16 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX7014](STX7014.md) | `System.Text.Xml.Security` | `Warning` | Yes | Review unvalidated ISchematronIncludeResolver I/O or forward CancellationToken |
 | [STX7015](STX7015.md) | `System.Text.Xml.Performance` | `Warning` | Yes | Cache compiled SchematronSchema and reuse Dom.XmlDocument across validations |
 | [STX7016](STX7016.md) | `System.Text.Xml.Migration` | `Info` | — | Migrate XslCompiledTransform-based Schematron to native System.Text.Xml.Schematron |
+
+### Cryptographic Lifecycle & Deprecation Governance (`System.Text.Xml.Cryptography`)
+
+| Rule ID | Category | Default Severity | Code Fix | Summary |
+| --- | --- | --- | :---: | --- |
+| [STX9001](STX9001.md) | `System.Text.Xml.Security` | `Warning` | Yes | Deprecated Stage-2 XML security profile preset; migrate to strict classical replacement |
+| [STX9002](STX9002.md) | `System.Text.Xml.Security` | `Warning` | Yes | Classical RSA or elliptic-curve key below strict classical floor (RSA-3072 / P-384) |
+| [STX9003](STX9003.md) | `System.Text.Xml.Security` | `Warning` | Yes | Deprecated or weak classical XML cryptographic algorithm enum usage |
+| [STX9004](STX9004.md) | `System.Text.Xml.Security` | `Info` | — | Dependency on System.Text.Xml.Cryptography.Legacy or LegacyCompat security tier API |
+| [STX9005](STX9005.md) | `System.Text.Xml.Security` | `Info` | Yes | Prefer RSA-PSS or ECDSA P-384+ over RSASSA-PKCS1-v1_5 signature algorithms |
 
 ### Source Generator Diagnostics (`STXG001`–`STXG011`)
 

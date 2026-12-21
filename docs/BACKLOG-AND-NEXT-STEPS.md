@@ -1,10 +1,8 @@
 # Backlog & Next-Steps Assessment
 
-**Baseline:** `ChaseDRedmon/System.Text.Xml` `main` @ `088d9ea5` (`3` open backlog workstreams).
+**Package Baseline:** `0.1.0-preview.1` across **51** `src/*` projects / **50** packable NuGet packages (`47` targeting `net10.0;net11.0`, `System.Text.Xml.Compression` targeting `net11.0`, and `2` Roslyn analyzer/generator packages, SDK `11.0.101`).
 
-**Package Baseline:** `0.1.0-preview.1` across **15** `src/*` projects / **14** packable NuGet packages (`13` targeting `net10.0`, all `14` targeting `net11.0`, SDK `11.0.101`).
-
-This assessment records the remaining open backlog workstreams, repository and CI/release-readiness gaps observed on `main`, and the recommended execution order for what comes next.
+This assessment records the remaining open backlog workstreams, repository and CI/release-readiness gaps, and the recommended execution order for what comes next.
 
 ---
 
@@ -13,57 +11,36 @@ This assessment records the remaining open backlog workstreams, repository and C
 | Workstream | Priority | Current Status & Readiness |
 |---|---|---|
 | Provenance & ownership: signed commits/tags, OpenTimestamps (OTS) anchoring, and release build attestations | **High** *(pre-release / supply-chain)* | **Partially implemented locally; CI/policy incomplete.** `tools/stx-workflow/provenance.py` and [docs/PROVENANCE.md](PROVENANCE.md) implement local SSH-signed tag/checkpoint/release verification (`SHA256SUMS.txt` + `source.tar`), but [release.yml](../.github/workflows/release.yml) does not yet emit GitHub Actions OIDC/SLSA build attestations (`actions/attest-build-provenance`), repository commit/tag signing policy enforcement is not automated, and OpenTimestamps (`.ots`) anchoring remains external/manual. |
-| Backlog: CoreWCF SOAP XML <-> gRPC bridge & native XML `Marshaller<T>` | **Low** *(deferred feature expansion)* | **Deferred.** No blocking dependency on the shipped XML/SOAP/CoreWCF stack. Evaluate only after `0.1.0-preview.1` publication and CI/release parity are closed. |
-| Backlog: Descriptor-driven and source-generated inline XML <-> Protobuf bridge | **Low** *(deferred feature expansion)* | **Deferred.** Same post-preview integration expansion track as the CoreWCF SOAP XML <-> gRPC bridge; no dependency blocking existing packages. |
+| Backlog: CoreWCF SOAP XML <-> gRPC bridge & native XML `Marshaller<T>` | **Low** *(deferred feature expansion)* | **Deferred.** No blocking dependency on the shipped XML/SOAP/CoreWCF stack. |
+| Backlog: Descriptor-driven and source-generated inline XML <-> Protobuf bridge | **Low** *(deferred feature expansion)* | **Deferred.** Same post-preview integration expansion track as the CoreWCF SOAP XML <-> gRPC bridge. |
+| Backlog: W3C XSD 1.1 support | **Low** *(demand-driven)* | **Deferred.** `System.Text.Xml.Schema` covers streaming W3C XSD 1.0; XPath 2.0 assertion foundations live in `System.Text.Xml.XPath2`. |
 
 ---
 
-## 2. Repository & Release-Readiness Gaps Observed on `main` (`088d9ea5`)
+## 2. Repository & Release-Readiness Gaps
 
-### Priority 0 — CI & Release Workflow Coverage Parity
+### Priority 0 — Supply-Chain Attestations & Preview Publication
 
-1. **`release.yml` packs only 5 of 14 packable packages:**
-   [`.github/workflows/release.yml`](../.github/workflows/release.yml) (lines `64–68`) currently packs only `System.Text.Xml`, `System.Text.Xml.SourceGeneration`, `System.Text.Xml.AspNetCore`, `System.Net.Http.Xml`, and `System.Text.Xml.CoreWCF`, and runs only the 2-package `stx-workflow verify-packages` check. It omits **9** packable packages:
-   - `System.Text.Xml.Analyzers` (packed from `src/System.Text.Xml.CodeFixes/System.Text.Xml.CodeFixes.csproj`)
-   - `System.Text.Xml.Cryptography`
-   - `System.Text.Xml.CoreWCF.Security`
-   - `System.Text.Xml.XPath`
-   - `System.Text.Xml.Schema`
-   - `System.Text.Xml.Schematron`
-   - `System.Text.Xml.Compression` (`net11.0`-only)
-   - `System.Text.Xml.Json`
-   - `System.Text.Xml.Json.AspNetCore`
-2. **`ci.yml` executes only 5 of 16 companion suites (plus `System.Text.Xml.Tests`):**
-   [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) currently runs `CoreWCF.Tests`, `AspNetCore.Tests`, `Conformance.Tests`, `Http.Xml.Tests`, `Integration.Tests`, `System.Text.Xml.Tests`, `cargo test` (`stx-workflow`), the SIMD matrix, benchmark `--*-verify` gates, and the 2-package `stx-workflow verify-packages`. It omits **11 companion test suites** plus key consumer/AOT/parity gates that already pass locally (`3,665` companion tests passing):
-   - Omitted companion suites (11): `Cryptography.Tests`, `CoreWCF.Security.Tests`, `Schema.Tests`, `XPath.Tests`, `Schematron.Tests`, `Analyzers.Tests`, `Json.Tests`, `Json.AspNetCore.Tests`, `Compression.Tests`, `FSharp.Tests.fsproj`, and `FuzzRegressions`.
-   - Omitted verification gates: `tests/System.Text.Xml.BclParity.Tests`, `tests/System.Text.Xml.PublishSmoke/AotGate.csproj` (`PublishTrimmed=true` / `PublishAot=true`), and the full 14-package consumer check in `tests/System.Text.Xml.PublishSmoke/verify_packages.py`.
+- **`release.yml` coverage:** [`.github/workflows/release.yml`](../.github/workflows/release.yml) packs and verifies all **50** packable packages (`47` multi-targeted + `Compression` + `2` analyzer/generator packages), and `verify_packages.py` validates external package consumption.
+- **Supply-chain attestations:** Adding `actions/attest-build-provenance` and automated signed release tag enforcement remains pending before public `0.1.0-preview.1` publication on NuGet.org.
 
-### Priority 1 — Public API & Analyzer Release Freezing + `CS1591` XML Docs (`pre-1.0` Gate)
+### Priority 1 — Public API & Analyzer Release Freezing (`pre-1.0` Gate)
 
-1. **Empty `PublicAPI.Shipped.txt` and `AnalyzerReleases.Shipped.md` baselines:**
-   - Across all **12** runtime packages, `PublicAPI.Shipped.txt` contains `0` shipped APIs while **`4,228` API symbol lines** (`4,255` raw lines, including **`2,577` API symbol lines** in `src/System.Text.Xml/PublicAPI.Unshipped.txt`) remain in `PublicAPI.Unshipped.txt`.
-   - Both `AnalyzerReleases.Shipped.md` files (`System.Text.Xml.Analyzers` and `System.Text.Xml.SourceGeneration`) are empty, with **`117` rules** (`106 STX1001–STX7016` + `11 STXG001–STXG011`) in `AnalyzerReleases.Unshipped.md`.
-   - This is intentional during `0.1.0-preview.1`, but promoting entries into `PublicAPI.Shipped.txt` and `AnalyzerReleases.Shipped.md` is a hard prerequisite before any stable `1.0` API freeze so `Microsoft.CodeAnalysis.PublicApiAnalyzers` (`RS0017`) enforces binary/source compatibility.
-2. **Core `CS1591` XML documentation suppression:**
-   All 12 runtime `.csproj` files enable `<GenerateDocumentationFile>true</GenerateDocumentationFile>`. Eleven companion runtime packages already enforce missing XML documentation warnings (`CS1591`) as errors under `TreatWarningsAsErrors=true`, whereas [`src/System.Text.Xml/System.Text.Xml.csproj`](../src/System.Text.Xml/System.Text.Xml.csproj) (line `11`) retains `<NoWarn>$(NoWarn);CS1591</NoWarn>`. Completing core public XML doc comments and removing that suppression is required for IntelliSense parity and `1.0` readiness.
-
-### Priority 1 — Pre-Release Publication (`0.1.0-preview.1`)
-
-- **No public NuGet publication yet:** All 14 packages remain versioned at `0.1.0-preview.1` (`Directory.Build.props`) and are verified locally rather than published on NuGet.org.
+1. **Empty `PublicAPI.Shipped.txt` and `AnalyzerReleases.Shipped.md` baselines:** All runtime packages keep symbols in `PublicAPI.Unshipped.txt` (and analyzer/generator rules in `AnalyzerReleases.Unshipped.md`) while at `0.1.0-preview.1`. Promoting entries into `Shipped` baselines is a hard prerequisite before any stable `1.0` freeze so `Microsoft.CodeAnalysis.PublicApiAnalyzers` enforces compatibility.
+2. **Core `CS1591` XML documentation suppression:** Companion runtime packages enforce `CS1591` as an error under `TreatWarningsAsErrors=true`; completing remaining core XML doc comments and removing `<NoWarn>CS1591</NoWarn>` from `System.Text.Xml.csproj` is required before `1.0`.
 
 ### Priority 2 — Hardware SIMD & Dedicated Benchmark CI (`docs/PERFORMANCE.md`)
 
-- **Unmeasured physical AVX-512 & ARM64 hardware:** As noted in [PERFORMANCE.md](PERFORMANCE.md#pending-hardware-qualification), all local physical measurements come from an x64 AVX2 host (AMD Ryzen 9 5900X). Physical **AVX-512** (`Vector512` / `Avx512BW` / `Avx512Vbmi` / `Avx512Vbmi2`) and **ARM64** (`AdvSimd.Arm64` / `Vector64`) throughput numbers remain **unmeasured** (covered functionally via unit tests and `DOTNET_EnableAVX2=0` / `DOTNET_EnableHWIntrinsic=0` fallbacks).
-- **Dedicated-hardware benchmark CI:** While the local BenchmarkDotNet harness and baselines are complete, automated dedicated-hardware `DefaultJob` CI benchmark runner integration remains unprovisioned.
+- **Unmeasured physical AVX-512 & ARM64 hardware:** Local physical measurements come from an x64 AVX2 host (AMD Ryzen 9 5900X). Physical **AVX-512** and **ARM64** throughput numbers remain **unmeasured** (covered functionally via fallback modes).
+- **Dedicated-hardware benchmark CI:** Automated dedicated-hardware benchmark runner integration remains unprovisioned.
 
-### Priority 2 — Standards & Deferred Security / Contract Profiles
+### Priority 2 — Cryptography Lifecycle & Standards Boundaries
 
-- **Post-Quantum (`ML-DSA`, `ML-KEM`):** Intentionally research-only and disabled in stable defaults pending stabilization of `draft-eastlake-rfc9231bis-xmlsec-uris` and an independent XMLDSig/XMLEnc interoperability peer.
-- **XAdES:** Baseline document signature profiles remain deferred until concrete workflow demand.
-- **ECDSA XMLDSig sign/verify:** `ECDsa` / `ECDSA-SHA256/384/512` is recognized in algorithm/trust-policy metadata and `XmlKeyInfoMatcher`, while `XmlEnvelopedSignature` / `XmlStreamingSignature` signing and verification remain RSA-only ([CRYPTOGRAPHY.md](CRYPTOGRAPHY.md)).
-- **Schema & C14N boundaries:** `Utf8Canonicalizer` supports Exc-C14N 1.0, C14N 1.0, and C14N 1.1; `System.Text.Xml.Schema` supports streaming **W3C XSD 1.0 only (no XSD 1.1 support)**; core `XmlSchemaProjection.Export` stays scoped to flat single-namespace write contracts ([FEATURE-GUIDE.md](FEATURE-GUIDE.md#limits-and-known-gaps)).
-- **F# Discriminated Unions:** Supported on `net10.0` and `net11.0` with zero compile-time `FSharp.Core` dependency, intentionally reflection-only (not trim/NativeAOT-safe; [ENGINEERING.md](ENGINEERING.md)).
-- **Intentional BCL `System.Xml` divergences (`DIV-01`..`DIV-10`):** The 10 documented security and specification divergences (`AllowDtd = false`, external DTD denial, wide-BOM contradiction rejection, bounded quotas, strict XML 1.0 character validity, UTF-8 token contract, whitespace preservation, `xsi:nil` semantics, empty child namespace default, CLR root naming) and Bucket 2 legacy exclusions (`XmlAttributeOverrides`, `XmlValidatingReader`, `XslCompiledTransform`, RPC/SOAP-encoded) are permanently preserved ([BCL-PARITY-TRIAGE.md](BCL-PARITY-TRIAGE.md)).
+- **Shipped XML security & companion suites:** `System.Text.Xml.Cryptography` ships RSA-SHA256/384/512, RSASSA-PSS-SHA256/384/512, ECDSA-SHA256/384/512, ECDH-ES (`HKDF-SHA256/384/512` + `AES-128/256-KW` with EC curve floor enforcement), `dsig11:DEREncodedKeyValue`, URI-keyed provider extensibility (`XmlCryptoProviderSet`), and strict classical presets (`RSA >= 3072`, `P-384/P-521`, `SHA-384/512`, `AES-256-GCM`) across `Cryptography`, `Saml2`, `CoreWCF.Security`, `Cryptography.XAdES`, and `As4` (see [CRYPTOGRAPHY.md](CRYPTOGRAPHY.md)).
+- **Rolling deprecation & post-quantum roadmap:** Follow the 4-stage lifecycle (`Stage 0 Preview -> Stage 1 Active -> Stage 2 Deprecated -> Stage 3 Evicted to Legacy`) documented in [CRYPTOGRAPHY.md](CRYPTOGRAPHY.md) across `1.0 -> 2.0 -> 3.0` aligned with NIST IR 8547 and CNSA 2.0.
+- **Schema & C14N boundaries:** `Utf8Canonicalizer` supports Exc-C14N 1.0, C14N 1.0, and C14N 1.1; `System.Text.Xml.Schema` supports streaming **W3C XSD 1.0**; core `XmlSchemaProjection.Export` stays scoped to flat single-namespace write contracts.
+- **F# Discriminated Unions:** Reflection-only on `net10.0` and `net11.0` with zero compile-time `FSharp.Core` dependency (not trim/NativeAOT-safe).
+- **Intentional BCL `System.Xml` divergences (`DIV-01`..`DIV-10`):** Permanently preserved ([BCL-PARITY-TRIAGE.md](BCL-PARITY-TRIAGE.md)).
 
 ---
 
@@ -71,9 +48,8 @@ This assessment records the remaining open backlog workstreams, repository and C
 
 | Priority | Workstream | Concrete Finish Condition |
 |---|---|---|
-| **1 (Priority 0)** | **Expand `ci.yml` & `release.yml` to all 14 packages & 16 companion suites** | `ci.yml` runs all 16 companion test suites + `BclParity.Tests` + `AotGate.csproj` + 14-package `verify_packages.py`; `release.yml` packs and verifies all 14 packable packages (`13` on `net10.0`, `14` on `net11.0`). |
-| **2 (Priority 0 / Priority 1)** | **Close supply-chain attestations in `release.yml`** | Add `actions/attest-build-provenance` for all 14 `.nupkg`/`.snupkg` artifacts, enforce signed release tags (`v*`), and document OTS / `gh attestation verify` workflow outputs. |
-| **3 (Priority 1)** | **Publish `0.1.0-preview.1`** | Execute preview package publication from a verified signed tag once CI/release coverage and supply-chain attestations are in place. |
-| **4 (Priority 1)** | **Resolve core `CS1591` & freeze `1.0` PublicAPI baselines** | Document remaining core public APIs and remove `<NoWarn>CS1591</NoWarn>` from `System.Text.Xml.csproj`; promote reviewed APIs and `117` analyzer/generator rules from `Unshipped` to `Shipped` at `1.0`. |
-| **5 (Priority 2)** | **Physical AVX-512 / ARM64 SIMD benchmark qualification** | Capture `--simd-bdn` and `--e2e` baselines on physical AVX-512 and ARM64 hosts (and optional dedicated `DefaultJob` benchmark runner). |
-| **6 (Priority 2 / Priority 3)** | **Demand-driven standards & deferred protocol tracks** | Revisit ECDSA XMLDSig, PQ XMLSec (`ML-DSA` / `ML-KEM`), XAdES, and gRPC/Protobuf bridges only when external demand or draft RFC stability warrants them. |
+| **1 (Priority 0 / Priority 1)** | **Close supply-chain attestations in `release.yml`** | Add `actions/attest-build-provenance` for all 50 `.nupkg`/`.snupkg` artifacts, enforce signed release tags (`v*`), and document OTS / `gh attestation verify` workflow outputs. |
+| **2 (Priority 1)** | **Publish `0.1.0-preview.1`** | Execute preview package publication from a verified signed tag once attestations are in place. |
+| **3 (Priority 1)** | **Resolve core `CS1591` & freeze `1.0` PublicAPI baselines** | Document remaining core public APIs and remove `<NoWarn>CS1591</NoWarn>` from `System.Text.Xml.csproj`; promote reviewed APIs and analyzer/generator rules from `Unshipped` to `Shipped` at `1.0`. |
+| **4 (Priority 2)** | **Physical AVX-512 / ARM64 SIMD benchmark qualification** | Capture `--simd-bdn` and `--e2e` baselines on physical AVX-512 and ARM64 hosts. |
+| **5 (Priority 2 / Priority 3)** | **Rolling PQ crypto & demand-driven standards** | Graduate opt-in `ML-DSA` / `ML-KEM` packages through `1.0 -> 2.0 -> 3.0`, keep legacy interop isolated in `System.Text.Xml.Cryptography.Legacy`, and revisit XSD 1.1 and gRPC/Protobuf bridges on adopter demand. |

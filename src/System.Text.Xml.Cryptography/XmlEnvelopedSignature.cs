@@ -93,7 +93,9 @@ public static class XmlEnvelopedSignature
             };
 
             Span<byte> digestBuf = stackalloc byte[64];
-            int digestLen = Utf8Canonicalizer.ComputeDigest(utf8, effectiveOptions.DigestAlgorithm, digestBuf, refC14nOptions);
+            string digestUri = effectiveOptions.ResolveDigestAlgorithmUri();
+            string sigUri = effectiveOptions.ResolveSignatureAlgorithmUri();
+            int digestLen = Utf8Canonicalizer.ComputeDigestByUri(utf8, digestUri, profile.CryptoProviders, digestBuf, refC14nOptions);
             ReadOnlySpan<byte> digestBytes = digestBuf[..digestLen];
 
             // Stage 3: Build canonical <SignedInfo> UTF-8 bytes in its actual document ancestor context and sign directly.
@@ -109,12 +111,13 @@ public static class XmlEnvelopedSignature
             try
             {
                 IXmlCustomSignatureProvider? customProvider = effectiveOptions.CustomSignatureProvider ?? credentials.CustomSignatureProvider;
-                signatureBytes = XmlSignatureCrypto.Sign(
+                signatureBytes = XmlSignatureCrypto.SignByUri(
                     signedInfoCanonical,
-                    effectiveOptions.SignatureAlgorithm,
+                    sigUri,
                     credentials,
                     profile,
-                    customProvider);
+                    customProvider,
+                    effectiveOptions.SignatureMethodParameters);
 
                 // Stage 4: Assemble <Signature> and splice directly before target closing tag (or expand self-closing tag).
                 byte[] signatureElementUtf8 = BuildSignatureElementUtf8(
@@ -293,6 +296,12 @@ public static class XmlEnvelopedSignature
             var trustedCandidates = new StackList<(X509Certificate2 Cert, XmlTrustDecision Decision)>(candInline, clearOnReturn: true);
             try
             {
+                string sigAlgUri = extraction.SignatureMethodUri ?? XmlSecurityAlgorithmUris.GetUri(extraction.SignatureAlgorithm);
+                string digAlgUri = extraction.DigestMethodUri ?? XmlSecurityAlgorithmUris.GetUri(extraction.DigestAlgorithm);
+                XmlSignatureAlgorithm? builtInSigAlg = XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(sigAlgUri, out XmlSignatureAlgorithm parsedBuiltIn)
+                    ? parsedBuiltIn
+                    : null;
+
                 string lastTrustCode = "STX_SEC_UNTRUSTED_SIGNER";
                 for (int i = 0; i < candidates.Count; i++)
                 {
@@ -300,7 +309,8 @@ public static class XmlEnvelopedSignature
                     if (candidate is null)
                         continue;
 
-                    XmlTrustDecision decision = trustPolicy.EvaluateSigner(candidate, extraction.SignatureAlgorithm, profile.MinimumRsaKeySizeBits);
+                    var evalCtx = new XmlSignerEvaluationContext(candidate, sigAlgUri, builtInSigAlg, profile.KeyConstraints, profile.CryptoProviders);
+                    XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
                     if (decision.IsTrusted && decision.Signer is not null)
                         trustedCandidates.Add((candidate, decision));
                     else
@@ -320,6 +330,7 @@ public static class XmlEnvelopedSignature
 
                 var signedInfoWriter = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
                 XmlVerifiedSigner? verifiedSigner = null;
+                X509Certificate2? verifiedCert = null;
                 try
                 {
                     _ = Utf8Canonicalizer.CanonicalizeElementByOrdinal(
@@ -334,15 +345,16 @@ public static class XmlEnvelopedSignature
                     for (int i = 0; i < trustedCandidates.Count; i++)
                     {
                         (X509Certificate2 cert, XmlTrustDecision decision) = trustedCandidates[i];
-                        if (XmlSignatureCrypto.Verify(
+                        if (XmlSignatureCrypto.VerifyByUri(
                             canonicalSignedInfo,
                             sigValueBytes,
-                            extraction.SignatureAlgorithm,
+                            sigAlgUri,
                             cert,
-                            profile.MinimumRsaKeySizeBits,
+                            profile,
                             effectiveOptions.CustomSignatureProvider))
                         {
                             verifiedSigner = decision.Signer!;
+                            verifiedCert = cert;
                             break;
                         }
                     }
@@ -371,9 +383,10 @@ public static class XmlEnvelopedSignature
                 try
                 {
                     Span<byte> computedDigest = stackalloc byte[64];
-                    int digestLen = Utf8Canonicalizer.CanonicalizeAndHash(
+                    int digestLen = Utf8Canonicalizer.CanonicalizeAndHashByUri(
                         utf8,
-                        extraction.DigestAlgorithm,
+                        digAlgUri,
+                        profile.CryptoProviders,
                         computedDigest,
                         canonicalTargetWriter,
                         targetC14nOptions);
@@ -385,6 +398,15 @@ public static class XmlEnvelopedSignature
                     string unsignedScope = targetSelector.IsWholeDocument
                         ? GetWholeDocumentUnsignedScope(extraction.RefC14nAlgorithm)
                         : SubtreeUnsignedScope;
+                    int? verifiedRsaBits = null;
+                    using (RSA? verifiedRsa = verifiedCert!.GetRSAPublicKey())
+                    {
+                        if (verifiedRsa is not null)
+                            verifiedRsaBits = verifiedRsa.KeySize;
+                    }
+                    XmlAlgorithmSecurityTier tier = profile.CryptoProviders.TryGetDescriptor(sigAlgUri, out XmlAlgorithmUri desc)
+                        ? desc.SecurityTier
+                        : XmlSecurityAlgorithmUris.GetSecurityTier(sigAlgUri, verifiedRsaBits);
 
                     return VerifiedXmlSelection.CreateFromSlice(
                         canonicalTargetWriter.WrittenSpan,
@@ -392,7 +414,10 @@ public static class XmlEnvelopedSignature
                         targetName,
                         targetSelector.IsWholeDocument ? null : preflight.TargetId,
                         verifiedSigner,
-                        unsignedScope);
+                        unsignedScope,
+                        sigAlgUri,
+                        digAlgUri,
+                        tier);
                 }
                 finally
                 {
@@ -435,15 +460,18 @@ public static class XmlEnvelopedSignature
         if (!targetSelector.IsWholeDocument && !profile.AllowSameDocumentIdReference)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_ID_REF_DISALLOWED");
 
-        string sigUri = XmlSecurityAlgorithmUris.GetUri(options.SignatureAlgorithm);
-        if (!profile.IsSignatureAlgorithmAllowed(sigUri, out XmlSignatureAlgorithm sigAlg))
+        string sigUri = options.ResolveSignatureAlgorithmUri();
+        if (!profile.IsSignatureAlgorithmUriAllowed(sigUri))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_SIGNATURE_ALG");
-        XmlSignatureCrypto.EnsureAlgorithmSupported(sigAlg, options.CustomSignatureProvider);
+        XmlSignatureCrypto.EnsureAlgorithmUriSupported(sigUri, profile, options.CustomSignatureProvider);
 
-        string digestUri = XmlSecurityAlgorithmUris.GetUri(options.DigestAlgorithm);
-        if (!profile.IsDigestAlgorithmAllowed(digestUri, out XmlDigestAlgorithm digestAlg))
+        string digestUri = options.ResolveDigestAlgorithmUri();
+        if (!profile.IsDigestAlgorithmUriAllowed(digestUri))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_DIGEST_ALG");
-        XmlCryptoProviderCapabilities.EnsureSupported(digestAlg);
+        if (XmlSecurityAlgorithmUris.TryParseDigestAlgorithm(digestUri, out XmlDigestAlgorithm digestAlg))
+            XmlCryptoProviderCapabilities.EnsureSupported(digestAlg);
+        else if (!profile.CryptoProviders.TryGetDigestProvider(digestUri, out _))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_DIGEST_ALG");
 
         string c14nUri = XmlSecurityAlgorithmUris.GetUri(options.CanonicalizationAlgorithm);
         if (!profile.IsCanonicalizationAlgorithmAllowed(c14nUri, out _))
@@ -507,8 +535,8 @@ public static class XmlEnvelopedSignature
     {
         string c14nUri = XmlSecurityAlgorithmUris.GetUri(options.CanonicalizationAlgorithm);
         string refC14nTransformUri = XmlSecurityAlgorithmUris.GetUri(options.Profile.RequiredTransforms[1]);
-        string sigUri = XmlSecurityAlgorithmUris.GetUri(options.SignatureAlgorithm);
-        string digestUri = XmlSecurityAlgorithmUris.GetUri(options.DigestAlgorithm);
+        string sigUri = options.ResolveSignatureAlgorithmUri();
+        string digestUri = options.ResolveDigestAlgorithmUri();
         string? prefixList = options.InclusiveNamespacePrefixes.Count > 0
             ? string.Join(' ', options.InclusiveNamespacePrefixes)
             : null;
@@ -620,8 +648,8 @@ public static class XmlEnvelopedSignature
     {
         string c14nUri = XmlSecurityAlgorithmUris.GetUri(options.CanonicalizationAlgorithm);
         string refC14nTransformUri = XmlSecurityAlgorithmUris.GetUri(options.Profile.RequiredTransforms[1]);
-        string sigUri = XmlSecurityAlgorithmUris.GetUri(options.SignatureAlgorithm);
-        string digestUri = XmlSecurityAlgorithmUris.GetUri(options.DigestAlgorithm);
+        string sigUri = options.ResolveSignatureAlgorithmUri();
+        string digestUri = options.ResolveDigestAlgorithmUri();
         string? prefixList = options.InclusiveNamespacePrefixes.Count > 0
             ? string.Join(' ', options.InclusiveNamespacePrefixes)
             : null;

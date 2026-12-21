@@ -488,6 +488,27 @@ public sealed class XadesSigningOptions
         }
     }
 
+    /// <summary>Gets or initializes the allowlisted NIST elliptic curves for ECDSA signing (default P-256, P-384, P-521).</summary>
+    public IReadOnlyList<XmlEcCurve> AllowedEcCurves { get; init; } = XmlKeyConstraintPolicy.Default.AllowedEcCurves;
+
+    /// <summary>Creates strict classical XAdES signing options (RSA-PSS-SHA384 >= 3072 or ECDSA P-384/P-521, SHA-384 digest).</summary>
+    public static XadesSigningOptions CreateStrictClassical(
+        XadesLevel level = XadesLevel.BaselineB,
+        XadesPackaging packaging = XadesPackaging.Enveloped,
+        XmlSignatureAlgorithm signatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha384,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha384,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments) =>
+        new()
+        {
+            Level = level,
+            Packaging = packaging,
+            SignatureAlgorithm = signatureAlgorithm,
+            DigestAlgorithm = digestAlgorithm,
+            CanonicalizationAlgorithm = canonicalizationAlgorithm,
+            MinimumRsaKeySizeBits = 3072,
+            AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+        };
+
     /// <summary>Gets or initializes bounded XAdES resource limits.</summary>
     public XadesLimits Limits
     {
@@ -541,6 +562,26 @@ public sealed class XadesVerificationOptions
 
     /// <summary>Gets default <see cref="XadesVerificationOptions"/> (minimum level <see cref="XadesLevel.BaselineB"/>).</summary>
     public static XadesVerificationOptions Default { get; } = new();
+
+    /// <summary>Gets strict classical <see cref="XadesVerificationOptions"/> (RSA >= 3072, P-384/P-521 only, SHA-384/512 digests).</summary>
+    public static XadesVerificationOptions StrictClassical { get; } = new()
+    {
+        AllowedSignatureAlgorithms =
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        AllowedDigestAlgorithms = [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        MinimumRsaKeySizeBits = 3072,
+        AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+    };
+
+    /// <summary>Gets or initializes the allowlisted NIST elliptic curves for ECDSA verification (default P-256, P-384, P-521).</summary>
+    public IReadOnlyList<XmlEcCurve> AllowedEcCurves { get; init; } = XmlKeyConstraintPolicy.Default.AllowedEcCurves;
 
     /// <summary>Gets or initializes the minimum XAdES Baseline level required (default <see cref="XadesLevel.BaselineB"/>).</summary>
     public XadesLevel MinimumLevel { get; init; } = XadesLevel.BaselineB;

@@ -14,11 +14,11 @@ internal static class AotGateXades
         DateTimeOffset notBefore = now.AddDays(-10);
         DateTimeOffset notAfter = now.AddDays(365);
 
-        using var rsa = RSA.Create(2048);
+        using var rsa = RSA.Create(3072);
         using X509Certificate2 signerCert = CreateCert("CN=aot-xades-signer.example.invalid", rsa, notBefore, notAfter, tsa: false);
-        using var tsaRsa = RSA.Create(2048);
+        using var tsaRsa = RSA.Create(3072);
         using X509Certificate2 tsaCert = CreateCert("CN=aot-xades-tsa.example.invalid", tsaRsa, notBefore, notAfter, tsa: true);
-        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
         using X509Certificate2 ecCert = CreateEcdsaCert("CN=aot-xades-ec.example.invalid", ecdsa, notBefore, notAfter);
 
         byte[] payload = "<Order xmlns=\"urn:example:aot\" Id=\"ord-1\"><Total>99.00</Total></Order>"u8.ToArray();
@@ -27,7 +27,7 @@ internal static class AotGateXades
         var signerTrust = new PinnedCertificateTrustPolicy([signerCert], timeProvider, requireDigitalSignatureKeyUsage: true);
         var tsaTrust = new PinnedCertificateTrustPolicy([tsaCert], timeProvider, requireDigitalSignatureKeyUsage: true);
 
-        // RSA-SHA256 Enveloped B-T
+        // RSA-PSS-SHA384 Enveloped B-T
         byte[] signedBt = await XadesSigner.SignAsync(
             payload,
             XmlSigningCredentials.FromRsa(rsa, signerCert),
@@ -35,7 +35,10 @@ internal static class AotGateXades
             {
                 Level = XadesLevel.BaselineT,
                 Packaging = XadesPackaging.Enveloped,
-                SignatureAlgorithm = XmlSignatureAlgorithm.RsaSha256,
+                SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha384,
+                DigestAlgorithm = XmlDigestAlgorithm.Sha384,
+                MinimumRsaKeySizeBits = 3072,
+                AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
                 SigningTimeUtc = now,
                 TimestampClient = tsaClient,
             });
@@ -48,11 +51,13 @@ internal static class AotGateXades
                 ExpectedPackaging = XadesPackaging.Enveloped,
                 TimestampTrustPolicy = tsaTrust,
                 EvaluationTimeUtc = now,
+                MinimumRsaKeySizeBits = 3072,
+                AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
             });
         if (!resBt.IsValid || resBt.VerifiedLevel != XadesLevel.BaselineT || !resBt.HasVerifiedSignatureTimestamp)
             throw new InvalidOperationException("AOT XAdES B-T verification failed.");
 
-        // ECDSA-P256 Enveloping B-B
+        // ECDSA-P384 Enveloping B-B
         byte[] signedEc = await XadesSigner.SignAsync(
             payload,
             XmlSigningCredentials.FromEcdsa(ecdsa, ecCert),
@@ -60,7 +65,10 @@ internal static class AotGateXades
             {
                 Level = XadesLevel.BaselineB,
                 Packaging = XadesPackaging.Enveloping,
-                SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256,
+                SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha384,
+                DigestAlgorithm = XmlDigestAlgorithm.Sha384,
+                MinimumRsaKeySizeBits = 3072,
+                AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
                 SigningTimeUtc = now,
             });
         var ecTrust = new PinnedCertificateTrustPolicy([ecCert], timeProvider, requireDigitalSignatureKeyUsage: true);
@@ -72,8 +80,10 @@ internal static class AotGateXades
                 MinimumLevel = XadesLevel.BaselineB,
                 ExpectedPackaging = XadesPackaging.Enveloping,
                 EvaluationTimeUtc = now,
+                MinimumRsaKeySizeBits = 3072,
+                AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
             });
-        if (!resEc.IsValid || resEc.SignatureAlgorithm != XmlSignatureAlgorithm.EcdsaSha256)
+        if (!resEc.IsValid || resEc.SignatureAlgorithm != XmlSignatureAlgorithm.EcdsaSha384)
             throw new InvalidOperationException("AOT XAdES ECDSA B-B verification failed.");
 
         // ASiC-S (B-T) sign + verify round-trip under NativeAOT
@@ -87,7 +97,8 @@ internal static class AotGateXades
                 {
                     Kind = AsicContainerKind.AsicS,
                     XadesLevel = XadesLevel.BaselineT,
-                    SignatureAlgorithm = XmlSignatureAlgorithm.RsaSha256,
+                    SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha384,
+                    DigestAlgorithm = XmlDigestAlgorithm.Sha384,
                     SigningTimeUtc = now,
                     TimestampClient = tsaClient,
                 },
@@ -110,7 +121,7 @@ internal static class AotGateXades
                 throw new InvalidOperationException("AOT ASiC-S payload mismatch.");
         }
 
-        // ASiC-E (ECDSA B-B, multi-entry with manifest bijection) sign + verify round-trip under NativeAOT
+        // ASiC-E (ECDSA-P384 B-B, multi-entry with manifest bijection) sign + verify round-trip under NativeAOT
         using (var asicEStream = new MemoryStream())
         {
             byte[] binEntry = [0x01, 0x02, 0x03, 0x04, 0x55];
@@ -125,7 +136,8 @@ internal static class AotGateXades
                 {
                     Kind = AsicContainerKind.AsicE,
                     XadesLevel = XadesLevel.BaselineB,
-                    SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256,
+                    SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha384,
+                    DigestAlgorithm = XmlDigestAlgorithm.Sha384,
                     SigningTimeUtc = now,
                 },
                 leaveOpen: true);

@@ -328,6 +328,8 @@ public static class As4MessageValidator
                             bool isKeyAgreement = encDesc!.KeyManagementAlgorithm is
                                 XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap or
                                 XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap or
+                                XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap or
+                                XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap or
                                 XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap;
 
                             using DetachedDecryptedBinaryResult decResult = isKeyAgreement

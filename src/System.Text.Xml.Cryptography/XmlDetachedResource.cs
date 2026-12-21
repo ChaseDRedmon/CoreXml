@@ -227,8 +227,28 @@ public sealed class XmlDetachedResource
         XmlSecurityLimits? limits = null,
         IReadOnlyList<string>? overrideInclusivePrefixes = null,
         XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+        IReadOnlyList<IncrementalHash>? teeHashers = null) =>
+        ComputeDigestByUri(
+            XmlSecurityAlgorithmUris.GetUri(digestAlgorithm),
+            providers: null,
+            limits,
+            overrideInclusivePrefixes,
+            canonicalizationAlgorithm,
+            teeHashers);
+
+    /// <summary>
+    /// Synchronously computes the XMLDSig digest for this detached resource using an explicit digest algorithm URI
+    /// and optional per-profile provider set, optionally teeing octets into <paramref name="teeHashers"/>.
+    /// </summary>
+    public XmlDetachedDigestResult ComputeDigestByUri(
+        string digestAlgorithmUri,
+        XmlCryptoProviderSet? providers = null,
+        XmlSecurityLimits? limits = null,
+        IReadOnlyList<string>? overrideInclusivePrefixes = null,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
         IReadOnlyList<IncrementalHash>? teeHashers = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(digestAlgorithmUri);
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
         IncrementalHash[]? validatedTeeHashers = IncrementalHashBufferWriter.ValidateAndSnapshotTeeHashers(teeHashers, nameof(teeHashers));
         if (_pipeReader is not null)
@@ -236,11 +256,9 @@ public sealed class XmlDetachedResource
         if (IsStreamingSource && Interlocked.Exchange(ref _consumed, 1) != 0)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_STREAM_ALREADY_CONSUMED");
 
-        HashAlgorithmName hashName = Utf8Canonicalizer.GetHashAlgorithmName(digestAlgorithm, out _);
-
         if (ContentKind == XmlDetachedContentKind.BinaryOctets)
         {
-            using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+            using IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(digestAlgorithmUri, providers, out _);
             long consumed;
             if (_stream is not null)
             {
@@ -259,7 +277,7 @@ public sealed class XmlDetachedResource
 
         if (ContentKind == XmlDetachedContentKind.Base64Text)
         {
-            using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+            using IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(digestAlgorithmUri, providers, out _);
             var decoder = new IncrementalBase64Hasher(hasher, captureWriter: null, effectiveLimits.MaxDecodedBase64Bytes, validatedTeeHashers);
             long consumed;
             try
@@ -295,7 +313,7 @@ public sealed class XmlDetachedResource
 
         if (validatedTeeHashers is not null)
         {
-            using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+            using IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(digestAlgorithmUri, providers, out _);
             using var teeWriter = new IncrementalHashBufferWriter(hasher, validatedTeeHashers);
             long consumed;
             if (_hasSequence)
@@ -317,45 +335,75 @@ public sealed class XmlDetachedResource
             return new XmlDetachedDigestResult(hasher.GetHashAndReset(), consumed);
         }
 
-        if (_hasSequence)
+        using (IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(digestAlgorithmUri, providers, out int expectedLen))
         {
-            byte[] digest = Utf8Canonicalizer.ComputeDigest(_sequence, digestAlgorithm, c14nOpts, CancellationToken.None);
-            return new XmlDetachedDigestResult(digest, _sequence.Length);
+            byte[] digestBuf = new byte[expectedLen];
+            long consumed;
+            if (_hasSequence)
+            {
+                using XmlPooledBufferWriter stagedSeq = new(Math.Min(effectiveLimits.MaxInputBytes, (int)Math.Min(_sequence.Length, int.MaxValue)), zeroBuffersOnDispose: true, effectiveLimits.MaxInputBytes);
+                foreach (ReadOnlyMemory<byte> seg in _sequence)
+                    stagedSeq.Write(seg.Span);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(stagedSeq.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, CancellationToken.None);
+                consumed = _sequence.Length;
+            }
+            else if (_stream is not null)
+            {
+                using XmlPooledBufferWriter staged = ReadBoundedStream(_stream, effectiveLimits.MaxInputBytes);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(staged.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, CancellationToken.None);
+                consumed = staged.WrittenCount;
+            }
+            else
+            {
+                _ = Utf8Canonicalizer.ComputeDigestByUri(_memory.Span, digestAlgorithmUri, providers, digestBuf, c14nOpts, CancellationToken.None);
+                consumed = _memory.Length;
+            }
+            return new XmlDetachedDigestResult(digestBuf, consumed);
         }
-
-        if (_stream is not null)
-        {
-            using XmlPooledBufferWriter staged = ReadBoundedStream(_stream, effectiveLimits.MaxInputBytes);
-            byte[] digest = Utf8Canonicalizer.ComputeDigest(staged.WrittenSpan, digestAlgorithm, c14nOpts, CancellationToken.None);
-            return new XmlDetachedDigestResult(digest, staged.WrittenCount);
-        }
-
-        byte[] memDigest = Utf8Canonicalizer.ComputeDigest(_memory.Span, digestAlgorithm, c14nOpts, CancellationToken.None);
-        return new XmlDetachedDigestResult(memDigest, _memory.Length);
     }
 
     /// <summary>
     /// Computes the XMLDSig digest for this detached resource, optionally teeing the digested/transformed
     /// octets into <paramref name="teeHashers"/> in a single streaming pass.
     /// </summary>
-    public async ValueTask<XmlDetachedDigestResult> ComputeDigestAsync(
+    public ValueTask<XmlDetachedDigestResult> ComputeDigestAsync(
         XmlDigestAlgorithm digestAlgorithm,
+        XmlSecurityLimits? limits = null,
+        IReadOnlyList<string>? overrideInclusivePrefixes = null,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+        IReadOnlyList<IncrementalHash>? teeHashers = null,
+        CancellationToken cancellationToken = default) =>
+        ComputeDigestByUriAsync(
+            XmlSecurityAlgorithmUris.GetUri(digestAlgorithm),
+            providers: null,
+            limits,
+            overrideInclusivePrefixes,
+            canonicalizationAlgorithm,
+            teeHashers,
+            cancellationToken);
+
+    /// <summary>
+    /// Asynchronously computes the XMLDSig digest for this detached resource using an explicit digest algorithm URI
+    /// and optional per-profile provider set, optionally teeing octets into <paramref name="teeHashers"/>.
+    /// </summary>
+    public async ValueTask<XmlDetachedDigestResult> ComputeDigestByUriAsync(
+        string digestAlgorithmUri,
+        XmlCryptoProviderSet? providers = null,
         XmlSecurityLimits? limits = null,
         IReadOnlyList<string>? overrideInclusivePrefixes = null,
         XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
         IReadOnlyList<IncrementalHash>? teeHashers = null,
         CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(digestAlgorithmUri);
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
         IncrementalHash[]? validatedTeeHashers = IncrementalHashBufferWriter.ValidateAndSnapshotTeeHashers(teeHashers, nameof(teeHashers));
         if (IsStreamingSource && Interlocked.Exchange(ref _consumed, 1) != 0)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "STX_SEC_STREAM_ALREADY_CONSUMED");
 
-        HashAlgorithmName hashName = Utf8Canonicalizer.GetHashAlgorithmName(digestAlgorithm, out _);
-
         if (ContentKind == XmlDetachedContentKind.BinaryOctets)
         {
-            using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+            using IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(digestAlgorithmUri, providers, out _);
             long consumed;
             if (_stream is not null)
             {
@@ -378,7 +426,7 @@ public sealed class XmlDetachedResource
 
         if (ContentKind == XmlDetachedContentKind.Base64Text)
         {
-            using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+            using IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(digestAlgorithmUri, providers, out _);
             var decoder = new IncrementalBase64Hasher(hasher, captureWriter: null, effectiveLimits.MaxDecodedBase64Bytes, validatedTeeHashers);
             long consumed;
             try
@@ -418,7 +466,7 @@ public sealed class XmlDetachedResource
 
         if (validatedTeeHashers is not null)
         {
-            using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
+            using IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(digestAlgorithmUri, providers, out _);
             using var teeWriter = new IncrementalHashBufferWriter(hasher, validatedTeeHashers);
             long consumed;
             if (_hasSequence)
@@ -446,28 +494,37 @@ public sealed class XmlDetachedResource
             return new XmlDetachedDigestResult(hasher.GetHashAndReset(), consumed);
         }
 
-        if (_hasSequence)
+        using (IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(digestAlgorithmUri, providers, out int expectedLen))
         {
-            byte[] digest = Utf8Canonicalizer.ComputeDigest(_sequence, digestAlgorithm, c14nOpts, cancellationToken);
-            return new XmlDetachedDigestResult(digest, _sequence.Length);
+            byte[] digestBuf = new byte[expectedLen];
+            long consumed;
+            if (_hasSequence)
+            {
+                using XmlPooledBufferWriter stagedSeq = new(Math.Min(effectiveLimits.MaxInputBytes, (int)Math.Min(_sequence.Length, int.MaxValue)), zeroBuffersOnDispose: true, effectiveLimits.MaxInputBytes);
+                foreach (ReadOnlyMemory<byte> seg in _sequence)
+                    stagedSeq.Write(seg.Span);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(stagedSeq.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                consumed = _sequence.Length;
+            }
+            else if (_stream is not null)
+            {
+                using XmlPooledBufferWriter staged = await ReadBoundedStreamAsync(_stream, effectiveLimits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(staged.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                consumed = staged.WrittenCount;
+            }
+            else if (_pipeReader is not null)
+            {
+                using XmlPooledBufferWriter staged = await ReadBoundedPipeAsync(_pipeReader, effectiveLimits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(staged.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                consumed = staged.WrittenCount;
+            }
+            else
+            {
+                _ = Utf8Canonicalizer.ComputeDigestByUri(_memory.Span, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                consumed = _memory.Length;
+            }
+            return new XmlDetachedDigestResult(digestBuf, consumed);
         }
-
-        if (_stream is not null)
-        {
-            using XmlPooledBufferWriter staged = await ReadBoundedStreamAsync(_stream, effectiveLimits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-            byte[] digest = Utf8Canonicalizer.ComputeDigest(staged.WrittenSpan, digestAlgorithm, c14nOpts, cancellationToken);
-            return new XmlDetachedDigestResult(digest, staged.WrittenCount);
-        }
-
-        if (_pipeReader is not null)
-        {
-            using XmlPooledBufferWriter staged = await ReadBoundedPipeAsync(_pipeReader, effectiveLimits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-            byte[] digest = Utf8Canonicalizer.ComputeDigest(staged.WrittenSpan, digestAlgorithm, c14nOpts, cancellationToken);
-            return new XmlDetachedDigestResult(digest, staged.WrittenCount);
-        }
-
-        byte[] memDigest = Utf8Canonicalizer.ComputeDigest(_memory.Span, digestAlgorithm, c14nOpts, cancellationToken);
-        return new XmlDetachedDigestResult(memDigest, _memory.Length);
     }
 
     internal static void AppendToTeeHashers(IReadOnlyList<IncrementalHash>? teeHashers, ReadOnlySpan<byte> data)

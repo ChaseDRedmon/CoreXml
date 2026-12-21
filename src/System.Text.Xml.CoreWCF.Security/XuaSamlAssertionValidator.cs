@@ -176,6 +176,21 @@ public sealed class XuaSamlValidationOptions
     /// </summary>
     public IXmlSignerTrustPolicy? SenderVouchesAttestingEntityTrustPolicy { get; init; }
 
+    /// <summary>
+    /// Gets or initializes the optional XMLDSig profile governing SAML 2.0 assertion signature verification.
+    /// When omitted, defaults to <see cref="XmlSignatureProfile.Saml2EnvelopedRsaSha256V1"/>.
+    /// Must enforce <see cref="XmlIdAttributeRule.SamlId"/>, single same-document <c>#ID</c> reference,
+    /// and <c>[EnvelopedSignature, ExclusiveC14n10WithoutComments]</c> transforms.
+    /// </summary>
+    public XmlSignatureProfile? SignatureProfile { get; init; }
+
+    /// <summary>
+    /// Gets or initializes an optional key-strength policy enforced against the attesting entity's SOAP message
+    /// signing certificate for <see cref="Saml2SubjectConfirmationMethods.SenderVouches"/> assertions.
+    /// Defaults to the active <see cref="SignatureProfile"/>'s <see cref="XmlSignatureProfile.KeyConstraints"/>.
+    /// </summary>
+    public XmlKeyConstraintPolicy? SenderVouchesKeyConstraints { get; init; }
+
     /// <summary>Gets or initializes an optional admission gate bounding concurrent validation operations.</summary>
     public XmlSecurityAdmissionGate? AdmissionGate { get; init; }
 
@@ -288,8 +303,6 @@ public sealed class XuaSamlAssertionValidator
     private const string HolderOfKeyConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key";
     private const string SenderVouchesConfirmationMethod = "urn:oasis:names:tc:SAML:2.0:cm:sender-vouches";
 
-    private static readonly string[] s_validAlgorithms = [XmlSecurityAlgorithmUris.RsaSha256];
-
     private static ReadOnlySpan<byte> Soap12NamespaceUtf8 => "http://www.w3.org/2003/05/soap-envelope"u8;
     private static ReadOnlySpan<byte> WsseNamespaceUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"u8;
     private static ReadOnlySpan<byte> Saml2NamespaceUtf8 => "urn:oasis:names:tc:SAML:2.0:assertion"u8;
@@ -306,6 +319,8 @@ public sealed class XuaSamlAssertionValidator
         ]);
 
     private readonly XuaSamlValidationOptions _options;
+    private readonly XmlSignatureProfile _signatureProfile;
+    private readonly string[] _validAlgorithms;
     private readonly Saml2SecurityTokenHandler _handler;
     private readonly XmlReaderSettings _xmlReaderSettings;
     private readonly TokenValidationParameters _singleVerifyParameters;
@@ -330,7 +345,23 @@ public sealed class XuaSamlAssertionValidator
         if (string.IsNullOrWhiteSpace(options.AuthenticationType))
             throw new ArgumentException("AuthenticationType cannot be null or whitespace.", nameof(options));
 
+        XmlSignatureProfile effectiveSigProfile = options.SignatureProfile ?? XmlSignatureProfile.Saml2EnvelopedRsaSha256V1;
+        if (!effectiveSigProfile.IdAttributeRule.Equals(XmlIdAttributeRule.SamlId) ||
+            !effectiveSigProfile.AllowSameDocumentIdReference ||
+            effectiveSigProfile.AllowWholeDocumentReference ||
+            effectiveSigProfile.AllowMultipleReferences ||
+            effectiveSigProfile.RequiredTransforms.Count != 2 ||
+            effectiveSigProfile.RequiredTransforms[0] != XmlTransformAlgorithm.EnvelopedSignature ||
+            effectiveSigProfile.RequiredTransforms[1] != XmlTransformAlgorithm.ExclusiveC14n10WithoutComments)
+        {
+            throw new ArgumentException(
+                "SignatureProfile must enforce SAML 2.0 ID matching, single same-document #ID reference, and [EnvelopedSignature, ExclusiveC14n10WithoutComments] transforms.",
+                nameof(options));
+        }
+
         _options = options;
+        _signatureProfile = effectiveSigProfile;
+        _validAlgorithms = [.. effectiveSigProfile.AllowedSignatureAlgorithmUris];
         _handler = new Saml2SecurityTokenHandler { MaximumTokenSizeInBytes = options.Limits.MaxInputBytes };
         _xmlReaderSettings = new XmlReaderSettings
         {
@@ -343,7 +374,7 @@ public sealed class XuaSamlAssertionValidator
             RequireSignedTokens = false,
             ValidateIssuerSigningKey = false,
             TryAllIssuerSigningKeys = false,
-            ValidAlgorithms = s_validAlgorithms,
+            ValidAlgorithms = _validAlgorithms,
             ValidateIssuer = true,
             ValidIssuers = options.ValidIssuers,
             ValidateAudience = true,
@@ -411,12 +442,13 @@ public sealed class XuaSamlAssertionValidator
         XmlVerifiedSigner verifiedSigner;
         byte[] verifiedAssertionBytes;
         bool assertionHadEnvelopedSignature = assertionSpan.HasEnvelopedSignature;
+        string? verifiedSigAlgUri = null;
 
         if (assertionHadEnvelopedSignature)
         {
             var verifyOptions = new XmlVerificationOptions
             {
-                Profile = XmlSignatureProfile.Saml2EnvelopedRsaSha256V1,
+                Profile = _signatureProfile,
                 Limits = _options.Limits,
             };
 
@@ -429,6 +461,7 @@ public sealed class XuaSamlAssertionValidator
             expectedId = verified.TargetId
                 ?? throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_MISSING_ASSERTION_ID");
             verifiedSigner = verified.Signer;
+            verifiedSigAlgUri = verified.AlgorithmUri;
             verifiedAssertionBytes = verified.ToUtf8Bytes();
         }
         else
@@ -475,6 +508,7 @@ public sealed class XuaSamlAssertionValidator
                 verifiedAssertionBytes,
                 expectedId,
                 verifiedSigner,
+                verifiedSigAlgUri,
                 assertionHadEnvelopedSignature,
                 nowDateTimeUtc);
 
@@ -553,6 +587,7 @@ public sealed class XuaSamlAssertionValidator
         byte[] verifiedAssertionBytes,
         string expectedId,
         XmlVerifiedSigner verifiedSigner,
+        string? verifiedSigAlgUri,
         bool assertionHadEnvelopedSignature,
         DateTime nowUtc)
     {
@@ -560,6 +595,14 @@ public sealed class XuaSamlAssertionValidator
         TokenValidationParameters parameters;
         if (dualVerify)
         {
+            if (string.IsNullOrEmpty(verifiedSigAlgUri) ||
+                !XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(verifiedSigAlgUri, out _))
+            {
+                throw SecurityFailures.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XUA_DUAL_VERIFY_UNSUPPORTED_ALG");
+            }
+            if (!_signatureProfile.IsSignatureAlgorithmUriAllowed(verifiedSigAlgUri))
+                throw SecurityFailures.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XUA_DUAL_VERIFY_UNSUPPORTED_ALG");
+
             X509Certificate2? matchedCert = FindTrustedCertificateByThumbprint(verifiedSigner.ThumbprintSha256);
             if (matchedCert is null)
                 throw SecurityFailures.Create(XmlSecurityFailureKind.UntrustedSigner, "STX_XUA_SIGNER_CERT_REQUIRED");
@@ -569,7 +612,7 @@ public sealed class XuaSamlAssertionValidator
                 ValidateIssuerSigningKey = true,
                 IssuerSigningKey = new X509SecurityKey(matchedCert),
                 TryAllIssuerSigningKeys = false,
-                ValidAlgorithms = s_validAlgorithms,
+                ValidAlgorithms = _validAlgorithms,
                 ValidateIssuer = true,
                 ValidIssuers = _options.ValidIssuers,
                 ValidateAudience = true,
@@ -1184,10 +1227,14 @@ public sealed class XuaSamlAssertionValidator
                 throw SecurityFailures.Create(XmlSecurityFailureKind.UntrustedSigner, "STX_XUA_SV_ATTESTING_CERT_REQUIRED");
 
             XmlSignatureAlgorithm attestingAlg = InferSignatureAlgorithm(proof.SoapMessageSignerCertificate);
-            XmlTrustDecision decision = attestingPolicy.EvaluateSigner(
+            XmlKeyConstraintPolicy svConstraints = _options.SenderVouchesKeyConstraints ?? _signatureProfile.KeyConstraints;
+            var evalCtx = new XmlSignerEvaluationContext(
                 proof.SoapMessageSignerCertificate,
+                XmlSecurityAlgorithmUris.GetUri(attestingAlg),
                 attestingAlg,
-                minimumRsaKeySizeBits: 2048);
+                svConstraints,
+                _signatureProfile.CryptoProviders);
+            XmlTrustDecision decision = attestingPolicy.EvaluateSigner(evalCtx);
             if (!decision.IsTrusted)
                 throw SecurityFailures.Create(XmlSecurityFailureKind.UntrustedSigner, "STX_XUA_SV_UNTRUSTED_ATTESTING_ENTITY");
         }

@@ -58,7 +58,19 @@ public sealed class XmlEncryptionRecipient
     /// <summary>Gets the optional explicit <c>ds:KeyName</c> recipient identifier hint.</summary>
     public string? KeyName { get; }
 
-    private XmlEncryptionRecipient(RSA? rsaPublicKey, ECDiffieHellman? ecdhPublicKey, X509Certificate2? certificate, string? keyName)
+    /// <summary>Gets the optional algorithm-agnostic borrowed recipient public key handle (for example, <c>MLKem</c> or a custom provider handle).</summary>
+    public object? KeyHandle { get; }
+
+    /// <summary>Gets the optional algorithm URI associated with <see cref="KeyHandle"/>.</summary>
+    public string? KeyAlgorithmUri { get; }
+
+    private XmlEncryptionRecipient(
+        RSA? rsaPublicKey,
+        ECDiffieHellman? ecdhPublicKey,
+        X509Certificate2? certificate,
+        string? keyName,
+        object? keyHandle = null,
+        string? keyAlgorithmUri = null)
     {
         if (keyName is not null)
         {
@@ -71,6 +83,22 @@ public sealed class XmlEncryptionRecipient
         EcdhPublicKey = ecdhPublicKey;
         Certificate = certificate;
         KeyName = keyName;
+        KeyHandle = keyHandle;
+        KeyAlgorithmUri = keyAlgorithmUri;
+    }
+
+    /// <summary>Creates a recipient backed by an algorithm-agnostic borrowed public key handle.</summary>
+    public static XmlEncryptionRecipient FromKeyHandle(object publicKeyHandle, string algorithmUri, string? keyName = null, X509Certificate2? certificate = null)
+    {
+        ArgumentNullException.ThrowIfNull(publicKeyHandle);
+        ArgumentException.ThrowIfNullOrWhiteSpace(algorithmUri);
+        return new XmlEncryptionRecipient(
+            rsaPublicKey: publicKeyHandle as RSA,
+            ecdhPublicKey: publicKeyHandle as ECDiffieHellman,
+            certificate,
+            keyName,
+            keyHandle: publicKeyHandle,
+            keyAlgorithmUri: algorithmUri);
     }
 
     /// <summary>Creates a recipient backed by a borrowed <see cref="X509Certificate2"/> public key.</summary>
@@ -563,6 +591,10 @@ public sealed class XmlEncryptionOptions
     private readonly XmlSecurityLimits _limits = XmlSecurityLimits.Default;
     private readonly XmlContentEncryptionAlgorithm _contentAlg = XmlContentEncryptionAlgorithm.Aes256Gcm;
     private readonly XmlKeyManagementAlgorithm _keyMgmtAlg = XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256;
+    private readonly bool _hasExplicitContentAlg;
+    private readonly bool _hasExplicitKeyMgmtAlg;
+    private readonly string? _contentAlgUri;
+    private readonly string? _keyMgmtAlgUri;
 
     /// <summary>Gets the default encryption options using <see cref="XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1"/>.</summary>
     public static XmlEncryptionOptions Default { get; } = new();
@@ -598,6 +630,7 @@ public sealed class XmlEncryptionOptions
             if (!Enum.IsDefined(value))
                 throw new ArgumentOutOfRangeException(nameof(value));
             _contentAlg = value;
+            _hasExplicitContentAlg = true;
         }
     }
 
@@ -610,8 +643,51 @@ public sealed class XmlEncryptionOptions
             if (!Enum.IsDefined(value))
                 throw new ArgumentOutOfRangeException(nameof(value));
             _keyMgmtAlg = value;
+            _hasExplicitKeyMgmtAlg = true;
         }
     }
+
+    /// <summary>Gets or initializes an optional URI-keyed content encryption algorithm (inherits <see cref="XmlEncryptionProfile.OutboundContentEncryptionAlgorithmUri"/> when omitted).</summary>
+    public string? ContentEncryptionAlgorithmUri
+    {
+        get => _contentAlgUri;
+        init
+        {
+            if (value is not null)
+                ArgumentException.ThrowIfNullOrWhiteSpace(value);
+            _contentAlgUri = value;
+        }
+    }
+
+    /// <summary>Gets or initializes an optional URI-keyed key management algorithm (inherits <see cref="XmlEncryptionProfile.OutboundKeyManagementAlgorithmUri"/> when omitted).</summary>
+    public string? KeyManagementAlgorithmUri
+    {
+        get => _keyMgmtAlgUri;
+        init
+        {
+            if (value is not null)
+                ArgumentException.ThrowIfNullOrWhiteSpace(value);
+            _keyMgmtAlgUri = value;
+        }
+    }
+
+    internal string ResolveContentEncryptionAlgorithmUri() =>
+        _contentAlgUri ??
+        (_hasExplicitContentAlg
+            ? XmlSecurityAlgorithmUris.GetUri(_contentAlg)
+            : _profile.OutboundContentEncryptionAlgorithmUri);
+
+    internal string ResolveKeyManagementAlgorithmUri() =>
+        _keyMgmtAlgUri ??
+        (_hasExplicitKeyMgmtAlg
+            ? XmlSecurityAlgorithmUris.GetUri(_keyMgmtAlg)
+            : _profile.OutboundKeyManagementAlgorithmUri);
+
+    internal XmlKeyManagementAlgorithm ResolveKeyManagementAlgorithm() =>
+        _hasExplicitKeyMgmtAlg ? _keyMgmtAlg : _profile.AllowedKeyManagementAlgorithms.FirstOrDefault(_keyMgmtAlg);
+
+    internal XmlContentEncryptionAlgorithm ResolveContentEncryptionAlgorithm() =>
+        _hasExplicitContentAlg ? _contentAlg : _profile.AllowedContentEncryptionAlgorithms.FirstOrDefault(_contentAlg);
 
     /// <summary>Gets or initializes whether to embed the recipient certificate in <c>xenc:EncryptedKey/ds:KeyInfo</c> when provided (default <see langword="true"/>).</summary>
     public bool IncludeRecipientCertificate { get; init; } = true;
@@ -689,6 +765,15 @@ public sealed class DecryptedXmlResult : IDisposable
     /// <summary>Gets the key management algorithm used to unwrap the content encryption key.</summary>
     public XmlKeyManagementAlgorithm KeyManagementAlgorithm { get; }
 
+    /// <summary>Gets the exact ordinal content encryption algorithm URI verified for this payload.</summary>
+    public string ContentEncryptionAlgorithmUri { get; }
+
+    /// <summary>Gets the exact ordinal key management algorithm URI verified for this payload.</summary>
+    public string KeyManagementAlgorithmUri { get; }
+
+    /// <summary>Gets the security tier classification for migration auditing and telemetry.</summary>
+    public XmlAlgorithmSecurityTier SecurityTier { get; }
+
     /// <summary>Gets the local recipient key identifier resolved to decrypt this payload (does NOT imply sender identity).</summary>
     public string RecipientKeyId { get; }
 
@@ -718,12 +803,18 @@ public sealed class DecryptedXmlResult : IDisposable
         int decryptedLength,
         byte[] reconstructedPooled,
         int reconstructedLength,
-        bool wasWholeDocument)
+        bool wasWholeDocument,
+        string? contentAlgUri = null,
+        string? keyMgmtAlgUri = null,
+        XmlAlgorithmSecurityTier? securityTier = null)
     {
         Mode = mode;
         ProfileName = profileName;
         ContentEncryptionAlgorithm = contentAlg;
         KeyManagementAlgorithm = keyMgmtAlg;
+        ContentEncryptionAlgorithmUri = contentAlgUri ?? (Enum.IsDefined(contentAlg) ? XmlSecurityAlgorithmUris.GetUri(contentAlg) : string.Empty);
+        KeyManagementAlgorithmUri = keyMgmtAlgUri ?? (Enum.IsDefined(keyMgmtAlg) ? XmlSecurityAlgorithmUris.GetUri(keyMgmtAlg) : string.Empty);
+        SecurityTier = securityTier ?? ComputeCombinedTier(ContentEncryptionAlgorithmUri, KeyManagementAlgorithmUri);
         RecipientKeyId = recipientKeyId;
         _decryptedPooled = decryptedPooled;
         _decryptedLength = decryptedLength;
@@ -732,6 +823,13 @@ public sealed class DecryptedXmlResult : IDisposable
         UnauthenticatedScope = wasWholeDocument
             ? "Sender identity is NOT authenticated by XML Encryption alone (public-key transport); prolog/PI outside the encrypted root is unauthenticated."
             : "Sender identity AND all surrounding unencrypted XML elements, attributes, and prolog outside the encrypted selection are NOT authenticated by XML Encryption alone.";
+    }
+
+    private static XmlAlgorithmSecurityTier ComputeCombinedTier(string encUri, string kmUri)
+    {
+        XmlAlgorithmSecurityTier a = XmlSecurityAlgorithmUris.GetSecurityTier(encUri);
+        XmlAlgorithmSecurityTier b = XmlSecurityAlgorithmUris.GetSecurityTier(kmUri);
+        return a >= b ? a : b;
     }
 
     /// <summary>Returns a freshly allocated UTF-8 byte array containing only the authenticated decrypted fragment.</summary>

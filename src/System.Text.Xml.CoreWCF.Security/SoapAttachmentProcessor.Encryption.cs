@@ -61,7 +61,7 @@ public static partial class SoapAttachmentProcessor
 
             var encOptions = new XmlEncryptionOptions
             {
-                Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
+                Profile = profile.AttachmentEncryptionProfile,
                 Limits = CreateAttachmentCryptoLimits(limits),
             };
 
@@ -108,7 +108,8 @@ public static partial class SoapAttachmentProcessor
         StagedAttachment cipherPart,
         AttachmentEncryptionDescriptor descriptor,
         SoapAttachmentSecurityProfile profile,
-        IXmlDecryptionKeyResolver keyResolver,
+        IXmlDecryptionKeyResolver? keyResolver,
+        IXmlKeyMaterialResolver? keyMaterialResolver,
         SoapAttachmentLimits limits,
         long currentRetainedMem,
         long currentDiskStaging,
@@ -147,15 +148,21 @@ public static partial class SoapAttachmentProcessor
 
             var decOptions = new XmlDecryptionOptions
             {
-                Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
+                Profile = profile.AttachmentEncryptionProfile,
                 Limits = CreateAttachmentCryptoLimits(limits),
             };
 
-            using DetachedDecryptedBinaryResult decrypted = XmlEncryption.DecryptDetachedBinary(
-                cipherSpan,
-                descriptor.CryptoDescriptor,
-                keyResolver,
-                decOptions);
+            using DetachedDecryptedBinaryResult decrypted = keyMaterialResolver is not null
+                ? XmlEncryption.DecryptDetachedBinary(
+                    cipherSpan,
+                    descriptor.CryptoDescriptor,
+                    keyMaterialResolver,
+                    decOptions)
+                : XmlEncryption.DecryptDetachedBinary(
+                    cipherSpan,
+                    descriptor.CryptoDescriptor,
+                    keyResolver!,
+                    decOptions);
 
             ReadOnlySpan<byte> plainSpan = decrypted.Plaintext.Span;
             if (profile.Model == SoapAttachmentSecurityModel.SwaComplete)
@@ -231,6 +238,7 @@ public static partial class SoapAttachmentProcessor
 
     private static List<AttachmentEncryptionDescriptor> InspectAttachmentEncryptionDescriptors(
         ReadOnlySpan<byte> soapUtf8,
+        SoapAttachmentSecurityProfile profile,
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
     {
@@ -239,7 +247,7 @@ public static partial class SoapAttachmentProcessor
             SecurityElementPath,
             new XmlDecryptionOptions
             {
-                Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
+                Profile = profile.AttachmentEncryptionProfile,
                 Limits = limits,
             },
             cancellationToken);
@@ -299,7 +307,8 @@ public static partial class SoapAttachmentProcessor
 
     private static byte[] DecryptSoapBodyWithSecurityIsolated(
         ReadOnlySpan<byte> soapWithEncryptedBody,
-        IXmlDecryptionKeyResolver keyResolver,
+        IXmlDecryptionKeyResolver? keyResolver,
+        IXmlKeyMaterialResolver? keyMaterialResolver,
         WsSecuritySoapProfile soapProfile,
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
@@ -321,12 +330,19 @@ public static partial class SoapAttachmentProcessor
         byte[]? decryptedWithoutSec = null;
         try
         {
-            using DecryptedXmlResult decBody = XmlEncryption.Decrypt(
-                withoutSec,
-                BodyTargetSelector,
-                keyResolver,
-                new XmlDecryptionOptions { Profile = soapProfile.EncryptionProfile, Limits = limits },
-                cancellationToken);
+            using DecryptedXmlResult decBody = keyMaterialResolver is not null
+                ? XmlEncryption.Decrypt(
+                    withoutSec,
+                    BodyTargetSelector,
+                    keyMaterialResolver,
+                    new XmlDecryptionOptions { Profile = soapProfile.EncryptionProfile, Limits = limits },
+                    cancellationToken)
+                : XmlEncryption.Decrypt(
+                    withoutSec,
+                    BodyTargetSelector,
+                    keyResolver!,
+                    new XmlDecryptionOptions { Profile = soapProfile.EncryptionProfile, Limits = limits },
+                    cancellationToken);
             decryptedWithoutSec = decBody.ToReconstructedDocumentUtf8Bytes();
             byte[] restored = WsSecurityXmlHelpers.InsertBytesAt(decryptedWithoutSec, summary.SecurityStart, savedSec);
 
