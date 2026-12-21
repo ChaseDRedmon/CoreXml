@@ -92,6 +92,111 @@ public sealed class P28BclDelegationTests
     }
 
     [Fact]
+    public void XmlScalar_TryParseDateTimeOffset_RejectsInvalidZones_AndAppliesDeterministicDefaultOffset()
+    {
+        foreach (string badZone in new[]
+        {
+            "2024-01-02T12:00:00+00:60",
+            "2024-01-02T12:00:00-00:60",
+            "2024-01-02T12:00:00+12:99",
+            "2024-01-02T12:00:00-12:99",
+            "2024-01-02T12:00:00+13:60",
+            "2024-01-02T12:00:00-13:60",
+            "2024-01-02T12:00:00+14:01",
+            "2024-01-02T12:00:00-14:01",
+            "2024-01-02T12:00:00+15:00",
+            "2024-01-02T12:00:00-15:00",
+        })
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(badZone);
+            Assert.False(XmlScalar.TryParseDateTimeOffset(utf8, out _), $"Expected UTF-8 reject: {badZone}");
+            Assert.False(XmlScalar.TryParseDateTimeOffset(badZone.AsSpan(), out _), $"Expected char reject: {badZone}");
+            Assert.False(XmlScalar.TryParseDateTimeOffset(utf8, TimeSpan.Zero, out _), $"Expected UTF-8 defaultOffset reject: {badZone}");
+            Assert.False(XmlScalar.TryParseDateTimeOffset(badZone.AsSpan(), TimeSpan.Zero, out _), $"Expected char defaultOffset reject: {badZone}");
+            Assert.False(ScalarCalendar.TryParseDateTimeUtf8(utf8, out _), $"Expected UTF-8 DateTime reject: {badZone}");
+        }
+
+        // Valid extreme timezone boundaries (+14:00 / -14:00 / +13:59 / -13:59 / +00:00 / -00:00).
+        foreach ((string lexical, TimeSpan expectedOffset) in new[]
+        {
+            ("2024-01-02T12:00:00+14:00", TimeSpan.FromHours(14)),
+            ("2024-01-02T12:00:00-14:00", TimeSpan.FromHours(-14)),
+            ("2024-01-02T12:00:00+13:59", new TimeSpan(13, 59, 0)),
+            ("2024-01-02T12:00:00-13:59", new TimeSpan(-13, -59, 0)),
+            ("2024-01-02T12:00:00+00:00", TimeSpan.Zero),
+            ("2024-01-02T12:00:00-00:00", TimeSpan.Zero),
+        })
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(lexical);
+            Assert.True(XmlScalar.TryParseDateTimeOffset(utf8, out DateTimeOffset dto8));
+            Assert.True(XmlScalar.TryParseDateTimeOffset(lexical.AsSpan(), out DateTimeOffset dto16));
+            Assert.True(XmlScalar.TryParseDateTimeOffset(utf8, TimeSpan.FromHours(2), out DateTimeOffset dtoDef8));
+            Assert.True(XmlScalar.TryParseDateTimeOffset(lexical.AsSpan(), TimeSpan.FromHours(2), out DateTimeOffset dtoDef16));
+            Assert.Equal(expectedOffset, dto8.Offset);
+            Assert.Equal(expectedOffset, dto16.Offset);
+            Assert.Equal(expectedOffset, dtoDef8.Offset);
+            Assert.Equal(expectedOffset, dtoDef16.Offset);
+        }
+
+        // Deterministic zoneless boundary timestamps regardless of host timezone.
+        foreach ((string lexical, DateTimeOffset expected) in new[]
+        {
+            ("0001-01-01T00:00:00", new DateTimeOffset(1, 1, 1, 0, 0, 0, TimeSpan.Zero)),
+            ("9999-12-31T23:59:59", new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero)),
+            ("9999-12-31T23:59:59.9999999", DateTimeOffset.MaxValue),
+        })
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(lexical);
+            Assert.True(XmlScalar.TryParseDateTimeOffset(utf8, TimeSpan.Zero, out DateTimeOffset v8));
+            Assert.True(XmlScalar.TryParseDateTimeOffset(lexical.AsSpan(), TimeSpan.Zero, out DateTimeOffset v16));
+            Assert.True(expected.EqualsExact(v8));
+            Assert.True(expected.EqualsExact(v16));
+        }
+
+        // Non-zero defaultOffset applies only to zoneless inputs and enforces UTC tick bounds against defaultOffset.
+        TimeSpan plusFiveThirty = new(5, 30, 0);
+        Assert.True(XmlScalar.TryParseDateTimeOffset("2026-05-01T12:34:56"u8, plusFiveThirty, out DateTimeOffset z8));
+        Assert.True(XmlScalar.TryParseDateTimeOffset("2026-05-01T12:34:56".AsSpan(), plusFiveThirty, out DateTimeOffset z16));
+        Assert.Equal(plusFiveThirty, z8.Offset);
+        Assert.Equal(plusFiveThirty, z16.Offset);
+
+        Assert.True(XmlScalar.TryParseDateTimeOffset("2026-05-01T12:34:56Z"u8, plusFiveThirty, out DateTimeOffset explicitZ));
+        Assert.Equal(TimeSpan.Zero, explicitZ.Offset);
+
+        Assert.False(XmlScalar.TryParseDateTimeOffset("0001-01-01T00:00:00"u8, TimeSpan.FromHours(1), out _));
+        Assert.False(XmlScalar.TryParseDateTimeOffset("9999-12-31T23:59:59"u8, TimeSpan.FromHours(-1), out _));
+        Assert.True(XmlScalar.TryParseDateTimeOffset("0001-01-01T00:00:00"u8, TimeSpan.FromHours(-14), out DateTimeOffset minNeg14));
+        Assert.Equal(TimeSpan.FromHours(-14), minNeg14.Offset);
+        Assert.True(XmlScalar.TryParseDateTimeOffset("9999-12-31T23:59:59"u8, TimeSpan.FromHours(14), out DateTimeOffset maxPos14));
+        Assert.Equal(TimeSpan.FromHours(14), maxPos14.Offset);
+
+        // Long (> 128 chars) input exercises the pooled UTF-16 -> ASCII path.
+        string longZoneless = "9999-12-31T23:59:59." + new string('0', 130);
+        Assert.True(XmlScalar.TryParseDateTimeOffset(longZoneless.AsSpan(), TimeSpan.Zero, out DateTimeOffset longVal));
+        Assert.True(new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero).EqualsExact(longVal));
+
+        // Invalid defaultOffset fails fast with ArgumentOutOfRangeException for both UTF-8 and UTF-16.
+        foreach (TimeSpan invalidDefault in new[]
+        {
+            TimeSpan.FromMinutes((14 * 60) + 1),
+            TimeSpan.FromMinutes(-((14 * 60) + 1)),
+            TimeSpan.FromHours(15),
+            TimeSpan.FromHours(-15),
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromTicks(1),
+            TimeSpan.FromTicks(-1),
+            TimeSpan.MinValue,
+            TimeSpan.MaxValue,
+        })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => XmlScalar.TryParseDateTimeOffset("2026-05-01T12:00:00"u8, invalidDefault, out _));
+            Assert.Throws<ArgumentOutOfRangeException>(() => XmlScalar.TryParseDateTimeOffset("2026-05-01T12:00:00".AsSpan(), invalidDefault, out _));
+            Assert.Throws<ArgumentOutOfRangeException>(() => XmlScalar.TryParseDateTimeOffset(""u8, invalidDefault, out _));
+            Assert.Throws<ArgumentOutOfRangeException>(() => XmlScalar.TryParseDateTimeOffset(ReadOnlySpan<char>.Empty, invalidDefault, out _));
+        }
+    }
+
+    [Fact]
     public void XmlScalar_TryParseDateOnly_EnforcesStrictFourDigitTimezoneFreeDates()
     {
         (string Lexical, DateOnly Expected)[] accepted =

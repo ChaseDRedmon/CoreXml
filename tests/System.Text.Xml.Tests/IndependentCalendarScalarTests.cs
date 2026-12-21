@@ -242,6 +242,40 @@ public sealed class IndependentCalendarScalarTests
     }
 
     [Fact]
+    public async Task Utf8_calendar_try_parse_rejects_invalid_timezone_bounds_and_preserves_serializer_async_contract()
+    {
+        foreach (string bad in new[]
+        {
+            "2024-02-29T12:34:56+00:60",
+            "2024-02-29T12:34:56-00:60",
+            "2024-02-29T12:34:56+12:99",
+            "2024-02-29T12:34:56+14:01",
+            "2024-02-29T12:34:56-14:01",
+            "2024-02-29T12:34:56+15:00",
+        })
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(bad);
+            Assert.False(ScalarCalendar.TryParseDateTimeUtf8(utf8, out _));
+            Assert.False(ScalarCalendar.TryParseDateTimeOffsetUtf8(utf8, out _));
+            Assert.False(XmlScalar.TryParseDateTimeOffset(utf8, TimeSpan.Zero, out _));
+        }
+
+        Assert.True(XmlScalar.TryParseDateTimeOffset("2024-02-29T12:34:56+14:00"u8, TimeSpan.Zero, out DateTimeOffset pos14));
+        Assert.Equal(TimeSpan.FromHours(14), pos14.Offset);
+        Assert.True(XmlScalar.TryParseDateTimeOffset("2024-02-29T12:34:56-14:00"u8, TimeSpan.Zero, out DateTimeOffset neg14));
+        Assert.Equal(TimeSpan.FromHours(-14), neg14.Offset);
+
+        Assert.True(XmlScalar.TryParseDateTimeOffset("0001-01-01T00:00:00"u8, TimeSpan.Zero, out DateTimeOffset minUtc));
+        AssertOffset(new DateTimeOffset(1, 1, 1, 0, 0, 0, TimeSpan.Zero), minUtc);
+        Assert.True(XmlScalar.TryParseDateTimeOffset("9999-12-31T23:59:59"u8, TimeSpan.Zero, out DateTimeOffset maxUtc));
+        AssertOffset(new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero), maxUtc);
+
+        // Async deserialization falls back from TryParseDateTimeOffsetUtf8 to ScalarCalendar.Parse and preserves ArgumentOutOfRangeException.
+        using var outOfRangeStream = new MemoryStream(Encoding.UTF8.GetBytes("<DateTimeOffset>2024-02-29T12:34:56+14:01</DateTimeOffset>"));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () => await Serializer.DeserializeAsync<DateTimeOffset>(outOfRangeStream));
+    }
+
+    [Fact]
     public void DateOnly_and_TimeOnly_keep_their_distinct_literal_wire_contracts()
     {
         var date = new DateOnly(2024, 2, 29);

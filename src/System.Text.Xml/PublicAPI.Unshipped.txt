@@ -2487,7 +2487,9 @@ static System.Text.Xml.XmlName.IsValidXmlChars(System.ReadOnlySpan<char> value, 
 static System.Text.Xml.XmlName.IsValidXmlChars(string? value, System.Text.Xml.XmlVersion version = System.Text.Xml.XmlVersion.Xml10) -> bool
 static System.Text.Xml.XmlScalar.TryParseDateOnly(System.ReadOnlySpan<byte> utf8Lexical, out System.DateOnly value) -> bool
 static System.Text.Xml.XmlScalar.TryParseDateOnly(System.ReadOnlySpan<char> lexical, out System.DateOnly value) -> bool
+static System.Text.Xml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<byte> utf8Lexical, System.TimeSpan defaultOffset, out System.DateTimeOffset value) -> bool
 static System.Text.Xml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<byte> utf8Lexical, out System.DateTimeOffset value) -> bool
+static System.Text.Xml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<char> lexical, System.TimeSpan defaultOffset, out System.DateTimeOffset value) -> bool
 static System.Text.Xml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<char> lexical, out System.DateTimeOffset value) -> bool
 static System.Text.Xml.XmlScalar.TryParseInt64(System.ReadOnlySpan<byte> utf8Lexical, out long value) -> bool
 static System.Text.Xml.XmlScalar.TryParseInt64(System.ReadOnlySpan<char> lexical, out long value) -> bool

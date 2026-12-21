@@ -285,6 +285,28 @@ public sealed class DashTests
         DashMpd frac = DashMpdReader.Read("<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" publishTime=\"2026-01-01T00:00:10.1234567Z\"/>");
         Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 10, TimeSpan.Zero).AddTicks(1234567), frac.PublishTime);
 
+        // Zoneless boundary timestamps succeed deterministically regardless of host timezone.
+        foreach ((string boundary, DateTimeOffset expectedBoundary) in new[]
+        {
+            ("0001-01-01T00:00:00", new DateTimeOffset(1, 1, 1, 0, 0, 0, TimeSpan.Zero)),
+            ("9999-12-31T23:59:59", new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero)),
+        })
+        {
+            DashMpd boundMpd = DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" availabilityStartTime=\"{boundary}\" publishTime=\"{boundary}\"/>");
+            Assert.Equal(expectedBoundary, boundMpd.AvailabilityStartTime);
+            Assert.Equal(TimeSpan.Zero, boundMpd.AvailabilityStartTime!.Value.Offset);
+            Assert.Equal(expectedBoundary, boundMpd.PublishTime);
+            Assert.Equal(TimeSpan.Zero, boundMpd.PublishTime!.Value.Offset);
+
+            DashPatchDocument boundPatch = DashMpdPatcher.ParsePatch(Encoding.UTF8.GetBytes($"<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\" originalPublishTime=\"{boundary}\"><replace sel=\"/MPD/@publishTime\">{boundary}</replace></Patch>"));
+            Assert.Equal(expectedBoundary, boundPatch.OriginalPublishTime);
+            Assert.Equal(TimeSpan.Zero, boundPatch.OriginalPublishTime!.Value.Offset);
+
+            DashMpd boundPatched = DashMpdPatcher.ApplyPatch(boundMpd, boundPatch);
+            Assert.Equal(expectedBoundary, boundPatched.PublishTime);
+            Assert.Equal(TimeSpan.Zero, boundPatched.PublishTime!.Value.Offset);
+        }
+
         string[] invalid =
         [
             "2024/01/02 12:00:00",
@@ -294,6 +316,10 @@ public sealed class DashTests
             "02/01/2024",
             "Mon, 02 Jan 2024 12:00:00 GMT",
             "\u00A02026-01-01T00:00:10Z",
+            "2026-01-01T00:00:10+00:60",
+            "2026-01-01T00:00:10-00:60",
+            "2026-01-01T00:00:10+12:99",
+            "2026-01-01T00:00:10+14:01",
         ];
 
         var baseMpd = new DashMpd();

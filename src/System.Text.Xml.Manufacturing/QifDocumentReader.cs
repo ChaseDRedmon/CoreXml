@@ -447,16 +447,17 @@ public static class QifDocumentReader
 
         private void CommitHeaderField()
         {
-            string val = _text.ToString().Trim();
+            string raw = _text.ToString();
             _text.Clear();
             switch (_headerField)
             {
-                case "Application": _hdrApp = val; break;
-                case "Author": _hdrAuthor = val; break;
-                case "Organization": _hdrOrg = val; break;
-                case "Description": _hdrDesc = val; break;
+                case "Application": _hdrApp = raw.Trim(); break;
+                case "Author": _hdrAuthor = raw.Trim(); break;
+                case "Organization": _hdrOrg = raw.Trim(); break;
+                case "Description": _hdrDesc = raw.Trim(); break;
                 case "Date":
-                    if (!ManufacturingDecimalParser.TryParseSafeDateTimeOffset(val.AsSpan(), out DateTimeOffset dt))
+                    ReadOnlySpan<char> trimmedDate = raw.AsSpan().Trim(" \t\r\n");
+                    if (!ManufacturingDecimalParser.TryParseSafeDateTimeOffset(trimmedDate, out DateTimeOffset dt))
                     {
                         throw ManufacturingDiagnostics.Create(
                             ManufacturingFailureKind.InvalidValue,

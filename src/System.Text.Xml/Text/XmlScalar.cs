@@ -568,6 +568,16 @@ public static class XmlScalar
     public static bool TryParseDateTimeOffset(ReadOnlySpan<byte> utf8Lexical, out DateTimeOffset value) =>
         ScalarCalendar.TryParseDateTimeOffsetUtf8(utf8Lexical, out value);
 
+    /// <summary>
+    /// Parses an XSD calendar/timestamp lexical value into a <see cref="DateTimeOffset"/> from UTF-8 bytes,
+    /// applying <paramref name="defaultOffset"/> when the lexical value omits an explicit timezone suffix instead of consulting <see cref="TimeZoneInfo.Local"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="defaultOffset"/> is outside <c>[-14:00, +14:00]</c> or is not specified in whole minutes.
+    /// </exception>
+    public static bool TryParseDateTimeOffset(ReadOnlySpan<byte> utf8Lexical, TimeSpan defaultOffset, out DateTimeOffset value) =>
+        ScalarCalendar.TryParseDateTimeOffsetUtf8(utf8Lexical, defaultOffset, out value);
+
     /// <summary>Parses an XSD calendar/timestamp lexical value into a <see cref="DateTimeOffset"/> from characters.</summary>
     public static bool TryParseDateTimeOffset(ReadOnlySpan<char> lexical, out DateTimeOffset value)
     {
@@ -587,6 +597,40 @@ public static class XmlScalar
                 return false;
             }
             return ScalarCalendar.TryParseDateTimeOffsetUtf8(utf8, out value);
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    /// <summary>
+    /// Parses an XSD calendar/timestamp lexical value into a <see cref="DateTimeOffset"/> from characters,
+    /// applying <paramref name="defaultOffset"/> when the lexical value omits an explicit timezone suffix instead of consulting <see cref="TimeZoneInfo.Local"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when <paramref name="defaultOffset"/> is outside <c>[-14:00, +14:00]</c> or is not specified in whole minutes.
+    /// </exception>
+    public static bool TryParseDateTimeOffset(ReadOnlySpan<char> lexical, TimeSpan defaultOffset, out DateTimeOffset value)
+    {
+        ScalarCalendar.ValidateDefaultOffset(defaultOffset);
+        if (lexical.IsEmpty)
+        {
+            value = default;
+            return false;
+        }
+
+        byte[]? rented = lexical.Length > 128 ? ArrayPool<byte>.Shared.Rent(lexical.Length) : null;
+        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : stackalloc byte[lexical.Length];
+        try
+        {
+            if (Ascii.FromUtf16(lexical, utf8, out _) != OperationStatus.Done)
+            {
+                value = default;
+                return false;
+            }
+            return ScalarCalendar.TryParseDateTimeOffsetUtf8(utf8, defaultOffset, out value);
         }
         finally
         {

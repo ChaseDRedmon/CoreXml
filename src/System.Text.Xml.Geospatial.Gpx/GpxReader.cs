@@ -1040,15 +1040,10 @@ public sealed class GpxReader : IDisposable
     private static DateTimeOffset ParseTimestamp(string text)
     {
         ReadOnlySpan<char> trimmed = text.AsSpan().Trim(" \t\r\n");
-        if (!XmlScalar.TryParseDateTimeOffset(trimmed, out DateTimeOffset dto))
+        if (!XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto))
             throw new GpxException(GpxFailureKind.InvalidValue, $"Invalid ISO-8601 timestamp '{text}'.");
 
-        // Preserve AssumeUniversal | AdjustToUniversal semantics across host timezones.
-        bool hasZone = trimmed[^1] is 'Z' or 'z' ||
-            (trimmed.Length >= 6 && trimmed[^6] is '+' or '-' && trimmed[^3] == ':');
-        return hasZone
-            ? dto.ToUniversalTime()
-            : new DateTimeOffset(DateTime.SpecifyKind(dto.DateTime, DateTimeKind.Utc));
+        return dto.ToUniversalTime();
     }
 
     private static bool IsNamespaceDeclaration(string prefix, string localName) =>
