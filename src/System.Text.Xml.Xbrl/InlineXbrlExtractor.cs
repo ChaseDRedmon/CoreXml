@@ -334,7 +334,7 @@ public static class InlineXbrlExtractor
         if (escapeMarkup)
         {
             // Collect serialized inner markup fragment (omitting any ix:exclude subtrees).
-            using var buffer = new XmlPooledBufferWriter(256);
+            using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: false, maxBytes: limits.MaxDocumentBytes);
             var writerOptions = new XmlWriterOptions
             {
                 FragmentMode = true,
@@ -354,8 +354,20 @@ public static class InlineXbrlExtractor
                 writer.AddInheritedNamespace(nsView.Prefix, nsView.NamespaceUri);
             }
 
-            AppendInnerMarkupExcluding(element, writer, activeNamespaces);
-            writer.Complete();
+            try
+            {
+                AppendInnerMarkupExcluding(element, writer, activeNamespaces);
+                writer.Complete();
+            }
+            catch (Exception ex) when (IsWriterByteQuotaExceeded(ex))
+            {
+                throw new XbrlException(
+                    XbrlFailureKind.LimitExceeded,
+                    "STX_XBRL_DOC_TOO_LARGE",
+                    string.Create(CultureInfo.InvariantCulture, $"Escaped iXBRL content exceeds MaxDocumentBytes ({limits.MaxDocumentBytes})."),
+                    ex);
+            }
+
             return Encoding.UTF8.GetString(buffer.WrittenSpan);
         }
 
@@ -363,6 +375,15 @@ public static class InlineXbrlExtractor
         AppendTextExcluding(element, sb);
         return sb.ToString();
     }
+
+    private static bool IsWriterByteQuotaExceeded(Exception ex) =>
+        ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.MaxSizeExceeded } ||
+        (ex is InvalidOperationException && ex.Message is
+            "Document byte quota exceeded." or
+            "Raw XML document byte quota exceeded." or
+            "Attribute value byte quota exceeded." or
+            "Attribute element byte quota exceeded." or
+            "Pending start tag byte quota exceeded.");
 
     private static void AppendTextExcluding(XmlElementView element, StringBuilder sb)
     {

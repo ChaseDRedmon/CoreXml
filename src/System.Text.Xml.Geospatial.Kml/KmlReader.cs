@@ -46,14 +46,14 @@ public sealed class KmlReader : IDisposable
         _state = new Utf8XmlReaderState(_readerOptions);
     }
 
-    private static Utf8XmlReaderOptions CreateReaderOptions(KmlOptions options) =>
+    private static Utf8XmlReaderOptions CreateReaderOptions(KmlOptions options, bool skipTrivia = true) =>
         new()
         {
             MaxDepth = options.MaxDepth,
             MaxAttributes = options.MaxAttributes,
-            SkipComments = true,
-            SkipProcessingInstructions = true,
-            SkipWhitespace = true,
+            SkipComments = skipTrivia,
+            SkipProcessingInstructions = skipTrivia,
+            SkipWhitespace = skipTrivia,
         };
 
     /// <summary>Reads a KML document from UTF-8 bytes directly over <see cref="Utf8XmlReader"/>.</summary>
@@ -61,7 +61,7 @@ public sealed class KmlReader : IDisposable
     {
         KmlOptions effective = options ?? KmlOptions.Default;
         effective.Validate();
-        Utf8XmlReaderOptions readerOptions = CreateReaderOptions(effective);
+        Utf8XmlReaderOptions readerOptions = CreateReaderOptions(effective, skipTrivia: false);
         using var namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
         var pendingAttrs = new List<PendingAttr>(8);
         var state = new Utf8XmlReaderState(readerOptions);
@@ -977,12 +977,23 @@ public sealed class KmlReader : IDisposable
             var reader = new Utf8XmlReader(remaining, isFinalBlock: true, _state);
             try
             {
-                if (reader.Read())
+                long prevConsumed = 0;
+                while (reader.Read())
                 {
+                    long consumedNow = reader.BytesConsumed;
+                    if (consumedNow - prevConsumed > MaxSingleTokenBytes)
+                        throw new KmlException(KmlFailureKind.LimitExceeded, "Single XML token exceeded maximum buffer size (16 MiB).");
+
+                    XmlTokenType tokenType = reader.TokenType;
+                    if (tokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.Whitespace)
+                    {
+                        prevConsumed = consumedNow;
+                        continue;
+                    }
+
                     int tokenBase = _spanOffset;
-                    int consumed = (int)reader.BytesConsumed;
                     _state = reader.CurrentState;
-                    _tokenType = reader.TokenType;
+                    _tokenType = tokenType;
                     _currentDepth = reader.CurrentDepth;
                     _valueIsEscaped = reader.ValueIsEscaped;
                     _localStart = reader.TryGetLocalNameRange(out int localRel, out _localLength) && _localLength > 0 ? tokenBase + localRel : 0;
@@ -990,7 +1001,7 @@ public sealed class KmlReader : IDisposable
                     _valueStart = reader.TryGetValueRange(out int valueRel, out _valueLength) && _valueLength > 0 ? tokenBase + valueRel : 0;
                     if (_localLength > MaxSingleTokenBytes || _prefixLength > MaxSingleTokenBytes || _valueLength > MaxSingleTokenBytes)
                         throw new KmlException(KmlFailureKind.LimitExceeded, "Single XML token exceeded maximum buffer size (16 MiB).");
-                    _spanOffset += consumed;
+                    _spanOffset += (int)consumedNow;
                     return true;
                 }
             }

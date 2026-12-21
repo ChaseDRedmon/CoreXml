@@ -195,4 +195,39 @@ public sealed class InlineXbrlExtractorTests
             """<div xmlns:custom="urn:custom" class="a&amp;&quot;b&quot;"><custom:tag>hi &lt;world&gt; &amp; &lt;raw&gt;</custom:tag><br/></div><span xmlns="">plain</span>""",
             fact.RawValue);
     }
+
+    [Fact]
+    public void Extract_EscapedDenseAngleBracketsNearMaxDocumentBytes_ThrowsLimitExceeded()
+    {
+        string denseAngleBrackets = new string('<', 200) + new string('>', 200);
+        string ixbrl = $$"""
+            <html xmlns="http://www.w3.org/1999/xhtml"
+                  xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+                  xmlns:xbrli="http://www.xbrl.org/2003/instance"
+                  xmlns:eg="urn:stx:eg"
+                  xml:lang="en">
+              <body>
+                <ix:header><ix:resources>
+                  <xbrli:context id="c1"><xbrli:entity><xbrli:identifier scheme="s">1</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2025-01-01</xbrli:instant></xbrli:period></xbrli:context>
+                </ix:resources></ix:header>
+                <ix:nonNumeric id="f_dense" name="eg:Dense" contextRef="c1" escape="true"><![CDATA[{{denseAngleBrackets}}]]></ix:nonNumeric>
+              </body>
+            </html>
+            """;
+
+        int rawBytes = System.Text.Encoding.UTF8.GetByteCount(ixbrl);
+        // Raw input fits comfortably under MaxDocumentBytes, while 4x &lt;/&gt; escaping expands beyond it.
+        var tightLimits = new XbrlLimits { MaxDocumentBytes = rawBytes + 64 };
+        XbrlException ex = Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(ixbrl, tightLimits));
+        Assert.Equal(XbrlFailureKind.LimitExceeded, ex.FailureKind);
+
+        // With sufficient budget for the escaped fragment, extraction succeeds cleanly.
+        var generousLimits = new XbrlLimits { MaxDocumentBytes = rawBytes + 2048 };
+        XbrlInstance ok = InlineXbrlExtractor.Extract(ixbrl, generousLimits);
+        XbrlFact fact = Assert.Single(ok.Facts);
+        Assert.True(fact.IsEscaped);
+        Assert.Equal(400 * 4, fact.RawValue.Length);
+        Assert.StartsWith("&lt;&lt;", fact.RawValue, StringComparison.Ordinal);
+        Assert.EndsWith("&gt;&gt;", fact.RawValue, StringComparison.Ordinal);
+    }
 }

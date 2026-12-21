@@ -347,6 +347,166 @@ public sealed class KmlKmzTests
         Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(string.Empty)).FailureKind);
     }
 
+    private sealed class FaultingWriteStream(bool throwOnWrite = false, bool throwOnFlush = false) : Stream
+    {
+        public int WriteCalls { get; private set; }
+        public int FlushCalls { get; private set; }
+        public int DisposeCalls { get; private set; }
+        public bool Disposed => DisposeCalls > 0;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => !Disposed;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override void Flush()
+        {
+            FlushCalls++;
+            if (throwOnFlush)
+                throw new IOException("Simulated flush failure.");
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            WriteCalls++;
+            if (throwOnWrite)
+                throw new IOException("Simulated write failure.");
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                DisposeCalls++;
+            base.Dispose(disposing);
+        }
+    }
+
+    [Fact]
+    public void KmlWriter_InvalidOptionsAndFaultingFlushOrWrite_CleansUpStreamAndIsIdempotent()
+    {
+        using (var stream = new FaultingWriteStream())
+        {
+            Assert.Throws<InvalidOperationException>(() => new KmlWriter(stream, new KmlOptions { MaxDepth = 0 }, leaveOpen: false));
+            Assert.Throws<InvalidOperationException>(() => new KmlWriter(stream, new KmlOptions { MaxDocumentBytes = 0 }, leaveOpen: false));
+            Assert.Equal(0, stream.WriteCalls);
+            Assert.Equal(0, stream.FlushCalls);
+            Assert.False(stream.Disposed);
+        }
+
+        var doc = new KmlDocument
+        {
+            Feature = new KmlPlacemark
+            {
+                Name = "FaultTest",
+                Geometry = new KmlPoint { Coordinate = new KmlCoordinate(-122.0, 45.0) },
+            },
+        };
+
+        // Flush throws IOException with leaveOpen: false -> closes stream and double-dispose is idempotent.
+        using (var ownedFlush = new FaultingWriteStream(throwOnFlush: true))
+        {
+            var writer = new KmlWriter(ownedFlush, leaveOpen: false);
+            Assert.Throws<IOException>(() => writer.WriteDocument(doc));
+            writer.Dispose();
+            Assert.True(ownedFlush.Disposed);
+            Assert.Equal(1, ownedFlush.DisposeCalls);
+            writer.Dispose();
+            Assert.Equal(1, ownedFlush.DisposeCalls);
+        }
+
+        using (var staticFlush = new FaultingWriteStream(throwOnFlush: true))
+        {
+            Assert.Throws<IOException>(() => KmlWriter.Write(staticFlush, doc, leaveOpen: false));
+            Assert.True(staticFlush.Disposed);
+            Assert.Equal(1, staticFlush.DisposeCalls);
+        }
+
+        using (var borrowedFlush = new FaultingWriteStream(throwOnFlush: true))
+        {
+            Assert.Throws<IOException>(() => KmlWriter.Write(borrowedFlush, doc, leaveOpen: true));
+            Assert.False(borrowedFlush.Disposed);
+            Assert.Equal(0, borrowedFlush.DisposeCalls);
+        }
+
+        // Write throws IOException with leaveOpen: false -> still returns pooled buffer and closes stream.
+        using (var ownedWrite = new FaultingWriteStream(throwOnWrite: true))
+        {
+            var writer = new KmlWriter(ownedWrite, leaveOpen: false);
+            Assert.Throws<IOException>(() => writer.WriteDocument(doc));
+            Assert.Throws<IOException>(() => writer.Dispose());
+            Assert.True(ownedWrite.Disposed);
+            Assert.Equal(1, ownedWrite.DisposeCalls);
+            writer.Dispose();
+            Assert.Equal(1, ownedWrite.DisposeCalls);
+        }
+
+        using (var borrowedWrite = new FaultingWriteStream(throwOnWrite: true))
+        {
+            Assert.Throws<IOException>(() => KmlWriter.Write(borrowedWrite, doc, leaveOpen: true));
+            Assert.False(borrowedWrite.Disposed);
+            Assert.Equal(0, borrowedWrite.DisposeCalls);
+        }
+    }
+
+    [Fact]
+    public void KmlReader_SpanAndStream_EnforceMaxSingleTokenBytesParity()
+    {
+        const int maxTokenBytes = 16 * 1024 * 1024;
+        const string rootSelfClosing = "<kml xmlns=\"http://www.opengis.net/kml/2.2\"/>";
+
+        static byte[] BuildPayload(ReadOnlySpan<byte> prefix, byte fill, int fillCount, ReadOnlySpan<byte> suffix)
+        {
+            byte[] data = new byte[prefix.Length + fillCount + suffix.Length];
+            prefix.CopyTo(data);
+            data.AsSpan(prefix.Length, fillCount).Fill(fill);
+            suffix.CopyTo(data.AsSpan(prefix.Length + fillCount));
+            return data;
+        }
+
+        static void AssertSpanAndStreamRejectLimit(byte[] payload)
+        {
+            KmlException spanEx = Assert.Throws<KmlException>(() => KmlReader.Read(payload.AsSpan()));
+            Assert.Equal(KmlFailureKind.LimitExceeded, spanEx.FailureKind);
+
+            using var ms = new MemoryStream(payload, writable: false);
+            KmlException streamEx = Assert.Throws<KmlException>(() => KmlReader.Read(ms));
+            Assert.Equal(KmlFailureKind.LimitExceeded, streamEx.FailureKind);
+        }
+
+        // 1. Oversized comment (> 16 MiB)
+        AssertSpanAndStreamRejectLimit(BuildPayload("<!--"u8, (byte)'c', maxTokenBytes, Encoding.UTF8.GetBytes("-->" + rootSelfClosing)));
+
+        // 2. Oversized processing instruction (> 16 MiB)
+        AssertSpanAndStreamRejectLimit(BuildPayload("<?pi "u8, (byte)'p', maxTokenBytes, Encoding.UTF8.GetBytes("?>" + rootSelfClosing)));
+
+        // 3. Multi-attribute start tag where value length <= 16 MiB but full attribute token exceeds 16 MiB
+        AssertSpanAndStreamRejectLimit(BuildPayload("<kml xmlns=\"http://www.opengis.net/kml/2.2\" a=\""u8, (byte)'v', maxTokenBytes - 2, "\" b=\"2\"/>"u8));
+
+        // 4. Multi-attribute start tag with > 16 MiB inter-attribute whitespace (tiny attribute names/values)
+        AssertSpanAndStreamRejectLimit(BuildPayload("<kml xmlns=\"http://www.opengis.net/kml/2.2\" a=\"1\""u8, (byte)' ', maxTokenBytes, "b=\"2\"/>"u8));
+
+        // 5. Two consecutive 9 MiB comments (each <= 16 MiB, combined 18 MiB) must succeed on both span and stream paths
+        const int nineMiB = 9 * 1024 * 1024;
+        byte[] twoComments = new byte[4 + nineMiB + 3 + 4 + nineMiB + 3 + rootSelfClosing.Length];
+        int pos = 0;
+        "<!--"u8.CopyTo(twoComments.AsSpan(pos)); pos += 4;
+        twoComments.AsSpan(pos, nineMiB).Fill((byte)'a'); pos += nineMiB;
+        "-->"u8.CopyTo(twoComments.AsSpan(pos)); pos += 3;
+        "<!--"u8.CopyTo(twoComments.AsSpan(pos)); pos += 4;
+        twoComments.AsSpan(pos, nineMiB).Fill((byte)'b'); pos += nineMiB;
+        "-->"u8.CopyTo(twoComments.AsSpan(pos)); pos += 3;
+        Encoding.UTF8.GetBytes(rootSelfClosing).CopyTo(twoComments.AsSpan(pos));
+
+        Assert.NotNull(KmlReader.Read(twoComments.AsSpan()));
+        using var twoCommentsStream = new MemoryStream(twoComments, writable: false);
+        Assert.NotNull(KmlReader.Read(twoCommentsStream));
+    }
+
     private static MemoryStream CreateZip(params (string Name, byte[] Data, uint ExternalAttributes)[] entries)
     {
         var ms = new MemoryStream();

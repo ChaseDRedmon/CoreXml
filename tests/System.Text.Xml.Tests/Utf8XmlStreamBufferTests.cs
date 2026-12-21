@@ -218,32 +218,60 @@ public sealed class Utf8XmlStreamBufferTests
         Assert.False(buffer.IsEndOfStream);
     }
 
+    private sealed class TrackingArrayPool : ArrayPool<byte>
+    {
+        private readonly ArrayPool<byte> _inner = Create(maxArrayLength: 64 * 1024, maxArraysPerBucket: 8);
+        public List<(byte[] Buffer, bool ClearArray)> Returns { get; } = [];
+
+        public override byte[] Rent(int minimumLength) => _inner.Rent(minimumLength);
+
+        public override void Return(byte[] array, bool clearArray = false)
+        {
+            _inner.Return(array, clearArray);
+            Returns.Add((array, clearArray));
+        }
+    }
+
     [Fact]
     public void ZeroBuffersOnDispose_ClearsRentedBufferOnReturn()
     {
-        // Use a dedicated large bucket (512 KiB) so TLS re-rent immediately observes the returned array.
-        const int size = 512 * 1024;
-        byte[] payload = new byte[size];
+        const int initialSize = 1024;
+        const int maxSize = 2048;
+        byte[] payload = new byte[maxSize];
         Array.Fill(payload, (byte)'S');
 
-        using var stream = new MemoryStream(payload, writable: false);
-        using (var buffer = new Utf8XmlStreamBuffer(stream, initialBufferSize: size, maxBufferBytes: size, zeroBuffersOnDispose: true))
+        var zeroingPool = new TrackingArrayPool();
+        using (var stream = new MemoryStream(payload, writable: false))
+        using (var buffer = new Utf8XmlStreamBuffer(stream, zeroingPool, initialBufferSize: initialSize, maxBufferBytes: maxSize, zeroBuffersOnDispose: true))
         {
             Assert.True(buffer.ZeroBuffersOnDispose);
-            Assert.True(buffer.TryFill(size));
+            Assert.True(buffer.TryFill(initialSize));
             Assert.Equal((byte)'S', buffer.Buffer[0]);
             Assert.Equal((byte)'S', buffer.Buffer[^1]);
+
+            // Trigger buffer growth so the replaced initial buffer is returned with clearArray: true.
+            Assert.True(buffer.TryFill(maxSize));
+            Assert.Equal(maxSize, buffer.Buffer.Length);
         }
 
-        byte[] rented = ArrayPool<byte>.Shared.Rent(size);
-        try
+        Assert.Equal(2, zeroingPool.Returns.Count);
+        foreach ((byte[] returned, bool clearArray) in zeroingPool.Returns)
         {
-            Assert.Equal(-1, rented.AsSpan().IndexOfAnyExcept((byte)0));
+            Assert.True(clearArray);
+            Assert.Equal(-1, returned.AsSpan().IndexOfAnyExcept((byte)0));
         }
-        finally
+
+        // Verify zeroBuffersOnDispose: false passes clearArray: false on return.
+        var nonZeroingPool = new TrackingArrayPool();
+        using (var stream = new MemoryStream(payload, writable: false))
+        using (var buffer = new Utf8XmlStreamBuffer(stream, nonZeroingPool, initialBufferSize: initialSize, maxBufferBytes: initialSize, zeroBuffersOnDispose: false))
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            Assert.False(buffer.ZeroBuffersOnDispose);
+            Assert.True(buffer.TryFill(initialSize));
         }
+
+        Assert.Single(nonZeroingPool.Returns);
+        Assert.False(nonZeroingPool.Returns[0].ClearArray);
     }
 
     [Theory]
