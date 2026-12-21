@@ -219,8 +219,9 @@ public sealed class SvgSanitizer
             LexicalMode = !_stripComments || !_stripProcessingInstructions,
             MaxDepth = _maxDepth,
             MaxNameLength = 4096,
-            // Allow room for normalized xmlns and xmlns:xlink declarations added by the sanitizer.
-            MaxAttributes = _maxAttributes > int.MaxValue - 2 ? int.MaxValue - 2 : _maxAttributes + 2,
+            MaxAttributes = Math.Min(_maxAttributes, int.MaxValue - 1),
+            // Dedicated sub-quota for normalized xmlns and xmlns:xlink declarations added by the sanitizer.
+            MaxNamespaceDeclarations = 2,
             MaxDocumentBytes = Math.Max((long)_maxInputBytes * 2L, 65536L),
         };
 
@@ -233,7 +234,9 @@ public sealed class SvgSanitizer
         int strippedCss = 0;
 
         var useGraph = new SvgUseGraphValidator();
-        using var nsResolver = new Utf8XmlNamespaceResolver(maxBindings: Math.Max(_maxAttributes * 2, 128), XmlVersion.Xml10);
+        using var nsResolver = new Utf8XmlNamespaceResolver(
+            maxBindings: (int)Math.Min(int.MaxValue, Math.Max((long)_maxAttributes * 2L, 128L)),
+            XmlVersion.Xml10);
         using var startTag = new Utf8XmlStartTag(initialByteCapacity: 512, initialAttributeCapacity: 16, maxBytes: Math.Max(_maxInputBytes, 4096));
         using var writer = new Utf8XmlWriter(output, writerOptions);
 

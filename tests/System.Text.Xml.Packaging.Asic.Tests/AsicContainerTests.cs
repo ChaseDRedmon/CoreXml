@@ -1221,6 +1221,28 @@ public sealed class AsicContainerTests
         return ms.ToArray();
     }
 
+    [Fact]
+    public void AsicSignaturesXmlCodec_ExtractStandalone_InheritedNamespaceWithSpecialChars_EscapedViaUtf8XmlWriter()
+    {
+        byte[] wrapper = Encoding.UTF8.GetBytes(
+            """<?xml version="1.0" encoding="utf-8"?><asic:XAdESSignatures xmlns:asic="http://uri.etsi.org/02918/v1.2.1#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:ext="urn:example:a&amp;b&gt;c"><ds:Signature Id="S1"><ds:Object><ext:Meta>ok</ext:Meta></ds:Object></ds:Signature></asic:XAdESSignatures>""");
+
+        IReadOnlyList<ReadOnlyMemory<byte>> extracted = AsicSignaturesXmlCodec.ExtractSignatures(
+            wrapper,
+            AsicConstants.DefaultSignaturesEntryPath,
+            AsicLimits.Default);
+
+        ReadOnlyMemory<byte> sigBytes = Assert.Single(extracted);
+        string sigXml = Encoding.UTF8.GetString(sigBytes.Span);
+        Assert.Contains("xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"", sigXml, StringComparison.Ordinal);
+        Assert.Contains("xmlns:ext=\"urn:example:a&amp;b&gt;c\"", sigXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("xmlns:asic=", sigXml, StringComparison.Ordinal);
+
+        using var doc = System.Text.Xml.Dom.XmlDocument.Parse(sigBytes.Span);
+        Assert.Equal("Signature", doc.RootElement.LocalName);
+        Assert.Equal("http://www.w3.org/2000/09/xmldsig#", doc.RootElement.NamespaceUri);
+    }
+
     private static uint ComputeCrc32(ReadOnlySpan<byte> data)
     {
         uint crc = 0xFFFFFFFFu;

@@ -421,6 +421,134 @@ public sealed class S1bZipAdoptionsTests
         }
     }
 
+    [Fact]
+    public async Task PartWriter_SyncAndAsyncDispose_CompleteWithoutSyncOverAsync()
+    {
+        // 1. Sync writes + sync Flush + sync Dispose
+        using var msSync = new MemoryStream();
+        using (var pkg = XmlZipPackageWriter.Create(msSync, leaveOpen: true))
+        {
+            using (XmlZipXmlPartWriter xml = pkg.OpenXmlWriter("sync-dispose.xml"))
+            {
+                xml.StartElement("root");
+                xml.Attribute("mode", "sync");
+                xml.Flush();
+                xml.Text("hello");
+                xml.EndElement();
+            }
+
+            // 2. Sync writes + async DisposeAsync (no explicit CompleteAsync)
+            await using (XmlZipXmlPartWriter xml = pkg.OpenXmlWriter("sync-dispose-async.xml"))
+            {
+                xml.StartElement("root");
+                xml.Attribute("mode", "sync-async-dispose");
+                xml.EndElement();
+            }
+
+            // 3. Async writes + async FlushAsync + async DisposeAsync (no explicit CompleteAsync)
+            await using (XmlZipXmlPartWriter xml = pkg.OpenXmlWriter("async-dispose-async.xml"))
+            {
+                await xml.StartElementAsync("root");
+                await xml.AttributeAsync("mode", "async");
+                await xml.FlushAsync();
+                await xml.TextAsync("world");
+                await xml.EndElementAsync();
+            }
+        }
+
+        msSync.Position = 0;
+        using (var reader = XmlZipPackageReader.Open(msSync, leaveOpen: true))
+        {
+            Assert.Equal("<root mode=\"sync\">hello</root>", Encoding.UTF8.GetString(reader.ReadEntryBytes("sync-dispose.xml")));
+            Assert.Equal("<root mode=\"sync-async-dispose\"/>", Encoding.UTF8.GetString(reader.ReadEntryBytes("sync-dispose-async.xml")));
+            Assert.Equal("<root mode=\"async\">world</root>", Encoding.UTF8.GetString(reader.ReadEntryBytes("async-dispose-async.xml")));
+        }
+
+        // 4. Async writes + sync Flush() + sync Complete() + sync Dispose() on a stream that forbids FlushAsync
+        // during synchronous calls — proving zero sync-over-async on Flush/Complete/Dispose.
+        using var backing = new MemoryStream();
+        using var noAsyncFlush = new RejectFlushAsyncStream(backing);
+        using (var pkg = XmlZipPackageWriter.Create(noAsyncFlush, leaveOpen: true))
+        {
+            using (XmlZipXmlPartWriter xml = pkg.OpenXmlWriter("async-sync-complete-dispose.xml"))
+            {
+                await xml.StartElementAsync("doc");
+                await xml.TextAsync("explicit-complete");
+                await xml.EndElementAsync();
+                noAsyncFlush.RejectFlushAsync = true;
+                xml.Flush();
+                xml.Complete();
+                noAsyncFlush.RejectFlushAsync = false;
+            }
+
+            using (XmlZipXmlPartWriter xml = pkg.OpenXmlWriter("async-sync-dispose-only.xml"))
+            {
+                await xml.StartElementAsync("doc");
+                await xml.TextAsync("dispose-completes");
+                await xml.EndElementAsync();
+                noAsyncFlush.RejectFlushAsync = true;
+            }
+            noAsyncFlush.RejectFlushAsync = false;
+        }
+
+        backing.Position = 0;
+        using (var reader = XmlZipPackageReader.Open(backing, leaveOpen: true))
+        {
+            Assert.Equal("<doc>explicit-complete</doc>", Encoding.UTF8.GetString(reader.ReadEntryBytes("async-sync-complete-dispose.xml")));
+            Assert.Equal("<doc>dispose-completes</doc>", Encoding.UTF8.GetString(reader.ReadEntryBytes("async-sync-dispose-only.xml")));
+        }
+    }
+
+    [Fact]
+    public async Task PartWriter_UnclosedAsyncElement_SyncAndAsyncDispose_ThrowsAndReleasesEntry()
+    {
+        using var ms = new MemoryStream();
+        using var pkg = XmlZipPackageWriter.Create(ms, leaveOpen: true);
+
+        XmlZipXmlPartWriter syncDisposed = pkg.OpenXmlWriter("unclosed-sync.xml");
+        await syncDisposed.StartElementAsync("unclosed");
+        Assert.Throws<InvalidOperationException>(() => syncDisposed.Dispose());
+
+        // Entry stream was cleanly released in finally, so opening the next entry succeeds.
+        XmlZipXmlPartWriter asyncDisposed = pkg.OpenXmlWriter("unclosed-async.xml");
+        await asyncDisposed.StartElementAsync("unclosed");
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await asyncDisposed.DisposeAsync());
+
+        // Subsequent valid entry still succeeds and package finishes cleanly.
+        using (XmlZipXmlPartWriter valid = pkg.OpenXmlWriter("valid.xml"))
+        {
+            valid.StartElement("ok");
+            valid.EndElement();
+        }
+
+        pkg.Finish();
+        ms.Position = 0;
+        using var reader = XmlZipPackageReader.Open(ms, leaveOpen: true);
+        Assert.Equal("<ok/>", Encoding.UTF8.GetString(reader.ReadEntryBytes("valid.xml")));
+    }
+
+    private sealed class RejectFlushAsyncStream(Stream inner) : Stream
+    {
+        public bool RejectFlushAsync { get; set; }
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => inner.CanSeek;
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => inner.Position = value; }
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) =>
+            RejectFlushAsync
+                ? throw new InvalidOperationException("Sync-over-async detected: FlushAsync was called during a synchronous operation.")
+                : inner.FlushAsync(cancellationToken);
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => inner.SetLength(value);
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+        public override void Write(ReadOnlySpan<byte> buffer) => inner.Write(buffer);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            inner.WriteAsync(buffer, cancellationToken);
+    }
+
     private static byte[] BuildSingleEntryZip(string name, byte[] content, CompressionLevel level = CompressionLevel.Fastest)
     {
         using var ms = new MemoryStream();

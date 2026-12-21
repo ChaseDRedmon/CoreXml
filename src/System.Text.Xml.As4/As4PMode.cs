@@ -90,9 +90,9 @@ public sealed class As4Limits
         MaxInputBytes = MaxCryptoInputBytes,
         MaxDepth = MaxXmlDepth,
         MaxAttributesPerElement = MaxXmlAttributes,
-        MaxReferences = Math.Max(16, MaxAttachments + 4),
-        MaxEncryptedNodes = Math.Max(16, MaxAttachments + 2),
-        MaxExpandedCanonicalBytes = Math.Max(MaxEnvelopeBytes * 2, 1024 * 1024),
+        MaxReferences = (int)Math.Min(int.MaxValue, Math.Max(16L, (long)MaxAttachments + 4L)),
+        MaxEncryptedNodes = (int)Math.Min(int.MaxValue, Math.Max(16L, (long)MaxAttachments + 2L)),
+        MaxExpandedCanonicalBytes = (int)Math.Min(int.MaxValue, Math.Max((long)MaxEnvelopeBytes * 2L, 1024L * 1024L)),
     };
 }
 
