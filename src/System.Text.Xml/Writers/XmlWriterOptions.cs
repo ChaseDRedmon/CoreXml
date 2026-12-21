@@ -143,5 +143,15 @@ public struct XmlWriterOptions
     /// </summary>
     public bool FragmentMode { get; set; }
 
+    /// <summary>
+    /// Enables active-chunk sink buffering on <see cref="Utf8XmlWriter"/>. When <see langword="false"/> (the default),
+    /// every write advances the underlying <see cref="System.Buffers.IBufferWriter{T}"/> immediately with no
+    /// <see cref="Utf8XmlWriter.Flush()"/> call required. When <see langword="true"/>, the writer caches the active
+    /// chunk obtained via <see cref="System.Buffers.IBufferWriter{T}.GetMemory(int)"/> across token writes and commits
+    /// bytes when the chunk fills, when <see cref="Utf8XmlWriter.Flush()"/> is called, or when
+    /// <see cref="Utf8XmlWriter.Complete()"/> succeeds.
+    /// </summary>
+    public bool BufferedOutput { get; set; }
+
     internal readonly bool IsFourthEdition => XmlEditionPolicy.IsFourth(XmlEdition);
 }

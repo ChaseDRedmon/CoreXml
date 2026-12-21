@@ -805,6 +805,7 @@ System.Text.Xml.Utf8XmlWriter.AttributeUtf8(System.Text.Xml.XmlEncodedText name,
 System.Text.Xml.Utf8XmlWriter.AttributeUtf8(string! name, System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Utf8XmlWriter.Base64Value(System.ReadOnlySpan<byte> value) -> void
 System.Text.Xml.Utf8XmlWriter.BinHex(System.ReadOnlySpan<byte> value) -> void
+System.Text.Xml.Utf8XmlWriter.BytesPending.get -> int
 System.Text.Xml.Utf8XmlWriter.BytesWritten.get -> long
 System.Text.Xml.Utf8XmlWriter.CData(string! value) -> void
 System.Text.Xml.Utf8XmlWriter.CDataSections(string! value) -> void
@@ -813,6 +814,7 @@ System.Text.Xml.Utf8XmlWriter.Comment(string! value) -> void
 System.Text.Xml.Utf8XmlWriter.Complete() -> void
 System.Text.Xml.Utf8XmlWriter.DocumentWhitespace(string! value) -> void
 System.Text.Xml.Utf8XmlWriter.EndElement() -> void
+System.Text.Xml.Utf8XmlWriter.Flush() -> void
 System.Text.Xml.Utf8XmlWriter.FullEndElement() -> void
 System.Text.Xml.Utf8XmlWriter.PredefinedEntityReference(string! name) -> void
 System.Text.Xml.Utf8XmlWriter.ProcessingInstruction(string! target, string! value) -> void
@@ -1554,6 +1556,8 @@ System.Text.Xml.XmlAsyncSequenceMode.FramedDocuments = 1 -> System.Text.Xml.XmlA
 System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument = 0 -> System.Text.Xml.XmlAsyncSequenceMode
 System.Text.Xml.XmlWriterOptions
 System.Text.Xml.XmlWriterOptions.XmlWriterOptions() -> void
+System.Text.Xml.XmlWriterOptions.BufferedOutput.get -> bool
+System.Text.Xml.XmlWriterOptions.BufferedOutput.set -> void
 System.Text.Xml.XmlWriterOptions.LexicalMode.get -> bool
 System.Text.Xml.XmlWriterOptions.LexicalMode.set -> void
 System.Text.Xml.XmlWriterOptions.MaxAttributes.get -> int

@@ -186,7 +186,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _writer.Reset(_stage, options, _stage.Capacity);
+            _writer.Reset(_stage, options with { BufferedOutput = false }, _stage.Capacity);
             _destination = destination;
             _stage.Reset();
             Volatile.Write(ref _completedWriteBytes, 0);

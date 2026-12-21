@@ -47,6 +47,12 @@ public sealed class Utf8XmlWriter : IDisposable
     }
 
     private IBufferWriter<byte> _sink;
+    private bool _bufferedOutput;
+    private Memory<byte> _activeChunk;
+    private byte[]? _chunkArray;
+    private int _chunkOffset;
+    private int _chunkPos;
+    private int _chunkEnd;
     private bool _lexicalMode;
     private bool _fragmentMode;
     private bool _fourthEdition;
@@ -238,7 +244,7 @@ public sealed class Utf8XmlWriter : IDisposable
         : this(sink, options.MaxDepth, options.MaxNameLength, options.MaxAttributes, options.MaxDocumentBytes,
             options.NamespaceMode, options.LexicalMode, long.MaxValue, fourthEdition: options.IsFourthEdition,
             xml11: options.IsXml11, maxNamespaceDeclarations: options.MaxNamespaceDeclarations,
-            fragmentMode: options.FragmentMode)
+            fragmentMode: options.FragmentMode, bufferedOutput: options.BufferedOutput)
     {
     }
 
@@ -254,7 +260,7 @@ public sealed class Utf8XmlWriter : IDisposable
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
         long maxPendingTagBytes, bool spaceBeforeEmptyClose = false, bool deferAutomaticDeclarations = false,
         bool fourthEdition = false, string? flatChildLayout = null, bool xml11 = false,
-        int maxNamespaceDeclarations = 0, bool fragmentMode = false)
+        int maxNamespaceDeclarations = 0, bool fragmentMode = false, bool bufferedOutput = false)
     {
         if (fourthEdition && xml11)
             ThrowHelper.ThrowArgumentException("XML 1.1 cannot be combined with XML 1.0 Fourth Edition.", nameof(fourthEdition));
@@ -266,6 +272,7 @@ public sealed class Utf8XmlWriter : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(maxNamespaceDeclarations);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         _sink = sink;
+        _bufferedOutput = bufferedOutput;
         _lexicalMode = lexicalMode;
         _fragmentMode = fragmentMode;
         _fourthEdition = fourthEdition;
@@ -287,6 +294,25 @@ public sealed class Utf8XmlWriter : IDisposable
     }
 
     public long BytesWritten => _bytesWritten;
+
+    /// <summary>Gets the number of bytes buffered in the active sink chunk awaiting <see cref="Flush()"/> or <see cref="Complete()"/>.</summary>
+    public int BytesPending => _chunkPos - _chunkOffset;
+
+    /// <summary>
+    /// Advances the underlying sink by any bytes buffered in the active chunk when
+    /// <see cref="XmlWriterOptions.BufferedOutput"/> is enabled. No-op when no bytes are pending,
+    /// in default immediate-advance mode, or after <see cref="Complete()"/>.
+    /// </summary>
+    public void Flush()
+    {
+        EnsureNotDisposedOrReentering();
+        if (_faulted)
+            ThrowHelper.ThrowInvalidOperationException("The writer is faulted.");
+        if (_completed || _chunkPos == _chunkOffset)
+            return;
+        try { FlushActiveChunk(); }
+        catch { _faulted = true; ClearActiveChunk(); throw; }
+    }
 
     /// <summary>Resets internal writer state for reuse with the current destination sink and options.</summary>
     /// <remarks>The sink is borrowed and never flushed or cleared by <see cref="Reset()"/>. Clears completed or faulted state so the writer can start a fresh XML document.</remarks>
@@ -342,6 +368,7 @@ public sealed class Utf8XmlWriter : IDisposable
         _maxPendingTagBytes = maxPendingTagBytes;
         _lexicalMode = lexicalMode;
         _fragmentMode = options.FragmentMode;
+        _bufferedOutput = options.BufferedOutput;
 
         if (!namespaceMode)
         {
@@ -357,6 +384,7 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private void ResetStateCore()
     {
+        ClearActiveChunk();
         _elements.Clear();
         _elementNameArenaUsed = 0;
         _attributes?.Clear();
@@ -874,12 +902,9 @@ public sealed class Utf8XmlWriter : IDisposable
                     int total = 4 + nameUtf8.Length + valUtf8.Length;
                     if (total > _maxDocumentBytes - _bytesWritten)
                         ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
-                    _inSinkCallback = true;
-                    try
+                    if (_bufferedOutput)
                     {
-                        Span<byte> buf = _sink.GetSpan(total);
-                        if (buf.Length < total)
-                            ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+                        Span<byte> buf = AcquireBufferedSpan(total);
                         buf[0] = (byte)' ';
                         nameUtf8.CopyTo(buf[1..]);
                         int pos = 1 + nameUtf8.Length;
@@ -888,11 +913,31 @@ public sealed class Utf8XmlWriter : IDisposable
                         valUtf8.CopyTo(buf[pos..]);
                         pos += valUtf8.Length;
                         buf[pos++] = (byte)'"';
-                        _sink.Advance(total);
-                        _bytesWritten += total;
+                        CommitBuffered(total);
                         _bracketSuffix = 0;
                     }
-                    finally { _inSinkCallback = false; }
+                    else
+                    {
+                        _inSinkCallback = true;
+                        try
+                        {
+                            Span<byte> buf = _sink.GetSpan(total);
+                            if (buf.Length < total)
+                                ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+                            buf[0] = (byte)' ';
+                            nameUtf8.CopyTo(buf[1..]);
+                            int pos = 1 + nameUtf8.Length;
+                            buf[pos++] = (byte)'=';
+                            buf[pos++] = (byte)'"';
+                            valUtf8.CopyTo(buf[pos..]);
+                            pos += valUtf8.Length;
+                            buf[pos++] = (byte)'"';
+                            _sink.Advance(total);
+                            _bytesWritten += total;
+                            _bracketSuffix = 0;
+                        }
+                        finally { _inSinkCallback = false; }
+                    }
                 }
                 else
                 {
@@ -1555,6 +1600,15 @@ public sealed class Utf8XmlWriter : IDisposable
                 if (text.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
                     ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
                 CloseStart();
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(text.Length);
+                    Ascii.FromUtf16(text, dest, out _);
+                    CommitBuffered(text.Length);
+                    _bracketSuffix = text[^1] != ']' ? 0 : text.Length == 1
+                        ? Math.Min(2, _bracketSuffix + 1) : text[^2] == ']' ? 2 : 1;
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -1611,6 +1665,14 @@ public sealed class Utf8XmlWriter : IDisposable
             if (ascii.IsEmpty) return;
             if (ascii.Length > _maxDocumentBytes - _bytesWritten)
                 ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+            if (_bufferedOutput)
+            {
+                Span<byte> destination = AcquireBufferedSpan(ascii.Length);
+                ascii.CopyTo(destination);
+                CommitBuffered(ascii.Length);
+                _bracketSuffix = 0;
+                return;
+            }
             _inSinkCallback = true;
             try
             {
@@ -1659,6 +1721,14 @@ public sealed class Utf8XmlWriter : IDisposable
             const int MaxBytes = 16;
             if (_maxDocumentBytes - _bytesWritten >= MaxBytes)
             {
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(MaxBytes);
+                    Utf8Formatter.TryFormat(value, dest, out int written);
+                    CommitBuffered(written);
+                    _bracketSuffix = 0;
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -1692,6 +1762,14 @@ public sealed class Utf8XmlWriter : IDisposable
             const int MaxBytes = 24;
             if (_maxDocumentBytes - _bytesWritten >= MaxBytes)
             {
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(MaxBytes);
+                    Utf8Formatter.TryFormat(value, dest, out int written);
+                    CommitBuffered(written);
+                    _bracketSuffix = 0;
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -1732,6 +1810,19 @@ public sealed class Utf8XmlWriter : IDisposable
             if (_maxDocumentBytes - _bytesWritten >= MaxBytes)
             {
                 bool formatted;
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(MaxBytes);
+                    formatted = value.TryFormat(dest, out int written, "R", NumberFormatInfo.InvariantInfo);
+                    if (formatted)
+                    {
+                        CommitBuffered(written);
+                        _bracketSuffix = 0;
+                        return;
+                    }
+                    WriteValidatedText(Scalar.Format(value, typeof(double)).AsSpan());
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -1772,6 +1863,14 @@ public sealed class Utf8XmlWriter : IDisposable
             const int MaxBytes = 64;
             if (_maxDocumentBytes - _bytesWritten >= MaxBytes)
             {
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(MaxBytes);
+                    value.TryFormat(dest, out int written, default, NumberFormatInfo.InvariantInfo);
+                    CommitBuffered(written);
+                    _bracketSuffix = 0;
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -1805,6 +1904,14 @@ public sealed class Utf8XmlWriter : IDisposable
             const int MaxBytes = 36;
             if (_maxDocumentBytes - _bytesWritten >= MaxBytes)
             {
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(MaxBytes);
+                    Utf8Formatter.TryFormat(value, dest, out int written);
+                    CommitBuffered(written);
+                    _bracketSuffix = 0;
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -1838,6 +1945,14 @@ public sealed class Utf8XmlWriter : IDisposable
             const int MaxBytes = 64;
             if (_maxDocumentBytes - _bytesWritten >= MaxBytes)
             {
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(MaxBytes);
+                    int written = FastUtf8Buffer.FormatDateTime(dest, value);
+                    CommitBuffered(written);
+                    _bracketSuffix = 0;
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -1871,6 +1986,14 @@ public sealed class Utf8XmlWriter : IDisposable
             const int MaxBytes = 64;
             if (_maxDocumentBytes - _bytesWritten >= MaxBytes)
             {
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(MaxBytes);
+                    int written = FastUtf8Buffer.FormatDateTimeOffset(dest, value);
+                    CommitBuffered(written);
+                    _bracketSuffix = 0;
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -1897,6 +2020,14 @@ public sealed class Utf8XmlWriter : IDisposable
         if (ascii.IsEmpty) return;
         if (ascii.Length > _maxDocumentBytes - _bytesWritten)
             ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+        if (_bufferedOutput)
+        {
+            Span<byte> destination = AcquireBufferedSpan(ascii.Length);
+            ascii.CopyTo(destination);
+            CommitBuffered(ascii.Length);
+            _bracketSuffix = 0;
+            return;
+        }
         _inSinkCallback = true;
         try
         {
@@ -1993,6 +2124,36 @@ public sealed class Utf8XmlWriter : IDisposable
                 _bracketSuffix = 0;
                 return;
             }
+            if (_bufferedOutput)
+            {
+                Span<byte> destination = AcquireBufferedSpan((int)length);
+                destination[0] = (byte)'<';
+                local.CopyTo(destination[1..]);
+                destination = destination[(1 + local.Length)..];
+                destination[0] = (byte)' ';
+                attrLocal.CopyTo(destination[1..]);
+                destination = destination[(1 + attrLocal.Length)..];
+                destination[0] = (byte)'=';
+                destination[1] = (byte)'"';
+                destination = destination[2..];
+                if (escaped != value.Length)
+                {
+                    int index;
+                    while ((index = XmlEscapeScan.IndexOf(value, attribute: true)) >= 0)
+                    {
+                        value[..index].CopyTo(destination);
+                        ReadOnlySpan<byte> entity = EscapeEntity(value[index]);
+                        entity.CopyTo(destination[index..]);
+                        destination = destination[(index + entity.Length)..];
+                        value = value[(index + 1)..];
+                    }
+                }
+                value.CopyTo(destination);
+                close.CopyTo(destination[value.Length..]);
+                CommitBuffered((int)length);
+                _bracketSuffix = 0;
+                return;
+            }
             _inSinkCallback = true;
             try
             {
@@ -2080,6 +2241,23 @@ public sealed class Utf8XmlWriter : IDisposable
                     ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
             }
 
+            if (_bufferedOutput)
+            {
+                Span<byte> destination = AcquireBufferedSpan((int)length);
+                start.CopyTo(destination);
+                Span<byte> text = destination[start.Length..];
+                if (escape < 0) value.CopyTo(text);
+                else
+                {
+                    value[..escape].CopyTo(text);
+                    entity.CopyTo(text[escape..]);
+                    value[(escape + 1)..].CopyTo(text[(escape + entity.Length)..]);
+                }
+                end.CopyTo(destination[((int)length - end.Length)..]);
+                CommitBuffered((int)length);
+                _bracketSuffix = 0;
+                return;
+            }
             _inSinkCallback = true;
             try
             {
@@ -2122,6 +2300,16 @@ public sealed class Utf8XmlWriter : IDisposable
         long length = (long)start.Length + ascii.Length + end.Length;
         if (length > _maxDocumentBytes - _bytesWritten)
             ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+        if (_bufferedOutput)
+        {
+            Span<byte> dest = AcquireBufferedSpan((int)length);
+            start.CopyTo(dest);
+            ascii.CopyTo(dest[start.Length..]);
+            end.CopyTo(dest[(start.Length + ascii.Length)..]);
+            CommitBuffered((int)length);
+            _bracketSuffix = 0;
+            return;
+        }
         _inSinkCallback = true;
         try
         {
@@ -2160,6 +2348,16 @@ public sealed class Utf8XmlWriter : IDisposable
             int reserve = start.Length + maxValueBytes + end.Length;
             if (_maxDocumentBytes - _bytesWritten >= reserve)
             {
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(reserve);
+                    start.CopyTo(dest);
+                    int written = format(value, dest.Slice(start.Length, maxValueBytes));
+                    end.CopyTo(dest[(start.Length + written)..]);
+                    CommitBuffered(start.Length + written + end.Length);
+                    _bracketSuffix = 0;
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -2268,6 +2466,24 @@ public sealed class Utf8XmlWriter : IDisposable
             if (_maxDocumentBytes - _bytesWritten >= reserve)
             {
                 bool formatted;
+                if (_bufferedOutput)
+                {
+                    Span<byte> dest = AcquireBufferedSpan(reserve);
+                    formatted = value.TryFormat(dest.Slice(start.Length, MaxBytes), out int written, "R", NumberFormatInfo.InvariantInfo);
+                    if (formatted)
+                    {
+                        start.CopyTo(dest);
+                        end.CopyTo(dest[(start.Length + written)..]);
+                        CommitBuffered(start.Length + written + end.Length);
+                        _bracketSuffix = 0;
+                        return;
+                    }
+                    string fallbackText = Scalar.Format(value, typeof(double));
+                    StartElement(element.Name);
+                    Text(fallbackText);
+                    EndElement();
+                    return;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -2501,6 +2717,15 @@ public sealed class Utf8XmlWriter : IDisposable
     {
         if (chunk.Length > _maxDocumentBytes - _bytesWritten)
             ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+        if (_bufferedOutput)
+        {
+            Span<byte> destination = AcquireBufferedSpan(chunk.Length);
+            chunk.CopyTo(destination);
+            CommitBuffered(chunk.Length);
+            _bracketSuffix = chunk[^1] != (byte)']' ? 0 : chunk.Length == 1
+                ? Math.Min(2, _bracketSuffix + 1) : chunk[^2] == (byte)']' ? 2 : 1;
+            return;
+        }
         _inSinkCallback = true;
         try
         {
@@ -2558,6 +2783,15 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
                 else if (!Convert.TryToHexString(value[..length], scratch, out int written) || written != bytes)
                     ThrowHelper.ThrowInvalidOperationException("Hexadecimal formatting failed.");
+                if (_bufferedOutput)
+                {
+                    Span<byte> destination = AcquireBufferedSpan(bytes);
+                    scratch[..bytes].CopyTo(destination);
+                    CommitBuffered(bytes);
+                    _bracketSuffix = 0; // Both binary alphabets end outside the bracket suffix.
+                    value = value[length..];
+                    continue;
+                }
                 _inSinkCallback = true;
                 try
                 {
@@ -3032,6 +3266,17 @@ public sealed class Utf8XmlWriter : IDisposable
             int total = entry.Utf8ByteCount + 3;
             if (total > _maxDocumentBytes - _bytesWritten)
                 ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+            if (_bufferedOutput)
+            {
+                Span<byte> destination = AcquireBufferedSpan(total);
+                destination[0] = (byte)'<';
+                destination[1] = (byte)'/';
+                int pos = CopyElementNameUtf8(entry, destination, 2);
+                destination[pos++] = (byte)'>';
+                CommitBuffered(pos);
+                _bracketSuffix = 0;
+                return;
+            }
             _inSinkCallback = true;
             try
             {
@@ -3065,7 +3310,74 @@ public sealed class Utf8XmlWriter : IDisposable
             _faulted = true;
             ThrowHelper.ThrowInvalidOperationException("A complete root element is required.");
         }
+        if (_chunkPos > _chunkOffset)
+        {
+            try { FlushActiveChunk(); }
+            catch { _faulted = true; ClearActiveChunk(); throw; }
+        }
         _completed = true;
+    }
+
+    private void ClearActiveChunk()
+    {
+        _activeChunk = default;
+        _chunkArray = null;
+        _chunkOffset = 0;
+        _chunkPos = 0;
+        _chunkEnd = 0;
+    }
+
+    private void FlushActiveChunk()
+    {
+        int pending = _chunkPos - _chunkOffset;
+        ClearActiveChunk();
+        if (pending <= 0) return;
+        _inSinkCallback = true;
+        try { _sink.Advance(pending); }
+        finally { _inSinkCallback = false; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Span<byte> RefillBufferedChunk(int required)
+    {
+        FlushActiveChunk();
+        _inSinkCallback = true;
+        try
+        {
+            Memory<byte> mem = _sink.GetMemory(required);
+            if (mem.Length < required)
+                ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+            _activeChunk = mem;
+            if (MemoryMarshal.TryGetArray((ReadOnlyMemory<byte>)mem, out ArraySegment<byte> seg))
+            {
+                _chunkArray = seg.Array;
+                _chunkOffset = seg.Offset;
+                _chunkPos = seg.Offset;
+                _chunkEnd = seg.Offset + seg.Count;
+                return seg.AsSpan();
+            }
+            _chunkArray = null;
+            _chunkOffset = 0;
+            _chunkPos = 0;
+            _chunkEnd = mem.Length;
+            return mem.Span;
+        }
+        finally { _inSinkCallback = false; }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Span<byte> AcquireBufferedSpan(int required)
+    {
+        if (_chunkEnd - _chunkPos >= required)
+            return _chunkArray is { } arr ? arr.AsSpan(_chunkPos, _chunkEnd - _chunkPos) : _activeChunk.Span.Slice(_chunkPos);
+        return RefillBufferedChunk(required);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void CommitBuffered(int written)
+    {
+        _chunkPos += written;
+        _bytesWritten += written;
     }
 
     private void EnsureActive(bool declaration = false)
@@ -3082,9 +3394,19 @@ public sealed class Utf8XmlWriter : IDisposable
     {
         if (!_startOpen) return;
         if (_namespaceScope is not null)
+        {
             CommitStart(fullEnd, shortEnd: false, closeSuffix: ">"u8);
+        }
+        else if (_bufferedOutput && _bytesWritten < _maxDocumentBytes && _chunkEnd - _chunkPos >= 1 && _chunkArray is { } arr)
+        {
+            arr[_chunkPos++] = (byte)'>';
+            _bytesWritten++;
+            _bracketSuffix = 0;
+        }
         else
+        {
             WriteRawAscii(">"u8);
+        }
         _startOpen = false;
         ClearAttributeTracking();
     }
@@ -3118,6 +3440,54 @@ public sealed class Utf8XmlWriter : IDisposable
             int exactBytes = (int)wireTagBytes;
             if (exactBytes > _maxDocumentBytes - _bytesWritten)
                 ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+            if (_bufferedOutput)
+            {
+                Span<byte> destination = AcquireBufferedSpan(exactBytes);
+                int pos = 0;
+                destination[pos++] = (byte)'<';
+                pos = CopyElementNameUtf8(entry, destination, pos);
+                if (hasPending)
+                {
+                    if (!_deferAutomaticDeclarations)
+                    {
+                        var span = CollectionsMarshal.AsSpan(pending);
+                        for (int i = 0; i < span.Length; i++)
+                            pos = CopyPendingAttributeUtf8(in span[i], destination, pos);
+                    }
+                    else
+                    {
+                        if (_explicitAttributeOrder is { Count: > 0 } explicitOrder)
+                        {
+                            var span = CollectionsMarshal.AsSpan(pending);
+                            for (int i = 0; i < explicitOrder.Count; i++)
+                                pos = CopyPendingAttributeUtf8(in span[explicitOrder[i]], destination, pos);
+                            explicitOrder.Clear();
+                        }
+                        if (_automaticDeclarations is { Count: > 0 } autoDecls)
+                        {
+                            var span = CollectionsMarshal.AsSpan(pending);
+                            for (int i = span.Length - 1; i >= 0; i--)
+                            {
+                                if (autoDecls.ContainsKey(span[i].Name))
+                                    pos = CopyPendingAttributeUtf8(in span[i], destination, pos);
+                            }
+                            autoDecls.Clear();
+                        }
+                    }
+                    pending!.Clear();
+                    _pendingAttrArenaUsed = 0;
+                    _pendingRegularAttributeCount = 0;
+                    _pendingNamespaceDeclarationCount = 0;
+                }
+                closeSuffix.CopyTo(destination[pos..]);
+                pos += closeSuffix.Length;
+                CommitBuffered(pos);
+                _bracketSuffix = 0;
+                _pendingTagBytes = 0;
+                _pendingWireAttrBytes = 0;
+                _pendingHasPrefixedOrDeclAttr = false;
+                return;
+            }
             _inSinkCallback = true;
             try
             {
@@ -3344,6 +3714,15 @@ public sealed class Utf8XmlWriter : IDisposable
             int total = utf8Name.Length + 1;
             if (total > _maxDocumentBytes - _bytesWritten)
                 ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+            if (_bufferedOutput)
+            {
+                Span<byte> destination = AcquireBufferedSpan(total);
+                destination[0] = (byte)'<';
+                utf8Name.CopyTo(destination[1..]);
+                CommitBuffered(total);
+                _bracketSuffix = 0;
+                return;
+            }
             _inSinkCallback = true;
             try
             {
@@ -3368,6 +3747,29 @@ public sealed class Utf8XmlWriter : IDisposable
         int exactBytes = (int)(4L + utf8Name.Length + escapedBytes);
         if (exactBytes > _maxDocumentBytes - _bytesWritten)
             ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+        if (_bufferedOutput)
+        {
+            Span<byte> destination = AcquireBufferedSpan(exactBytes);
+            int pos = 0;
+            destination[pos++] = (byte)' ';
+            utf8Name.CopyTo(destination[pos..]);
+            pos += utf8Name.Length;
+            destination[pos++] = (byte)'=';
+            destination[pos++] = (byte)'"';
+            if (escapedBytes == utf8Value.Length)
+            {
+                utf8Value.CopyTo(destination[pos..]);
+                pos += utf8Value.Length;
+            }
+            else
+            {
+                pos = WriteEscapedUtf8AttributeToSpan(utf8Value, destination, pos);
+            }
+            destination[pos++] = (byte)'"';
+            CommitBuffered(pos);
+            _bracketSuffix = 0;
+            return;
+        }
         _inSinkCallback = true;
         try
         {
@@ -3404,6 +3806,16 @@ public sealed class Utf8XmlWriter : IDisposable
             int total = nameBytes + 1;
             if (total > _maxDocumentBytes - _bytesWritten)
                 ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+            if (_bufferedOutput)
+            {
+                Span<byte> destination = AcquireBufferedSpan(total);
+                destination[0] = (byte)'<';
+                if (isAscii) Ascii.FromUtf16(name, destination[1..], out _);
+                else System.Text.Unicode.Utf8.FromUtf16(name, destination[1..], out _, out _, replaceInvalidSequences: false);
+                CommitBuffered(total);
+                _bracketSuffix = 0;
+                return;
+            }
             _inSinkCallback = true;
             try
             {
@@ -3499,6 +3911,15 @@ public sealed class Utf8XmlWriter : IDisposable
         if (bytes.IsEmpty) return;
         if (bytes.Length > _maxDocumentBytes - _bytesWritten)
             ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+        if (_bufferedOutput)
+        {
+            Span<byte> destination = AcquireBufferedSpan(bytes.Length);
+            bytes.CopyTo(destination);
+            CommitBuffered(bytes.Length);
+            _bracketSuffix = bytes[^1] != (byte)']' ? 0 : bytes.Length == 1
+                ? Math.Min(2, _bracketSuffix + 1) : bytes[^2] == (byte)']' ? 2 : 1;
+            return;
+        }
         _inSinkCallback = true;
         try
         {
@@ -3913,24 +4334,40 @@ public sealed class Utf8XmlWriter : IDisposable
 
             ReadOnlySpan<char> chunk = value[..chunkLen];
             int narrowed;
-            _inSinkCallback = true;
-            try
+            if (_bufferedOutput)
             {
-                Span<byte> destination = _sink.GetSpan(chunkLen);
-                if (destination.Length < chunkLen)
-                    ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+                Span<byte> destination = AcquireBufferedSpan(chunkLen);
                 narrowed = attribute
                     ? XmlAsciiWrite.ValidateAndNarrowPlainAttribute(chunk, destination)
                     : XmlAsciiWrite.ValidateAndNarrowPlainText(chunk, destination);
                 if (narrowed > 0)
                 {
-                    _sink.Advance(narrowed);
-                    _bytesWritten += narrowed;
+                    CommitBuffered(narrowed);
                     _bracketSuffix = chunk[narrowed - 1] != ']' ? 0 : narrowed == 1
                         ? Math.Min(2, _bracketSuffix + 1) : chunk[narrowed - 2] == ']' ? 2 : 1;
                 }
             }
-            finally { _inSinkCallback = false; }
+            else
+            {
+                _inSinkCallback = true;
+                try
+                {
+                    Span<byte> destination = _sink.GetSpan(chunkLen);
+                    if (destination.Length < chunkLen)
+                        ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+                    narrowed = attribute
+                        ? XmlAsciiWrite.ValidateAndNarrowPlainAttribute(chunk, destination)
+                        : XmlAsciiWrite.ValidateAndNarrowPlainText(chunk, destination);
+                    if (narrowed > 0)
+                    {
+                        _sink.Advance(narrowed);
+                        _bytesWritten += narrowed;
+                        _bracketSuffix = chunk[narrowed - 1] != ']' ? 0 : narrowed == 1
+                            ? Math.Min(2, _bracketSuffix + 1) : chunk[narrowed - 2] == ']' ? 2 : 1;
+                    }
+                }
+                finally { _inSinkCallback = false; }
+            }
 
             value = value[narrowed..];
             if (value.IsEmpty)
@@ -4194,6 +4631,16 @@ public sealed class Utf8XmlWriter : IDisposable
             }
             if (length > _maxDocumentBytes - _bytesWritten)
                 ThrowHelper.ThrowXmlProcessingException("Document byte quota exceeded.", XmlProcessingFailureKind.MaxSizeExceeded);
+            if (_bufferedOutput)
+            {
+                Span<byte> destination = AcquireBufferedSpan(length);
+                Ascii.FromUtf16(run, destination, out _);
+                CommitBuffered(length);
+                _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
+                    ? Math.Min(2, _bracketSuffix + 1) : run[^2] == ']' ? 2 : 1;
+                value = value[length..];
+                continue;
+            }
             _inSinkCallback = true;
             try
             {
