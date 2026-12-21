@@ -243,14 +243,16 @@ internal static class StreamingTaxScanner
             state = reader.CurrentState;
             return (int)reader.BytesConsumed;
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            scanner.Diagnostics.Add("TAX-DTD-PROHIBITED", TaxDiagnosticSeverity.Error, baseOffset + reader.BytesConsumed, scanner.Depth, "/", ex.Message);
+            fatal = true;
+            state = reader.CurrentState;
+            return (int)reader.BytesConsumed;
+        }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            string msg = ex.Message;
-            string code = msg.Contains("DTD", StringComparison.OrdinalIgnoreCase) ||
-                          msg.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                ? "TAX-DTD-PROHIBITED"
-                : "XML-SYNTAX";
-            scanner.Diagnostics.Add(code, TaxDiagnosticSeverity.Error, baseOffset + reader.BytesConsumed, scanner.Depth, "/", msg);
+            scanner.Diagnostics.Add("XML-SYNTAX", TaxDiagnosticSeverity.Error, baseOffset + reader.BytesConsumed, scanner.Depth, "/", ex.Message);
             fatal = true;
             state = reader.CurrentState;
             return (int)reader.BytesConsumed;

@@ -121,7 +121,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         {
             var failure = new ParserFailure(ParserErrorCode.MalformedDocument, "Invalid UTF-8 byte sequence.", Location);
             throw normalizeParserFailures
-                ? new XmlProcessingException(failure.RawMessage, failure, failure.LineNumber, failure.LinePosition)
+                ? new XmlProcessingException(failure.RawMessage, failure.FailureKind, failure, failure.LineNumber, failure.LinePosition)
                 : failure;
         }
 
@@ -129,7 +129,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         {
             var failure = new ParserFailure(ParserErrorCode.DocumentLimit, "XML document character limit exceeded.", Location);
             throw normalizeParserFailures
-                ? new XmlProcessingException(failure.RawMessage, failure, failure.LineNumber, failure.LinePosition)
+                ? new XmlProcessingException(failure.RawMessage, failure.FailureKind, failure, failure.LineNumber, failure.LinePosition)
                 : failure;
         }
 
@@ -1232,7 +1232,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         _readState = CoreXmlReadState.Error;
         _failure ??= ExceptionDispatchInfo.Capture(
             _normalizeParserFailures && location is not null
-                ? new XmlProcessingException(location.RawMessage, location, location.LineNumber, location.LinePosition)
+                ? new XmlProcessingException(location.RawMessage, location.FailureKind, location, location.LineNumber, location.LinePosition)
                 : error);
     }
 

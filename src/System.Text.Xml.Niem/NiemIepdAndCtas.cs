@@ -461,13 +461,14 @@ public static class NiemConformanceTargetValidator
                 SkipProcessingInstructions = true,
             });
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            diagnostics.Add(new NiemDiagnostic("NIEM-DTD-PROHIBITED", NiemDiagnosticSeverity.Error, location, ex.Message));
+            return new NiemValidationResult(expectedVersion, [], diagnostics);
+        }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            string code = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase) ||
-                          ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                ? "NIEM-DTD-PROHIBITED"
-                : "NIEM-XML-SYNTAX";
-            diagnostics.Add(new NiemDiagnostic(code, NiemDiagnosticSeverity.Error, location, ex.Message));
+            diagnostics.Add(new NiemDiagnostic("NIEM-XML-SYNTAX", NiemDiagnosticSeverity.Error, location, ex.Message));
             return new NiemValidationResult(expectedVersion, [], diagnostics);
         }
 

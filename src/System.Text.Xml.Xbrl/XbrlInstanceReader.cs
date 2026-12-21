@@ -152,13 +152,12 @@ public static class XbrlInstanceReader
         {
             throw;
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new XbrlException(XbrlFailureKind.DtdProhibited, "STX_XBRL_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.", ex);
+        }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or XmlProcessingException)
         {
-            if (ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase) ||
-                ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new XbrlException(XbrlFailureKind.DtdProhibited, "STX_XBRL_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.", ex);
-            }
             throw new XbrlException(XbrlFailureKind.InvalidXml, "STX_XBRL_INVALID_XML", $"Failed to parse XBRL instance: {ex.Message}", ex);
         }
 

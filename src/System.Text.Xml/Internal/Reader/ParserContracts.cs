@@ -48,8 +48,20 @@ internal readonly record struct AttributeValuePart(string Value, UnresolvedEntit
 internal sealed class ParserFailure(ParserErrorCode code, string message, SourceLocation location, Exception? inner = null,
     UnresolvedEntityReference? unresolvedReference = null, bool? isInGeneralEntityReplacement = null,
     EntityBoundaryFailureReason? entityBoundaryReason = null)
-    : XmlProcessingException(message, inner, location.Line, location.Column)
+    : XmlProcessingException(message, MapFailureKind(code), inner, location.Line, location.Column)
 {
+    private static XmlProcessingFailureKind MapFailureKind(ParserErrorCode code) => code switch
+    {
+        ParserErrorCode.DtdProhibited => XmlProcessingFailureKind.DtdProhibited,
+        ParserErrorCode.ElementNestingLimit or
+        ParserErrorCode.ContentModelNestingLimit or
+        ParserErrorCode.EntityNestingLimit => XmlProcessingFailureKind.MaxDepthExceeded,
+        ParserErrorCode.DocumentLimit or
+        ParserErrorCode.EntityLimit or
+        ParserErrorCode.ValueChunkCapacity => XmlProcessingFailureKind.MaxSizeExceeded,
+        _ => XmlProcessingFailureKind.Unspecified,
+    };
+
     // Message already includes location; facades must not format it twice.
     internal string RawMessage { get; } = message;
     internal ParserErrorCode Code { get; } = code;

@@ -180,7 +180,7 @@ public sealed class NiemTests
         const string xxe = "<!DOCTYPE schema [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">&e;</xs:schema>";
         NiemValidationResult res = NiemConformanceTargetValidator.ValidateSchema(xxe);
         Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => d.Code is "NIEM-DTD-PROHIBITED" or "NIEM-XML-SYNTAX");
+        Assert.Contains(res.Diagnostics, d => string.Equals(d.Code, "NIEM-DTD-PROHIBITED", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -171,21 +171,17 @@ public static class DocBookAssemblyProcessor
         {
             expanded = XmlIncludeProcessor.ProcessToUtf8Bytes(utf8Xml, includeOptions);
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new PublishingException(PublishingFailureKind.DtdProhibited, $"DocBook XInclude processing failed: {ex.Message}", opts.BaseUri, ex);
+        }
         catch (XmlProcessingException ex)
         {
-            PublishingFailureKind fk = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                ? PublishingFailureKind.DtdProhibited
-                : PublishingFailureKind.InvalidXml;
-            throw new PublishingException(fk, $"DocBook XInclude processing failed: {ex.Message}", opts.BaseUri, ex);
+            throw new PublishingException(PublishingFailureKind.InvalidXml, $"DocBook XInclude processing failed: {ex.Message}", opts.BaseUri, ex);
         }
         catch (FormatException ex)
         {
-            PublishingFailureKind fk = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                ? PublishingFailureKind.DtdProhibited
-                : PublishingFailureKind.InvalidXml;
-            throw new PublishingException(fk, $"DocBook XInclude processing failed: {ex.Message}", opts.BaseUri, ex);
+            throw new PublishingException(PublishingFailureKind.InvalidXml, $"DocBook XInclude processing failed: {ex.Message}", opts.BaseUri, ex);
         }
         catch (InvalidOperationException ex)
         {

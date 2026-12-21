@@ -309,7 +309,7 @@ public sealed class EInvoicingTests
         const string xxe = "<!DOCTYPE Invoice [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><Invoice>&xxe;</Invoice>";
         EInvoicingValidationResult res = En16931Validator.Validate(xxe);
         Assert.False(res.IsValid);
-        Assert.Contains(res.Findings, f => f.RuleId is "XML-DTD-PROHIBITED" or "XML-SYNTAX");
+        Assert.Contains(res.Findings, f => string.Equals(f.RuleId, "XML-DTD-PROHIBITED", StringComparison.Ordinal));
     }
 
     [Fact]
