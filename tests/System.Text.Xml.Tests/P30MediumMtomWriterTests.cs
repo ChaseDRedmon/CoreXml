@@ -35,10 +35,11 @@ public sealed class P30MediumMtomWriterTests
 
         using var wire = new MemoryStream();
         string contentType;
+        byte[] rootXml;
         using (var writer = new XmlMtomPackageWriter(wire, startInfo: "application/soap+xml", boundary: boundary, leaveOpen: true))
         {
             string cid = writer.RegisterAttachment(payload, "application/octet-stream");
-            byte[] rootXml = BuildRootSoapXml(cid);
+            rootXml = BuildRootSoapXml(cid);
             if (asyncWrite)
             {
                 await using Stream root = await writer.OpenRootXmlStreamAsync();
@@ -60,6 +61,7 @@ public sealed class P30MediumMtomWriterTests
 
         wire.Position = 0;
         using XmlMtomPackageReader reader = XmlMtomPackageReader.Read(wire, contentType);
+        Assert.Equal(rootXml, reader.RootXmlBytes.ToArray());
         string readCid = Assert.Single(reader.AttachmentContentIds);
         Assert.True(reader.Resolver.TryOpenAttachment(readCid, out Stream? attStream));
         using (attStream!)
@@ -85,10 +87,11 @@ public sealed class P30MediumMtomWriterTests
         using var source = new MemoryStream(payload, writable: false);
         using var wire = new MemoryStream();
         string contentType;
+        byte[] rootXml;
         using (var writer = new XmlMtomPackageWriter(wire, startInfo: "application/soap+xml", boundary: boundary, leaveOpen: true))
         {
             string cid = writer.RegisterAttachment(source, "application/octet-stream");
-            byte[] rootXml = BuildRootSoapXml(cid);
+            rootXml = BuildRootSoapXml(cid);
             if (asyncWrite)
             {
                 await using Stream root = await writer.OpenRootXmlStreamAsync();
@@ -109,6 +112,7 @@ public sealed class P30MediumMtomWriterTests
 
         wire.Position = 0;
         using XmlMtomPackageReader reader = XmlMtomPackageReader.Read(wire, contentType);
+        Assert.Equal(rootXml, reader.RootXmlBytes.ToArray());
         string readCid = Assert.Single(reader.AttachmentContentIds);
         Assert.True(reader.Resolver.TryOpenAttachment(readCid, out Stream? attStream));
         using (attStream!)

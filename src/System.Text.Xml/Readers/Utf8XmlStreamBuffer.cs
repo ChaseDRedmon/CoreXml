@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO;
+using System.Runtime.CompilerServices;
 
 namespace System.Text.Xml;
 
@@ -9,17 +10,37 @@ namespace System.Text.Xml;
 /// </summary>
 public sealed class Utf8XmlStreamBuffer : IDisposable
 {
-    private readonly Stream _stream;
+    private readonly Stream? _stream;
     private readonly ArrayPool<byte> _pool;
     private readonly int _maxBufferBytes;
     private readonly bool _leaveOpen;
     private readonly bool _zeroBuffersOnDispose;
+    private ReadOnlyMemory<byte> _memory;
     private byte[]? _buffer;
     private int _offset;
     private int _count;
     private bool _eof;
     private bool _limitReached;
+    private bool _disposed;
     private long _bytesRead;
+
+    /// <summary>
+    /// Initializes a new <see cref="Utf8XmlStreamBuffer"/> backed directly by an existing
+    /// <see cref="ReadOnlyMemory{T}"/> buffer without copying or renting from <see cref="ArrayPool{T}.Shared"/>.
+    /// </summary>
+    /// <param name="memory">The contiguous UTF-8 byte buffer to expose.</param>
+    public Utf8XmlStreamBuffer(ReadOnlyMemory<byte> memory)
+    {
+        _stream = null;
+        _pool = ArrayPool<byte>.Shared;
+        _memory = memory;
+        _maxBufferBytes = Math.Max(1, memory.Length);
+        _leaveOpen = true;
+        _zeroBuffersOnDispose = false;
+        _count = memory.Length;
+        _eof = true;
+        _bytesRead = memory.Length;
+    }
 
     /// <summary>
     /// Initializes a new <see cref="Utf8XmlStreamBuffer"/> over <paramref name="stream"/>.
@@ -44,6 +65,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="stream"/> is not readable.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="initialBufferSize"/> or <paramref name="maxBufferBytes"/> is less than or equal to zero.</exception>
+    [OverloadResolutionPriority(1)]
     public Utf8XmlStreamBuffer(
         Stream stream,
         int initialBufferSize = 65536,
@@ -84,9 +106,10 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     {
         get
         {
-            byte[]? buf = _buffer;
-            ObjectDisposedException.ThrowIf(buf is null, this);
-            return buf.AsSpan(_offset, _count);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_stream is null)
+                return _memory.Span.Slice(_offset, _count);
+            return _buffer!.AsSpan(_offset, _count);
         }
     }
 
@@ -101,7 +124,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_buffer is null, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             return _offset;
         }
     }
@@ -112,9 +135,10 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     {
         get
         {
-            byte[]? buf = _buffer;
-            ObjectDisposedException.ThrowIf(buf is null, this);
-            return Math.Min(buf.Length, _maxBufferBytes);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_stream is null)
+                return _memory.Length;
+            return Math.Min(_buffer!.Length, _maxBufferBytes);
         }
     }
 
@@ -144,9 +168,10 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="start"/> or <paramref name="length"/> falls outside retained data.</exception>
     public ReadOnlySpan<byte> GetRetainedSlice(int start, int length)
     {
-        byte[]? buf = _buffer;
-        ObjectDisposedException.ThrowIf(buf is null, this);
-        return buf.AsSpan(0, _offset + _count).Slice(start, length);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_stream is null)
+            return _memory.Span.Slice(0, _offset + _count).Slice(start, length);
+        return _buffer!.AsSpan(0, _offset + _count).Slice(start, length);
     }
 
     /// <summary>
@@ -156,7 +181,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="consumed"/> is negative or exceeds the unread byte count.</exception>
     public void Advance(int consumed)
     {
-        ObjectDisposedException.ThrowIf(_buffer is null, this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (consumed < 0 || consumed > _count)
             ThrowHelper.ThrowArgumentOutOfRangeException(nameof(consumed));
 
@@ -192,13 +217,14 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="minBytes"/> is negative.</exception>
     public bool TryFill(int minBytes)
     {
-        byte[]? buf = _buffer;
-        ObjectDisposedException.ThrowIf(buf is null, this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (minBytes < 0)
             ThrowHelper.ThrowArgumentOutOfRangeException(nameof(minBytes));
 
-        if (_eof)
+        if (_eof || _stream is null)
             return false;
+
+        byte[] buf = _buffer!;
 
         if (_offset > 0)
         {
@@ -259,15 +285,20 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        byte[]? buf = _buffer;
-        if (buf is null)
+        if (_disposed)
             return;
 
-        _buffer = null;
+        _disposed = true;
         _offset = 0;
         _count = 0;
-        _pool.Return(buf, clearArray: _zeroBuffersOnDispose);
+        _memory = default;
+        byte[]? buf = _buffer;
+        if (buf is not null)
+        {
+            _buffer = null;
+            _pool.Return(buf, clearArray: _zeroBuffersOnDispose);
+        }
         if (!_leaveOpen)
-            _stream.Dispose();
+            _stream?.Dispose();
     }
 }

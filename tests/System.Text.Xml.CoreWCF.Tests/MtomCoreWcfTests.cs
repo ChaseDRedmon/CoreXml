@@ -262,6 +262,21 @@ namespace System.Text.Xml.CoreWCF.Tests
 
             using Message parsed = encoder.ReadMessage(wire, bufferManager, encoder.ContentType);
             Assert.NotNull(parsed);
+
+            // 3. MaxRootXmlBytes overflow (< maxMessageSize) propagates XmlProcessingException instead of mislabeling as maxMessageSize.
+            var tightRootBinding = new StxMtomMessageEncodingBindingElement
+            {
+                MessageVersion = MessageVersion.Soap12WSAddressing10,
+                MtomThresholdBytes = 64,
+                Limits = new XmlXopLimits { MaxRootXmlBytes = 64 },
+            };
+            MessageEncoder tightRootEncoder = tightRootBinding.CreateMessageEncoderFactory().Encoder;
+            using Message rootMsg = Message.CreateMessage(
+                MessageVersion.Soap12WSAddressing10,
+                "urn:test",
+                new RawBinaryBodyWriter(smallPayload));
+            Assert.Throws<XmlProcessingException>(() =>
+                tightRootEncoder.WriteMessage(rootMsg, maxMessageSize: 64 * 1024, bufferManager, messageOffset: 0));
         }
 
         [Fact]

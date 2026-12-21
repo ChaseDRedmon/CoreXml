@@ -342,8 +342,22 @@ namespace System.Text.Xml.CoreWCF
             ArgumentNullException.ThrowIfNull(bufferManager);
             ArgumentOutOfRangeException.ThrowIfNegative(maxMessageSize);
 
-            using var buffer = new PooledBufferStream(maxMessageSize, "maxMessageSize");
-            WriteMtomPackageSync(message, buffer);
+            if (maxMessageSize == 0)
+                throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM buffer size exceeds maxMessageSize (0)."));
+
+            using var buffer = new XmlPooledBufferWriter(
+                Math.Min(Math.Max(maxMessageSize, 256), 16 * 1024),
+                zeroBuffersOnDispose: false,
+                maxBytes: maxMessageSize);
+            using var bufferStream = new OverflowTrackingStream(buffer.AsWriteStream(leaveOpen: true));
+            try
+            {
+                WriteMtomPackageSync(message, bufferStream);
+            }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && bufferStream.Overflowed)
+            {
+                throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM buffer size exceeds maxMessageSize ({maxMessageSize})."), ex);
+            }
 
             ReadOnlySpan<byte> written = buffer.WrittenSpan;
             byte[] rented = bufferManager.TakeBuffer(written.Length + messageOffset);
@@ -374,18 +388,29 @@ namespace System.Text.Xml.CoreWCF
                     // into a pooled buffer stream so XmlDictionaryWriter never triggers synchronous I/O on Kestrel's
                     // HttpResponseStream (where AllowSynchronousIO defaults to false), then stream root XML
                     // and all queued binary attachments asynchronously.
-                    using var rootBuffer = new PooledBufferStream(_limits.MaxRootXmlBytes);
+                    using var rootWriter = new XmlPooledBufferWriter(
+                        Math.Min(Math.Max(_limits.MaxRootXmlBytes, 256), 16 * 1024),
+                        zeroBuffersOnDispose: false,
+                        maxBytes: _limits.MaxRootXmlBytes);
+                    using (Stream rootBuffer = rootWriter.AsWriteStream(leaveOpen: true))
                     using (XmlDictionaryWriter innerWriter = XmlDictionaryWriter.CreateTextWriter(rootBuffer, _writeEncoding, ownsStream: false))
                     using (mtomWriter = new StxMtomXmlDictionaryWriter(innerWriter, package, _thresholdBytes, returnRentedOnDispose: false))
                     {
-                        message.WriteMessage(mtomWriter);
-                        mtomWriter.Flush();
+                        try
+                        {
+                            message.WriteMessage(mtomWriter);
+                            mtomWriter.Flush();
+                        }
+                        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+                        {
+                            throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM buffer size exceeds MaxRootXmlBytes ({_limits.MaxRootXmlBytes})."), ex);
+                        }
                     }
 
                     Stream rootStream = await package.OpenRootXmlStreamAsync().ConfigureAwait(false);
                     await using (rootStream.ConfigureAwait(false))
                     {
-                        await rootStream.WriteAsync(rootBuffer.WrittenMemory).ConfigureAwait(false);
+                        await rootStream.WriteAsync(rootWriter.WrittenMemory).ConfigureAwait(false);
                     }
                     await package.CompleteAsync().ConfigureAwait(false);
                 }
@@ -440,81 +465,37 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        private sealed class PooledBufferStream(int maxBytes, string limitName = "MaxRootXmlBytes") : Stream
+        private sealed class OverflowTrackingStream(Stream inner) : Stream
         {
-            private readonly XmlPooledBufferWriter? _writer = maxBytes > 0
-                ? new XmlPooledBufferWriter(Math.Min(Math.Max(maxBytes, 256), 16 * 1024), zeroBuffersOnDispose: false, maxBytes)
-                : null;
-            private bool _disposed;
-
-            public ReadOnlySpan<byte> WrittenSpan => _disposed || _writer is null ? ReadOnlySpan<byte>.Empty : _writer.WrittenSpan;
-            public ReadOnlyMemory<byte> WrittenMemory => _disposed || _writer is null ? ReadOnlyMemory<byte>.Empty : _writer.WrittenMemory;
+            public bool Overflowed { get; private set; }
             public override bool CanRead => false;
             public override bool CanSeek => false;
-            public override bool CanWrite => true;
-            public override long Length => _disposed || _writer is null ? 0 : _writer.WrittenCount;
-            public override long Position
-            {
-                get => Length;
-                set => throw new NotSupportedException();
-            }
-
-            public override void Flush() { }
+            public override bool CanWrite => inner.CanWrite;
+            public override long Length => inner.Length;
+            public override long Position { get => inner.Position; set => throw new NotSupportedException(); }
+            public override void Flush() => inner.Flush();
+            public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
             public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
             public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
             public override void SetLength(long value) => throw new NotSupportedException();
-
             public override void Write(byte[] buffer, int offset, int count)
             {
                 ValidateBufferArguments(buffer, offset, count);
                 Write(buffer.AsSpan(offset, count));
             }
-
             public override void Write(ReadOnlySpan<byte> buffer)
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                if (buffer.IsEmpty)
-                    return;
-                if (_writer is null)
-                    ThrowQuotaExceeded(buffer.Length);
-                try
-                {
-                    buffer.CopyTo(_writer.GetSpan(buffer.Length));
-                    _writer.Advance(buffer.Length);
-                }
-                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
-                {
-                    ThrowQuotaExceeded((long)_writer.WrittenCount + buffer.Length);
-                }
+                try { inner.Write(buffer); }
+                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
             }
-
             public override void WriteByte(byte value)
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_writer is null)
-                    ThrowQuotaExceeded(1);
-                try
-                {
-                    _writer.GetSpan(1)[0] = value;
-                    _writer.Advance(1);
-                }
-                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
-                {
-                    ThrowQuotaExceeded((long)_writer.WrittenCount + 1);
-                }
+                try { inner.WriteByte(value); }
+                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
             }
-
-            [DoesNotReturn]
-            private void ThrowQuotaExceeded(long attemptedSize) =>
-                throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM buffer size ({attemptedSize}) exceeds {limitName} ({maxBytes})."));
-
             protected override void Dispose(bool disposing)
             {
-                if (disposing && !_disposed)
-                {
-                    _disposed = true;
-                    _writer?.Dispose();
-                }
+                if (disposing) inner.Dispose();
                 base.Dispose(disposing);
             }
         }

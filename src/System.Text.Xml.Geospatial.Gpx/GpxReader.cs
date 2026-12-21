@@ -123,34 +123,8 @@ public sealed class GpxReader : IDisposable
         _options.Validate();
         _readerOptions = CreateReaderOptions(_options);
         _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
-        int initialBuffer = Math.Max(1, Math.Min(utf8Xml.Length, InitialBufferSize));
-        _streamBuffer = new Utf8XmlStreamBuffer(new ReadOnlyMemorySliceStream(utf8Xml), initialBuffer, maxBufferBytes: 16 * 1024 * 1024, leaveOpen: false);
+        _streamBuffer = new Utf8XmlStreamBuffer(utf8Xml);
         _state = new Utf8XmlReaderState(_readerOptions);
-    }
-
-    private sealed class ReadOnlyMemorySliceStream(ReadOnlyMemory<byte> memory) : Stream
-    {
-        private int _pos;
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => memory.Length;
-        public override long Position { get => _pos; set => throw new NotSupportedException(); }
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-        public override int Read(Span<byte> buffer)
-        {
-            int remaining = memory.Length - _pos;
-            if (remaining <= 0)
-                return 0;
-            int toCopy = Math.Min(remaining, buffer.Length);
-            memory.Span.Slice(_pos, toCopy).CopyTo(buffer);
-            _pos += toCopy;
-            return toCopy;
-        }
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     /// <summary>Gets the GPX document version attribute after reading the header.</summary>

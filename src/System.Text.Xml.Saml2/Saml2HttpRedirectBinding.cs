@@ -55,16 +55,22 @@ public static class Saml2HttpRedirectBinding
         if (utf8Xml.Length > effective.MaxDecompressedBytes)
             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_DECOMPRESSED_BYTES");
 
-        using var ms = new MemoryStream(Math.Max(64, utf8Xml.Length / 2));
-        using (var deflate = new DeflateStream(ms, level, leaveOpen: true))
+        using var pooled = new XmlPooledBufferWriter(
+            Math.Min(Math.Max(64, utf8Xml.Length / 2), effective.MaxCompressedBytes),
+            zeroBuffersOnDispose: true,
+            maxBytes: effective.MaxCompressedBytes);
+        using Stream outStream = pooled.AsWriteStream(leaveOpen: true);
+        try
         {
+            using var deflate = new DeflateStream(outStream, level, leaveOpen: true);
             deflate.Write(utf8Xml);
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_COMPRESSED_BYTES", ex);
+        }
 
-        byte[] compressed = ms.ToArray();
-        if (compressed.Length > effective.MaxCompressedBytes)
-            throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "STX_SAML2_LIMIT_COMPRESSED_BYTES");
-        return compressed;
+        return pooled.ToArray();
     }
 
     /// <summary>
@@ -83,9 +89,13 @@ public static class Saml2HttpRedirectBinding
         long maxByRatio = (long)compressed.Length * effective.MaxCompressionRatio;
         long effectiveCap = Math.Min(effective.MaxDecompressedBytes, maxByRatio);
 
-        using var input = new MemoryStream(compressed.ToArray(), writable: false);
-        using var deflate = new DeflateStream(input, CompressionMode.Decompress, leaveOpen: false);
-        var output = new ArrayBufferWriter<byte>(checked((int)Math.Min(effectiveCap, Math.Max(256, compressed.Length * 4L))));
+        using var inBuf = new XmlPooledBufferWriter(compressed.Length, zeroBuffersOnDispose: true, maxBytes: compressed.Length);
+        inBuf.Write(compressed);
+        using Stream input = inBuf.AsReadStream(leaveOpen: true);
+        using var deflate = new DeflateStream(input, CompressionMode.Decompress, leaveOpen: true);
+        int outputMax = checked((int)Math.Max(1, effectiveCap));
+        int initialOut = checked((int)Math.Min(outputMax, Math.Max(256, compressed.Length * 4L)));
+        using var output = new XmlPooledBufferWriter(initialOut, zeroBuffersOnDispose: true, maxBytes: outputMax);
         byte[] chunk = ArrayPool<byte>.Shared.Rent(InflateChunkBytes);
         long totalRead = 0;
 
@@ -115,10 +125,11 @@ public static class Saml2HttpRedirectBinding
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk);
+            CryptographicOperations.ZeroMemory(chunk);
+            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
 
-        return output.WrittenSpan.ToArray();
+        return output.ToArray();
     }
 
     /// <summary>Encodes and optionally signs an HTTP-Redirect <c>SAMLRequest</c> query string (without leading <c>?</c>).</summary>
