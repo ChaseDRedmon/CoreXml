@@ -540,13 +540,13 @@ public sealed class P29PrimitivesTests
         writer.Attribute("xmlns:p", "urn:p");
         writer.StartElement("inner"); // depth == MaxDepth (2), remainingDepth == 0
         writer.WriteRawUtf8("text-only-allowed"u8);
-        Assert.Throws<InvalidOperationException>(() => writer.WriteRawUtf8("<child/>"u8));
+        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("<child/>"u8));
 
         writer.Reset();
         writer.StartElement("r");
         writer.Attribute("xmlns:p", "urn:p");
         writer.WriteRawUtf8("<p:ok p:a=\"1\"/>"u8);
-        Assert.Throws<InvalidOperationException>(() => writer.WriteRawUtf8("<p:tooDeep><p:leaf/></p:tooDeep>"u8));
+        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("<p:tooDeep><p:leaf/></p:tooDeep>"u8));
     }
 
     [Fact]

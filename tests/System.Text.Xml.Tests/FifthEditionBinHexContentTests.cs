@@ -226,7 +226,7 @@ public sealed class FifthEditionBinHexContentTests
             var sink = new Sink();
             var limited = new CoreUtf8XmlWriter(sink, maxDocumentBytes: budget, binHexContent: true);
             limited.WriteStartElement("r");
-            Assert.Throws<InvalidOperationException>(() => { limited.WriteBinHex(bytes, 0, length); limited.WriteEndElement(); });
+            Assert.Throws<XmlProcessingException>(() => { limited.WriteBinHex(bytes, 0, length); limited.WriteEndElement(); });
             Assert.InRange(sink.Buffer.WrittenCount, 0, budget);
             AssertFaulted(limited, sink);
         }

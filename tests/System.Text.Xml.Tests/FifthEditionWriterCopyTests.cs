@@ -195,7 +195,7 @@ public sealed class FifthEditionWriterCopyTests
         var sink = new ArrayBufferWriter<byte>();
         var w = New(sink, attributes, bytes);
         var error = Xunit.Record.Exception(() => { action(w); w.Flush(); });
-        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
+        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException or XmlProcessingException,
             $"Expected rejection, got {error?.GetType().Name ?? "no exception"}");
         Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         Assert.Equal(Encoding.UTF8.GetBytes(prior), sink.WrittenSpan.ToArray());

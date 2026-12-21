@@ -78,7 +78,7 @@ public sealed class Utf8CharacterReferenceWriterTests
         var sink = new ArrayBufferWriter<byte>(); var writer = Core(sink, quota);
         writer.StartElement("r"); writer.CharacterReference(13);
         if (fits) { writer.EndElement(); writer.Complete(); Assert.Equal("<r>&#xD;</r>", Encoding.UTF8.GetString(sink.WrittenSpan)); Assert.Equal(12L, writer.BytesWritten); }
-        else { Assert.Throws<InvalidOperationException>(() => writer.EndElement()); Assert.Throws<InvalidOperationException>(() => writer.CharacterReference(65)); }
+        else { Assert.Throws<XmlProcessingException>(() => writer.EndElement()); Assert.Throws<InvalidOperationException>(() => writer.CharacterReference(65)); }
     }
 
     [Theory]

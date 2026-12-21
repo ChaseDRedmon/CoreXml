@@ -390,21 +390,8 @@ public static class Iso20022Verifier
         Iso20022VerificationOptions opts = options ?? Iso20022VerificationOptions.Default;
 
         // Step 1: Strict UTF-8 no-BOM + structural slot check (exactly 1 AppHdr, 1 Document, 1 ds:Signature, 0 unexpected siblings, 0 comments/PIs in critical elements)
-        Iso20022EnvelopeReader.EnvelopeStructureInfo info;
-        try
-        {
-            info = Iso20022EnvelopeReader.InspectEnvelopeStructure(signedUtf8Envelope.Span, opts.EnvelopeOptions);
-        }
-        catch (Iso20022ValidationException ex) when (ex.ErrorCode == Iso20022ErrorCode.DuplicateEnvelopeSection && ex.Message.Contains("<Document>", StringComparison.Ordinal))
-        {
-            throw new Iso20022ValidationException(
-                Iso20022ErrorCode.UnsignedDocumentInjection,
-                "Multiple <Document> elements detected inside ISO 20022 envelope (unsigned document injection rejected).",
-                ex.ElementPath,
-                ex.Position,
-                ex.OffendingCodePoint,
-                ex);
-        }
+        Iso20022EnvelopeReader.EnvelopeStructureInfo info =
+            Iso20022EnvelopeReader.InspectEnvelopeStructure(signedUtf8Envelope.Span, opts.EnvelopeOptions, treatDuplicateDocumentAsInjection: true);
 
         if (!info.HasSignature)
             throw new Iso20022ValidationException(Iso20022ErrorCode.SignatureVerificationFailed, "Signed ISO 20022 envelope is missing <ds:Signature>.");

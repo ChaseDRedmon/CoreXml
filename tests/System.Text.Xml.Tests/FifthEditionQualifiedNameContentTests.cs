@@ -221,7 +221,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         var rejected = new CoreUtf8XmlWriter(limited, maxDocumentBytes: 8,
             namespaceAware: true, qualifiedNameContent: true);
         rejected.WriteStartElement("r");
-        Assert.Throws<InvalidOperationException>(() => rejected.WriteQualifiedName(new string('x', 8), ""));
+        Assert.Throws<XmlProcessingException>(() => rejected.WriteQualifiedName(new string('x', 8), ""));
         Assert.Equal(CoreXmlWriteState.Error, rejected.WriteState);
         byte[] before = limited.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => rejected.WriteQualifiedName("Late", ""));
@@ -259,7 +259,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         Wire(sink, "<r>é</r>");
         using var shortWriter = new CoreUtf8XmlWriter(new ArrayBufferWriter<byte>(), namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 8);
         shortWriter.WriteStartElement("r"); shortWriter.WriteQualifiedName("é", "");
-        Assert.Throws<InvalidOperationException>(() => shortWriter.WriteEndElement());
+        Assert.Throws<XmlProcessingException>(() => shortWriter.WriteEndElement());
     }
 
     private static CoreUtf8XmlWriter Create(ArrayBufferWriter<byte> sink, int name = 256) =>

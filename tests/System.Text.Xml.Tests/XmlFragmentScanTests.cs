@@ -151,7 +151,7 @@ public sealed class XmlFragmentScanTests
         var validator = new RawXmlFragmentValidator();
         validator.Validate("x", scope, 2, 16, 128, 16, false);
         scope.PushValidated("r", [new("xmlns:p", new string('x', length + 1) + "&<>\"\r\n\t")]);
-        var error = Assert.Throws<InvalidOperationException>(() => validator.Validate("x", scope, 2, 16, 128, 16, false));
+        var error = Assert.Throws<XmlProcessingException>(() => validator.Validate("x", scope, 2, 16, 128, 16, false));
         Assert.Contains("escaped namespace context", error.Message, StringComparison.Ordinal);
     }
 }

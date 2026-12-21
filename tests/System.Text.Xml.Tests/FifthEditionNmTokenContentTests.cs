@@ -189,12 +189,12 @@ public sealed class FifthEditionNmTokenContentTests
         var shortBytes = new Sink();
         var limited = new CoreUtf8XmlWriter(shortBytes, maxNameLength: 2, maxDocumentBytes: 10, nmTokenContent: true);
         limited.WriteStartElement("r"); limited.WriteNmToken(token);
-        Assert.Throws<InvalidOperationException>(() => limited.WriteEndElement());
+        Assert.Throws<XmlProcessingException>(() => limited.WriteEndElement());
         Assert.InRange(shortBytes.Buffer.WrittenCount, 0, 10); Faulted(limited, shortBytes);
         var contentBytes = new Sink();
         var contentLimited = new CoreUtf8XmlWriter(contentBytes, maxNameLength: 2, maxDocumentBytes: 6, nmTokenContent: true);
         contentLimited.WriteStartElement("r");
-        Assert.Throws<InvalidOperationException>(() => contentLimited.WriteNmToken(token));
+        Assert.Throws<XmlProcessingException>(() => contentLimited.WriteNmToken(token));
         Assert.InRange(contentBytes.Buffer.WrittenCount, 0, 6); Faulted(contentLimited, contentBytes);
     }
 
