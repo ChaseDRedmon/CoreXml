@@ -391,7 +391,7 @@ public static partial class XmlSecurityPreflight
                 {
                     ex.CipherDataDepth = depth;
                 }
-                else if (role == ElementRole.DsKeyInfo)
+                else if (role == ElementRole.XencEncryptedDataKeyInfo)
                 {
                     ex.EncDataKeyInfoDepth = depth;
                 }
@@ -431,7 +431,7 @@ public static partial class XmlSecurityPreflight
                     }
                     else if (role == ElementRole.XencCipherData)
                         ex.CipherDataDepth = depth;
-                    else if (role == ElementRole.DsKeyInfo)
+                    else if (role == ElementRole.XencEncryptedKeyKeyInfo)
                         ex.EncKeyInfoDepth = depth;
                     else
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
@@ -502,7 +502,7 @@ public static partial class XmlSecurityPreflight
                                 ex.InKeyName = true;
                                 ex.ActiveKeyNameCapture = true;
                             }
-                            else if (depth == ex.RecipientKeyInfoDepth + 1 && role == ElementRole.DsX509Data) { }
+                            else if (depth == ex.RecipientKeyInfoDepth + 1 && role == ElementRole.XencX509Data) { }
                             else if (depth == ex.RecipientKeyInfoDepth + 2 && role == ElementRole.DsX509Certificate)
                             {
                                 ex.InX509Cert = true;
@@ -527,7 +527,7 @@ public static partial class XmlSecurityPreflight
                         ex.InKeyName = true;
                         ex.ActiveKeyNameCapture = true;
                     }
-                    else if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.DsX509Data)
+                    else if (ex.AgreementMethodDepth < 0 && depth == ex.EncKeyInfoDepth + 1 && role == ElementRole.XencX509Data)
                     {
                         if (ex.SawAgreementMethodInEncKeyInfo)
                             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");

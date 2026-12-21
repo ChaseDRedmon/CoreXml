@@ -135,6 +135,12 @@ public static class XmlDsigXPathFilter2Transform
         if (filters.Count > limits.MaxTransformsPerReference)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_TRANSFORMS");
 
+        if (effectiveC14n.ExcludeEnvelopedSignature ||
+            (effectiveC14n.TargetSelector is { } ts && (!ts.IsWholeDocument || ts.ElementName is not null)))
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS");
+        }
+
         XmlDocument dom;
         try
         {
@@ -142,6 +148,7 @@ public static class XmlDsigXPathFilter2Transform
             {
                 MaxDepth = limits.MaxDepth,
                 MaxAttributes = limits.MaxAttributesPerElement,
+                MaxNamespaceDeclarations = limits.MaxNamespaceBindings,
                 SkipComments = false,
                 SkipProcessingInstructions = false,
                 SkipWhitespace = false,
