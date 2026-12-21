@@ -167,6 +167,49 @@ public sealed class ImfTests
     }
 
     [Fact]
+    public void ImfPackageReader_RejectsControlChars_Rfc3986Schemes_EncodedTraversal_AndAncestorSymlinks()
+    {
+        string tempParent = CreateTempDir();
+        string root = Path.Combine(tempParent, "imp");
+        string symRoot = Path.Combine(tempParent, "sym-imp");
+        Directory.CreateDirectory(root);
+        try
+        {
+            // All < 0x20 control characters and 0x7F rejected (not just '\0').
+            foreach (string badCtrl in new[] { "a\0b.mxf", "a\tb.mxf", "a\rb.mxf", "a\nb.mxf", "a\u001fb.mxf", "a\u007fb.mxf" })
+            {
+                Assert.Equal("IMF_PATH_INVALID",
+                    Assert.Throws<ImfException>(() => ImfPackageReader.ResolveAssetPath(root, badCtrl)).ErrorCode);
+            }
+
+            // RFC 3986 URI schemes rejected (not just "://" or "file:").
+            foreach (string badScheme in new[] { "http:asset.mxf", "data:text/plain,x", "jar:file:///a.jar!/b.mxf", "ftp:a.mxf", "file:a.mxf" })
+            {
+                Assert.Equal("IMF_PATH_SCHEME_REJECTED",
+                    Assert.Throws<ImfException>(() => ImfPackageReader.ResolveAssetPath(root, badScheme)).ErrorCode);
+            }
+
+            // Percent-encoded separators, traversal, and double-encoded forms rejected.
+            foreach (string badEncoded in new[] { "a%2fb.mxf", "a%5cb.mxf", "%2e%2e/secret.mxf", "a%252fb.mxf" })
+            {
+                Assert.Equal("IMF_PATH_TRAVERSAL",
+                    Assert.Throws<ImfException>(() => ImfPackageReader.ResolveAssetPath(root, badEncoded)).ErrorCode);
+            }
+
+            // Symlinked ancestor directory of root rejected (not just leaf root directory).
+            Directory.CreateSymbolicLink(symRoot, root);
+            string nestedUnderSym = Path.Combine(symRoot, "nested");
+            Directory.CreateDirectory(nestedUnderSym);
+            Assert.Equal("IMF_SYMLINK_REJECTED",
+                Assert.Throws<ImfException>(() => ImfPackageReader.ResolveAssetPath(nestedUnderSym, "asset.mxf")).ErrorCode);
+        }
+        finally
+        {
+            Directory.Delete(tempParent, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ImfIntegrityVerifier_StreamsMultiMiBDummyAsset_WithConstantHeap_AndIsolatesLegacySha1()
     {
         const long sizeBytes = 32L * 1024 * 1024;

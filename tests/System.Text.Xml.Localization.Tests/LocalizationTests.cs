@@ -135,6 +135,42 @@ public sealed class LocalizationTests
     }
 
     [Fact]
+    public void ResxSafeReader_rejects_dangling_symlinks_control_chars_and_encoded_traversal()
+    {
+        string tempRoot = CreateTempDirectory();
+        string outsideRoot = CreateTempDirectory();
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(tempRoot, "dangling.txt"), Path.Combine(outsideRoot, "missing.txt"));
+            Directory.CreateSymbolicLink(Path.Combine(tempRoot, "dangling-dir"), Path.Combine(outsideRoot, "missing-dir"));
+
+            string[] badPaths =
+            [
+                "dangling.txt;System.String, mscorlib;utf-8",
+                "dangling-dir/sub.txt;System.String, mscorlib;utf-8",
+                "a\tb.txt;System.String, mscorlib;utf-8",
+                "a\rb.txt;System.String, mscorlib;utf-8",
+                "a\nb.txt;System.String, mscorlib;utf-8",
+                "%2e%2e/secret.txt;System.String, mscorlib;utf-8",
+                "a%2fb.txt;System.String, mscorlib;utf-8",
+                "a%252fb.txt;System.String, mscorlib;utf-8",
+            ];
+
+            foreach (string bad in badPaths)
+            {
+                string xml = $"<root><data name=\"F\" type=\"System.Resources.ResXFileRef, System.Windows.Forms\"><value>{bad}</value></data></root>";
+                ResxSecurityException ex = Assert.Throws<ResxSecurityException>(() => ResxSafeReader.Read(xml, new ResxReaderOptions { RepositoryRoot = tempRoot }));
+                Assert.Equal(ResxSecurityFailureKind.UnsafeFileRefPath, ex.FailureKind);
+            }
+        }
+        finally
+        {
+            DeleteTempDirectory(tempRoot);
+            DeleteTempDirectory(outsideRoot);
+        }
+    }
+
+    [Fact]
     public void Xliff12Document_preserves_inline_codes_trivia_and_validates_bcp47()
     {
         const string xliff12 =

@@ -1,0 +1,461 @@
+using System.Text.Xml;
+using Xunit;
+
+namespace System.Text.Xml.Tests;
+
+public sealed class XmlPathConfinementAndVirtualPathTests
+{
+    [Theory]
+    [InlineData("a\0b")]
+    [InlineData("a\tb")]
+    [InlineData("a\rb")]
+    [InlineData("a\nb")]
+    [InlineData("a\u0001b")]
+    [InlineData("a\u001fb")]
+    [InlineData("a\u007fb")]
+    public void ControlCharacters_RejectedByBothPrimitives(string input)
+    {
+        Assert.True(XmlPathConfinement.HasControlCharacters(input));
+
+        XmlVirtualPathResult virt = XmlVirtualPath.Normalize(input);
+        Assert.False(virt.IsValid);
+        Assert.Equal(XmlVirtualPathStatus.ControlCharacter, virt.Status);
+
+        XmlPathConfinementResult root = XmlPathConfinement.CanonicalizeRoot(input);
+        Assert.False(root.IsValid);
+        Assert.Equal(XmlPathConfinementStatus.ControlCharacter, root.Status);
+
+        XmlPathConfinementResult abs = XmlPathConfinement.ValidateAbsolutePath(input);
+        Assert.False(abs.IsValid);
+        Assert.Equal(XmlPathConfinementStatus.ControlCharacter, abs.Status);
+
+        string tempRoot = CreateTempDir();
+        try
+        {
+            XmlPathConfinementResult rel = XmlPathConfinement.ResolvePath(tempRoot, input);
+            Assert.False(rel.IsValid);
+            Assert.Equal(XmlPathConfinementStatus.ControlCharacter, rel.Status);
+        }
+        finally
+        {
+            DeleteTempDir(tempRoot);
+        }
+    }
+
+    [Theory]
+    [InlineData(@"\\server\share\file.xml", XmlPathConfinementStatus.UncPath)]
+    [InlineData("//server/share/file.xml", XmlPathConfinementStatus.UncPath)]
+    [InlineData("file://host/share/file.xml", XmlPathConfinementStatus.RemoteFileAuthority)]
+    [InlineData("file://evil.example/a.xml", XmlPathConfinementStatus.RemoteFileAuthority)]
+    public void UncAndRemoteFileAuthorities_Rejected(string input, XmlPathConfinementStatus expected)
+    {
+        Assert.True(XmlPathConfinement.IsUncOrRemotePath(input));
+
+        XmlVirtualPathResult virt = XmlVirtualPath.Normalize(input, options: new XmlVirtualPathOptions { AllowBackslashes = true, AllowFileUri = true });
+        Assert.False(virt.IsValid);
+        Assert.Equal(XmlVirtualPathStatus.UncPath, virt.Status);
+
+        string tempRoot = CreateTempDir();
+        try
+        {
+            XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(
+                tempRoot,
+                input,
+                new XmlPathConfinementOptions { AllowBackslashes = true, AllowFileUri = true });
+            Assert.False(res.IsValid);
+            Assert.Equal(expected, res.Status);
+        }
+        finally
+        {
+            DeleteTempDir(tempRoot);
+        }
+    }
+
+    [Theory]
+    [InlineData(@"C:\foo\bar.xml")]
+    [InlineData("C:/foo/bar.xml")]
+    [InlineData("C:foo.xml")]
+    public void WindowsDrivePrefixes_RejectedForRelativePaths(string input)
+    {
+        Assert.True(XmlPathConfinement.IsWindowsDrivePrefix(input));
+
+        XmlVirtualPathResult virt = XmlVirtualPath.Normalize(input, options: new XmlVirtualPathOptions { AllowBackslashes = true, AllowAbsolutePath = true });
+        Assert.False(virt.IsValid);
+        Assert.Equal(XmlVirtualPathStatus.DrivePrefix, virt.Status);
+
+        string tempRoot = CreateTempDir();
+        try
+        {
+            XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(
+                tempRoot,
+                input,
+                new XmlPathConfinementOptions { AllowBackslashes = true });
+            Assert.False(res.IsValid);
+            Assert.Equal(XmlPathConfinementStatus.DrivePrefix, res.Status);
+        }
+        finally
+        {
+            DeleteTempDir(tempRoot);
+        }
+    }
+
+    [Theory]
+    [InlineData("http:foo", "http")]
+    [InlineData("http://example.invalid/a.xml", "http")]
+    [InlineData("https://example.invalid/a.xml", "https")]
+    [InlineData("data:text/xml,%3Ca/%3E", "data")]
+    [InlineData("jar:file:///x.jar!/a.xml", "jar")]
+    [InlineData("file:a.xml", "file")]
+    [InlineData("file:///a.xml", "file")]
+    public void Rfc3986Schemes_DetectedAndRejected(string input, string expectedScheme)
+    {
+        Assert.True(XmlPathConfinement.TryGetUriScheme(input, out ReadOnlySpan<char> scheme));
+        Assert.Equal(expectedScheme, scheme.ToString());
+
+        XmlVirtualPathResult virt = XmlVirtualPath.Normalize(input);
+        Assert.False(virt.IsValid);
+        Assert.Equal(XmlVirtualPathStatus.UriScheme, virt.Status);
+
+        string tempRoot = CreateTempDir();
+        try
+        {
+            XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(tempRoot, input);
+            Assert.False(res.IsValid);
+            Assert.Equal(XmlPathConfinementStatus.UriScheme, res.Status);
+        }
+        finally
+        {
+            DeleteTempDir(tempRoot);
+        }
+    }
+
+    [Fact]
+    public void TryGetUriScheme_DoesNotMisclassifyPathColonOrDriveAbsolute()
+    {
+        Assert.False(XmlPathConfinement.TryGetUriScheme("a/b:c", out _));
+        Assert.False(XmlPathConfinement.TryGetUriScheme(@"a\b:c", out _));
+        Assert.False(XmlPathConfinement.TryGetUriScheme("a?b:c", out _));
+        Assert.False(XmlPathConfinement.TryGetUriScheme("a#b:c", out _));
+        Assert.False(XmlPathConfinement.TryGetUriScheme(@"C:\foo", out _));
+        Assert.False(XmlPathConfinement.TryGetUriScheme("C:/foo", out _));
+    }
+
+    [Theory]
+    [InlineData("a%2fb.xml")]
+    [InlineData("a%2Fb.xml")]
+    [InlineData("a%5cb.xml")]
+    [InlineData("a%5Cb.xml")]
+    [InlineData("%2e/a.xml")]
+    [InlineData("%2e%2e/secret.xml")]
+    [InlineData("%2E./secret.xml")]
+    [InlineData(".%2e/secret.xml")]
+    [InlineData("a%2e%2e/secret.xml")]
+    [InlineData("a%252fb.xml")]
+    [InlineData("a%255cb.xml")]
+    [InlineData("a%252eb.xml")]
+    [InlineData("a%2500b.xml")]
+    [InlineData("a%25252fb.xml")]
+    [InlineData("a%00b.xml")]
+    [InlineData("a%09b.xml")]
+    [InlineData("a%1fb.xml")]
+    [InlineData("a%7fb.xml")]
+    public void PercentEncodedSpecials_AndDoubleEncoded_Rejected(string input)
+    {
+        XmlVirtualPathResult virtDefault = XmlVirtualPath.Normalize(input);
+        Assert.Equal(XmlVirtualPathStatus.PercentEncodedSeparatorOrControl, virtDefault.Status);
+
+        XmlVirtualPathResult virtDecode = XmlVirtualPath.Normalize(input, options: new XmlVirtualPathOptions { PercentEncodingPolicy = XmlPercentEncodingPolicy.DecodeAndValidate });
+        Assert.Equal(XmlVirtualPathStatus.PercentEncodedSeparatorOrControl, virtDecode.Status);
+
+        string tempRoot = CreateTempDir();
+        try
+        {
+            XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(tempRoot, input);
+            Assert.Equal(XmlPathConfinementStatus.PercentEncodedSeparatorOrControl, res.Status);
+        }
+        finally
+        {
+            DeleteTempDir(tempRoot);
+        }
+    }
+
+    [Fact]
+    public void PercentEncodingPolicies_DecodeMalformedAndRejectAll()
+    {
+        Assert.Equal(
+            XmlVirtualPathStatus.PercentEncodedSeparatorOrControl,
+            XmlVirtualPath.Normalize("a%20b.xml", options: new XmlVirtualPathOptions { PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectAll }).Status);
+
+        Assert.Equal(
+            "a b.xml",
+            XmlVirtualPath.Normalize("a%20b.xml", options: new XmlVirtualPathOptions { PercentEncodingPolicy = XmlPercentEncodingPolicy.DecodeAndValidate }).NormalizedPath);
+
+        Assert.Equal(
+            XmlVirtualPathStatus.MalformedPercentEncoding,
+            XmlVirtualPath.Normalize("a%2G.xml", options: new XmlVirtualPathOptions { PercentEncodingPolicy = XmlPercentEncodingPolicy.DecodeAndValidate }).Status);
+
+        Assert.Equal(
+            XmlVirtualPathStatus.MalformedPercentEncoding,
+            XmlVirtualPath.Normalize("a%2", options: new XmlVirtualPathOptions { PercentEncodingPolicy = XmlPercentEncodingPolicy.DecodeAndValidate }).Status);
+
+        Assert.Equal(
+            XmlVirtualPathStatus.MalformedPercentEncoding,
+            XmlVirtualPath.Normalize("a%FF.xml", options: new XmlVirtualPathOptions { PercentEncodingPolicy = XmlPercentEncodingPolicy.DecodeAndValidate }).Status);
+    }
+
+    [Fact]
+    public void FileUri_UnwrapsLocalhostAndRejectsRemoteOrDisabled()
+    {
+        string tempRoot = CreateTempDir();
+        try
+        {
+            string filePath = Path.Combine(tempRoot, "doc.xml");
+            File.WriteAllText(filePath, "<ok/>");
+            var opts = new XmlPathConfinementOptions { AllowFileUri = true, AllowAbsolutePathsWithinRoot = true };
+
+            XmlPathConfinementResult r1 = XmlPathConfinement.ResolvePath(tempRoot, new Uri(filePath).AbsoluteUri, opts);
+            Assert.True(r1.IsValid);
+            Assert.Equal(filePath, r1.CanonicalPath);
+
+            XmlPathConfinementResult r2 = XmlPathConfinement.ResolvePath(tempRoot, "file://localhost" + filePath, opts);
+            Assert.True(r2.IsValid);
+            Assert.Equal(filePath, r2.CanonicalPath);
+
+            XmlPathConfinementResult rRemote = XmlPathConfinement.ResolvePath(tempRoot, "file://remote-host" + filePath, opts);
+            Assert.Equal(XmlPathConfinementStatus.RemoteFileAuthority, rRemote.Status);
+
+            XmlPathConfinementResult rNull = XmlPathConfinement.ResolvePath(tempRoot, "file:///schemas/item%00.xsd", opts);
+            Assert.Equal(XmlPathConfinementStatus.PercentEncodedSeparatorOrControl, rNull.Status);
+        }
+        finally
+        {
+            DeleteTempDir(tempRoot);
+        }
+    }
+
+    [Fact]
+    public void SymlinkRootPolicy_RejectVsResolveCanonical_AndLexicalSymDotDot()
+    {
+        string baseDir = CreateTempDir();
+        string realRoot = Path.Combine(baseDir, "real");
+        string symRoot = Path.Combine(baseDir, "symroot");
+        string sibling = Path.Combine(baseDir, "other");
+        Directory.CreateDirectory(realRoot);
+        Directory.CreateDirectory(sibling);
+        File.WriteAllText(Path.Combine(realRoot, "ok.xml"), "<ok/>");
+        File.WriteAllText(Path.Combine(sibling, "secret.xml"), "<secret/>");
+
+        try
+        {
+            Directory.CreateSymbolicLink(symRoot, realRoot);
+
+            XmlPathConfinementResult rejected = XmlPathConfinement.CanonicalizeRoot(symRoot, XmlSymlinkRootPolicy.Reject);
+            Assert.False(rejected.IsValid);
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, rejected.Status);
+
+            XmlPathConfinementResult resolved = XmlPathConfinement.CanonicalizeRoot(symRoot, XmlSymlinkRootPolicy.ResolveCanonical);
+            Assert.True(resolved.IsValid);
+            Assert.Equal(realRoot, resolved.CanonicalPath);
+
+            // Ancestor symlink also rejected under Reject and resolved under ResolveCanonical.
+            string nestedUnderSym = Path.Combine(symRoot, "nested");
+            Directory.CreateDirectory(nestedUnderSym);
+            Assert.Equal(
+                XmlPathConfinementStatus.SymlinkDetected,
+                XmlPathConfinement.CanonicalizeRoot(nestedUnderSym, XmlSymlinkRootPolicy.Reject).Status);
+            Assert.Equal(
+                Path.Combine(realRoot, "nested"),
+                XmlPathConfinement.CanonicalizeRoot(nestedUnderSym, XmlSymlinkRootPolicy.ResolveCanonical).CanonicalPath);
+
+            // Lexical sym/../other rejected by ValidateAbsolutePath (both Reject and ResolveCanonical with Allow traversal).
+            string symDotDot = Path.Combine(symRoot, "..", "other");
+            Assert.False(XmlPathConfinement.ValidateAbsolutePath(symDotDot, XmlSymlinkRootPolicy.Reject, rejectParentTraversal: true).IsValid);
+            Assert.Equal(
+                XmlPathConfinementStatus.ParentTraversal,
+                XmlPathConfinement.ValidateAbsolutePath(symDotDot, XmlSymlinkRootPolicy.ResolveCanonical, rejectParentTraversal: false).Status);
+
+            // Lexical sym/../other inside root rejected even when AllowDescendantSymlinks and AllowParentTraversalWithinRoot are enabled.
+            string innerReal = Path.Combine(realRoot, "inner");
+            Directory.CreateDirectory(innerReal);
+            string innerSym = Path.Combine(realRoot, "sym");
+            Directory.CreateSymbolicLink(innerSym, innerReal);
+            File.WriteAllText(Path.Combine(realRoot, "target.xml"), "<ok/>");
+
+            XmlPathConfinementResult innerSymDotDot = XmlPathConfinement.ResolvePath(
+                realRoot,
+                "sym/../target.xml",
+                new XmlPathConfinementOptions
+                {
+                    AllowDescendantSymlinks = true,
+                    AllowParentTraversalWithinRoot = true,
+                });
+            Assert.False(innerSymDotDot.IsValid);
+            Assert.Equal(XmlPathConfinementStatus.ParentTraversal, innerSymDotDot.Status);
+        }
+        finally
+        {
+            DeleteTempDir(baseDir);
+        }
+    }
+
+    [Fact]
+    public void DanglingSymlinks_DetectedWithoutExistsGate()
+    {
+        string baseDir = CreateTempDir();
+        string root = Path.Combine(baseDir, "root");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string danglingFile = Path.Combine(root, "dangling.xml");
+            File.CreateSymbolicLink(danglingFile, Path.Combine(baseDir, "nonexistent.xml"));
+
+            string danglingDir = Path.Combine(root, "dangling-dir");
+            Directory.CreateSymbolicLink(danglingDir, Path.Combine(baseDir, "nonexistent-dir"));
+
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.InspectEntryNoFollow(danglingFile).Status);
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.InspectEntryNoFollow(danglingDir).Status);
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.ResolvePath(root, "dangling.xml").Status);
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.ResolvePath(root, "dangling-dir/child.xml").Status);
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.CanonicalizeRoot(danglingDir, XmlSymlinkRootPolicy.Reject).Status);
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.CanonicalizeRoot(danglingDir, XmlSymlinkRootPolicy.ResolveCanonical).Status);
+        }
+        finally
+        {
+            DeleteTempDir(baseDir);
+        }
+    }
+
+    [Fact]
+    public void SymlinkLoops_AndMaxSymlinkHops40_Enforced()
+    {
+        string baseDir = CreateTempDir();
+        string root = Path.Combine(baseDir, "root");
+        Directory.CreateDirectory(root);
+        try
+        {
+            Assert.Equal(40, XmlPathConfinement.MaxSymlinkHops);
+
+            // Mutual symlink loop: a -> b, b -> a.
+            string loopA = Path.Combine(root, "a.xml");
+            string loopB = Path.Combine(root, "b.xml");
+            File.CreateSymbolicLink(loopA, "b.xml");
+            File.CreateSymbolicLink(loopB, "a.xml");
+
+            var allowLinks = new XmlPathConfinementOptions { AllowDescendantSymlinks = true };
+            Assert.Equal(XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded, XmlPathConfinement.ResolvePath(root, "a.xml", allowLinks).Status);
+
+            // Directory symlink loop on root canonicalization.
+            string dirA = Path.Combine(baseDir, "da");
+            string dirB = Path.Combine(baseDir, "db");
+            Directory.CreateSymbolicLink(dirA, dirB);
+            Directory.CreateSymbolicLink(dirB, dirA);
+            Assert.Equal(
+                XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded,
+                XmlPathConfinement.CanonicalizeRoot(dirA, XmlSymlinkRootPolicy.ResolveCanonical).Status);
+
+            // Exact hop boundary: 40 hops succeeds, 41 hops fails.
+            string targetFile = Path.Combine(root, "real.xml");
+            File.WriteAllText(targetFile, "<ok/>");
+            string prev = "real.xml";
+            for (int i = 1; i <= XmlPathConfinement.MaxSymlinkHops + 1; i++)
+            {
+                string linkName = $"hop{i}.xml";
+                File.CreateSymbolicLink(Path.Combine(root, linkName), prev);
+                prev = linkName;
+            }
+
+            XmlPathConfinementResult ok40 = XmlPathConfinement.ResolvePath(root, $"hop{XmlPathConfinement.MaxSymlinkHops}.xml", allowLinks);
+            Assert.True(ok40.IsValid);
+            Assert.Equal(targetFile, ok40.CanonicalPath);
+
+            XmlPathConfinementResult fail41 = XmlPathConfinement.ResolvePath(root, $"hop{XmlPathConfinement.MaxSymlinkHops + 1}.xml", allowLinks);
+            Assert.Equal(XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded, fail41.Status);
+        }
+        finally
+        {
+            DeleteTempDir(baseDir);
+        }
+    }
+
+    [Fact]
+    public void SiblingPrefixConfusion_AndPrivacySafeOffendingSegment()
+    {
+        string baseDir = CreateTempDir();
+        string root = Path.Combine(baseDir, "pkg");
+        string sibling = Path.Combine(baseDir, "pkg2");
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(sibling);
+        string secret = Path.Combine(sibling, "secret.xml");
+        File.WriteAllText(secret, "<secret/>");
+
+        try
+        {
+            Assert.False(XmlPathConfinement.IsWithinRoot(secret, root));
+            Assert.Equal(
+                XmlPathConfinementStatus.EscapesRoot,
+                XmlPathConfinement.ResolvePath(root, secret, new XmlPathConfinementOptions { AllowAbsolutePathsWithinRoot = true }).Status);
+
+            string link = Path.Combine(root, "esc.xml");
+            File.CreateSymbolicLink(link, secret);
+            XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(root, "esc.xml");
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, res.Status);
+            Assert.Equal("esc.xml", res.OffendingSegment);
+            Assert.DoesNotContain(baseDir, res.OffendingSegment, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteTempDir(baseDir);
+        }
+    }
+
+    [Fact]
+    public void VirtualPath_EnforcesConstraintsAndNormalizesValidReferences()
+    {
+        Assert.Equal(XmlVirtualPathStatus.EmptyPath, XmlVirtualPath.Normalize(null).Status);
+        Assert.Equal(XmlVirtualPathStatus.BackslashProhibited, XmlVirtualPath.Normalize(@"a\b.xml").Status);
+        Assert.Equal(XmlVirtualPathStatus.AbsolutePath, XmlVirtualPath.Normalize("/a/b.xml").Status);
+        Assert.Equal(XmlVirtualPathStatus.EmptySegment, XmlVirtualPath.Normalize("a//b.xml").Status);
+        Assert.Equal(XmlVirtualPathStatus.EmptySegment, XmlVirtualPath.Normalize("a/b/").Status);
+        Assert.Equal(XmlVirtualPathStatus.DotSegmentProhibited, XmlVirtualPath.Normalize("./a.xml").Status);
+        Assert.Equal(XmlVirtualPathStatus.ParentTraversal, XmlVirtualPath.Normalize("a/../b.xml").Status);
+        Assert.Equal(XmlVirtualPathStatus.QueryProhibited, XmlVirtualPath.Normalize("a.xml?x=1").Status);
+        Assert.Equal(XmlVirtualPathStatus.FragmentProhibited, XmlVirtualPath.Normalize("a.xml#s1").Status);
+        Assert.Equal(XmlVirtualPathStatus.ColonInSegment, XmlVirtualPath.Normalize("a/b:c.xml", options: new XmlVirtualPathOptions { RejectColonInSegments = true }).Status);
+        Assert.Equal(XmlVirtualPathStatus.PathTooLong, XmlVirtualPath.Normalize("abcdef.xml", options: new XmlVirtualPathOptions { MaxLength = 5 }).Status);
+        Assert.Equal(XmlVirtualPathStatus.TooManySegments, XmlVirtualPath.Normalize("a/b/c.xml", options: new XmlVirtualPathOptions { MaxSegments = 2 }).Status);
+
+        XmlVirtualPathResult ok = XmlVirtualPath.Normalize(
+            "../chap2/index.xhtml#top",
+            baseDirectory: "OEBPS/chap1",
+            options: new XmlVirtualPathOptions
+            {
+                AllowDotSegments = true,
+                AllowParentTraversalWithinBase = true,
+                AllowFragment = true,
+            });
+        Assert.True(ok.IsValid);
+        Assert.Equal("OEBPS/chap2/index.xhtml", ok.NormalizedPath);
+        Assert.Equal("top", ok.Fragment);
+        Assert.Equal("OEBPS/chap2", XmlVirtualPath.GetDirectory(ok.NormalizedPath!));
+
+        XmlVirtualPathResult fragOnly = XmlVirtualPath.Normalize(
+            "#sec1",
+            options: new XmlVirtualPathOptions { AllowFragment = true, AllowEmptyPathWithFragment = true });
+        Assert.True(fragOnly.IsValid);
+        Assert.Equal(string.Empty, fragOnly.NormalizedPath);
+        Assert.Equal("sec1", fragOnly.Fragment);
+    }
+
+    private static string CreateTempDir()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"stx-path-conf-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void DeleteTempDir(string path)
+    {
+        if (Directory.Exists(path))
+            Directory.Delete(path, recursive: true);
+    }
+}

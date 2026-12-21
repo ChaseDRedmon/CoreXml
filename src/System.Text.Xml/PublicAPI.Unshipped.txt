@@ -2626,3 +2626,170 @@ System.Text.Xml.XmlStreamBufferWriter.Flush() -> void
 System.Text.Xml.XmlStreamBufferWriter.FlushAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 System.Text.Xml.XmlStreamBufferWriter.GetMemory(int sizeHint = 0) -> System.Memory<byte>
 System.Text.Xml.XmlStreamBufferWriter.GetSpan(int sizeHint = 0) -> System.Span<byte>
+System.Text.Xml.XmlPathConfinement
+System.Text.Xml.XmlPathConfinementOptions
+System.Text.Xml.XmlPathConfinementOptions.AllowAbsolutePathsWithinRoot.get -> bool
+System.Text.Xml.XmlPathConfinementOptions.AllowAbsolutePathsWithinRoot.init -> void
+System.Text.Xml.XmlPathConfinementOptions.AllowBackslashes.get -> bool
+System.Text.Xml.XmlPathConfinementOptions.AllowBackslashes.init -> void
+System.Text.Xml.XmlPathConfinementOptions.AllowDescendantSymlinks.get -> bool
+System.Text.Xml.XmlPathConfinementOptions.AllowDescendantSymlinks.init -> void
+System.Text.Xml.XmlPathConfinementOptions.AllowDotSegments.get -> bool
+System.Text.Xml.XmlPathConfinementOptions.AllowDotSegments.init -> void
+System.Text.Xml.XmlPathConfinementOptions.AllowEmptySegments.get -> bool
+System.Text.Xml.XmlPathConfinementOptions.AllowEmptySegments.init -> void
+System.Text.Xml.XmlPathConfinementOptions.AllowFileUri.get -> bool
+System.Text.Xml.XmlPathConfinementOptions.AllowFileUri.init -> void
+System.Text.Xml.XmlPathConfinementOptions.AllowParentTraversalWithinRoot.get -> bool
+System.Text.Xml.XmlPathConfinementOptions.AllowParentTraversalWithinRoot.init -> void
+System.Text.Xml.XmlPathConfinementOptions.AllowQueryAndFragment.get -> bool
+System.Text.Xml.XmlPathConfinementOptions.AllowQueryAndFragment.init -> void
+System.Text.Xml.XmlPathConfinementOptions.Equals(System.Text.Xml.XmlPathConfinementOptions other) -> bool
+System.Text.Xml.XmlPathConfinementOptions.MaxPathLength.get -> int
+System.Text.Xml.XmlPathConfinementOptions.MaxPathLength.init -> void
+System.Text.Xml.XmlPathConfinementOptions.PercentEncodingPolicy.get -> System.Text.Xml.XmlPercentEncodingPolicy
+System.Text.Xml.XmlPathConfinementOptions.PercentEncodingPolicy.init -> void
+System.Text.Xml.XmlPathConfinementOptions.RejectColonInSegments.get -> bool
+System.Text.Xml.XmlPathConfinementOptions.RejectColonInSegments.init -> void
+System.Text.Xml.XmlPathConfinementOptions.XmlPathConfinementOptions() -> void
+System.Text.Xml.XmlPathConfinementResult
+System.Text.Xml.XmlPathConfinementResult.CanonicalPath.get -> string?
+System.Text.Xml.XmlPathConfinementResult.CanonicalPath.init -> void
+System.Text.Xml.XmlPathConfinementResult.Deconstruct(out System.Text.Xml.XmlPathConfinementStatus Status, out string? CanonicalPath, out string? RelativePath, out string? OffendingSegment) -> void
+System.Text.Xml.XmlPathConfinementResult.Equals(System.Text.Xml.XmlPathConfinementResult other) -> bool
+System.Text.Xml.XmlPathConfinementResult.IsValid.get -> bool
+System.Text.Xml.XmlPathConfinementResult.OffendingSegment.get -> string?
+System.Text.Xml.XmlPathConfinementResult.OffendingSegment.init -> void
+System.Text.Xml.XmlPathConfinementResult.RelativePath.get -> string?
+System.Text.Xml.XmlPathConfinementResult.RelativePath.init -> void
+System.Text.Xml.XmlPathConfinementResult.Status.get -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementResult.Status.init -> void
+System.Text.Xml.XmlPathConfinementResult.XmlPathConfinementResult() -> void
+System.Text.Xml.XmlPathConfinementResult.XmlPathConfinementResult(System.Text.Xml.XmlPathConfinementStatus Status, string? CanonicalPath = null, string? RelativePath = null, string? OffendingSegment = null) -> void
+System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.AbsolutePath = 7 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.AccessDenied = 20 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.BackslashProhibited = 10 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.ControlCharacter = 2 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.DrivePrefix = 6 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.EmptyPath = 1 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.EscapesRoot = 12 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.InvalidSegment = 17 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.IoError = 21 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.MalformedPercentEncoding = 9 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.Ok = 0 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.ParentTraversal = 11 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.PathTooLong = 18 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.PercentEncodedSeparatorOrControl = 8 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.QueryOrFragmentProhibited = 19 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.RemoteFileAuthority = 4 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.ReparsePointDetected = 14 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.RootNotFound = 16 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.SymlinkDetected = 13 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded = 15 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.UncPath = 3 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPathConfinementStatus.UriScheme = 5 -> System.Text.Xml.XmlPathConfinementStatus
+System.Text.Xml.XmlPercentEncodingPolicy
+System.Text.Xml.XmlPercentEncodingPolicy.AllowRaw = 3 -> System.Text.Xml.XmlPercentEncodingPolicy
+System.Text.Xml.XmlPercentEncodingPolicy.DecodeAndValidate = 2 -> System.Text.Xml.XmlPercentEncodingPolicy
+System.Text.Xml.XmlPercentEncodingPolicy.RejectAll = 1 -> System.Text.Xml.XmlPercentEncodingPolicy
+System.Text.Xml.XmlPercentEncodingPolicy.RejectEncodedSpecials = 0 -> System.Text.Xml.XmlPercentEncodingPolicy
+System.Text.Xml.XmlSymlinkRootPolicy
+System.Text.Xml.XmlSymlinkRootPolicy.Reject = 0 -> System.Text.Xml.XmlSymlinkRootPolicy
+System.Text.Xml.XmlSymlinkRootPolicy.ResolveCanonical = 1 -> System.Text.Xml.XmlSymlinkRootPolicy
+System.Text.Xml.XmlVirtualPath
+System.Text.Xml.XmlVirtualPathOptions
+System.Text.Xml.XmlVirtualPathOptions.AllowAbsolutePath.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowAbsolutePath.init -> void
+System.Text.Xml.XmlVirtualPathOptions.AllowBackslashes.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowBackslashes.init -> void
+System.Text.Xml.XmlVirtualPathOptions.AllowDotSegments.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowDotSegments.init -> void
+System.Text.Xml.XmlVirtualPathOptions.AllowEmptyPathWithFragment.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowEmptyPathWithFragment.init -> void
+System.Text.Xml.XmlVirtualPathOptions.AllowEmptySegments.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowEmptySegments.init -> void
+System.Text.Xml.XmlVirtualPathOptions.AllowFileUri.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowFileUri.init -> void
+System.Text.Xml.XmlVirtualPathOptions.AllowFragment.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowFragment.init -> void
+System.Text.Xml.XmlVirtualPathOptions.AllowParentTraversalWithinBase.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowParentTraversalWithinBase.init -> void
+System.Text.Xml.XmlVirtualPathOptions.AllowQuery.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.AllowQuery.init -> void
+System.Text.Xml.XmlVirtualPathOptions.Equals(System.Text.Xml.XmlVirtualPathOptions other) -> bool
+System.Text.Xml.XmlVirtualPathOptions.MaxLength.get -> int
+System.Text.Xml.XmlVirtualPathOptions.MaxLength.init -> void
+System.Text.Xml.XmlVirtualPathOptions.MaxSegments.get -> int
+System.Text.Xml.XmlVirtualPathOptions.MaxSegments.init -> void
+System.Text.Xml.XmlVirtualPathOptions.PercentEncodingPolicy.get -> System.Text.Xml.XmlPercentEncodingPolicy
+System.Text.Xml.XmlVirtualPathOptions.PercentEncodingPolicy.init -> void
+System.Text.Xml.XmlVirtualPathOptions.RejectColonInSegments.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.RejectColonInSegments.init -> void
+System.Text.Xml.XmlVirtualPathOptions.TrimWhitespace.get -> bool
+System.Text.Xml.XmlVirtualPathOptions.TrimWhitespace.init -> void
+System.Text.Xml.XmlVirtualPathOptions.XmlVirtualPathOptions() -> void
+System.Text.Xml.XmlVirtualPathResult
+System.Text.Xml.XmlVirtualPathResult.Deconstruct(out System.Text.Xml.XmlVirtualPathStatus Status, out string? NormalizedPath, out string? Fragment) -> void
+System.Text.Xml.XmlVirtualPathResult.Equals(System.Text.Xml.XmlVirtualPathResult other) -> bool
+System.Text.Xml.XmlVirtualPathResult.Fragment.get -> string?
+System.Text.Xml.XmlVirtualPathResult.Fragment.init -> void
+System.Text.Xml.XmlVirtualPathResult.IsValid.get -> bool
+System.Text.Xml.XmlVirtualPathResult.NormalizedPath.get -> string?
+System.Text.Xml.XmlVirtualPathResult.NormalizedPath.init -> void
+System.Text.Xml.XmlVirtualPathResult.Status.get -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathResult.Status.init -> void
+System.Text.Xml.XmlVirtualPathResult.XmlVirtualPathResult() -> void
+System.Text.Xml.XmlVirtualPathResult.XmlVirtualPathResult(System.Text.Xml.XmlVirtualPathStatus Status, string? NormalizedPath = null, string? Fragment = null) -> void
+System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.AbsolutePath = 6 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.BackslashProhibited = 7 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.ColonInSegment = 17 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.ControlCharacter = 2 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.DotSegmentProhibited = 12 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.DrivePrefix = 5 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.EmptyPath = 1 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.EmptySegment = 11 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.FragmentProhibited = 14 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.MalformedPercentEncoding = 9 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.Ok = 0 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.ParentTraversal = 10 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.PathTooLong = 15 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.PercentEncodedSeparatorOrControl = 8 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.QueryProhibited = 13 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.TooManySegments = 16 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.UncPath = 3 -> System.Text.Xml.XmlVirtualPathStatus
+System.Text.Xml.XmlVirtualPathStatus.UriScheme = 4 -> System.Text.Xml.XmlVirtualPathStatus
+const System.Text.Xml.XmlPathConfinement.MaxSymlinkHops = 40 -> int
+override System.Text.Xml.XmlPathConfinementOptions.GetHashCode() -> int
+override System.Text.Xml.XmlPathConfinementResult.GetHashCode() -> int
+override System.Text.Xml.XmlVirtualPathOptions.GetHashCode() -> int
+override System.Text.Xml.XmlVirtualPathResult.GetHashCode() -> int
+static System.Text.Xml.XmlPathConfinement.CanonicalizeRoot(string! rootDirectory, System.Text.Xml.XmlSymlinkRootPolicy rootSymlinkPolicy = System.Text.Xml.XmlSymlinkRootPolicy.Reject, bool requireExists = true) -> System.Text.Xml.XmlPathConfinementResult
+static System.Text.Xml.XmlPathConfinement.HasControlCharacters(System.ReadOnlySpan<char> value) -> bool
+static System.Text.Xml.XmlPathConfinement.InspectEntryNoFollow(System.IO.FileSystemInfo! info) -> System.Text.Xml.XmlPathConfinementResult
+static System.Text.Xml.XmlPathConfinement.InspectEntryNoFollow(string! path) -> System.Text.Xml.XmlPathConfinementResult
+static System.Text.Xml.XmlPathConfinement.IsUncOrRemotePath(System.ReadOnlySpan<char> value) -> bool
+static System.Text.Xml.XmlPathConfinement.IsWindowsDrivePrefix(System.ReadOnlySpan<char> value) -> bool
+static System.Text.Xml.XmlPathConfinement.IsWithinRoot(string! candidatePath, string! canonicalRoot) -> bool
+static System.Text.Xml.XmlPathConfinement.ResolvePath(string! canonicalRoot, string! path, System.Text.Xml.XmlPathConfinementOptions options = default(System.Text.Xml.XmlPathConfinementOptions)) -> System.Text.Xml.XmlPathConfinementResult
+static System.Text.Xml.XmlPathConfinement.TryGetUriScheme(System.ReadOnlySpan<char> value, out System.ReadOnlySpan<char> scheme) -> bool
+static System.Text.Xml.XmlPathConfinement.ValidateAbsolutePath(string! path, System.Text.Xml.XmlSymlinkRootPolicy rootSymlinkPolicy = System.Text.Xml.XmlSymlinkRootPolicy.Reject, bool rejectParentTraversal = true) -> System.Text.Xml.XmlPathConfinementResult
+static System.Text.Xml.XmlVirtualPath.GetDirectory(string! normalizedPath) -> string!
+static System.Text.Xml.XmlVirtualPath.Normalize(string? path, string? baseDirectory = null, System.Text.Xml.XmlVirtualPathOptions options = default(System.Text.Xml.XmlVirtualPathOptions)) -> System.Text.Xml.XmlVirtualPathResult
+static System.Text.Xml.XmlPathConfinementOptions.operator !=(System.Text.Xml.XmlPathConfinementOptions left, System.Text.Xml.XmlPathConfinementOptions right) -> bool
+static System.Text.Xml.XmlPathConfinementOptions.operator ==(System.Text.Xml.XmlPathConfinementOptions left, System.Text.Xml.XmlPathConfinementOptions right) -> bool
+static System.Text.Xml.XmlPathConfinementResult.operator !=(System.Text.Xml.XmlPathConfinementResult left, System.Text.Xml.XmlPathConfinementResult right) -> bool
+static System.Text.Xml.XmlPathConfinementResult.operator ==(System.Text.Xml.XmlPathConfinementResult left, System.Text.Xml.XmlPathConfinementResult right) -> bool
+static System.Text.Xml.XmlVirtualPathOptions.operator !=(System.Text.Xml.XmlVirtualPathOptions left, System.Text.Xml.XmlVirtualPathOptions right) -> bool
+static System.Text.Xml.XmlVirtualPathOptions.operator ==(System.Text.Xml.XmlVirtualPathOptions left, System.Text.Xml.XmlVirtualPathOptions right) -> bool
+static System.Text.Xml.XmlVirtualPathResult.operator !=(System.Text.Xml.XmlVirtualPathResult left, System.Text.Xml.XmlVirtualPathResult right) -> bool
+static System.Text.Xml.XmlVirtualPathResult.operator ==(System.Text.Xml.XmlVirtualPathResult left, System.Text.Xml.XmlVirtualPathResult right) -> bool
+~override System.Text.Xml.XmlPathConfinementOptions.Equals(object obj) -> bool
+~override System.Text.Xml.XmlPathConfinementOptions.ToString() -> string
+~override System.Text.Xml.XmlPathConfinementResult.Equals(object obj) -> bool
+~override System.Text.Xml.XmlPathConfinementResult.ToString() -> string
+~override System.Text.Xml.XmlVirtualPathOptions.Equals(object obj) -> bool
+~override System.Text.Xml.XmlVirtualPathOptions.ToString() -> string
+~override System.Text.Xml.XmlVirtualPathResult.Equals(object obj) -> bool
+~override System.Text.Xml.XmlVirtualPathResult.ToString() -> string

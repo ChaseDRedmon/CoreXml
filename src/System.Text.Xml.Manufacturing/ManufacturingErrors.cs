@@ -131,56 +131,39 @@ internal static class ManufacturingPathGuard
 {
     internal static string ValidateSpillRootDirectory(string? configuredDirectory, bool privacySafe)
     {
+        // Explicit spill directories use XmlSymlinkRootPolicy.Reject (plus lexical '..' rejection)
+        // so symlinked ancestors and sym/../other escapes fail closed before Path.GetFullPath.
+        // The OS-provided Path.GetTempPath() fallback uses XmlSymlinkRootPolicy.ResolveCanonical
+        // to handle platform-standard symlinked temp ancestors (e.g., /var -> /private/var).
         bool isExplicit = !string.IsNullOrEmpty(configuredDirectory);
         string raw = isExplicit ? configuredDirectory! : Path.GetTempPath();
-        if (ContainsControlChars(raw.AsSpan()) || IsUncPath(raw.AsSpan()))
-        {
-            throw ManufacturingDiagnostics.Create(
-                ManufacturingFailureKind.PathTraversalBlocked,
-                "MFG_SPILL_DIR_REJECTED",
-                "Configured spill directory contains disallowed characters or UNC prefix.",
-                privacySafe);
-        }
 
-        // Inspect raw lexical segments BEFORE calling Path.GetFullPath so sym/../other is rejected.
-        if (isExplicit)
+        XmlPathConfinementResult validation = isExplicit
+            ? XmlPathConfinement.ValidateAbsolutePath(raw, XmlSymlinkRootPolicy.Reject, rejectParentTraversal: true)
+            : XmlPathConfinement.CanonicalizeRoot(raw, XmlSymlinkRootPolicy.ResolveCanonical, requireExists: false);
+
+        if (!validation.IsValid)
         {
-            string[] rawSegments = raw.Split(['/', '\\']);
-            for (int i = 0; i < rawSegments.Length; i++)
+            (string code, string message) = validation.Status switch
             {
-                if (string.Equals(rawSegments[i], "..", StringComparison.Ordinal))
-                {
-                    throw ManufacturingDiagnostics.Create(
-                        ManufacturingFailureKind.PathTraversalBlocked,
-                        "MFG_SPILL_DIR_TRAVERSAL",
-                        "Parent directory traversal is prohibited in configured spill directory.",
-                        privacySafe);
-                }
-            }
-        }
+                XmlPathConfinementStatus.ControlCharacter => ("MFG_SPILL_DIR_REJECTED", "Configured spill directory contains disallowed characters or UNC prefix."),
+                XmlPathConfinementStatus.UncPath or XmlPathConfinementStatus.RemoteFileAuthority => ("MFG_SPILL_DIR_UNC", "Spill directory cannot be a UNC path."),
+                XmlPathConfinementStatus.ParentTraversal => ("MFG_SPILL_DIR_TRAVERSAL", "Parent directory traversal is prohibited in configured spill directory."),
+                XmlPathConfinementStatus.ReparsePointDetected => ("MFG_SPILL_DIR_REPARSE", "Spill directory or an ancestor cannot be a reparse point."),
+                XmlPathConfinementStatus.SymlinkDetected or XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded => ("MFG_SPILL_DIR_SYMLINK", "Spill directory or an ancestor cannot be a symbolic link."),
+                _ => ("MFG_SPILL_DIR_REJECTED", "Configured spill directory failed containment validation."),
+            };
 
-        string full = Path.GetFullPath(raw);
-        if (IsUncPath(full.AsSpan()))
-        {
             throw ManufacturingDiagnostics.Create(
                 ManufacturingFailureKind.PathTraversalBlocked,
-                "MFG_SPILL_DIR_UNC",
-                "Spill directory cannot be a UNC path.",
+                code,
+                message,
                 privacySafe);
         }
 
-        // Inspect every existing ancestor segment (and final target) for symlink/reparse points.
+        string full = validation.CanonicalPath!;
         try
         {
-            if (isExplicit)
-            {
-                RejectSymlinkAncestors(full, privacySafe);
-            }
-            else
-            {
-                RejectSingleDirectoryIfSymlinkOrReparse(full, privacySafe);
-            }
-
             if (!Directory.Exists(full))
             {
                 Directory.CreateDirectory(full);
@@ -203,60 +186,9 @@ internal static class ManufacturingPathGuard
         return full.Length > 0 && full[^1] == Path.DirectorySeparatorChar ? full : string.Concat(full, Path.DirectorySeparatorChar);
     }
 
-    private static void RejectSymlinkAncestors(string fullPath, bool privacySafe)
-    {
-        string? root = Path.GetPathRoot(fullPath);
-        if (string.IsNullOrEmpty(root))
-            return;
-
-        string remainder = fullPath[root.Length..];
-        string[] segments = remainder.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
-        string current = root;
-        for (int i = 0; i < segments.Length; i++)
-        {
-            current = Path.Combine(current, segments[i]);
-            RejectSingleDirectoryIfSymlinkOrReparse(current, privacySafe);
-        }
-    }
-
-    private static void RejectSingleDirectoryIfSymlinkOrReparse(string path, bool privacySafe)
-    {
-        var info = new DirectoryInfo(path);
-        if (info.LinkTarget is not null)
-        {
-            throw ManufacturingDiagnostics.Create(
-                ManufacturingFailureKind.PathTraversalBlocked,
-                "MFG_SPILL_DIR_SYMLINK",
-                "Spill directory or an ancestor cannot be a symbolic link.",
-                privacySafe);
-        }
-
-        if (Directory.Exists(path))
-        {
-            FileAttributes attrs = File.GetAttributes(path);
-            if (attrs.HasFlag(FileAttributes.ReparsePoint))
-            {
-                throw ManufacturingDiagnostics.Create(
-                    ManufacturingFailureKind.PathTraversalBlocked,
-                    "MFG_SPILL_DIR_REPARSE",
-                    "Spill directory or an ancestor cannot be a reparse point.",
-                    privacySafe);
-            }
-        }
-    }
-
-    internal static bool ContainsControlChars(ReadOnlySpan<char> value)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (c < 0x20 || c == 0x7F)
-                return true;
-        }
-
-        return false;
-    }
+    internal static bool ContainsControlChars(ReadOnlySpan<char> value) =>
+        XmlPathConfinement.HasControlCharacters(value);
 
     internal static bool IsUncPath(ReadOnlySpan<char> value) =>
-        value.StartsWith("\\\\", StringComparison.Ordinal) || value.StartsWith("//", StringComparison.Ordinal);
+        XmlPathConfinement.IsUncOrRemotePath(value);
 }
