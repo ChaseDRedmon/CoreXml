@@ -123,7 +123,7 @@ internal static class ManufacturingDecimalParser
         if (text.IsEmpty || text.Length > 64)
             return false;
 
-        return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out value);
+        return XmlScalar.TryParseDateTimeOffset(text, out value);
     }
 }
 

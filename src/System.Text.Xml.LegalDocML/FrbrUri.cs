@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace System.Text.Xml.LegalDocML;
 
 /// <summary>Well-known constants for Akoma Ntoso 1.0 (<c>akomantoso30</c>).</summary>
@@ -272,7 +270,7 @@ public sealed class FrbrUri : IEquatable<FrbrUri>
 
         if (value.Length == 10)
         {
-            return DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+            return XmlScalar.TryParseDateOnly(value.AsSpan(), out _);
         }
 
         return false;

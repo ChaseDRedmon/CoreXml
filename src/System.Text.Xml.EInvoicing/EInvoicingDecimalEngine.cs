@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Xml.Dom;
 
 namespace System.Text.Xml.EInvoicing;
@@ -130,13 +129,8 @@ internal static class EInvoicingDecimalEngine
         return found;
     }
 
-    internal static bool IsValidIsoDate(string? text)
-    {
-        if (string.IsNullOrEmpty(text) || text.Length != 10)
-            return false;
-
-        return DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
-    }
+    internal static bool IsValidIsoDate(string? text) =>
+        text is not null && XmlScalar.TryParseDateOnly(text.AsSpan(), out _);
 
     internal static bool IsValidCurrencyCode(string? text)
     {

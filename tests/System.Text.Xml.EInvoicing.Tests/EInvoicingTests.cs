@@ -380,5 +380,15 @@ public sealed class EInvoicingTests
         EInvoicingValidationResult mbBad = FatturaPa122Validator.Validate(badDocTotal);
         Assert.False(mbBad.IsValid);
         Assert.Contains(mbBad.Findings, f => string.Equals(f.RuleId, "FPA-DOC-TOTAL", StringComparison.Ordinal));
+
+        string leapFpa = multiBodyFpa.Replace("<Data>2026-04-01</Data>", "<Data>2024-02-29</Data>", StringComparison.Ordinal);
+        Assert.True(FatturaPa122Validator.Validate(leapFpa).IsValid);
+
+        foreach (string badDate in new[] { "2026-02-29", "2026-04-01Z", "2026/04/01", "2026-04-01+02:00" })
+        {
+            string badDateFpa = multiBodyFpa.Replace("<Data>2026-04-01</Data>", $"<Data>{badDate}</Data>", StringComparison.Ordinal);
+            EInvoicingValidationResult badDateRes = FatturaPa122Validator.Validate(badDateFpa);
+            Assert.False(badDateRes.IsValid, $"Expected reject for date '{badDate}'");
+        }
     }
 }

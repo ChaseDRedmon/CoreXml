@@ -253,4 +253,62 @@ public sealed class DashTests
         // #10: DTD/XXE refused fail-closed.
         Assert.Throws<DashException>(() => DashMpdReader.Read("<!DOCTYPE MPD [<!ENTITY e \"x\">]><MPD/>"));
     }
+
+    [Fact]
+    public void TimestampParsing_UsesStrictXsdRulesAndNormalizesToUtc()
+    {
+        var expectedUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 10, TimeSpan.Zero);
+
+        foreach (string valid in new[]
+        {
+            "2026-01-01T00:00:10Z",
+            "2026-01-01T02:00:10+02:00",
+            "2026-01-01T00:00:10",
+            " 2026-01-01T00:00:10Z ",
+        })
+        {
+            DashMpd mpd = DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" availabilityStartTime=\"{valid}\" publishTime=\"{valid}\"/>");
+            Assert.Equal(expectedUtc, mpd.AvailabilityStartTime);
+            Assert.Equal(TimeSpan.Zero, mpd.AvailabilityStartTime!.Value.Offset);
+            Assert.Equal(expectedUtc, mpd.PublishTime);
+            Assert.Equal(TimeSpan.Zero, mpd.PublishTime!.Value.Offset);
+
+            DashPatchDocument patch = DashMpdPatcher.ParsePatch(Encoding.UTF8.GetBytes($"<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\" originalPublishTime=\"{valid}\"><replace sel=\"/MPD/@publishTime\">{valid}</replace></Patch>"));
+            Assert.Equal(expectedUtc, patch.OriginalPublishTime);
+            Assert.Equal(TimeSpan.Zero, patch.OriginalPublishTime!.Value.Offset);
+
+            DashMpd patched = DashMpdPatcher.ApplyPatch(mpd, patch);
+            Assert.Equal(expectedUtc, patched.PublishTime);
+            Assert.Equal(TimeSpan.Zero, patched.PublishTime!.Value.Offset);
+        }
+
+        DashMpd frac = DashMpdReader.Read("<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" publishTime=\"2026-01-01T00:00:10.1234567Z\"/>");
+        Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 10, TimeSpan.Zero).AddTicks(1234567), frac.PublishTime);
+
+        string[] invalid =
+        [
+            "2024/01/02 12:00:00",
+            "Jan 2, 2024",
+            "2024-01-02 12:00:00",
+            "2024-01-02 12:00:00Z",
+            "02/01/2024",
+            "Mon, 02 Jan 2024 12:00:00 GMT",
+            "\u00A02026-01-01T00:00:10Z",
+        ];
+
+        var baseMpd = new DashMpd();
+        foreach (string bad in invalid)
+        {
+            Assert.Equal("DASH_INVALID_ATTR", Assert.Throws<DashException>(() =>
+                DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" publishTime=\"{bad}\"/>")).ErrorCode);
+            Assert.Equal("DASH_INVALID_ATTR", Assert.Throws<DashException>(() =>
+                DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" availabilityStartTime=\"{bad}\"/>")).ErrorCode);
+            Assert.Equal("DASH_INVALID_PATCH_ATTR", Assert.Throws<DashException>(() =>
+                DashMpdPatcher.ParsePatch(Encoding.UTF8.GetBytes($"<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\" originalPublishTime=\"{bad}\"/>"))).ErrorCode);
+
+            DashPatchDocument badReplace = DashMpdPatcher.ParsePatch(Encoding.UTF8.GetBytes($"<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\"><replace sel=\"/MPD/@publishTime\">{bad}</replace></Patch>"));
+            Assert.Equal("DASH_INVALID_PATCH_ATTR", Assert.Throws<DashException>(() =>
+                DashMpdPatcher.ApplyPatch(baseMpd, badReplace)).ErrorCode);
+        }
+    }
 }

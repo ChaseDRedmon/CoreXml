@@ -203,4 +203,44 @@ public sealed class BroadcastTests
         Assert.Throws<BroadcastException>(() => BxfCodec.Read("<!DOCTYPE BxfMessage [<!ENTITY x \"1\">]><BxfMessage/>"));
         Assert.Throws<BroadcastException>(() => Scte224Codec.Read("<!DOCTYPE Media [<!ENTITY x \"1\">]><Media/>"));
     }
+
+    [Fact]
+    public void TimestampParsing_UsesStrictXsdRulesAndNormalizesToUtc()
+    {
+        var expectedUtc = new DateTimeOffset(2026, 1, 2, 12, 0, 0, TimeSpan.Zero);
+        foreach (string valid in new[]
+        {
+            "2026-01-02T12:00:00Z",
+            "2026-01-02T17:30:00+05:30",
+            "2026-01-02T12:00:00",
+            " 2026-01-02T12:00:00Z ",
+        })
+        {
+            BxfMessage bxf = BxfCodec.Read($"<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"{valid}\"/>");
+            Assert.Equal(expectedUtc, bxf.DateTime);
+            Assert.Equal(TimeSpan.Zero, bxf.DateTime!.Value.Offset);
+
+            Scte224Media media = Scte224Codec.Read($"<Media xmlns=\"https://www.scte.org/schemas/224\" id=\"m\" lastUpdated=\"{valid}\"/>");
+            Assert.Equal(expectedUtc, media.LastUpdated);
+            Assert.Equal(TimeSpan.Zero, media.LastUpdated!.Value.Offset);
+        }
+
+        BxfMessage frac = BxfCodec.Read("<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"2026-01-02T12:00:00.1234567Z\"/>");
+        Assert.Equal(expectedUtc.AddTicks(1234567), frac.DateTime);
+
+        foreach (string bad in new[]
+        {
+            "2024/01/02 12:00:00",
+            "Jan 2, 2024",
+            "2024-01-02 12:00:00",
+            "2024-01-02 12:00:00Z",
+            "02/01/2024",
+            "Mon, 02 Jan 2024 12:00:00 GMT",
+            "\u00A02026-01-02T12:00:00Z",
+        })
+        {
+            Assert.Null(BxfCodec.Read($"<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"{bad}\"/>").DateTime);
+            Assert.Null(Scte224Codec.Read($"<Media xmlns=\"https://www.scte.org/schemas/224\" id=\"m\" lastUpdated=\"{bad}\"/>").LastUpdated);
+        }
+    }
 }

@@ -92,6 +92,60 @@ public sealed class P28BclDelegationTests
     }
 
     [Fact]
+    public void XmlScalar_TryParseDateOnly_EnforcesStrictFourDigitTimezoneFreeDates()
+    {
+        (string Lexical, DateOnly Expected)[] accepted =
+        [
+            ("0001-01-01", new DateOnly(1, 1, 1)),
+            ("2024-02-29", new DateOnly(2024, 2, 29)),
+            ("2026-03-15", new DateOnly(2026, 3, 15)),
+            ("9999-12-31", new DateOnly(9999, 12, 31)),
+        ];
+
+        foreach ((string lexical, DateOnly expected) in accepted)
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(lexical);
+            Assert.True(XmlScalar.TryParseDateOnly(lexical.AsSpan(), out DateOnly cVal), $"Expected char accept: '{lexical}'");
+            Assert.True(XmlScalar.TryParseDateOnly(utf8, out DateOnly bVal), $"Expected UTF-8 accept: '{lexical}'");
+            Assert.Equal(expected, cVal);
+            Assert.Equal(expected, bVal);
+        }
+
+        string[] rejected =
+        [
+            "",
+            "0000-01-01",
+            "2025-02-29",
+            "2026-00-01",
+            "2026-13-01",
+            "2026-01-00",
+            "2026-04-31",
+            "2026-3-15",
+            "2026/03/15",
+            " 2026-03-15",
+            "2026-03-15 ",
+            "2026-03-15Z",
+            "2026-03-15+02:00",
+            "-0001-01-01",
+            "10000-01-01",
+            "+026-03-15",
+            "2026-03-1\u00E9",
+            "\u0662\u0660\u0662\u0666-03-15",
+        ];
+
+        foreach (string lexical in rejected)
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(lexical);
+            DateOnly cVal = new(2000, 1, 1);
+            DateOnly bVal = new(2000, 1, 1);
+            Assert.False(XmlScalar.TryParseDateOnly(lexical.AsSpan(), out cVal), $"Expected char reject: '{lexical}'");
+            Assert.False(XmlScalar.TryParseDateOnly(utf8, out bVal), $"Expected UTF-8 reject: '{lexical}'");
+            Assert.Equal(default, cVal);
+            Assert.Equal(default, bVal);
+        }
+    }
+
+    [Fact]
     public void XmlScalar_TryParseExactDecimal_EnforcesPrecisionScaleWhitespaceAndExponentRules()
     {
         static void AssertAccepted(string lexical, decimal expected, int? expectedScale = null, bool allowExponent = false)
