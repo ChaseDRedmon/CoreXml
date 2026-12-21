@@ -30,7 +30,7 @@ public sealed class NuspecDocument
             throw new FormatException($"Expected NuSpec root element <package>, found <{root.Name}>.");
         }
 
-        string ns = ResolveDefaultNamespace(root);
+        string ns = root.NamespaceUri;
         if (ns.Length > 0 && !string.Equals(ns, Nuspec201305Namespace, StringComparison.Ordinal))
         {
             throw new FormatException($"Unsupported NuSpec namespace '{ns}'. Expected '{Nuspec201305Namespace}' or unnamespaced.");
@@ -39,7 +39,7 @@ public sealed class NuspecDocument
         Document = document;
         NamespaceUri = ns;
         _patcher = new XmlSpanPatcher(document);
-        _newline = BuildToolsXmlHelper.DetectNewline(document);
+        _newline = document.DetectNewline();
     }
 
     /// <summary>Gets the underlying immutable <see cref="XmlTriviaDocument"/>.</summary>
@@ -69,7 +69,7 @@ public sealed class NuspecDocument
         get
         {
             var results = new List<NuspecFileEntry>();
-            XmlTriviaElement? filesElement = FindChildByLocalName(Document.Root, "files");
+            XmlTriviaElement? filesElement = Document.Root.ElementByLocalName("files");
             if (filesElement is null)
             {
                 return results;
@@ -135,10 +135,10 @@ public sealed class NuspecDocument
         ArgumentException.ThrowIfNullOrWhiteSpace(elementName);
         ArgumentNullException.ThrowIfNull(value);
 
-        XmlTriviaElement metadata = FindChildByLocalName(Document.Root, "metadata")
+        XmlTriviaElement metadata = Document.Root.ElementByLocalName("metadata")
             ?? throw new FormatException("NuSpec document is missing a <metadata> element.");
 
-        XmlTriviaElement? existing = FindChildByLocalName(metadata, elementName);
+        XmlTriviaElement? existing = metadata.ElementByLocalName(elementName);
         if (existing is not null)
         {
             _patcher.ReplaceElementText(existing, value);
@@ -151,7 +151,7 @@ public sealed class NuspecDocument
             throw new InvalidOperationException("Cannot insert metadata into an empty <metadata> element.");
         }
 
-        string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
+        string indent = _newline + anchor.DetectLeadingIndent("    ", requireLineBreak: true);
         string prefix = metadata.Prefix.Length > 0 ? metadata.Prefix + ":" : string.Empty;
         string qualifiedName = prefix.Length > 0 ? prefix + elementName : elementName;
         _patcher.InsertElementAfter(anchor, writer =>
@@ -183,7 +183,7 @@ public sealed class NuspecDocument
             }
         }
 
-        XmlTriviaElement? filesElement = FindChildByLocalName(Document.Root, "files");
+        XmlTriviaElement? filesElement = Document.Root.ElementByLocalName("files");
         string prefix = filesElement is not null
             ? BuildToolsXmlHelper.PrefixOf(filesElement)
             : BuildToolsXmlHelper.PrefixOf(Document.Root);
@@ -207,7 +207,7 @@ public sealed class NuspecDocument
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(filesElement);
             if (anchor is not null)
             {
-                string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
+                string indent = _newline + anchor.DetectLeadingIndent("    ", requireLineBreak: true);
                 _patcher.InsertElementAfter(anchor, writer =>
                 {
                     BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -226,7 +226,7 @@ public sealed class NuspecDocument
             throw new InvalidOperationException("Cannot insert <files> into an empty <package> element.");
         }
 
-        string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
+        string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         string filesElemName = prefix.Length > 0 ? prefix + "files" : "files";
         _patcher.InsertElementAfter(rootAnchor, writer =>
@@ -269,30 +269,7 @@ public sealed class NuspecDocument
 
     private string? GetMetadataValue(string localName)
     {
-        XmlTriviaElement? metadata = FindChildByLocalName(Document.Root, "metadata");
-        return metadata is null ? null : FindChildByLocalName(metadata, localName)?.GetInnerText();
-    }
-
-    private static XmlTriviaElement? FindChildByLocalName(XmlTriviaElement parent, string localName)
-    {
-        foreach (XmlTriviaElement child in parent.Elements())
-        {
-            if (string.Equals(child.LocalName, localName, StringComparison.Ordinal))
-            {
-                return child;
-            }
-        }
-
-        return null;
-    }
-
-    private static string ResolveDefaultNamespace(XmlTriviaElement root)
-    {
-        if (root.Prefix.Length > 0)
-        {
-            return root.GetAttribute("xmlns:" + root.Prefix)?.DecodedValue ?? string.Empty;
-        }
-
-        return root.GetAttribute("xmlns")?.DecodedValue ?? string.Empty;
+        XmlTriviaElement? metadata = Document.Root.ElementByLocalName("metadata");
+        return metadata is null ? null : metadata.ElementByLocalName(localName)?.GetInnerText();
     }
 }

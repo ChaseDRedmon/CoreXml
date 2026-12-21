@@ -4,42 +4,6 @@ namespace System.Text.Xml.Localization;
 
 internal static class LocalizationXmlHelper
 {
-    internal static string DetectNewline(XmlTriviaDocument document)
-    {
-        ReadOnlySpan<byte> bytes = document.SourceUtf8.Span;
-        int idx = bytes.IndexOf((byte)'\n');
-        return idx > 0 && bytes[idx - 1] == (byte)'\r' ? "\r\n" : "\n";
-    }
-
-    internal static string DetectLeadingLineBreakAndIndent(XmlTriviaElement anchor, string newline, string defaultIndent = "  ")
-    {
-        XmlTriviaElement? parent = anchor.Parent;
-        if (parent is not null)
-        {
-            ReadOnlySpan<byte> src = anchor.OwnerDocument.SourceUtf8.Span;
-            IReadOnlyList<XmlTriviaNode> children = parent.Children;
-            for (int i = 0; i < children.Count; i++)
-            {
-                if (children[i].FullSpan.Start == anchor.FullSpan.Start)
-                {
-                    if (i > 0 && children[i - 1].Kind == XmlTriviaNodeKind.Whitespace)
-                    {
-                        string ws = children[i - 1].FullSpan.DecodeUtf8(src);
-                        int lastNl = ws.AsSpan().LastIndexOf('\n');
-                        if (lastNl >= 0)
-                        {
-                            return newline + ws[(lastNl + 1)..];
-                        }
-                    }
-
-                    break;
-                }
-            }
-        }
-
-        return newline + defaultIndent;
-    }
-
     internal static string GetRawInnerXml(XmlTriviaElement element)
     {
         XmlTriviaSpan contentSpan = element.ContentSpan;
@@ -70,19 +34,6 @@ internal static class LocalizationXmlHelper
         }
     }
 
-    internal static XmlTriviaElement? FindChildByLocalName(XmlTriviaElement parent, string localName)
-    {
-        foreach (XmlTriviaElement child in parent.Elements())
-        {
-            if (string.Equals(child.LocalName, localName, StringComparison.Ordinal))
-            {
-                return child;
-            }
-        }
-
-        return null;
-    }
-
     internal static XmlTriviaElement? FindLastChildElement(XmlTriviaElement parent)
     {
         XmlTriviaElement? last = null;
@@ -92,16 +43,6 @@ internal static class LocalizationXmlHelper
         }
 
         return last;
-    }
-
-    internal static string ResolveNamespace(XmlTriviaElement root)
-    {
-        if (root.Prefix.Length > 0)
-        {
-            return root.GetAttribute("xmlns:" + root.Prefix)?.DecodedValue ?? string.Empty;
-        }
-
-        return root.GetAttribute("xmlns")?.DecodedValue ?? string.Empty;
     }
 
     internal static bool IsValidBcp47Tag(string? tag)

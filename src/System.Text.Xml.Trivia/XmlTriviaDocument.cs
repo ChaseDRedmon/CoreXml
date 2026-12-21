@@ -176,6 +176,14 @@ public sealed class XmlTriviaDocument
         return XmlTriviaTextCodec.DecodeStrictUtf8(_sourceBytes.AsSpan(start));
     }
 
+    /// <summary>Detects the document's dominant line ending (<c>"\r\n"</c> or <c>"\n"</c>) from the first newline byte.</summary>
+    public string DetectNewline()
+    {
+        ReadOnlySpan<byte> bytes = SourceUtf8.Span;
+        int idx = bytes.IndexOf((byte)'\n');
+        return idx > 0 && bytes[idx - 1] == (byte)'\r' ? "\r\n" : "\n";
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal XmlTriviaElement? GetElementOrNull(int elementIndex)
     {

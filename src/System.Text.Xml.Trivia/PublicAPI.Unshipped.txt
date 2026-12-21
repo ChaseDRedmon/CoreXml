@@ -50,6 +50,7 @@ override System.Text.Xml.Trivia.XmlTriviaDeclaration.Kind.get -> System.Text.Xml
 System.Text.Xml.Trivia.XmlTriviaDocument
 System.Text.Xml.Trivia.XmlTriviaDocument.BomSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
 System.Text.Xml.Trivia.XmlTriviaDocument.Declaration.get -> System.Text.Xml.Trivia.XmlTriviaDeclaration?
+System.Text.Xml.Trivia.XmlTriviaDocument.DetectNewline() -> string!
 System.Text.Xml.Trivia.XmlTriviaDocument.EpilogNodes.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Trivia.XmlTriviaNode!>!
 System.Text.Xml.Trivia.XmlTriviaDocument.HasUtf8Bom.get -> bool
 System.Text.Xml.Trivia.XmlTriviaDocument.Options.get -> System.Text.Xml.Trivia.XmlTriviaOptions
@@ -70,7 +71,9 @@ System.Text.Xml.Trivia.XmlTriviaElement.CloseTagSpan.get -> System.Text.Xml.Triv
 System.Text.Xml.Trivia.XmlTriviaElement.ContentSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
 System.Text.Xml.Trivia.XmlTriviaElement.Descendants() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Trivia.XmlTriviaElement!>!
 System.Text.Xml.Trivia.XmlTriviaElement.Descendants(string! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Trivia.XmlTriviaElement!>!
+System.Text.Xml.Trivia.XmlTriviaElement.DetectLeadingIndent(string! defaultIndent = "  ", bool requireLineBreak = false) -> string!
 System.Text.Xml.Trivia.XmlTriviaElement.Element(string! name) -> System.Text.Xml.Trivia.XmlTriviaElement?
+System.Text.Xml.Trivia.XmlTriviaElement.ElementByLocalName(string! localName) -> System.Text.Xml.Trivia.XmlTriviaElement?
 System.Text.Xml.Trivia.XmlTriviaElement.Elements() -> System.Collections.Generic.IEnumerable<System.Text.Xml.Trivia.XmlTriviaElement!>!
 System.Text.Xml.Trivia.XmlTriviaElement.Elements(string! name) -> System.Collections.Generic.IEnumerable<System.Text.Xml.Trivia.XmlTriviaElement!>!
 System.Text.Xml.Trivia.XmlTriviaElement.GetAttribute(System.ReadOnlySpan<byte> utf8Name) -> System.Text.Xml.Trivia.XmlTriviaAttribute?
@@ -78,8 +81,10 @@ System.Text.Xml.Trivia.XmlTriviaElement.GetAttribute(string! name) -> System.Tex
 System.Text.Xml.Trivia.XmlTriviaElement.GetInnerText() -> string!
 System.Text.Xml.Trivia.XmlTriviaElement.IsSelfClosing.get -> bool
 System.Text.Xml.Trivia.XmlTriviaElement.LocalName.get -> string!
+System.Text.Xml.Trivia.XmlTriviaElement.LookupNamespace(string! prefix) -> string!
 System.Text.Xml.Trivia.XmlTriviaElement.Name.get -> string!
 System.Text.Xml.Trivia.XmlTriviaElement.NameSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
+System.Text.Xml.Trivia.XmlTriviaElement.NamespaceUri.get -> string!
 System.Text.Xml.Trivia.XmlTriviaElement.OpenTagClosingTriviaSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
 System.Text.Xml.Trivia.XmlTriviaElement.OpenTagSpan.get -> System.Text.Xml.Trivia.XmlTriviaSpan
 System.Text.Xml.Trivia.XmlTriviaElement.Prefix.get -> string!

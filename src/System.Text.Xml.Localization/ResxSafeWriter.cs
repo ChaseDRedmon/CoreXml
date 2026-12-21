@@ -143,21 +143,21 @@ public static class ResxSafeWriter
                 _ = ResxSafeReader.ParseAndValidateFileRef(name, value, options.RepositoryRoot, options.CheckFilesystemSymlinks);
             }
 
-            XmlTriviaElement valueElem = LocalizationXmlHelper.FindChildByLocalName(child, "value")
+            XmlTriviaElement valueElem = child.ElementByLocalName("value")
                 ?? throw new ResxSecurityException(ResxSecurityFailureKind.MalformedEntry, name, null, $"Entry '{name}' is missing a <value> element.");
             patcher.ReplaceElementText(valueElem, value);
 
             if (comment is not null)
             {
-                XmlTriviaElement? existingComment = LocalizationXmlHelper.FindChildByLocalName(child, "comment");
+                XmlTriviaElement? existingComment = child.ElementByLocalName("comment");
                 if (existingComment is not null)
                 {
                     patcher.ReplaceElementText(existingComment, comment);
                 }
                 else
                 {
-                    string newline = LocalizationXmlHelper.DetectNewline(doc);
-                    string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(valueElem, newline, "    ");
+                    string newline = doc.DetectNewline();
+                    string indent = newline + valueElem.DetectLeadingIndent("    ", requireLineBreak: true);
                     patcher.InsertElementAfter(valueElem, writer =>
                     {
                         LocalizationXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -177,8 +177,8 @@ public static class ResxSafeWriter
             throw new ResxSecurityException(ResxSecurityFailureKind.MalformedEntry, name, null, "Cannot append an entry to an empty <root> element.");
         }
 
-        string nl = LocalizationXmlHelper.DetectNewline(doc);
-        string entryIndent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(anchor, nl, "  ");
+        string nl = doc.DetectNewline();
+        string entryIndent = nl + anchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = entryIndent + "  ";
         patcher.InsertElementAfter(anchor, writer =>
         {

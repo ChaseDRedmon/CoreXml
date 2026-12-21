@@ -42,7 +42,7 @@ public sealed class MavenPomEditor
             throw new FormatException($"Expected Maven POM root element <project>, found <{root.Name}>.");
         }
 
-        string ns = ResolveNamespace(root);
+        string ns = root.NamespaceUri;
         if (ns.Length > 0
             && !string.Equals(ns, Pom400Namespace, StringComparison.Ordinal)
             && !string.Equals(ns, Pom410Namespace, StringComparison.Ordinal))
@@ -50,7 +50,7 @@ public sealed class MavenPomEditor
             throw new FormatException($"Unsupported Maven POM namespace '{ns}'. Expected '{Pom400Namespace}', '{Pom410Namespace}', or unnamespaced.");
         }
 
-        string? modelVersion = FindChild(root, "modelVersion")?.GetInnerText().Trim();
+        string? modelVersion = root.ElementByLocalName("modelVersion")?.GetInnerText().Trim();
         if (modelVersion is not null
             && !string.Equals(modelVersion, "4.0.0", StringComparison.Ordinal)
             && !string.Equals(modelVersion, "4.1.0", StringComparison.Ordinal))
@@ -62,7 +62,7 @@ public sealed class MavenPomEditor
         NamespaceUri = ns;
         ModelVersion = modelVersion ?? (string.Equals(ns, Pom410Namespace, StringComparison.Ordinal) ? "4.1.0" : "4.0.0");
         _patcher = new XmlSpanPatcher(document);
-        _newline = BuildToolsXmlHelper.DetectNewline(document);
+        _newline = document.DetectNewline();
     }
 
     /// <summary>Gets the underlying immutable <see cref="XmlTriviaDocument"/>.</summary>
@@ -78,30 +78,30 @@ public sealed class MavenPomEditor
     public int EditCount => _patcher.EditCount;
 
     /// <summary>Gets the <c>&lt;groupId&gt;</c> value, if present directly on <c>&lt;project&gt;</c>.</summary>
-    public string? GroupId => FindChild(Document.Root, "groupId")?.GetInnerText();
+    public string? GroupId => Document.Root.ElementByLocalName("groupId")?.GetInnerText();
 
     /// <summary>Gets the <c>&lt;artifactId&gt;</c> value, if present directly on <c>&lt;project&gt;</c>.</summary>
-    public string? ArtifactId => FindChild(Document.Root, "artifactId")?.GetInnerText();
+    public string? ArtifactId => Document.Root.ElementByLocalName("artifactId")?.GetInnerText();
 
     /// <summary>Gets the <c>&lt;version&gt;</c> value, if present directly on <c>&lt;project&gt;</c>.</summary>
-    public string? Version => FindChild(Document.Root, "version")?.GetInnerText();
+    public string? Version => Document.Root.ElementByLocalName("version")?.GetInnerText();
 
     /// <summary>Gets the <c>&lt;parent&gt;</c> reference, if declared.</summary>
     public MavenParentReference? Parent
     {
         get
         {
-            XmlTriviaElement? parent = FindChild(Document.Root, "parent");
+            XmlTriviaElement? parent = Document.Root.ElementByLocalName("parent");
             if (parent is null)
             {
                 return null;
             }
 
             return new MavenParentReference(
-                FindChild(parent, "groupId")?.GetInnerText(),
-                FindChild(parent, "artifactId")?.GetInnerText(),
-                FindChild(parent, "version")?.GetInnerText(),
-                FindChild(parent, "relativePath")?.GetInnerText(),
+                parent.ElementByLocalName("groupId")?.GetInnerText(),
+                parent.ElementByLocalName("artifactId")?.GetInnerText(),
+                parent.ElementByLocalName("version")?.GetInnerText(),
+                parent.ElementByLocalName("relativePath")?.GetInnerText(),
                 parent);
         }
     }
@@ -112,7 +112,7 @@ public sealed class MavenPomEditor
         get
         {
             var results = new List<string>();
-            XmlTriviaElement? modules = FindChild(Document.Root, "modules");
+            XmlTriviaElement? modules = Document.Root.ElementByLocalName("modules");
             if (modules is null)
             {
                 return results;
@@ -136,7 +136,7 @@ public sealed class MavenPomEditor
         get
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
-            XmlTriviaElement? props = FindChild(Document.Root, "properties");
+            XmlTriviaElement? props = Document.Root.ElementByLocalName("properties");
             if (props is null)
             {
                 return map;
@@ -157,11 +157,11 @@ public sealed class MavenPomEditor
         get
         {
             var list = new List<MavenDependency>();
-            CollectDependencies(FindChild(Document.Root, "dependencies"), list);
-            XmlTriviaElement? dm = FindChild(Document.Root, "dependencyManagement");
+            CollectDependencies(Document.Root.ElementByLocalName("dependencies"), list);
+            XmlTriviaElement? dm = Document.Root.ElementByLocalName("dependencyManagement");
             if (dm is not null)
             {
-                CollectDependencies(FindChild(dm, "dependencies"), list);
+                CollectDependencies(dm.ElementByLocalName("dependencies"), list);
             }
 
             return list;
@@ -200,7 +200,7 @@ public sealed class MavenPomEditor
     public MavenPomEditor SetVersion(string version)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
-        XmlTriviaElement verElem = FindChild(Document.Root, "version")
+        XmlTriviaElement verElem = Document.Root.ElementByLocalName("version")
             ?? throw new KeyNotFoundException("POM does not contain a direct <version> element.");
         _patcher.ReplaceElementText(verElem, version);
         return this;
@@ -212,14 +212,14 @@ public sealed class MavenPomEditor
         ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
         ArgumentNullException.ThrowIfNull(value);
 
-        XmlTriviaElement? props = FindChild(Document.Root, "properties");
+        XmlTriviaElement? props = Document.Root.ElementByLocalName("properties");
         string prefix = props is not null
             ? BuildToolsXmlHelper.PrefixOf(props)
             : BuildToolsXmlHelper.PrefixOf(Document.Root);
         string entryName = prefix.Length > 0 ? prefix + propertyName : propertyName;
         if (props is not null)
         {
-            XmlTriviaElement? existing = FindChild(props, propertyName);
+            XmlTriviaElement? existing = props.ElementByLocalName(propertyName);
             if (existing is not null)
             {
                 _patcher.ReplaceElementText(existing, value);
@@ -229,7 +229,7 @@ public sealed class MavenPomEditor
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(props);
             if (anchor is not null)
             {
-                string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
+                string indent = _newline + anchor.DetectLeadingIndent("    ", requireLineBreak: true);
                 _patcher.InsertElementAfter(anchor, writer =>
                 {
                     BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -255,7 +255,7 @@ public sealed class MavenPomEditor
             throw new InvalidOperationException("Cannot insert <properties> into an empty <project> element.");
         }
 
-        string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
+        string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         string propsName = prefix.Length > 0 ? prefix + "properties" : "properties";
         _patcher.InsertElementAfter(rootAnchor, writer =>
@@ -286,7 +286,7 @@ public sealed class MavenPomEditor
             if (string.Equals(dep.GroupId, groupId, StringComparison.Ordinal)
                 && string.Equals(dep.ArtifactId, artifactId, StringComparison.Ordinal))
             {
-                XmlTriviaElement? verElem = FindChild(dep.Element, "version");
+                XmlTriviaElement? verElem = dep.Element.ElementByLocalName("version");
                 if (verElem is not null)
                 {
                     _patcher.ReplaceElementText(verElem, version);
@@ -301,7 +301,7 @@ public sealed class MavenPomEditor
 
                 string depPrefix = BuildToolsXmlHelper.PrefixOf(dep.Element);
                 string versionElemName = depPrefix.Length > 0 ? depPrefix + "version" : "version";
-                string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(last, _newline, "      ");
+                string indent = _newline + last.DetectLeadingIndent("      ", requireLineBreak: true);
                 _patcher.InsertElementAfter(last, writer =>
                 {
                     BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -325,7 +325,7 @@ public sealed class MavenPomEditor
             containment.ResolveAndEnsureContained(modulePath, pomRelativeDirectory);
         }
 
-        XmlTriviaElement? modules = FindChild(Document.Root, "modules");
+        XmlTriviaElement? modules = Document.Root.ElementByLocalName("modules");
         string prefix = modules is not null
             ? BuildToolsXmlHelper.PrefixOf(modules)
             : BuildToolsXmlHelper.PrefixOf(Document.Root);
@@ -335,7 +335,7 @@ public sealed class MavenPomEditor
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(modules);
             if (anchor is not null)
             {
-                string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
+                string indent = _newline + anchor.DetectLeadingIndent("    ", requireLineBreak: true);
                 _patcher.InsertElementAfter(anchor, writer =>
                 {
                     BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -361,7 +361,7 @@ public sealed class MavenPomEditor
             throw new InvalidOperationException("Cannot insert <modules> into an empty <project> element.");
         }
 
-        string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
+        string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         string modulesName = prefix.Length > 0 ? prefix + "modules" : "modules";
         _patcher.InsertElementAfter(rootAnchor, writer =>
@@ -382,7 +382,7 @@ public sealed class MavenPomEditor
     public MavenPomEditor RemoveModule(string modulePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
-        XmlTriviaElement? modules = FindChild(Document.Root, "modules");
+        XmlTriviaElement? modules = Document.Root.ElementByLocalName("modules");
         if (modules is not null)
         {
             foreach (XmlTriviaElement child in modules.Elements())
@@ -423,34 +423,11 @@ public sealed class MavenPomEditor
             }
 
             list.Add(new MavenDependency(
-                FindChild(child, "groupId")?.GetInnerText(),
-                FindChild(child, "artifactId")?.GetInnerText(),
-                FindChild(child, "version")?.GetInnerText(),
-                FindChild(child, "scope")?.GetInnerText(),
+                child.ElementByLocalName("groupId")?.GetInnerText(),
+                child.ElementByLocalName("artifactId")?.GetInnerText(),
+                child.ElementByLocalName("version")?.GetInnerText(),
+                child.ElementByLocalName("scope")?.GetInnerText(),
                 child));
         }
-    }
-
-    private static XmlTriviaElement? FindChild(XmlTriviaElement parent, string localName)
-    {
-        foreach (XmlTriviaElement child in parent.Elements())
-        {
-            if (string.Equals(child.LocalName, localName, StringComparison.Ordinal))
-            {
-                return child;
-            }
-        }
-
-        return null;
-    }
-
-    private static string ResolveNamespace(XmlTriviaElement root)
-    {
-        if (root.Prefix.Length > 0)
-        {
-            return root.GetAttribute("xmlns:" + root.Prefix)?.DecodedValue ?? string.Empty;
-        }
-
-        return root.GetAttribute("xmlns")?.DecodedValue ?? string.Empty;
     }
 }

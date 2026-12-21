@@ -64,7 +64,7 @@ public sealed class Xliff12Document
             throw new FormatException($"Expected XLIFF 1.2 root element <xliff>, found <{root.Name}>.");
         }
 
-        string ns = LocalizationXmlHelper.ResolveNamespace(root);
+        string ns = root.NamespaceUri;
         if (ns.Length > 0 && !string.Equals(ns, Xliff12Namespace, StringComparison.Ordinal))
         {
             throw new FormatException($"Unsupported XLIFF 1.2 namespace '{ns}'.");
@@ -79,7 +79,7 @@ public sealed class Xliff12Document
         Document = document;
         NamespaceUri = ns;
         _patcher = new XmlSpanPatcher(document);
-        _newline = LocalizationXmlHelper.DetectNewline(document);
+        _newline = document.DetectNewline();
         Files = ParseFiles(root);
     }
 
@@ -123,7 +123,7 @@ public sealed class Xliff12Document
 
         string prefix = unit.Source.Element.Prefix.Length > 0 ? unit.Source.Element.Prefix + ":" : string.Empty;
         string targetName = prefix.Length > 0 ? prefix + "target" : "target";
-        string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(unit.Source.Element, _newline, "        ");
+        string indent = _newline + unit.Source.Element.DetectLeadingIndent("        ", requireLineBreak: true);
         _patcher.InsertElementAfter(unit.Source.Element, writer =>
         {
             LocalizationXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -168,7 +168,7 @@ public sealed class Xliff12Document
 
         string prefix = unit.Source.Element.Prefix.Length > 0 ? unit.Source.Element.Prefix + ":" : string.Empty;
         string targetName = prefix.Length > 0 ? prefix + "target" : "target";
-        string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(unit.Source.Element, _newline, "        ");
+        string indent = _newline + unit.Source.Element.DetectLeadingIndent("        ", requireLineBreak: true);
         _patcher.InsertElementAfter(unit.Source.Element, writer =>
         {
             LocalizationXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -234,7 +234,7 @@ public sealed class Xliff12Document
             }
 
             var units = new List<Xliff12TransUnit>();
-            XmlTriviaElement? body = LocalizationXmlHelper.FindChildByLocalName(child, "body");
+            XmlTriviaElement? body = child.ElementByLocalName("body");
             if (body is not null)
             {
                 CollectUnits(body, units);
@@ -263,9 +263,9 @@ public sealed class Xliff12Document
             else if (string.Equals(child.LocalName, "trans-unit", StringComparison.Ordinal))
             {
                 string id = child.GetAttribute("id")?.DecodedValue ?? string.Empty;
-                XmlTriviaElement sourceElem = LocalizationXmlHelper.FindChildByLocalName(child, "source")
+                XmlTriviaElement sourceElem = child.ElementByLocalName("source")
                     ?? throw new FormatException($"XLIFF 1.2 trans-unit '{id}' is missing a <source> element.");
-                XmlTriviaElement? targetElem = LocalizationXmlHelper.FindChildByLocalName(child, "target");
+                XmlTriviaElement? targetElem = child.ElementByLocalName("target");
 
                 bool translate = !string.Equals(child.GetAttribute("translate")?.DecodedValue, "no", StringComparison.OrdinalIgnoreCase);
                 bool approved = string.Equals(child.GetAttribute("approved")?.DecodedValue, "yes", StringComparison.OrdinalIgnoreCase);

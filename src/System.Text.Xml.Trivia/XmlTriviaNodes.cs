@@ -333,6 +333,94 @@ public sealed class XmlTriviaElement : XmlTriviaNode
     /// <summary>Gets the element's lexical QName.</summary>
     public string Name => _name ??= NameSpan.DecodeUtf8(OwnerDocument.SourceUtf8.Span);
 
+    /// <summary>Gets the element's resolved namespace URI by walking ancestor <c>xmlns</c> declarations, or <see cref="string.Empty"/> if unnamespaced.</summary>
+    public string NamespaceUri => LookupNamespace(Prefix);
+
+    /// <summary>Resolves <paramref name="prefix"/> in this element's lexical scope by walking ancestor <c>xmlns</c> declarations.</summary>
+    public string LookupNamespace(string prefix)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+            return "http://www.w3.org/XML/1998/namespace";
+        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal))
+            return "http://www.w3.org/2000/xmlns/";
+
+        byte[]? rented = null;
+        int maxBytes = prefix.Length == 0 ? 0 : 6 + Encoding.UTF8.GetMaxByteCount(prefix.Length);
+        Span<byte> buf = maxBytes == 0
+            ? default
+            : maxBytes <= 192
+                ? stackalloc byte[192]
+                : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
+
+        scoped ReadOnlySpan<byte> attrNameUtf8;
+        if (prefix.Length == 0)
+        {
+            attrNameUtf8 = "xmlns"u8;
+        }
+        else
+        {
+            "xmlns:"u8.CopyTo(buf);
+            int written = Encoding.UTF8.GetBytes(prefix, buf[6..]);
+            attrNameUtf8 = buf[..(6 + written)];
+        }
+
+        try
+        {
+            XmlTriviaElement? current = this;
+            while (current is not null)
+            {
+                XmlTriviaAttribute? decl = current.GetAttribute(attrNameUtf8);
+                if (decl is not null)
+                    return decl.DecodedValue;
+                current = current.Parent;
+            }
+            return string.Empty;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    /// <summary>
+    /// Detects the leading indentation immediately preceding this element on its line.
+    /// When <paramref name="requireLineBreak"/> is <see langword="true"/>, returns <paramref name="defaultIndent"/>
+    /// unless the preceding whitespace sibling contains a newline (<c>'\n'</c>).
+    /// </summary>
+    public string DetectLeadingIndent(string defaultIndent = "  ", bool requireLineBreak = false)
+    {
+        ArgumentNullException.ThrowIfNull(defaultIndent);
+        XmlTriviaElement? parent = Parent;
+        if (parent is null)
+            return defaultIndent;
+
+        ReadOnlySpan<byte> src = OwnerDocument.SourceUtf8.Span;
+        IReadOnlyList<XmlTriviaNode> children = parent.Children;
+        for (int i = 0; i < children.Count; i++)
+        {
+            if (children[i].FullSpan.Start == FullSpan.Start)
+            {
+                if (i > 0 && children[i - 1].Kind == XmlTriviaNodeKind.Whitespace)
+                {
+                    ReadOnlySpan<byte> ws = children[i - 1].FullSpan.Slice(src);
+                    int lastNl = ws.LastIndexOf((byte)'\n');
+                    if (lastNl >= 0)
+                    {
+                        ReadOnlySpan<byte> tail = ws[(lastNl + 1)..];
+                        return tail.IsEmpty ? string.Empty : Encoding.UTF8.GetString(tail);
+                    }
+                    if (!requireLineBreak)
+                        return ws.IsEmpty ? string.Empty : Encoding.UTF8.GetString(ws);
+                }
+                break;
+            }
+        }
+
+        return defaultIndent;
+    }
+
     /// <summary>Gets the element's namespace prefix, or <see cref="string.Empty"/> if unprefixed.</summary>
     public string Prefix
     {
@@ -532,6 +620,54 @@ public sealed class XmlTriviaElement : XmlTriviaNode
                     && doc.GetElementNameUtf8Span(node.DataIndex).SequenceEqual(utf8Name))
                 {
                     return doc.GetElement(node.DataIndex);
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+    }
+
+    /// <summary>Returns the first direct child element matching <paramref name="localName"/> (ignoring any namespace prefix), or <see langword="null"/>.</summary>
+    public XmlTriviaElement? ElementByLocalName(string localName)
+    {
+        ArgumentNullException.ThrowIfNull(localName);
+        XmlTriviaDocument doc = OwnerDocument;
+        int count = doc.GetElementChildCount(_elementIndex);
+        if (count == 0)
+        {
+            return null;
+        }
+
+        byte[]? rented = null;
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(localName.Length);
+        Span<byte> buf = maxBytes <= 192
+            ? stackalloc byte[192]
+            : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
+        try
+        {
+            ReadOnlySpan<byte> utf8Local = buf[..Encoding.UTF8.GetBytes(localName, buf)];
+            int start = doc.Elements[_elementIndex].ChildStart;
+            int[] childIndices = doc.ChildIndices;
+            NodeRecord[] nodes = doc.Nodes;
+            for (int i = 0; i < count; i++)
+            {
+                ref readonly NodeRecord node = ref nodes[childIndices[start + i]];
+                if (node.Kind == XmlTriviaNodeKind.Element)
+                {
+                    ReadOnlySpan<byte> nameSpan = doc.GetElementNameUtf8Span(node.DataIndex);
+                    int colon = nameSpan.IndexOf((byte)':');
+                    ReadOnlySpan<byte> elemLocal = colon >= 0 ? nameSpan[(colon + 1)..] : nameSpan;
+                    if (elemLocal.SequenceEqual(utf8Local))
+                    {
+                        return doc.GetElement(node.DataIndex);
+                    }
                 }
             }
 
