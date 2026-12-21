@@ -69,9 +69,18 @@ public static class XmlKeyInfoMatcher
     private static ReadOnlySpan<byte> NistP521UriUtf8 => "urn:oid:1.3.132.0.35"u8;
 
     /// <summary>Parses a bounded UTF-8 <c>ds:KeyInfo</c> XML element fail-closed.</summary>
-    public static XmlParsedKeyInfo ParseKeyInfo(ReadOnlySpan<byte> keyInfoElementUtf8, XmlSecurityLimits? limits = null)
+    public static XmlParsedKeyInfo ParseKeyInfo(ReadOnlySpan<byte> keyInfoElementUtf8, XmlSecurityLimits? limits = null) =>
+        ParseKeyInfo(keyInfoElementUtf8, limits, keyConstraints: null, providers: null);
+
+    /// <summary>Parses a bounded UTF-8 <c>ds:KeyInfo</c> XML element fail-closed under explicit <see cref="XmlKeyConstraintPolicy"/> and optional pluggable parsers.</summary>
+    public static XmlParsedKeyInfo ParseKeyInfo(
+        ReadOnlySpan<byte> keyInfoElementUtf8,
+        XmlSecurityLimits? limits,
+        XmlKeyConstraintPolicy? keyConstraints,
+        XmlCryptoProviderSet? providers = null)
     {
         XmlSecurityLimits effectiveLimits = limits ?? XmlSecurityLimits.Default;
+        XmlKeyConstraintPolicy effectiveConstraints = keyConstraints ?? XmlKeyConstraintPolicy.Default;
         if (keyInfoElementUtf8.IsEmpty)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_EMPTY");
         if (keyInfoElementUtf8.Length > effectiveLimits.MaxInputBytes)
@@ -107,6 +116,9 @@ public static class XmlKeyInfoMatcher
         byte[]? rsaExponent = null;
         EcCurveKind ecNamedCurve = EcCurveKind.None;
         byte[]? ecPublicKeyBytes = null;
+        IXmlKeyInfoParser? activeCustomParser = null;
+        int customParserDepth = -1;
+        int customParserStart = -1;
         bool sawRootKeyInfo = false;
         long workUnits = 0;
         int totalDecodedChars = 0;
@@ -124,6 +136,7 @@ public static class XmlKeyInfoMatcher
 
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
+                    int elemStartOffset = checked((int)reader.TokenStartIndex);
                     if (!startTag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: false))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_MALFORMED_XML");
 
@@ -137,6 +150,25 @@ public static class XmlKeyInfoMatcher
                         startTag.ElementLocalNameUtf8,
                         parentRole,
                         roleDepth == 0);
+
+                    if (activeCustomParser is null &&
+                        providers is { KeyInfoParsers.Count: > 0 } &&
+                        role == KeyInfoRole.Ignored &&
+                        parentRole is KeyInfoRole.KeyInfo or KeyInfoRole.KeyValue)
+                    {
+                        IReadOnlyList<IXmlKeyInfoParser> parsers = providers.KeyInfoParsers;
+                        for (int p = 0; p < parsers.Count; p++)
+                        {
+                            IXmlKeyInfoParser candidateParser = parsers[p];
+                            if (candidateParser.CanParse(startTag.ElementNamespaceUriUtf8, startTag.ElementLocalNameUtf8))
+                            {
+                                activeCustomParser = candidateParser;
+                                customParserDepth = roleDepth + 1;
+                                customParserStart = elemStartOffset;
+                                break;
+                            }
+                        }
+                    }
 
                     if (role == KeyInfoRole.KeyInfo)
                     {
@@ -196,6 +228,26 @@ public static class XmlKeyInfoMatcher
                     KeyInfoRole closed = roleStack[--roleDepth];
                     nsResolver.PopScope();
 
+                    if (activeCustomParser is not null && roleDepth == customParserDepth - 1)
+                    {
+                        int endOff = checked((int)reader.BytesConsumed);
+                        IXmlKeyInfoParser parser = activeCustomParser;
+                        int startOff = customParserStart;
+                        activeCustomParser = null;
+                        customParserDepth = -1;
+                        customParserStart = -1;
+
+                        if (!parser.TryParsePublicKeySpki(keyInfoElementUtf8[startOff..endOff], effectiveConstraints, out byte[]? customSpki) ||
+                            customSpki is null ||
+                            customSpki.Length == 0)
+                        {
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_KEY_VALUE");
+                        }
+                        AssignOrVerifyConsistentSpki(ref keyValueSpki, customSpki);
+                        more = reader.Read();
+                        continue;
+                    }
+
                     switch (closed)
                     {
                         case KeyInfoRole.X509Certificate:
@@ -244,7 +296,7 @@ public static class XmlKeyInfoMatcher
                         {
                             if (rsaModulus is null || rsaExponent is null)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_RSA_KEY_VALUE");
-                            byte[] spki = BuildRsaSpki(rsaModulus, rsaExponent);
+                            byte[] spki = BuildRsaSpki(rsaModulus, rsaExponent, effectiveConstraints);
                             AssignOrVerifyConsistentSpki(ref keyValueSpki, spki);
                             rsaModulus = null;
                             rsaExponent = null;
@@ -259,10 +311,17 @@ public static class XmlKeyInfoMatcher
                         {
                             if (ecNamedCurve is EcCurveKind.None or EcCurveKind.Missing || ecPublicKeyBytes is null)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_EC_KEY_VALUE");
-                            byte[] spki = BuildEcSpki(ecNamedCurve, ecPublicKeyBytes);
+                            byte[] spki = BuildEcSpki(ecNamedCurve, ecPublicKeyBytes, effectiveConstraints);
                             AssignOrVerifyConsistentSpki(ref keyValueSpki, spki);
                             ecNamedCurve = EcCurveKind.None;
                             ecPublicKeyBytes = null;
+                            break;
+                        }
+                        case KeyInfoRole.DerEncodedKeyValue:
+                        {
+                            byte[] decoded = CompleteBase64Leaf(base64Decoder!, leafWriter, ref totalDecodedBase64Bytes);
+                            byte[] spki = ValidateDerEncodedSpki(decoded, effectiveConstraints);
+                            AssignOrVerifyConsistentSpki(ref keyValueSpki, spki);
                             break;
                         }
                     }
@@ -499,6 +558,7 @@ public static class XmlKeyInfoMatcher
             return parentRole switch
             {
                 KeyInfoRole.KeyValue when localSpan.SequenceEqual("ECKeyValue"u8) => KeyInfoRole.EcKeyValue,
+                KeyInfoRole.KeyValue when localSpan.SequenceEqual("DEREncodedKeyValue"u8) => KeyInfoRole.DerEncodedKeyValue,
                 KeyInfoRole.EcKeyValue when localSpan.SequenceEqual("NamedCurve"u8) => KeyInfoRole.EcNamedCurve,
                 KeyInfoRole.EcKeyValue when localSpan.SequenceEqual("PublicKey"u8) => KeyInfoRole.EcPublicKey,
                 _ => KeyInfoRole.Ignored,
@@ -513,7 +573,8 @@ public static class XmlKeyInfoMatcher
         KeyInfoRole.X509Ski or
         KeyInfoRole.RsaModulus or
         KeyInfoRole.RsaExponent or
-        KeyInfoRole.EcPublicKey;
+        KeyInfoRole.EcPublicKey or
+        KeyInfoRole.DerEncodedKeyValue;
 
     private static EcCurveKind ClassifyEcCurve(ReadOnlySpan<byte> uriUtf8)
     {
@@ -708,7 +769,7 @@ public static class XmlKeyInfoMatcher
         }
     }
 
-    private static byte[] BuildRsaSpki(byte[] modulus, byte[] exponent)
+    private static byte[] BuildRsaSpki(byte[] modulus, byte[] exponent, XmlKeyConstraintPolicy keyConstraints)
     {
         byte[] normalizedModulus = StripLeadingZeroBytes(modulus);
         byte[] normalizedExponent = StripLeadingZeroBytes(exponent);
@@ -723,7 +784,7 @@ public static class XmlKeyInfoMatcher
                 Modulus = normalizedModulus,
                 Exponent = normalizedExponent,
             });
-            if (rsa.KeySize < MinimumRsaKeySizeBits)
+            if (rsa.KeySize < Math.Max(MinimumRsaKeySizeBits, keyConstraints.MinimumRsaKeySizeBits))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_KEYINFO_RSA_KEY_TOO_SMALL");
             return rsa.ExportSubjectPublicKeyInfo();
         }
@@ -737,15 +798,18 @@ public static class XmlKeyInfoMatcher
         }
     }
 
-    private static byte[] BuildEcSpki(EcCurveKind curveKind, byte[] publicKeyBytes)
+    private static byte[] BuildEcSpki(EcCurveKind curveKind, byte[] publicKeyBytes, XmlKeyConstraintPolicy keyConstraints)
     {
-        (ECCurve curve, int coordLen) = curveKind switch
+        (ECCurve curve, int coordLen, XmlEcCurve ecCurve) = curveKind switch
         {
-            EcCurveKind.NistP256 => (ECCurve.NamedCurves.nistP256, 32),
-            EcCurveKind.NistP384 => (ECCurve.NamedCurves.nistP384, 48),
-            EcCurveKind.NistP521 => (ECCurve.NamedCurves.nistP521, 66),
+            EcCurveKind.NistP256 => (ECCurve.NamedCurves.nistP256, 32, XmlEcCurve.NistP256),
+            EcCurveKind.NistP384 => (ECCurve.NamedCurves.nistP384, 48, XmlEcCurve.NistP384),
+            EcCurveKind.NistP521 => (ECCurve.NamedCurves.nistP521, 66, XmlEcCurve.NistP521),
             _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_KEYINFO_UNSUPPORTED_EC_CURVE"),
         };
+
+        if (!keyConstraints.IsEcCurveAllowed(ecCurve))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_KEYINFO_UNSUPPORTED_EC_CURVE");
 
         // SEC1 uncompressed point: 0x04 || X (coordLen) || Y (coordLen)
         if (publicKeyBytes.Length != 1 + (coordLen * 2) || publicKeyBytes[0] != 0x04)
@@ -769,6 +833,64 @@ public static class XmlKeyInfoMatcher
         catch (CryptographicException ex)
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_EC_KEY_VALUE", ex);
+        }
+    }
+
+    private static byte[] ValidateDerEncodedSpki(byte[] spkiDer, XmlKeyConstraintPolicy keyConstraints)
+    {
+        try
+        {
+            var reader = new System.Formats.Asn1.AsnReader(spkiDer, System.Formats.Asn1.AsnEncodingRules.DER);
+            System.Formats.Asn1.AsnReader spkiSeq = reader.ReadSequence();
+            if (reader.HasData)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
+
+            System.Formats.Asn1.AsnReader algSeq = spkiSeq.ReadSequence();
+            string algOid = algSeq.ReadObjectIdentifier();
+            string? paramOid = null;
+            if (algSeq.HasData)
+            {
+                System.Formats.Asn1.Asn1Tag tag = algSeq.PeekTag();
+                if (tag == System.Formats.Asn1.Asn1Tag.ObjectIdentifier)
+                    paramOid = algSeq.ReadObjectIdentifier();
+                else
+                    _ = algSeq.ReadEncodedValue();
+            }
+            if (algSeq.HasData)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
+
+            _ = spkiSeq.ReadBitString(out _);
+            if (spkiSeq.HasData)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
+
+            if (string.Equals(algOid, "1.2.840.113549.1.1.1", StringComparison.Ordinal))
+            {
+                using var rsa = RSA.Create();
+                rsa.ImportSubjectPublicKeyInfo(spkiDer, out int read);
+                if (read != spkiDer.Length)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
+                if (rsa.KeySize < Math.Max(MinimumRsaKeySizeBits, keyConstraints.MinimumRsaKeySizeBits))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_KEYINFO_RSA_KEY_TOO_SMALL");
+            }
+            else if (string.Equals(algOid, "1.2.840.10045.2.1", StringComparison.Ordinal))
+            {
+                if (!keyConstraints.IsEcCurveAllowed(paramOid))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_KEYINFO_UNSUPPORTED_EC_CURVE");
+                using var ecdsa = ECDsa.Create();
+                ecdsa.ImportSubjectPublicKeyInfo(spkiDer, out int read);
+                if (read != spkiDer.Length)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI");
+            }
+
+            return spkiDer;
+        }
+        catch (XmlSecurityException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is System.Formats.Asn1.AsnContentException or CryptographicException)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_KEYINFO_INVALID_DER_SPKI", ex);
         }
     }
 
@@ -815,5 +937,6 @@ public static class XmlKeyInfoMatcher
         EcKeyValue,
         EcNamedCurve,
         EcPublicKey,
+        DerEncodedKeyValue,
     }
 }

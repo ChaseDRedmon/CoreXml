@@ -334,6 +334,84 @@ public static class Utf8Canonicalizer
         }
     }
 
+    internal static IncrementalHash CreateIncrementalHash(string digestAlgorithmUri, XmlCryptoProviderSet? providers, out int expectedBytes)
+    {
+        if (XmlSecurityAlgorithmUris.TryParseDigestAlgorithm(digestAlgorithmUri, out XmlDigestAlgorithm builtIn))
+        {
+            HashAlgorithmName hashName = GetHashAlgorithmName(builtIn, out expectedBytes);
+            return IncrementalHash.CreateHash(hashName);
+        }
+
+        if (providers is not null && providers.TryGetDigestProvider(digestAlgorithmUri, out IXmlDigestAlgorithmProvider? provider) && provider is not null)
+        {
+            expectedBytes = provider.GetDigestByteLength(digestAlgorithmUri);
+            if (expectedBytes <= 0)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "STX_SEC_UNSUPPORTED_PROVIDER_DIGEST");
+            return provider.CreateIncrementalHash(digestAlgorithmUri);
+        }
+
+        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_DIGEST_ALG");
+    }
+
+    internal static int ComputeDigestByUri(
+        ReadOnlySpan<byte> utf8Xml,
+        string digestAlgorithmUri,
+        XmlCryptoProviderSet? providers,
+        Span<byte> digestDestination,
+        XmlCanonicalizationOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateOptions(options);
+        using IncrementalHash hasher = CreateIncrementalHash(digestAlgorithmUri, providers, out int expectedLen);
+        if (digestDestination.Length < expectedLen)
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Digest destination must be at least {expectedLen} bytes."), nameof(digestDestination));
+        if (utf8Xml.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "STX_SEC_EMPTY_INPUT");
+        if (utf8Xml.Length > options.Limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
+
+        var reader = CreateReader(utf8Xml, options.Limits);
+        var sink = new CanonicalSink(writer: null, hasher, options.Limits.MaxExpandedCanonicalBytes);
+        try
+        {
+            CanonicalizeCore(ref reader, ref sink, options, targetOverride: null, cancellationToken);
+            sink.Flush();
+            return hasher.GetHashAndReset(digestDestination);
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
+    internal static int CanonicalizeAndHashByUri(
+        ReadOnlySpan<byte> utf8Xml,
+        string digestAlgorithmUri,
+        XmlCryptoProviderSet? providers,
+        Span<byte> digestDestination,
+        IBufferWriter<byte> destination,
+        XmlCanonicalizationOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateOptions(options);
+        using IncrementalHash hasher = CreateIncrementalHash(digestAlgorithmUri, providers, out int expectedLen);
+        if (digestDestination.Length < expectedLen)
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Digest destination must be at least {expectedLen} bytes."), nameof(digestDestination));
+
+        var reader = CreateReader(utf8Xml, options.Limits);
+        var sink = new CanonicalSink(destination, hasher, options.Limits.MaxExpandedCanonicalBytes);
+        try
+        {
+            CanonicalizeCore(ref reader, ref sink, options, targetOverride: null, cancellationToken);
+            sink.Flush();
+            return hasher.GetHashAndReset(digestDestination);
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
     /// <summary>
     /// Internal subtree canonicalization selecting a specific element ordinal (1-based <c>StartElement</c> visit index)
     /// while preserving all ancestor namespace bindings from the outer document (used to canonicalize <c>ds:SignedInfo</c>).

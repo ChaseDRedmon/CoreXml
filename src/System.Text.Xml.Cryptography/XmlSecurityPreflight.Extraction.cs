@@ -47,7 +47,8 @@ internal readonly record struct MultiInspectedRef(
     byte[] DeclaredDigestBytes,
     XmlTransformAlgorithm[] Transforms,
     string[]? PrefixList,
-    string? ReferenceType = null);
+    string? ReferenceType = null,
+    string? DigestAlgorithmUri = null);
 
 internal ref struct PreflightExtractionState
 {
@@ -112,6 +113,16 @@ internal ref struct PreflightExtractionState
     public XmlEncryptionMode EncryptionMode;
     public XmlContentEncryptionAlgorithm ContentAlgorithm;
     public XmlKeyManagementAlgorithm KeyManagementAlgorithm;
+    public string? ContentEncryptionUri;
+    public string? KeyManagementUri;
+    public string? OaepDigestUri;
+    public string? MgfUri;
+    public string? KdfDigestUri;
+    public string? KeyWrapUri;
+    public string? AgreementMethodUri;
+    public string? KeyDerivationMethodUri;
+    public bool IsCustomContentEncryption;
+    public bool IsCustomKeyManagement;
     public byte[]? ContentCipherBytes;
     public byte[]? WrappedKeyBytes;
     public string? KeyNameHint;
@@ -130,6 +141,9 @@ internal ref struct PreflightExtractionState
     public XmlCanonicalizationAlgorithm RefC14nAlgorithm;
     public XmlSignatureAlgorithm SignatureAlgorithm;
     public XmlDigestAlgorithm DigestAlgorithm;
+    public string? SignatureMethodUri;
+    public string? DigestMethodUri;
+    public bool AllowSignatureMethodParams;
     public string[]? SignedInfoPrefixList;
     public string[]? RefPrefixList;
     public byte[]? DeclaredDigestBytes;
@@ -147,6 +161,7 @@ internal ref struct PreflightExtractionState
     // MultiSignatureVerify per-reference accumulators
     public string? CurrentRefUri;
     public XmlDigestAlgorithm CurrentRefDigestAlg;
+    public string? CurrentRefDigestUri;
     public byte[]? CurrentRefDigestBytes;
     public string[]? CurrentRefPrefixList;
     public string? ReferenceType;
@@ -383,8 +398,26 @@ public static partial class XmlSecurityPreflight
             {
                 if (role == ElementRole.XencContentEncryptionMethod)
                 {
-                    if (!hasAlgAttr || !profile.IsContentEncryptionAlgorithmAllowed(algSpan, out ex.ContentAlgorithm))
+                    if (!hasAlgAttr)
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENC_ALG");
+                    if (profile.IsContentEncryptionAlgorithmAllowed(algSpan, out ex.ContentAlgorithm))
+                    {
+                        ex.ContentEncryptionUri = XmlSecurityAlgorithmUris.GetUri(ex.ContentAlgorithm);
+                        ex.IsCustomContentEncryption = false;
+                    }
+                    else
+                    {
+                        string encUri = Encoding.UTF8.GetString(algSpan);
+                        if (!profile.IsContentEncryptionAlgorithmUriAllowed(encUri) ||
+                            !profile.CryptoProviders.TryGetContentEncryptionProvider(encUri, out IXmlContentEncryptionProvider? encProv) ||
+                            encProv is null ||
+                            !encProv.IsSupportedOnCurrentPlatform(encUri))
+                        {
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_SEC_UNSUPPORTED_ENC_ALG");
+                        }
+                        ex.ContentEncryptionUri = encUri;
+                        ex.IsCustomContentEncryption = true;
+                    }
                     ex.HasContentAlg = true;
                 }
                 else if (role == ElementRole.XencCipherData)
@@ -423,10 +456,28 @@ public static partial class XmlSecurityPreflight
                     if (role == ElementRole.XencKeyEncryptionMethod)
                     {
                         ex.EncKeyMethodDepth = depth;
-                        if (hasAlgAttr &&
-                            (algSpan.SequenceEqual(Aes128KeyWrapUriUtf8) || algSpan.SequenceEqual(Aes256KeyWrapUriUtf8)))
+                        if (hasAlgAttr)
                         {
-                            ex.IsKeyWrapMethod = true;
+                            if (algSpan.SequenceEqual(Aes128KeyWrapUriUtf8) || algSpan.SequenceEqual(Aes256KeyWrapUriUtf8))
+                            {
+                                ex.IsKeyWrapMethod = true;
+                                ex.KeyWrapUri = Encoding.UTF8.GetString(algSpan);
+                            }
+                            else
+                            {
+                                string kmUri = Encoding.UTF8.GetString(algSpan);
+                                if (profile.CryptoProviders.TryGetKeyManagementProvider(kmUri, out IXmlKeyManagementProvider? kmProv) &&
+                                    kmProv is not null &&
+                                    profile.IsKeyManagementAlgorithmUriAllowed(kmUri))
+                                {
+                                    ex.KeyManagementUri = kmUri;
+                                    ex.IsCustomKeyManagement = true;
+                                }
+                                else
+                                {
+                                    ex.KeyManagementUri = kmUri;
+                                }
+                            }
                         }
                     }
                     else if (role == ElementRole.XencCipherData)
@@ -438,7 +489,11 @@ public static partial class XmlSecurityPreflight
                 }
                 else if (ex.EncKeyMethodDepth > 0 && depth == ex.EncKeyMethodDepth + 1)
                 {
-                    if (role is not (ElementRole.DsDigestMethod or ElementRole.XencMgf))
+                    if (role == ElementRole.DsDigestMethod && hasAlgAttr)
+                        ex.OaepDigestUri = Encoding.UTF8.GetString(algSpan);
+                    else if (role == ElementRole.XencMgf && hasAlgAttr)
+                        ex.MgfUri = Encoding.UTF8.GetString(algSpan);
+                    else if (!ex.IsCustomKeyManagement && role is not (ElementRole.DsDigestMethod or ElementRole.XencMgf))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
                 }
                 else if (ex.CipherDataDepth == ex.EncKeyDepth + 1 && depth == ex.CipherDataDepth + 1)
@@ -456,13 +511,19 @@ public static partial class XmlSecurityPreflight
                             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_ENC_STRUCTURE");
                         ex.SawAgreementMethodInEncKeyInfo = true;
                         ex.AgreementMethodDepth = depth;
+                        if (hasAlgAttr)
+                            ex.AgreementMethodUri = Encoding.UTF8.GetString(algSpan);
                     }
                     else if (ex.AgreementMethodDepth > 0 && depth > ex.AgreementMethodDepth)
                     {
                         if (depth == ex.AgreementMethodDepth + 1)
                         {
                             if (role == ElementRole.XencKeyDerivationMethod)
+                            {
                                 ex.KdfMethodDepth = depth;
+                                if (hasAlgAttr)
+                                    ex.KeyDerivationMethodUri = Encoding.UTF8.GetString(algSpan);
+                            }
                             else if (role == ElementRole.XencOriginatorKeyInfo)
                                 ex.OriginatorKeyInfoDepth = depth;
                             else if (role == ElementRole.XencRecipientKeyInfo)
@@ -472,7 +533,8 @@ public static partial class XmlSecurityPreflight
                         }
                         else if (ex.KdfMethodDepth > 0 && depth == ex.KdfMethodDepth + 1 && role == ElementRole.DsDigestMethod)
                         {
-                            // Validated in XmlSecurityPreflight.cs
+                            if (hasAlgAttr)
+                                ex.KdfDigestUri = Encoding.UTF8.GetString(algSpan);
                         }
                         else if (ex.OriginatorKeyInfoDepth > 0)
                         {
@@ -576,7 +638,7 @@ public static partial class XmlSecurityPreflight
         XmlSignatureProfile profile,
         ref XmlPooledBufferWriter? extractLeafWriter)
     {
-        if (parentRole == ElementRole.DsSignatureMethod)
+        if (parentRole == ElementRole.DsSignatureMethod && !ex.AllowSignatureMethodParams)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_SIG_METHOD_PARAM");
         if (parentRole == ElementRole.DsDigestMethod)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DIGEST_PARAM");
@@ -628,7 +690,22 @@ public static partial class XmlSecurityPreflight
 
             case ElementRole.DsSignatureMethod:
                 if (hasAlgAttr)
-                    _ = profile.IsSignatureAlgorithmAllowed(algSpan, out ex.SignatureAlgorithm);
+                {
+                    if (profile.IsSignatureAlgorithmAllowed(algSpan, out ex.SignatureAlgorithm))
+                    {
+                        ex.SignatureMethodUri = XmlSecurityAlgorithmUris.GetUri(ex.SignatureAlgorithm);
+                        ex.AllowSignatureMethodParams = false;
+                    }
+                    else
+                    {
+                        string sigUri = Encoding.UTF8.GetString(algSpan);
+                        ex.SignatureMethodUri = sigUri;
+                        ex.AllowSignatureMethodParams =
+                            profile.CryptoProviders.TryGetSignatureProvider(sigUri, out IXmlSignatureAlgorithmProvider? sigProv) &&
+                            sigProv is not null &&
+                            sigProv.AllowsSignatureMethodParameters(sigUri);
+                    }
+                }
                 break;
 
             case ElementRole.DsReference:
@@ -644,7 +721,12 @@ public static partial class XmlSecurityPreflight
 
             case ElementRole.DsDigestMethod:
                 if (parentRole == ElementRole.DsReference && hasAlgAttr)
-                    _ = profile.IsDigestAlgorithmAllowed(algSpan, out ex.DigestAlgorithm);
+                {
+                    if (profile.IsDigestAlgorithmAllowed(algSpan, out ex.DigestAlgorithm))
+                        ex.DigestMethodUri = XmlSecurityAlgorithmUris.GetUri(ex.DigestAlgorithm);
+                    else
+                        ex.DigestMethodUri = Encoding.UTF8.GetString(algSpan);
+                }
                 break;
 
             case ElementRole.DsDigestValue:
@@ -702,7 +784,7 @@ public static partial class XmlSecurityPreflight
         XmlSecurityLimits limits,
         ref XmlPooledBufferWriter? extractLeafWriter)
     {
-        if (parentRole == ElementRole.DsSignatureMethod)
+        if (parentRole == ElementRole.DsSignatureMethod && !ex.AllowSignatureMethodParams)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_SIG_METHOD_PARAM");
         if (parentRole == ElementRole.DsDigestMethod)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_DIGEST_PARAM");
@@ -773,7 +855,23 @@ public static partial class XmlSecurityPreflight
 
             case ElementRole.DsSignatureMethod:
                 if (hasAlgAttr)
-                    _ = profile.IsSignatureAlgorithmAllowed(algSpan, out ex.SignatureAlgorithm);
+                {
+                    if (profile.IsSignatureAlgorithmAllowed(algSpan, out ex.SignatureAlgorithm))
+                    {
+                        ex.SignatureMethodUri = XmlSecurityAlgorithmUris.GetUri(ex.SignatureAlgorithm);
+                        ex.AllowSignatureMethodParams = false;
+                    }
+                    else
+                    {
+                        string sigUri = Encoding.UTF8.GetString(algSpan);
+                        ex.SignatureAlgorithm = default;
+                        ex.SignatureMethodUri = sigUri;
+                        ex.AllowSignatureMethodParams =
+                            profile.CryptoProviders.TryGetSignatureProvider(sigUri, out IXmlSignatureAlgorithmProvider? sigProv) &&
+                            sigProv is not null &&
+                            sigProv.AllowsSignatureMethodParameters(sigUri);
+                    }
+                }
                 break;
 
             case ElementRole.DsReference:
@@ -806,7 +904,12 @@ public static partial class XmlSecurityPreflight
 
             case ElementRole.DsDigestMethod:
                 if (parentRole == ElementRole.DsReference && hasAlgAttr)
-                    _ = profile.IsDigestAlgorithmAllowed(algSpan, out ex.CurrentRefDigestAlg);
+                {
+                    if (profile.IsDigestAlgorithmAllowed(algSpan, out ex.CurrentRefDigestAlg))
+                        ex.CurrentRefDigestUri = XmlSecurityAlgorithmUris.GetUri(ex.CurrentRefDigestAlg);
+                    else
+                        ex.CurrentRefDigestUri = Encoding.UTF8.GetString(algSpan);
+                }
                 break;
 
             case ElementRole.DsDigestValue:
@@ -967,7 +1070,8 @@ public static partial class XmlSecurityPreflight
         int endOffset,
         int elementOrdinal,
         bool isTarget,
-        ElementRole role)
+        ElementRole role,
+        XmlSignatureProfile? signatureProfile)
     {
         switch (ex.Mode)
         {
@@ -1000,9 +1104,14 @@ public static partial class XmlSecurityPreflight
             case PreflightMode.EncryptionDecrypt:
                 if (depth == ex.EncKeyMethodDepth)
                 {
-                    if (!ex.IsKeyWrapMethod)
+                    if (!ex.IsKeyWrapMethod && !ex.IsCustomKeyManagement)
                     {
                         ex.KeyManagementAlgorithm = XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256;
+                        ex.KeyManagementUri = XmlSecurityAlgorithmUris.RsaOaep11;
+                        ex.HasKeyMgmtAlg = true;
+                    }
+                    else if (ex.IsCustomKeyManagement)
+                    {
                         ex.HasKeyMgmtAlg = true;
                     }
                     ex.EncKeyMethodDepth = -1;
@@ -1044,8 +1153,9 @@ public static partial class XmlSecurityPreflight
                 {
                     if (ex.CurrentRefUri is null)
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_MISSING_REFERENCE_URI");
-                    _ = Utf8Canonicalizer.GetHashAlgorithmName(ex.CurrentRefDigestAlg, out int expectedLen);
-                    if (ex.CurrentRefDigestBytes is null || ex.CurrentRefDigestBytes.Length != expectedLen)
+                    string refDigestUri = ex.CurrentRefDigestUri ?? (Enum.IsDefined(ex.CurrentRefDigestAlg) ? XmlSecurityAlgorithmUris.GetUri(ex.CurrentRefDigestAlg) : string.Empty);
+                    int expectedLen = GetExpectedDigestByteLength(refDigestUri, signatureProfile);
+                    if (ex.CurrentRefDigestBytes is null || expectedLen <= 0 || ex.CurrentRefDigestBytes.Length != expectedLen)
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_INVALID_DIGEST_LENGTH");
 
                     (ex.References ??= new List<MultiInspectedRef>(4)).Add(new MultiInspectedRef(
@@ -1054,8 +1164,11 @@ public static partial class XmlSecurityPreflight
                         ex.CurrentRefDigestBytes,
                         ex.CurrentRefTransforms!.ToArray(),
                         ex.CurrentRefPrefixList,
-                        ex.ReferenceType));
+                        ex.ReferenceType,
+                        refDigestUri));
                     ex.ReferenceType = null;
+                    ex.CurrentRefDigestAlg = default;
+                    ex.CurrentRefDigestUri = null;
                 }
                 if (depth == ex.InObjectDepth)
                     ex.InObjectDepth = -1;
@@ -1139,12 +1252,13 @@ public static partial class XmlSecurityPreflight
                 if (ex.RefInclusiveCount > 0 && !XmlSecurityAlgorithmUris.IsExclusive(ex.RefC14nAlgorithm))
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_TRANSFORM_PARAM");
 
-                _ = Utf8Canonicalizer.GetHashAlgorithmName(ex.DigestAlgorithm, out int expectedDigestLen);
-                if (ex.DeclaredDigestBytes is null || ex.DeclaredDigestBytes.Length != expectedDigestLen)
+                string envDigestUri = ex.DigestMethodUri ?? (Enum.IsDefined(ex.DigestAlgorithm) ? XmlSecurityAlgorithmUris.GetUri(ex.DigestAlgorithm) : string.Empty);
+                int expectedDigestLen = GetExpectedDigestByteLength(envDigestUri, sigProfile);
+                if (ex.DeclaredDigestBytes is null || expectedDigestLen <= 0 || ex.DeclaredDigestBytes.Length != expectedDigestLen)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_INVALID_DIGEST_LENGTH");
 
-                if (ex.SignatureValueBytes is null ||
-                    !XmlSignatureCrypto.IsSignatureValueLengthValid(ex.SignatureAlgorithm, ex.SignatureValueBytes.Length, sigProfile.MinimumRsaKeySizeBits))
+                string envSigUri = ex.SignatureMethodUri ?? (Enum.IsDefined(ex.SignatureAlgorithm) ? XmlSecurityAlgorithmUris.GetUri(ex.SignatureAlgorithm) : string.Empty);
+                if (ex.SignatureValueBytes is null || !IsSignatureValueLengthValidForProfile(envSigUri, ex.SignatureAlgorithm, ex.SignatureValueBytes.Length, sigProfile))
                 {
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_SIGNATURE_INVALID");
                 }
@@ -1157,13 +1271,46 @@ public static partial class XmlSecurityPreflight
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_SIGNATURE_LOCATION_MISMATCH");
                 if (ex.SignedInfoInclusiveCount > 0 && !XmlSecurityAlgorithmUris.IsExclusive(ex.C14nAlgorithm))
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_SEC_UNEXPECTED_C14N_PARAM");
-                if (ex.SignatureValueBytes is null ||
-                    !XmlSignatureCrypto.IsSignatureValueLengthValid(ex.SignatureAlgorithm, ex.SignatureValueBytes.Length, sigProfile!.MinimumRsaKeySizeBits))
+                string multiSigUri = ex.SignatureMethodUri ?? (Enum.IsDefined(ex.SignatureAlgorithm) ? XmlSecurityAlgorithmUris.GetUri(ex.SignatureAlgorithm) : string.Empty);
+                if (ex.SignatureValueBytes is null || !IsSignatureValueLengthValidForProfile(multiSigUri, ex.SignatureAlgorithm, ex.SignatureValueBytes.Length, sigProfile!))
                 {
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_SIGNATURE_INVALID");
                 }
                 break;
         }
+    }
+
+    private static int GetExpectedDigestByteLength(string? digestUri, XmlSignatureProfile? profile)
+    {
+        if (string.IsNullOrEmpty(digestUri))
+            return 0;
+        if (profile is not null &&
+            profile.CryptoProviders.TryGetDigestProvider(digestUri, out IXmlDigestAlgorithmProvider? dp) &&
+            dp is not null)
+        {
+            return dp.GetDigestByteLength(digestUri);
+        }
+        if (XmlSecurityAlgorithmUris.TryParseDigestAlgorithm(digestUri, out XmlDigestAlgorithm builtInDig))
+        {
+            _ = Utf8Canonicalizer.GetHashAlgorithmName(builtInDig, out int expectedLen);
+            return expectedLen;
+        }
+        return 0;
+    }
+
+    private static bool IsSignatureValueLengthValidForProfile(
+        string sigUri,
+        XmlSignatureAlgorithm builtInAlg,
+        int signatureLength,
+        XmlSignatureProfile profile)
+    {
+        if (!string.IsNullOrEmpty(sigUri) &&
+            profile.CryptoProviders.TryGetSignatureProvider(sigUri, out IXmlSignatureAlgorithmProvider? sp) &&
+            sp is not null)
+        {
+            return sp.IsSignatureLengthValid(sigUri, signatureLength, profile.KeyConstraints);
+        }
+        return XmlSignatureCrypto.IsSignatureValueLengthValid(builtInAlg, signatureLength, profile.MinimumRsaKeySizeBits);
     }
 
     private static XmlEncryptionMode ParseEncryptionModeUtf8(bool hasTypeAttr, ReadOnlySpan<byte> typeUtf8, XmlEncryptionProfile profile)

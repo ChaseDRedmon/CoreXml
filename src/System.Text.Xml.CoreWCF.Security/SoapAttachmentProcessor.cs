@@ -346,8 +346,12 @@ public static partial class SoapAttachmentProcessor
 
         if (!multipartStream.CanRead)
             throw new ArgumentException("Multipart stream must be readable.", nameof(multipartStream));
-        if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt && options.DecryptionKeyResolver is null)
-            throw new ArgumentException("DecryptionKeyResolver is required when ProtectionMode is SignThenEncrypt.", nameof(options));
+        if (options.Profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt &&
+            options.DecryptionKeyResolver is null &&
+            options.KeyMaterialResolver is null)
+        {
+            throw new ArgumentException("DecryptionKeyResolver or KeyMaterialResolver is required when ProtectionMode is SignThenEncrypt.", nameof(options));
+        }
         if (options.ClockSkew < TimeSpan.Zero || options.ClockSkew > TimeSpan.FromMinutes(15))
             throw new ArgumentOutOfRangeException(nameof(options), "ClockSkew must be between 0 and 15 minutes.");
 
@@ -396,6 +400,7 @@ public static partial class SoapAttachmentProcessor
             XmlSecurityLimits descriptorLimits = CreateAttachmentDescriptorLimits(options.Limits);
             List<AttachmentEncryptionDescriptor> encDescriptors = InspectAttachmentEncryptionDescriptors(
                 soapRootBytes,
+                options.Profile,
                 descriptorLimits,
                 cancellationToken);
 
@@ -435,7 +440,8 @@ public static partial class SoapAttachmentProcessor
                         cipherPart,
                         desc,
                         options.Profile,
-                        options.DecryptionKeyResolver!,
+                        options.DecryptionKeyResolver,
+                        options.KeyMaterialResolver,
                         options.Limits,
                         newRetained,
                         newDisk,
@@ -462,7 +468,8 @@ public static partial class SoapAttachmentProcessor
                     {
                         workingSoapBytes = DecryptSoapBodyWithSecurityIsolated(
                             soapWithoutEncDescs,
-                            options.DecryptionKeyResolver!,
+                            options.DecryptionKeyResolver,
+                            options.KeyMaterialResolver,
                             options.Profile.SoapProfile,
                             options.Limits.XmlLimits,
                             cancellationToken);

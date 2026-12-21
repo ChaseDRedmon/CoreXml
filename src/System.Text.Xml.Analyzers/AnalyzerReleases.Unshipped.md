@@ -108,3 +108,8 @@ STX7013 | System.Text.Xml.Usage | Warning | Check SchematronReport.IsValid, insp
 STX7014 | System.Text.Xml.Security | Warning | Review unvalidated ISchematronIncludeResolver I/O or forward CancellationToken
 STX7015 | System.Text.Xml.Performance | Warning | Cache compiled SchematronSchema and reuse Dom.XmlDocument across validations
 STX7016 | System.Text.Xml.Migration | Info | Migrate XslCompiledTransform-based Schematron to native System.Text.Xml.Schematron
+STX9001 | System.Text.Xml.Security | Warning | Deprecated Stage-2 XML security profile preset; migrate to strict classical replacement
+STX9002 | System.Text.Xml.Security | Warning | Classical RSA or elliptic-curve key below strict classical floor (RSA-3072 / P-384)
+STX9003 | System.Text.Xml.Security | Warning | Deprecated or weak classical XML cryptographic algorithm enum usage
+STX9004 | System.Text.Xml.Security | Info | Dependency on System.Text.Xml.Cryptography.Legacy or LegacyCompat security tier API
+STX9005 | System.Text.Xml.Security | Info | Prefer RSA-PSS or ECDSA P-384+ over RSASSA-PKCS1-v1_5 signature algorithms

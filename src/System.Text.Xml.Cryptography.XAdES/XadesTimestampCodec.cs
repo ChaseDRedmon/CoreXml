@@ -162,7 +162,13 @@ public static class XadesTimestampCodec
                         continue;
                     if (!candidate.RawDataMemory.Span.SequenceEqual(parsed.TsaCertificateDer))
                         continue;
-                    XmlTrustDecision decision = trustPolicy.EvaluateSigner(candidate, parsed.SignerSignatureAlgorithm, minimumRsaKeySizeBits);
+                    var evalCtx = new XmlSignerEvaluationContext(
+                        candidate,
+                        XmlSecurityAlgorithmUris.GetUri(parsed.SignerSignatureAlgorithm),
+                        parsed.SignerSignatureAlgorithm,
+                        new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, XmlKeyConstraintPolicy.Default.AllowedEcCurves),
+                        XmlCryptoProviderSet.Empty);
+                    XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
                     if (decision.IsTrusted)
                     {
                         trusted = true;

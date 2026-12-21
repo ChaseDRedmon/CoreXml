@@ -166,6 +166,34 @@ public interface IXmlSignerTrustPolicy
 
     /// <summary>Evaluates whether a cryptographically verified certificate satisfies trust, rotation, validity window, and key-usage rules.</summary>
     XmlTrustDecision EvaluateSigner(X509Certificate2 verifiedCertificate, XmlSignatureAlgorithm algorithm, int minimumRsaKeySizeBits);
+
+    /// <summary>
+    /// Evaluates whether a cryptographically verified certificate satisfies trust, validity, key-usage,
+    /// and algorithm-agnostic <see cref="XmlKeyConstraintPolicy"/> rules.
+    /// </summary>
+    XmlTrustDecision EvaluateSigner(XmlSignerEvaluationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.BuiltInAlgorithm is { } builtIn)
+        {
+            if (builtIn is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
+            {
+                XmlEcCurve requiredCurve = builtIn switch
+                {
+                    XmlSignatureAlgorithm.EcdsaSha256 => XmlEcCurve.NistP256,
+                    XmlSignatureAlgorithm.EcdsaSha384 => XmlEcCurve.NistP384,
+                    _ => XmlEcCurve.NistP521,
+                };
+                if (!context.KeyConstraints.IsEcCurveAllowed(requiredCurve))
+                    return XmlTrustDecision.Untrusted("STX_TRUST_KEY_CURVE_MISMATCH");
+            }
+            return EvaluateSigner(context.VerifiedCertificate, builtIn, context.KeyConstraints.MinimumRsaKeySizeBits);
+        }
+
+        // Fail closed for non-built-in algorithms unless the concrete trust policy explicitly overrides
+        // EvaluateSigner(XmlSignerEvaluationContext) to enforce pinning/trust before calling provider checks.
+        return XmlTrustDecision.Untrusted("STX_TRUST_ALGORITHM_UNSUPPORTED");
+    }
 }
 
 /// <summary>
@@ -245,25 +273,70 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
     }
 
     /// <inheritdoc/>
-    public XmlTrustDecision EvaluateSigner(X509Certificate2 verifiedCertificate, XmlSignatureAlgorithm algorithm, int minimumRsaKeySizeBits)
+    public XmlTrustDecision EvaluateSigner(XmlSignerEvaluationContext context)
     {
-        ArgumentNullException.ThrowIfNull(verifiedCertificate);
-        if (minimumRsaKeySizeBits < 2048)
-            throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Minimum RSA key size must be at least 2048 bits.");
+        ArgumentNullException.ThrowIfNull(context);
+        CachedCertEntry? matched = MatchPinnedCertificate(context.VerifiedCertificate);
+        if (matched is null)
+            return XmlTrustDecision.Untrusted("STX_TRUST_UNKNOWN_KEY");
 
-        CachedCertEntry? matched = null;
+        XmlTrustDecision? baseFailure = ValidatePinnedBaseConstraints(matched);
+        if (baseFailure is not null)
+            return baseFailure;
+
+        if (context.BuiltInAlgorithm is { } algorithm)
+        {
+            if (algorithm is XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512
+                or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512)
+            {
+                if (matched.RsaKeySize < 0)
+                    return XmlTrustDecision.Untrusted("STX_TRUST_KEY_TYPE_MISMATCH");
+                if (matched.RsaKeySize < context.KeyConstraints.MinimumRsaKeySizeBits)
+                    return XmlTrustDecision.Untrusted("STX_TRUST_KEY_SIZE_TOO_SMALL");
+                return matched.GetOrCreateTrustedDecision();
+            }
+
+            if (algorithm is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
+            {
+                if (matched.EcdsaKeySize < 0)
+                    return XmlTrustDecision.Untrusted("STX_TRUST_KEY_TYPE_MISMATCH");
+                if (!IsEcdsaCurveAllowed(matched.EcdsaKeySize, matched.EcdsaCurveOid, algorithm) ||
+                    !context.KeyConstraints.IsEcCurveAllowed(matched.EcdsaCurveOid))
+                {
+                    return XmlTrustDecision.Untrusted("STX_TRUST_KEY_CURVE_MISMATCH");
+                }
+                return matched.GetOrCreateTrustedDecision();
+            }
+        }
+
+        if (context.Providers.TryGetSignatureProvider(context.AlgorithmUri, out IXmlSignatureAlgorithmProvider? provider) &&
+            provider is not null)
+        {
+            XmlTrustDecision providerDecision = provider.ValidateVerificationKey(
+                context.AlgorithmUri,
+                matched.Certificate,
+                context.KeyConstraints);
+            return providerDecision.IsTrusted
+                ? matched.GetOrCreateTrustedDecision()
+                : providerDecision;
+        }
+
+        return XmlTrustDecision.Untrusted("STX_TRUST_ALGORITHM_UNSUPPORTED");
+    }
+
+    private CachedCertEntry? MatchPinnedCertificate(X509Certificate2 verifiedCertificate)
+    {
         ReadOnlySpan<byte> actualDer = verifiedCertificate.RawDataMemory.Span;
         for (int i = 0; i < _entries.Length; i++)
         {
             if (CryptographicOperations.FixedTimeEquals(_entries[i].Certificate.RawDataMemory.Span, actualDer))
-            {
-                matched = _entries[i];
-                break;
-            }
+                return _entries[i];
         }
-        if (matched is null)
-            return XmlTrustDecision.Untrusted("STX_TRUST_UNKNOWN_KEY");
+        return null;
+    }
 
+    private XmlTrustDecision? ValidatePinnedBaseConstraints(CachedCertEntry matched)
+    {
         if (_enforceValidityWindow)
         {
             DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -273,8 +346,25 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
                 return XmlTrustDecision.Untrusted("STX_TRUST_CERT_EXPIRED");
         }
 
-        if (!matched.KeyUsageAllowed)
-            return XmlTrustDecision.Untrusted("STX_TRUST_KEY_USAGE_INVALID");
+        return matched.KeyUsageAllowed
+            ? null
+            : XmlTrustDecision.Untrusted("STX_TRUST_KEY_USAGE_INVALID");
+    }
+
+    /// <inheritdoc/>
+    public XmlTrustDecision EvaluateSigner(X509Certificate2 verifiedCertificate, XmlSignatureAlgorithm algorithm, int minimumRsaKeySizeBits)
+    {
+        ArgumentNullException.ThrowIfNull(verifiedCertificate);
+        if (minimumRsaKeySizeBits < 2048)
+            throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Minimum RSA key size must be at least 2048 bits.");
+
+        CachedCertEntry? matched = MatchPinnedCertificate(verifiedCertificate);
+        if (matched is null)
+            return XmlTrustDecision.Untrusted("STX_TRUST_UNKNOWN_KEY");
+
+        XmlTrustDecision? baseFailure = ValidatePinnedBaseConstraints(matched);
+        if (baseFailure is not null)
+            return baseFailure;
 
         if (algorithm is XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512
             or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512)
@@ -408,7 +498,9 @@ public static class XmlCryptoProviderCapabilities
     public static bool IsSupported(XmlKeyManagementAlgorithm algorithm) => algorithm is
         XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256 or
         XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap or
-        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap;
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap or
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap or
+        XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap;
 
     /// <summary>Throws a privacy-safe <see cref="XmlSecurityException"/> with <see cref="XmlSecurityFailureKind.UnsupportedProvider"/> when the algorithm is unavailable.</summary>
     public static void EnsureSupported(XmlContentEncryptionAlgorithm algorithm) =>

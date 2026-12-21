@@ -151,5 +151,14 @@ internal static class DiagnosticIds
     public const string UncachedSchematronCompilationOrDocument = "STX7015";
     public const string MigrateXsltSchematronToNative = "STX7016";
 
+    // Cryptographic lifecycle & deprecation governance
+    public const string DeprecatedXmlSecurityProfile = "STX9001";
+    public const string ClassicalKeyBelowStrictFloor = "STX9002";
+    public const string DeprecatedXmlCryptoAlgorithm = "STX9003";
+    public const string LegacyCompatCryptoDependency = "STX9004";
+    public const string PreferPssOrEcdsaOverRsaPkcs1 = "STX9005";
+    // Reserved (not yet shipped / intentionally omitted from AnalyzerReleases.Unshipped.md):
+    // STX9006, STX9007, STX9008, STX9009
+
     public static string HelpLink(string diagnosticId) => $"{HelpLinkPrefix}{diagnosticId}.md";
 }

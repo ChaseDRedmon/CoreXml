@@ -482,3 +482,33 @@ static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap11ReplySignedA
 static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap11ReplySignedBodyAndTimestampV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
 static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
 static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.AttachmentEncryptionProfile.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.SoapAttachmentSecurityProfile(string! name, System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityModel model, System.Text.Xml.CoreWCF.Security.WsSecurityProtectionMode protectionMode, bool encryptSoapBody, System.Collections.Generic.IEnumerable<string!>? protectedMimeHeaders, System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile? soapProfile, System.Text.Xml.Cryptography.XmlEncryptionProfile? attachmentEncryptionProfile) -> void
+System.Text.Xml.CoreWCF.Security.SoapAttachmentValidationOptions.KeyMaterialResolver.get -> System.Text.Xml.Cryptography.IXmlKeyMaterialResolver?
+System.Text.Xml.CoreWCF.Security.SoapAttachmentValidationOptions.KeyMaterialResolver.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.ContentEncryptionAlgorithmUri.get -> string?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.ContentEncryptionAlgorithmUri.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.DigestAlgorithmUri.get -> string?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.DigestAlgorithmUri.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.KeyManagementAlgorithmUri.get -> string?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.KeyManagementAlgorithmUri.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.SignatureAlgorithmUri.get -> string?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapProtectionOptions.SignatureAlgorithmUri.init -> void
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.KeyMaterialResolver.get -> System.Text.Xml.Cryptography.IXmlKeyMaterialResolver?
+System.Text.Xml.CoreWCF.Security.WsSecuritySoapValidationOptions.KeyMaterialResolver.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SenderVouchesKeyConstraints.get -> System.Text.Xml.Cryptography.XmlKeyConstraintPolicy?
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SenderVouchesKeyConstraints.init -> void
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SignatureProfile.get -> System.Text.Xml.Cryptography.XmlSignatureProfile?
+System.Text.Xml.CoreWCF.Security.XuaSamlValidationOptions.SignatureProfile.init -> void
+static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.AttachmentSignatureStrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile!
+static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.MtomXopBinarySignedStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile!
+static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.SwaCompleteSignThenEncryptStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile!
+static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.SwaCompleteSignedStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile!
+static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.SwaContentOnlySignThenEncryptStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile!
+static System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile.SwaContentOnlySignedStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12ReplySignedAndEncryptedBodyStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12ReplySignedBodyAndTimestampStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedBodyAndTimestampStrictClassicalV1.get -> System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile!
+static System.Text.Xml.CoreWCF.Security.WsSecuritySoapProfile.WsSecuritySignatureStrictClassicalV1.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
