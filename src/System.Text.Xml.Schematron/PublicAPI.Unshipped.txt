@@ -36,6 +36,8 @@ System.Text.Xml.Schematron.SchematronCompilationOptions.MaxPatterns.get -> int
 System.Text.Xml.Schematron.SchematronCompilationOptions.MaxPatterns.set -> void
 System.Text.Xml.Schematron.SchematronCompilationOptions.MaxRules.get -> int
 System.Text.Xml.Schematron.SchematronCompilationOptions.MaxRules.set -> void
+System.Text.Xml.Schematron.SchematronCompilationOptions.MaxTotalSchemaBytes.get -> long
+System.Text.Xml.Schematron.SchematronCompilationOptions.MaxTotalSchemaBytes.set -> void
 System.Text.Xml.Schematron.SchematronCompilationOptions.QueryBinding.get -> System.Text.Xml.Schematron.ISchematronQueryBinding?
 System.Text.Xml.Schematron.SchematronCompilationOptions.QueryBinding.set -> void
 System.Text.Xml.Schematron.SchematronCompilationOptions.SchematronCompilationOptions() -> void

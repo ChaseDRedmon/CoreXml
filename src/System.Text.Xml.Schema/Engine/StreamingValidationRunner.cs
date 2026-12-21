@@ -81,12 +81,16 @@ internal static class StreamingValidationRunner
             {
                 if (buffered == buffer.Length)
                 {
-                    if (buffer.Length >= options.MaxDocumentBytes)
+                    long maxBuffer = Math.Min(options.MaxDocumentBytes, Array.MaxLength);
+                    if (buffer.Length >= maxBuffer)
                     {
-                        state.RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode.LimitExceeded, "Single XML token exceeds MaxDocumentBytes.", totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
+                        string limitMessage = buffer.Length >= options.MaxDocumentBytes
+                            ? "Single XML token exceeds MaxDocumentBytes."
+                            : "Single XML token exceeds maximum supported buffer size.";
+                        state.RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
                         break;
                     }
-                    int nextSize = (int)Math.Min(options.MaxDocumentBytes, (long)buffer.Length * 2);
+                    int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     buffer.AsSpan(0, buffered).CopyTo(grown);
                     ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
@@ -151,12 +155,16 @@ internal static class StreamingValidationRunner
             {
                 if (buffered == buffer.Length)
                 {
-                    if (buffer.Length >= options.MaxDocumentBytes)
+                    long maxBuffer = Math.Min(options.MaxDocumentBytes, Array.MaxLength);
+                    if (buffer.Length >= maxBuffer)
                     {
-                        state.RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode.LimitExceeded, "Single XML token exceeds MaxDocumentBytes.", totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
+                        string limitMessage = buffer.Length >= options.MaxDocumentBytes
+                            ? "Single XML token exceeds MaxDocumentBytes."
+                            : "Single XML token exceeds maximum supported buffer size.";
+                        state.RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
                         break;
                     }
-                    int nextSize = (int)Math.Min(options.MaxDocumentBytes, (long)buffer.Length * 2);
+                    int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     buffer.AsSpan(0, buffered).CopyTo(grown);
                     ArrayPool<byte>.Shared.Return(buffer, clearArray: true);

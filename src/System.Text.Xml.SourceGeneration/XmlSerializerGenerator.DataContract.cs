@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Xml.Internal;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace System.Text.Xml.SourceGeneration;
 
@@ -201,34 +202,159 @@ public sealed partial class XmlSerializerGenerator
             plans.Add(plan);
         }
 
-        string[] propNames = ComputeDcPropertyNames(contextType, models, registrations);
+        string[]? propNames = ComputeDcPropertyNames(contextType, models, plans, registrations, collections, diagnostics);
+        if (propNames is null)
+            return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         string source = EmitDataContractContext(contextType, plans, planByType, propNames, collections, enums, dictionaries, defaults, preserveAllRefs);
         return new ContextResult(SafeHint(contextType), source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
     }
 
-    private static string[] ComputeDcPropertyNames(INamedTypeSymbol contextType, List<INamedTypeSymbol> models, AttributeData[] registrations)
+    private static string[]? ComputeDcPropertyNames(
+        INamedTypeSymbol contextType,
+        List<INamedTypeSymbol> models,
+        List<DcModelPlan> plans,
+        AttributeData[] registrations,
+        Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
+        DiagnosticBag diagnostics)
     {
         var explicitNames = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
+        var explicitRegistrations = new Dictionary<INamedTypeSymbol, AttributeData>(SymbolEqualityComparer.Default);
+        bool invalid = false;
+
         foreach (AttributeData reg in registrations)
         {
             if (reg.ConstructorArguments.FirstOrDefault().Value is INamedTypeSymbol m)
             {
                 string name = reg.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "TypeInfoPropertyName", StringComparison.Ordinal)).Value.Value as string ?? m.Name;
-                explicitNames[m] = name;
+                if (explicitNames.TryGetValue(m, out string? previous) && !string.Equals(previous, name, StringComparison.Ordinal))
+                {
+                    Error($"Type '{m}' has conflicting generated property names '{previous}' and '{name}'.", reg);
+                }
+                else
+                {
+                    explicitNames[m] = name;
+                    explicitRegistrations[m] = reg;
+                }
             }
         }
-        var used = new HashSet<string>(StringComparer.Ordinal) { contextType.Name, "Default", "Options" };
-        var result = new string[models.Count];
+
+        if (string.Equals(contextType.Name, "CreateGeneratedOptions", StringComparison.Ordinal) ||
+            contextType.GetMembers("CreateGeneratedOptions").Length != 0)
+        {
+            Error($"Context '{contextType}' cannot emit generated runtime settings because 'CreateGeneratedOptions' conflicts with the context name or an existing member. Remove the runtime settings or rename the conflicting declaration.");
+        }
+
+        var occupied = new HashSet<string>(StringComparer.Ordinal) { contextType.Name, "Default", "Options", "get_Default", "get_Options" };
+        for (INamedTypeSymbol? current = contextType; current is not null; current = current.BaseType)
+        {
+            foreach (ISymbol member in current.GetMembers())
+            {
+                if (SymbolEqualityComparer.Default.Equals(current, contextType) ||
+                    member.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal)
+                {
+                    occupied.Add(member.Name);
+                }
+            }
+        }
+
+        foreach (string name in new[] { "Options", "get_Options" })
+        {
+            if (contextType.GetMembers(name).Length != 0)
+                Error($"Context '{contextType}' declares member '{name}' reserved for context-owned options.");
+        }
+
+        var reserved = new List<string>();
+        reserved.AddRange(s_reservedContextMembers);
+        for (int i = 0; i < plans.Count; i++)
+        {
+            DcModelPlan plan = plans[i];
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Base"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Create"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}CreateBase"));
+            if (collections[plan.Type].Count != 0)
+                reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"));
+            CollectDcUnsafeAccessorMemberNames(reserved, i, plan);
+        }
+
+        foreach (string name in reserved)
+        {
+            if (string.Equals(name, contextType.Name, StringComparison.Ordinal) || contextType.GetMembers(name).Length != 0)
+                Error($"Context '{contextType}' already declares reserved generated member '{name}'.");
+            occupied.Add(name);
+        }
+
+        var names = new string[models.Count];
         for (int i = 0; i < models.Count; i++)
         {
-            string candidate = explicitNames.TryGetValue(models[i], out string? exp) ? exp : models[i].Name;
-            string unique = candidate;
-            int suffix = 2;
-            while (!used.Add(unique))
-                unique = string.Create(CultureInfo.InvariantCulture, $"{candidate}{suffix++}");
-            result[i] = unique;
+            INamedTypeSymbol model = models[i];
+            string name = explicitNames.TryGetValue(model, out string? custom)
+                ? custom
+                : (model.IsGenericType ? SynthesizeAutoPropertyName(model, occupied) : model.Name);
+            names[i] = name;
+            AttributeData? registration = explicitRegistrations.TryGetValue(model, out AttributeData? reg) ? reg : null;
+            bool identifier = name.Length != 0 && !name.StartsWith('@') && !name.Contains('\\', StringComparison.Ordinal) &&
+                !name.Any(c => char.GetUnicodeCategory(c) == UnicodeCategory.Format) &&
+                (SyntaxFacts.IsValidIdentifier(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None);
+            if (!identifier || name.StartsWith("__xmlInfo", StringComparison.Ordinal) || name.StartsWith("__xmlDc", StringComparison.Ordinal))
+                Error($"'{name}' is not an available logical C# metadata-property name.", registration);
+            else if (occupied.Contains(name) || occupied.Contains("get_" + name))
+                Error($"Generated property '{name}' or its getter conflicts with another context member. Set TypeInfoPropertyName explicitly.", registration);
+            occupied.Add(name);
+            occupied.Add("get_" + name);
         }
-        return result;
+
+        return invalid ? null : names;
+
+        void Error(string message, AttributeData? registration = null)
+        {
+            diagnostics.Report(InvalidPropertyName,
+                registration?.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? contextType.Locations.FirstOrDefault(), message);
+            invalid = true;
+        }
+    }
+
+    private static void CollectDcUnsafeAccessorMemberNames(List<string> reserved, int modelIdx, DcModelPlan plan)
+    {
+        if (!plan.Type.IsAbstract && plan.Type.TypeKind == TypeKind.Class)
+        {
+            IMethodSymbol? paramless = plan.Type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
+            if (paramless is not null && paramless.DeclaredAccessibility != Accessibility.Public)
+                reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcCtor_{modelIdx}"));
+        }
+
+        for (int m = 0; m < plan.Members.Count; m++)
+        {
+            DcMemberPlan member = plan.Members[m];
+            if (member.DeclaringType.TypeKind is not (TypeKind.Class or TypeKind.Struct))
+                continue;
+            if (member.IsField)
+            {
+                if (!member.GetterIsPublic || (member.HasSetter && !member.SetterIsPublic))
+                    reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcField_{modelIdx}_{m}"));
+            }
+            else if (member.Symbol is IPropertySymbol prop)
+            {
+                if (!member.GetterIsPublic && prop.GetMethod is not null)
+                    reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcGet_{modelIdx}_{m}"));
+                if (member.HasSetter && !member.SetterIsPublic && prop.SetMethod is not null)
+                    reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcSet_{modelIdx}_{m}"));
+            }
+        }
+
+        CollectDcCallbackAccessorNames(reserved, modelIdx, "Ser", plan.OnSerializing);
+        CollectDcCallbackAccessorNames(reserved, modelIdx, "Serd", plan.OnSerialized);
+        CollectDcCallbackAccessorNames(reserved, modelIdx, "Deser", plan.OnDeserializing);
+        CollectDcCallbackAccessorNames(reserved, modelIdx, "Deserd", plan.OnDeserialized);
+    }
+
+    private static void CollectDcCallbackAccessorNames(List<string> reserved, int modelIdx, string tag, List<DcCallbackPlan> callbacks)
+    {
+        for (int c = 0; c < callbacks.Count; c++)
+        {
+            if (!callbacks[c].IsPublic && callbacks[c].DeclaringType.TypeKind is TypeKind.Class or TypeKind.Struct)
+                reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcCb_{tag}_{modelIdx}_{c}"));
+        }
     }
 
     private static string EmitDataContractContext(

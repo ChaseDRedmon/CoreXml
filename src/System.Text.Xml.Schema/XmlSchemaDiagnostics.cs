@@ -341,6 +341,9 @@ public sealed class XmlSchemaValidationOptions
     /// <summary>Gets or sets the maximum character length buffered for any single simple-content element value. Default: <c>1,048,576</c>.</summary>
     public int MaxElementTextChars { get; set; } = 1_048_576;
 
+    /// <summary>Gets or sets the maximum character length permitted for any single attribute value. Default: <c>1,048,576</c>.</summary>
+    public int MaxAttributeValueChars { get; set; } = 1_048_576;
+
     /// <summary>Gets or sets whether to enforce <c>xs:ID</c>/<c>xs:IDREF</c>/<c>xs:IDREFS</c> uniqueness and referential integrity. Default: <see langword="true"/>.</summary>
     public bool ValidateIdConstraints { get; set; } = true;
 
@@ -360,6 +363,7 @@ public sealed class XmlSchemaValidationOptions
         if (MaxDocumentBytes < 1) throw new InvalidOperationException("MaxDocumentBytes must be at least 1.");
         if (MaxIdentityKeyCount < 1) throw new InvalidOperationException("MaxIdentityKeyCount must be at least 1.");
         if (MaxElementTextChars < 1) throw new InvalidOperationException("MaxElementTextChars must be at least 1.");
+        if (MaxAttributeValueChars < 1) throw new InvalidOperationException("MaxAttributeValueChars must be at least 1.");
 
         return new XmlSchemaValidationOptions
         {
@@ -368,6 +372,7 @@ public sealed class XmlSchemaValidationOptions
             MaxDocumentBytes = MaxDocumentBytes,
             MaxIdentityKeyCount = MaxIdentityKeyCount,
             MaxElementTextChars = MaxElementTextChars,
+            MaxAttributeValueChars = MaxAttributeValueChars,
             ValidateIdConstraints = ValidateIdConstraints,
             CollectLineInfo = CollectLineInfo,
             ReaderOptions = ReaderOptions,

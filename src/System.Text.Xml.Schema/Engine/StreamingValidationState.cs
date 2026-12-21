@@ -123,7 +123,7 @@ internal sealed class StreamingValidationState : IDisposable
                 break;
 
             case XmlTokenType.Attribute:
-                BufferAttribute(ref reader, _currentTokenOffset);
+                BufferAttribute(ref reader, _currentTokenOffset, currentChunk);
                 break;
 
             case XmlTokenType.EndElement:
@@ -243,7 +243,7 @@ internal sealed class StreamingValidationState : IDisposable
         _pendingElemLocalLen = localLen;
     }
 
-    private void BufferAttribute(ref Utf8XmlReader reader, long offset)
+    private void BufferAttribute(ref Utf8XmlReader reader, long offset, ReadOnlySpan<byte> currentChunk)
     {
         int prefixLen = reader.PrefixByteLength;
         int localLen = reader.LocalNameByteLength;
@@ -270,8 +270,22 @@ internal sealed class StreamingValidationState : IDisposable
         if (_pendingParentSkip)
             return;
 
-        int rawValLen = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
-        int needed = prefixLen + localLen + rawValLen;
+        long rawValLenLong = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+        if (!CheckRawLengthAgainstCharLimit(ref reader, rawValLenLong, _options.MaxAttributeValueChars))
+        {
+            EmitAttributeValueLimitDiagnostic(offset, currentChunk);
+            return;
+        }
+
+        long neededLong = (long)prefixLen + localLen + rawValLenLong;
+        if (neededLong > Array.MaxLength - _attrArenaUsed)
+        {
+            EmitAttributeValueLimitDiagnostic(offset, currentChunk);
+            return;
+        }
+
+        int rawValLen = (int)rawValLenLong;
+        int needed = (int)neededLong;
         EnsureByteCapacity(ref _attrArena, _attrArenaUsed + needed, _attrArenaUsed, minRent: 512);
 
         byte[] arena = _attrArena!;
@@ -288,8 +302,72 @@ internal sealed class StreamingValidationState : IDisposable
         if (rawValLen > 0 && !reader.TryCopyValueTo(arena.AsSpan(valOff, rawValLen), out valWritten))
             throw new InvalidOperationException("Failed to copy attribute value.");
 
+        if (valWritten > _options.MaxAttributeValueChars &&
+            Encoding.UTF8.GetCharCount(arena.AsSpan(valOff, valWritten)) > _options.MaxAttributeValueChars)
+        {
+            EmitAttributeValueLimitDiagnostic(offset, currentChunk);
+            return;
+        }
+
         _attrArenaUsed = valOff + valWritten;
         _pendingAttrs.Add(new StagedAttribute(prefixOff, prefixLen, localOff, localLen, valOff, valWritten, offset));
+    }
+
+    private void EmitAttributeValueLimitDiagnostic(long offset, ReadOnlySpan<byte> currentChunk)
+    {
+        EmitDiagnostic(
+            XmlSchemaSeverity.Error,
+            XmlSchemaErrorCode.LimitExceeded,
+            string.Create(CultureInfo.InvariantCulture, $"Attribute value length exceeded MaxAttributeValueChars ({_options.MaxAttributeValueChars})."),
+            BuildCurrentPath(),
+            offset,
+            "stx-limit-attribute-value",
+            currentChunk);
+        _truncated = true;
+    }
+
+    private static bool CheckRawLengthAgainstCharLimit(ref Utf8XmlReader reader, long rawLenLong, long remainingChars)
+    {
+        if (rawLenLong == 0)
+            return true;
+        if (remainingChars <= 0)
+            return false;
+        if (!reader.ValueIsEscaped)
+        {
+            long minPossibleChars = (rawLenLong + 2L) / 3L;
+            if (minPossibleChars > remainingChars)
+                return false;
+            if (rawLenLong > remainingChars)
+            {
+                long exactChars = reader.HasValueSequence
+                    ? CountUtf8Chars(reader.ValueSequence)
+                    : Encoding.UTF8.GetCharCount(reader.ValueSpan);
+                if (exactChars > remainingChars)
+                    return false;
+            }
+            return true;
+        }
+
+        // Guard escaped raw byte length before renting scratch storage (fail-closed DoS cap:
+        // standard XML entities and non-padded numeric char refs fit in <= 6 bytes per UTF-16 char;
+        // excessively zero-padded char refs exceeding 6x remainingChars are rejected early).
+        long maxEscapedRawBytes = remainingChars >= long.MaxValue / 6 ? long.MaxValue : remainingChars * 6L;
+        return rawLenLong <= maxEscapedRawBytes;
+    }
+
+    private static long CountUtf8Chars(in ReadOnlySequence<byte> sequence)
+    {
+        Decoder decoder = Encoding.UTF8.GetDecoder();
+        long total = 0;
+        ReadOnlySequence<byte>.Enumerator e = sequence.GetEnumerator();
+        bool hasCurrent = e.MoveNext();
+        while (hasCurrent)
+        {
+            ReadOnlySpan<byte> span = e.Current.Span;
+            hasCurrent = e.MoveNext();
+            total += decoder.GetCharCount(span, flush: !hasCurrent);
+        }
+        return total;
     }
 
     private void DeclarePrefixedNamespace(int localLen, ref Utf8XmlReader reader)
@@ -492,7 +570,7 @@ internal sealed class StreamingValidationState : IDisposable
             }
             else
             {
-                string rawNil = Encoding.UTF8.GetString(nilUtf8);
+                string rawNil = FormatDiagnosticUtf8(nilUtf8);
                 EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.NilViolation, $"Invalid xsi:nil value '{rawNil}'.", BuildCurrentPath(), _pendingElemOffset, "cvc-elt.3.1", currentChunk);
             }
         }
@@ -519,14 +597,14 @@ internal sealed class StreamingValidationState : IDisposable
         string local = colon < 0 ? trimmed : trimmed[(colon + 1)..];
         if (!TryResolveNamespace(prefix, isAttribute: false, out string nsUri))
         {
-            EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.InvalidXsiType, $"xsi:type '{rawQName}' uses unbound namespace prefix '{prefix}'.", BuildCurrentPath(), offset, "cvc-elt.4.2", currentChunk);
+            EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.InvalidXsiType, $"xsi:type '{XsdValueParser.FormatDiagnosticValue(rawQName)}' uses unbound namespace prefix '{XsdValueParser.FormatDiagnosticValue(prefix)}'.", BuildCurrentPath(), offset, "cvc-elt.4.2", currentChunk);
             return declaredType;
         }
         var qn = new XsdQName(nsUri, local);
 
         if (!_schema.GlobalTypes.TryGetValue(qn, out CompiledType? targetType))
         {
-            EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.InvalidXsiType, $"xsi:type '{rawQName}' resolves to unknown type '{qn}'.", BuildCurrentPath(), offset, "cvc-elt.4.2", currentChunk);
+            EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.InvalidXsiType, $"xsi:type '{XsdValueParser.FormatDiagnosticValue(rawQName)}' resolves to unknown type '{XsdValueParser.FormatDiagnosticValue(qn.ToString())}'.", BuildCurrentPath(), offset, "cvc-elt.4.2", currentChunk);
             return declaredType;
         }
 
@@ -687,7 +765,7 @@ internal sealed class StreamingValidationState : IDisposable
                     ? typed.Equals(fTyped)
                     : valueChars.SequenceEqual(attrUse.FixedValue.AsSpan());
                 if (!matches)
-                    EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.FixedValueMismatch, $"Attribute '{attrUse.Name}' value '{valueChars}' does not match fixed value '{attrUse.FixedValue}'.", BuildAttributePath(attrLocalName), offset, "cvc-attribute.4", currentChunk);
+                    EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.FixedValueMismatch, $"Attribute '{attrUse.Name}' value '{XsdValueParser.FormatDiagnosticValue(valueChars)}' does not match fixed value '{XsdValueParser.FormatDiagnosticValue(attrUse.FixedValue)}'.", BuildAttributePath(attrLocalName), offset, "cvc-attribute.4", currentChunk);
             }
 
             TrackIdIfNeeded(attrUse.Type, typed, attrLocalName, offset, currentChunk);
@@ -764,10 +842,20 @@ internal sealed class StreamingValidationState : IDisposable
 
     private void AppendTokenText(ref Utf8XmlReader reader, ElementFrame frame, ReadOnlySpan<byte> currentChunk)
     {
+        long rawLenLong = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+        if (rawLenLong == 0)
+            return;
+
         if (frame.TextBuffer is { Length: > 0 })
         {
+            long bufRemaining = (long)_options.MaxElementTextChars - frame.TextBuffer.Length;
+            if (!CheckRawLengthAgainstCharLimit(ref reader, rawLenLong, bufRemaining))
+            {
+                EmitTextLimitDiagnostic(frame, currentChunk);
+                return;
+            }
             string text = reader.GetString();
-            if (frame.TextBuffer.Length + text.Length > _options.MaxElementTextChars)
+            if (text.Length > bufRemaining)
             {
                 EmitTextLimitDiagnostic(frame, currentChunk);
                 return;
@@ -776,19 +864,27 @@ internal sealed class StreamingValidationState : IDisposable
             return;
         }
 
-        int rawLen = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
-        if (rawLen == 0)
-            return;
+        if (_leafTextUtf8Len > 0 && _leafTextUtf8Len + rawLenLong > _options.MaxElementTextChars)
+            _leafTextCharCount = Encoding.UTF8.GetCharCount(_leafTextUtf8.AsSpan(0, _leafTextUtf8Len));
 
+        long remainingChars = (long)_options.MaxElementTextChars - _leafTextCharCount;
+        if (!CheckRawLengthAgainstCharLimit(ref reader, rawLenLong, remainingChars) ||
+            rawLenLong > Array.MaxLength - _leafTextUtf8Len)
+        {
+            EmitTextLimitDiagnostic(frame, currentChunk);
+            return;
+        }
+
+        int rawLen = (int)rawLenLong;
         EnsureByteCapacity(ref _leafTextUtf8, _leafTextUtf8Len + rawLen, _leafTextUtf8Len, minRent: 256);
         if (!reader.TryCopyValueTo(_leafTextUtf8.AsSpan(_leafTextUtf8Len, rawLen), out int written))
             throw new InvalidOperationException("Failed to copy element text.");
 
-        int addedChars = _leafTextCharCount + written <= _options.MaxElementTextChars
+        int addedChars = written <= remainingChars
             ? written
             : Encoding.UTF8.GetCharCount(_leafTextUtf8.AsSpan(_leafTextUtf8Len, written));
 
-        if (_leafTextCharCount + addedChars > _options.MaxElementTextChars)
+        if (addedChars > remainingChars)
         {
             EmitTextLimitDiagnostic(frame, currentChunk);
             return;
@@ -915,7 +1011,7 @@ internal sealed class StreamingValidationState : IDisposable
                 ? typed.Equals(ft)
                 : rawChars.SequenceEqual(frame.Decl.FixedValue.AsSpan());
             if (!matches)
-                EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.FixedValueMismatch, $"Element '{frame.Name}' value '{rawChars}' does not match fixed value '{frame.Decl.FixedValue}'.", BuildCurrentPath(), _currentTokenOffset, "cvc-elt.5.2.2.2.2", currentChunk);
+                EmitDiagnostic(XmlSchemaSeverity.Error, XmlSchemaErrorCode.FixedValueMismatch, $"Element '{frame.Name}' value '{XsdValueParser.FormatDiagnosticValue(rawChars)}' does not match fixed value '{XsdValueParser.FormatDiagnosticValue(frame.Decl.FixedValue)}'.", BuildCurrentPath(), _currentTokenOffset, "cvc-elt.5.2.2.2.2", currentChunk);
         }
 
         TrackIdIfNeeded(simpleTarget, typed, attrLocalName: null, _currentTokenOffset, currentChunk);
@@ -1109,6 +1205,22 @@ internal sealed class StreamingValidationState : IDisposable
         return _lineTracker.CurrentPosition;
     }
 
+    private static string FormatDiagnosticUtf8(ReadOnlySpan<byte> utf8)
+    {
+        const int maxBytes = (XsdValueParser.MaxDiagnosticValueChars + 1) * 4;
+        int sliceLen = utf8.Length;
+        if (sliceLen > maxBytes)
+        {
+            sliceLen = maxBytes;
+            while (sliceLen > 0 && (utf8[sliceLen] & 0xC0) == 0x80)
+                sliceLen--;
+        }
+
+        Span<char> chars = stackalloc char[Encoding.UTF8.GetMaxCharCount(maxBytes)];
+        int written = Encoding.UTF8.GetChars(utf8[..sliceLen], chars);
+        return XsdValueParser.FormatDiagnosticValue(chars[..written]);
+    }
+
     private static bool TryParseXmlBooleanUtf8(ReadOnlySpan<byte> utf8, out bool value)
     {
         if (utf8.SequenceEqual("true"u8) || utf8.SequenceEqual("1"u8))
@@ -1151,7 +1263,7 @@ internal sealed class StreamingValidationState : IDisposable
         if (buffer is not null && required <= buffer.Length)
             return;
 
-        int next = buffer is null ? Math.Max(minRent, required) : Math.Max(buffer.Length * 2, required);
+        int next = buffer is null ? Math.Max(minRent, required) : (int)Math.Min(Array.MaxLength, Math.Max((long)buffer.Length * 2, required));
         byte[] grown = ArrayPool<byte>.Shared.Rent(next);
         if (buffer is not null)
         {
