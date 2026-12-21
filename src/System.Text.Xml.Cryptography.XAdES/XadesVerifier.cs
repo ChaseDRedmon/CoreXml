@@ -94,6 +94,66 @@ public static class XadesVerifier
     }
 
     /// <summary>
+    /// Asynchronously verifies a detached XAdES signature against one or more caller-supplied detached resources
+    /// (including asynchronous <see cref="Stream"/> and <see cref="System.IO.Pipelines.PipeReader"/> sources)
+    /// offline with zero network calls.
+    /// </summary>
+    public static async ValueTask<XadesVerificationResult> VerifyDetachedAsync(
+        ReadOnlyMemory<byte> detachedSignatureXmlUtf8,
+        IReadOnlyList<XmlDetachedResource> resources,
+        IXmlSignerTrustPolicy trustPolicy,
+        XadesVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(resources);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        if (resources.Count == 0)
+            throw new ArgumentException("At least one detached resource is required.", nameof(resources));
+
+        XadesVerificationOptions effective = options ?? XadesVerificationOptions.Default;
+        if (effective.ExpectedPackaging is not null && effective.ExpectedPackaging != XadesPackaging.Detached)
+            throw new ArgumentException("Options.ExpectedPackaging conflicts with VerifyDetachedAsync.", nameof(options));
+
+        XadesSigner.ValidateDetachedResourceList(resources, effective.Limits);
+
+        XadesLimits limits = effective.Limits;
+        PreparedVerification prep = PrepareVerification(
+            detachedSignatureXmlUtf8.Span,
+            resources,
+            trustPolicy,
+            effective,
+            limits,
+            prehashedMode: false,
+            expectedPrehashedUris: null,
+            callerAtsDataHashers: null,
+            cancellationToken);
+        try
+        {
+            await VerifyDetachedTargetReferencesAsync(
+                prep.TargetRefs,
+                resources,
+                prep.C14nAlg,
+                effective,
+                limits,
+                prep.OwnedAtsHasherList,
+                cancellationToken).ConfigureAwait(false);
+
+            return FinalizeVerification(
+                detachedSignatureXmlUtf8.Span,
+                prep,
+                effective,
+                limits,
+                prep.C14nAlg,
+                envelopingObjectId: null,
+                cancellationToken);
+        }
+        finally
+        {
+            prep.Dispose();
+        }
+    }
+
+    /// <summary>
     /// Fast bounded pre-inspection of a detached binary XAdES signature to discover its referenced URIs,
     /// required digest algorithms, and any <c>ArchiveTimeStamp</c> child indices/algorithms so callers (e.g., ASiC)
     /// can stream each container entry once without double-reading or opening multiple streams simultaneously.
@@ -229,6 +289,41 @@ public static class XadesVerifier
             callerAtsDataHashers: precomputedArchiveTimestampHashers);
     }
 
+    private sealed class PreparedVerification : IDisposable
+    {
+        public required StxDomDocument Doc { get; init; }
+        public required XadesPackaging Packaging { get; init; }
+        public required string SigId { get; init; }
+        public required string? SigValId { get; init; }
+        public required string SignedPropsId { get; init; }
+        public required XmlElementView SigElem { get; init; }
+        public required XmlElementView QpObjectElem { get; init; }
+        public required List<XmlElementView> ObjectElems { get; init; }
+        public required XmlElementView? UnsignedSigProps { get; init; }
+        public required XmlExpandedName[] SigPath { get; init; }
+        public required XmlCanonicalizationAlgorithm C14nAlg { get; init; }
+        public required XmlSignatureAlgorithm SigAlg { get; init; }
+        public required X509Certificate2 VerifiedCert { get; init; }
+        public required XmlVerifiedSigner VerifiedSigner { get; init; }
+        public required DateTimeOffset? ClaimedSigningTime { get; init; }
+        public required List<ParsedReference> TargetRefs { get; init; }
+        public required ParsedReference SpRef { get; init; }
+        public required ParsedReference FirstTargetRef { get; init; }
+        public Dictionary<int, IncrementalHash>? OwnedAtsHashers { get; init; }
+        public IncrementalHash[]? OwnedAtsHasherList { get; init; }
+        public IReadOnlyDictionary<int, IncrementalHash>? DetachedAtsHashers { get; init; }
+
+        public void Dispose()
+        {
+            if (OwnedAtsHashers is not null)
+            {
+                foreach (IncrementalHash h in OwnedAtsHashers.Values)
+                    h.Dispose();
+            }
+            Doc.Dispose();
+        }
+    }
+
     private static XadesVerificationResult VerifyCore(
         ReadOnlySpan<byte> signedXmlUtf8,
         IReadOnlyList<XmlDetachedResource>? detachedResources,
@@ -240,11 +335,93 @@ public static class XadesVerifier
         IReadOnlyDictionary<(string Uri, XmlDigestAlgorithm Alg), ReadOnlyMemory<byte>>? precomputedBinaryDigests = null,
         IReadOnlyDictionary<int, IncrementalHash>? callerAtsDataHashers = null)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         XadesLimits limits = options.Limits;
+        PreparedVerification prep = PrepareVerification(
+            signedXmlUtf8,
+            detachedResources,
+            trustPolicy,
+            options,
+            limits,
+            prehashedMode,
+            expectedPrehashedUris,
+            callerAtsDataHashers,
+            cancellationToken);
+        try
+        {
+            // 13. Verify target reference digest(s) according to packaging mode (feeding ATS hashers in SignedInfo document order).
+            XmlCanonicalizationAlgorithm targetC14nAlg = prep.C14nAlg;
+            string? envelopingObjectId = null;
+            if (prep.Packaging == XadesPackaging.Detached)
+            {
+                if (prehashedMode)
+                {
+                    VerifyPrehashedDetachedBinaryReferences(
+                        prep.TargetRefs,
+                        expectedPrehashedUris!,
+                        precomputedBinaryDigests!);
+                }
+                else
+                {
+                    VerifyDetachedTargetReferences(
+                        prep.TargetRefs,
+                        detachedResources!,
+                        prep.C14nAlg,
+                        options,
+                        limits,
+                        prep.OwnedAtsHasherList,
+                        cancellationToken);
+                }
+            }
+            else
+            {
+                VerifySingleXmlTargetReference(
+                    signedXmlUtf8,
+                    prep.Doc,
+                    prep.Packaging,
+                    prep.FirstTargetRef,
+                    prep.ObjectElems,
+                    prep.QpObjectElem,
+                    prep.SigPath,
+                    prep.C14nAlg,
+                    options,
+                    limits,
+                    out targetC14nAlg,
+                    out envelopingObjectId);
+            }
+
+            return FinalizeVerification(
+                signedXmlUtf8,
+                prep,
+                options,
+                limits,
+                targetC14nAlg,
+                envelopingObjectId,
+                cancellationToken);
+        }
+        finally
+        {
+            prep.Dispose();
+        }
+    }
+
+    private static PreparedVerification PrepareVerification(
+        ReadOnlySpan<byte> signedXmlUtf8,
+        IReadOnlyList<XmlDetachedResource>? detachedResources,
+        IXmlSignerTrustPolicy trustPolicy,
+        XadesVerificationOptions options,
+        XadesLimits limits,
+        bool prehashedMode,
+        IReadOnlyCollection<string>? expectedPrehashedUris,
+        IReadOnlyDictionary<int, IncrementalHash>? callerAtsDataHashers,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
         // 1. Parse bounded XML via System.Text.Xml.Dom.XmlDocument (DTDs rejected by Utf8XmlReader).
-        using StxDomDocument doc = XadesXmlHelpers.ParseDocumentBounded(signedXmlUtf8, limits);
+        StxDomDocument doc = XadesXmlHelpers.ParseDocumentBounded(signedXmlUtf8, limits);
+        Dictionary<int, IncrementalHash>? ownedAtsHashers = null;
+        try
+        {
 
         // 2. Reject ANY duplicate ID attributes across the entire document (anti-XSW).
         _ = XadesXmlHelpers.CollectAndValidateAllIds(doc, limits);
@@ -608,82 +785,101 @@ public static class XadesVerifier
         }
 
         // Pre-allocate per-ArchiveTimeStamp IncrementalHash instances inside try/finally so any failure disposes all created hashers.
-        Dictionary<int, IncrementalHash>? ownedAtsHashers = null;
         IncrementalHash[]? ownedAtsHasherList = null;
         IReadOnlyDictionary<int, IncrementalHash>? detachedAtsHashers = callerAtsDataHashers;
-        try
+        if (packaging == XadesPackaging.Detached && !prehashedMode && unsignedSigProps is { } preUsp)
         {
-            if (packaging == XadesPackaging.Detached && !prehashedMode && unsignedSigProps is { } preUsp)
+            int preIdx = 0;
+            int atsSeen = 0;
+            foreach (XmlElementView child in preUsp.EnumerateElements())
             {
-                int preIdx = 0;
-                int atsSeen = 0;
-                foreach (XmlElementView child in preUsp.EnumerateElements())
+                if (child.NamespaceUriEquals(XadesConstants.Xades141Namespace) && child.LocalNameEquals("ArchiveTimeStamp"))
                 {
-                    if (child.NamespaceUriEquals(XadesConstants.Xades141Namespace) && child.LocalNameEquals("ArchiveTimeStamp"))
-                    {
-                        atsSeen++;
-                        if (atsSeen > limits.MaxTimestampCount)
-                            throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_TIMESTAMPS", "Too many ArchiveTimeStamp elements.");
-                        _ = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
-                        byte[] atsTokenDer = ReadEncapsulatedTimeStamp(child, limits);
-                        XadesTimestampInfo unverifiedAts = XadesTimestampCodec.ParseTimestampToken(atsTokenDer, limits);
-                        if (!Contains(options.AllowedDigestAlgorithms, unverifiedAts.DigestAlgorithm))
-                            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_TST_DIGEST_DISALLOWED", "ArchiveTimeStamp uses a disallowed digest algorithm.");
-                        ownedAtsHashers ??= new Dictionary<int, IncrementalHash>();
-                        ownedAtsHashers[preIdx] = IncrementalHash.CreateHash(XadesConstants.GetHashAlgorithmName(unverifiedAts.DigestAlgorithm));
-                    }
-                    preIdx++;
+                    atsSeen++;
+                    if (atsSeen > limits.MaxTimestampCount)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "STX_XADES_LIMIT_TIMESTAMPS", "Too many ArchiveTimeStamp elements.");
+                    _ = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
+                    byte[] atsTokenDer = ReadEncapsulatedTimeStamp(child, limits);
+                    XadesTimestampInfo unverifiedAts = XadesTimestampCodec.ParseTimestampToken(atsTokenDer, limits);
+                    if (!Contains(options.AllowedDigestAlgorithms, unverifiedAts.DigestAlgorithm))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "STX_XADES_TST_DIGEST_DISALLOWED", "ArchiveTimeStamp uses a disallowed digest algorithm.");
+                    ownedAtsHashers ??= new Dictionary<int, IncrementalHash>();
+                    ownedAtsHashers[preIdx] = IncrementalHash.CreateHash(XadesConstants.GetHashAlgorithmName(unverifiedAts.DigestAlgorithm));
                 }
-                if (ownedAtsHashers is not null)
-                {
-                    ownedAtsHasherList = [.. ownedAtsHashers.Values];
-                    detachedAtsHashers = ownedAtsHashers;
-                }
+                preIdx++;
             }
+            if (ownedAtsHashers is not null)
+            {
+                ownedAtsHasherList = [.. ownedAtsHashers.Values];
+                detachedAtsHashers = ownedAtsHashers;
+            }
+        }
 
-            // 13. Verify target reference digest(s) according to packaging mode (feeding ATS hashers in SignedInfo document order).
-            XmlCanonicalizationAlgorithm targetC14nAlg = c14nAlg;
-            string? envelopingObjectId = null;
-            if (packaging == XadesPackaging.Detached)
+        return new PreparedVerification
+        {
+            Doc = doc,
+            Packaging = packaging,
+            SigId = sigId,
+            SigValId = sigValId,
+            SignedPropsId = signedPropsId,
+            SigElem = sigElem,
+            QpObjectElem = qpObjectElem!.Value,
+            ObjectElems = objectElems,
+            UnsignedSigProps = unsignedSigProps,
+            SigPath = sigPath,
+            C14nAlg = c14nAlg,
+            SigAlg = sigAlg,
+            VerifiedCert = verifiedCert,
+            VerifiedSigner = verifiedSigner,
+            ClaimedSigningTime = claimedSigningTime,
+            TargetRefs = targetRefs,
+            SpRef = spRef,
+            FirstTargetRef = firstTargetRef,
+            OwnedAtsHashers = ownedAtsHashers,
+            OwnedAtsHasherList = ownedAtsHasherList,
+            DetachedAtsHashers = detachedAtsHashers,
+        };
+        }
+        catch
+        {
+            if (ownedAtsHashers is not null)
             {
-                if (prehashedMode)
-                {
-                    VerifyPrehashedDetachedBinaryReferences(
-                        targetRefs,
-                        expectedPrehashedUris!,
-                        precomputedBinaryDigests!);
-                }
-                else
-                {
-                    VerifyDetachedTargetReferences(
-                        targetRefs,
-                        detachedResources!,
-                        c14nAlg,
-                        options,
-                        limits,
-                        ownedAtsHasherList,
-                        cancellationToken);
-                }
+                foreach (IncrementalHash h in ownedAtsHashers.Values)
+                    h.Dispose();
             }
-            else
-            {
-                VerifySingleXmlTargetReference(
-                    signedXmlUtf8,
-                    doc,
-                    packaging,
-                    firstTargetRef,
-                    objectElems,
-                    qpObjectElem!.Value,
-                    sigPath,
-                    c14nAlg,
-                    options,
-                    limits,
-                    out targetC14nAlg,
-                    out envelopingObjectId);
-            }
+            doc.Dispose();
+            throw;
+        }
+    }
 
-            // 14. Validate any UnsignedProperties (ALWAYS validate if present — never ignore forged timestamps/revocation!).
-            XadesLevel verifiedLevel = XadesLevel.BaselineB;
+    private static XadesVerificationResult FinalizeVerification(
+        ReadOnlySpan<byte> signedXmlUtf8,
+        PreparedVerification prep,
+        XadesVerificationOptions options,
+        XadesLimits limits,
+        XmlCanonicalizationAlgorithm targetC14nAlg,
+        string? envelopingObjectId,
+        CancellationToken cancellationToken)
+    {
+        XadesPackaging packaging = prep.Packaging;
+        string sigId = prep.SigId;
+        string? sigValId = prep.SigValId;
+        string signedPropsId = prep.SignedPropsId;
+        XmlElementView sigElem = prep.SigElem;
+        XmlElementView? unsignedSigProps = prep.UnsignedSigProps;
+        XmlExpandedName[] sigPath = prep.SigPath;
+        XmlCanonicalizationAlgorithm c14nAlg = prep.C14nAlg;
+        XmlSignatureAlgorithm sigAlg = prep.SigAlg;
+        X509Certificate2 verifiedCert = prep.VerifiedCert;
+        XmlVerifiedSigner verifiedSigner = prep.VerifiedSigner;
+        DateTimeOffset? claimedSigningTime = prep.ClaimedSigningTime;
+        List<ParsedReference> targetRefs = prep.TargetRefs;
+        ParsedReference spRef = prep.SpRef;
+        ParsedReference firstTargetRef = prep.FirstTargetRef;
+        IReadOnlyDictionary<int, IncrementalHash>? detachedAtsHashers = prep.DetachedAtsHashers;
+
+        // 14. Validate any UnsignedProperties (ALWAYS validate if present — never ignore forged timestamps/revocation!).
+        XadesLevel verifiedLevel = XadesLevel.BaselineB;
             var verifiedSigTimestamps = new List<XadesTimestampInfo>();
             var verifiedArchiveTimestamps = new List<XadesTimestampInfo>();
             var sigTsIndices = new List<int>();
@@ -925,15 +1121,6 @@ public static class XadesVerifier
                 verifiedArchiveTimestamps,
                 firstTargetRef.Uri,
                 verifiedRefUris);
-        }
-        finally
-        {
-            if (ownedAtsHashers is not null)
-            {
-                foreach (IncrementalHash h in ownedAtsHashers.Values)
-                    h.Dispose();
-            }
-        }
     }
 
     private static void VerifyPrehashedDetachedBinaryReferences(
@@ -998,22 +1185,80 @@ public static class XadesVerifier
                     throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNSUPPORTED_DETACHED_KIND", "Unsupported detached content kind.");
             }
 
-            ValueTask<XmlDetachedDigestResult> vt = res.ComputeDigestAsync(
+            XmlDetachedDigestResult digestResult;
+            try
+            {
+                digestResult = res.ComputeDigest(
+                    targetRef.DigestAlgorithm,
+                    xmlLimits,
+                    overrideInclusivePrefixes: res.ContentKind == XmlDetachedContentKind.CanonicalizedXml ? targetRef.InclusiveNamespacePrefixes ?? [] : null,
+                    targetC14nAlg,
+                    teeHashers,
+                    cancellationToken);
+            }
+            catch (NotSupportedException ex)
+            {
+                throw new InvalidOperationException("Synchronous VerifyDetached does not support truly asynchronous Stream or PipeReader sources.", ex);
+            }
+            byte[] actualDigest = digestResult.Digest;
+
+            if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
+                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TARGET_DIGEST_MISMATCH", $"Detached target digest mismatch for '{targetRef.Uri}'.");
+        }
+
+        if (byUri.Count != 0)
+            throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_MISSING_TARGET_REFERENCE", "Not all caller-supplied detached resources were covered by ds:Reference elements.");
+    }
+
+    private static async ValueTask VerifyDetachedTargetReferencesAsync(
+        IReadOnlyList<ParsedReference> targetRefs,
+        IReadOnlyList<XmlDetachedResource> resources,
+        XmlCanonicalizationAlgorithm defaultC14n,
+        XadesVerificationOptions options,
+        XadesLimits limits,
+        IReadOnlyList<IncrementalHash>? teeHashers,
+        CancellationToken cancellationToken)
+    {
+        var byUri = new Dictionary<string, XmlDetachedResource>(resources.Count, StringComparer.Ordinal);
+        for (int i = 0; i < resources.Count; i++)
+            byUri[resources[i].ReferenceUri] = resources[i];
+
+        XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
+        for (int i = 0; i < targetRefs.Count; i++)
+        {
+            ParsedReference targetRef = targetRefs[i];
+            if (!byUri.Remove(targetRef.Uri, out XmlDetachedResource? res))
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TARGET_URI_MISMATCH", $"Detached reference URI '{targetRef.Uri}' does not match any caller-supplied resource.");
+
+            XmlCanonicalizationAlgorithm targetC14nAlg;
+            switch (res.ContentKind)
+            {
+                case XmlDetachedContentKind.BinaryOctets:
+                    if (targetRef.Transforms.Count != 0)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached binary reference cannot declare transforms.");
+                    targetC14nAlg = defaultC14n;
+                    break;
+                case XmlDetachedContentKind.Base64Text:
+                    if (targetRef.Transforms.Count != 1 || targetRef.Transforms[0] != XmlTransformAlgorithm.Base64)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_TRANSFORM_MISMATCH", "Detached Base64 reference must declare Base64 transform.");
+                    targetC14nAlg = defaultC14n;
+                    break;
+                case XmlDetachedContentKind.CanonicalizedXml:
+                    targetC14nAlg = ResolveSingleC14nTransform(targetRef.Transforms, defaultC14n, options.AllowedCanonicalizationAlgorithms);
+                    break;
+                default:
+                    throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNSUPPORTED_DETACHED_KIND", "Unsupported detached content kind.");
+            }
+
+            XmlDetachedDigestResult digestResult = await res.ComputeDigestAsync(
                 targetRef.DigestAlgorithm,
                 xmlLimits,
                 overrideInclusivePrefixes: res.ContentKind == XmlDetachedContentKind.CanonicalizedXml ? targetRef.InclusiveNamespacePrefixes ?? [] : null,
                 targetC14nAlg,
                 teeHashers,
-                cancellationToken);
-            if (!vt.IsCompletedSuccessfully)
-            {
-                if (vt.IsFaulted || vt.IsCanceled)
-                    vt.GetAwaiter().GetResult(); // propagate synchronous exception or cancellation cleanly without blocking
-                throw new InvalidOperationException("Synchronous VerifyDetached does not support truly asynchronous Stream or PipeReader sources.");
-            }
-            byte[] actualDigest = vt.Result.Digest;
+                cancellationToken).ConfigureAwait(false);
 
-            if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
+            if (!CryptographicOperations.FixedTimeEquals(digestResult.Digest, targetRef.DigestBytes))
                 throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TARGET_DIGEST_MISMATCH", $"Detached target digest mismatch for '{targetRef.Uri}'.");
         }
 

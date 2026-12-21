@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.IO.Pipelines;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -767,6 +768,64 @@ public sealed class XadesBaselineTests : IDisposable
     }
 
     [Fact]
+    public async Task VerifyDetached_PipeReader_RejectsWithoutReading_AndVerifyDetachedAsync_Succeeds()
+    {
+        byte[] payload = "hello detached pipe"u8.ToArray();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+        byte[] sig = await XadesSigner.SignDetachedAsync(
+            "doc.bin",
+            payload,
+            XmlDetachedContentKind.BinaryOctets,
+            creds,
+            new XadesSigningOptions { Packaging = XadesPackaging.Detached, SigningTimeUtc = _pki.BaseTimeUtc });
+
+        var innerPipe = new Pipe();
+        await innerPipe.Writer.WriteAsync(payload);
+        await innerPipe.Writer.CompleteAsync();
+        var trackingReader = new TrackingPipeReader(innerPipe.Reader);
+        var resource = XmlDetachedResource.FromBinary("doc.bin", trackingReader);
+        var opts = new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc };
+
+        Assert.Throws<InvalidOperationException>(() => XadesVerifier.VerifyDetached(sig, [resource], signerTrust, opts));
+        Assert.Equal(0, trackingReader.ReadAsyncCalls);
+
+        // Same unconsumed resource must verify cleanly via VerifyDetachedAsync.
+        XadesVerificationResult result = await XadesVerifier.VerifyDetachedAsync(sig, [resource], signerTrust, opts);
+        Assert.Equal(XadesPackaging.Detached, result.Packaging);
+        Assert.True(trackingReader.ReadAsyncCalls > 0);
+    }
+
+    [Fact]
+    public async Task VerifyDetachedAsync_AsyncStreamAndCancellation_Work()
+    {
+        byte[] payload = "hello async stream detached"u8.ToArray();
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
+        var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+        byte[] sig = await XadesSigner.SignDetachedAsync(
+            "doc.bin",
+            payload,
+            XmlDetachedContentKind.BinaryOctets,
+            creds,
+            new XadesSigningOptions { Packaging = XadesPackaging.Detached, SigningTimeUtc = _pki.BaseTimeUtc });
+
+        var opts = new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc };
+        using (var asyncStream = new AsyncOnlyReadStream(payload))
+        {
+            var resource = XmlDetachedResource.FromBinary("doc.bin", asyncStream);
+            XadesVerificationResult result = await XadesVerifier.VerifyDetachedAsync(sig, [resource], signerTrust, opts);
+            Assert.Equal(XadesPackaging.Detached, result.Packaging);
+        }
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        using var canceledStream = new AsyncOnlyReadStream(payload);
+        var canceledResource = XmlDetachedResource.FromBinary("doc.bin", canceledStream);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await XadesVerifier.VerifyDetachedAsync(sig, [canceledResource], signerTrust, opts, cts.Token));
+    }
+
+    [Fact]
     public async Task InspectDetachedBinarySignature_RejectsDuplicateTargetUriAndTransforms()
     {
         byte[] payload = "hello binary"u8.ToArray();
@@ -939,6 +998,47 @@ public sealed class XadesBaselineTests : IDisposable
         public override int Read(byte[] buffer, int offset, int count) => throw new OperationCanceledException();
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
             ValueTask.FromCanceled<int>(new CancellationToken(canceled: true));
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class TrackingPipeReader(PipeReader inner) : PipeReader
+    {
+        public int ReadAsyncCalls { get; private set; }
+        public override void AdvanceTo(SequencePosition consumed) => inner.AdvanceTo(consumed);
+        public override void AdvanceTo(SequencePosition consumed, SequencePosition examined) => inner.AdvanceTo(consumed, examined);
+        public override void CancelPendingRead() => inner.CancelPendingRead();
+        public override void Complete(Exception? exception = null) => inner.Complete(exception);
+        public override ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            ReadAsyncCalls++;
+            return inner.ReadAsync(cancellationToken);
+        }
+        public override bool TryRead(out ReadResult result) => inner.TryRead(out result);
+    }
+
+    private sealed class AsyncOnlyReadStream(byte[] data) : Stream
+    {
+        private int _pos;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("Sync Read is forbidden.");
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            int rem = data.Length - _pos;
+            if (rem <= 0) return 0;
+            int take = Math.Min(Math.Min(buffer.Length, 8), rem);
+            data.AsSpan(_pos, take).CopyTo(buffer.Span);
+            _pos += take;
+            return take;
+        }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
