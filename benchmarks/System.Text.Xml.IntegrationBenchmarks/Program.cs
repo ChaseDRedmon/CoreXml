@@ -63,7 +63,7 @@ internal static class Program
             {
                 if (i + 1 >= args.Length) { Console.Error.WriteLine("Missing value for --suite."); return 2; }
                 suiteFilter = args[++i];
-                if (suiteFilter is not ("all" or "aspnetcore" or "corewcf" or "tefca" or "carequality" or "fhir" or "healthcare") &&
+                if (suiteFilter is not ("all" or "aspnetcore" or "corewcf" or "tefca" or "carequality" or "fhir" or "atna" or "healthcare") &&
                     !(ZstdDirectorySuite.Enabled && string.Equals(suiteFilter, "zstd", StringComparison.Ordinal)))
                 {
                     Console.Error.WriteLine($"Unknown benchmark suite '{suiteFilter}'.");
@@ -101,7 +101,7 @@ internal static class Program
             else
             {
                 string additional = ZstdDirectorySuite.Enabled ? "|zstd" : "";
-                Console.Error.WriteLine($"Unknown argument: '{arg}'. Usage: --e2e-verify | --run-all [--min-warmup-ms N] [--suite all|aspnetcore|corewcf|tefca|carequality|fhir|healthcare{additional}] [--csv <path>] [--commit <sha>]");
+                Console.Error.WriteLine($"Unknown argument: '{arg}'. Usage: --e2e-verify | --run-all [--min-warmup-ms N] [--suite all|aspnetcore|corewcf|tefca|carequality|fhir|atna|healthcare{additional}] [--csv <path>] [--commit <sha>]");
                 return 2;
             }
         }
@@ -138,6 +138,10 @@ internal static class Program
         {
             await FhirDirectoryBenchmarks.VerifyAllAsync().ConfigureAwait(false);
         }
+        if (suiteFilter is "all" or "atna" or "healthcare")
+        {
+            await AtnaBenchmarks.VerifyAllAsync().ConfigureAwait(false);
+        }
 
         if (verifyOnly || !runAll)
         {
@@ -168,6 +172,10 @@ internal static class Program
         if (suiteFilter is "all" or "fhir" or "healthcare")
         {
             allRows.AddRange(await FhirDirectoryBenchmarks.RunBenchmarksAsync(metrics).ConfigureAwait(false));
+        }
+        if (suiteFilter is "all" or "atna" or "healthcare")
+        {
+            allRows.AddRange(await AtnaBenchmarks.RunBenchmarksAsync(metrics).ConfigureAwait(false));
         }
 
         BenchmarkMetrics.PrintSummaryTable(allRows);

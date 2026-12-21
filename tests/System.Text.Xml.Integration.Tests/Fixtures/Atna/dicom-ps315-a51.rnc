@@ -1,0 +1,74 @@
+# Clean-room normative DICOM PS3.15 Annex A.5.1 RELAX NG Compact schema
+# for IHE ITI-20 (ATNA) AuditMessage conformance verification.
+datatypes xsd = "http://www.w3.org/2001/XMLSchema-datatypes"
+
+start = AuditMessage
+
+AuditMessage = element AuditMessage {
+    EventIdentification,
+    ActiveParticipant+,
+    AuditSourceIdentification+,
+    ParticipantObjectIdentification*
+}
+
+EventIdentification = element EventIdentification {
+    attribute EventActionCode { "C" | "R" | "U" | "D" | "E" }?,
+    attribute EventDateTime { xsd:dateTime },
+    attribute EventOutcomeIndicator { "0" | "4" | "8" | "12" },
+    element EventID { CodedValueContent },
+    element EventTypeCode { CodedValueContent }*,
+    element EventOutcomeDescription { text }?,
+    element PurposeOfUse { CodedValueContent }*
+}
+
+ActiveParticipant = element ActiveParticipant {
+    attribute UserID { text },
+    attribute AlternativeUserID { text }?,
+    attribute UserName { text }?,
+    attribute UserIsRequestor { xsd:boolean },
+    attribute NetworkAccessPointID { text }?,
+    attribute NetworkAccessPointTypeCode { "1" | "2" | "3" | "4" | "5" }?,
+    element RoleIDCode { CodedValueContent }*,
+    element MediaIdentifier {
+        element MediaType { CodedValueContent }
+    }?
+}
+
+AuditSourceIdentification = element AuditSourceIdentification {
+    attribute AuditEnterpriseSiteID { text }?,
+    attribute AuditSourceID { text },
+    attribute code { text }?,
+    attribute codeSystem { text }?,
+    attribute codeSystemName { text }?,
+    attribute originalText { text }?,
+    element AuditSourceTypeCode { CodedValueContent }*
+}
+
+ParticipantObjectIdentification = element ParticipantObjectIdentification {
+    attribute ParticipantObjectID { text },
+    attribute ParticipantObjectTypeCode { "1" | "2" | "3" | "4" }?,
+    attribute ParticipantObjectTypeCodeRole { xsd:token }?,
+    attribute ParticipantObjectDataLifeCycle { xsd:token }?,
+    attribute ParticipantObjectSensitivity { text }?,
+    element ParticipantObjectIDTypeCode { CodedValueContent },
+    (element ParticipantObjectName { text } | element ParticipantObjectQuery { xsd:base64Binary })?,
+    element ParticipantObjectDetail {
+        attribute type { text },
+        attribute value { xsd:base64Binary }
+    }*,
+    element ParticipantObjectDescription {
+        element MPPS { attribute UID { text } }*,
+        element Accession { attribute Number { text } }*,
+        element SOPClass {
+            attribute UID { text },
+            attribute NumberOfInstances { xsd:token }?
+        }*
+    }*
+}
+
+CodedValueContent =
+    attribute csd-code { text },
+    attribute codeSystemName { text }?,
+    attribute originalText { text }?,
+    attribute codeSystem { text }?,
+    attribute displayName { text }?
