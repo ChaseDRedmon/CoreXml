@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Quarantined, explicitly opt-in legacy XMLDSig and XML Encryption compatibility providers (RSA-SHA1, SHA-1, AES-CBC ISO 10126, RSA-1.5, RSA-OAEP-MGF1P, Carequality/TEFCA presets, and Stage-2 classical mirrors) built solely on System.Security.Cryptography with zero System.Security.Cryptography.Xml dependency and zero global state.</Description>
+    <PackageTags>xml;cryptography;legacy;carequality;tefca;xmldsig;xmlenc;aot</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

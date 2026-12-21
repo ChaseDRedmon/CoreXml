@@ -29,6 +29,7 @@
     <Project Path="src/System.Text.Xml.CodeLists/System.Text.Xml.CodeLists.csproj" />
     <Project Path="src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" />
     <Project Path="src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj" />
+    <Project Path="src/System.Text.Xml.Cryptography.Legacy/System.Text.Xml.Cryptography.Legacy.csproj" />
     <Project Path="src/System.Text.Xml.Cryptography.XAdES/System.Text.Xml.Cryptography.XAdES.csproj" />
     <Project Path="src/System.Text.Xml.DtdInfoset/System.Text.Xml.DtdInfoset.csproj" />
     <Project Path="src/System.Text.Xml.EInvoicing/System.Text.Xml.EInvoicing.csproj" />
@@ -75,6 +76,7 @@
     <Project Path="tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Cryptography.Legacy.Tests/System.Text.Xml.Cryptography.Legacy.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.DtdInfoset.Tests/System.Text.Xml.DtdInfoset.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.EInvoicing.Tests/System.Text.Xml.EInvoicing.Tests.csproj" />

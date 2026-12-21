@@ -218,4 +218,116 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             [new ExpectedDiagnostic("STX9005", Severity: DiagnosticSeverity.Info, MessageContains: "RsaPssSha384")],
             additionalReferences: s_cryptoRefs);
     }
+
+    [Fact]
+    public async Task STX9006_UnauthenticatedLegacyCbc_ReportsWarning_WhenUnguarded_OrDisabled()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Cryptography.Legacy;
+
+            namespace System.Text.Xml.Cryptography.Legacy
+            {
+                public static class XmlLegacyAlgorithmUris
+                {
+                    public const string Aes256Cbc = "http://www.w3.org/2001/04/xmlenc#aes256-cbc";
+                }
+
+                public sealed class XmlLegacyCbcEncryptionProvider
+                {
+                    public XmlLegacyCbcEncryptionProvider(IEnumerable<string> uris) { }
+                }
+
+                public static class XmlLegacyEncryptionPolicy
+                {
+                    public static void EnsureOuterSignatureIfUnauthenticated(string uri, bool hasVerifiedOuterSignature, bool requireOuterSignature = true) { }
+                }
+
+                public static class XmlLegacyProfiles
+                {
+                    public static XmlEncryptionProfile LegacyAes256CbcRsa15Encryption => XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1;
+                    public static XmlEncryptionProfile WithLegacyAesCbcRsa15(this XmlEncryptionProfile profile) => profile;
+                }
+            }
+
+            public static class Demo
+            {
+                public static XmlEncryptionProfile ProfileProp() => XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption;
+
+                public static XmlEncryptionProfile ProfileExt(XmlEncryptionProfile p) => p.WithLegacyAesCbcRsa15();
+
+                public static XmlLegacyCbcEncryptionProvider Ctor() => new XmlLegacyCbcEncryptionProvider(new[] { "x" });
+
+                public static XmlEncryptionProfile DisabledGuard()
+                {
+                    XmlLegacyEncryptionPolicy.EnsureOuterSignatureIfUnauthenticated(XmlLegacyAlgorithmUris.Aes256Cbc, hasVerifiedOuterSignature: false, requireOuterSignature: false);
+                    return XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption;
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX9004", Severity: DiagnosticSeverity.Info, MessageContains: "System.Text.Xml.Cryptography.Legacy"),
+                new ExpectedDiagnostic("STX9006", Severity: DiagnosticSeverity.Warning, MessageContains: "LegacyAes256CbcRsa15Encryption"),
+                new ExpectedDiagnostic("STX9006", Severity: DiagnosticSeverity.Warning, MessageContains: "WithLegacyAesCbcRsa15"),
+                new ExpectedDiagnostic("STX9006", Severity: DiagnosticSeverity.Warning, MessageContains: "XmlLegacyCbcEncryptionProvider"),
+                new ExpectedDiagnostic("STX9006", Severity: DiagnosticSeverity.Warning, MessageContains: "Aes256Cbc"),
+                new ExpectedDiagnostic("STX9006", Severity: DiagnosticSeverity.Warning, MessageContains: "LegacyAes256CbcRsa15Encryption"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
+
+    [Fact]
+    public async Task STX9006_UnauthenticatedLegacyCbc_Suppressed_WhenGuardedInEnclosingMethod()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Cryptography.Legacy;
+
+            namespace System.Text.Xml.Cryptography.Legacy
+            {
+                public static class XmlLegacyAlgorithmUris
+                {
+                    public const string Aes256Cbc = "http://www.w3.org/2001/04/xmlenc#aes256-cbc";
+                }
+
+                public sealed class XmlLegacyCbcEncryptionProvider
+                {
+                    public XmlLegacyCbcEncryptionProvider(IEnumerable<string> uris) { }
+                }
+
+                public static class XmlLegacyEncryptionPolicy
+                {
+                    public static void EnsureOuterSignatureIfUnauthenticated(string uri, bool hasVerifiedOuterSignature, bool requireOuterSignature = true) { }
+                }
+
+                public static class XmlLegacyProfiles
+                {
+                    public static XmlEncryptionProfile LegacyAes256CbcRsa15Encryption => XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1;
+                    public static XmlEncryptionProfile WithLegacyAesCbcRsa15(this XmlEncryptionProfile profile) => profile;
+                }
+            }
+
+            public static class Demo
+            {
+                public static XmlEncryptionProfile Guarded(bool verified)
+                {
+                    XmlLegacyEncryptionPolicy.EnsureOuterSignatureIfUnauthenticated(XmlLegacyAlgorithmUris.Aes256Cbc, verified);
+                    _ = new XmlLegacyCbcEncryptionProvider(new[] { XmlLegacyAlgorithmUris.Aes256Cbc });
+                    return XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption.WithLegacyAesCbcRsa15();
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX9004", Severity: DiagnosticSeverity.Info, MessageContains: "System.Text.Xml.Cryptography.Legacy"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
 }
