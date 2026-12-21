@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Schema.Datatypes;
 using System.Text.Xml.Schema.Model;
@@ -170,21 +171,25 @@ internal sealed class StreamingValidationState : IDisposable
         _namespaces.Dispose();
         if (_elemNameBuf is not null)
         {
+            CryptographicOperations.ZeroMemory(_elemNameBuf);
             ArrayPool<byte>.Shared.Return(_elemNameBuf);
             _elemNameBuf = null;
         }
         if (_attrArena is not null)
         {
+            CryptographicOperations.ZeroMemory(_attrArena);
             ArrayPool<byte>.Shared.Return(_attrArena);
             _attrArena = null;
         }
         if (_leafTextUtf8 is not null)
         {
+            CryptographicOperations.ZeroMemory(_leafTextUtf8);
             ArrayPool<byte>.Shared.Return(_leafTextUtf8);
             _leafTextUtf8 = null;
         }
         if (_cachedNsUtf8 is not null)
         {
+            CryptographicOperations.ZeroMemory(_cachedNsUtf8);
             ArrayPool<byte>.Shared.Return(_cachedNsUtf8);
             _cachedNsUtf8 = null;
         }
@@ -383,7 +388,10 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, localLen));
                 ArrayPool<byte>.Shared.Return(rented);
+            }
         }
     }
 
@@ -774,7 +782,10 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, rented.Length)));
                 ArrayPool<char>.Shared.Return(rented);
+            }
         }
     }
 
@@ -984,7 +995,10 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, maxChars)));
                 ArrayPool<char>.Shared.Return(rented);
+            }
         }
     }
 
@@ -1254,7 +1268,10 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, maxChars)));
                 ArrayPool<char>.Shared.Return(rented);
+            }
         }
     }
 
@@ -1269,6 +1286,7 @@ internal sealed class StreamingValidationState : IDisposable
         {
             if (preserveBytes > 0)
                 buffer.AsSpan(0, preserveBytes).CopyTo(grown);
+            CryptographicOperations.ZeroMemory(buffer);
             ArrayPool<byte>.Shared.Return(buffer);
         }
         buffer = grown;

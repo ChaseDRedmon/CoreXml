@@ -562,6 +562,10 @@ public static class XmlEncoding
                         Encoding? enc = ResolveXmlEncoding(declaredName, encodingProvider);
                         if (enc is null)
                             throw new NotSupportedException($"Unsupported XML encoding '{declaredName}'.");
+                        if (!allowUtf32 && (enc is UTF32Encoding || enc.CodePage is 12000 or 12001))
+                            throw new NotSupportedException($"Detected XML encoding '{declaredName}' is not supported.");
+                        if (!IsAsciiCompatibleForXmlDecl(enc))
+                            throw new NotSupportedException($"XML encoding declaration '{declaredName}' is incompatible with detected UTF-8/ASCII byte stream.");
                         string decoded = enc.GetString(xmlBytes);
                         return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
                     }
@@ -579,9 +583,53 @@ public static class XmlEncoding
                 writer,
                 maxDecodedChars: int.MaxValue,
                 maxUtf8Bytes: int.MaxValue,
-                out _,
+                out string? originalDeclaredEncoding,
                 replacementDeclaredEncoding: "UTF-8",
-                rewriteOnlyUtf16Declaration: false);
+                rewriteOnlyUtf16Declaration: true);
+
+            if (originalDeclaredEncoding is not null)
+            {
+                bool isLe = detected is XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16LittleEndianWithBom;
+                if (isLe && string.Equals(originalDeclaredEncoding, "utf-16be", StringComparison.OrdinalIgnoreCase))
+                    throw new NotSupportedException($"XML encoding declaration '{originalDeclaredEncoding}' is incompatible with detected {detected} byte stream.");
+                if (!isLe && string.Equals(originalDeclaredEncoding, "utf-16le", StringComparison.OrdinalIgnoreCase))
+                    throw new NotSupportedException($"XML encoding declaration '{originalDeclaredEncoding}' is incompatible with detected {detected} byte stream.");
+            }
+            else
+            {
+                ReadOnlySpan<byte> written = writer.WrittenSpan;
+                int limit = Math.Min(written.Length, 4096);
+                if (limit >= 20 && written.StartsWith("<?xml"u8))
+                {
+                    int end = written[..limit].IndexOf("?>"u8);
+                    if (end > 5)
+                    {
+                        int declLen = end + 2;
+                        char[]? rentedDecl = declLen > 258 ? ArrayPool<char>.Shared.Rent(declLen) : null;
+                        Span<char> declBuf = rentedDecl is not null ? rentedDecl.AsSpan(0, declLen) : stackalloc char[declLen];
+                        try
+                        {
+                            ReadOnlySpan<byte> declBytes = written[..declLen];
+                            if (Ascii.ToUtf16(declBytes, declBuf, out _) != OperationStatus.Done)
+                            {
+                                for (int i = 0; i < declLen; i++)
+                                {
+                                    byte b = declBytes[i];
+                                    declBuf[i] = b < 0x80 ? (char)b : '\uFFFD';
+                                }
+                            }
+                            if (TryExtractXmlDeclarationEncoding(declBuf, out ReadOnlySpan<char> mismatched))
+                                throw new NotSupportedException($"XML encoding declaration '{mismatched.ToString()}' is incompatible with detected {detected} byte stream.");
+                        }
+                        finally
+                        {
+                            if (rentedDecl is not null)
+                                ArrayPool<char>.Shared.Return(rentedDecl);
+                        }
+                    }
+                }
+            }
+
             return writer.ToArray();
         }
 
@@ -591,10 +639,22 @@ public static class XmlEncoding
                 throw new NotSupportedException($"Detected XML encoding '{detected}' is not supported.");
 
             int bom = detected is XmlDetectedEncoding.Utf32LittleEndianWithBom or XmlDetectedEncoding.Utf32BigEndianWithBom ? 4 : 0;
-            Encoding enc = detected is XmlDetectedEncoding.Utf32BigEndian or XmlDetectedEncoding.Utf32BigEndianWithBom
-                ? StrictUtf32BeNoBom
-                : StrictUtf32LeNoBom;
+            bool isBe = detected is XmlDetectedEncoding.Utf32BigEndian or XmlDetectedEncoding.Utf32BigEndianWithBom;
+            Encoding enc = isBe ? StrictUtf32BeNoBom : StrictUtf32LeNoBom;
             string decoded = enc.GetString(xmlBytes[bom..]);
+            if (TryExtractXmlDeclarationEncoding(decoded.AsSpan(), out ReadOnlySpan<char> declared32))
+            {
+                bool valid32 =
+                    declared32.Equals("utf-32", StringComparison.OrdinalIgnoreCase) ||
+                    declared32.Equals("utf32", StringComparison.OrdinalIgnoreCase) ||
+                    declared32.Equals("ucs-4", StringComparison.OrdinalIgnoreCase) ||
+                    declared32.Equals("ucs4", StringComparison.OrdinalIgnoreCase) ||
+                    declared32.Equals("iso-10646-ucs-4", StringComparison.OrdinalIgnoreCase) ||
+                    (isBe && declared32.Equals("utf-32be", StringComparison.OrdinalIgnoreCase)) ||
+                    (!isBe && declared32.Equals("utf-32le", StringComparison.OrdinalIgnoreCase));
+                if (!valid32)
+                    throw new NotSupportedException($"XML encoding declaration '{declared32.ToString()}' is incompatible with detected {detected} byte stream.");
+            }
             return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
         }
 

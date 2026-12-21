@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
@@ -1809,7 +1810,11 @@ public ref partial struct Utf8XmlReader
                         ThrowHelper.ThrowFormatException("Mismatched end tag name.");
                     _nameColonIndex = tmp.IndexOf((byte)':');
                 }
-                finally { ArrayPool<byte>.Shared.Return(rented); }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, iLen));
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
             }
         }
         _elementStack.Pop();
@@ -2427,7 +2432,11 @@ public ref partial struct Utf8XmlReader
                     if (!XmlNameCharacters.IsUtf8NCName(rented.AsSpan(0, tLen), _fourthEdition))
                         ThrowHelper.ThrowFormatException("Invalid processing instruction target.");
                 }
-                finally { ArrayPool<byte>.Shared.Return(rented); }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, tLen));
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
             }
         }
 
@@ -2512,7 +2521,11 @@ public ref partial struct Utf8XmlReader
                                 dataSeq.CopyTo(rented);
                                 ValidateXmlDeclarationData(rented.AsSpan(0, dLen), _fourthEdition, _xml11, _options.DeclarationMode);
                             }
-                            finally { ArrayPool<byte>.Shared.Return(rented); }
+                            finally
+                            {
+                                CryptographicOperations.ZeroMemory(rented.AsSpan(0, dLen));
+                                ArrayPool<byte>.Shared.Return(rented);
+                            }
                         }
                     }
                     AdvanceToPosition(seqReader.Position, startConsumed + 2 + seqReader.Consumed);
@@ -2868,7 +2881,11 @@ public ref partial struct Utf8XmlReader
             _elementStack.Push(tmp);
             return colonIndex;
         }
-        finally { ArrayPool<byte>.Shared.Return(rented); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2935,7 +2952,11 @@ public ref partial struct Utf8XmlReader
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
             return colonIndex;
         }
-        finally { ArrayPool<byte>.Shared.Return(rented); }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     private static bool ValidateReferenceInSpan(ReadOnlySpan<byte> data, ref int index, bool isFinalBlock, bool xml11, out bool needMore)

@@ -322,6 +322,28 @@ public sealed class XmlContentAndExtensionsTests
     }
 
     [Fact]
+    public async Task I01_ReadFromXmlAsync_AllFourContiguousReadOverloads_SucceedWithClearOnReturn()
+    {
+        byte[] payload = XmlSerializer.SerializeToUtf8Bytes(CreateSample(), HttpXmlTestContext.Default);
+
+        HttpContent MakeContent()
+        {
+            var c = new ByteArrayContent(payload);
+            c.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            return c;
+        }
+
+        using (HttpContent c1 = MakeContent())
+            Assert.Equal(CreateSample().Id, (await c1.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default))?.Id);
+        using (HttpContent c2 = MakeContent())
+            Assert.Equal(CreateSample().Id, ((HttpOrderDto?)await c2.ReadFromXmlAsync(typeof(HttpOrderDto), HttpXmlTestContext.Default))?.Id);
+        using (HttpContent c3 = MakeContent())
+            Assert.Equal(CreateSample().Id, (await c3.ReadFromXmlAsync<HttpOrderDto>())?.Id);
+        using (HttpContent c4 = MakeContent())
+            Assert.Equal(CreateSample().Id, ((HttpOrderDto?)await c4.ReadFromXmlAsync(typeof(HttpOrderDto)))?.Id);
+    }
+
+    [Fact]
     public async Task XmlContent_and_HttpClient_extensions_support_application_fhir_xml()
     {
         var sample = new HttpOrderDto { Id = "FHIR-1", Customer = "Synthetic Directory Clinic", Total = 12.5m };

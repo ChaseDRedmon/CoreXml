@@ -326,6 +326,61 @@ public sealed class P29PrimitivesTests
     }
 
     [Fact]
+    public void L07_Utf8XmlStartTag_HugeEscapedAttribute_RejectsWithoutHugePoolRent()
+    {
+        // 10 MiB escaped attribute against maxBytes = 1024 must fail closed without renting 10 MiB.
+        byte[] hugeXml = Encoding.UTF8.GetBytes("<r a=\"&amp;" + new string('x', 10 * 1024 * 1024) + "\"/>");
+        var resolver = new Utf8XmlNamespaceResolver();
+        using var tag = new Utf8XmlStartTag(maxBytes: 1024);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var reader = new Utf8XmlReader(hugeXml);
+        Assert.True(reader.Read());
+        XmlProcessingException? ex = null;
+        try
+        {
+            tag.TryReadStartTag(ref reader, resolver);
+        }
+        catch (XmlProcessingException caught)
+        {
+            ex = caught;
+        }
+        long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.NotNull(ex);
+        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+        Assert.True(alloc < 1024 * 1024, $"Huge escaped attribute allocated {alloc:N0} bytes (expected < 1 MiB)");
+
+        // Multi-segment escaped attribute shrinking within maxBytes succeeds cleanly.
+        byte[] p1 = "<r a=\"&lt;&lt;&lt;"u8.ToArray();
+        byte[] p2 = "&gt;&gt;&gt;\"/>"u8.ToArray();
+        var head = new TestSequenceSegment(p1, 0);
+        var tail = head.Append(p2);
+        var seg = new System.Buffers.ReadOnlySequence<byte>(head, 0, tail, tail.Memory.Length);
+        var segReader = new Utf8XmlReader(seg, isFinalBlock: true);
+        Assert.True(segReader.Read());
+        Assert.True(tag.TryReadStartTag(ref segReader, resolver));
+        Assert.Equal("<<<>>>", Encoding.UTF8.GetString(tag.GetAttributeValueUtf8(0)));
+        resolver.PopScope();
+    }
+
+    private sealed class TestSequenceSegment : ReadOnlySequenceSegment<byte>
+    {
+        public TestSequenceSegment(ReadOnlyMemory<byte> memory, long runningIndex)
+        {
+            Memory = memory;
+            RunningIndex = runningIndex;
+        }
+
+        public TestSequenceSegment Append(ReadOnlyMemory<byte> next)
+        {
+            var seg = new TestSequenceSegment(next, RunningIndex + Memory.Length);
+            Next = seg;
+            return seg;
+        }
+    }
+
+    [Fact]
     public async Task FragmentMode_Writer_And_StreamWriter_And_InheritedNamespaces()
     {
         var writerBuf = new XmlPooledBufferWriter();

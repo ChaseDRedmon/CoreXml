@@ -300,6 +300,12 @@ public sealed class FhirBridgeSecurityAndLimitsTests
             "\"" + new string('y', 200) + "\"}}]}";
         DefaultHttpContext bigEntryCtx = CreateContext(FhirJson, FhirXml, Encoding.UTF8.GetBytes(bigEntryJson));
         await Assert.ThrowsAsync<InvalidDataException>(() => bufferedBridge.TranscodeAsync(bigEntryCtx));
+
+        // 4. L-09: Valid RFC 8259 JSON with XML-illegal control char or writer quota overflow normalizes to InvalidDataException.
+        var bridge = new FhirDirectoryBridge(new XmlJsonTranscodeOptions { MaxDocumentBytes = 128 });
+        DefaultHttpContext ctrlCtx = CreateContext(FhirJson, FhirXml, "{\"resourceType\":\"Organization\",\"name\":\"a\\u0001b\"}"u8.ToArray());
+        InvalidDataException ctrlEx = await Assert.ThrowsAsync<InvalidDataException>(() => bridge.TranscodeAsync(ctrlCtx));
+        Assert.DoesNotContain("(Parameter", ctrlEx.Message, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Internal;
 
@@ -243,6 +245,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
     {
         private byte[]? _buffer;
         private int _written;
+        private int _highWaterMark;
 
         public Span<byte> GetSpan(int sizeHint = 0)
         {
@@ -269,13 +272,17 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             int required = checked(_written + needed);
             byte[] next = ArrayPool<byte>.Shared.Rent(required);
             if (_written > 0) _buffer.AsSpan(0, _written).CopyTo(next);
+            if (_highWaterMark > 0)
+                CryptographicOperations.ZeroMemory(_buffer.AsSpan(0, Math.Min(_highWaterMark, _buffer.Length)));
             ArrayPool<byte>.Shared.Return(_buffer);
             _buffer = next;
+            _highWaterMark = _written;
         }
 
         public void Advance(int count)
         {
             _written += count;
+            if (_written > _highWaterMark) _highWaterMark = _written;
             FlushBuffer();
         }
 
@@ -310,7 +317,11 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
                         int charCount = s_utf8.GetChars(written, rented);
                         text!.Write(rented.AsSpan(0, charCount));
                     }
-                    finally { ArrayPool<char>.Shared.Return(rented); }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, maxChars)));
+                        ArrayPool<char>.Shared.Return(rented);
+                    }
                 }
             }
         }
@@ -326,9 +337,12 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         {
             if (_buffer is not null)
             {
+                if (_highWaterMark > 0)
+                    CryptographicOperations.ZeroMemory(_buffer.AsSpan(0, Math.Min(_highWaterMark, _buffer.Length)));
                 ArrayPool<byte>.Shared.Return(_buffer);
                 _buffer = null;
                 _written = 0;
+                _highWaterMark = 0;
             }
         }
     }

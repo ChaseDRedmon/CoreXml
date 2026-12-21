@@ -4,6 +4,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -204,6 +205,8 @@ public static partial class XmlSerializer
             public void Dispose()
             {
                 if (Parser._tagScratch is null) return;
+                if (Parser._tagScratchHighWater > 0)
+                    CryptographicOperations.ZeroMemory(Parser._tagScratch.AsSpan(0, Math.Min(Parser._tagScratchHighWater, Parser._tagScratch.Length)));
                 ArrayPool<byte>.Shared.Return(Parser._tagScratch);
                 Parser._base64.Dispose();
                 Parser._textBuffer.Dispose();
@@ -241,6 +244,7 @@ public static partial class XmlSerializer
         private FrameTextBuffer _textBuffer;
         private byte[] _tagScratch;
         private int _tagScratchLen;
+        private int _tagScratchHighWater;
         private int _pendingPrefixLen;
         private int _pendingLocalLen;
         // The element QName is always first in the tag buffer, including
@@ -390,8 +394,11 @@ public static partial class XmlSerializer
             int newSize = Math.Max(_tagScratch.Length * 2, required);
             byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
             if (_tagScratchLen > 0) _tagScratch.AsSpan(0, _tagScratchLen).CopyTo(next);
+            if (_tagScratchHighWater > 0)
+                CryptographicOperations.ZeroMemory(_tagScratch.AsSpan(0, Math.Min(_tagScratchHighWater, _tagScratch.Length)));
             ArrayPool<byte>.Shared.Return(_tagScratch);
             _tagScratch = next;
+            _tagScratchHighWater = _tagScratchLen;
         }
 
         private int AppendNamePartsToScratch(ref Utf8XmlReader reader, out int prefixOff, out int prefixLen, out int localLen)
@@ -405,6 +412,7 @@ public static partial class XmlSerializer
                 localLen = reader.LocalNameSpan.Length;
                 name.CopyTo(_tagScratch.AsSpan(_tagScratchLen));
                 _tagScratchLen += name.Length;
+                if (_tagScratchLen > _tagScratchHighWater) _tagScratchHighWater = _tagScratchLen;
                 return _tagScratchLen - localLen;
             }
             ReadOnlySequence<byte> nameSeq = reader.NameSequence;
@@ -413,6 +421,7 @@ public static partial class XmlSerializer
             int start = _tagScratchLen;
             nameSeq.CopyTo(_tagScratch.AsSpan(start));
             _tagScratchLen += fullLen;
+            if (_tagScratchLen > _tagScratchHighWater) _tagScratchHighWater = _tagScratchLen;
             int colon = _tagScratch.AsSpan(start, fullLen).IndexOf((byte)':');
             if (colon < 0)
             {
@@ -448,6 +457,7 @@ public static partial class XmlSerializer
                 written = Encoding.UTF8.GetBytes(s, _tagScratch.AsSpan(valOff, byteCount));
             }
             _tagScratchLen += written;
+            if (_tagScratchLen > _tagScratchHighWater) _tagScratchHighWater = _tagScratchLen;
             valLen = written;
             return valOff;
         }
