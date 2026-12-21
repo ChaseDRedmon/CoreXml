@@ -282,6 +282,7 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
             {
                 AllowAutoRedirect = false,
                 UseProxy = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
                 ConnectCallback = ConnectWithSsrfValidationAsync,
             };
             _httpClient = new HttpClient(handler, disposeHandler: true);

@@ -844,6 +844,36 @@ public sealed class S3Utf8WriterRegressionTests
         Assert.Equal(expected, plainTw.ToString());
     }
 
+    [Theory]
+    [InlineData(XmlVersion.Xml10)]
+    [InlineData(XmlVersion.Xml11)]
+    public void WriteCharEntity_InOpenAttribute_ValidatesAndWritesSpanWithoutStringAlloc(XmlVersion version)
+    {
+        var options = new XmlSerializerOptions { XmlVersion = version };
+        using var sw = new PlainTextWriter();
+        using (CoreXmlWriter w = options.CreateCandidateWriter(sw))
+        {
+            w.WriteStartElement("r");
+            w.WriteStartAttribute("a");
+            w.WriteCharEntity('\u03A9');
+            w.WriteSurrogateCharEntity('\uDE00', '\uD83D');
+            w.WriteEndAttribute();
+            w.WriteEndElement();
+            w.Flush();
+        }
+        Assert.Contains("a=\"Ω😀\"", sw.ToString(), StringComparison.Ordinal);
+
+        // Illegal NUL and lone surrogate reject cleanly on both XML 1.0 and 1.1.
+        foreach (char bad in new[] { '\0', '\uD800' })
+        {
+            using var badSw = new PlainTextWriter();
+            using CoreXmlWriter badWriter = options.CreateCandidateWriter(badSw);
+            badWriter.WriteStartElement("r");
+            badWriter.WriteStartAttribute("a");
+            Assert.ThrowsAny<ArgumentException>(() => badWriter.WriteCharEntity(bad));
+        }
+    }
+
     [Fact]
     public void Issue429_Utf8XmlNamespaceScope_nesting_large_counts_rollback_and_invalid_QNames()
     {

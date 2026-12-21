@@ -1428,7 +1428,7 @@ internal sealed class XsdSchemaCompiler
         }
     }
 
-    private static XsdPathBranch[] ParseRestrictedXPath(string xpath, Dictionary<string, string> prefixes, bool allowAttribute)
+    private static XsdPathBranch[] ParseRestrictedXPath(string xpath, IReadOnlyDictionary<string, string> prefixes, bool allowAttribute)
     {
         if (string.IsNullOrWhiteSpace(xpath))
             throw new XmlSchemaException("Identity constraint XPath cannot be empty.");

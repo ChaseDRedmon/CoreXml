@@ -2660,6 +2660,7 @@ public ref partial struct Utf8XmlReader
         long dataLen = 0;
         bool hasCr = false;
         XmlTokenScan piScan = _xml11 ? XmlTokenScan.ProcessingInstruction11 : XmlTokenScan.ProcessingInstruction;
+        bool foundEnd = false;
         while (piScan.TryReadNext(ref seqReader, ref dataLen, ref hasCr, out byte ch))
         {
             if (ch == (byte)'?')
@@ -2672,40 +2673,8 @@ public ref partial struct Utf8XmlReader
                 if (gt == (byte)'>')
                 {
                     seqReader.Advance(1);
-                    ReadOnlySequence<byte> dataSeq = _sequence.Slice(dataStartPos, dataLen);
-                    if (isXmlDecl)
-                    {
-                        if (dataSeq.IsSingleSegment) ValidateXmlDeclarationData(dataSeq.FirstSpan, _fourthEdition, _xml11, _options.DeclarationMode);
-                        else if (dataSeq.Length <= 256)
-                        {
-                            Span<byte> tmp = stackalloc byte[(int)dataSeq.Length];
-                            dataSeq.CopyTo(tmp);
-                            ValidateXmlDeclarationData(tmp, _fourthEdition, _xml11, _options.DeclarationMode);
-                        }
-                        else
-                        {
-                            int dLen = checked((int)dataSeq.Length);
-                            byte[] rented = ArrayPool<byte>.Shared.Rent(dLen);
-                            try
-                            {
-                                dataSeq.CopyTo(rented);
-                                ValidateXmlDeclarationData(rented.AsSpan(0, dLen), _fourthEdition, _xml11, _options.DeclarationMode);
-                            }
-                            finally
-                            {
-                                CryptographicOperations.ZeroMemory(rented.AsSpan(0, dLen));
-                                ArrayPool<byte>.Shared.Return(rented);
-                            }
-                        }
-                    }
-                    AdvanceToPosition(seqReader.Position, startConsumed + 2 + seqReader.Consumed);
-                    _docFlags |= FlagAnyMarkupSeen;
-                    _tokenStartIndex = startConsumed;
-                    _tokenType = isXmlDecl ? XmlTokenType.XmlDeclaration : XmlTokenType.ProcessingInstruction;
-                    SetNameFromSequence(targetSeq);
-                    SetValueFromSequence(dataSeq);
-                    _valueIsEscaped = hasCr;
-                    return true;
+                    foundEnd = true;
+                    break;
                 }
                 dataLen++;
                 continue;
@@ -2731,8 +2700,46 @@ public ref partial struct Utf8XmlReader
             }
             dataLen += 1 + extra;
         }
-        if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
-        return false;
+        if (!foundEnd)
+        {
+            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
+            return false;
+        }
+
+        ReadOnlySequence<byte> dataSeq = _sequence.Slice(dataStartPos, dataLen);
+        if (isXmlDecl)
+        {
+            if (dataSeq.IsSingleSegment) ValidateXmlDeclarationData(dataSeq.FirstSpan, _fourthEdition, _xml11, _options.DeclarationMode);
+            else if (dataSeq.Length <= 256)
+            {
+                Span<byte> tmp = stackalloc byte[(int)dataSeq.Length];
+                dataSeq.CopyTo(tmp);
+                ValidateXmlDeclarationData(tmp, _fourthEdition, _xml11, _options.DeclarationMode);
+            }
+            else
+            {
+                int dLen = checked((int)dataSeq.Length);
+                byte[] rented = ArrayPool<byte>.Shared.Rent(dLen);
+                try
+                {
+                    dataSeq.CopyTo(rented);
+                    ValidateXmlDeclarationData(rented.AsSpan(0, dLen), _fourthEdition, _xml11, _options.DeclarationMode);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, dLen));
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
+            }
+        }
+        AdvanceToPosition(seqReader.Position, startConsumed + 2 + seqReader.Consumed);
+        _docFlags |= FlagAnyMarkupSeen;
+        _tokenStartIndex = startConsumed;
+        _tokenType = isXmlDecl ? XmlTokenType.XmlDeclaration : XmlTokenType.ProcessingInstruction;
+        SetNameFromSequence(targetSeq);
+        SetValueFromSequence(dataSeq);
+        _valueIsEscaped = hasCr;
+        return true;
     }
 
     private static void ValidateXmlDeclarationData(ReadOnlySpan<byte> data, bool fourthEdition, bool xml11, ByteDeclarationMode declarationMode)

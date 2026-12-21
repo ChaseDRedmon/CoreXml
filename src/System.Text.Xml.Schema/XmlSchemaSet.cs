@@ -135,14 +135,14 @@ public sealed class XmlSchemaSet
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Min(initialCap, effectiveMax));
         int total = 0;
+        Span<byte> eofProbe = stackalloc byte[1];
         try
         {
             while (true)
             {
                 if (total == effectiveMax)
                 {
-                    Span<byte> probe = stackalloc byte[1];
-                    if (utf8Schema.Read(probe) > 0)
+                    if (utf8Schema.Read(eofProbe) > 0)
                         throw CreateLimitException(maxBytes, schemaLocation);
                     break;
                 }
@@ -188,6 +188,7 @@ public sealed class XmlSchemaSet
         int initCap = (int)Math.Min((long)effectiveMax, Math.Max((long)startLen * 2, 4096L));
         byte[] rented = ArrayPool<byte>.Shared.Rent(initCap);
         int total = alreadyRead.Length;
+        Span<byte> eofProbe = stackalloc byte[1];
         try
         {
             alreadyRead.AsSpan().CopyTo(rented);
@@ -198,8 +199,7 @@ public sealed class XmlSchemaSet
             {
                 if (total == effectiveMax)
                 {
-                    Span<byte> probe = stackalloc byte[1];
-                    if (stream.Read(probe) > 0)
+                    if (stream.Read(eofProbe) > 0)
                         throw CreateLimitException(maxBytes, schemaLocation);
                     break;
                 }
