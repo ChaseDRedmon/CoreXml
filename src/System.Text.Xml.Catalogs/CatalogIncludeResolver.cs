@@ -45,17 +45,25 @@ public sealed class CatalogIncludeResolver : IXmlIncludeResolver
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (!string.IsNullOrEmpty(request.ResolvedUri) &&
-            _resolver.TryResolveUriBytes(request.ResolvedUri, out ReadOnlyMemory<byte> bytes, out string? resolvedUri))
+        if (!string.IsNullOrEmpty(request.ResolvedUri))
         {
-            return XmlIncludeResource.FromBytes(bytes, resolvedUri);
+            CatalogResolutionStatus status = _resolver.ResolveUriBytes(request.ResolvedUri, out ReadOnlyMemory<byte> bytes, out string? resolvedUri);
+            if (status == CatalogResolutionStatus.Resolved && resolvedUri is not null)
+            {
+                return XmlIncludeResource.FromBytes(bytes, resolvedUri);
+            }
+
+            if (status == CatalogResolutionStatus.MappedNotFound)
+            {
+                return null;
+            }
         }
 
         if (!string.IsNullOrEmpty(request.Href) &&
             !string.Equals(request.Href, request.ResolvedUri, StringComparison.Ordinal) &&
-            _resolver.TryResolveUriBytes(request.Href, out bytes, out resolvedUri))
+            _resolver.TryResolveUriBytes(request.Href, out ReadOnlyMemory<byte> hrefBytes, out string? hrefResolvedUri))
         {
-            return XmlIncludeResource.FromBytes(bytes, resolvedUri);
+            return XmlIncludeResource.FromBytes(hrefBytes, hrefResolvedUri);
         }
 
         return null;

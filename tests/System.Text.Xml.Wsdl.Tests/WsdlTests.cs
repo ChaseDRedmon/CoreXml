@@ -113,7 +113,7 @@ public sealed class WsdlTests
         }
 
         XmlCatalog catalog = XmlCatalog.Parse(CatalogXml);
-        return new CatalogRestrictedResolver(catalog, key => files.TryGetValue(key, out byte[]? b) ? b : null);
+        return new CatalogRestrictedResolver(catalog, key => files.TryGetValue(key, out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null);
     }
 
     [Fact]
@@ -518,7 +518,7 @@ public sealed class WsdlTests
             ["a/sub/common.xsd"] = Encoding.UTF8.GetBytes(xsdB),
             ["a/sub/service.wsdl"] = Encoding.UTF8.GetBytes(wsdlB),
         };
-        var resolver = new CatalogRestrictedResolver(XmlCatalog.Empty, key => vfs.TryGetValue(key, out byte[]? b) ? b : null);
+        var resolver = new CatalogRestrictedResolver(XmlCatalog.Empty, key => vfs.TryGetValue(key, out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null);
         Wsdl11Document multi = Wsdl11Document.Parse(wsdlA, new WsdlParseOptions { Resolver = resolver }, "a/service.wsdl");
         Assert.Equal(4, multi.Schemas.Count);
 

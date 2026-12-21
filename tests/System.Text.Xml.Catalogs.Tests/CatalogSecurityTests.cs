@@ -175,7 +175,7 @@ public sealed class CatalogSecurityTests
         };
 
         var exNext = Assert.Throws<XmlCatalogException>(() =>
-            XmlCatalog.Parse(nextCycle["a.xml"].Span, new XmlCatalogOptions(), "a.xml", k => nextCycle.TryGetValue(k, out var b) ? b : null));
+            XmlCatalog.Parse(nextCycle["a.xml"].Span, new XmlCatalogOptions(), "a.xml", k => nextCycle.TryGetValue(k, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null));
         Assert.Equal(XmlCatalogFailureKind.CyclicReference, exNext.FailureKind);
 
         var delCycle = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -185,7 +185,7 @@ public sealed class CatalogSecurityTests
         };
 
         var exDel = Assert.Throws<XmlCatalogException>(() =>
-            XmlCatalog.Parse(delCycle["a.xml"].Span, new XmlCatalogOptions(), "a.xml", k => delCycle.TryGetValue(k, out var b) ? b : null));
+            XmlCatalog.Parse(delCycle["a.xml"].Span, new XmlCatalogOptions(), "a.xml", k => delCycle.TryGetValue(k, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null));
         Assert.Equal(XmlCatalogFailureKind.CyclicReference, exDel.FailureKind);
     }
 
@@ -215,7 +215,7 @@ public sealed class CatalogSecurityTests
         };
 
         var exDepth = Assert.Throws<XmlCatalogException>(() =>
-            XmlCatalog.Parse(chain["c0.xml"].Span, new XmlCatalogOptions { MaxNextCatalogDepth = 1 }, "c0.xml", k => chain.TryGetValue(k, out var b) ? b : null));
+            XmlCatalog.Parse(chain["c0.xml"].Span, new XmlCatalogOptions { MaxNextCatalogDepth = 1 }, "c0.xml", k => chain.TryGetValue(k, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null));
         Assert.Equal(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded, exDepth.FailureKind);
     }
 
@@ -234,7 +234,7 @@ public sealed class CatalogSecurityTests
             </catalog>
             """);
 
-        var resolver = new CatalogRestrictedResolver(catalog, key => store.TryGetValue(key, out var b) ? b : null);
+        var resolver = new CatalogRestrictedResolver(catalog, key => store.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
         Assert.True(resolver.IsVirtual);
 
         Assert.True(resolver.TryResolveUriBytes("urn:v:item", out ReadOnlyMemory<byte> bytes, out string? resolved));
@@ -280,7 +280,7 @@ public sealed class CatalogSecurityTests
             """, baseUri: "root.xml");
         var entryResolver = new CatalogRestrictedResolver(
             entryRoot,
-            key => store.TryGetValue(key, out var b) ? b : null,
+            key => store.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new XmlCatalogOptions { MaxEntries = 3 });
         var exEntries = Assert.Throws<XmlCatalogException>(() => entryResolver.TryResolveUriBytes("urn:c1", out _, out _));
         Assert.Equal(XmlCatalogFailureKind.LimitExceeded, exEntries.FailureKind);
@@ -293,7 +293,7 @@ public sealed class CatalogSecurityTests
             """, new XmlCatalogOptions { MaxNextCatalogDepth = 1 }, baseUri: "depth-root.xml");
         var depthResolver = new CatalogRestrictedResolver(
             depthRoot,
-            key => store.TryGetValue(key, out var b) ? b : null,
+            key => store.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new XmlCatalogOptions { MaxNextCatalogDepth = 1 });
         var exDepth = Assert.Throws<XmlCatalogException>(() => depthResolver.TryResolveUriBytes("urn:deep", out _, out _));
         Assert.Equal(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded, exDepth.FailureKind);

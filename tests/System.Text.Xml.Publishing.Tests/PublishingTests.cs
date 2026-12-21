@@ -280,7 +280,7 @@ public sealed class PublishingTests
             """);
 
         var resolver = new DitaMapResolver(
-            uri => content.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? b : null,
+            uri => content.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions
             {
                 DtdResolver = dtdResolver,
@@ -312,7 +312,7 @@ public sealed class PublishingTests
             ["a.dita"] = "<topic id=\"a\"><p id=\"p1\" conref=\"b.dita#b/p2\"/></topic>"u8.ToArray(),
             ["b.dita"] = "<topic id=\"b\"><p id=\"p2\" conref=\"a.dita#a/p1\"/></topic>"u8.ToArray(),
         };
-        var cyclicResolver = new DitaMapResolver(u => cyclic.TryGetValue(u, out var b) ? b : null);
+        var cyclicResolver = new DitaMapResolver(u => cyclic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
         PublishingException exCycle = Assert.Throws<PublishingException>(() => cyclicResolver.Resolve("m.ditamap"));
         Assert.Equal(PublishingFailureKind.CycleDetected, exCycle.FailureKind);
 
@@ -321,7 +321,7 @@ public sealed class PublishingTests
         {
             ["m.ditamap"] = "<map><topicref href=\"https://evil.example/remote.dita\"/></map>"u8.ToArray(),
         };
-        var netResolver = new DitaMapResolver(u => netMap.TryGetValue(u, out var b) ? b : null);
+        var netResolver = new DitaMapResolver(u => netMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
         PublishingException exNet = Assert.Throws<PublishingException>(() => netResolver.Resolve("m.ditamap"));
         Assert.Equal(PublishingFailureKind.NetworkSchemeProhibited, exNet.FailureKind);
 
@@ -330,7 +330,7 @@ public sealed class PublishingTests
         {
             ["m.ditamap"] = "<map><topicref href=\"../outside.dita\"/></map>"u8.ToArray(),
         };
-        var travResolver = new DitaMapResolver(u => travMap.TryGetValue(u, out var b) ? b : null);
+        var travResolver = new DitaMapResolver(u => travMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
         PublishingException exTrav = Assert.Throws<PublishingException>(() => travResolver.Resolve("m.ditamap"));
         Assert.Equal(PublishingFailureKind.PathTraversal, exTrav.FailureKind);
 
@@ -339,7 +339,7 @@ public sealed class PublishingTests
         {
             ["m.ditamap"] = "<!DOCTYPE map [<!ENTITY x \"boom\">]><map/>"u8.ToArray(),
         };
-        var dtdRefuseResolver = new DitaMapResolver(u => dtdMap.TryGetValue(u, out var b) ? b : null);
+        var dtdRefuseResolver = new DitaMapResolver(u => dtdMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
         PublishingException exDtd = Assert.Throws<PublishingException>(() => dtdRefuseResolver.Resolve("m.ditamap"));
         Assert.Equal(PublishingFailureKind.DtdProhibited, exDtd.FailureKind);
 
@@ -355,7 +355,7 @@ public sealed class PublishingTests
             ["a.dita"] = "<topic id=\"a\"><p conref=\"s.dita#s/x\"/><p conref=\"s.dita#s/x\"/><p conref=\"s.dita#s/x\"/></topic>"u8.ToArray(),
             ["s.dita"] = "<topic id=\"s\"><p id=\"x\">ok</p></topic>"u8.ToArray(),
         };
-        var cappedResolver = new DitaMapResolver(u => fanout.TryGetValue(u, out var b) ? b : null, new DitaMapOptions { MaxConrefExpansions = 2 });
+        var cappedResolver = new DitaMapResolver(u => fanout.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null, new DitaMapOptions { MaxConrefExpansions = 2 });
         PublishingException exCap = Assert.Throws<PublishingException>(() => cappedResolver.Resolve("m.ditamap"));
         Assert.Equal(PublishingFailureKind.LimitExceeded, exCap.FailureKind);
     }
@@ -386,7 +386,7 @@ public sealed class PublishingTests
                 """u8.ToArray(),
         };
 
-        var resolver = new DitaMapResolver(uri => content.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? b : null);
+        var resolver = new DitaMapResolver(uri => content.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
         DitaResolvedMap map = resolver.Resolve("main.ditamap");
         Assert.Single(map.Topics);
         Assert.Equal("topics/ch1/t1.dita", map.Topics[0].ResolvedUri);
@@ -402,7 +402,7 @@ public sealed class PublishingTests
                 </map>
                 """u8.ToArray(),
         };
-        var extResolver = new DitaMapResolver(uri => extContent.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? b : null);
+        var extResolver = new DitaMapResolver(uri => extContent.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
         PublishingException exNet = Assert.Throws<PublishingException>(() => extResolver.Resolve("main.ditamap"));
         Assert.Equal(PublishingFailureKind.NetworkSchemeProhibited, exNet.FailureKind);
     }
@@ -419,7 +419,7 @@ public sealed class PublishingTests
         };
 
         InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() =>
-            new DitaMapResolver(u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null, new DitaMapOptions { MaxXmlDepth = invalidDepth }));
+            new DitaMapResolver(u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null, new DitaMapOptions { MaxXmlDepth = invalidDepth }));
         Assert.Contains("MaxXmlDepth", ex.Message, StringComparison.Ordinal);
     }
 
@@ -451,7 +451,7 @@ public sealed class PublishingTests
         };
 
         var resolver = new DitaMapResolver(
-            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = int.MaxValue, DtdResolver = dtdResolver });
 
         DitaResolvedMap resolved = resolver.Resolve("m.ditamap");
@@ -483,7 +483,7 @@ public sealed class PublishingTests
         };
 
         var mapResolver = new DitaMapResolver(
-            u => nestedMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            u => nestedMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 4, DtdResolver = dtdResolver });
         Assert.Throws<PublishingException>(() => mapResolver.Resolve("m.ditamap"));
 
@@ -499,13 +499,13 @@ public sealed class PublishingTests
         };
 
         var topicResolver = new DitaMapResolver(
-            u => nestedTopic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            u => nestedTopic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 4, DtdResolver = dtdResolver });
         Assert.Throws<PublishingException>(() => topicResolver.Resolve("m.ditamap"));
 
         // Same shallow map + nested topic succeeds when MaxXmlDepth is high enough.
         var allowedResolver = new DitaMapResolver(
-            u => nestedTopic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            u => nestedTopic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 16, DtdResolver = dtdResolver });
         DitaResolvedMap ok = allowedResolver.Resolve("m.ditamap");
         Assert.Single(ok.Topics);
@@ -527,13 +527,13 @@ public sealed class PublishingTests
         };
 
         var capped = new DitaMapResolver(
-            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 2, MaxXmlDepth = 64 });
         PublishingException ex = Assert.Throws<PublishingException>(() => capped.Resolve("m0.ditamap"));
         Assert.Equal(PublishingFailureKind.LimitExceeded, ex.FailureKind);
 
         var allowed = new DitaMapResolver(
-            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? b : null,
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 4, MaxXmlDepth = 64 });
         DitaResolvedMap ok = allowed.Resolve("m0.ditamap");
         Assert.Single(ok.Topics);
@@ -575,7 +575,7 @@ public sealed class PublishingTests
             ["chapters/ch2.xml"] = "<chapter xmlns=\"http://docbook.org/ns/docbook\"><title>Ch2</title><para>Included.</para></chapter>"u8.ToArray(),
         };
 
-        var resolver = new CatalogIncludeResolver(XmlCatalog.Parse(catalogXml), k => files.TryGetValue(k, out var b) ? b : null);
+        var resolver = new CatalogIncludeResolver(XmlCatalog.Parse(catalogXml), k => files.TryGetValue(k, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
 
         byte[] bookXml = """
             <book xmlns="http://docbook.org/ns/docbook" xmlns:xi="http://www.w3.org/2001/XInclude" version="5.2">

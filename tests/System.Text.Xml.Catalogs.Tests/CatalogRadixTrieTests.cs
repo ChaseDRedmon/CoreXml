@@ -188,7 +188,7 @@ public sealed class CatalogRadixTrieTests
             Encoding.UTF8.GetBytes(rootXml),
             new XmlCatalogOptions(),
             baseUri: "root.xml",
-            externalCatalogLoader: key => files.TryGetValue(key, out ReadOnlyMemory<byte> b) ? b : null);
+            externalCatalogLoader: key => files.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
 
         Assert.True(root.TryResolveUri("http://x/y/z/only-long", out string? r1));
         Assert.Equal("from-long.xsd", r1);
@@ -401,7 +401,7 @@ public sealed class CatalogRadixTrieTests
             Encoding.UTF8.GetBytes(sb.ToString()),
             new XmlCatalogOptions { MaxEntries = 10_000 },
             baseUri: "oracle.xml",
-            externalCatalogLoader: key => delegateFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? b : null);
+            externalCatalogLoader: key => delegateFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
 
         // Sort oracle copies by (Length DESC, Order ASC)
         var rewriteOracle = rewriteRules.OrderByDescending(static r => r.Prefix.Length).ThenBy(static r => r.Order).ToArray();

@@ -137,7 +137,7 @@ public sealed class Iso19115MetadataTests
 
         XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
         byte[] commonBytes = Encoding.UTF8.GetBytes(commonXsd);
-        var resolver = new CatalogSchemaResolver(catalog, key => string.Equals(key, "schemas/common.xsd", StringComparison.Ordinal) ? commonBytes : null);
+        var resolver = new CatalogSchemaResolver(catalog, key => string.Equals(key, "schemas/common.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)commonBytes : null);
         Iso19115ValidationResult result = Iso19115MetadataValidator.Validate(Iso19115_3_2023, new Iso19115ValidationOptions
         {
             RootSchemaXml = rootXsd,

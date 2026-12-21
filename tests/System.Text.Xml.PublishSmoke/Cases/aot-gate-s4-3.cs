@@ -90,7 +90,7 @@ internal static partial class AotGateProgram
             """;
 
         byte[] xsdBytes = Encoding.UTF8.GetBytes(typesXsd);
-        var resolver = new CatalogRestrictedResolver(XmlCatalog.Parse(catalogXml), key => string.Equals(key, "types.xsd", StringComparison.Ordinal) ? xsdBytes : null);
+        var resolver = new CatalogRestrictedResolver(XmlCatalog.Parse(catalogXml), key => string.Equals(key, "types.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)xsdBytes : null);
         Wsdl11Document parsedWsdl = Wsdl11Document.Parse(wsdl11, new WsdlParseOptions { Resolver = resolver });
         WsdlGeneratedSource generated = WsdlCodeGenerator.Generate(parsedWsdl);
         Require(generated.SourceCode.Contains("XmlSerializerContext", StringComparison.Ordinal), "WSDL codegen missing XmlSerializerContext");
