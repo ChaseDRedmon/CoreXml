@@ -639,6 +639,28 @@ sys.stdout.write(base64.b64encode(py_cont).decode("ascii") + "\n")
             "</xenc:EncryptedData>");
     }
 
+    [Fact]
+    public void EncryptElement_AncestorNamespaceWithSpecialXmlChars_RoundTripsViaUtf8XmlWriter()
+    {
+        const string envelope =
+            """<env:Envelope xmlns:env="urn:example:env" xmlns:ext="urn:example:a&amp;b&gt;c"><Secret Id="s1"><ext:Val>42</ext:Val></Secret></env:Envelope>""";
+        byte[] wire = Encoding.UTF8.GetBytes(envelope);
+        var envName = new XmlExpandedName("Envelope", "urn:example:env");
+        var secSelector = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Secret", string.Empty), XmlIdAttributeRule.Id, [envName]);
+
+        byte[] enc = XmlEncryption.Encrypt(wire, secSelector, XmlEncryptionMode.Element, _recipient1, encryptedDataId: "ed-s1");
+        var edSelector = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace), XmlIdAttributeRule.Id, [envName]);
+        using DecryptedXmlResult dec = XmlEncryption.Decrypt(enc, edSelector, _resolver1);
+
+        string decrypted = Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes());
+        Assert.Contains("xmlns:ext=\"urn:example:a&amp;b&gt;c\"", decrypted, StringComparison.Ordinal);
+        using StxDomDocument dom = dec.OpenDecryptedDocument();
+        Assert.Equal("Secret", dom.RootElement.LocalName);
+        System.Text.Xml.Dom.XmlElementView valElem = Assert.Single(dom.RootElement.EnumerateElements());
+        Assert.Equal("urn:example:a&b>c", valElem.NamespaceUri);
+        Assert.Equal("42", valElem.Value);
+    }
+
     private static X509Certificate2 CreateSelfSigned(RSA rsa, string subject)
     {
         var req = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

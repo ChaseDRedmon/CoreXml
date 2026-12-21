@@ -480,4 +480,87 @@ public sealed class WsTrustAndSamlConfirmationTests
         Assert.Throws<XmlSecurityException>(() =>
             WsTrustSerializer.DeserializeRst(tightEprRst, new XmlSecurityLimits { MaxDecodedCharacters = 16 }));
     }
+
+    [Fact]
+    public void WsTrustSerializer_InheritedNamespacesWithSpecialXmlChars_PreservedViaUtf8XmlWriter()
+    {
+        byte[] rstBytes = Encoding.UTF8.GetBytes(
+            """<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing" xmlns:ext="urn:example:a&amp;b&gt;c"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://rp.example.invalid/</wsa:Address><wsa:ReferenceParameters><ext:Tenant>t1</ext:Tenant></wsa:ReferenceParameters></wsa:EndpointReference></wsp:AppliesTo><wst:UseKey><ext:CustomKey>k1</ext:CustomKey></wst:UseKey></wst:RequestSecurityToken>""");
+
+        WsTrustRequestSecurityToken parsed = WsTrustSerializer.DeserializeRst(rstBytes);
+        Assert.Equal("https://rp.example.invalid/", parsed.AppliesTo?.Address);
+        Assert.Single(parsed.AppliesTo!.ReferenceParameters);
+        Assert.Equal("urn:example:a&b>c", parsed.AppliesTo.ReferenceParameters[0].NamespaceURI);
+        Assert.Equal("Tenant", parsed.AppliesTo.ReferenceParameters[0].LocalName);
+        Assert.False(parsed.UseKeyRawXmlUtf8.IsEmpty);
+
+        string useKeyXml = Encoding.UTF8.GetString(parsed.UseKeyRawXmlUtf8.Span);
+        Assert.Contains("xmlns:ext=\"urn:example:a&amp;b&gt;c\"", useKeyXml, StringComparison.Ordinal);
+        using var doc = System.Text.Xml.Dom.XmlDocument.Parse(parsed.UseKeyRawXmlUtf8.Span);
+        Assert.Equal("urn:example:a&b>c", doc.RootElement.NamespaceUri);
+    }
+
+    [Fact]
+    public void XuaSamlAssertionValidator_HolderOfKey_InheritedNamespacesWithSpecialChars_ValidatedViaUtf8XmlWriter()
+    {
+        using X509Certificate2 idpCert = CreateCertificate("HokInheritedNsIdp");
+        using X509Certificate2 holderCert = CreateCertificate("HokInheritedNsClient");
+
+        string notBefore = FixedNow.AddMinutes(-5).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        string notOnOrAfter = FixedNow.AddMinutes(30).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        string issueInstant = FixedNow.AddMinutes(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+
+        // Declare xmlns:ds and an extra namespace with XML-special characters on Assertion (inherited by ds:KeyInfo).
+        string xml = $"""
+            <saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:ext="urn:example:a&amp;b&gt;c" ID="_hok_inherited_ns_1" Version="2.0" IssueInstant="{issueInstant}">
+              <saml:Issuer>{Issuer}</saml:Issuer>
+              <saml:Subject>
+                <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified">dr.sara@hospital.example</saml:NameID>
+                <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:holder-of-key">
+                  <saml:SubjectConfirmationData NotOnOrAfter="{notOnOrAfter}">
+                    <ds:KeyInfo>
+                      <ds:X509Data>
+                        <ds:X509Certificate>{Convert.ToBase64String(holderCert.RawData)}</ds:X509Certificate>
+                      </ds:X509Data>
+                    </ds:KeyInfo>
+                  </saml:SubjectConfirmationData>
+                </saml:SubjectConfirmation>
+              </saml:Subject>
+              <saml:Conditions NotBefore="{notBefore}" NotOnOrAfter="{notOnOrAfter}">
+                <saml:AudienceRestriction>
+                  <saml:Audience>{Audience}</saml:Audience>
+                </saml:AudienceRestriction>
+              </saml:Conditions>
+              <saml:AuthnStatement AuthnInstant="{issueInstant}">
+                <saml:AuthnContext>
+                  <saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:X509</saml:AuthnContextClassRef>
+                </saml:AuthnContext>
+              </saml:AuthnStatement>
+            </saml:Assertion>
+            """;
+
+        XmlTargetSelector selector = XmlTargetSelector.ForIdentifiedElement(
+            new XmlExpandedName("Assertion", "urn:oasis:names:tc:SAML:2.0:assertion"),
+            XmlIdAttributeRule.SamlId);
+        byte[] signedAssertion = XmlEnvelopedSignature.Sign(
+            Encoding.UTF8.GetBytes(xml),
+            selector,
+            XmlSigningCredentials.FromCertificate(idpCert),
+            new XmlSigningOptions { Profile = XmlSignatureProfile.Saml2EnvelopedRsaSha256V1 });
+
+        var validator = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        {
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([idpCert], new FixedTimeProvider(FixedNow)),
+            ValidIssuers = [Issuer],
+            ValidAudiences = [Audience],
+            TimeProvider = new FixedTimeProvider(FixedNow),
+            AllowedSubjectConfirmationMethods = Saml2SubjectConfirmationMethods.HolderOfKey,
+        });
+
+        AuthenticatedXuaContext auth = validator.Validate(
+            WrapAssertionInSoap12(signedAssertion),
+            new XuaProofOfPossession { TlsClientCertificate = holderCert });
+        Assert.Equal("_hok_inherited_ns_1", auth.AssertionId);
+        Assert.Equal(Saml2SubjectConfirmationMethods.HolderOfKey, auth.ConfirmationMethod);
+    }
 }

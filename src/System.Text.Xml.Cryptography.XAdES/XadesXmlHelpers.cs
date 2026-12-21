@@ -805,17 +805,6 @@ internal static class XadesXmlHelpers
         bool selfClosing = firstTagEnd >= 2 && raw[firstTagEnd - 2] == (byte)'/';
         int insertNsAt = selfClosing ? firstTagEnd - 2 : firstTagEnd - 1;
 
-        var extraNs = new StringBuilder();
-        foreach ((string prefix, string uri) in bindings)
-        {
-            if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
-                continue;
-            if (prefix.Length == 0)
-                extraNs.Append(" xmlns=\"").Append(EscapeXmlAttr(uri)).Append('"');
-            else
-                extraNs.Append(" xmlns:").Append(prefix).Append("=\"").Append(EscapeXmlAttr(uri)).Append('"');
-        }
-
         // Preserve inherited xml:* attributes (C14N 1.1 §2.4: xml:lang, xml:space, xml:base) from nearest ancestor if absent on element.
         var xmlAttrs = new Dictionary<string, string>(StringComparer.Ordinal);
         XmlElementView? cur = element;
@@ -837,27 +826,64 @@ internal static class XadesXmlHelpers
             if (attr.NamespaceUriEquals(XmlNamespace))
                 ownXmlAttrs.Add(attr.LocalName);
         }
-        foreach ((string localName, string value) in xmlAttrs)
+
+        int extraCount = 0;
+        int maxNameLen = DefaultMaxWriteNameLength;
+        foreach ((string prefix, _) in bindings)
         {
-            if (!ownXmlAttrs.Contains(localName))
-                extraNs.Append(" xml:").Append(localName).Append("=\"").Append(EscapeXmlAttr(value)).Append('"');
+            if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
+                continue;
+            extraCount++;
+            int nameLen = prefix.Length == 0 ? 5 : 6 + prefix.Length;
+            if (nameLen > maxNameLen)
+                maxNameLen = nameLen;
+        }
+        foreach ((string localName, _) in xmlAttrs)
+        {
+            if (ownXmlAttrs.Contains(localName))
+                continue;
+            extraCount++;
+            int nameLen = 4 + localName.Length;
+            if (nameLen > maxNameLen)
+                maxNameLen = nameLen;
         }
 
-        if (extraNs.Length == 0)
+        if (extraCount == 0)
             return raw.ToArray();
 
-        byte[] extraBytes = Encoding.UTF8.GetBytes(extraNs.ToString());
+        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min((long)extraCount * 48L, 65536L), zeroBuffersOnDispose: true);
+        using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
+        {
+            MaxDepth = 1,
+            MaxNameLength = maxNameLen,
+            MaxAttributes = extraCount,
+            MaxDocumentBytes = Math.Max((long)docUtf8.Length * 6L + 1024L, 65536L),
+            NamespaceMode = true,
+        }))
+        {
+            xmlWriter.StartElementUtf8("_"u8);
+            foreach ((string prefix, string uri) in bindings)
+            {
+                if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
+                    continue;
+                xmlWriter.Attribute(prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix, uri);
+            }
+            foreach ((string localName, string value) in xmlAttrs)
+            {
+                if (!ownXmlAttrs.Contains(localName))
+                    xmlWriter.Attribute("xml:" + localName, value);
+            }
+            xmlWriter.EndElement();
+            xmlWriter.Complete();
+        }
+
+        ReadOnlySpan<byte> extraBytes = attrBuffer.WrittenSpan[2..^2];
         byte[] result = new byte[raw.Length + extraBytes.Length];
         raw[..insertNsAt].CopyTo(result);
         extraBytes.CopyTo(result.AsSpan(insertNsAt));
         raw[insertNsAt..].CopyTo(result.AsSpan(insertNsAt + extraBytes.Length));
         return result;
     }
-
-    private static string EscapeXmlAttr(string value) =>
-        value.Replace("&", "&amp;", StringComparison.Ordinal)
-             .Replace("\"", "&quot;", StringComparison.Ordinal)
-             .Replace("<", "&lt;", StringComparison.Ordinal);
 
     public static byte[] DecodeBase64Bounded(string base64Text, int maxDecodedBytes, string limitCode)
     {

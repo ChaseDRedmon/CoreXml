@@ -1228,8 +1228,6 @@ public static partial class XmlSecurityPreflight
         return result;
     }
 
-    private static readonly SearchValues<byte> s_xmlAttrEscapeBytes = SearchValues.Create("&<\"\t\n\r"u8);
-
     private static byte[]? BuildMissingAncestorDeclUtf8(
         Utf8XmlNamespaceResolver nsResolver,
         int nsDeclCountBeforeElem,
@@ -1241,6 +1239,7 @@ public static partial class XmlSecurityPreflight
 
         Span<int> picked = nsDeclCountBeforeElem <= 64 ? stackalloc int[64] : new int[nsDeclCountBeforeElem];
         int pickedCount = 0;
+        int maxNameLen = 1024;
 
         for (int i = nsDeclCountBeforeElem - 1; i >= 0; i--)
         {
@@ -1273,57 +1272,61 @@ public static partial class XmlSecurityPreflight
                 }
             }
             if (!shadowed)
+            {
                 picked[pickedCount++] = i;
+                int nameLen = pfx.IsEmpty ? 5 : 6 + pfx.Length;
+                if (nameLen > maxNameLen)
+                    maxNameLen = nameLen;
+            }
         }
 
         if (pickedCount == 0)
             return null;
 
-        using var writer = new XmlPooledBufferWriter(pickedCount * 48, zeroBuffersOnDispose: true);
-        for (int i = pickedCount - 1; i >= 0; i--)
+        using var buffer = new XmlPooledBufferWriter((int)Math.Min((long)pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
+        Span<byte> stackNameBuf = stackalloc byte[128];
+        using (var xmlWriter = new Utf8XmlWriter(buffer, new XmlWriterOptions
         {
-            nsResolver.GetBinding(picked[i], out _, out ReadOnlySpan<byte> pfx, out ReadOnlySpan<byte> uri);
-            if (pfx.IsEmpty)
-            {
-                writer.Write(" xmlns=\""u8);
-            }
-            else
-            {
-                writer.Write(" xmlns:"u8);
-                writer.Write(pfx);
-                writer.Write("=\""u8);
-            }
-
-            WriteEscapedAttrValueUtf8(writer, uri);
-            writer.Write("\""u8);
-        }
-        return writer.ToArray();
-    }
-
-    private static void WriteEscapedAttrValueUtf8(XmlPooledBufferWriter writer, ReadOnlySpan<byte> uri)
-    {
-        while (!uri.IsEmpty)
+            MaxDepth = 1,
+            MaxNameLength = maxNameLen,
+            MaxAttributes = pickedCount,
+            MaxDocumentBytes = long.MaxValue,
+            NamespaceMode = true,
+        }))
         {
-            int idx = uri.IndexOfAny(s_xmlAttrEscapeBytes);
-            if (idx < 0)
+            xmlWriter.StartElementUtf8("_"u8);
+            for (int i = pickedCount - 1; i >= 0; i--)
             {
-                writer.Write(uri);
-                return;
+                nsResolver.GetBinding(picked[i], out _, out ReadOnlySpan<byte> pfx, out ReadOnlySpan<byte> uri);
+                if (pfx.IsEmpty)
+                {
+                    xmlWriter.AttributeUtf8("xmlns"u8, uri);
+                }
+                else
+                {
+                    int nameByteLen = 6 + pfx.Length;
+                    byte[]? rentedName = nameByteLen > stackNameBuf.Length ? ArrayPool<byte>.Shared.Rent(nameByteLen) : null;
+                    Span<byte> nameBuf = rentedName is not null ? rentedName.AsSpan(0, nameByteLen) : stackNameBuf[..nameByteLen];
+                    try
+                    {
+                        "xmlns:"u8.CopyTo(nameBuf);
+                        pfx.CopyTo(nameBuf[6..]);
+                        xmlWriter.AttributeUtf8(nameBuf, uri);
+                    }
+                    finally
+                    {
+                        if (rentedName is not null)
+                        {
+                            CryptographicOperations.ZeroMemory(rentedName.AsSpan(0, nameByteLen));
+                            ArrayPool<byte>.Shared.Return(rentedName);
+                        }
+                    }
+                }
             }
-            if (idx > 0)
-                writer.Write(uri[..idx]);
-
-            writer.Write(uri[idx] switch
-            {
-                (byte)'&' => "&amp;"u8,
-                (byte)'<' => "&lt;"u8,
-                (byte)'"' => "&quot;"u8,
-                (byte)'\t' => "&#x9;"u8,
-                (byte)'\n' => "&#xA;"u8,
-                _ => "&#xD;"u8,
-            });
-            uri = uri[(idx + 1)..];
+            xmlWriter.EndElement();
+            xmlWriter.Complete();
         }
+        return buffer.WrittenSpan[2..^2].ToArray();
     }
 
     internal static string[]? ParseAndValidatePrefixListUtf8(ReadOnlySpan<byte> utf8)

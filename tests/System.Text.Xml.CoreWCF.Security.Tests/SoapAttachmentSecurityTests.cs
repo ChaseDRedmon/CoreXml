@@ -1172,6 +1172,33 @@ public sealed class SoapAttachmentSecurityTests
         public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
     }
 
+    [Theory]
+    [InlineData(int.MaxValue, int.MaxValue, int.MaxValue)]
+    [InlineData(int.MaxValue - 1, int.MaxValue, int.MaxValue)]
+    [InlineData(int.MaxValue - 7, int.MaxValue, int.MaxValue - 5)]
+    [InlineData(16, 24, 18)]
+    public void SoapAttachmentLimits_BoundaryMaxParts_DoesNotOverflowDerivedCryptoLimits(
+        int maxParts,
+        int expectedMinRefs,
+        int expectedMinEncrypted)
+    {
+        var limits = new SoapAttachmentLimits
+        {
+            MaxParts = maxParts,
+            MaxDecodedBytesPerPart = long.MaxValue,
+            MaxHeaderBytesPerPart = int.MaxValue,
+        };
+
+        XmlSecurityLimits descriptorLimits = SoapAttachmentProcessor.CreateAttachmentDescriptorLimits(limits);
+        Assert.Equal(expectedMinEncrypted, descriptorLimits.MaxEncryptedNodes);
+
+        XmlSecurityLimits cryptoLimits = SoapAttachmentProcessor.CreateAttachmentCryptoLimits(limits);
+        Assert.Equal(expectedMinRefs, cryptoLimits.MaxReferences);
+        Assert.Equal(expectedMinEncrypted, cryptoLimits.MaxEncryptedNodes);
+        Assert.Equal(int.MaxValue, cryptoLimits.MaxInputBytes);
+        Assert.Equal(int.MaxValue, cryptoLimits.MaxDecodedBase64Bytes);
+    }
+
     private sealed class NonSeekableChunkedStream(byte[] data, int maxChunk) : Stream
     {
         private int _pos;

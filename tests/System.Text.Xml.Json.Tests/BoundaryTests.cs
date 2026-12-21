@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
+using System.Reflection;
 using System.Text;
 using System.Text.Xml.Json;
 using System.Text.Xml.Serialization.Metadata;
@@ -170,6 +171,32 @@ public sealed class BoundaryTests
 
         Assert.True(allocXmlToJson < 24_576, $"Expected XmlToJson warm allocation < 24 KiB, got {allocXmlToJson} B.");
         Assert.True(allocJsonToXml < 24_576, $"Expected JsonToXml warm allocation < 24 KiB, got {allocJsonToXml} B.");
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    [InlineData(536_870_912, int.MaxValue)]
+    [InlineData(4096, 16_388)]
+    [InlineData(64, 260)]
+    [InlineData(0, 4)]
+    [InlineData(-100, 1)]
+    public void MaxDepth_BoundaryValues_ComputeJsonDepthWithoutOverflow_AndEnforceRange(int maxDepth, int expectedJsonDepth)
+    {
+        var options = new XmlJsonTranscodeOptions { MaxDepth = maxDepth };
+        PropertyInfo? jsonDepthProp = typeof(XmlJsonTranscodeOptions).GetProperty("JsonDepth", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(jsonDepthProp);
+        int actualJsonDepth = Assert.IsType<int>(jsonDepthProp!.GetValue(options));
+        Assert.Equal(expectedJsonDepth, actualJsonDepth);
+
+        if (maxDepth is <= 0 or > 4096)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new XmlJsonTranscoder(options));
+        }
+        else
+        {
+            var transcoder = new XmlJsonTranscoder(options);
+            Assert.Equal("""{"r":"ok"}""", Wire.ToJson(transcoder, "<r>ok</r>"));
+        }
     }
 
     private static long MeasureWarm(Action action)

@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+
 namespace System.Text.Xml.Packaging.Zip;
 
 /// <summary>
@@ -188,7 +190,7 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
         }
 
         if (_asyncWriter is not null)
-            WaitForAsyncWriter(_asyncWriter.FlushAsync());
+            _entryStream.Flush();
     }
 
     /// <summary>Asynchronously flushes buffered output to the underlying ZIP entry stream.</summary>
@@ -214,7 +216,7 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
 
         if (_asyncWriter is not null)
         {
-            WaitForAsyncWriter(_asyncWriter.CompleteAsync());
+            CompleteAsyncWriterSynchronously(_asyncWriter);
         }
         else
         {
@@ -243,7 +245,7 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
             await EnsureAsyncWriter().CompleteAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await _entryStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await _entryStream.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
         _completed = true;
     }
 
@@ -259,7 +261,7 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
                 {
                     if (_asyncWriter is not null)
                     {
-                        WaitForAsyncWriter(_asyncWriter.CompleteAsync());
+                        CompleteAsyncWriterSynchronously(_asyncWriter);
                     }
                     else
                     {
@@ -367,9 +369,25 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
         return writer;
     }
 
-    private static void WaitForAsyncWriter(ValueTask task)
+    private static void CompleteAsyncWriterSynchronously(Utf8XmlStreamWriter asyncWriter)
     {
-        if (!task.IsCompletedSuccessfully)
-            task.AsTask().GetAwaiter().GetResult();
+        // Utf8XmlStreamWriter.CompleteAsync() only validates well-formedness on its internal Utf8XmlWriter
+        // without staging or writing bytes to the stream, so it always completes synchronously.
+        ValueTask task = asyncWriter.CompleteAsync();
+        if (task.IsCompletedSuccessfully)
+            return;
+
+        if (task.IsFaulted)
+        {
+            Exception? ex = task.AsTask().Exception?.InnerException;
+            if (ex is not null)
+                ExceptionDispatchInfo.Throw(ex);
+        }
+
+        if (task.IsCanceled)
+            throw new OperationCanceledException();
+
+        throw new InvalidOperationException(
+            "Cannot synchronously complete an asynchronous XmlZipXmlPartWriter operation. Call CompleteAsync() or DisposeAsync() instead.");
     }
 }

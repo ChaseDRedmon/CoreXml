@@ -29,7 +29,7 @@ public sealed class XmlJsonTranscodeOptions
     /// <summary>Independent upper bound for input and output lengths in bytes. Defaults to 64 MiB.</summary>
     public long MaxDocumentBytes { get; init; } = 64L * 1024 * 1024;
 
-    internal int JsonDepth => MaxDepth * 4 + 4;
+    internal int JsonDepth => (int)Math.Clamp((long)MaxDepth * 4L + 4L, 1L, int.MaxValue);
 
     internal static XmlJsonTranscodeOptions Check(XmlJsonTranscodeOptions? options)
     {

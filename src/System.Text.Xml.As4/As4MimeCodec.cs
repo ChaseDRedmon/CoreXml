@@ -147,7 +147,7 @@ internal static class As4MimeCodec
 
         var readerOptions = new XmlMultipartReaderOptions
         {
-            MaxParts = checked(limits.MaxAttachments + 1),
+            MaxParts = (int)Math.Min(int.MaxValue, (long)limits.MaxAttachments + 1L),
             MaxHeaderBytes = limits.MaxHeaderBytes,
             MaxHeadersPerPart = 32,
             MaxPartBodyBytes = Math.Max(limits.MaxAttachmentBytes, limits.MaxEnvelopeBytes),
