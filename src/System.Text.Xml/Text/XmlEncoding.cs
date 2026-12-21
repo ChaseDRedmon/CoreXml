@@ -920,6 +920,34 @@ public static class XmlEncoding
             return withBom;
         }
 
+        if (!hasRewrite && detected is XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom)
+        {
+            ReadOnlySpan<byte> utf8Payload = hasUtf8Bom ? utf8Bytes[3..] : utf8Bytes;
+            int charCount = s_strictUtf8NoBom.GetCharCount(utf8Payload);
+            bool withBom = detected is XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndianWithBom;
+            bool bigEndian = detected is XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom;
+            int preambleLen = withBom ? 2 : 0;
+            byte[] encoded = new byte[preambleLen + checked(charCount * 2)];
+            if (withBom)
+            {
+                encoded[0] = bigEndian ? (byte)0xFE : (byte)0xFF;
+                encoded[1] = bigEndian ? (byte)0xFF : (byte)0xFE;
+            }
+            if (charCount > 0)
+            {
+                Span<char> chars = MemoryMarshal.Cast<byte, char>(encoded.AsSpan(preambleLen));
+                OperationStatus status = Utf8.ToUtf16(utf8Payload, chars, out _, out int charsWritten, replaceInvalidSequences: false);
+                if (status != OperationStatus.Done || charsWritten != charCount)
+                    throw new DecoderFallbackException("Invalid UTF-8 byte sequence.");
+                if (bigEndian == BitConverter.IsLittleEndian)
+                {
+                    Span<ushort> units = MemoryMarshal.Cast<byte, ushort>(encoded.AsSpan(preambleLen));
+                    BinaryPrimitives.ReverseEndianness(units, units);
+                }
+            }
+            return encoded;
+        }
+
         Encoding outEncoding = GetStrictEncoding(detected);
         ReadOnlySpan<byte> payloadUtf8 = hasUtf8Bom ? utf8Bytes[3..] : utf8Bytes;
         string text = s_strictUtf8NoBom.GetString(payloadUtf8);

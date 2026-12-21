@@ -69,7 +69,7 @@ public sealed class AndroidResourceXmlEditor
     {
         Document = document;
         _patcher = new XmlSpanPatcher(document);
-        _newline = LocalizationXmlHelper.DetectNewline(document);
+        _newline = document.DetectNewline();
     }
 
     /// <summary>Gets the underlying immutable <see cref="XmlTriviaDocument"/>.</summary>
@@ -312,7 +312,7 @@ public sealed class AndroidResourceXmlEditor
 
         XmlTriviaElement? anchor = LocalizationXmlHelper.FindLastChildElement(Document.Root)
             ?? throw new InvalidOperationException("Cannot insert into an empty <resources> element.");
-        string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
+        string indent = _newline + anchor.DetectLeadingIndent("    ", requireLineBreak: true);
         string payload = escape ? EscapeAndroidString(text) : text;
         _patcher.InsertElementAfter(anchor, writer =>
         {

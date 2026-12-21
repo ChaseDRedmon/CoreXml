@@ -54,7 +54,7 @@ public sealed class MsBuildProjectEditor
 
         Document = document;
         _patcher = new XmlSpanPatcher(document);
-        _newline = BuildToolsXmlHelper.DetectNewline(document);
+        _newline = document.DetectNewline();
     }
 
     /// <summary>Gets the underlying immutable <see cref="XmlTriviaDocument"/>.</summary>
@@ -268,7 +268,7 @@ public sealed class MsBuildProjectEditor
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(targetGroup);
             if (anchor is not null)
             {
-                string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
+                string indent = _newline + anchor.DetectLeadingIndent("    ", requireLineBreak: true);
                 _patcher.InsertElementAfter(anchor, writer =>
                 {
                     BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -301,7 +301,7 @@ public sealed class MsBuildProjectEditor
             throw new InvalidOperationException("Cannot insert a property into an empty <Project> element.");
         }
 
-        string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
+        string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         _patcher.InsertElementAfter(rootAnchor, writer =>
         {
@@ -487,7 +487,7 @@ public sealed class MsBuildProjectEditor
             if (string.Equals(existing[i].ParentCondition, condition, StringComparison.Ordinal))
             {
                 XmlTriviaElement anchor = existing[i].Element;
-                string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
+                string indent = _newline + anchor.DetectLeadingIndent("    ", requireLineBreak: true);
                 _patcher.InsertElementAfter(anchor, writer =>
                 {
                     BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -503,7 +503,7 @@ public sealed class MsBuildProjectEditor
             XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(targetGroup);
             if (anchor is not null)
             {
-                string indent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(anchor, _newline, "    ");
+                string indent = _newline + anchor.DetectLeadingIndent("    ", requireLineBreak: true);
                 _patcher.InsertElementAfter(anchor, writer =>
                 {
                     BuildToolsXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
@@ -522,7 +522,7 @@ public sealed class MsBuildProjectEditor
             throw new InvalidOperationException("Cannot insert an item into an empty <Project> element.");
         }
 
-        string groupIndent = BuildToolsXmlHelper.DetectLeadingLineBreakAndIndent(rootAnchor, _newline, "  ");
+        string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         _patcher.InsertElementAfter(rootAnchor, writer =>
         {

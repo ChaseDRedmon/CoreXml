@@ -177,7 +177,7 @@ public static class ResxSafeReader
         ResxEntryKind kind = ValidateTypeAttribute(name, metadata.GetAttribute("type")?.DecodedValue, options);
         if (kind == ResxEntryKind.FileRef)
         {
-            string value = LocalizationXmlHelper.FindChildByLocalName(metadata, "value")?.GetInnerText() ?? string.Empty;
+            string value = metadata.ElementByLocalName("value")?.GetInnerText() ?? string.Empty;
             _ = ParseAndValidateFileRef(name, value, options.RepositoryRoot, options.CheckFilesystemSymlinks);
         }
     }
@@ -341,7 +341,7 @@ public static class ResxSafeReader
             return;
         }
 
-        string value = (LocalizationXmlHelper.FindChildByLocalName(header, "value")?.GetInnerText() ?? string.Empty).Trim();
+        string value = (header.ElementByLocalName("value")?.GetInnerText() ?? string.Empty).Trim();
         if (!string.Equals(value, ResxMimeType, StringComparison.OrdinalIgnoreCase))
         {
             throw new ResxSecurityException(
@@ -368,9 +368,9 @@ public static class ResxSafeReader
         string? typeAttr = data.GetAttribute("type")?.DecodedValue;
         ResxEntryKind kind = ValidateTypeAttribute(name, typeAttr, options);
 
-        XmlTriviaElement? valueElem = LocalizationXmlHelper.FindChildByLocalName(data, "value");
+        XmlTriviaElement? valueElem = data.ElementByLocalName("value");
         string value = valueElem?.GetInnerText() ?? string.Empty;
-        string? comment = LocalizationXmlHelper.FindChildByLocalName(data, "comment")?.GetInnerText();
+        string? comment = data.ElementByLocalName("comment")?.GetInnerText();
         bool preserveWs = LocalizationXmlHelper.IsXmlSpacePreserve(data);
 
         ResxFileRef? fileRef = null;

@@ -24,8 +24,6 @@ public static class As4GzipCodec
     private const int MaxHeaderFieldBytes = 16 * 1024;
     private const int ChunkSize = 32 * 1024;
 
-    private static readonly uint[] s_crcTable = BuildCrc32Table();
-
     /// <summary>Compresses <paramref name="input"/> into a single RFC 1952 GZip member.</summary>
     public static byte[] Compress(ReadOnlySpan<byte> input, int maxOutputBytes, CompressionLevel compressionLevel = CompressionLevel.Fastest)
     {
@@ -36,7 +34,7 @@ public static class As4GzipCodec
             zeroBuffersOnDispose: true,
             maxBytes: maxOutputBytes);
         using Stream outStream = pooled.AsWriteStream(leaveOpen: true);
-        uint crc = ComputeCrc32(0, input);
+        uint crc = As4Crc32.Update(0, input);
         uint isize = unchecked((uint)input.Length);
 
         try
@@ -84,7 +82,7 @@ public static class As4GzipCodec
                     int read;
                     while ((read = await input.ReadAsync(buffer.AsMemory(0, ChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
                     {
-                        crc = ComputeCrc32(crc, buffer.AsSpan(0, read));
+                        crc = As4Crc32.Update(crc, buffer.AsSpan(0, read));
                         isize = unchecked(isize + (uint)read);
                         await deflate.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                     }
@@ -179,7 +177,7 @@ public static class As4GzipCodec
                     long compressedSoFar = headerBytes + tail.TotalBytesReadFromUnderlying;
                     CheckCompressionRatio(totalOut, compressedSoFar, maxCompressionRatio);
 
-                    crc = ComputeCrc32(crc, outBuf.AsSpan(0, read));
+                    crc = As4Crc32.Update(crc, outBuf.AsSpan(0, read));
                     output.Write(outBuf, 0, read);
                 }
             }
@@ -228,7 +226,7 @@ public static class As4GzipCodec
                     long compressedSoFar = headerBytes + tail.TotalBytesReadFromUnderlying;
                     CheckCompressionRatio(totalOut, compressedSoFar, maxCompressionRatio);
 
-                    crc = ComputeCrc32(crc, outBuf.AsSpan(0, read));
+                    crc = As4Crc32.Update(crc, outBuf.AsSpan(0, read));
                     await output.WriteAsync(outBuf.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -416,28 +414,6 @@ public static class As4GzipCodec
                 return i;
         }
         throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_HEADER_FIELD_TOO_LARGE");
-    }
-
-    private static uint[] BuildCrc32Table()
-    {
-        var table = new uint[256];
-        for (uint i = 0; i < 256; i++)
-        {
-            uint c = i;
-            for (int k = 0; k < 8; k++)
-                c = (c & 1) != 0 ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
-            table[i] = c;
-        }
-        return table;
-    }
-
-    private static uint ComputeCrc32(uint previous, ReadOnlySpan<byte> data)
-    {
-        uint crc = ~previous;
-        uint[] table = s_crcTable;
-        for (int i = 0; i < data.Length; i++)
-            crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
-        return ~crc;
     }
 
     /// <summary>

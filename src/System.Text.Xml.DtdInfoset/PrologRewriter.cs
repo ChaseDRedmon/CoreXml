@@ -57,7 +57,7 @@ internal static class PrologRewriter
                     }
 
                     return new RewriteResult<Stream>(
-                        new PrefixChainStream(buffer, filled, stream),
+                        new XmlPrefixedReadStream(buffer, 0, filled, stream, leaveOpen: true),
                         IsStandaloneYes: false,
                         WrappedExternalDoctype: null,
                         OwnsInput: true);
@@ -110,7 +110,7 @@ internal static class PrologRewriter
                     }
 
                     return new RewriteResult<Stream>(
-                        new PrefixChainStream(buffer, filled, stream),
+                        new XmlPrefixedReadStream(buffer, 0, filled, stream, leaveOpen: true),
                         IsStandaloneYes: false,
                         WrappedExternalDoctype: null,
                         OwnsInput: true);
@@ -302,7 +302,7 @@ internal static class PrologRewriter
         if (plan.ReplacementBytes is null)
         {
             return new RewriteResult<Stream>(
-                new PrefixChainStream(buffer, filled, stream),
+                new XmlPrefixedReadStream(buffer, 0, filled, stream, leaveOpen: true),
                 plan.IsStandaloneYes,
                 plan.WrappedExternalDoctype,
                 OwnsInput: true);
@@ -315,7 +315,7 @@ internal static class PrologRewriter
         replacement.CopyTo(combined.AsSpan(plan.ReplaceStart));
         buffer.AsSpan(plan.ReplaceEnd, filled - plan.ReplaceEnd).CopyTo(combined.AsSpan(plan.ReplaceStart + replacement.Length));
         return new RewriteResult<Stream>(
-            new PrefixChainStream(combined, combinedLen, stream),
+            new XmlPrefixedReadStream(combined, 0, combinedLen, stream, leaveOpen: true),
             plan.IsStandaloneYes,
             plan.WrappedExternalDoctype,
             OwnsInput: true);
@@ -1464,57 +1464,6 @@ internal static class PrologRewriter
         }
 
         return span[valueStart..pos].SequenceEqual("yes".AsSpan());
-    }
-
-    private sealed class PrefixChainStream(byte[] prefix, int prefixLength, Stream tail) : Stream
-    {
-        private int _prefixOffset;
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
-        public override int Read(Span<byte> buffer)
-        {
-            if (_prefixOffset < prefixLength)
-            {
-                int copy = Math.Min(buffer.Length, prefixLength - _prefixOffset);
-                prefix.AsSpan(_prefixOffset, copy).CopyTo(buffer);
-                _prefixOffset += copy;
-                return copy;
-            }
-
-            return tail.Read(buffer);
-        }
-
-        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            await ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            if (_prefixOffset < prefixLength)
-            {
-                int copy = Math.Min(buffer.Length, prefixLength - _prefixOffset);
-                prefix.AsSpan(_prefixOffset, copy).CopyTo(buffer.Span);
-                _prefixOffset += copy;
-                return new ValueTask<int>(copy);
-            }
-
-            return tail.ReadAsync(buffer, cancellationToken);
-        }
-
-        public override void Flush() { }
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private sealed class PrefixChainTextReader(char[] prefix, int prefixLength, TextReader tail) : TextReader
