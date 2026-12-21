@@ -195,7 +195,8 @@ internal static class XmlCatalogParser
         int nextCatalogDepth)
     {
         var stream = new TokenStream(utf8Xml, state.Options, catalogUri);
-        var ns = new Utf8XmlNamespaceResolver();
+        using var ns = new Utf8XmlNamespaceResolver();
+        using var startTag = new Utf8XmlStartTag();
         var builder = new CatalogBuilder();
 
         while (stream.MoveNext() && stream.Reader.TokenType != XmlTokenType.StartElement)
@@ -212,12 +213,9 @@ internal static class XmlCatalogParser
                 catalogUri);
         }
 
-        ReadOnlySpan<byte> rootPrefix = stream.Reader.PrefixSpan;
-        ReadOnlySpan<byte> rootLocal = stream.Reader.LocalNameSpan;
-        ns.PushScope();
-        ReadAttributesAndAdvance(ref stream, ns);
-
-        if (!IsCatalogElement(rootPrefix, rootLocal, "catalog"u8, ns))
+        ReadStartTag(ref stream, startTag, ns);
+        if (!startTag.ElementLocalNameUtf8.SequenceEqual("catalog"u8) ||
+            !startTag.ElementNamespaceUriUtf8.SequenceEqual(CatalogNsUtf8))
         {
             throw XmlCatalogPathGuard.CreateException(
                 state.Options,
@@ -231,7 +229,7 @@ internal static class XmlCatalogParser
         string rootBase = ResolveScopeBase(catalogUri, stream.XmlBase);
         var rootScope = new Scope(rootPrefer, rootBase);
 
-        ParseChildren(ref stream, ns, builder, state, rootScope, catalogUri, delegationDepth, nextCatalogDepth);
+        ParseChildren(ref stream, startTag, ns, builder, state, rootScope, catalogUri, delegationDepth, nextCatalogDepth);
         ns.PopScope();
 
         XmlCatalog compiled = BuildCatalog(builder, rootBase, rootPrefer, state.Options);
@@ -242,6 +240,7 @@ internal static class XmlCatalogParser
 
     private static void ParseChildren(
         ref TokenStream stream,
+        Utf8XmlStartTag startTag,
         Utf8XmlNamespaceResolver ns,
         CatalogBuilder builder,
         CompileState state,
@@ -264,21 +263,16 @@ internal static class XmlCatalogParser
                 continue;
             }
 
-            ReadOnlySpan<byte> elemPrefix = stream.Reader.PrefixSpan;
-            ReadOnlySpan<byte> elemLocal = stream.Reader.LocalNameSpan;
-
-            if (!IsCatalogNamespace(elemPrefix, ns))
+            // Stage and declare all xmlns bindings BEFORE evaluating the element's resolved namespace.
+            ReadStartTag(ref stream, startTag, ns);
+            if (!startTag.ElementNamespaceUriUtf8.SequenceEqual(CatalogNsUtf8))
             {
-                ns.PushScope();
-                ReadAttributesAndAdvance(ref stream, ns);
                 SkipElementBody(ref stream);
                 ns.PopScope();
                 continue;
             }
 
-            string localName = DecodeCatalogElementName(elemLocal);
-            ns.PushScope();
-            ReadAttributesAndAdvance(ref stream, ns);
+            string localName = DecodeCatalogElementName(startTag.ElementLocalNameUtf8);
 
             if (string.Equals(localName, "group", StringComparison.Ordinal))
             {
@@ -286,7 +280,7 @@ internal static class XmlCatalogParser
                 string groupBase = stream.XmlBase is not null
                     ? XmlCatalogIdentifier.ResolveBaseUri(scope.BaseUri, stream.XmlBase)
                     : scope.BaseUri;
-                ParseChildren(ref stream, ns, builder, state, new Scope(groupPrefer, groupBase), catalogUri, delegationDepth, nextCatalogDepth);
+                ParseChildren(ref stream, startTag, ns, builder, state, new Scope(groupPrefer, groupBase), catalogUri, delegationDepth, nextCatalogDepth);
                 ns.PopScope();
                 continue;
             }
@@ -653,10 +647,12 @@ internal static class XmlCatalogParser
         return XmlCatalogIdentifier.ResolveBaseUri(dirBase, xmlBase);
     }
 
-    private static void ReadAttributesAndAdvance(ref TokenStream stream, Utf8XmlNamespaceResolver ns)
+    private static void ReadStartTag(ref TokenStream stream, Utf8XmlStartTag startTag, Utf8XmlNamespaceResolver ns)
     {
         stream.Attrs.Clear();
         stream.XmlBase = null;
+        startTag.SetElement(in stream.Reader);
+        ns.PushScope();
 
         while (stream.MoveNext() && stream.Reader.TokenType == XmlTokenType.Attribute)
         {
@@ -680,14 +676,29 @@ internal static class XmlCatalogParser
                         ex);
                 }
             }
-            else if (prefixUtf8.SequenceEqual("xml"u8) && localUtf8.SequenceEqual("base"u8))
+            else
             {
-                stream.XmlBase = stream.Reader.GetString();
+                startTag.AddAttribute(in stream.Reader, skipNamespaceDeclarations: true);
+                if (prefixUtf8.SequenceEqual("xml"u8) && localUtf8.SequenceEqual("base"u8))
+                {
+                    stream.XmlBase = stream.Reader.GetString();
+                }
+                else if (prefixUtf8.IsEmpty)
+                {
+                    stream.Attrs.Set(localUtf8, ref stream.Reader);
+                }
             }
-            else if (prefixUtf8.IsEmpty)
-            {
-                stream.Attrs.Set(localUtf8, ref stream.Reader);
-            }
+        }
+
+        if (!startTag.TryResolveNamespaces(ns, out ReadOnlySpan<byte> unboundPrefix))
+        {
+            string prefix = Encoding.UTF8.GetString(unboundPrefix);
+            throw XmlCatalogPathGuard.CreateException(
+                stream.Options,
+                XmlCatalogFailureKind.SyntaxError,
+                "Undeclared XML namespace prefix in catalog document.",
+                $"Undeclared XML namespace prefix '{prefix}' in catalog '{stream.CatalogUri}'.",
+                stream.CatalogUri);
         }
     }
 
@@ -702,18 +713,6 @@ internal static class XmlCatalogParser
                 depth--;
             stream.MoveNext();
         }
-    }
-
-    private static bool IsCatalogElement(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> local, ReadOnlySpan<byte> expectedLocal, Utf8XmlNamespaceResolver ns) =>
-        local.SequenceEqual(expectedLocal) && IsCatalogNamespace(prefix, ns);
-
-    private static bool IsCatalogNamespace(ReadOnlySpan<byte> prefix, Utf8XmlNamespaceResolver ns)
-    {
-        // Note: per OASIS XML Catalogs 1.1, catalog elements must be in urn:oasis:names:tc:entity:xmlns:xml:catalog.
-        if (ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uriUtf8))
-            return uriUtf8.SequenceEqual(CatalogNsUtf8);
-
-        return false;
     }
 
     private static string DecodeCatalogElementName(ReadOnlySpan<byte> localUtf8) => localUtf8.Length switch
