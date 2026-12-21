@@ -6,6 +6,8 @@ namespace System.Text.Xml.Packaging.Zip;
 
 internal static class ZipPathValidator
 {
+    private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     private static readonly SearchValues<char> s_controlOrBackslash =
         SearchValues.Create("\0\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x7F\\");
 
@@ -147,45 +149,55 @@ internal static class ZipPathValidator
 
     private static string NormalizePercentEncodedUtf8(string value, string originalPath)
     {
-        byte[] buffer = new byte[value.Length * 3];
-        int written = 0;
-        int i = 0;
-        while (i < value.Length)
-        {
-            char c = value[i];
-            if (c == '%')
-            {
-                if (i + 2 >= value.Length || !TryHex(value[i + 1], out int hi) || !TryHex(value[i + 2], out int lo))
-                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "OPC part path contains malformed percent-encoding.", originalPath);
-
-                byte decoded = (byte)((hi << 4) | lo);
-                if (decoded < 0x20 || decoded == 0x7F || decoded == (byte)'\\' || decoded == (byte)'/')
-                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "OPC part path contains forbidden percent-encoded character.", originalPath);
-
-                buffer[written++] = decoded;
-                i += 3;
-            }
-            else if (c < 0x80)
-            {
-                buffer[written++] = (byte)c;
-                i++;
-            }
-            else
-            {
-                int charLen = char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]) ? 2 : 1;
-                written += Encoding.UTF8.GetBytes(value.AsSpan(i, charLen), buffer.AsSpan(written));
-                i += charLen;
-            }
-        }
-
+        int maxBytes = checked(value.Length * 3);
+        byte[]? rented = maxBytes > 512 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
+        Span<byte> stackBuf = stackalloc byte[512];
+        Span<byte> buffer = rented is not null ? rented.AsSpan(0, maxBytes) : stackBuf[..maxBytes];
         try
         {
-            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true)
-                .GetString(buffer.AsSpan(0, written));
+            int written = 0;
+            int i = 0;
+            while (i < value.Length)
+            {
+                char c = value[i];
+                if (c == '%')
+                {
+                    if (i + 2 >= value.Length || !TryHex(value[i + 1], out int hi) || !TryHex(value[i + 2], out int lo))
+                        throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "OPC part path contains malformed percent-encoding.", originalPath);
+
+                    byte decoded = (byte)((hi << 4) | lo);
+                    if (decoded < 0x20 || decoded == 0x7F || decoded == (byte)'\\' || decoded == (byte)'/')
+                        throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "OPC part path contains forbidden percent-encoded character.", originalPath);
+
+                    buffer[written++] = decoded;
+                    i += 3;
+                }
+                else if (c < 0x80)
+                {
+                    buffer[written++] = (byte)c;
+                    i++;
+                }
+                else
+                {
+                    int charLen = char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]) ? 2 : 1;
+                    written += Encoding.UTF8.GetBytes(value.AsSpan(i, charLen), buffer[written..]);
+                    i += charLen;
+                }
+            }
+
+            try
+            {
+                return s_strictUtf8.GetString(buffer[..written]);
+            }
+            catch (DecoderFallbackException ex)
+            {
+                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "OPC part path contains invalid UTF-8 percent-encoding.", originalPath, ex);
+            }
         }
-        catch (DecoderFallbackException ex)
+        finally
         {
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "OPC part path contains invalid UTF-8 percent-encoding.", originalPath, ex);
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

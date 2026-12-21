@@ -232,8 +232,19 @@ internal static class S1000DIdentifierHelpers
         return input;
     }
 
+    internal static string ToUpperAscii(ReadOnlySpan<char> span)
+    {
+        Span<char> buf = stackalloc char[span.Length];
+        for (int i = 0; i < span.Length; i++)
+        {
+            char c = span[i];
+            buf[i] = c is >= 'a' and <= 'z' ? (char)(c - 32) : c;
+        }
+        return new string(buf);
+    }
+
     internal static bool TryParseSuffixes(
-        string suffixPart,
+        ReadOnlySpan<char> suffixPart,
         out string? issueNumber,
         out string? inWork,
         out string? langIso,
@@ -244,31 +255,36 @@ internal static class S1000DIdentifierHelpers
         langIso = null;
         countryIso = null;
 
-        if (suffixPart.Length == 0)
+        if (suffixPart.IsEmpty)
             return true;
 
-        string[] groups = suffixPart.Split('_');
-        if (groups.Length > 2)
+        Span<Range> groupRanges = stackalloc Range[3];
+        int groupCount = suffixPart.Split(groupRanges, '_');
+        if (groupCount > 2)
             return false;
 
+        Span<Range> partRanges = stackalloc Range[3];
         int index = 0;
-        if (index < groups.Length)
+        if (index < groupCount)
         {
-            string[] parts = groups[index].Split('-');
-            if (parts.Length != 2)
+            ReadOnlySpan<char> group = suffixPart[groupRanges[index]];
+            int partCount = group.Split(partRanges, '-');
+            if (partCount != 2)
                 return false;
 
-            if (IsIssueNumber(parts[0]) && IsAsciiDigits(parts[1], 2, 2))
+            ReadOnlySpan<char> p0 = group[partRanges[0]];
+            ReadOnlySpan<char> p1 = group[partRanges[1]];
+            if (IsIssueNumber(p0) && IsAsciiDigits(p1, 2, 2))
             {
-                issueNumber = parts[0];
-                inWork = parts[1];
+                issueNumber = p0.ToString();
+                inWork = p1.ToString();
                 index++;
             }
-            else if (IsAsciiLetters(parts[0], 2, 3) && IsAsciiLetters(parts[1], 2, 2))
+            else if (IsAsciiLetters(p0, 2, 3) && IsAsciiLetters(p1, 2, 2))
             {
-                langIso = parts[0].ToUpperInvariant();
-                countryIso = parts[1].ToUpperInvariant();
-                return groups.Length == 1;
+                langIso = ToUpperAscii(p0);
+                countryIso = ToUpperAscii(p1);
+                return groupCount == 1;
             }
             else
             {
@@ -276,14 +292,20 @@ internal static class S1000DIdentifierHelpers
             }
         }
 
-        if (index < groups.Length)
+        if (index < groupCount)
         {
-            string[] parts = groups[index].Split('-');
-            if (parts.Length != 2 || !IsAsciiLetters(parts[0], 2, 3) || !IsAsciiLetters(parts[1], 2, 2))
+            ReadOnlySpan<char> group = suffixPart[groupRanges[index]];
+            int partCount = group.Split(partRanges, '-');
+            if (partCount != 2)
                 return false;
 
-            langIso = parts[0].ToUpperInvariant();
-            countryIso = parts[1].ToUpperInvariant();
+            ReadOnlySpan<char> p0 = group[partRanges[0]];
+            ReadOnlySpan<char> p1 = group[partRanges[1]];
+            if (!IsAsciiLetters(p0, 2, 3) || !IsAsciiLetters(p1, 2, 2))
+                return false;
+
+            langIso = ToUpperAscii(p0);
+            countryIso = ToUpperAscii(p1);
         }
 
         return true;
@@ -322,31 +344,31 @@ public static class DmcParser
         if (!raw.StartsWith("DMC-", StringComparison.Ordinal))
             return false;
 
-        string normalized = raw.ToString();
-        int underscore = normalized.IndexOf('_', StringComparison.Ordinal);
-        string mainPart = underscore >= 0 ? normalized[..underscore] : normalized;
-        string suffixPart = underscore >= 0 ? normalized[(underscore + 1)..] : string.Empty;
+        int underscore = raw.IndexOf('_');
+        ReadOnlySpan<char> mainPart = underscore >= 0 ? raw[..underscore] : raw;
+        ReadOnlySpan<char> suffixPart = underscore >= 0 ? raw[(underscore + 1)..] : [];
 
-        string[] tokens = mainPart.Split('-');
-        if (tokens.Length is not (9 or 10))
+        Span<Range> tokenRanges = stackalloc Range[11];
+        int tokenCount = mainPart.Split(tokenRanges, '-');
+        if (tokenCount is not (9 or 10))
             return false;
 
-        string mic = tokens[1];
-        string sdc = tokens[2];
-        string sc = tokens[3];
-        string sub = tokens[4];
-        string assy = tokens[5];
-        string disassy = tokens[6];
-        string info = tokens[7];
-        string ilc = tokens[8];
+        ReadOnlySpan<char> mic = mainPart[tokenRanges[1]];
+        ReadOnlySpan<char> sdc = mainPart[tokenRanges[2]];
+        ReadOnlySpan<char> sc = mainPart[tokenRanges[3]];
+        ReadOnlySpan<char> sub = mainPart[tokenRanges[4]];
+        ReadOnlySpan<char> assy = mainPart[tokenRanges[5]];
+        ReadOnlySpan<char> disassy = mainPart[tokenRanges[6]];
+        ReadOnlySpan<char> info = mainPart[tokenRanges[7]];
+        ReadOnlySpan<char> ilc = mainPart[tokenRanges[8]];
 
         if (!S1000DIdentifierHelpers.IsAsciiUpperAlnum(mic, 2, 14) ||
             !S1000DIdentifierHelpers.IsAsciiUpperAlnum(sdc, 1, 4) ||
             !S1000DIdentifierHelpers.IsAsciiUpperAlnum(sc, 2, 3) ||
             sub.Length != 2 || !S1000DIdentifierHelpers.IsAsciiUpperAlnum(sub, 2, 2) ||
             (assy.Length != 2 && assy.Length != 4) || !S1000DIdentifierHelpers.IsAsciiUpperAlnum(assy, 2, 4) ||
-            disassy.Length is < 3 or > 5 || !S1000DIdentifierHelpers.IsAsciiDigits(disassy.AsSpan(0, 2), 2, 2) ||
-            !S1000DIdentifierHelpers.IsAsciiUpperAlnum(disassy.AsSpan(2), 1, 3) ||
+            disassy.Length is < 3 or > 5 || !S1000DIdentifierHelpers.IsAsciiDigits(disassy[..2], 2, 2) ||
+            !S1000DIdentifierHelpers.IsAsciiUpperAlnum(disassy[2..], 1, 3) ||
             info.Length != 4 || !S1000DIdentifierHelpers.IsAsciiUpperAlnum(info, 4, 4) ||
             ilc.Length != 1 || ilc[0] is < 'A' or > 'D')
         {
@@ -355,18 +377,18 @@ public static class DmcParser
 
         string? learnCode = null;
         string? learnEventCode = null;
-        if (tokens.Length == 10)
+        if (tokenCount == 10)
         {
-            string learn = tokens[9];
+            ReadOnlySpan<char> learn = mainPart[tokenRanges[9]];
             if (learn.Length != 4 ||
-                !S1000DIdentifierHelpers.IsAsciiUpperAlnum(learn.AsSpan(0, 3), 3, 3) ||
+                !S1000DIdentifierHelpers.IsAsciiUpperAlnum(learn[..3], 3, 3) ||
                 learn[3] is < 'A' or > 'Z')
             {
                 return false;
             }
 
-            learnCode = learn[..3];
-            learnEventCode = learn[3..];
+            learnCode = learn[..3].ToString();
+            learnEventCode = learn[3..].ToString();
         }
 
         if (!S1000DIdentifierHelpers.TryParseSuffixes(
@@ -380,17 +402,17 @@ public static class DmcParser
         }
 
         result = new DmcCode(
-            mic,
-            sdc,
-            sc,
-            sub[..1],
-            sub[1..],
-            assy,
-            disassy[..2],
-            disassy[2..],
-            info[..3],
-            info[3..],
-            ilc,
+            mic.ToString(),
+            sdc.ToString(),
+            sc.ToString(),
+            sub[..1].ToString(),
+            sub[1..].ToString(),
+            assy.ToString(),
+            disassy[..2].ToString(),
+            disassy[2..].ToString(),
+            info[..3].ToString(),
+            info[3..].ToString(),
+            ilc.ToString(),
             learnCode,
             learnEventCode,
             issueNumber,
@@ -481,19 +503,24 @@ public static class PmcParser
         if (!raw.StartsWith("PMC-", StringComparison.Ordinal))
             return false;
 
-        string normalized = raw.ToString();
-        int underscore = normalized.IndexOf('_', StringComparison.Ordinal);
-        string mainPart = underscore >= 0 ? normalized[..underscore] : normalized;
-        string suffixPart = underscore >= 0 ? normalized[(underscore + 1)..] : string.Empty;
+        int underscore = raw.IndexOf('_');
+        ReadOnlySpan<char> mainPart = underscore >= 0 ? raw[..underscore] : raw;
+        ReadOnlySpan<char> suffixPart = underscore >= 0 ? raw[(underscore + 1)..] : [];
 
-        string[] tokens = mainPart.Split('-');
-        if (tokens.Length != 5)
+        Span<Range> tokenRanges = stackalloc Range[6];
+        int tokenCount = mainPart.Split(tokenRanges, '-');
+        if (tokenCount != 5)
             return false;
 
-        if (!S1000DIdentifierHelpers.IsAsciiUpperAlnum(tokens[1], 2, 14) ||
-            !S1000DIdentifierHelpers.IsAsciiUpperAlnum(tokens[2], 5, 5) ||
-            !S1000DIdentifierHelpers.IsAsciiUpperAlnum(tokens[3], 5, 5) ||
-            !S1000DIdentifierHelpers.IsAsciiDigits(tokens[4], 2, 2))
+        ReadOnlySpan<char> mic = mainPart[tokenRanges[1]];
+        ReadOnlySpan<char> issuer = mainPart[tokenRanges[2]];
+        ReadOnlySpan<char> number = mainPart[tokenRanges[3]];
+        ReadOnlySpan<char> volume = mainPart[tokenRanges[4]];
+
+        if (!S1000DIdentifierHelpers.IsAsciiUpperAlnum(mic, 2, 14) ||
+            !S1000DIdentifierHelpers.IsAsciiUpperAlnum(issuer, 5, 5) ||
+            !S1000DIdentifierHelpers.IsAsciiUpperAlnum(number, 5, 5) ||
+            !S1000DIdentifierHelpers.IsAsciiDigits(volume, 2, 2))
         {
             return false;
         }
@@ -508,7 +535,7 @@ public static class PmcParser
             return false;
         }
 
-        result = new PmcCode(tokens[1], tokens[2], tokens[3], tokens[4], issueNumber, inWork, langIso, countryIso);
+        result = new PmcCode(mic.ToString(), issuer.ToString(), number.ToString(), volume.ToString(), issueNumber, inWork, langIso, countryIso);
         return true;
     }
 
@@ -578,45 +605,47 @@ public static class IcnParser
         if (S1000DIdentifierHelpers.HasForbiddenChars(raw) || !raw.StartsWith("ICN-", StringComparison.Ordinal))
             return false;
 
-        string? extension = null;
+        ReadOnlySpan<char> extensionSpan = default;
+        bool hasExtension = false;
         int dotIndex = raw.LastIndexOf('.');
         if (dotIndex >= 0)
         {
             if (!allowFileExtension)
                 return false;
-            ReadOnlySpan<char> extSpan = raw[(dotIndex + 1)..];
-            if (!S1000DIdentifierHelpers.IsAsciiUpperAlnum(extSpan, 1, 8) &&
-                !S1000DIdentifierHelpers.IsAsciiLetters(extSpan, 1, 8))
+            extensionSpan = raw[(dotIndex + 1)..];
+            if (!S1000DIdentifierHelpers.IsAsciiUpperAlnum(extensionSpan, 1, 8) &&
+                !S1000DIdentifierHelpers.IsAsciiLetters(extensionSpan, 1, 8))
             {
                 return false;
             }
 
-            extension = extSpan.ToString().ToUpperInvariant();
+            hasExtension = true;
             raw = raw[..dotIndex];
         }
 
-        string[] tokens = raw.ToString().Split('-');
-        return tokens.Length switch
+        Span<Range> tokenRanges = stackalloc Range[11];
+        int tokenCount = raw.Split(tokenRanges, '-');
+        return tokenCount switch
         {
-            10 => TryParseModelBased(tokens, extension, out result),
-            7 => TryParseCageVariant(tokens, extension, out result),
-            5 => TryParseCageCompact(tokens, extension, out result),
+            10 => TryParseModelBased(raw, tokenRanges, hasExtension, extensionSpan, out result),
+            7 => TryParseCageVariant(raw, tokenRanges, hasExtension, extensionSpan, out result),
+            5 => TryParseCageCompact(raw, tokenRanges, hasExtension, extensionSpan, out result),
             _ => false,
         };
     }
 
-    private static bool TryParseModelBased(string[] tokens, string? extension, out IcnCode? result)
+    private static bool TryParseModelBased(ReadOnlySpan<char> raw, ReadOnlySpan<Range> tokens, bool hasExtension, ReadOnlySpan<char> extensionSpan, out IcnCode? result)
     {
         result = null;
-        string mic = tokens[1];
-        string sdc = tokens[2];
-        string sns = tokens[3];
-        string orig = tokens[4];
-        string cage = tokens[5];
-        string unique = tokens[6];
-        string variant = tokens[7];
-        string issue = tokens[8];
-        string security = tokens[9];
+        ReadOnlySpan<char> mic = raw[tokens[1]];
+        ReadOnlySpan<char> sdc = raw[tokens[2]];
+        ReadOnlySpan<char> sns = raw[tokens[3]];
+        ReadOnlySpan<char> orig = raw[tokens[4]];
+        ReadOnlySpan<char> cage = raw[tokens[5]];
+        ReadOnlySpan<char> unique = raw[tokens[6]];
+        ReadOnlySpan<char> variant = raw[tokens[7]];
+        ReadOnlySpan<char> issue = raw[tokens[8]];
+        ReadOnlySpan<char> security = raw[tokens[9]];
 
         if (!S1000DIdentifierHelpers.IsAsciiUpperAlnum(mic, 2, 14) ||
             !S1000DIdentifierHelpers.IsAsciiUpperAlnum(sdc, 1, 4) ||
@@ -631,19 +660,20 @@ public static class IcnParser
             return false;
         }
 
-        result = new IcnCode(false, mic, sdc, sns, orig, cage, unique, variant, issue, security, extension);
+        string? extension = hasExtension ? S1000DIdentifierHelpers.ToUpperAscii(extensionSpan) : null;
+        result = new IcnCode(false, mic.ToString(), sdc.ToString(), sns.ToString(), orig.ToString(), cage.ToString(), unique.ToString(), variant.ToString(), issue.ToString(), security.ToString(), extension);
         return true;
     }
 
-    private static bool TryParseCageVariant(string[] tokens, string? extension, out IcnCode? result)
+    private static bool TryParseCageVariant(ReadOnlySpan<char> raw, ReadOnlySpan<Range> tokens, bool hasExtension, ReadOnlySpan<char> extensionSpan, out IcnCode? result)
     {
         result = null;
-        string cage = tokens[1];
-        string orig = tokens[2];
-        string unique = tokens[3];
-        string variant = tokens[4];
-        string issue = tokens[5];
-        string security = tokens[6];
+        ReadOnlySpan<char> cage = raw[tokens[1]];
+        ReadOnlySpan<char> orig = raw[tokens[2]];
+        ReadOnlySpan<char> unique = raw[tokens[3]];
+        ReadOnlySpan<char> variant = raw[tokens[4]];
+        ReadOnlySpan<char> issue = raw[tokens[5]];
+        ReadOnlySpan<char> security = raw[tokens[6]];
 
         if (!S1000DIdentifierHelpers.IsAsciiUpperAlnum(cage, 5, 5) ||
             !S1000DIdentifierHelpers.IsAsciiUpperAlnum(orig, 1, 1) ||
@@ -655,17 +685,18 @@ public static class IcnParser
             return false;
         }
 
-        result = new IcnCode(true, null, null, null, orig, cage, unique, variant, issue, security, extension);
+        string? extension = hasExtension ? S1000DIdentifierHelpers.ToUpperAscii(extensionSpan) : null;
+        result = new IcnCode(true, null, null, null, orig.ToString(), cage.ToString(), unique.ToString(), variant.ToString(), issue.ToString(), security.ToString(), extension);
         return true;
     }
 
-    private static bool TryParseCageCompact(string[] tokens, string? extension, out IcnCode? result)
+    private static bool TryParseCageCompact(ReadOnlySpan<char> raw, ReadOnlySpan<Range> tokens, bool hasExtension, ReadOnlySpan<char> extensionSpan, out IcnCode? result)
     {
         result = null;
-        string cage = tokens[1];
-        string unique = tokens[2];
-        string issue = tokens[3];
-        string security = tokens[4];
+        ReadOnlySpan<char> cage = raw[tokens[1]];
+        ReadOnlySpan<char> unique = raw[tokens[2]];
+        ReadOnlySpan<char> issue = raw[tokens[3]];
+        ReadOnlySpan<char> security = raw[tokens[4]];
 
         if (!S1000DIdentifierHelpers.IsAsciiUpperAlnum(cage, 5, 5) ||
             !S1000DIdentifierHelpers.IsAsciiUpperAlnum(unique, 5, 10) ||
@@ -675,7 +706,8 @@ public static class IcnParser
             return false;
         }
 
-        result = new IcnCode(true, null, null, null, null, cage, unique, null, issue, security, extension);
+        string? extension = hasExtension ? S1000DIdentifierHelpers.ToUpperAscii(extensionSpan) : null;
+        result = new IcnCode(true, null, null, null, null, cage.ToString(), unique.ToString(), null, issue.ToString(), security.ToString(), extension);
         return true;
     }
 

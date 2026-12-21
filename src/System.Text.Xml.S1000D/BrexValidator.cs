@@ -196,16 +196,24 @@ public sealed class BrexDocument
                 privacySafe);
         }
 
-        return binding.ToUpperInvariant() switch
+        if (string.Equals(binding, "XPATH", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(binding, "XPATH1", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(binding, "XPATH1.0", StringComparison.OrdinalIgnoreCase))
         {
-            "XPATH" or "XPATH1" or "XPATH1.0" => BrexXPathVersion.XPath1,
-            "XPATH2" or "XPATH2.0" => BrexXPathVersion.XPath2,
-            _ => throw S1000DDiagnostics.Create(
-                S1000DFailureKind.InvalidXPath,
-                "S1000D_BREX_UNSUPPORTED_BINDING",
-                "Unsupported BREX query binding.",
-                privacySafe),
-        };
+            return BrexXPathVersion.XPath1;
+        }
+
+        if (string.Equals(binding, "XPATH2", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(binding, "XPATH2.0", StringComparison.OrdinalIgnoreCase))
+        {
+            return BrexXPathVersion.XPath2;
+        }
+
+        throw S1000DDiagnostics.Create(
+            S1000DFailureKind.InvalidXPath,
+            "S1000D_BREX_UNSUPPORTED_BINDING",
+            "Unsupported BREX query binding.",
+            privacySafe);
     }
 
     private static void RejectXsltConstructs(XmlElementView root, bool privacySafe)

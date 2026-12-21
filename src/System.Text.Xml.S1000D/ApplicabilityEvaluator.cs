@@ -203,17 +203,17 @@ public sealed class CctTable
                     privacySafeDiagnostics);
             }
 
-            if (conditions.ContainsKey(id))
-            {
-                throw S1000DDiagnostics.Create(
-                    S1000DFailureKind.DuplicateElement,
-                    "S1000D_CCT_DUPLICATE_COND",
-                    "Duplicate cond identifier in CCT.",
-                    privacySafeDiagnostics);
-            }
-
             if (!types.ContainsKey(typeRef))
             {
+                if (conditions.ContainsKey(id))
+                {
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.DuplicateElement,
+                        "S1000D_CCT_DUPLICATE_COND",
+                        "Duplicate cond identifier in CCT.",
+                        privacySafeDiagnostics);
+                }
+
                 throw S1000DDiagnostics.Create(
                     S1000DFailureKind.InvalidApplicability,
                     "S1000D_CCT_UNKNOWN_TYPE",
@@ -221,7 +221,14 @@ public sealed class CctTable
                     privacySafeDiagnostics);
             }
 
-            conditions[id] = new CctCondition(id, typeRef);
+            if (!conditions.TryAdd(id, new CctCondition(id, typeRef)))
+            {
+                throw S1000DDiagnostics.Create(
+                    S1000DFailureKind.DuplicateElement,
+                    "S1000D_CCT_DUPLICATE_COND",
+                    "Duplicate cond identifier in CCT.",
+                    privacySafeDiagnostics);
+            }
         }
 
         return new CctTable(types, conditions);
@@ -685,8 +692,8 @@ public static class ApplicabilityEvaluator
         string? pattern,
         ApplicabilityEvaluationOptions opts)
     {
-        string[] parts = valueSpec.Split('|');
-        if (parts.Length > opts.MaxValueAlternates)
+        ReadOnlySpan<char> specSpan = valueSpec.AsSpan();
+        if (specSpan.Count('|') + 1 > opts.MaxValueAlternates)
         {
             throw S1000DDiagnostics.Create(
                 S1000DFailureKind.LimitExceeded,
@@ -698,12 +705,13 @@ public static class ApplicabilityEvaluator
         if (allowedSpecs.Count == 0 && string.IsNullOrEmpty(pattern))
             return;
 
-        foreach (string part in parts)
+        foreach (Range partRange in specSpan.Split('|'))
         {
-            int tilde = part.AsSpan().IndexOf('~');
+            ReadOnlySpan<char> part = specSpan[partRange];
+            int tilde = part.IndexOf('~');
             if (tilde >= 0)
             {
-                if (part.AsSpan(tilde + 1).Contains('~'))
+                if (part[(tilde + 1)..].Contains('~'))
                 {
                     throw S1000DDiagnostics.Create(
                         S1000DFailureKind.InvalidApplicability,
@@ -712,9 +720,9 @@ public static class ApplicabilityEvaluator
                         opts.PrivacySafeDiagnostics);
                 }
 
-                string low = part[..tilde];
-                string high = part[(tilde + 1)..];
-                if (low.Length == 0 || high.Length == 0)
+                ReadOnlySpan<char> low = part[..tilde];
+                ReadOnlySpan<char> high = part[(tilde + 1)..];
+                if (low.IsEmpty || high.IsEmpty)
                 {
                     throw S1000DDiagnostics.Create(
                         S1000DFailureKind.InvalidApplicability,
@@ -723,10 +731,10 @@ public static class ApplicabilityEvaluator
                         opts.PrivacySafeDiagnostics);
                 }
 
-                if (IsNumericSyntax(low.AsSpan()) || IsNumericSyntax(high.AsSpan()))
+                if (IsNumericSyntax(low) || IsNumericSyntax(high))
                 {
-                    if (!XmlScalar.TryParseExactDecimal(low.AsSpan(), out decimal lowDec) ||
-                        !XmlScalar.TryParseExactDecimal(high.AsSpan(), out decimal highDec))
+                    if (!XmlScalar.TryParseExactDecimal(low, out decimal lowDec) ||
+                        !XmlScalar.TryParseExactDecimal(high, out decimal highDec))
                     {
                         throw S1000DDiagnostics.Create(
                             S1000DFailureKind.InvalidApplicability,
@@ -744,7 +752,7 @@ public static class ApplicabilityEvaluator
                             opts.PrivacySafeDiagnostics);
                     }
                 }
-                else if (string.CompareOrdinal(low, high) > 0)
+                else if (low.SequenceCompareTo(high) > 0)
                 {
                     throw S1000DDiagnostics.Create(
                         S1000DFailureKind.InvalidApplicability,
@@ -761,7 +769,7 @@ public static class ApplicabilityEvaluator
                 bool ok = false;
                 for (int i = 0; i < allowedSpecs.Count; i++)
                 {
-                    if (MatchesValueSpecification(part, allowedSpecs[i], opts))
+                    if (MatchesValueSpecification(part, allowedSpecs[i].AsSpan(), opts))
                     {
                         ok = true;
                         break;
@@ -789,10 +797,12 @@ public static class ApplicabilityEvaluator
         }
     }
 
-    internal static bool MatchesValueSpecification(string actual, string spec, ApplicabilityEvaluationOptions opts)
+    internal static bool MatchesValueSpecification(string actual, string spec, ApplicabilityEvaluationOptions opts) =>
+        MatchesValueSpecification(actual.AsSpan(), spec.AsSpan(), opts);
+
+    internal static bool MatchesValueSpecification(ReadOnlySpan<char> actual, ReadOnlySpan<char> spec, ApplicabilityEvaluationOptions opts)
     {
-        string[] parts = spec.Split('|');
-        if (parts.Length > opts.MaxValueAlternates)
+        if (spec.Count('|') + 1 > opts.MaxValueAlternates)
         {
             throw S1000DDiagnostics.Create(
                 S1000DFailureKind.LimitExceeded,
@@ -801,18 +811,18 @@ public static class ApplicabilityEvaluator
                 opts.PrivacySafeDiagnostics);
         }
 
-        for (int i = 0; i < parts.Length; i++)
+        foreach (Range candidateRange in spec.Split('|'))
         {
-            string candidate = parts[i];
-            int tilde = candidate.IndexOf('~', StringComparison.Ordinal);
+            ReadOnlySpan<char> candidate = spec[candidateRange];
+            int tilde = candidate.IndexOf('~');
             if (tilde < 0)
             {
-                if (string.Equals(actual, candidate, StringComparison.Ordinal))
+                if (actual.SequenceEqual(candidate))
                     return true;
                 continue;
             }
 
-            if (candidate.AsSpan(tilde + 1).Contains('~'))
+            if (candidate[(tilde + 1)..].Contains('~'))
             {
                 throw S1000DDiagnostics.Create(
                     S1000DFailureKind.InvalidApplicability,
@@ -821,9 +831,9 @@ public static class ApplicabilityEvaluator
                     opts.PrivacySafeDiagnostics);
             }
 
-            string low = candidate[..tilde];
-            string high = candidate[(tilde + 1)..];
-            if (low.Length == 0 || high.Length == 0)
+            ReadOnlySpan<char> low = candidate[..tilde];
+            ReadOnlySpan<char> high = candidate[(tilde + 1)..];
+            if (low.IsEmpty || high.IsEmpty)
             {
                 throw S1000DDiagnostics.Create(
                     S1000DFailureKind.InvalidApplicability,
@@ -837,9 +847,9 @@ public static class ApplicabilityEvaluator
                 if (numericMatch)
                     return true;
             }
-            else if (string.CompareOrdinal(low, high) <= 0 &&
-                     string.CompareOrdinal(actual, low) >= 0 &&
-                     string.CompareOrdinal(actual, high) <= 0)
+            else if (low.SequenceCompareTo(high) <= 0 &&
+                     actual.SequenceCompareTo(low) >= 0 &&
+                     actual.SequenceCompareTo(high) <= 0)
             {
                 return true;
             }
@@ -848,15 +858,15 @@ public static class ApplicabilityEvaluator
         return false;
     }
 
-    internal static bool TryCompareExactDecimalRange(string actual, string low, string high, bool privacySafe, out bool inRange)
+    internal static bool TryCompareExactDecimalRange(ReadOnlySpan<char> actual, ReadOnlySpan<char> low, ReadOnlySpan<char> high, bool privacySafe, out bool inRange)
     {
         inRange = false;
-        bool lowNumeric = IsNumericSyntax(low.AsSpan());
-        bool highNumeric = IsNumericSyntax(high.AsSpan());
+        bool lowNumeric = IsNumericSyntax(low);
+        bool highNumeric = IsNumericSyntax(high);
         if (lowNumeric || highNumeric)
         {
-            if (!XmlScalar.TryParseExactDecimal(low.AsSpan(), out decimal lowDec) ||
-                !XmlScalar.TryParseExactDecimal(high.AsSpan(), out decimal highDec))
+            if (!XmlScalar.TryParseExactDecimal(low, out decimal lowDec) ||
+                !XmlScalar.TryParseExactDecimal(high, out decimal highDec))
             {
                 throw S1000DDiagnostics.Create(
                     S1000DFailureKind.InvalidApplicability,
@@ -865,7 +875,7 @@ public static class ApplicabilityEvaluator
                     privacySafe);
             }
 
-            if (!XmlScalar.TryParseExactDecimal(actual.AsSpan(), out decimal actualDec))
+            if (!XmlScalar.TryParseExactDecimal(actual, out decimal actualDec))
                 return true; // Bounds are numeric, non-numeric actual is outside numeric range.
 
             if (lowDec > highDec)
@@ -911,7 +921,7 @@ public static class ApplicabilityEvaluator
         return seenDigit;
     }
 
-    internal static bool MatchesSafeRegex(string input, string pattern, bool privacySafe)
+    internal static bool MatchesSafeRegex(ReadOnlySpan<char> input, string pattern, bool privacySafe)
     {
         if (pattern.Length > 256)
         {

@@ -1018,6 +1018,26 @@ public sealed class XadesBaselineTests : IDisposable
         public override bool TryRead(out ReadResult result) => inner.TryRead(out result);
     }
 
+    [Fact]
+    public void DecodeBase64Bounded_HandlesStackPooledWhitespaceLimitsAndInvalid()
+    {
+        byte[] small = RandomNumberGenerator.GetBytes(120);
+        string smallB64 = "  \n" + Convert.ToBase64String(small) + "\r\n ";
+        Assert.Equal(small, XadesXmlHelpers.DecodeBase64Bounded(smallB64, 120, "STX_TEST_LIMIT"));
+
+        byte[] large = RandomNumberGenerator.GetBytes(400);
+        string largeB64 = Convert.ToBase64String(large);
+        Assert.Equal(large, XadesXmlHelpers.DecodeBase64Bounded(largeB64, 400, "STX_TEST_LIMIT"));
+
+        XmlSecurityException overLimit = Assert.Throws<XmlSecurityException>(() =>
+            XadesXmlHelpers.DecodeBase64Bounded(largeB64, 399, "STX_TEST_LIMIT"));
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, overLimit.FailureKind);
+
+        XmlSecurityException invalid = Assert.Throws<XmlSecurityException>(() =>
+            XadesXmlHelpers.DecodeBase64Bounded("not!base64", 128, "STX_TEST_LIMIT"));
+        Assert.Equal(XmlSecurityFailureKind.InvalidInput, invalid.FailureKind);
+    }
+
     private sealed class AsyncOnlyReadStream(byte[] data) : Stream
     {
         private int _pos;

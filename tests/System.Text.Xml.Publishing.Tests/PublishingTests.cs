@@ -300,6 +300,12 @@ public sealed class PublishingTests
         Assert.Contains("\u03B1 reusable snippet", map.Topics[0].ResolvedText, StringComparison.Ordinal);
         Assert.Equal(3, map.TotalConrefExpansions);
         Assert.True(map.Topics[1].ExcludedByDitaval);
+
+        // Multi-whitespace DITAVAL tokens (tabs, CR/LF, spaces) evaluate identically to String.Split(null).
+        using System.Text.Xml.Dom.XmlDocument multiWsDoc = System.Text.Xml.Dom.XmlDocument.Parse("<topic id=\"mw\" audience=\" \tinternal\r\n  admin \"/>");
+        Assert.True(filter.ShouldInclude(multiWsDoc.RootElement));
+        using System.Text.Xml.Dom.XmlDocument excludedDoc = System.Text.Xml.Dom.XmlDocument.Parse("<topic id=\"ex\" audience=\"\tinternal\ninternal\"/>");
+        Assert.False(filter.ShouldInclude(excludedDoc.RootElement));
     }
 
     [Fact]

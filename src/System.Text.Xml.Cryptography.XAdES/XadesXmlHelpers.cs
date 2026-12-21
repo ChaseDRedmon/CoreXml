@@ -891,24 +891,50 @@ internal static class XadesXmlHelpers
         if (string.IsNullOrWhiteSpace(base64Text))
             throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_INVALID_BASE64", "Base64 element content is empty.");
 
-        // Quick upper bound check before decoding
+        // Quick upper bound check before decoding (accounting for exact trailing '=' padding).
         int nonWsLen = 0;
+        char last1 = '\0';
+        char last2 = '\0';
         for (int i = 0; i < base64Text.Length; i++)
         {
-            if (!char.IsWhiteSpace(base64Text[i]))
+            char c = base64Text[i];
+            if (!char.IsWhiteSpace(c))
+            {
                 nonWsLen++;
+                last2 = last1;
+                last1 = c;
+            }
         }
-        int estimatedMax = (nonWsLen / 4 + 1) * 3;
-        if (estimatedMax - 3 > maxDecodedBytes)
+        int padding = 0;
+        if (nonWsLen >= 4)
+        {
+            if (last1 == '=') padding++;
+            if (last2 == '=') padding++;
+        }
+        long estimatedMax = ((long)(nonWsLen / 4) + 1L) * 3L;
+        long decodedEstimate = ((long)(nonWsLen / 4) * 3L) - padding;
+        if (decodedEstimate > maxDecodedBytes)
             throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, limitCode, "Base64 payload exceeds configured limit.");
 
-        byte[] buffer = new byte[Math.Min(estimatedMax, maxDecodedBytes + 3)];
-        if (!Convert.TryFromBase64String(base64Text, buffer, out int written))
-            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_INVALID_BASE64", "Base64 element content is invalid.");
-        if (written > maxDecodedBytes)
-            throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, limitCode, "Decoded Base64 payload exceeds configured limit.");
+        int bufLen = (int)Math.Min(estimatedMax, (long)maxDecodedBytes + 3L);
+        byte[]? rented = bufLen > 256 ? ArrayPool<byte>.Shared.Rent(bufLen) : null;
+        Span<byte> stackBuf = stackalloc byte[256];
+        Span<byte> buffer = rented is not null ? rented.AsSpan(0, bufLen) : stackBuf[..bufLen];
+        try
+        {
+            if (!Convert.TryFromBase64String(base64Text, buffer, out int written))
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_INVALID_BASE64", "Base64 element content is invalid.");
+            if (written > maxDecodedBytes)
+                throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, limitCode, "Decoded Base64 payload exceeds configured limit.");
 
-        return buffer.AsSpan(0, written).ToArray();
+            return buffer[..written].ToArray();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(buffer);
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     public static XmlElementView? FindDirectChild(XmlElementView parent, string localName, string namespaceUri)

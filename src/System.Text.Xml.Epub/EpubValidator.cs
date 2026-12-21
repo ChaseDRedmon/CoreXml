@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Xml.Cryptography;
 using System.Text.Xml.Dom;
@@ -15,7 +16,7 @@ namespace System.Text.Xml.Epub;
 /// </summary>
 public static class EpubValidator
 {
-    private static readonly HashSet<string> CoreMediaTypes = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> CoreMediaTypes = new[]
     {
         "application/xhtml+xml",
         "image/svg+xml",
@@ -36,13 +37,13 @@ public static class EpubValidator
         "audio/mpeg",
         "audio/mp4",
         "audio/ogg",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly HashSet<string> SpineCoreMediaTypes = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> SpineCoreMediaTypes = new[]
     {
         "application/xhtml+xml",
         "image/svg+xml",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Gets the default modern detached multi-reference XMLDSig profile for EPUB <c>META-INF/signatures.xml</c>.

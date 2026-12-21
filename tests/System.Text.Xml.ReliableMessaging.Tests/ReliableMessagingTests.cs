@@ -231,4 +231,14 @@ public sealed class ReliableMessagingTests
         const string dupSoapHeader = "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header/><s:Header/></s:Envelope>";
         Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(dupSoapHeader)).FailureKind);
     }
+
+    [Fact]
+    public void SequenceManager_Duplicate_Wins_Over_Capacity_Limit()
+    {
+        var manager = new WsRmSequenceManager(new WsRmLimits { MaxActiveSequences = 1 });
+        manager.CreateSequence("seq-only");
+        Assert.Equal(WsRmFailureKind.DuplicateSequence, Assert.Throws<WsRmException>(() => manager.CreateSequence("seq-only")).FailureKind);
+        Assert.Equal(WsRmFailureKind.DuplicateSequence, Assert.Throws<WsRmException>(() => manager.RegisterInboundSequence("seq-only")).FailureKind);
+        Assert.Equal(WsRmFailureKind.LimitExceeded, Assert.Throws<WsRmException>(() => manager.CreateSequence("seq-other")).FailureKind);
+    }
 }

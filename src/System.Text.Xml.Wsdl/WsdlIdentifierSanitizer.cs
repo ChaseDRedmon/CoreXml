@@ -24,7 +24,7 @@ public static class WsdlIdentifierSanitizer
         "into", "join", "let", "managed", "nameof", "nint", "not", "notnull", "nuint", "on",
         "or", "orderby", "partial", "remove", "scoped", "select", "set", "unmanaged", "value", "when",
         "where", "with", "yield",
-    }.ToFrozenSet(StringComparer.Ordinal);
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Sanitizes a WSDL or XSD identifier into a safe ASCII PascalCase C# type or member name.</summary>
     public static string SanitizePascalCase(string rawName, string fallback = "Item")
@@ -158,7 +158,7 @@ public static class WsdlIdentifierSanitizer
         (ch >= '0' && ch <= '9');
 
     private static bool IsReservedIdentifier(string name) =>
-        s_keywords.Contains(name) || s_keywords.Contains(name.ToLowerInvariant());
+        s_keywords.Contains(name);
 
     private static bool IsMemberNameReserved(string name) =>
         string.Equals(name, "Equals", StringComparison.Ordinal) ||
