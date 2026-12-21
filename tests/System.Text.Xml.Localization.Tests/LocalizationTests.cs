@@ -349,6 +349,56 @@ public sealed class LocalizationTests
         Assert.Throws<AndroidBinaryXmlException>(() => AndroidResourceXmlEditor.Parse("\u0003\u0008rest"));
     }
 
+    [Fact]
+    public void Localization_editors_auto_escape_and_reject_malformed_raw_xml()
+    {
+        const string payload = "a&b<c>\"d\"'e'";
+
+        // RESX minimal-diff append + comment insertion with CRLF and special characters.
+        const string resx =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" +
+            "<root>\r\n" +
+            "  <data name=\"Existing\" xml:space=\"preserve\">\r\n" +
+            "    <value>old</value>\r\n" +
+            "  </data>\r\n" +
+            "</root>\r\n";
+        byte[] withComment = ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(resx), "Existing", payload, comment: payload);
+        byte[] withNew = ResxSafeWriter.UpdateEntryMinimalDiff(withComment, "New\"<&Key", payload, comment: "c<&\"");
+        string resxText = Encoding.UTF8.GetString(withNew);
+        Assert.Contains("\r\n    <comment>", resxText, StringComparison.Ordinal);
+        IReadOnlyList<ResxEntry> readBack = ResxSafeReader.Read(withNew);
+        Assert.Equal(2, readBack.Count);
+        Assert.Equal(payload, readBack[0].Value);
+        Assert.Equal(payload, readBack[0].Comment);
+        Assert.Equal("New\"<&Key", readBack[1].Name);
+        Assert.Equal(payload, readBack[1].Value);
+        Assert.Equal("c<&\"", readBack[1].Comment);
+
+        // Android AddString auto-escaping & SetStringWithPlaceholders rejects malformed markup / DTD.
+        AndroidResourceXmlEditor android = AndroidResourceXmlEditor.Parse("<resources xmlns:xliff=\"urn:oasis:names:tc:xliff:document:1.2\"><string name=\"a\">1</string></resources>");
+        android.AddString("b\"<&", "val<&>\"");
+        android.SetStringWithPlaceholders("a", "Hi <xliff:g id=\"u\">%1$s</xliff:g>!", translatable: false);
+        AndroidResourceXmlEditor androidReparsed = AndroidResourceXmlEditor.Parse(android.ToXmlString());
+        AndroidStringEntry added = androidReparsed.Strings.Single(static s => string.Equals(s.Name, "b\"<&", StringComparison.Ordinal));
+        AndroidStringEntry replaced = androidReparsed.Strings.Single(static s => string.Equals(s.Name, "a", StringComparison.Ordinal));
+        Assert.Equal("val<&>\\\"", added.RawInnerXml.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal).Replace("&amp;", "&", StringComparison.Ordinal));
+        Assert.False(replaced.Translatable);
+        Assert.Throws<XmlProcessingException>(() => AndroidResourceXmlEditor.Parse("<resources><string name=\"a\">1</string></resources>").SetStringWithPlaceholders("a", "<unclosed>"));
+
+        // XLIFF 1.2 & 2.x insert auto-escaped target text and reject malformed target raw XML.
+        const string x12Xml = "<xliff version=\"1.2\" xmlns=\"urn:oasis:names:tc:xliff:document:1.2\"><file original=\"a\" source-language=\"en\"><body><trans-unit id=\"u1\"><source>Hi</source></trans-unit></body></file></xliff>";
+        Xliff12Document x12 = Xliff12Document.Parse(x12Xml);
+        x12.SetTargetText("u1", payload, preserveWhitespace: true);
+        Assert.Equal(payload, Xliff12Document.Parse(x12.ToXmlString()).Files[0].Units[0].Target!.PlainText);
+        Assert.Throws<XmlProcessingException>(() => Xliff12Document.Parse(x12Xml).SetTargetRawXml("u1", "<g id=\"1\">unclosed"));
+
+        const string x2Xml = "<xliff version=\"2.1\" srcLang=\"en\" xmlns=\"urn:oasis:names:tc:xliff:document:2.0\"><file id=\"f1\"><unit id=\"u1\"><segment id=\"s1\"><source>Hi</source></segment></unit></file></xliff>";
+        Xliff2Document x2 = Xliff2Document.Parse(x2Xml);
+        x2.SetTargetText("u1", "s1", payload, state: "translated", preserveWhitespace: true);
+        Assert.Equal(payload, Xliff2Document.Parse(x2.ToXmlString()).Files[0].Units[0].Segments[0].Target!.PlainText);
+        Assert.Throws<XmlProcessingException>(() => Xliff2Document.Parse(x2Xml).SetTargetRawXml("u1", "s1", "<ph id=\"1\">unclosed"));
+    }
+
     private static string CreateTempDirectory()
     {
         string path = Path.Combine(Path.GetTempPath(), "stx-localization-tests-" + Guid.NewGuid().ToString("N"));

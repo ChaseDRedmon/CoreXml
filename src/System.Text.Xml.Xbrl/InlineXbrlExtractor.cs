@@ -68,7 +68,7 @@ public static class InlineXbrlExtractor
                         if (string.IsNullOrWhiteSpace(fnId))
                             throw new XbrlException(XbrlFailureKind.InvalidInstance, "STX_IXBRL_FN_NO_ID", "ix:footnote requires non-empty id attribute.");
                         string? fnLang = ResolveInheritedXmlLang(elem);
-                        string fnText = ExtractTextWithoutExcluded(elem, escapeMarkup: false);
+                        string fnText = ExtractTextWithoutExcluded(elem, escapeMarkup: false, effectiveLimits);
                         if (!footnotes.TryAdd(fnId, new XbrlFootnote(fnId, fnLang, elem.GetAttribute("footnoteRole"), fnText)))
                             throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "STX_IXBRL_DUP_FN_ID", $"Duplicate ix:footnote id '{fnId}'.");
                         break;
@@ -166,7 +166,7 @@ public static class InlineXbrlExtractor
 
             string rawText = isNil
                 ? string.Empty
-                : CollectContentWithContinuations(elem, continuations, isEscaped, effectiveLimits.MaxContinuationDepth);
+                : CollectContentWithContinuations(elem, continuations, isEscaped, effectiveLimits);
 
             if (isNonFraction)
             {
@@ -279,8 +279,9 @@ public static class InlineXbrlExtractor
         XmlElementView start,
         Dictionary<string, XmlElementView> continuations,
         bool escapeMarkup,
-        int maxDepth)
+        XbrlLimits limits)
     {
+        int maxDepth = limits.MaxContinuationDepth;
         var sb = new StringBuilder();
         var visited = new HashSet<string>(StringComparer.Ordinal);
         string? selfId = start.GetAttribute("id");
@@ -291,7 +292,7 @@ public static class InlineXbrlExtractor
         int depth = 0;
         while (true)
         {
-            sb.Append(ExtractTextWithoutExcluded(current, escapeMarkup));
+            sb.Append(ExtractTextWithoutExcluded(current, escapeMarkup, limits));
 
             string? nextId = current.GetAttribute("continuedAt");
             if (string.IsNullOrEmpty(nextId))
@@ -328,14 +329,34 @@ public static class InlineXbrlExtractor
         return sb.ToString();
     }
 
-    private static string ExtractTextWithoutExcluded(XmlElementView element, bool escapeMarkup)
+    private static string ExtractTextWithoutExcluded(XmlElementView element, bool escapeMarkup, XbrlLimits limits)
     {
         if (escapeMarkup)
         {
             // Collect serialized inner markup fragment (omitting any ix:exclude subtrees).
-            var markupSb = new StringBuilder();
-            AppendInnerMarkupExcluding(element, markupSb);
-            return markupSb.ToString();
+            using var buffer = new XmlPooledBufferWriter(256);
+            var writerOptions = new XmlWriterOptions
+            {
+                FragmentMode = true,
+                NamespaceMode = true,
+                LexicalMode = true,
+                MaxDepth = limits.MaxDepth,
+                MaxDocumentBytes = limits.MaxDocumentBytes,
+            };
+
+            using var writer = new Utf8XmlWriter(buffer, writerOptions);
+            var activeNamespaces = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (XmlNamespaceView nsView in element.EnumerateNamespaces())
+            {
+                if (string.Equals(nsView.Prefix, "xml", StringComparison.Ordinal))
+                    continue;
+                activeNamespaces[nsView.Prefix] = nsView.NamespaceUri;
+                writer.AddInheritedNamespace(nsView.Prefix, nsView.NamespaceUri);
+            }
+
+            AppendInnerMarkupExcluding(element, writer, activeNamespaces);
+            writer.Complete();
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
         }
 
         var sb = new StringBuilder();
@@ -361,17 +382,13 @@ public static class InlineXbrlExtractor
         }
     }
 
-    private static void AppendInnerMarkupExcluding(XmlElementView element, StringBuilder sb)
+    private static void AppendInnerMarkupExcluding(XmlElementView element, Utf8XmlWriter writer, Dictionary<string, string> activeNamespaces)
     {
         foreach (XmlNodeView node in element.EnumerateNodes())
         {
-            if (node.Kind is XmlDomNodeKind.Text or XmlDomNodeKind.Whitespace)
+            if (node.Kind is XmlDomNodeKind.Text or XmlDomNodeKind.Whitespace or XmlDomNodeKind.CData)
             {
-                EscapeXmlText(node.Value, sb);
-            }
-            else if (node.Kind == XmlDomNodeKind.CData)
-            {
-                EscapeXmlText(node.Value, sb);
+                writer.Text(node.Value);
             }
             else if (node.Kind == XmlDomNodeKind.Element)
             {
@@ -380,35 +397,65 @@ public static class InlineXbrlExtractor
                     continue;
 
                 // Recurse into non-exclude child elements so nested <ix:exclude> subtrees are stripped under escape="true".
+                string elemName = child.Prefix.Length > 0 ? string.Concat(child.Prefix, ":", child.LocalName) : child.LocalName;
+                writer.StartElement(elemName);
+
+                List<(string Prefix, string? PreviousUri)>? pushed = null;
+                bool sawDefault = false;
+                foreach (XmlNamespaceView nsView in child.EnumerateNamespaces())
+                {
+                    if (string.Equals(nsView.Prefix, "xml", StringComparison.Ordinal))
+                        continue;
+                    if (nsView.Prefix.Length == 0)
+                        sawDefault = true;
+
+                    if (!activeNamespaces.TryGetValue(nsView.Prefix, out string? existingUri)
+                        || !string.Equals(existingUri, nsView.NamespaceUri, StringComparison.Ordinal))
+                    {
+                        string declName = nsView.Prefix.Length == 0 ? "xmlns" : string.Concat("xmlns:", nsView.Prefix);
+                        writer.Attribute(declName, nsView.NamespaceUri);
+                        (pushed ??= []).Add((nsView.Prefix, existingUri));
+                        activeNamespaces[nsView.Prefix] = nsView.NamespaceUri;
+                    }
+                }
+
+                if (!sawDefault && activeNamespaces.TryGetValue(string.Empty, out string? prevDefault) && prevDefault.Length > 0)
+                {
+                    writer.Attribute("xmlns", string.Empty);
+                    (pushed ??= []).Add((string.Empty, prevDefault));
+                    activeNamespaces[string.Empty] = string.Empty;
+                }
+
+                foreach (XmlAttributeView attr in child.EnumerateAttributes())
+                {
+                    string attrName = attr.Prefix.Length > 0 ? string.Concat(attr.Prefix, ":", attr.LocalName) : attr.LocalName;
+                    writer.Attribute(attrName, attr.Value);
+                }
+
                 int openTagLen = child.StartTagEndOffset - child.RawUtf8StartOffset;
                 ReadOnlySpan<byte> rawSpan = child.RawUtf8Span;
                 bool isSelfClosing = openTagLen >= 2 && openTagLen <= rawSpan.Length && rawSpan[openTagLen - 2] == (byte)'/';
                 if (isSelfClosing)
                 {
-                    sb.Append(Encoding.UTF8.GetString(rawSpan[..openTagLen]));
+                    writer.EndElement();
                 }
                 else
                 {
-                    sb.Append(Encoding.UTF8.GetString(rawSpan[..openTagLen]));
-                    AppendInnerMarkupExcluding(child, sb);
-                    string closeName = child.Prefix.Length > 0 ? string.Concat(child.Prefix, ":", child.LocalName) : child.LocalName;
-                    sb.Append("</").Append(closeName).Append('>');
+                    AppendInnerMarkupExcluding(child, writer, activeNamespaces);
+                    writer.FullEndElement();
                 }
-            }
-        }
-    }
 
-    private static void EscapeXmlText(string text, StringBuilder sb)
-    {
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            switch (c)
-            {
-                case '&': sb.Append("&amp;"); break;
-                case '<': sb.Append("&lt;"); break;
-                case '>': sb.Append("&gt;"); break;
-                default: sb.Append(c); break;
+                if (pushed is not null)
+                {
+                    for (int i = pushed.Count - 1; i >= 0; i--)
+                    {
+                        (string prefix, string? previousUri) = pushed[i];
+                        if (previousUri is null)
+                            activeNamespaces.Remove(prefix);
+                        else
+                            activeNamespaces[prefix] = previousUri;
+                    }
+                }
             }
         }
     }

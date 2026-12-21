@@ -158,7 +158,13 @@ public static class ResxSafeWriter
                 {
                     string newline = LocalizationXmlHelper.DetectNewline(doc);
                     string indent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(valueElem, newline, "    ");
-                    patcher.InsertElementAfter(valueElem, $"{indent}<comment>{LocalizationXmlHelper.EscapeXmlText(comment)}</comment>");
+                    patcher.InsertElementAfter(valueElem, writer =>
+                    {
+                        LocalizationXmlHelper.WriteWhitespace(writer, indent, topLevel: true);
+                        writer.StartElement("comment");
+                        writer.Text(comment);
+                        writer.FullEndElement();
+                    });
                 }
             }
 
@@ -174,9 +180,27 @@ public static class ResxSafeWriter
         string nl = LocalizationXmlHelper.DetectNewline(doc);
         string entryIndent = LocalizationXmlHelper.DetectLeadingLineBreakAndIndent(anchor, nl, "  ");
         string childIndent = entryIndent + "  ";
-        string commentXml = comment is null ? string.Empty : $"{childIndent}<comment>{LocalizationXmlHelper.EscapeXmlText(comment)}</comment>";
-        string fragment = $"{entryIndent}<data name=\"{LocalizationXmlHelper.EscapeXmlAttribute(name)}\" xml:space=\"preserve\">{childIndent}<value>{LocalizationXmlHelper.EscapeXmlText(value)}</value>{commentXml}{entryIndent}</data>";
-        patcher.InsertElementAfter(anchor, fragment);
+        patcher.InsertElementAfter(anchor, writer =>
+        {
+            LocalizationXmlHelper.WriteWhitespace(writer, entryIndent, topLevel: true);
+            writer.StartElement("data");
+            writer.Attribute("name", name);
+            writer.Attribute("xml:space", "preserve");
+            LocalizationXmlHelper.WriteWhitespace(writer, childIndent, topLevel: false);
+            writer.StartElement("value");
+            writer.Text(value);
+            writer.FullEndElement();
+            if (comment is not null)
+            {
+                LocalizationXmlHelper.WriteWhitespace(writer, childIndent, topLevel: false);
+                writer.StartElement("comment");
+                writer.Text(comment);
+                writer.FullEndElement();
+            }
+
+            LocalizationXmlHelper.WriteWhitespace(writer, entryIndent, topLevel: false);
+            writer.EndElement();
+        });
         return patcher.ToUtf8Bytes();
     }
 
