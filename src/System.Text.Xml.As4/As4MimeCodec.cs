@@ -205,17 +205,13 @@ internal static class As4MimeCodec
                         if (soapEnvelope is not null)
                             throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_SOAP_ROOT_PART");
 
-                        using var ms = new MemoryStream();
-                        long readTotal = 0;
-                        int n;
-                        while ((n = await section.Body.ReadAsync(copyBuf.AsMemory(0, CopyChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
-                        {
-                            if (n > limits.MaxEnvelopeBytes - readTotal)
-                                throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ENVELOPE_BYTES");
-                            readTotal += n;
-                            ms.Write(copyBuf, 0, n);
-                        }
-                        soapEnvelope = ms.ToArray();
+                        using var envelopeWriter = new XmlPooledBufferWriter(
+                            Math.Min(limits.MaxEnvelopeBytes, 8192),
+                            zeroBuffersOnDispose: true,
+                            maxBytes: limits.MaxEnvelopeBytes);
+                        if (!await envelopeWriter.TryReadFromAsync(section.Body, cancellationToken).ConfigureAwait(false))
+                            throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ENVELOPE_BYTES");
+                        soapEnvelope = envelopeWriter.ToArray();
                         soapCid = normalizedCid;
                     }
                     else

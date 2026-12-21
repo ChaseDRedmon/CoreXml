@@ -307,6 +307,283 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         return span.IsEmpty ? [] : span.ToArray();
     }
 
+    /// <summary>
+    /// Returns a writable, non-seekable <see cref="Stream"/> view over this writer that enforces <see cref="MaxBytes"/>
+    /// incrementally and preserves <see cref="ZeroBuffersOnDispose"/>.
+    /// </summary>
+    public Stream AsWriteStream(bool leaveOpen = true)
+    {
+        ObjectDisposedException.ThrowIf(_buffer is null, this);
+        return new PooledBufferWriteStream(this, leaveOpen);
+    }
+
+    /// <summary>
+    /// Returns a read-only, seekable <see cref="Stream"/> view over the bytes written so far.
+    /// Reads dynamically from this writer so premature disposal fails cleanly with <see cref="ObjectDisposedException"/>.
+    /// </summary>
+    public Stream AsReadStream(bool leaveOpen = true)
+    {
+        ObjectDisposedException.ThrowIf(_buffer is null, this);
+        return new PooledBufferReadStream(this, leaveOpen);
+    }
+
+    private sealed class PooledBufferWriteStream(XmlPooledBufferWriter owner, bool leaveOpen) : Stream
+    {
+        private bool _disposed;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => !_disposed;
+        public override long Length
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return owner.WrittenCount;
+            }
+        }
+        public override long Position
+        {
+            get => Length;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _ = owner.WrittenCount;
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _ = owner.WrittenCount;
+            return cancellationToken.IsCancellationRequested
+                ? Task.FromCanceled(cancellationToken)
+                : Task.CompletedTask;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            Write(buffer.AsSpan(offset, count));
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            int written = owner.WrittenCount;
+            if (buffer.IsEmpty)
+                return;
+            if ((long)written + buffer.Length > owner.MaxBytes)
+                throw new XmlProcessingException("Pooled buffer writer capacity exceeded configured maximum byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+            buffer.CopyTo(owner.GetSpan(buffer.Length));
+            owner.Advance(buffer.Length);
+        }
+
+        public override void WriteByte(byte value)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            int written = owner.WrittenCount;
+            if ((long)written + 1 > owner.MaxBytes)
+                throw new XmlProcessingException("Pooled buffer writer capacity exceeded configured maximum byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+            owner.GetSpan(1)[0] = value;
+            owner.Advance(1);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (cancellationToken.IsCancellationRequested)
+                return ValueTask.FromCanceled(cancellationToken);
+            Write(buffer.Span);
+            return ValueTask.CompletedTask;
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ValidateBufferArguments(buffer, offset, count);
+            if (cancellationToken.IsCancellationRequested)
+                return Task.FromCanceled(cancellationToken);
+            Write(buffer.AsSpan(offset, count));
+            return Task.CompletedTask;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    owner.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public override ValueTask DisposeAsync()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    owner.Dispose();
+            }
+            return base.DisposeAsync();
+        }
+    }
+
+    private sealed class PooledBufferReadStream(XmlPooledBufferWriter owner, bool leaveOpen) : Stream
+    {
+        private int _position;
+        private bool _disposed;
+
+        public override bool CanRead => !_disposed;
+        public override bool CanSeek => !_disposed;
+        public override bool CanWrite => false;
+        public override long Length
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return owner.WrittenCount;
+            }
+        }
+        public override long Position
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _ = owner.WrittenCount;
+                return _position;
+            }
+            set
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                int length = owner.WrittenCount;
+                if (value < 0 || value > length)
+                    ThrowHelper.ThrowArgumentOutOfRangeException(nameof(value));
+                _position = (int)value;
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return Read(buffer.AsSpan(offset, count));
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ReadOnlySpan<byte> written = owner.WrittenSpan;
+            int available = written.Length - _position;
+            if (available <= 0 || buffer.IsEmpty)
+                return 0;
+            int toCopy = Math.Min(available, buffer.Length);
+            written.Slice(_position, toCopy).CopyTo(buffer);
+            _position += toCopy;
+            return toCopy;
+        }
+
+        public override int ReadByte()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ReadOnlySpan<byte> written = owner.WrittenSpan;
+            if (_position >= written.Length)
+                return -1;
+            return written[_position++];
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (cancellationToken.IsCancellationRequested)
+                return ValueTask.FromCanceled<int>(cancellationToken);
+            return ValueTask.FromResult(Read(buffer.Span));
+        }
+
+        public override void CopyTo(Stream destination, int bufferSize)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ArgumentNullException.ThrowIfNull(destination);
+            ReadOnlySpan<byte> written = owner.WrittenSpan;
+            int available = written.Length - _position;
+            if (available <= 0)
+                return;
+            destination.Write(written.Slice(_position, available));
+            _position += available;
+        }
+
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ArgumentNullException.ThrowIfNull(destination);
+            if (cancellationToken.IsCancellationRequested)
+                return Task.FromCanceled(cancellationToken);
+            ReadOnlyMemory<byte> written = owner.WrittenMemory;
+            int available = written.Length - _position;
+            if (available <= 0)
+                return Task.CompletedTask;
+            int start = _position;
+            _position += available;
+            return destination.WriteAsync(written.Slice(start, available), cancellationToken).AsTask();
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            int length = owner.WrittenCount;
+            long target = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                SeekOrigin.End => length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin)),
+            };
+            if (target < 0 || target > length)
+                throw new IOException("Attempted to seek outside the buffered stream bounds.");
+            _position = (int)target;
+            return _position;
+        }
+
+        public override void Flush() => ObjectDisposedException.ThrowIf(_disposed, this);
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    owner.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public override ValueTask DisposeAsync()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    owner.Dispose();
+            }
+            return base.DisposeAsync();
+        }
+    }
+
     private void EnsureCapacity(int sizeHint)
     {
         byte[]? current = _buffer;

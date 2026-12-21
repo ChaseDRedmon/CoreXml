@@ -98,7 +98,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         _rootStarted = true;
 
         WriteRootHeader(_output);
-        return new BoundedRootWriteStream(_output, _limits.MaxRootXmlBytes);
+        return new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: false, maxBytes: _limits.MaxRootXmlBytes).AsWriteStream(leaveOpen: false);
     }
 
     /// <summary>
@@ -113,7 +113,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         _rootStarted = true;
 
         await WriteRootHeaderAsync(_output, cancellationToken).ConfigureAwait(false);
-        return new BoundedRootWriteStream(_output, _limits.MaxRootXmlBytes);
+        return new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: false, maxBytes: _limits.MaxRootXmlBytes).AsWriteStream(leaveOpen: false);
     }
 
     private void WriteRootHeader(Stream output)
@@ -656,57 +656,5 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         if (value.AsSpan().ContainsAnyExceptInRange('\x20', '\x7E'))
             throw new ArgumentException("MIME header value contains forbidden control or non-ASCII character.", paramName);
         return value;
-    }
-
-    private sealed class BoundedRootWriteStream(Stream inner, int maxBytes) : Stream
-    {
-        private long _written;
-
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => _written;
-        public override long Position
-        {
-            get => _written;
-            set => throw new NotSupportedException();
-        }
-
-        public override void Write(byte[] buffer, int offset, int count)
-        {
-            Charge(count);
-            inner.Write(buffer, offset, count);
-        }
-
-        public override void Write(ReadOnlySpan<byte> buffer)
-        {
-            Charge(buffer.Length);
-            inner.Write(buffer);
-        }
-
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            Charge(buffer.Length);
-            return inner.WriteAsync(buffer, cancellationToken);
-        }
-
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-        {
-            Charge(count);
-            return inner.WriteAsync(buffer, offset, count, cancellationToken);
-        }
-
-        public override void Flush() => inner.Flush();
-        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        private void Charge(int count)
-        {
-            _written += count;
-            if (_written > maxBytes)
-                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM root XML part exceeds MaxRootXmlBytes limit ({maxBytes})."));
-        }
     }
 }

@@ -629,29 +629,10 @@ public sealed class AsicContainerReader : IDisposable
     private byte[] ReadBoundedEntryBytes(string path, int maxBytes, string limitCode)
     {
         using Stream stream = OpenZipEntryStream(path);
-        using var ms = new MemoryStream(Math.Min(maxBytes, 4096));
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(4096);
-        try
-        {
-            int total = 0;
-            while (true)
-            {
-                int toRead = Math.Min(buffer.Length, Math.Max(1, maxBytes - total + 1));
-                int read = stream.Read(buffer, 0, toRead);
-                if (read == 0)
-                    break;
-                total += read;
-                if (total > maxBytes)
-                    throw new AsicException(AsicFailureKind.LimitExceeded, limitCode, string.Create(CultureInfo.InvariantCulture, $"Entry '{path}' exceeds maximum allowed size ({maxBytes} bytes)."), path);
-                ms.Write(buffer, 0, read);
-            }
-            return ms.ToArray();
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(buffer);
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-        }
+        using var pooled = new XmlPooledBufferWriter(Math.Min(maxBytes, 4096), zeroBuffersOnDispose: true, maxBytes: maxBytes);
+        if (!pooled.TryReadFrom(stream))
+            throw new AsicException(AsicFailureKind.LimitExceeded, limitCode, string.Create(CultureInfo.InvariantCulture, $"Entry '{path}' exceeds maximum allowed size ({maxBytes} bytes)."), path);
+        return pooled.ToArray();
     }
 
     private Stream OpenZipEntryStream(string path)

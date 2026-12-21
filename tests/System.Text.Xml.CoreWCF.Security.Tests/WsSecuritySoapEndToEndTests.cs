@@ -372,6 +372,57 @@ public sealed class WsSecuritySoapEndToEndTests
     }
 
     [Fact]
+    public async Task ResponseProtection_DoesNotMisclassifyUnrelatedDownstreamMaxSizeExceeded()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedClock(now);
+        using var clientRsa = RSA.Create(2048);
+        using var serverRsa = RSA.Create(2048);
+        using X509Certificate2 clientCert = CreateSelfSigned(clientRsa, "CN=m05b-client.invalid", now);
+        using X509Certificate2 serverCert = CreateSelfSigned(serverRsa, "CN=m05b-server.invalid", now);
+
+        byte[] plainRequest = BuildPlainSoap12(new Uri("https://example.invalid/wssec"), WsSecTestNames.EchoAction, "urn:uuid:m05b-req", "<Ping xmlns=\"urn:example:p\">ok</Ping>");
+        byte[] protectedRequest = await WsSecuritySoapProtector.ProtectAsync(
+            plainRequest,
+            new WsSecuritySoapProtectionOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
+                SigningCredentials = XmlSigningCredentials.FromCertificate(clientCert),
+                TimeProvider = clock,
+            });
+
+        var audits = new List<SoapSecurityAuditEvent>();
+        var middleware = new WsSecuritySoapMiddleware(
+            _ => throw new XmlProcessingException("Unrelated downstream XML limit.", XmlProcessingFailureKind.MaxSizeExceeded),
+            new WsSecuritySoapValidationOptions
+            {
+                Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([clientCert], enforceValidityWindow: true, timeProvider: clock),
+                ReplayCache = new BoundedMemoryReplayCache(16),
+                TimeProvider = clock,
+                AuditCallback = audits.Add,
+                ResponseProtection = new WsSecuritySoapProtectionOptions
+                {
+                    Profile = WsSecuritySoapProfile.Soap12ReplySignedBodyAndTimestampV1,
+                    SigningCredentials = XmlSigningCredentials.FromCertificate(serverCert),
+                    Limits = new XmlSecurityLimits { MaxInputBytes = 4096 },
+                    TimeProvider = clock,
+                },
+            });
+
+        var httpCtx = new DefaultHttpContext();
+        httpCtx.Request.Method = HttpMethods.Post;
+        httpCtx.Request.Path = "/wssec";
+        httpCtx.Request.ContentType = $"application/soap+xml; charset=utf-8; action=\"{WsSecTestNames.EchoAction}\"";
+        httpCtx.Request.Body = new MemoryStream(protectedRequest);
+        httpCtx.Response.Body = new MemoryStream();
+
+        XmlProcessingException propagated = await Assert.ThrowsAsync<XmlProcessingException>(() => middleware.InvokeAsync(httpCtx));
+        Assert.Equal("Unrelated downstream XML limit.", propagated.Message);
+        Assert.DoesNotContain(audits, a => string.Equals(a.Stage, "response-protection", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task P30_M06_SignedOnly_CreateDispatchEnvelope_StripsUntrustedEnvelopeXmlnsAndComments()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;

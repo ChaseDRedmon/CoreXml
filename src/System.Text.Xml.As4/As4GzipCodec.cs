@@ -31,22 +31,30 @@ public static class As4GzipCodec
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxOutputBytes);
 
-        using var ms = new MemoryStream(Math.Min(Math.Max(input.Length / 2, 64), maxOutputBytes));
+        using var pooled = new XmlPooledBufferWriter(
+            Math.Min(Math.Max(input.Length / 2, 64), maxOutputBytes),
+            zeroBuffersOnDispose: true,
+            maxBytes: maxOutputBytes);
+        using Stream outStream = pooled.AsWriteStream(leaveOpen: true);
         uint crc = ComputeCrc32(0, input);
         uint isize = unchecked((uint)input.Length);
 
-        WriteGzipHeader(ms, compressionLevel);
-        using (var deflate = new DeflateStream(ms, compressionLevel, leaveOpen: true))
+        try
         {
-            if (!input.IsEmpty)
-                deflate.Write(input);
+            WriteGzipHeader(outStream, compressionLevel);
+            using (var deflate = new DeflateStream(outStream, compressionLevel, leaveOpen: true))
+            {
+                if (!input.IsEmpty)
+                    deflate.Write(input);
+            }
+            WriteGzipTrailer(outStream, crc, isize);
         }
-        WriteGzipTrailer(ms, crc, isize);
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_GZIP_COMPRESS_LIMIT", ex);
+        }
 
-        if (ms.Length > maxOutputBytes)
-            throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_GZIP_COMPRESS_LIMIT");
-
-        return ms.ToArray();
+        return pooled.ToArray();
     }
 
     /// <summary>Compresses <paramref name="input"/> into <paramref name="output"/> as a single RFC 1952 GZip member while bounding output bytes.</summary>
@@ -61,32 +69,39 @@ public static class As4GzipCodec
         ArgumentNullException.ThrowIfNull(output);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxOutputBytes);
 
-        using var countingOut = new BoundedWriteStream(output, maxOutputBytes, As4FailureKind.LimitExceeded, "AS4_GZIP_COMPRESS_LIMIT");
-        WriteGzipHeader(countingOut, compressionLevel);
-
-        uint crc = 0;
-        uint isize = 0;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(ChunkSize);
-        try
+        var writer = new XmlStreamBufferWriter(output, bufferSize: ChunkSize, leaveOpen: true, zeroBuffersOnDispose: true, maxBytes: maxOutputBytes);
+        await using (writer.ConfigureAwait(false))
         {
-            using (var deflate = new DeflateStream(countingOut, compressionLevel, leaveOpen: true))
+            using Stream countingOut = writer.AsWriteStream(leaveOpen: true);
+            uint crc = 0;
+            uint isize = 0;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(ChunkSize);
+            try
             {
-                int read;
-                while ((read = await input.ReadAsync(buffer.AsMemory(0, ChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
+                WriteGzipHeader(countingOut, compressionLevel);
+                using (var deflate = new DeflateStream(countingOut, compressionLevel, leaveOpen: true))
                 {
-                    crc = ComputeCrc32(crc, buffer.AsSpan(0, read));
-                    isize = unchecked(isize + (uint)read);
-                    await deflate.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    int read;
+                    while ((read = await input.ReadAsync(buffer.AsMemory(0, ChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
+                    {
+                        crc = ComputeCrc32(crc, buffer.AsSpan(0, read));
+                        isize = unchecked(isize + (uint)read);
+                        await deflate.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    }
                 }
+                WriteGzipTrailer(countingOut, crc, isize);
+                await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+                return writer.BytesWritten;
+            }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+            {
+                throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_GZIP_COMPRESS_LIMIT", ex);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
             }
         }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-        }
-
-        WriteGzipTrailer(countingOut, crc, isize);
-        return countingOut.BytesWritten;
     }
 
     /// <summary>
@@ -99,10 +114,23 @@ public static class As4GzipCodec
         if (compressed.Length < 18)
             throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TOO_SHORT");
 
-        using var input = new MemoryStream(compressed.ToArray(), writable: false);
-        using var output = new MemoryStream();
-        _ = DecompressSyncCore(input, output, maxUncompressedBytes, maxCompressionRatio);
-        return output.ToArray();
+        using var inBuf = new XmlPooledBufferWriter(compressed.Length, zeroBuffersOnDispose: true, maxBytes: compressed.Length);
+        inBuf.Write(compressed);
+        using Stream input = inBuf.AsReadStream(leaveOpen: true);
+
+        int maxOut = (int)Math.Min(maxUncompressedBytes, int.MaxValue);
+        int initialOut = (int)Math.Min(Math.Max((long)compressed.Length * 4, 256), maxOut);
+        using var outBuf = new XmlPooledBufferWriter(initialOut, zeroBuffersOnDispose: true, maxBytes: maxOut);
+        using Stream output = outBuf.AsWriteStream(leaveOpen: true);
+        try
+        {
+            _ = DecompressSyncCore(input, output, maxUncompressedBytes, maxCompressionRatio);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw As4Exception.Create(As4FailureKind.CompressionLimitExceeded, "AS4_GZIP_MAX_UNCOMPRESSED_BYTES", ex);
+        }
+        return outBuf.ToArray();
     }
 
     /// <summary>
@@ -658,48 +686,5 @@ public static class As4GzipCodec
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    }
-
-    private sealed class BoundedWriteStream(Stream inner, long maxBytes, As4FailureKind kind, string code) : Stream
-    {
-        public long BytesWritten { get; private set; }
-
-        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
-
-        public override void Write(ReadOnlySpan<byte> buffer)
-        {
-            Charge(buffer.Length);
-            inner.Write(buffer);
-        }
-
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            Charge(buffer.Length);
-            return inner.WriteAsync(buffer, cancellationToken);
-        }
-
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-        {
-            Charge(count);
-            return inner.WriteAsync(buffer, offset, count, cancellationToken);
-        }
-
-        private void Charge(int count)
-        {
-            if (count > maxBytes - BytesWritten)
-                throw As4Exception.Create(kind, code);
-            BytesWritten += count;
-        }
-
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => BytesWritten;
-        public override long Position { get => BytesWritten; set => throw new NotSupportedException(); }
-        public override void Flush() => inner.Flush();
-        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
     }
 }

@@ -110,9 +110,10 @@ public sealed class As4ProtectedMessage : IDisposable, IAsyncDisposable
     public async ValueTask<byte[]> ToWireBytesAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        using var ms = new MemoryStream();
-        await WriteToAsync(ms, cancellationToken).ConfigureAwait(false);
-        return ms.ToArray();
+        using var pooled = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: true);
+        using Stream dest = pooled.AsWriteStream(leaveOpen: true);
+        await WriteToAsync(dest, cancellationToken).ConfigureAwait(false);
+        return pooled.ToArray();
     }
 
     /// <inheritdoc />
