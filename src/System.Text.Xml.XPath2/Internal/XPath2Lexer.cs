@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Xml.XPath;
 
 namespace System.Text.Xml.XPath2.Internal;
@@ -48,12 +47,80 @@ internal enum XPath2TokenKind : byte
 }
 
 [StructLayout(LayoutKind.Auto)]
-internal readonly struct XPath2Token(XPath2TokenKind kind, int position, string text, string? namespaceUri = null)
+internal readonly struct XPath2Token(
+    XPath2TokenKind kind,
+    int position,
+    int length,
+    int extra = 0,
+    byte flags = 0)
 {
-    internal XPath2TokenKind Kind { get; } = kind;
-    internal int Position { get; } = position;
-    internal string Text { get; } = text;
-    internal string? NamespaceUri { get; } = namespaceUri;
+    internal const byte FlagEscapedString = 1;
+    internal const byte FlagWildcardLocal = 2;
+
+    internal readonly int Position = position;
+    internal readonly int Length = length;
+    internal readonly int Extra = extra; // EQName URI length
+    internal readonly XPath2TokenKind Kind = kind;
+    internal readonly byte Flags = flags;
+
+    internal ReadOnlySpan<char> GetSpan(string source) => Kind switch
+    {
+        XPath2TokenKind.StringLiteral => source.AsSpan(Position + 1, Length),
+        XPath2TokenKind.EQName => source.AsSpan(Position + 2 + Extra + 1, Length),
+        _ => source.AsSpan(Position, Length),
+    };
+
+    internal string GetString(string source)
+    {
+        if (Kind == XPath2TokenKind.EQName)
+        {
+            if ((Flags & FlagWildcardLocal) != 0) return "*";
+            int localStart = Position + 2 + Extra + 1;
+            return Length == 0 ? string.Empty : source.Substring(localStart, Length);
+        }
+        if (Kind == XPath2TokenKind.StringLiteral)
+        {
+            if (Length == 0) return string.Empty;
+            int contentStart = Position + 1;
+            if ((Flags & FlagEscapedString) == 0)
+                return source.Substring(contentStart, Length);
+            return UnescapeStringLiteral(source, contentStart, Length, source[Position]);
+        }
+        return Length == 0 ? string.Empty : Position == 0 && Length == source.Length ? source : source.Substring(Position, Length);
+    }
+
+    internal ReadOnlySpan<char> GetNamespaceUriSpan(string source) =>
+        Kind == XPath2TokenKind.EQName && Extra > 0 ? source.AsSpan(Position + 2, Extra) : ReadOnlySpan<char>.Empty;
+
+    internal string GetNamespaceUri(string source) =>
+        Kind == XPath2TokenKind.EQName && Extra > 0 ? source.Substring(Position + 2, Extra) : string.Empty;
+
+    internal string GetDisplayText(string source) =>
+        Kind == XPath2TokenKind.Eof ? "<end>" : GetString(source);
+
+    private static string UnescapeStringLiteral(string source, int start, int length, char quote)
+    {
+        ReadOnlySpan<char> raw = source.AsSpan(start, length);
+        int decodedLen = 0;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] == quote && i + 1 < raw.Length && raw[i + 1] == quote)
+                i++;
+            decodedLen++;
+        }
+        return string.Create(decodedLen, (source, start, length, quote), static (dst, state) =>
+        {
+            ReadOnlySpan<char> s = state.source.AsSpan(state.start, state.length);
+            int w = 0;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char ch = s[i];
+                dst[w++] = ch;
+                if (ch == state.quote && i + 1 < s.Length && s[i + 1] == state.quote)
+                    i++;
+            }
+        });
+    }
 }
 
 internal struct XPath2Lexer(string source)
@@ -68,94 +135,94 @@ internal struct XPath2Lexer(string source)
         SkipWhitespaceAndComments();
         int start = _pos;
         if (_pos >= _source.Length)
-            return new XPath2Token(XPath2TokenKind.Eof, start, string.Empty);
+            return new XPath2Token(XPath2TokenKind.Eof, start, 0);
 
         char c = _source[_pos];
 
         switch (c)
         {
-            case '(': _pos++; return new XPath2Token(XPath2TokenKind.LParen, start, "(");
-            case ')': _pos++; return new XPath2Token(XPath2TokenKind.RParen, start, ")");
-            case '[': _pos++; return new XPath2Token(XPath2TokenKind.LBracket, start, "[");
-            case ']': _pos++; return new XPath2Token(XPath2TokenKind.RBracket, start, "]");
-            case '{': _pos++; return new XPath2Token(XPath2TokenKind.LBrace, start, "{");
-            case '}': _pos++; return new XPath2Token(XPath2TokenKind.RBrace, start, "}");
-            case ',': _pos++; return new XPath2Token(XPath2TokenKind.Comma, start, ",");
-            case '@': _pos++; return new XPath2Token(XPath2TokenKind.At, start, "@");
-            case '$': _pos++; return new XPath2Token(XPath2TokenKind.Dollar, start, "$");
-            case '*': _pos++; return new XPath2Token(XPath2TokenKind.Star, start, "*");
-            case '+': _pos++; return new XPath2Token(XPath2TokenKind.Plus, start, "+");
-            case '-': _pos++; return new XPath2Token(XPath2TokenKind.Minus, start, "-");
-            case '?': _pos++; return new XPath2Token(XPath2TokenKind.Question, start, "?");
+            case '(': _pos++; return new XPath2Token(XPath2TokenKind.LParen, start, 1);
+            case ')': _pos++; return new XPath2Token(XPath2TokenKind.RParen, start, 1);
+            case '[': _pos++; return new XPath2Token(XPath2TokenKind.LBracket, start, 1);
+            case ']': _pos++; return new XPath2Token(XPath2TokenKind.RBracket, start, 1);
+            case '{': _pos++; return new XPath2Token(XPath2TokenKind.LBrace, start, 1);
+            case '}': _pos++; return new XPath2Token(XPath2TokenKind.RBrace, start, 1);
+            case ',': _pos++; return new XPath2Token(XPath2TokenKind.Comma, start, 1);
+            case '@': _pos++; return new XPath2Token(XPath2TokenKind.At, start, 1);
+            case '$': _pos++; return new XPath2Token(XPath2TokenKind.Dollar, start, 1);
+            case '*': _pos++; return new XPath2Token(XPath2TokenKind.Star, start, 1);
+            case '+': _pos++; return new XPath2Token(XPath2TokenKind.Plus, start, 1);
+            case '-': _pos++; return new XPath2Token(XPath2TokenKind.Minus, start, 1);
+            case '?': _pos++; return new XPath2Token(XPath2TokenKind.Question, start, 1);
             case '.':
                 if (_pos + 1 < _source.Length && _source[_pos + 1] == '.')
                 {
                     _pos += 2;
-                    return new XPath2Token(XPath2TokenKind.DotDot, start, "..");
+                    return new XPath2Token(XPath2TokenKind.DotDot, start, 2);
                 }
                 if (_pos + 1 < _source.Length && IsAsciiDigit(_source[_pos + 1]))
                     return ReadNumber();
                 _pos++;
-                return new XPath2Token(XPath2TokenKind.Dot, start, ".");
+                return new XPath2Token(XPath2TokenKind.Dot, start, 1);
             case '/':
                 if (_pos + 1 < _source.Length && _source[_pos + 1] == '/')
                 {
                     _pos += 2;
-                    return new XPath2Token(XPath2TokenKind.SlashSlash, start, "//");
+                    return new XPath2Token(XPath2TokenKind.SlashSlash, start, 2);
                 }
                 _pos++;
-                return new XPath2Token(XPath2TokenKind.Slash, start, "/");
+                return new XPath2Token(XPath2TokenKind.Slash, start, 1);
             case '=':
                 if (_pos + 1 < _source.Length && _source[_pos + 1] == '>')
                 {
                     _pos += 2;
-                    return new XPath2Token(XPath2TokenKind.Arrow, start, "=>");
+                    return new XPath2Token(XPath2TokenKind.Arrow, start, 2);
                 }
                 _pos++;
-                return new XPath2Token(XPath2TokenKind.Eq, start, "=");
+                return new XPath2Token(XPath2TokenKind.Eq, start, 1);
             case '!':
                 if (_pos + 1 < _source.Length && _source[_pos + 1] == '=')
                 {
                     _pos += 2;
-                    return new XPath2Token(XPath2TokenKind.Ne, start, "!=");
+                    return new XPath2Token(XPath2TokenKind.Ne, start, 2);
                 }
                 _pos++;
-                return new XPath2Token(XPath2TokenKind.Bang, start, "!");
+                return new XPath2Token(XPath2TokenKind.Bang, start, 1);
             case '<':
                 if (_pos + 1 < _source.Length)
                 {
                     char next = _source[_pos + 1];
-                    if (next == '=') { _pos += 2; return new XPath2Token(XPath2TokenKind.Le, start, "<="); }
-                    if (next == '<') { _pos += 2; return new XPath2Token(XPath2TokenKind.NodeBefore, start, "<<"); }
+                    if (next == '=') { _pos += 2; return new XPath2Token(XPath2TokenKind.Le, start, 2); }
+                    if (next == '<') { _pos += 2; return new XPath2Token(XPath2TokenKind.NodeBefore, start, 2); }
                 }
                 _pos++;
-                return new XPath2Token(XPath2TokenKind.Lt, start, "<");
+                return new XPath2Token(XPath2TokenKind.Lt, start, 1);
             case '>':
                 if (_pos + 1 < _source.Length)
                 {
                     char next = _source[_pos + 1];
-                    if (next == '=') { _pos += 2; return new XPath2Token(XPath2TokenKind.Ge, start, ">="); }
-                    if (next == '>') { _pos += 2; return new XPath2Token(XPath2TokenKind.NodeAfter, start, ">>"); }
+                    if (next == '=') { _pos += 2; return new XPath2Token(XPath2TokenKind.Ge, start, 2); }
+                    if (next == '>') { _pos += 2; return new XPath2Token(XPath2TokenKind.NodeAfter, start, 2); }
                 }
                 _pos++;
-                return new XPath2Token(XPath2TokenKind.Gt, start, ">");
+                return new XPath2Token(XPath2TokenKind.Gt, start, 1);
             case '|':
                 if (_pos + 1 < _source.Length && _source[_pos + 1] == '|')
                 {
                     _pos += 2;
-                    return new XPath2Token(XPath2TokenKind.PipePipe, start, "||");
+                    return new XPath2Token(XPath2TokenKind.PipePipe, start, 2);
                 }
                 _pos++;
-                return new XPath2Token(XPath2TokenKind.Pipe, start, "|");
+                return new XPath2Token(XPath2TokenKind.Pipe, start, 1);
             case ':':
                 if (_pos + 1 < _source.Length)
                 {
                     char next = _source[_pos + 1];
-                    if (next == ':') { _pos += 2; return new XPath2Token(XPath2TokenKind.ColonColon, start, "::"); }
-                    if (next == '=') { _pos += 2; return new XPath2Token(XPath2TokenKind.Assign, start, ":="); }
+                    if (next == ':') { _pos += 2; return new XPath2Token(XPath2TokenKind.ColonColon, start, 2); }
+                    if (next == '=') { _pos += 2; return new XPath2Token(XPath2TokenKind.Assign, start, 2); }
                 }
                 _pos++;
-                return new XPath2Token(XPath2TokenKind.Colon, start, ":");
+                return new XPath2Token(XPath2TokenKind.Colon, start, 1);
             case '\'':
             case '"':
                 return ReadStringLiteral(c);
@@ -227,29 +294,27 @@ internal struct XPath2Lexer(string source)
     {
         int start = _pos;
         _pos++; // consume opening quote
-        StringBuilder? sb = null;
-        int segmentStart = _pos;
+        int contentStart = _pos;
+        bool hasEscaped = false;
 
         while (_pos < _source.Length)
         {
-            char c = _source[_pos];
-            if (c == quote)
+            if (_source[_pos] == quote)
             {
                 if (_pos + 1 < _source.Length && _source[_pos + 1] == quote)
                 {
-                    sb ??= new StringBuilder();
-                    sb.Append(_source, segmentStart, _pos - segmentStart);
-                    sb.Append(quote);
+                    hasEscaped = true;
                     _pos += 2;
-                    segmentStart = _pos;
                     continue;
                 }
 
-                string text = sb is null
-                    ? _source.Substring(segmentStart, _pos - segmentStart)
-                    : sb.Append(_source, segmentStart, _pos - segmentStart).ToString();
+                int contentLen = _pos - contentStart;
                 _pos++;
-                return new XPath2Token(XPath2TokenKind.StringLiteral, start, text);
+                return new XPath2Token(
+                    XPath2TokenKind.StringLiteral,
+                    start,
+                    contentLen,
+                    flags: hasEscaped ? XPath2Token.FlagEscapedString : (byte)0);
             }
             _pos++;
         }
@@ -309,13 +374,12 @@ internal struct XPath2Lexer(string source)
                 _pos);
         }
 
-        string text = _source.Substring(start, _pos - start);
         XPath2TokenKind kind = isDouble
             ? XPath2TokenKind.DoubleLiteral
             : isDecimal
                 ? XPath2TokenKind.DecimalLiteral
                 : XPath2TokenKind.IntegerLiteral;
-        return new XPath2Token(kind, start, text);
+        return new XPath2Token(kind, start, _pos - start);
     }
 
     private XPath2Token ReadEQName()
@@ -343,13 +407,13 @@ internal struct XPath2Lexer(string source)
                 "Unterminated EQName URI literal 'Q{...}'.",
                 start);
         }
-        string uri = _source.Substring(uriStart, _pos - uriStart);
+        int uriLength = _pos - uriStart;
         _pos++; // consume }
 
         if (_pos < _source.Length && _source[_pos] == '*')
         {
             _pos++;
-            return new XPath2Token(XPath2TokenKind.EQName, start, "*", uri);
+            return new XPath2Token(XPath2TokenKind.EQName, start, 1, uriLength, flags: XPath2Token.FlagWildcardLocal);
         }
 
         int localStart = _pos;
@@ -364,8 +428,7 @@ internal struct XPath2Lexer(string source)
         _pos++;
         while (_pos < _source.Length && IsNCNameChar(_source[_pos]))
             _pos++;
-        string local = _source.Substring(localStart, _pos - localStart);
-        return new XPath2Token(XPath2TokenKind.EQName, start, local, uri);
+        return new XPath2Token(XPath2TokenKind.EQName, start, _pos - localStart, uriLength);
     }
 
     private XPath2Token ReadNCName()
@@ -374,7 +437,7 @@ internal struct XPath2Lexer(string source)
         _pos++;
         while (_pos < _source.Length && IsNCNameChar(_source[_pos]))
             _pos++;
-        return new XPath2Token(XPath2TokenKind.Name, start, _source.Substring(start, _pos - start));
+        return new XPath2Token(XPath2TokenKind.Name, start, _pos - start);
     }
 
     private static bool IsAsciiDigit(char c) => (uint)(c - '0') <= 9;

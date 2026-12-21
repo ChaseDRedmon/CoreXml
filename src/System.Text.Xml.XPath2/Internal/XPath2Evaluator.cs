@@ -80,15 +80,24 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
 
     private XdmSequence EvalSequence(XPath2SequenceExpr seq, in XPath2EvalFrame frame)
     {
-        var items = new List<XdmItem>(seq.Items.Length);
-        for (int i = 0; i < seq.Items.Length; i++)
+        List<XdmItem> items = state.RentItemList();
+        try
         {
-            XdmSequence part = Eval(seq.Items[i], in frame);
-            state.CheckSequenceLength((long)items.Count + part.Count);
-            for (int j = 0; j < part.Count; j++)
-                items.Add(part[j]);
+            if (items.Capacity < seq.Items.Length)
+                items.Capacity = Math.Min(seq.Items.Length, 1024);
+            for (int i = 0; i < seq.Items.Length; i++)
+            {
+                XdmSequence part = Eval(seq.Items[i], in frame);
+                state.CheckSequenceLength((long)items.Count + part.Count);
+                for (int j = 0; j < part.Count; j++)
+                    items.Add(part[j]);
+            }
+            return items.Count == 0 ? XdmSequence.Empty : items.Count == 1 ? XdmSequence.Singleton(items[0]) : XdmSequence.WrapOwned(items.ToArray());
         }
-        return items.Count == 0 ? XdmSequence.Empty : items.Count == 1 ? XdmSequence.Singleton(items[0]) : XdmSequence.WrapOwned(items.ToArray());
+        finally
+        {
+            state.ReturnItemList(items);
+        }
     }
 
     private XdmSequence EvalUnary(XPath2UnaryExpr unary, in XPath2EvalFrame frame)
@@ -203,17 +212,24 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
                 XdmSequence lhs = Eval(bin.Left, in frame);
                 if (lhs.Count == 0)
                     return XdmSequence.Empty;
-                var results = new List<XdmItem>(lhs.Count);
-                for (int i = 0; i < lhs.Count; i++)
+                List<XdmItem> results = state.RentItemList();
+                try
                 {
-                    state.ChargeSteps();
-                    XPath2EvalFrame childFrame = frame.WithContext(lhs[i], i + 1, lhs.Count);
-                    XdmSequence mapped = Eval(bin.Right, in childFrame);
-                    state.CheckSequenceLength((long)results.Count + mapped.Count);
-                    for (int j = 0; j < mapped.Count; j++)
-                        results.Add(mapped[j]);
+                    for (int i = 0; i < lhs.Count; i++)
+                    {
+                        state.ChargeSteps();
+                        XPath2EvalFrame childFrame = frame.WithContext(lhs[i], i + 1, lhs.Count);
+                        XdmSequence mapped = Eval(bin.Right, in childFrame);
+                        state.CheckSequenceLength((long)results.Count + mapped.Count);
+                        for (int j = 0; j < mapped.Count; j++)
+                            results.Add(mapped[j]);
+                    }
+                    return results.Count == 0 ? XdmSequence.Empty : results.Count == 1 ? XdmSequence.Singleton(results[0]) : XdmSequence.WrapOwned(results.ToArray());
                 }
-                return results.Count == 0 ? XdmSequence.Empty : results.Count == 1 ? XdmSequence.Singleton(results[0]) : XdmSequence.WrapOwned(results.ToArray());
+                finally
+                {
+                    state.ReturnItemList(results);
+                }
             }
 
             default:
@@ -226,46 +242,53 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
         IReadOnlyList<XmlXPathNode> ln = left.AsNodes();
         IReadOnlyList<XmlXPathNode> rn = right.AsNodes();
 
-        var result = new List<XmlXPathNode>(op == XPath2BinaryOp.Union ? ln.Count + rn.Count : ln.Count);
-        switch (op)
+        List<XmlXPathNode> result = state.RentNodeList();
+        try
         {
-            case XPath2BinaryOp.Union:
-                for (int i = 0; i < ln.Count; i++) result.Add(ln[i]);
-                for (int i = 0; i < rn.Count; i++) result.Add(rn[i]);
-                break;
-
-            case XPath2BinaryOp.Intersect:
+            switch (op)
             {
-                var rSet = new HashSet<XmlXPathNode>(rn);
-                for (int i = 0; i < ln.Count; i++)
+                case XPath2BinaryOp.Union:
+                    for (int i = 0; i < ln.Count; i++) result.Add(ln[i]);
+                    for (int i = 0; i < rn.Count; i++) result.Add(rn[i]);
+                    break;
+
+                case XPath2BinaryOp.Intersect:
                 {
-                    if (rSet.Contains(ln[i]))
-                        result.Add(ln[i]);
+                    var rSet = new HashSet<XmlXPathNode>(rn);
+                    for (int i = 0; i < ln.Count; i++)
+                    {
+                        if (rSet.Contains(ln[i]))
+                            result.Add(ln[i]);
+                    }
+                    break;
                 }
-                break;
+
+                case XPath2BinaryOp.Except:
+                {
+                    var rSet = new HashSet<XmlXPathNode>(rn);
+                    for (int i = 0; i < ln.Count; i++)
+                    {
+                        if (!rSet.Contains(ln[i]))
+                            result.Add(ln[i]);
+                    }
+                    break;
+                }
             }
 
-            case XPath2BinaryOp.Except:
-            {
-                var rSet = new HashSet<XmlXPathNode>(rn);
-                for (int i = 0; i < ln.Count; i++)
-                {
-                    if (!rSet.Contains(ln[i]))
-                        result.Add(ln[i]);
-                }
-                break;
-            }
+            if (result.Count == 0)
+                return XdmSequence.Empty;
+
+            DeduplicateAndSortNodes(result);
+            state.CheckSequenceLength(result.Count);
+            var items = new XdmItem[result.Count];
+            for (int i = 0; i < items.Length; i++)
+                items[i] = XdmItem.FromNode(result[i]);
+            return XdmSequence.WrapOwned(items);
         }
-
-        if (result.Count == 0)
-            return XdmSequence.Empty;
-
-        DeduplicateAndSortNodes(result);
-        state.CheckSequenceLength(result.Count);
-        var items = new XdmItem[result.Count];
-        for (int i = 0; i < items.Length; i++)
-            items[i] = XdmItem.FromNode(result[i]);
-        return XdmSequence.WrapOwned(items);
+        finally
+        {
+            state.ReturnNodeList(result);
+        }
     }
 
     private XdmSequence EvalFor(XPath2ForExpr expr, int bindingIdx, in XPath2EvalFrame frame)
@@ -287,17 +310,24 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
             return EvalFor(expr, bindingIdx + 1, in childFrame);
         }
 
-        var results = new List<XdmItem>(domain.Count);
-        for (int i = 0; i < domain.Count; i++)
+        List<XdmItem> results = state.RentItemList();
+        try
         {
-            state.ChargeSteps();
-            childLocals.SetValue(XdmSequence.Singleton(domain[i]));
-            XdmSequence part = EvalFor(expr, bindingIdx + 1, in childFrame);
-            state.CheckSequenceLength((long)results.Count + part.Count);
-            for (int j = 0; j < part.Count; j++)
-                results.Add(part[j]);
+            for (int i = 0; i < domain.Count; i++)
+            {
+                state.ChargeSteps();
+                childLocals.SetValue(XdmSequence.Singleton(domain[i]));
+                XdmSequence part = EvalFor(expr, bindingIdx + 1, in childFrame);
+                state.CheckSequenceLength((long)results.Count + part.Count);
+                for (int j = 0; j < part.Count; j++)
+                    results.Add(part[j]);
+            }
+            return results.Count == 0 ? XdmSequence.Empty : results.Count == 1 ? XdmSequence.Singleton(results[0]) : XdmSequence.WrapOwned(results.ToArray());
         }
-        return results.Count == 0 ? XdmSequence.Empty : results.Count == 1 ? XdmSequence.Singleton(results[0]) : XdmSequence.WrapOwned(results.ToArray());
+        finally
+        {
+            state.ReturnItemList(results);
+        }
     }
 
     private XdmSequence EvalLet(XPath2LetExpr expr, in XPath2EvalFrame frame)
@@ -582,10 +612,15 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
 
                         if (effectivePreds.Length > 0)
                         {
-                            XdmSequence filtered = ApplyStepPredicatesAndSort(singleCandidates, effectiveAxis, effectivePreds, frame.Locals);
-                            state.CheckSequenceLength((long)stepNodes.Count + filtered.Count);
-                            for (int j = 0; j < filtered.Count; j++)
-                                stepNodes.Add(filtered[j].AsNode());
+                            ApplyStepPredicatesInPlace(singleCandidates, effectiveAxis, effectivePreds, frame.Locals);
+                            if (singleCandidates.Count > 0)
+                            {
+                                if (singleSource && singleCandidates.Count > 1)
+                                    DeduplicateAndSortNodes(singleCandidates);
+                                state.CheckSequenceLength((long)stepNodes.Count + singleCandidates.Count);
+                                for (int j = 0; j < singleCandidates.Count; j++)
+                                    stepNodes.Add(singleCandidates[j]);
+                            }
                         }
                         else
                         {
@@ -630,104 +665,114 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
                 bool sawAtomic = false;
                 bool handledSingleton = false;
 
-                for (int i = 0; i < current.Count; i++)
+                try
                 {
-                    if (!current[i].IsNode)
-                        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0019", "Context sequence before '/' step must contain only nodes.");
-
-                    XPath2EvalFrame stepFrame = new(current[i], i + 1, current.Count, frame.Locals);
-                    XdmSequence res = Eval(stepExpr, in stepFrame);
-                    if (current.Count == 1 && res.Count <= 1)
+                    for (int i = 0; i < current.Count; i++)
                     {
-                        if (res.Count == 1 && !res[0].IsNode && !isLastStep)
-                            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0019", "Non-final path step cannot yield atomic values.");
-                        current = res;
-                        handledSingleton = true;
-                        break;
-                    }
+                        if (!current[i].IsNode)
+                            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0019", "Context sequence before '/' step must contain only nodes.");
 
-                    if (!sawNode && allAtomics is null && res.Count == 1 && !res[0].IsNode)
-                    {
-                        if (!isLastStep)
-                            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0019", "Non-final path step cannot yield atomic values.");
-                        sawAtomic = true;
-                        atomicArr ??= new XdmItem[current.Count];
-                        if (atomicWrite < atomicArr.Length)
+                        XPath2EvalFrame stepFrame = new(current[i], i + 1, current.Count, frame.Locals);
+                        XdmSequence res = Eval(stepExpr, in stepFrame);
+                        if (current.Count == 1 && res.Count <= 1)
                         {
-                            atomicArr[atomicWrite++] = res[0];
-                            state.CheckSequenceLength(atomicWrite);
-                            continue;
+                            if (res.Count == 1 && !res[0].IsNode && !isLastStep)
+                                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0019", "Non-final path step cannot yield atomic values.");
+                            current = res;
+                            handledSingleton = true;
+                            break;
                         }
-                    }
 
-                    if (atomicArr is not null && allAtomics is null && res.Count > 0)
-                    {
-                        allAtomics = new List<XdmItem>(Math.Max(atomicArr.Length, atomicWrite + res.Count));
-                        for (int k = 0; k < atomicWrite; k++)
-                            allAtomics.Add(atomicArr[k]);
-                        atomicArr = null;
-                    }
-
-                    for (int j = 0; j < res.Count; j++)
-                    {
-                        XdmItem item = res[j];
-                        if (item.IsNode)
-                        {
-                            sawNode = true;
-                            allNodes ??= new List<XmlXPathNode>(Math.Max(current.Count, res.Count));
-                            allNodes.Add(item.AsNode());
-                            state.CheckSequenceLength(allNodes.Count);
-                        }
-                        else
+                        if (!sawNode && allAtomics is null && res.Count == 1 && !res[0].IsNode)
                         {
                             if (!isLastStep)
                                 throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0019", "Non-final path step cannot yield atomic values.");
                             sawAtomic = true;
-                            allAtomics ??= new List<XdmItem>(Math.Max(current.Count, res.Count));
-                            allAtomics.Add(item);
-                            state.CheckSequenceLength(allAtomics.Count);
+                            atomicArr ??= new XdmItem[current.Count];
+                            if (atomicWrite < atomicArr.Length)
+                            {
+                                atomicArr[atomicWrite++] = res[0];
+                                state.CheckSequenceLength(atomicWrite);
+                                continue;
+                            }
+                        }
+
+                        if (atomicArr is not null && allAtomics is null && res.Count > 0)
+                        {
+                            allAtomics = state.RentItemList();
+                            for (int k = 0; k < atomicWrite; k++)
+                                allAtomics.Add(atomicArr[k]);
+                            atomicArr = null;
+                        }
+
+                        for (int j = 0; j < res.Count; j++)
+                        {
+                            XdmItem item = res[j];
+                            if (item.IsNode)
+                            {
+                                sawNode = true;
+                                allNodes ??= state.RentNodeList();
+                                allNodes.Add(item.AsNode());
+                                state.CheckSequenceLength(allNodes.Count);
+                            }
+                            else
+                            {
+                                if (!isLastStep)
+                                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0019", "Non-final path step cannot yield atomic values.");
+                                sawAtomic = true;
+                                allAtomics ??= state.RentItemList();
+                                allAtomics.Add(item);
+                                state.CheckSequenceLength(allAtomics.Count);
+                            }
                         }
                     }
-                }
 
-                if (handledSingleton)
-                    continue;
+                    if (handledSingleton)
+                        continue;
 
-                if (sawNode && sawAtomic)
-                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0018", "Last step of a path expression cannot mix nodes and atomic values.");
+                    if (sawNode && sawAtomic)
+                        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0018", "Last step of a path expression cannot mix nodes and atomic values.");
 
-                if (sawNode)
-                {
-                    if (allNodes!.Count == 1)
+                    if (sawNode)
                     {
-                        current = XdmSequence.Singleton(XdmItem.FromNode(allNodes[0]));
+                        if (allNodes!.Count == 1)
+                        {
+                            current = XdmSequence.Singleton(XdmItem.FromNode(allNodes[0]));
+                        }
+                        else
+                        {
+                            DeduplicateAndSortNodes(allNodes);
+                            var items = new XdmItem[allNodes.Count];
+                            for (int i = 0; i < items.Length; i++)
+                                items[i] = XdmItem.FromNode(allNodes[i]);
+                            current = XdmSequence.WrapOwned(items);
+                        }
+                    }
+                    else if (atomicArr is not null)
+                    {
+                        current = atomicWrite == 0
+                            ? XdmSequence.Empty
+                            : atomicWrite == 1
+                                ? XdmSequence.Singleton(atomicArr[0])
+                                : atomicWrite == atomicArr.Length
+                                    ? XdmSequence.WrapOwned(atomicArr)
+                                    : XdmSequence.WrapOwned(atomicArr.AsSpan(0, atomicWrite).ToArray());
                     }
                     else
                     {
-                        DeduplicateAndSortNodes(allNodes);
-                        var items = new XdmItem[allNodes.Count];
-                        for (int i = 0; i < items.Length; i++)
-                            items[i] = XdmItem.FromNode(allNodes[i]);
-                        current = XdmSequence.WrapOwned(items);
+                        current = allAtomics is null || allAtomics.Count == 0
+                            ? XdmSequence.Empty
+                            : allAtomics.Count == 1
+                                ? XdmSequence.Singleton(allAtomics[0])
+                                : XdmSequence.WrapOwned(allAtomics.ToArray());
                     }
                 }
-                else if (atomicArr is not null)
+                finally
                 {
-                    current = atomicWrite == 0
-                        ? XdmSequence.Empty
-                        : atomicWrite == 1
-                            ? XdmSequence.Singleton(atomicArr[0])
-                            : atomicWrite == atomicArr.Length
-                                ? XdmSequence.WrapOwned(atomicArr)
-                                : XdmSequence.WrapOwned(atomicArr.AsSpan(0, atomicWrite).ToArray());
-                }
-                else
-                {
-                    current = allAtomics is null || allAtomics.Count == 0
-                        ? XdmSequence.Empty
-                        : allAtomics.Count == 1
-                            ? XdmSequence.Singleton(allAtomics[0])
-                            : XdmSequence.WrapOwned(allAtomics.ToArray());
+                    if (allNodes is not null)
+                        state.ReturnNodeList(allNodes);
+                    if (allAtomics is not null)
+                        state.ReturnItemList(allAtomics);
                 }
             }
         }
@@ -735,38 +780,48 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
         return current;
     }
 
+    private void ApplyStepPredicatesInPlace(List<XmlXPathNode> candidates, XPath2Axis axis, XPath2Expr[] predicates, XPath2ScopeFrame? locals)
+    {
+        if (candidates.Count == 0 || predicates.Length == 0)
+            return;
+
+        bool isReverse = XPath2AxisHelpers.IsReverseAxis(axis);
+        for (int p = 0; p < predicates.Length; p++)
+        {
+            int size = candidates.Count;
+            if (size == 0)
+                return;
+
+            XPath2Expr pred = predicates[p];
+            int write = 0;
+            for (int i = 0; i < size; i++)
+            {
+                state.ChargeSteps();
+                int pos = isReverse ? size - i : i + 1;
+                XPath2EvalFrame predFrame = new(XdmItem.FromNode(candidates[i]), pos, size, locals);
+                XdmSequence res = Eval(pred, in predFrame);
+                if (MatchesPredicateResult(res, pos))
+                    candidates[write++] = candidates[i];
+            }
+
+            if (write == 0)
+            {
+                candidates.Clear();
+                return;
+            }
+            if (write < size)
+                candidates.RemoveRange(write, size - write);
+        }
+    }
+
     private XdmSequence ApplyStepPredicatesAndSort(List<XmlXPathNode> candidates, XPath2Axis axis, XPath2Expr[] predicates, XPath2ScopeFrame? locals)
     {
         if (candidates.Count == 0)
             return XdmSequence.Empty;
 
-        if (predicates.Length > 0)
-        {
-            bool isReverse = XPath2AxisHelpers.IsReverseAxis(axis);
-            for (int p = 0; p < predicates.Length; p++)
-            {
-                int size = candidates.Count;
-                if (size == 0)
-                    return XdmSequence.Empty;
-
-                XPath2Expr pred = predicates[p];
-                int write = 0;
-                for (int i = 0; i < size; i++)
-                {
-                    state.ChargeSteps();
-                    int pos = isReverse ? size - i : i + 1;
-                    XPath2EvalFrame predFrame = new(XdmItem.FromNode(candidates[i]), pos, size, locals);
-                    XdmSequence res = Eval(pred, in predFrame);
-                    if (MatchesPredicateResult(res, pos))
-                        candidates[write++] = candidates[i];
-                }
-
-                if (write == 0)
-                    return XdmSequence.Empty;
-                if (write < size)
-                    candidates.RemoveRange(write, size - write);
-            }
-        }
+        ApplyStepPredicatesInPlace(candidates, axis, predicates, locals);
+        if (candidates.Count == 0)
+            return XdmSequence.Empty;
 
         if (candidates.Count == 1)
             return XdmSequence.Singleton(XdmItem.FromNode(candidates[0]));
@@ -780,38 +835,70 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
 
     private XdmSequence ApplyPredicates(XdmSequence sequence, XPath2Expr[] predicates, XPath2ScopeFrame? locals, bool reverseAxis)
     {
-        XdmSequence current = sequence;
-        for (int p = 0; p < predicates.Length; p++)
-        {
-            if (current.Count == 0)
-                return XdmSequence.Empty;
+        if (predicates.Length == 0 || sequence.Count == 0)
+            return sequence;
 
-            XPath2Expr pred = predicates[p];
-            int size = current.Count;
-            if (size == 1)
+        if (sequence.Count == 1)
+        {
+            for (int p = 0; p < predicates.Length; p++)
             {
                 state.ChargeSteps();
-                XPath2EvalFrame predFrame = new(current[0], 1, 1, locals);
-                XdmSequence res = Eval(pred, in predFrame);
+                XPath2EvalFrame predFrame = new(sequence[0], 1, 1, locals);
+                XdmSequence res = Eval(predicates[p], in predFrame);
                 if (!MatchesPredicateResult(res, 1))
                     return XdmSequence.Empty;
-                continue;
             }
+            return sequence;
+        }
 
-            var next = new List<XdmItem>(size);
+        List<XdmItem> buf = state.RentItemList();
+        try
+        {
+            XPath2Expr firstPred = predicates[0];
+            int size = sequence.Count;
             for (int i = 0; i < size; i++)
             {
                 state.ChargeSteps();
                 int pos = reverseAxis ? size - i : i + 1;
-                XPath2EvalFrame predFrame = new(current[i], pos, size, locals);
-                XdmSequence res = Eval(pred, in predFrame);
+                XPath2EvalFrame predFrame = new(sequence[i], pos, size, locals);
+                XdmSequence res = Eval(firstPred, in predFrame);
                 if (MatchesPredicateResult(res, pos))
-                    next.Add(current[i]);
+                    buf.Add(sequence[i]);
             }
 
-            current = next.Count == 0 ? XdmSequence.Empty : next.Count == 1 ? XdmSequence.Singleton(next[0]) : XdmSequence.WrapOwned(next.ToArray());
+            if (buf.Count == 0)
+                return XdmSequence.Empty;
+
+            for (int p = 1; p < predicates.Length; p++)
+            {
+                size = buf.Count;
+                if (size == 0)
+                    return XdmSequence.Empty;
+
+                XPath2Expr pred = predicates[p];
+                int write = 0;
+                for (int i = 0; i < size; i++)
+                {
+                    state.ChargeSteps();
+                    int pos = reverseAxis ? size - i : i + 1;
+                    XPath2EvalFrame predFrame = new(buf[i], pos, size, locals);
+                    XdmSequence res = Eval(pred, in predFrame);
+                    if (MatchesPredicateResult(res, pos))
+                        buf[write++] = buf[i];
+                }
+
+                if (write == 0)
+                    return XdmSequence.Empty;
+                if (write < size)
+                    buf.RemoveRange(write, size - write);
+            }
+
+            return buf.Count == 1 ? XdmSequence.Singleton(buf[0]) : XdmSequence.WrapOwned(buf.ToArray());
         }
-        return current;
+        finally
+        {
+            state.ReturnItemList(buf);
+        }
     }
 
     private static bool MatchesPredicateResult(XdmSequence res, int pos)
@@ -884,31 +971,45 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
 
             case XPath2Axis.Ancestor:
             {
-                var anc = new List<XmlXPathNode>(8);
-                for (XmlXPathNode? cur = context.Parent; cur is { } a; cur = a.Parent)
+                List<XmlXPathNode> anc = state.RentNodeList();
+                try
                 {
-                    state.ChargeSteps();
-                    if (XPath2TypeSystem.MatchesNodeTest(a, in test, axis))
-                        anc.Add(a);
+                    for (XmlXPathNode? cur = context.Parent; cur is { } a; cur = a.Parent)
+                    {
+                        state.ChargeSteps();
+                        if (XPath2TypeSystem.MatchesNodeTest(a, in test, axis))
+                            anc.Add(a);
+                    }
+                    anc.Reverse(); // Document order (predicate uses reverse AxisOrder)
+                    for (int i = 0; i < anc.Count; i++)
+                        AddBounded(output, anc[i]);
                 }
-                anc.Reverse(); // Document order (predicate uses reverse AxisOrder)
-                for (int i = 0; i < anc.Count; i++)
-                    AddBounded(output, anc[i]);
+                finally
+                {
+                    state.ReturnNodeList(anc);
+                }
                 break;
             }
 
             case XPath2Axis.AncestorOrSelf:
             {
-                var anc = new List<XmlXPathNode>(8);
-                for (XmlXPathNode? cur = context; cur is { } a; cur = a.Parent)
+                List<XmlXPathNode> anc = state.RentNodeList();
+                try
                 {
-                    state.ChargeSteps();
-                    if (XPath2TypeSystem.MatchesNodeTest(a, in test, axis))
-                        anc.Add(a);
+                    for (XmlXPathNode? cur = context; cur is { } a; cur = a.Parent)
+                    {
+                        state.ChargeSteps();
+                        if (XPath2TypeSystem.MatchesNodeTest(a, in test, axis))
+                            anc.Add(a);
+                    }
+                    anc.Reverse();
+                    for (int i = 0; i < anc.Count; i++)
+                        AddBounded(output, anc[i]);
                 }
-                anc.Reverse();
-                for (int i = 0; i < anc.Count; i++)
-                    AddBounded(output, anc[i]);
+                finally
+                {
+                    state.ReturnNodeList(anc);
+                }
                 break;
             }
 
@@ -923,16 +1024,23 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
 
             case XPath2Axis.PrecedingSibling:
             {
-                var prev = new List<XmlXPathNode>(8);
-                for (XmlXPathNode? cur = context.PreviousSibling; cur is { } s; cur = s.PreviousSibling)
+                List<XmlXPathNode> prev = state.RentNodeList();
+                try
                 {
-                    state.ChargeSteps();
-                    if (XPath2TypeSystem.MatchesNodeTest(s, in test, axis))
-                        prev.Add(s);
+                    for (XmlXPathNode? cur = context.PreviousSibling; cur is { } s; cur = s.PreviousSibling)
+                    {
+                        state.ChargeSteps();
+                        if (XPath2TypeSystem.MatchesNodeTest(s, in test, axis))
+                            prev.Add(s);
+                    }
+                    prev.Reverse();
+                    for (int i = 0; i < prev.Count; i++)
+                        AddBounded(output, prev[i]);
                 }
-                prev.Reverse();
-                for (int i = 0; i < prev.Count; i++)
-                    AddBounded(output, prev[i]);
+                finally
+                {
+                    state.ReturnNodeList(prev);
+                }
                 break;
             }
 
@@ -958,20 +1066,27 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
 
             case XPath2Axis.Preceding:
             {
-                var collected = new List<XmlXPathNode>(8);
-                XmlXPathNode? cur = context.Kind is XmlXPathNodeKind.Attribute or XmlXPathNodeKind.Namespace
-                    ? context.Parent
-                    : context;
-                while (cur is { } n)
+                List<XmlXPathNode> collected = state.RentNodeList();
+                try
                 {
-                    for (XmlXPathNode? sib = n.PreviousSibling; sib is { } s; sib = s.PreviousSibling)
-                        CollectDescendantsIterative(s, includeSelf: true, in test, axis, collected);
-                    cur = n.Parent;
+                    XmlXPathNode? cur = context.Kind is XmlXPathNodeKind.Attribute or XmlXPathNodeKind.Namespace
+                        ? context.Parent
+                        : context;
+                    while (cur is { } n)
+                    {
+                        for (XmlXPathNode? sib = n.PreviousSibling; sib is { } s; sib = s.PreviousSibling)
+                            CollectDescendantsIterative(s, includeSelf: true, in test, axis, collected);
+                        cur = n.Parent;
+                    }
+                    if (collected.Count > 1)
+                        DeduplicateAndSortNodes(collected);
+                    for (int i = 0; i < collected.Count; i++)
+                        AddBounded(output, collected[i]);
                 }
-                if (collected.Count > 1)
-                    DeduplicateAndSortNodes(collected);
-                for (int i = 0; i < collected.Count; i++)
-                    AddBounded(output, collected[i]);
+                finally
+                {
+                    state.ReturnNodeList(collected);
+                }
                 break;
             }
         }
@@ -986,57 +1101,64 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
         HashSet<XmlXPathNode>? seenOutput,
         List<XmlXPathNode> output)
     {
-        var candidates = new List<XmlXPathNode>(8);
-        XmlXPathNode cur = root;
-        while (true)
+        List<XmlXPathNode> candidates = state.RentNodeList();
+        try
         {
-            state.ChargeSteps();
-            if (cur.Kind is XmlXPathNodeKind.Root or XmlXPathNodeKind.Element)
-            {
-                bool visitContainer = visitedContainers is null || visitedContainers.Add(cur);
-                if (visitContainer)
-                {
-                    candidates.Clear();
-                    foreach (XmlXPathNode ch in cur.EnumerateChildren())
-                    {
-                        state.ChargeSteps();
-                        if (XPath2TypeSystem.MatchesNodeTest(ch, in childTest, XPath2Axis.Child))
-                            AddBounded(candidates, ch);
-                    }
-
-                    if (candidates.Count > 0)
-                    {
-                        XdmSequence filtered = ApplyStepPredicatesAndSort(candidates, XPath2Axis.Child, predicates, locals);
-                        for (int j = 0; j < filtered.Count; j++)
-                        {
-                            XmlXPathNode matched = filtered[j].AsNode();
-                            if (seenOutput is null || seenOutput.Add(matched))
-                                AddBounded(output, matched);
-                        }
-                    }
-
-                    if (cur.FirstChild is { } firstChild)
-                    {
-                        cur = firstChild;
-                        continue;
-                    }
-                }
-            }
-
-            if (cur.Equals(root))
-                return;
-
+            XmlXPathNode cur = root;
             while (true)
             {
-                if (cur.NextSibling is { } next)
+                state.ChargeSteps();
+                if (cur.Kind is XmlXPathNodeKind.Root or XmlXPathNodeKind.Element)
                 {
-                    cur = next;
-                    break;
+                    bool visitContainer = visitedContainers is null || visitedContainers.Add(cur);
+                    if (visitContainer)
+                    {
+                        candidates.Clear();
+                        foreach (XmlXPathNode ch in cur.EnumerateChildren())
+                        {
+                            state.ChargeSteps();
+                            if (XPath2TypeSystem.MatchesNodeTest(ch, in childTest, XPath2Axis.Child))
+                                AddBounded(candidates, ch);
+                        }
+
+                        if (candidates.Count > 0)
+                        {
+                            ApplyStepPredicatesInPlace(candidates, XPath2Axis.Child, predicates, locals);
+                            for (int j = 0; j < candidates.Count; j++)
+                            {
+                                XmlXPathNode matched = candidates[j];
+                                if (seenOutput is null || seenOutput.Add(matched))
+                                    AddBounded(output, matched);
+                            }
+                        }
+
+                        if (cur.FirstChild is { } firstChild)
+                        {
+                            cur = firstChild;
+                            continue;
+                        }
+                    }
                 }
-                if (cur.Parent is not { } p || p.Equals(root))
+
+                if (cur.Equals(root))
                     return;
-                cur = p;
+
+                while (true)
+                {
+                    if (cur.NextSibling is { } next)
+                    {
+                        cur = next;
+                        break;
+                    }
+                    if (cur.Parent is not { } p || p.Equals(root))
+                        return;
+                    cur = p;
+                }
             }
+        }
+        finally
+        {
+            state.ReturnNodeList(candidates);
         }
     }
 
