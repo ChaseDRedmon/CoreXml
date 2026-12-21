@@ -254,13 +254,13 @@ public sealed class XmlDocument : IDisposable
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(initialCap);
         int total = 0;
+        Span<byte> probe = stackalloc byte[1];
         try
         {
             while (true)
             {
                 if (total == maxDocumentBytes)
                 {
-                    Span<byte> probe = stackalloc byte[1];
                     if (utf8Xml.Read(probe) > 0)
                         ThrowHelper.ThrowDocumentByteLimitExceeded();
                     break;

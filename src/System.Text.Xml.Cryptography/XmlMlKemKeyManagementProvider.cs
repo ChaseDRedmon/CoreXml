@@ -1,7 +1,9 @@
+using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 
 namespace System.Text.Xml.Cryptography;
 
@@ -119,8 +121,7 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
             byte[] kemCiphertext = new byte[ctLen];
             pub.Encapsulate(kemCiphertext, sharedSecret);
 
-            byte[] info = BuildHkdfInfo(algorithmUri, context.ContentEncryptionAlgorithmUri);
-            HKDF.DeriveKey(_hkdfHash, sharedSecret, kek, salt: [], info);
+            DeriveKek(_hkdfHash, sharedSecret, kek, algorithmUri, context.ContentEncryptionAlgorithmUri);
 
             byte[] wrappedCek = AesKeyWrap.Wrap(kek, cek);
             return new XmlWrappedKeyResult(wrappedCek, algorithmUri, XmlKeyManagementMode.KeyEncapsulation)
@@ -224,8 +225,7 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_DECRYPTION_FAILED");
 
             priv.Decapsulate(kemCt, sharedSecret);
-            byte[] info = BuildHkdfInfo(wireData.EncryptionMethodUri, context.ContentEncryptionAlgorithmUri);
-            HKDF.DeriveKey(kdfHash, sharedSecret, kek, salt: [], info);
+            DeriveKek(kdfHash, sharedSecret, kek, wireData.EncryptionMethodUri, context.ContentEncryptionAlgorithmUri);
 
             if (!AesKeyWrap.TryUnwrap(kek, wrappedCek, cekDestination[..context.ContentKeyByteLength], out int unwrappedLen) ||
                 unwrappedLen != context.ContentKeyByteLength)
@@ -299,6 +299,35 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
         return null;
     }
 
-    private static byte[] BuildHkdfInfo(string kemUri, string contentEncUri) =>
-        Encoding.UTF8.GetBytes($"stx-xmlenc-mlkem-v1|{kemUri}|{contentEncUri}");
+    private static void DeriveKek(
+        HashAlgorithmName hkdfHash,
+        ReadOnlySpan<byte> sharedSecret,
+        Span<byte> kek,
+        string kemUri,
+        string contentEncUri)
+    {
+        ReadOnlySpan<byte> prefix = "stx-xmlenc-mlkem-v1|"u8;
+        int maxLen = checked(prefix.Length + Encoding.UTF8.GetMaxByteCount(kemUri.Length) + 1 + Encoding.UTF8.GetMaxByteCount(contentEncUri.Length));
+        byte[]? rented = maxLen > 512 ? ArrayPool<byte>.Shared.Rent(maxLen) : null;
+        Span<byte> stackBuf = stackalloc byte[512];
+        Span<byte> infoBuf = rented is not null ? rented.AsSpan(0, maxLen) : stackBuf;
+        int written = 0;
+        try
+        {
+            prefix.CopyTo(infoBuf);
+            written = prefix.Length;
+            written += Encoding.UTF8.GetBytes(kemUri.AsSpan(), infoBuf[written..]);
+            infoBuf[written++] = (byte)'|';
+            written += Encoding.UTF8.GetBytes(contentEncUri.AsSpan(), infoBuf[written..]);
+            HKDF.DeriveKey(hkdfHash, sharedSecret, kek, salt: [], infoBuf[..written]);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, written));
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+    }
 }

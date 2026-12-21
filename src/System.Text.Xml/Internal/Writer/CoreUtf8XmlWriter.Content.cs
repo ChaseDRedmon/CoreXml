@@ -351,10 +351,10 @@ internal sealed partial class CoreUtf8XmlWriter
         writer.RequireNameContentContext("Character-reference");
         if (writer._settings is not null && writer._attribute is not null)
         {
-            string value = ch.ToString();
-            if (writer._xml11) Utf8XmlWriter.ValidateXml11Characters(value.AsSpan());
-            else Utf8XmlWriter.ValidateCharacters(value.AsSpan());
-            writer.Text(value);
+            ReadOnlySpan<char> value = new(in ch);
+            if (writer._xml11) Utf8XmlWriter.ValidateXml11Characters(value);
+            else Utf8XmlWriter.ValidateCharacters(value);
+            writer.TextSpan(value);
             return;
         }
         writer._writer.CharacterReference(ch); // Core validates XML legality, including lone surrogates.
@@ -376,7 +376,8 @@ internal sealed partial class CoreUtf8XmlWriter
         if (_settings is not null && _attribute is not null)
         {
             // Every well-formed surrogate pair denotes a legal XML 1.0 scalar.
-            Text(char.ConvertFromUtf32(char.ConvertToUtf32(highChar, lowChar)));
+            ReadOnlySpan<char> pair = [highChar, lowChar];
+            TextSpan(pair);
             return;
         }
         _writer.CharacterReference(char.ConvertToUtf32(highChar, lowChar));

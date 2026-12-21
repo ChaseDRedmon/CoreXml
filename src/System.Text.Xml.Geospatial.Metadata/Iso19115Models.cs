@@ -140,7 +140,17 @@ public sealed class Iso19115ValidationResult
         Issues = issues;
         SchemaResult = schemaResult;
         SchematronReport = schematronReport;
-        IsValid = !issues.Any(static i => i.IsError)
+        bool hasError = false;
+        for (int i = 0; i < issues.Count; i++)
+        {
+            if (issues[i].IsError)
+            {
+                hasError = true;
+                break;
+            }
+        }
+
+        IsValid = !hasError
             && (schemaResult is null || schemaResult.IsValid)
             && (schematronReport is null || schematronReport.IsValid);
     }

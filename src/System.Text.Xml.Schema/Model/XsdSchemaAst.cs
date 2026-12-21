@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace System.Text.Xml.Schema.Model;
 
 internal readonly record struct XsdQName(string NamespaceUri, string LocalName)
@@ -162,8 +164,8 @@ internal sealed class XsdIdentityConstraintAst
     internal string TargetNamespace { get; init; } = string.Empty;
     internal XsdQName? Refer { get; init; }
     internal string SelectorXPath { get; set; } = string.Empty;
-    internal Dictionary<string, string> SelectorPrefixes { get; set; } = new(StringComparer.Ordinal);
-    internal List<(string XPath, Dictionary<string, string> Prefixes)> Fields { get; } = [];
+    internal IReadOnlyDictionary<string, string> SelectorPrefixes { get; set; } = FrozenDictionary<string, string>.Empty;
+    internal List<(string XPath, IReadOnlyDictionary<string, string> Prefixes)> Fields { get; } = [];
 }
 
 internal sealed class XsdElementAst

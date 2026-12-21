@@ -257,6 +257,15 @@ public sealed class DtdNamedEntityTableTests
         }
     }
 
+    [Fact]
+    public void Empty_ReturnsSharedZeroEntryTable()
+    {
+        DtdNamedEntityTable empty = DtdNamedEntityTable.Empty;
+        Assert.Equal(0, empty.Count);
+        Assert.Empty(empty.Entities);
+        Assert.False(empty.TryGetValue("nbsp", out _));
+    }
+
     private sealed class CustomOpaqueResolver(string dtdText) : IXmlExternalResourceResolver
     {
         public int ExternalSubsetRequests { get; private set; }

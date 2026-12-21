@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
 using System.Text.Xml.Schema.Datatypes;
@@ -13,7 +14,7 @@ internal static class XsdSchemaParser
 {
     private const string XsNs = XsdBuiltInTypes.XmlSchemaNamespace;
     private static ReadOnlySpan<byte> XsNsUtf8 => "http://www.w3.org/2001/XMLSchema"u8;
-    private static readonly Dictionary<string, string> s_emptyPrefixes = new(StringComparer.Ordinal);
+    private static readonly IReadOnlyDictionary<string, string> s_emptyPrefixes = FrozenDictionary<string, string>.Empty;
     private static readonly Utf8XmlReaderOptions SchemaReaderOptions = new()
     {
         MaxDepth = 128,
