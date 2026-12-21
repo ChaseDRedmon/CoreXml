@@ -175,11 +175,14 @@ public static class XmlPathConfinement
         return false;
     }
 
+    internal static bool IsUncPrefix(ReadOnlySpan<char> value) =>
+        value.StartsWith("\\\\".AsSpan(), StringComparison.Ordinal) ||
+        value.StartsWith("//".AsSpan(), StringComparison.Ordinal);
+
     /// <summary>Returns <see langword="true"/> if <paramref name="value"/> uses UNC syntax (<c>\\</c> or <c>//</c>) or a non-local <c>file://</c> authority.</summary>
     public static bool IsUncOrRemotePath(ReadOnlySpan<char> value)
     {
-        if (value.StartsWith("\\\\".AsSpan(), StringComparison.Ordinal) ||
-            value.StartsWith("//".AsSpan(), StringComparison.Ordinal))
+        if (IsUncPrefix(value))
         {
             return true;
         }
@@ -254,6 +257,8 @@ public static class XmlPathConfinement
     /// <summary>
     /// Inspects a single filesystem path without following symlinks and without gating on <see cref="FileSystemInfo.Exists"/>,
     /// detecting live and dangling symbolic links as well as non-symlink reparse points.
+    /// Returns <see cref="XmlPathConfinementStatus.Ok"/> when the path does not exist and is not a dangling symlink;
+    /// callers walking already-enumerated directory entries that require fail-closed vanished-entry detection must verify existence separately.
     /// </summary>
     public static XmlPathConfinementResult InspectEntryNoFollow(string path)
     {
@@ -268,6 +273,8 @@ public static class XmlPathConfinement
 
     /// <summary>
     /// Inspects a <see cref="FileSystemInfo"/> instance directly without following symlinks and without gating on <see cref="FileSystemInfo.Exists"/>.
+    /// Returns <see cref="XmlPathConfinementStatus.Ok"/> when the entry does not exist and is not a dangling symlink;
+    /// callers walking already-enumerated directory entries that require fail-closed vanished-entry detection must refresh and verify existence separately.
     /// </summary>
     public static XmlPathConfinementResult InspectEntryNoFollow(FileSystemInfo info)
     {
@@ -486,8 +493,8 @@ public static class XmlPathConfinement
         if (!options.AllowQueryAndFragment && path.AsSpan().IndexOfAny('?', '#') >= 0)
             return new XmlPathConfinementResult(XmlPathConfinementStatus.QueryOrFragmentProhibited);
 
-        if (IsUncOrRemotePath(path.AsSpan()))
-            return new XmlPathConfinementResult(ClassifyUncOrRemote(path.AsSpan()));
+        if (IsUncPrefix(path.AsSpan()))
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.UncPath);
 
         string pathPart = path;
         bool unwrappedFileUri = false;
@@ -501,6 +508,9 @@ public static class XmlPathConfinement
         {
             if (!options.AllowFileUri || !scheme.Equals("file".AsSpan(), StringComparison.OrdinalIgnoreCase))
                 return new XmlPathConfinementResult(XmlPathConfinementStatus.UriScheme);
+
+            if (IsUncOrRemotePath(pathPart.AsSpan()))
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.RemoteFileAuthority);
 
             XmlVirtualPathStatus unwrapStatus = TryUnwrapLocalFileUri(
                 pathPart.AsSpan(),
@@ -530,8 +540,8 @@ public static class XmlPathConfinement
             if (HasControlCharacters(pathPart.AsSpan()))
                 return new XmlPathConfinementResult(XmlPathConfinementStatus.ControlCharacter);
 
-            if (IsUncOrRemotePath(pathPart.AsSpan()))
-                return new XmlPathConfinementResult(ClassifyUncOrRemote(pathPart.AsSpan()));
+            if (IsUncPrefix(pathPart.AsSpan()))
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.UncPath);
 
             if (IsWindowsDrivePrefix(pathPart.AsSpan()))
             {
@@ -541,7 +551,12 @@ public static class XmlPathConfinement
             }
 
             if (TryGetUriScheme(pathPart.AsSpan(), out _))
+            {
+                if (options.AllowFileUri && IsUncOrRemotePath(pathPart.AsSpan()))
+                    return new XmlPathConfinementResult(XmlPathConfinementStatus.RemoteFileAuthority);
+
                 return new XmlPathConfinementResult(XmlPathConfinementStatus.UriScheme);
+            }
         }
 
         if (!options.AllowBackslashes && pathPart.Contains('\\', StringComparison.Ordinal))

@@ -107,6 +107,8 @@ public sealed class XmlPathConfinementAndVirtualPathTests
     [InlineData("jar:file:///x.jar!/a.xml", "jar")]
     [InlineData("file:a.xml", "file")]
     [InlineData("file:///a.xml", "file")]
+    [InlineData("file://host/share", "file")]
+    [InlineData("file://host/share/file.xml", "file")]
     public void Rfc3986Schemes_DetectedAndRejected(string input, string expectedScheme)
     {
         Assert.True(XmlPathConfinement.TryGetUriScheme(input, out ReadOnlySpan<char> scheme));
@@ -313,11 +315,18 @@ public sealed class XmlPathConfinementAndVirtualPathTests
             Directory.CreateSymbolicLink(danglingDir, Path.Combine(baseDir, "nonexistent-dir"));
 
             Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.InspectEntryNoFollow(danglingFile).Status);
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.InspectEntryNoFollow(new FileInfo(danglingFile)).Status);
             Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.InspectEntryNoFollow(danglingDir).Status);
+            Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.InspectEntryNoFollow(new DirectoryInfo(danglingDir)).Status);
             Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.ResolvePath(root, "dangling.xml").Status);
             Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.ResolvePath(root, "dangling-dir/child.xml").Status);
             Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.CanonicalizeRoot(danglingDir, XmlSymlinkRootPolicy.Reject).Status);
             Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.CanonicalizeRoot(danglingDir, XmlSymlinkRootPolicy.ResolveCanonical).Status);
+
+            // Plain nonexistent paths (not dangling symlinks) intentionally return Ok from InspectEntryNoFollow.
+            string missingPath = Path.Combine(root, "does-not-exist.xml");
+            Assert.Equal(XmlPathConfinementStatus.Ok, XmlPathConfinement.InspectEntryNoFollow(missingPath).Status);
+            Assert.Equal(XmlPathConfinementStatus.Ok, XmlPathConfinement.InspectEntryNoFollow(new FileInfo(missingPath)).Status);
         }
         finally
         {
@@ -518,6 +527,87 @@ public sealed class XmlPathConfinementAndVirtualPathTests
     {
         Assert.True(XmlVirtualPath.Normalize("a%2520b.xml").IsValid);
         Assert.True(XmlVirtualPath.Normalize("100%25done.xml").IsValid);
+    }
+
+    [Fact]
+    public void Percent25Dense4KbPath_StaysLinearAllocation_AndRejectsBuriedMultiEncodedTraversal()
+    {
+        string benign4Kb = "dir/" + string.Concat(Enumerable.Repeat("%2520", 800)) + ".xml";
+        string expectedDecoded = "dir/" + string.Concat(Enumerable.Repeat("%20", 800)) + ".xml";
+        string buriedTraversal4Kb = "dir/" + string.Concat(Enumerable.Repeat("%2520", 790)) + "%252e%252e%252fsecret.xml";
+        string buriedMixed4Kb = "dir/" + string.Concat(Enumerable.Repeat("%2520", 790)) + "%25%32%66secret.xml";
+
+        var rejectOpts = new XmlVirtualPathOptions
+        {
+            PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
+            MaxLength = 4096,
+        };
+        var decodeOpts = new XmlVirtualPathOptions
+        {
+            PercentEncodingPolicy = XmlPercentEncodingPolicy.DecodeAndValidate,
+            MaxLength = 4096,
+        };
+
+        // Warm up JIT/static state before measuring allocations.
+        _ = XmlVirtualPath.Normalize(benign4Kb, options: rejectOpts);
+        _ = XmlVirtualPath.Normalize(benign4Kb, options: decodeOpts);
+        _ = XmlVirtualPath.Normalize(buriedTraversal4Kb, options: rejectOpts);
+
+        long beforeReject = GC.GetAllocatedBytesForCurrentThread();
+        XmlVirtualPathResult benignReject = XmlVirtualPath.Normalize(benign4Kb, options: rejectOpts);
+        long allocReject = GC.GetAllocatedBytesForCurrentThread() - beforeReject;
+
+        Assert.True(benignReject.IsValid);
+        Assert.Equal(benign4Kb, benignReject.NormalizedPath);
+        Assert.True(allocReject < 512 * 1024, $"Expected O(N) allocation (<512 KiB) for 4 KB %2520-dense path, observed {allocReject} bytes.");
+
+        long beforeDecode = GC.GetAllocatedBytesForCurrentThread();
+        XmlVirtualPathResult benignDecode = XmlVirtualPath.Normalize(benign4Kb, options: decodeOpts);
+        long allocDecode = GC.GetAllocatedBytesForCurrentThread() - beforeDecode;
+
+        Assert.True(benignDecode.IsValid);
+        Assert.Equal(expectedDecoded, benignDecode.NormalizedPath);
+        Assert.True(allocDecode < 512 * 1024, $"Expected O(N) decode allocation (<512 KiB) for 4 KB %2520-dense path, observed {allocDecode} bytes.");
+
+        long beforeBuried = GC.GetAllocatedBytesForCurrentThread();
+        XmlVirtualPathResult buriedReject = XmlVirtualPath.Normalize(buriedTraversal4Kb, options: rejectOpts);
+        long allocBuried = GC.GetAllocatedBytesForCurrentThread() - beforeBuried;
+
+        Assert.False(buriedReject.IsValid);
+        Assert.Equal(XmlVirtualPathStatus.PercentEncodedSeparatorOrControl, buriedReject.Status);
+        Assert.True(allocBuried < 512 * 1024, $"Expected O(N) rejection allocation (<512 KiB), observed {allocBuried} bytes.");
+
+        XmlVirtualPathResult buriedDecode = XmlVirtualPath.Normalize(buriedTraversal4Kb, options: decodeOpts);
+        Assert.False(buriedDecode.IsValid);
+        Assert.Equal(XmlVirtualPathStatus.PercentEncodedSeparatorOrControl, buriedDecode.Status);
+
+        XmlVirtualPathResult buriedMixed = XmlVirtualPath.Normalize(buriedMixed4Kb, options: decodeOpts);
+        Assert.False(buriedMixed.IsValid);
+        Assert.Equal(XmlVirtualPathStatus.PercentEncodedSeparatorOrControl, buriedMixed.Status);
+    }
+
+    [Fact]
+    public void PercentDecodedFileHostShare_RespectsAllowFileUriClassification()
+    {
+        var decodeDefault = new XmlVirtualPathOptions { PercentEncodingPolicy = XmlPercentEncodingPolicy.DecodeAndValidate };
+        var decodeAllowFile = decodeDefault with { AllowFileUri = true };
+
+        Assert.Equal(XmlVirtualPathStatus.UriScheme, XmlVirtualPath.Normalize("%66ile://host/share", options: decodeDefault).Status);
+        Assert.Equal(XmlVirtualPathStatus.UncPath, XmlVirtualPath.Normalize("%66ile://host/share", options: decodeAllowFile).Status);
+
+        string tempRoot = CreateTempDir();
+        try
+        {
+            var confDefault = new XmlPathConfinementOptions { PercentEncodingPolicy = XmlPercentEncodingPolicy.DecodeAndValidate };
+            var confAllowFile = confDefault with { AllowFileUri = true };
+
+            Assert.Equal(XmlPathConfinementStatus.UriScheme, XmlPathConfinement.ResolvePath(tempRoot, "%66ile://host/share", confDefault).Status);
+            Assert.Equal(XmlPathConfinementStatus.RemoteFileAuthority, XmlPathConfinement.ResolvePath(tempRoot, "%66ile://host/share", confAllowFile).Status);
+        }
+        finally
+        {
+            DeleteTempDir(tempRoot);
+        }
     }
 
     [Fact]
