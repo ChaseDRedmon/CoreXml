@@ -9,7 +9,7 @@ internal static class XPath2TypeSystem
     private static readonly ConditionalWeakTable<XmlXPathDocument, StrongBox<long>> s_documentOrderIds = new();
     private static long s_nextDocumentOrderId;
 
-    internal static bool TryParseAtomicTarget(string localName, out XPath2AtomicTarget target)
+    internal static bool TryParseAtomicTarget(ReadOnlySpan<char> localName, out XPath2AtomicTarget target)
     {
         switch (localName)
         {
@@ -58,11 +58,7 @@ internal static class XPath2TypeSystem
             case XPath2AtomicTarget.String:
                 return XdmItem.FromString(atom.StringValue);
             case XPath2AtomicTarget.NormalizedString:
-            {
-                string raw = atom.StringValue;
-                string normalized = raw.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
-                return XdmItem.FromString(normalized);
-            }
+                return XdmItem.FromString(XmlWhitespace.Replace(atom.StringValue));
             case XPath2AtomicTarget.Token:
                 return XdmItem.FromString(XmlWhitespace.Collapse(atom.StringValue));
             case XPath2AtomicTarget.NCName:

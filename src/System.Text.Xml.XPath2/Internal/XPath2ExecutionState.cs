@@ -58,6 +58,7 @@ internal sealed class XPath2StringBudget
 internal sealed class XPath2ExecutionState
 {
     private const int MaxPooledNodeListCapacity = 1024;
+    private const int MaxPooledItemListCapacity = 1024;
     private static readonly ConditionalWeakTable<XmlXPathDocument, Dictionary<string, List<int>>> s_idIndexes = new();
 
     [ThreadStatic]
@@ -68,9 +69,14 @@ internal sealed class XPath2ExecutionState
     private long _stringCharsAllocated;
     private int _evalDepth;
     private DateTimeOffset? _currentDateTime;
-    private List<XmlXPathNode>? _scratchList0;
-    private List<XmlXPathNode>? _scratchList1;
-    private List<XmlXPathNode>? _scratchList2;
+    private List<XmlXPathNode>? _scratchNodeList0;
+    private List<XmlXPathNode>? _scratchNodeList1;
+    private List<XmlXPathNode>? _scratchNodeList2;
+    private List<XmlXPathNode>? _scratchNodeList3;
+    private List<XdmItem>? _scratchItemList0;
+    private List<XdmItem>? _scratchItemList1;
+    private List<XdmItem>? _scratchItemList2;
+    private List<XdmItem>? _scratchItemList3;
 
     internal XmlXPath2Context Context { get; private set; }
     internal XmlXPath2Options Options { get; private set; }
@@ -141,9 +147,10 @@ internal sealed class XPath2ExecutionState
 
     internal List<XmlXPathNode> RentNodeList()
     {
-        if (_scratchList0 is { } l0) { _scratchList0 = null; return l0; }
-        if (_scratchList1 is { } l1) { _scratchList1 = null; return l1; }
-        if (_scratchList2 is { } l2) { _scratchList2 = null; return l2; }
+        if (_scratchNodeList0 is { } l0) { _scratchNodeList0 = null; return l0; }
+        if (_scratchNodeList1 is { } l1) { _scratchNodeList1 = null; return l1; }
+        if (_scratchNodeList2 is { } l2) { _scratchNodeList2 = null; return l2; }
+        if (_scratchNodeList3 is { } l3) { _scratchNodeList3 = null; return l3; }
         return new List<XmlXPathNode>(8);
     }
 
@@ -152,9 +159,30 @@ internal sealed class XPath2ExecutionState
         list.Clear();
         if (list.Capacity > MaxPooledNodeListCapacity)
             return;
-        if (_scratchList0 is null) { _scratchList0 = list; return; }
-        if (_scratchList1 is null) { _scratchList1 = list; return; }
-        if (_scratchList2 is null) { _scratchList2 = list; }
+        if (_scratchNodeList0 is null) { _scratchNodeList0 = list; return; }
+        if (_scratchNodeList1 is null) { _scratchNodeList1 = list; return; }
+        if (_scratchNodeList2 is null) { _scratchNodeList2 = list; return; }
+        if (_scratchNodeList3 is null) { _scratchNodeList3 = list; }
+    }
+
+    internal List<XdmItem> RentItemList()
+    {
+        if (_scratchItemList0 is { } l0) { _scratchItemList0 = null; return l0; }
+        if (_scratchItemList1 is { } l1) { _scratchItemList1 = null; return l1; }
+        if (_scratchItemList2 is { } l2) { _scratchItemList2 = null; return l2; }
+        if (_scratchItemList3 is { } l3) { _scratchItemList3 = null; return l3; }
+        return new List<XdmItem>(8);
+    }
+
+    internal void ReturnItemList(List<XdmItem> list)
+    {
+        list.Clear();
+        if (list.Capacity > MaxPooledItemListCapacity)
+            return;
+        if (_scratchItemList0 is null) { _scratchItemList0 = list; return; }
+        if (_scratchItemList1 is null) { _scratchItemList1 = list; return; }
+        if (_scratchItemList2 is null) { _scratchItemList2 = list; return; }
+        if (_scratchItemList3 is null) { _scratchItemList3 = list; }
     }
 
     internal DateTimeOffset CurrentDateTime => _currentDateTime ??= DateTimeOffset.UtcNow;
