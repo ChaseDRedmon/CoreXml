@@ -282,53 +282,32 @@ public sealed class XbrlLimits
 
 internal static class XbrlGuards
 {
-    internal static bool HasControlCharacters(ReadOnlySpan<char> value)
+    private static readonly XmlVirtualPathOptions s_packagePathOptions = new()
     {
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (c < 0x20 || c == 0x7F)
-                return true;
-        }
-        return false;
-    }
+        AllowDotSegments = true,
+        AllowEmptySegments = true,
+        AllowParentTraversalWithinBase = true,
+        PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
+    };
+
+    internal static bool HasControlCharacters(ReadOnlySpan<char> value) =>
+        XmlPathConfinement.HasControlCharacters(value);
 
     internal static bool IsRemoteOrUncUri(ReadOnlySpan<char> uri)
     {
         ReadOnlySpan<char> trimmed = uri.TrimStart();
         if (trimmed.IsEmpty)
             return false;
-        if (trimmed.StartsWith("\\\\".AsSpan(), StringComparison.Ordinal) ||
-            trimmed.StartsWith("//".AsSpan(), StringComparison.Ordinal))
-        {
+
+        if (XmlPathConfinement.IsUncOrRemotePath(trimmed))
             return true;
-        }
 
-        if (trimmed.Length >= 3 && char.IsAsciiLetter(trimmed[0]))
-        {
-            int colon = -1;
-            for (int i = 1; i < trimmed.Length; i++)
-            {
-                char c = trimmed[i];
-                if (c == ':')
-                {
-                    colon = i;
-                    break;
-                }
-                if (!char.IsAsciiLetterOrDigit(c) && c != '+' && c != '-' && c != '.')
-                    return false;
-            }
+        // Reject drive-letter absolute paths (e.g., C:\...) as well as non-urn RFC 3986 URI schemes.
+        if (XmlPathConfinement.IsWindowsDrivePrefix(trimmed) && trimmed.Length >= 3 && trimmed[2] is '\\' or '/')
+            return true;
 
-            // Reject drive-letter absolute paths (e.g., C:\...) as well as URI schemes like http:, https:, ftp:, file:.
-            if (colon == 1 && trimmed.Length >= 3 && (trimmed[2] == '\\' || trimmed[2] == '/'))
-                return true;
-
-            if (colon >= 2)
-            {
-                ReadOnlySpan<char> scheme = trimmed[..colon];
-                return !scheme.Equals("urn", StringComparison.OrdinalIgnoreCase);
-            }
-        }
+        if (XmlPathConfinement.TryGetUriScheme(trimmed, out ReadOnlySpan<char> scheme))
+            return !scheme.Equals("urn", StringComparison.OrdinalIgnoreCase);
 
         return false;
     }
@@ -350,14 +329,12 @@ internal static class XbrlGuards
         if (IsRemoteOrUncUri(rawPath))
             throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "STX_XBRL_REMOTE_PATH", $"Remote or absolute URI '{rawPath}' is prohibited.");
 
-        var segments = new List<string>();
         if (!string.IsNullOrEmpty(baseDirectory))
         {
             foreach (string part in baseDirectory.Split('/', StringSplitOptions.RemoveEmptyEntries))
             {
                 if (part is "." or "..")
                     throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_BASE_PATH", $"Invalid base directory '{baseDirectory}'.");
-                segments.Add(part);
             }
         }
 
@@ -369,26 +346,33 @@ internal static class XbrlGuards
         if (queryIdx >= 0)
             pathOnly = pathOnly[..queryIdx];
 
-        foreach (string part in pathOnly.Split('/', StringSplitOptions.None))
-        {
-            if (part.Length == 0 || string.Equals(part, ".", StringComparison.Ordinal))
-                continue;
-            if (string.Equals(part, "..", StringComparison.Ordinal))
-            {
-                if (segments.Count == 0)
-                    throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_TRAVERSAL", $"Path '{rawPath}' escapes package root.");
-                segments.RemoveAt(segments.Count - 1);
-                continue;
-            }
-            if (part.Length >= 2 && char.IsAsciiLetter(part[0]) && part[1] == ':')
-                throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_DRIVE_PATH", $"Drive path segment '{part}' is prohibited.");
-            segments.Add(part);
-        }
-
-        if (segments.Count == 0)
+        if (pathOnly.Length == 0)
             throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_EMPTY_NORM", $"Path '{rawPath}' normalized to empty.");
 
-        return string.Join('/', segments);
+        XmlVirtualPathResult result = XmlVirtualPath.Normalize(pathOnly, baseDirectory, s_packagePathOptions);
+        if (!result.IsValid)
+        {
+            throw result.Status switch
+            {
+                XmlVirtualPathStatus.ControlCharacter => new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_CTRL_CHAR", "Package path contains control characters."),
+                XmlVirtualPathStatus.BackslashProhibited => new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_BACKSLASH", $"Package path '{rawPath}' cannot contain backslashes."),
+                XmlVirtualPathStatus.AbsolutePath => new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_ABS_PATH", $"Package path '{rawPath}' cannot be absolute."),
+                XmlVirtualPathStatus.UncPath or XmlVirtualPathStatus.UriScheme => new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "STX_XBRL_REMOTE_PATH", $"Remote or absolute URI '{rawPath}' is prohibited."),
+                XmlVirtualPathStatus.DrivePrefix => new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_DRIVE_PATH", $"Drive path '{rawPath}' is prohibited."),
+                XmlVirtualPathStatus.ParentTraversal => new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_TRAVERSAL", $"Path '{rawPath}' escapes package root."),
+                XmlVirtualPathStatus.EmptyPath => new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_EMPTY_NORM", $"Path '{rawPath}' normalized to empty."),
+                _ => new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_TRAVERSAL", $"Path '{rawPath}' contains a prohibited sequence ({result.Status})."),
+            };
+        }
+
+        string normalized = result.NormalizedPath!;
+        foreach (string part in normalized.Split('/'))
+        {
+            if (part.Length >= 2 && char.IsAsciiLetter(part[0]) && part[1] == ':')
+                throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_DRIVE_PATH", $"Drive path segment '{part}' is prohibited.");
+        }
+
+        return normalized;
     }
 
     internal static void EnsureContainedWithinPrefix(string normalizedPath, string requiredRootPrefix)
@@ -408,62 +392,24 @@ internal static class XbrlGuards
 
     internal static void EnsureNotSymlinkPath(string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || HasControlCharacters(path))
-            throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_INVALID_FILE", "File path is empty or contains control characters.");
-
-        // Check raw lexical path segments BEFORE Path.GetFullPath collapses "symlink_dir/../real.zip".
-        CheckLexicalSymlinkSegments(path);
-
-        // Check FileAttributes and LinkTarget on the resolved entry and ancestors without gating on File.Exists.
-        string full = Path.GetFullPath(path);
-        var fileInfo = new FileInfo(full);
-        if (fileInfo.LinkTarget is not null)
-            throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_SYMLINK", $"Symlink file '{path}' is prohibited.");
-
-        if (fileInfo.Attributes != (FileAttributes)(-1) && fileInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
-            throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_REPARSE", $"Reparse point '{path}' is prohibited.");
-
-        // Also walk ancestor directories to catch symlinked parent directories.
-        DirectoryInfo? dir = fileInfo.Directory;
-        while (dir is not null)
+        // XBRL package file loading uses XmlSymlinkRootPolicy.Reject so any symlink/reparse
+        // segment (including lexical symlink_dir/../real.zip) is rejected before Path.GetFullPath.
+        XmlPathConfinementResult result = XmlPathConfinement.ValidateAbsolutePath(
+            path,
+            XmlSymlinkRootPolicy.Reject,
+            rejectParentTraversal: false);
+        if (!result.IsValid)
         {
-            if (dir.LinkTarget is not null || (dir.Attributes != (FileAttributes)(-1) && dir.Attributes.HasFlag(FileAttributes.ReparsePoint)))
-                throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_SYMLINK_DIR", $"Symlinked parent directory '{dir.FullName}' is prohibited.");
-            dir = dir.Parent;
-        }
-    }
-
-    private static void CheckLexicalSymlinkSegments(string rawPath)
-    {
-        var prefix = new StringBuilder(rawPath.Length);
-        bool isAbsolute = Path.IsPathRooted(rawPath);
-        if (isAbsolute && rawPath.Length > 0 && rawPath[0] is '/' or '\\')
-            prefix.Append(rawPath[0]);
-
-        string[] segments = rawPath.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        for (int i = 0; i < segments.Length; i++)
-        {
-            string seg = segments[i];
-            if (string.Equals(seg, "..", StringComparison.Ordinal))
-                break; // All preceding segments already checked; stop before lexical collapse.
-            if (string.Equals(seg, ".", StringComparison.Ordinal))
-                continue;
-
-            if (prefix.Length > 0 && prefix[^1] is not ('/' or '\\'))
-                prefix.Append(Path.DirectorySeparatorChar);
-            prefix.Append(seg);
-
-            string current = prefix.ToString();
-            if (i == 0 && seg.Length == 2 && char.IsAsciiLetter(seg[0]) && seg[1] == ':')
-                continue;
-
-            var di = new DirectoryInfo(current);
-            if (di.LinkTarget is not null || (di.Attributes != (FileAttributes)(-1) && di.Attributes.HasFlag(FileAttributes.ReparsePoint)))
-                throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_SYMLINK_DIR", $"Symlinked path segment '{current}' is prohibited.");
-
-            var fi = new FileInfo(current);
-            if (fi.LinkTarget is not null || (fi.Attributes != (FileAttributes)(-1) && fi.Attributes.HasFlag(FileAttributes.ReparsePoint)))
-                throw new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_SYMLINK", $"Symlinked path segment '{current}' is prohibited.");
+            throw result.Status switch
+            {
+                XmlPathConfinementStatus.EmptyPath or XmlPathConfinementStatus.ControlCharacter =>
+                    new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_INVALID_FILE", "File path is empty or contains control characters."),
+                XmlPathConfinementStatus.ReparsePointDetected =>
+                    new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_REPARSE", $"Reparse point '{path}' is prohibited."),
+                XmlPathConfinementStatus.SymlinkDetected or XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded =>
+                    new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_SYMLINK", $"Symlink path '{path}' is prohibited."),
+                _ => new XbrlException(XbrlFailureKind.PathViolation, "STX_XBRL_INVALID_FILE", $"File path '{path}' failed confinement validation ({result.Status})."),
+            };
         }
     }
 

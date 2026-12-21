@@ -83,11 +83,22 @@ public sealed class BuildPathContainmentException : InvalidOperationException
 /// </summary>
 public sealed class BuildPathContainmentPolicy
 {
-    private readonly string _rootWithSeparator;
-    private readonly StringComparison _pathComparison;
+    // AllowQuery and AllowLiteralHash stay enabled because BuildTools treats '#' as a literal
+    // filename character (not a URI fragment) and EvaluateGlobPattern allows '?' wildcards.
+    private static readonly XmlVirtualPathOptions s_lexicalOptions = new()
+    {
+        AllowBackslashes = true,
+        AllowDotSegments = true,
+        AllowEmptySegments = true,
+        AllowQuery = true,
+        AllowLiteralHash = true,
+        PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
+    };
 
     /// <summary>
     /// Initializes a new containment policy rooted at <paramref name="repositoryRoot"/>.
+    /// Uses <see cref="XmlSymlinkRootPolicy.ResolveCanonical"/> so symlinked repository roots
+    /// (for example <c>/var -&gt; /private/var</c>) resolve to their canonical directory path.
     /// </summary>
     /// <param name="repositoryRoot">The absolute or relative directory that defines the allowed boundary.</param>
     /// <param name="checkFilesystemSymlinks">When <see langword="true"/>, rejects symlinks and reparse points along the target path.</param>
@@ -98,22 +109,20 @@ public sealed class BuildPathContainmentPolicy
             throw new ArgumentException("Repository root path cannot be null, empty, or whitespace.", nameof(repositoryRoot));
         }
 
-        string fullRoot = Path.GetFullPath(repositoryRoot);
-        if (Directory.Exists(fullRoot))
+        XmlPathConfinementResult rootResult = XmlPathConfinement.CanonicalizeRoot(
+            repositoryRoot,
+            XmlSymlinkRootPolicy.ResolveCanonical,
+            requireExists: false);
+        if (!rootResult.IsValid)
         {
-            var rootInfo = new DirectoryInfo(fullRoot);
-            FileSystemInfo? resolved = rootInfo.ResolveLinkTarget(returnFinalTarget: true);
-            if (resolved is not null)
-            {
-                fullRoot = Path.GetFullPath(resolved.FullName);
-            }
+            BuildPathViolationKind kind = MapConfinementStatus(rootResult.Status, repositoryRoot);
+            throw new BuildPathContainmentException(
+                kind,
+                repositoryRoot,
+                $"Repository root '{repositoryRoot}' failed containment validation ({rootResult.Status}).");
         }
 
-        RepositoryRoot = TrimTrailingSeparators(fullRoot);
-        _rootWithSeparator = RepositoryRoot.Length > 0 && RepositoryRoot[^1] == Path.DirectorySeparatorChar
-            ? RepositoryRoot
-            : RepositoryRoot + Path.DirectorySeparatorChar;
-        _pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        RepositoryRoot = rootResult.CanonicalPath!;
         CheckFilesystemSymlinks = checkFilesystemSymlinks;
     }
 
@@ -133,37 +142,9 @@ public sealed class BuildPathContainmentPolicy
             return Fail(BuildPathViolationKind.EmptyPath, "Path cannot be null, empty, or whitespace.");
         }
 
-        for (int i = 0; i < path.Length; i++)
+        if (XmlPathConfinement.HasControlCharacters(path.AsSpan()))
         {
-            if (path[i] < 0x20 || path[i] == 0x7F)
-            {
-                return Fail(BuildPathViolationKind.ControlCharacter, "Path contains a NUL or control character.");
-            }
-        }
-
-        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
-        {
-            return Fail(BuildPathViolationKind.UncPath, $"UNC or device path '{path}' is prohibited.");
-        }
-
-        if (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':')
-        {
-            if (path.Length >= 3 && (path[2] == '\\' || path[2] == '/'))
-            {
-                return Fail(BuildPathViolationKind.AbsoluteOrRootedPath, $"Absolute drive path '{path}' is prohibited.");
-            }
-
-            return Fail(BuildPathViolationKind.DriveRelativePath, $"Drive-relative path '{path}' is prohibited.");
-        }
-
-        if (HasUriScheme(path))
-        {
-            return Fail(BuildPathViolationKind.UriScheme, $"URI scheme in path '{path}' is prohibited.");
-        }
-
-        if (path[0] == '/' || path[0] == '\\')
-        {
-            return Fail(BuildPathViolationKind.AbsoluteOrRootedPath, $"Rooted path '{path}' is prohibited.");
+            return Fail(BuildPathViolationKind.ControlCharacter, "Path contains a NUL or control character.");
         }
 
         if (path.Contains("$(", StringComparison.Ordinal) || path.Contains("${", StringComparison.Ordinal))
@@ -171,32 +152,25 @@ public sealed class BuildPathContainmentPolicy
             return Fail(BuildPathViolationKind.UnresolvedPropertyExpression, $"Unresolved property expression in path '{path}' is prohibited.");
         }
 
-        string normalizedInput = path.Replace('\\', '/');
-        string[] rawSegments = normalizedInput.Split('/');
-        var cleanSegments = new List<string>(rawSegments.Length);
-        for (int i = 0; i < rawSegments.Length; i++)
+        XmlVirtualPathResult result = XmlVirtualPath.Normalize(path, baseDirectory: null, s_lexicalOptions);
+        if (!result.IsValid)
         {
-            string seg = rawSegments[i];
-            if (seg.Length == 0 || string.Equals(seg, ".", StringComparison.Ordinal))
+            return result.Status switch
             {
-                continue;
-            }
-
-            if (string.Equals(seg, "..", StringComparison.Ordinal))
-            {
-                return Fail(BuildPathViolationKind.ParentTraversal, $"Parent directory traversal '..' in path '{path}' is prohibited.");
-            }
-
-            cleanSegments.Add(seg);
+                XmlVirtualPathStatus.ControlCharacter => Fail(BuildPathViolationKind.ControlCharacter, "Path contains a NUL or control character."),
+                XmlVirtualPathStatus.UncPath => Fail(BuildPathViolationKind.UncPath, $"UNC or device path '{path}' is prohibited."),
+                XmlVirtualPathStatus.DrivePrefix when path.Length >= 3 && path[2] is '\\' or '/' =>
+                    Fail(BuildPathViolationKind.AbsoluteOrRootedPath, $"Absolute drive path '{path}' is prohibited."),
+                XmlVirtualPathStatus.DrivePrefix => Fail(BuildPathViolationKind.DriveRelativePath, $"Drive-relative path '{path}' is prohibited."),
+                XmlVirtualPathStatus.UriScheme => Fail(BuildPathViolationKind.UriScheme, $"URI scheme in path '{path}' is prohibited."),
+                XmlVirtualPathStatus.AbsolutePath => Fail(BuildPathViolationKind.AbsoluteOrRootedPath, $"Rooted path '{path}' is prohibited."),
+                XmlVirtualPathStatus.ParentTraversal => Fail(BuildPathViolationKind.ParentTraversal, $"Parent directory traversal '..' in path '{path}' is prohibited."),
+                XmlVirtualPathStatus.EmptyPath => Fail(BuildPathViolationKind.EmptyPath, $"Path '{path}' does not reference a contained entry."),
+                _ => Fail(BuildPathViolationKind.ParentTraversal, $"Path '{path}' contains a prohibited sequence ({result.Status})."),
+            };
         }
 
-        if (cleanSegments.Count == 0)
-        {
-            return Fail(BuildPathViolationKind.EmptyPath, $"Path '{path}' does not reference a contained entry.");
-        }
-
-        string normalized = string.Join('/', cleanSegments);
-        return new BuildPathValidationResult(true, BuildPathViolationKind.None, normalized, null, null);
+        return new BuildPathValidationResult(true, BuildPathViolationKind.None, result.NormalizedPath, null, null);
     }
 
     /// <summary>
@@ -298,129 +272,56 @@ public sealed class BuildPathContainmentPolicy
 
     private BuildPathValidationResult EvaluateCombinedRelative(string combinedRelative, string originalPath)
     {
-        string osRelative = Path.DirectorySeparatorChar == '/'
-            ? combinedRelative
-            : combinedRelative.Replace('/', Path.DirectorySeparatorChar);
-        string candidateFull = Path.GetFullPath(Path.Combine(RepositoryRoot, osRelative));
-
-        if (!candidateFull.StartsWith(_rootWithSeparator, _pathComparison))
+        var options = new XmlPathConfinementOptions
         {
-            return Fail(BuildPathViolationKind.EscapesRoot, $"Path '{originalPath}' escapes repository root.");
-        }
+            AllowBackslashes = true,
+            AllowDotSegments = true,
+            AllowEmptySegments = true,
+            AllowQueryAndFragment = true,
+            AllowDescendantSymlinks = !CheckFilesystemSymlinks,
+            PercentEncodingPolicy = XmlPercentEncodingPolicy.RejectEncodedSpecials,
+        };
 
-        if (CheckFilesystemSymlinks)
+        XmlPathConfinementResult result = XmlPathConfinement.ResolvePath(RepositoryRoot, combinedRelative, options);
+        if (!result.IsValid)
         {
-            string[] segments = combinedRelative.Split('/');
-            string current = RepositoryRoot;
-            for (int i = 0; i < segments.Length; i++)
+            BuildPathViolationKind kind = MapConfinementStatus(result.Status, originalPath);
+            string diagnostic = result.Status switch
             {
-                current = Path.Combine(current, segments[i]);
-                if (IsSymlinkOrReparsePoint(current, out string? linkDiagnostic))
-                {
-                    return Fail(
-                        BuildPathViolationKind.SymlinkDetected,
-                        linkDiagnostic ?? $"Symlink or reparse point detected at '{segments[i]}' while resolving '{originalPath}'.");
-                }
-            }
+                XmlPathConfinementStatus.SymlinkDetected or
+                XmlPathConfinementStatus.ReparsePointDetected or
+                XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded =>
+                    $"Symlink or reparse point detected at '{result.OffendingSegment ?? string.Empty}' while resolving '{originalPath}'.",
+                XmlPathConfinementStatus.AccessDenied =>
+                    $"Access denied while inspecting path segment '{result.OffendingSegment ?? string.Empty}'.",
+                XmlPathConfinementStatus.EscapesRoot =>
+                    $"Path '{originalPath}' escapes repository root.",
+                _ => $"Path '{originalPath}' failed containment validation ({result.Status}).",
+            };
+            return Fail(kind, diagnostic);
         }
 
-        return new BuildPathValidationResult(true, BuildPathViolationKind.None, combinedRelative, candidateFull, null);
+        return new BuildPathValidationResult(true, BuildPathViolationKind.None, combinedRelative, result.CanonicalPath, null);
     }
 
-    private static bool IsSymlinkOrReparsePoint(string fullPath, out string? diagnostic)
+    private static BuildPathViolationKind MapConfinementStatus(XmlPathConfinementStatus status, string originalPath) => status switch
     {
-        diagnostic = null;
-        FileSystemInfo? info = null;
-        if (File.Exists(fullPath))
-        {
-            info = new FileInfo(fullPath);
-        }
-        else if (Directory.Exists(fullPath))
-        {
-            info = new DirectoryInfo(fullPath);
-        }
-        else
-        {
-            // Check dangling symlinks via File.ResolveLinkTarget / DirectoryInfo metadata.
-            var probe = new FileInfo(fullPath);
-            if (probe.LinkTarget is not null)
-            {
-                diagnostic = $"Dangling symlink detected at '{fullPath}'.";
-                return true;
-            }
-
-            try
-            {
-                if (probe.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                {
-                    diagnostic = $"Reparse point detected at '{fullPath}'.";
-                    return true;
-                }
-            }
-            catch (IOException)
-            {
-                return false;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                diagnostic = $"Access denied while inspecting path segment '{fullPath}'.";
-                return true;
-            }
-
-            return false;
-        }
-
-        if (info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
-        {
-            diagnostic = $"Symlink or reparse point detected at '{fullPath}'.";
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool HasUriScheme(string path)
-    {
-        int colon = path.IndexOf(':', StringComparison.Ordinal);
-        if (colon <= 0)
-        {
-            return false;
-        }
-
-        int slash = path.IndexOfAny(['/', '\\']);
-        if (slash >= 0 && slash < colon)
-        {
-            return false;
-        }
-
-        if (!char.IsAsciiLetter(path[0]))
-        {
-            return false;
-        }
-
-        for (int i = 1; i < colon; i++)
-        {
-            char c = path[i];
-            if (!char.IsAsciiLetterOrDigit(c) && c is not ('+' or '.' or '-'))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static string TrimTrailingSeparators(string path)
-    {
-        string root = Path.GetPathRoot(path) ?? string.Empty;
-        int len = path.Length;
-        while (len > root.Length && (path[len - 1] == Path.DirectorySeparatorChar || path[len - 1] == Path.AltDirectorySeparatorChar))
-        {
-            len--;
-        }
-
-        return len == path.Length ? path : path[..len];
-    }
+        XmlPathConfinementStatus.EmptyPath => BuildPathViolationKind.EmptyPath,
+        XmlPathConfinementStatus.ControlCharacter => BuildPathViolationKind.ControlCharacter,
+        XmlPathConfinementStatus.UncPath or XmlPathConfinementStatus.RemoteFileAuthority => BuildPathViolationKind.UncPath,
+        XmlPathConfinementStatus.UriScheme => BuildPathViolationKind.UriScheme,
+        XmlPathConfinementStatus.DrivePrefix when originalPath.Length >= 3 && originalPath[2] is '\\' or '/' =>
+            BuildPathViolationKind.AbsoluteOrRootedPath,
+        XmlPathConfinementStatus.DrivePrefix => BuildPathViolationKind.DriveRelativePath,
+        XmlPathConfinementStatus.AbsolutePath => BuildPathViolationKind.AbsoluteOrRootedPath,
+        XmlPathConfinementStatus.ParentTraversal => BuildPathViolationKind.ParentTraversal,
+        XmlPathConfinementStatus.EscapesRoot => BuildPathViolationKind.EscapesRoot,
+        XmlPathConfinementStatus.SymlinkDetected or
+        XmlPathConfinementStatus.ReparsePointDetected or
+        XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded or
+        XmlPathConfinementStatus.AccessDenied => BuildPathViolationKind.SymlinkDetected,
+        _ => BuildPathViolationKind.ParentTraversal,
+    };
 
     private static BuildPathValidationResult Fail(BuildPathViolationKind kind, string diagnostic) =>
         new(false, kind, null, null, diagnostic);

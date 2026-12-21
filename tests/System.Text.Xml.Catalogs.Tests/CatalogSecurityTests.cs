@@ -299,6 +299,31 @@ public sealed class CatalogSecurityTests
         Assert.Equal(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded, exDepth.FailureKind);
     }
 
+    [Fact]
+    public void NormalizeVirtualPath_PreservesLiteralHash_InsteadOfStrippingFragment()
+    {
+        var store = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["dir/file.xsd"] = Encoding.UTF8.GetBytes("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'/>"),
+        };
+
+        XmlCatalog catalog = XmlCatalog.Parse("""
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <uri name="urn:hash:trav" uri="dir/file.xsd#../../secret"/>
+              <uri name="urn:hash:escape" uri="dir/file.xsd#../../../../secret"/>
+            </catalog>
+            """);
+
+        var resolver = new CatalogRestrictedResolver(
+            catalog,
+            key => store.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
+        Assert.False(resolver.TryResolveUriBytes("urn:hash:trav", out _, out _));
+        Assert.Equal("dir/secret", XmlCatalogPathGuard.NormalizeVirtualPath("dir/file.xsd#../../secret", new XmlCatalogOptions()));
+        Assert.Equal("dir/file.xsd#v2", XmlCatalogPathGuard.NormalizeVirtualPath("dir/file.xsd#v2", new XmlCatalogOptions()));
+        var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:hash:escape", out _, out _));
+        Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
+    }
+
     private static string CreateTempDir()
     {
         string path = Path.Combine(Path.GetTempPath(), $"stx-cat-sec-{Guid.NewGuid():N}");

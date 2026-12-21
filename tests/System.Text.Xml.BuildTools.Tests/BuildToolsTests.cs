@@ -553,6 +553,15 @@ public sealed class BuildToolsTests
             BuildPathValidationResult absCheck = policy.Evaluate(absoluteSibling);
             Assert.False(absCheck.IsAllowed);
             Assert.Equal(BuildPathViolationKind.AbsoluteOrRootedPath, absCheck.ViolationKind);
+
+            // '#' is treated as literal filename content, never stripped as a URI fragment.
+            BuildPathValidationResult hashTraversal = policy.Evaluate("dir/file#../../etc/passwd");
+            Assert.False(hashTraversal.IsAllowed);
+            Assert.Equal(BuildPathViolationKind.ParentTraversal, hashTraversal.ViolationKind);
+
+            BuildPathValidationResult hashLiteral = policy.Evaluate("dir/file#v2.txt");
+            Assert.True(hashLiteral.IsAllowed);
+            Assert.Equal("dir/file#v2.txt", hashLiteral.NormalizedRelativePath);
         }
         finally
         {
