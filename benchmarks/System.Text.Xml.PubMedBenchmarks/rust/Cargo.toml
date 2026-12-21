@@ -1,0 +1,25 @@
+[package]
+name = "pubmed-xml-bench"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+quick-xml = "=0.42.0"
+simdxml = "=0.2.1"
+rayon = "1.10"
+libc = "0.2"
+memchr = "2"
+
+[[bin]]
+name = "quickxml_bench"
+path = "src/quickxml_bench.rs"
+
+[[bin]]
+name = "simdxml_bench"
+path = "src/simdxml_bench.rs"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

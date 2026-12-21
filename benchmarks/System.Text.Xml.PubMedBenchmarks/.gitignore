@@ -1,0 +1,10 @@
+data/
+rust/target/
+cpp/build/
+dotnet/bin/
+dotnet/obj/
+dotnet/publish/
+*.tmp
+*.log
+__pycache__/
+*.pyc
