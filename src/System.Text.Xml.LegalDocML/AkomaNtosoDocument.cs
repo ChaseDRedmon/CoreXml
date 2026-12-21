@@ -317,13 +317,14 @@ public sealed class AkomaNtosoDocument
                 SkipProcessingInstructions = true,
             });
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            diagnostics.Add(new AkomaNtosoDiagnostic("AKN-DTD-PROHIBITED", "/", ex.Message));
+            return new AkomaNtosoDocument(null, null, null, null, periodDates, provisions, amendments, diagnostics);
+        }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            string code = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase) ||
-                          ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                ? "AKN-DTD-PROHIBITED"
-                : "AKN-SYNTAX";
-            diagnostics.Add(new AkomaNtosoDiagnostic(code, "/", ex.Message));
+            diagnostics.Add(new AkomaNtosoDiagnostic("AKN-SYNTAX", "/", ex.Message));
             return new AkomaNtosoDocument(null, null, null, null, periodDates, provisions, amendments, diagnostics);
         }
 

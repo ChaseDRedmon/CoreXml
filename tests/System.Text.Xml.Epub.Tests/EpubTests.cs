@@ -611,7 +611,8 @@ public sealed class EpubTests
             entries["META-INF/container.xml"] = Encoding.UTF8.GetBytes(xxeContainer);
             entries["EPUB/package.opf"] = Encoding.UTF8.GetBytes(DefaultOpf);
         });
-        Assert.Throws<EpubException>(() => EpubPackage.Open(containerStream));
+        EpubException containerEx = Assert.Throws<EpubException>(() => EpubPackage.Open(containerStream));
+        Assert.Equal(EpubFailureKind.SecurityViolation, containerEx.FailureKind);
 
         const string xxeChapter = """
             <!DOCTYPE html [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>

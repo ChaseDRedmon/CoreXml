@@ -844,29 +844,21 @@ public sealed class OnixFeedReader : IDisposable
                     _streamBuffer.Advance(partialConsumed);
                 }
             }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+            {
+                throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Invalid ONIX XML: {ex.Message}", innerException: ex);
+            }
             catch (XmlProcessingException ex)
             {
-                PublishingFailureKind kind = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                    || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                    ? PublishingFailureKind.DtdProhibited
-                    : PublishingFailureKind.InvalidXml;
-                throw new PublishingException(kind, $"Invalid ONIX XML: {ex.Message}", innerException: ex);
+                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid ONIX XML: {ex.Message}", innerException: ex);
             }
             catch (FormatException ex)
             {
-                PublishingFailureKind kind = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                    || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                    ? PublishingFailureKind.DtdProhibited
-                    : PublishingFailureKind.InvalidXml;
-                throw new PublishingException(kind, $"Invalid ONIX XML: {ex.Message}", innerException: ex);
+                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid ONIX XML: {ex.Message}", innerException: ex);
             }
             catch (InvalidOperationException ex)
             {
-                PublishingFailureKind kind = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                    || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                    ? PublishingFailureKind.DtdProhibited
-                    : PublishingFailureKind.InvalidXml;
-                throw new PublishingException(kind, $"Rejected ONIX XML: {ex.Message}", innerException: ex);
+                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Rejected ONIX XML: {ex.Message}", innerException: ex);
             }
 
             if (_streamBuffer.IsEndOfStream)

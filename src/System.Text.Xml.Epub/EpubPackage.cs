@@ -227,13 +227,13 @@ public sealed class EpubPackage : IDisposable
         {
             return XmlDocument.Parse(utf8Bytes, options, maxBytes);
         }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new EpubException(EpubFailureKind.SecurityViolation, $"Malformed or prohibited XML in '{entryPath}': {ex.Message}", entryPath, ex);
+        }
         catch (XmlProcessingException ex)
         {
-            EpubFailureKind kind = ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("DOCTYPE", StringComparison.OrdinalIgnoreCase)
-                ? EpubFailureKind.SecurityViolation
-                : failureKind;
-            throw new EpubException(kind, $"Malformed or prohibited XML in '{entryPath}': {ex.Message}", entryPath, ex);
+            throw new EpubException(failureKind, $"Malformed or prohibited XML in '{entryPath}': {ex.Message}", entryPath, ex);
         }
         catch (FormatException ex)
         {
