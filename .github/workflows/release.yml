@@ -49,7 +49,7 @@ jobs:
           cargo build --locked --release --manifest-path tools/stx-workflow/Cargo.toml
           dotnet build System.Text.Xml.slnx -c Release
           tools/stx-workflow/target/release/stx-workflow verify-packages "$RUNNER_TEMP/verify-release" --configuration Release --consumer-configuration Release
-      - name: Pack all 50 packable packages (47 net10.0;net11.0 + Compression net11.0 + 2 Roslyn analyzers)
+      - name: Pack all 51 packable packages (48 net10.0;net11.0 + Compression net11.0 + 2 Roslyn analyzers)
         shell: bash
         env:
           PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
@@ -81,6 +81,7 @@ jobs:
             src/System.Text.Xml.Catalogs/System.Text.Xml.Catalogs.csproj
             src/System.Text.Xml.Linking/System.Text.Xml.Linking.csproj
             src/System.Text.Xml.Cryptography/System.Text.Xml.Cryptography.csproj
+            src/System.Text.Xml.Cryptography.Legacy/System.Text.Xml.Cryptography.Legacy.csproj
             src/System.Text.Xml.Cryptography.XAdES/System.Text.Xml.Cryptography.XAdES.csproj
             src/System.Text.Xml.Packaging.Asic/System.Text.Xml.Packaging.Asic.csproj
             src/System.Text.Xml.Saml2/System.Text.Xml.Saml2.csproj
@@ -132,8 +133,8 @@ jobs:
           net11_only_ids = {"System.Text.Xml.Compression"}
           errors = []
 
-          if len(nupkgs) != 50:
-              errors.append(f"Expected 50 .nupkg files, found {len(nupkgs)}: {nupkgs}")
+          if len(nupkgs) != 51:
+              errors.append(f"Expected 51 .nupkg files, found {len(nupkgs)}: {nupkgs}")
 
           expected_snupkgs = set()
           seen_ids = set()

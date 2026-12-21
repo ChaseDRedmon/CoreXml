@@ -20,6 +20,7 @@
     <StxLocalizationAssembly Condition="'$(StxLocalizationAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Localization/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Localization.dll</StxLocalizationAssembly>
     <StxXPath2Assembly Condition="'$(StxXPath2Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.XPath2/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.XPath2.dll</StxXPath2Assembly>
     <StxCryptographyAssembly Condition="'$(StxCryptographyAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.dll</StxCryptographyAssembly>
+    <StxCryptographyLegacyAssembly Condition="'$(StxCryptographyLegacyAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography.Legacy/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.Legacy.dll</StxCryptographyLegacyAssembly>
     <StxXadesAssembly Condition="'$(StxXadesAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Cryptography.XAdES/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Cryptography.XAdES.dll</StxXadesAssembly>
     <StxSaml2Assembly Condition="'$(StxSaml2Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.Saml2/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.Saml2.dll</StxSaml2Assembly>
     <StxAs4Assembly Condition="'$(StxAs4Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.As4/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.As4.dll</StxAs4Assembly>
@@ -82,6 +83,7 @@
     <Reference Include="System.Text.Xml.Localization" HintPath="$(StxLocalizationAssembly)" />
     <Reference Include="System.Text.Xml.XPath2" HintPath="$(StxXPath2Assembly)" />
     <Reference Include="System.Text.Xml.Cryptography" HintPath="$(StxCryptographyAssembly)" />
+    <Reference Include="System.Text.Xml.Cryptography.Legacy" HintPath="$(StxCryptographyLegacyAssembly)" />
     <Reference Include="System.Text.Xml.Cryptography.XAdES" HintPath="$(StxXadesAssembly)" />
     <Reference Include="System.Text.Xml.Saml2" HintPath="$(StxSaml2Assembly)" />
     <Reference Include="System.Text.Xml.As4" HintPath="$(StxAs4Assembly)" />
@@ -123,6 +125,7 @@
     <Analyzer Include="$(StxAnalyzerAssembly)" />
     <Compile Include="Cases/aot-gate.cs" />
     <Compile Include="Cases/aot-gate-pq.cs" />
+    <Compile Include="Cases/aot-gate-legacy.cs" />
     <Compile Include="Cases/aot-gate-xades.cs" />
     <Compile Include="Cases/aot-gate-saml2.cs" />
     <Compile Include="Cases/aot-gate-as4.cs" />
@@ -151,6 +154,7 @@
     <Error Condition="!Exists('$(StxLocalizationAssembly)')" Text="Selected System.Text.Xml.Localization DLL is missing." />
     <Error Condition="!Exists('$(StxXPath2Assembly)')" Text="Selected System.Text.Xml.XPath2 DLL is missing." />
     <Error Condition="!Exists('$(StxCryptographyAssembly)')" Text="Selected System.Text.Xml.Cryptography DLL is missing." />
+    <Error Condition="!Exists('$(StxCryptographyLegacyAssembly)')" Text="Selected System.Text.Xml.Cryptography.Legacy DLL is missing." />
     <Error Condition="!Exists('$(StxXadesAssembly)')" Text="Selected System.Text.Xml.Cryptography.XAdES DLL is missing." />
     <Error Condition="!Exists('$(StxSaml2Assembly)')" Text="Selected System.Text.Xml.Saml2 DLL is missing." />
     <Error Condition="!Exists('$(StxAs4Assembly)')" Text="Selected System.Text.Xml.As4 DLL is missing." />

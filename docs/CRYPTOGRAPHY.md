@@ -5,6 +5,7 @@
 | Package | Runtime Dependencies | NativeAOT / Trim Status | Use For |
 | --- | --- | --- | --- |
 | **`System.Text.Xml.Cryptography`** | `System.Text.Xml` and `System.Text.Xml.XPath` (**zero** `System.Security.Cryptography.Xml`, CoreWCF, or IdentityModel dependencies) | Verified `PublishAot=true` (`0` trim/ILC warnings) with source-generated `XmlSerializerContext` on tested contracts (`net10.0`, `net11.0`). | Streaming UTF-8 Exc-C14N 1.0 / Inclusive C14N 1.0 & C14N 1.1 (`Utf8Canonicalizer`), bounded preflight (`XmlSecurityPreflight`), URI-keyed algorithm provider extensibility (`XmlCryptoProviderSet`), enveloped/enveloping/detached/multi-reference XMLDSig (`XmlEnvelopedSignature`, `XmlStreamingSignature`), W3C XPath Filter 2.0, `ds:KeyInfo` matching (`XmlKeyInfoMatcher` including `dsig11:DEREncodedKeyValue`), and XML Encryption 1.1 AES-GCM + RSA-OAEP-SHA256 / ECDH-ES (`HKDF-SHA256/384/512`) including detached binary AEAD/`CipherReference` (`XmlEncryption`). |
+| **`System.Text.Xml.Cryptography.Legacy`** | `System.Text.Xml.Cryptography` (**zero** `System.Security.Cryptography.Xml`, CoreWCF, or global static registry) | Verified `PublishAot=true` (`0` trim/ILC warnings). | Quarantined, explicitly opt-in legacy interoperability (`RSA-SHA1`, `SHA-1`, `AES-256/128-CBC` ISO 10126, `RSA-1.5`, `RSA-OAEP-MGF1P`, Carequality/TEFCA presets) and pre-mirrored Stage-2 classical providers (`RSA-2048`, `P-256`, `AES-128-GCM`). Flagged by `STX9004` / `STX9006`. |
 | **`System.Text.Xml.Cryptography.XAdES`** | `System.Text.Xml`, `System.Text.Xml.Cryptography` | Verified `PublishAot=true` (`0` trim/ILC warnings). | Offline-first ETSI EN 319 132-1 XAdES Baseline profiles (`B-B`, `B-T`, `B-LT`, `B-LTA`) across enveloped, detached, and enveloping modes, including strict classical presets. |
 | **`System.Text.Xml.Saml2`** | `System.Text.Xml`, `System.Text.Xml.Cryptography` | Verified `PublishAot=true` (`0` trim/ILC warnings). | Standalone NativeAOT SAML 2.0 assertions, AuthnRequest/Response, HTTP-Redirect binding, and metadata profiles (`Saml2SignatureProfiles`, `Saml2EncryptionProfiles`). |
 | **`System.Text.Xml.As4`** | `System.Text.Xml`, `System.Text.Xml.Cryptography` | Verified `PublishAot=true` (`0` trim/ILC warnings). | EU eDelivery AS4 1.15 and 2.0 (ebMS 3.0) message protection and validation profiles with permanent legacy URI bans. |
@@ -86,6 +87,42 @@ Major-version trajectory aligned with NIST IR 8547 and CNSA 2.0:
 - **`3.0` (~2030–2035):** Remaining classical asymmetric algorithms move to Stage 3 (`Legacy` only). Core ships exclusively post-quantum asymmetric (`ML-DSA`, `ML-KEM`, `SLH-DSA`) plus quantum-safe symmetric/hashes (`AES-256-GCM`, `SHA-384`/`SHA-512` / `SHA-3`).
 
 Non-negotiable invariants: per-profile scoping only (never a global mutable `CryptoConfig`), zero weakening of core XML defenses (DTD ban, `VerifiedXmlSelection` XSW binding, strict transforms, bounded quotas, pinned trust policies, `CryptographicOperations.ZeroMemory`), and independent symmetric/hash evolution.
+
+---
+
+## Quarantined Legacy & Carequality / TEFCA Opt-In (`System.Text.Xml.Cryptography.Legacy`)
+
+Weak and retired algorithms (`RSA-SHA1`, `SHA-1`, `AES-256/128-CBC` with ISO 10126 padding, `RSA PKCS#1 v1.5`, and `RSA-OAEP-MGF1P`) are **never** included in `System.Text.Xml.Cryptography` or `System.Text.Xml.CoreWCF.Security`. They ship strictly in the separate `System.Text.Xml.Cryptography.Legacy` package with **zero global/ambient registration**.
+
+### Threat-Model Caveats
+- **`RSA-SHA1` / `SHA-1`:** Vulnerable to chosen-prefix SHA-1 collisions.
+- **`AES-256-CBC` / `AES-128-CBC` (ISO 10126):** **Unauthenticated encryption (no MAC).** Vulnerable to ciphertext malleability and padding oracles if decryption errors or timing leak. `XmlLegacyCbcEncryptionProvider` uses branchless constant-time pad-length checks, uniform `STX_SEC_DECRYPTION_FAILED` failures, and `CryptographicOperations.ZeroMemory`; use `XmlLegacyEncryptionPolicy.EnsureOuterSignatureIfUnauthenticated(...)` when peers support outer signatures.
+- **`RSA-1.5` / `RSA-OAEP-MGF1P`:** Vulnerable to Bleichenbacher / Manger adaptive oracle attacks. All unwrap errors return uniform `STX_SEC_DECRYPTION_FAILED`.
+
+### Carequality & TEFCA Opt-In Recipes (`STX9004`, `STX9006`)
+Isolate legacy adapters and scope `#pragma warning disable STX9004` strictly to the interop boundary so modern and post-quantum routes in the same process never downgrade. Guard unauthenticated legacy AES-CBC usage with `XmlLegacyEncryptionPolicy.EnsureOuterSignatureIfUnauthenticated(...)` to satisfy `STX9006`:
+
+```csharp
+#pragma warning disable STX9004 // Isolated Carequality/TEFCA healthcare interop route.
+// Carequality: outbound RSA-SHA1/SHA-1; inbound RSA-SHA1 | RSA-SHA256; TLS 1.2-only replies (ResponseProtection = null).
+var cqSamlOut = XmlLegacyProfiles.CarequalitySamlOutbound;
+var cqSamlIn = XmlLegacyProfiles.CarequalitySamlInbound;
+var cqBasic256 = XmlLegacyProfiles.CarequalityWsSecurityBasic256;
+
+// TEFCA: outbound RSA-SHA256/SHA-256; inbound SAML fallback RSA-SHA1 | RSA-SHA256.
+var tefcaSamlOut = XmlLegacyProfiles.TefcaSamlOutbound;
+var tefcaSamlIn = XmlLegacyProfiles.TefcaSamlInbound;
+var tefcaBasic256Sha256 = XmlLegacyProfiles.TefcaWsSecurityBasic256Sha256;
+
+// Legacy encryption (only when peer requires AES-256-CBC ISO 10126 + RSA-1.5 / RSA-OAEP-MGF1P).
+var legacyEnc = XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption;
+#pragma warning restore STX9004
+```
+
+### Rolling Eviction Migration Guide (`1.0 -> 2.0 -> 3.0`)
+1. **`1.0`:** Audit `STX9001–STX9006` warnings. Migrate active endpoints to strict classical (`RSA >= 3072`, `P-384/P-521`, `AES-256-GCM`, `SHA-384/512`) or preview PQ presets. Keep Carequality/TEFCA routes quarantined via `System.Text.Xml.Cryptography.Legacy`. Pre-mirrored `Stage2ClassicalMirrorSignature` / `Stage2ClassicalMirrorEncryption` (`RSA-2048`, `P-256`, `AES-128-GCM`) let teams validate the eviction seam early.
+2. **`2.0`:** Stage-2 classical algorithms are evicted from core and resolved only by attaching `Legacy`. `RSA-3072`, `P-384/P-521`, and `Ed25519`/`X25519` enter Stage 2 deprecation.
+3. **`3.0`:** Remaining classical asymmetric algorithms move to `Legacy`; core retains post-quantum asymmetric primitives (`ML-DSA`, `ML-KEM`, `SLH-DSA`) plus quantum-safe symmetric/hashes (`AES-256-GCM`, `SHA-384/512`).
 
 ---
 
