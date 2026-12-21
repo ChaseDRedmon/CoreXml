@@ -145,6 +145,7 @@ public sealed class CatalogJailedDtdResolverTests
                   <system systemId="urn:safe" uri="dtd/safe.dtd"/>
                   <system systemId="urn:symlink-file" uri="dtd/escape-file.dtd"/>
                   <system systemId="urn:symlink-dir" uri="linkdir/secret.dtd"/>
+                  <system systemId="urn:traversal-sibling" uri="../jail2/secret.dtd"/>
                   <system systemId="urn:missing" uri="dtd/missing.dtd"/>
                 </catalog>
                 """,
@@ -181,6 +182,17 @@ public sealed class CatalogJailedDtdResolverTests
 
             // Prefix-collision directory "jail2" must never satisfy jail "/jail".
             CatalogJailedDtdResolver unredacted = CatalogJailedDtdResolver.FromCatalogFile(jailDir, "catalog.xml", redactFilePaths: false);
+            var traversalEx = Assert.Throws<XmlCatalogException>(() =>
+                resolver.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "urn:traversal-sibling")));
+            Assert.Equal(XmlCatalogFailureKind.PathTraversal, traversalEx.FailureKind);
+            Assert.DoesNotContain(tempRoot, traversalEx.Message, StringComparison.Ordinal);
+
+            var unredactedTraversalEx = Assert.Throws<XmlCatalogException>(() =>
+                unredacted.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "urn:traversal-sibling")));
+            Assert.Equal(XmlCatalogFailureKind.PathTraversal, unredactedTraversalEx.FailureKind);
+            Assert.Contains(tempRoot, unredactedTraversalEx.Message, StringComparison.Ordinal);
+            Assert.Contains("jail2", unredactedTraversalEx.Message, StringComparison.Ordinal);
+
             if (createdSymlinks)
             {
                 var fileEx = Assert.Throws<XmlCatalogException>(() =>
@@ -196,7 +208,9 @@ public sealed class CatalogJailedDtdResolverTests
                 var unredactedEx = Assert.Throws<XmlCatalogException>(() =>
                     unredacted.Resolve(new XmlExternalResourceRequest(XmlExternalResourceKind.ExternalDtdSubset, null, null, "urn:symlink-file")));
                 Assert.Equal(XmlCatalogFailureKind.SymlinkEscape, unredactedEx.FailureKind);
-                Assert.Contains("jail2", unredactedEx.Message, StringComparison.Ordinal);
+                Assert.Contains(tempRoot, unredactedEx.Message, StringComparison.Ordinal);
+                Assert.Contains("escape-file.dtd", unredactedEx.Message, StringComparison.Ordinal);
+                Assert.DoesNotContain("jail2", unredactedEx.Message, StringComparison.Ordinal);
             }
         }
         finally

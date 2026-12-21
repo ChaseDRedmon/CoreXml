@@ -825,6 +825,73 @@ public sealed class CatalogIntegrationTests
         Assert.Equal(["fragments/direct.xml"], requestedKeys);
     }
 
+    [Fact]
+    public void CatalogExternalResourceResolver_Resolve_FailsClosedOnMappedNotFound_WithoutFallingBackToRawSystemId()
+    {
+        const string catalogXml = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <system systemId="http://example.invalid/base/missing.dtd" uri="dtd/missing.dtd"/>
+              <system systemId="missing.dtd" uri="dtd/raw-fallback.dtd"/>
+              <system systemId="ok-raw.dtd" uri="dtd/raw-ok.dtd"/>
+              <system systemId="http://example.invalid/base/direct.dtd" uri="dtd/direct.dtd"/>
+            </catalog>
+            """;
+
+        byte[] fallbackBytes = Encoding.UTF8.GetBytes("<!ENTITY fb 'no'>");
+        byte[] rawOkBytes = Encoding.UTF8.GetBytes("<!ENTITY ok 'raw'>");
+        byte[] directBytes = Encoding.UTF8.GetBytes("<!ENTITY dir 'yes'>");
+        var virtualFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["dtd/raw-fallback.dtd"] = fallbackBytes,
+            ["dtd/raw-ok.dtd"] = rawOkBytes,
+            ["dtd/direct.dtd"] = directBytes,
+        };
+
+        var requestedKeys = new List<string>();
+        var externalResolver = new CatalogExternalResourceResolver(
+            XmlCatalog.Parse(catalogXml),
+            key =>
+            {
+                requestedKeys.Add(key);
+                return virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null;
+            });
+
+        // MappedNotFound on resolved systemId returns null immediately without falling back to raw SystemId.
+        requestedKeys.Clear();
+        using XmlExternalResource? mappedMissing = externalResolver.Resolve(new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalDtdSubset,
+            entityName: null,
+            publicId: null,
+            systemId: "missing.dtd",
+            baseUri: "http://example.invalid/base/doc.xml"));
+        Assert.Null(mappedMissing);
+        Assert.Equal(["dtd/missing.dtd"], requestedKeys);
+
+        // NotMapped on resolved systemId still falls back to raw SystemId when distinct.
+        requestedKeys.Clear();
+        using XmlExternalResource? rawFallback = externalResolver.Resolve(new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalDtdSubset,
+            entityName: null,
+            publicId: null,
+            systemId: "ok-raw.dtd",
+            baseUri: "http://example.invalid/base/doc.xml"));
+        Assert.NotNull(rawFallback);
+        Assert.Equal("dtd/raw-ok.dtd", rawFallback.ResolvedUri);
+        Assert.Equal(["dtd/raw-ok.dtd"], requestedKeys);
+
+        // Direct Resolved hit on resolved systemId returns immediately without probing raw SystemId.
+        requestedKeys.Clear();
+        using XmlExternalResource? direct = externalResolver.Resolve(new XmlExternalResourceRequest(
+            XmlExternalResourceKind.ExternalDtdSubset,
+            entityName: null,
+            publicId: null,
+            systemId: "direct.dtd",
+            baseUri: "http://example.invalid/base/doc.xml"));
+        Assert.NotNull(direct);
+        Assert.Equal("dtd/direct.dtd", direct.ResolvedUri);
+        Assert.Equal(["dtd/direct.dtd"], requestedKeys);
+    }
+
     private static string CreateTempDir()
     {
         string path = Path.Combine(Path.GetTempPath(), $"stx-cat-{Guid.NewGuid():N}");
