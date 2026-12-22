@@ -151,6 +151,13 @@ internal static class DiagnosticIds
     public const string UncachedSchematronCompilationOrDocument = "STX7015";
     public const string MigrateXsltSchematronToNative = "STX7016";
 
+    // System.Text.Xml.XPath2 & System.Text.Xml.RelaxNg
+    public const string UncachedXPath2Compilation = "STX7020";
+    public const string PreferTypedXPath2Evaluation = "STX7021";
+    public const string UnsafeXPath2OrRelaxNgConfiguration = "STX7022";
+    public const string InvalidRelaxNgOrNvdlResultCheck = "STX7023";
+    public const string UncachedRelaxNgOrNvdlOrSyncValidation = "STX7024";
+
     // System.Text.Xml.Packaging.Zip
     public const string UnsafeZipOrOpcOptIn = "STX8001";
     public const string InvalidZipEntryOrderingOrOverlap = "STX8002";

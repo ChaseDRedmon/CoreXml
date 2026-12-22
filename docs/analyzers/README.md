@@ -1,6 +1,6 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **134 Roslyn diagnostics (`STX1001`–`STX8105`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **80 automated IDE / `dotnet format` code fixes** (`75` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
+`System.Text.Xml` ships **139 Roslyn diagnostics (`STX1001`–`STX8105`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **84 automated IDE / `dotnet format` code fixes** (`79` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
 
 ## Installation
 
@@ -241,6 +241,16 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX7014](STX7014.md) | `System.Text.Xml.Security` | `Warning` | Yes | Review unvalidated ISchematronIncludeResolver I/O or forward CancellationToken |
 | [STX7015](STX7015.md) | `System.Text.Xml.Performance` | `Warning` | Yes | Cache compiled SchematronSchema and reuse Dom.XmlDocument across validations |
 | [STX7016](STX7016.md) | `System.Text.Xml.Migration` | `Info` | — | Migrate XslCompiledTransform-based Schematron to native System.Text.Xml.Schematron |
+
+### XPath 2.0, RELAX NG & NVDL (`System.Text.Xml.XPath2`, `System.Text.Xml.RelaxNg`)
+
+| Rule ID | Category | Default Severity | Code Fix | Summary |
+| --- | --- | --- | :---: | --- |
+| [STX7020](STX7020.md) | `System.Text.Xml.Performance` | `Warning` | Yes | Cache compiled XmlXPath2Expression instead of recompiling or calling extension helpers inside loops |
+| [STX7021](STX7021.md) | `System.Text.Xml.Performance` | `Info` | Yes | Prefer typed EvaluateBoolean/Decimal/Double/String/Nodes over Evaluate(...).EffectiveBooleanValue() or AsNodes() |
+| [STX7022](STX7022.md) | `System.Text.Xml.Security` | `Warning` | — | Review unsafe RegexMatchTimeout or unjailed XPath 2.0 / RELAX NG resolver I/O |
+| [STX7023](STX7023.md) | `System.Text.Xml.Usage` | `Warning` | Yes | Check RelaxNgValidationResult.IsValid or NvdlValidationResult.IsValid and inspect Truncated |
+| [STX7024](STX7024.md) | `System.Text.Xml.Performance` | `Warning` | Yes | Cache compiled RelaxNgSchema/NvdlSchema and prefer UTF-8 spans or ValidateAsync in async methods |
 
 ### ZIP & ECMA-376 OPC Packaging (`System.Text.Xml.Packaging.Zip`)
 
