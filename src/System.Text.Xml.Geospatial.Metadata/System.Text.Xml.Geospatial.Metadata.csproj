@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>NativeAOT-compatible ISO 19115-3 (2023 schemas.isotc211.org and legacy standards.iso.org) and ISO 19139 (gmd) metadata reader and validator with offline OASIS Catalog XSD validation and in-process INSPIRE Schematron xpath2 validation on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;geospatial;iso19115;iso19139;gmd;inspire;schematron;xpath2;catalog;aot</PackageTags>

@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Offline-first, NativeAOT-compatible ETSI EN 319 162-1 ASiC-S and ASiC-E signed container writer and verifier built on System.Text.Xml.Packaging.Zip and System.Text.Xml.Cryptography.XAdES.</Description>
     <PackageTags>xml;asic;asic-s;asic-e;xades;zip;signature;etsi;aot;performance</PackageTags>

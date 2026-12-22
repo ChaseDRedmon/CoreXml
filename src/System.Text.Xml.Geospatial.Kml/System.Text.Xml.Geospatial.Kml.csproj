@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Hardened, NativeAOT-compatible KML 2.2/2.3 (+ gx: extensions) and KMZ reader/writer over System.Text.Xml, System.Text.Xml.Packaging.Zip, and System.Text.Xml.Linking with deny-by-default NetworkLink SSRF protection on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;geospatial;kml;kmz;gx;ssrf;zip;utf8;aot;performance</PackageTags>

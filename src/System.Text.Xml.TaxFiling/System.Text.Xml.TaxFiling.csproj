@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Streaming, O(depth), NativeAOT-compatible UTF-8 XML validators for CRS v3.0 (rejecting legacy v2.0), FATCA v2.0.1, CbC v2.0, SAF-T 2.0, and IRS MeF submission envelopes and ZIP packages for System.Text.Xml on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;tax;crs;fatca;cbc;saft;mef;irs;streaming;zip;aot;performance</PackageTags>

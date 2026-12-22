@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Streaming, NativeAOT-compatible ISO 20022 Business Application Header (head.001) and Document envelope validation, FIN-X/Extended UTF-8 character set checks, exact decimal and timezone validation, offline external code lists, HMAC LAU authentication, and XSW-safe dual-reference XMLDSig signing for System.Text.Xml on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;iso20022;head001;pain;pacs;camt;sepa;swift;xmldsig;lau;aot;performance</PackageTags>

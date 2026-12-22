@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>NativeAOT-compatible offline WSDL 1.1 and WSDL 2.0 parser (catalog-restricted, zero ambient network fetches, RPC/Encoded rejected by default) and AOT-friendly XmlSerializerContext DTO/client stub C# code generator built on System.Text.Xml, System.Text.Xml.Catalogs, and System.Text.Xml.Schema.</Description>
     <PackageTags>xml;wsdl;soap;schema;catalogs;codegen;aot;document-literal</PackageTags>

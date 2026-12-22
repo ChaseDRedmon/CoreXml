@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Fail-closed, NativeAOT-compatible .resx, OASIS XLIFF 1.2/2.x, and Android resource XML readers and minimal-diff editors over System.Text.Xml.Trivia on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;localization;resx;xliff;android;axml;trivia;aot;security</PackageTags>

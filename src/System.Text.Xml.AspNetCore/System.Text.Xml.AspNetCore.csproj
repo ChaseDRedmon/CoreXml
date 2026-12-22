@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>ASP.NET Core MVC input/output formatters backed by System.Text.Xml (PipeReader/PipeWriter streaming, full object graphs, and source-generated contexts).</Description>
     <PackageTags>xml;serializer;utf8;aspnetcore;mvc;pipelines;aot;performance</PackageTags>

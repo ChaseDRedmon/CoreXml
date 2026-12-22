@@ -8,6 +8,14 @@
     <_StxIsNet11OrGreater>$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))</_StxIsNet11OrGreater>
   </PropertyGroup>
 
+  <!-- Central .NET 11+ runtime-async lowering for C# projects:
+       Evaluated after TargetFramework and any per-project UseRuntimeAsync opt-out
+       (e.g., System.Text.Xml.Compression). Pass -p:UseRuntimeAsync=false to disable globally
+       or -p:UseRuntimeAsync=true to override per-project opt-outs. -->
+  <PropertyGroup Condition="'$(TargetFramework)' != '' And '$(MSBuildProjectExtension)' == '.csproj' And '$(_StxIsNet11OrGreater)' == 'true' And '$(UseRuntimeAsync)' != 'false'">
+    <Features>$(Features);runtime-async=on</Features>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' != '' And '$(_StxIsNet11OrGreater)' != 'true'">
     <Compile Remove="**/*.net11.cs" />
   </ItemGroup>

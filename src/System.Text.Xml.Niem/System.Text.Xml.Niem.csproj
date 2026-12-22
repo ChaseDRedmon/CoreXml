@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Offline, NativeAOT-compatible NIEM 5.2 and 6.0 (NDR 6.0) IEPD ZIP/directory reader backed by System.Text.Xml.Catalogs with full symlink/traversal/prefix/bomb guards and Conformance Target Attribute Specification (CTAS) validator for System.Text.Xml on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;niem;iepd;ndr;ctas;catalogs;schema;zip;aot</PackageTags>
