@@ -1,6 +1,6 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **139 Roslyn diagnostics (`STX1001`–`STX8105`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **84 automated IDE / `dotnet format` code fixes** (`79` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
+`System.Text.Xml` ships **143 Roslyn diagnostics (`STX1001`–`STX8203`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **86 automated IDE / `dotnet format` code fixes** (`81` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
 
 ## Installation
 
@@ -290,6 +290,15 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX8103](STX8103.md) | `System.Text.Xml.Security` | `Warning` | — | Weakened AS4 / ebMS 3.0 replay cache, P-Mode, or GZip decompression limits |
 | [STX8104](STX8104.md) | `System.Text.Xml.Security` | `Warning` | — | Ignored ISO 20022 LAU/validation result or disabled envelope compliance check |
 | [STX8105](STX8105.md) | `System.Text.Xml.Migration` | `Info` | — | Migrate manual SignedXml or Microsoft.IdentityModel.Tokens.Saml2 code to System.Text.Xml.Saml2 or XAdES |
+
+### Industry Vertical Companion Packages (`Wsdl`, `ReliableMessaging`, `Xbrl`, `Fpml`, `EInvoicing`, `TaxFiling`, `LegalDocML`, `Niem`, `CodeLists`, `Epub`, `Publishing`, `S1000D`, `Manufacturing`, `Geospatial.*`, `Media.*`, `BuildTools`, `Localization`)
+
+| Rule ID | Category | Default Severity | Code Fix | Summary |
+| --- | --- | --- | :---: | --- |
+| [STX8200](STX8200.md) | `System.Text.Xml.Usage` | `Warning` | Yes | Check vertical validation, delivery, and path-containment results |
+| [STX8201](STX8201.md) | `System.Text.Xml.Security` | `Warning` | — | Review weakened vertical security, DTD, network, privacy, or compliance opt-ins |
+| [STX8202](STX8202.md) | `System.Text.Xml.Security` | `Warning` | — | Validate build-file paths with BuildPathContainmentPolicy |
+| [STX8203](STX8203.md) | `System.Text.Xml.Performance` | `Warning` | Yes | Cache compiled vertical assets and prefer UTF-8 fast paths |
 
 ### Cryptographic Lifecycle & Deprecation Governance (`System.Text.Xml.Cryptography`)
 
