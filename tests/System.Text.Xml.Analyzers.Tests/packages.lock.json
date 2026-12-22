@@ -230,6 +230,12 @@
           "System.Text.Xml.Json": "[0.1.0-preview.1, )"
         }
       },
+      "system.text.xml.packaging.zip": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )"
+        }
+      },
       "system.text.xml.schema": {
         "type": "Project",
         "dependencies": {
@@ -496,6 +502,12 @@
         "type": "Project",
         "dependencies": {
           "System.Text.Xml.Json": "[0.1.0-preview.1, )"
+        }
+      },
+      "system.text.xml.packaging.zip": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )"
         }
       },
       "system.text.xml.schema": {
