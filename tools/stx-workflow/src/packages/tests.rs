@@ -23,11 +23,11 @@ fn preview_versions_are_lexical_and_options_are_strict() {
 #[test]
 fn nuspec_identity_is_required_once_for_both_packages() {
     for name in [RUNTIME, GENERATOR] {
-        let description = if name == GENERATOR { "Source generator for System.Text.Xml contracts." }
+        let description = if name == GENERATOR { "Source generator for CoreXml contracts." }
             else { "XML-first serialization with cached and generated contracts." };
         for version in [VERSION, "0.1.0-preview.1"] {
             let identity = format!("<id>{name}</id><version>{version}</version>");
-            let document = format!("<package><metadata>{identity}<readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>{description}</description></metadata></package>");
+            let document = format!("<package><metadata>{identity}<readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/CoreXml\"/><description>{description}</description></metadata></package>");
             assert!(nuspec(document.as_bytes(), name, version).is_ok());
             for bad in [format!("<version>{version}</version>"), format!("<id>{name}</id>"),
                 format!("<id>Wrong</id><version>{version}</version>"),
@@ -80,11 +80,11 @@ fn configurations_are_independent_and_strict() {
 fn nuspec_requires_exact_readme_repository_description_and_no_dependencies() {
     let valid = |extra: &str| {
         format!(
-            "<package><metadata><id>System.Text.Xml</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>XML-first serialization with cached and generated contracts.</description>{extra}</metadata></package>"
+            "<package><metadata><id>CoreXml</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/CoreXml\"/><description>XML-first serialization with cached and generated contracts.</description>{extra}</metadata></package>"
         )
     };
     let bytes = valid("");
-    let old_complete = bytes.replace("<id>System.Text.Xml</id><version>0.0.0-local</version>", "");
+    let old_complete = bytes.replace("<id>CoreXml</id><version>0.0.0-local</version>", "");
     assert!(nuspec(old_complete.as_bytes(), RUNTIME, VERSION).is_err());
     assert!(nuspec(bytes.as_bytes(), RUNTIME, VERSION).is_ok());
     assert!(
@@ -99,7 +99,7 @@ fn nuspec_requires_exact_readme_repository_description_and_no_dependencies() {
     for xml in [
         valid("<readme>README.md</readme>"),
         valid("<readme>ABOUT.md</readme>"),
-        valid("<repository type=\"hg\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/>"),
+        valid("<repository type=\"hg\" url=\"https://github.com/ChaseDRedmon/CoreXml\"/>"),
         valid("<repository type=\"git\" url=\"https://example.invalid\"/>"),
         valid("<description>Package Description</description>"),
         valid("<dependencies><dependency id=\"x\"/></dependencies>"),
@@ -147,11 +147,11 @@ fn runtime_policy_rejects_all_original_mismatch_shapes() {
 fn fixture_bytes_are_pinned() {
     assert_eq!(
         sha(CONSUMER.as_bytes()),
-        "908abe296d1bc00d0e26f3142d011d65567e0bfbe3dac914c338bd22133d0f40"
+        "426d49a05e9e374e9abdfd89d91a81e4304aa4a2daa506c3713346b370543aba"
     );
     assert_eq!(
         sha(INVALID.as_bytes()),
-        "6f011842a9a3f729263c0a8ded85e9157e091bdb57fd0f6bf3988dd3bb2577c8"
+        "852a25c21cb3d787aa0b912499479f9217cd4c75ac299d6060f26ccc2881b961"
     );
 }
 
@@ -192,7 +192,7 @@ fn consumer_temp_directory_cannot_be_inside_repository() {
 #[cfg(unix)]
 fn package_stage_timeout_retains_partial_bytes_index_and_lossy_log() {
     use std::os::unix::fs::PermissionsExt;
-    for name in ["pack-System.Text.Xml", "consumer-build"] {
+    for name in ["pack-CoreXml", "consumer-build"] {
         let root = crate::tests::dir("package-timeout");
         let executable_root = crate::tests::dir("package-timeout-executable");
         let fake = executable_root.join("dotnet");
@@ -261,7 +261,7 @@ fn literal_causes(name: &str) -> Vec<Value> {
             json!({"id":"CS0534","line":672,"column":22,"message":"'PackageFormatMetadataContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
         ],
         "invalid-setting-build" => vec![
-            json!({"id":"STXG005","line":5,"column":29,"message":"'MaxDepth' must be an integer constant from 1 through 1024."}),
+            json!({"id":"CXMLG005","line":5,"column":29,"message":"'MaxDepth' must be an integer constant from 1 through 1024."}),
             json!({"id":"CS0534","line":7,"column":22,"message":"'BadContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'"}),
         ],
         _ => panic!("unknown test case"),
@@ -383,8 +383,8 @@ fn negative_records_are_cause_exclusive_and_summary_bounded() {
                 line.replace("): error", "):error"),
                 line[..line.find(" [").unwrap()].to_string() + "\n",
             ];
-            // A member mutation applies to CS0534; a distinct setting mutation applies to STXG005.
-            if id == "STXG005" {
+            // A member mutation applies to CS0534; a distinct setting mutation applies to CXMLG005.
+            if id == "CXMLG005" {
                 changes.push(line.replace("MaxDepth", "IndentSize"));
             } else {
                 changes.push(line.replace("GetTypeInfo(Type)", "GetTypeInfo(OtherType)"));
@@ -411,7 +411,7 @@ fn negative_records_are_cause_exclusive_and_summary_bounded() {
             "error CS9999: unknown\n", "error MSB9999: infrastructure\n", "error : codeless\n",
             "ordinary error-bearing text CS0534\n", "ERROR CS0534\n", "1 Error(s)\n",
         ] { reject(format!("{full}{extra}"), ""); }
-        reject("CS0534 STXG005\n".into(), "");
+        reject("CS0534 CXMLG005\n".into(), "");
         reject(full.trim_end_matches('\n').to_string(), "");
         reject(full.replace('\n', "\r\n"), "");
         reject(full.replace("error ", "error \u{1b}"), "");

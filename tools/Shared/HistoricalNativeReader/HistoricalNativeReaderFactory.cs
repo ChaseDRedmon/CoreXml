@@ -1,4 +1,4 @@
-using System.Text.Xml;
+using CoreXml;
 using System.Xml;
 
 namespace XmlTools.Shared.HistoricalNativeReader;

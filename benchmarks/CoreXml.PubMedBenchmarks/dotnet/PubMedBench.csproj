@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <AssemblyName>PubMedBench</AssemblyName>
+    <RootNamespace>PubMedBench</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IlcInstructionSet Condition="'$(PublishAot)' == 'true' And '$(IlcInstructionSet)' == ''">native</IlcInstructionSet>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <!-- Standard JIT builds reference CoreXml via ProjectReference directly. -->
+  <ItemGroup Condition="'$(PublishAot)' != 'true'">
+    <ProjectReference Include="../../../src/CoreXml/CoreXml.csproj" />
+  </ItemGroup>
+
+  <!-- Under global -p:PublishAot=true, NuGet restore propagates PublishAot into CoreXml's
+       netstandard2.0 analyzer/codefix ProjectReference (NETSDK1207). Mirror tests/CoreXml.PublishSmoke/AotGate.csproj:
+       build CoreXml cleanly with PublishAot stripped and pass its compiled assembly to ILC. -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <StxProjectPath>$(MSBuildThisFileDirectory)../../../src/CoreXml/CoreXml.csproj</StxProjectPath>
+    <StxRuntimeAssembly>$(MSBuildThisFileDirectory)../../../src/CoreXml/bin/$(Configuration)/$(TargetFramework)/CoreXml.dll</StxRuntimeAssembly>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <Reference Include="CoreXml" HintPath="$(StxRuntimeAssembly)" />
+  </ItemGroup>
+
+  <Target Name="BuildStxRuntimeAssemblyForAot"
+          BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(PublishAot)' == 'true'">
+    <MSBuild Projects="$(StxProjectPath)"
+             Targets="Restore"
+             Condition="!Exists('$(MSBuildThisFileDirectory)../../../src/CoreXml/obj/project.assets.json')"
+             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)"
+             RemoveProperties="PublishAot;OptimizationPreference;IlcInstructionSet;RuntimeIdentifier;SelfContained;PublishDir;PublishTrimmed" />
+    <MSBuild Projects="$(StxProjectPath)"
+             Targets="Build"
+             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)"
+             RemoveProperties="PublishAot;OptimizationPreference;IlcInstructionSet;RuntimeIdentifier;SelfContained;PublishDir;PublishTrimmed" />
+  </Target>
+</Project>

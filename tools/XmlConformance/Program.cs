@@ -1,5 +1,5 @@
 using System.Text.Json;
-using System.Text.Xml;
+using CoreXml;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;

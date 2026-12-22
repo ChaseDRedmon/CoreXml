@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>OASIS ebMS 3.0 Core, AS4 1.0, and EU eDelivery AS4 1.15/2.0 protocol codec, streaming SwA packaging, bounded GZip compression, and NRR receipt builder built on CoreXml and CoreXml.Cryptography.</Description>
+    <PackageTags>xml;as4;ebms3;edelivery;soap;ws-security;xmldsig;xmlenc;nrr;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.Cryptography/CoreXml.Cryptography.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CoreXml.As4.Tests" />
+  </ItemGroup>
+</Project>

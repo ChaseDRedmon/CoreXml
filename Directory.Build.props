@@ -13,8 +13,8 @@
     <Authors>Chase Redmon</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageIcon>icon.png</PackageIcon>
-    <PackageProjectUrl>https://github.com/ChaseDRedmon/System.Text.Xml</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/ChaseDRedmon/CoreXml</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ChaseDRedmon/CoreXml</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>xml;serializer;utf8;performance;source-generator;aot;aspnetcore;corewcf</PackageTags>
     <AnalysisLevel Condition="'$(MSBuildProjectExtension)' == '.csproj'">latest-recommended</AnalysisLevel>

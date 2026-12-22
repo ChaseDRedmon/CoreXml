@@ -14,8 +14,8 @@ use zip::ZipArchive;
 mod tests;
 
 const VERSION: &str = "0.0.0-local";
-const RUNTIME: &str = "System.Text.Xml";
-const GENERATOR: &str = "System.Text.Xml.SourceGeneration";
+const RUNTIME: &str = "CoreXml";
+const GENERATOR: &str = "CoreXml.SourceGeneration";
 const CONSUMER: &str = include_str!("../fixtures/consumer.cs");
 const INVALID: &str = include_str!("../fixtures/invalid.cs");
 fn require(ok: bool, message: impl Into<String>) -> Result<(), Box<dyn Error>> {
@@ -215,7 +215,7 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
         format!("Package readme metadata must name README.md: {name}"),
     )?;
     let expected = if name == GENERATOR {
-        "Source generator for System.Text.Xml contracts."
+        "Source generator for CoreXml contracts."
     } else {
         "XML-first serialization with cached and generated contracts."
     };
@@ -227,7 +227,7 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
         repositories.len() == 1
             && repositories[0].get("type").map(String::as_str) == Some("git")
             && repositories[0].get("url").map(String::as_str)
-                == Some("https://github.com/ChaseDRedmon/System.Text.Xml"),
+                == Some("https://github.com/ChaseDRedmon/CoreXml"),
         format!("Unexpected package repository metadata: {name}"),
     )?;
     Ok((expected.into(), repositories.remove(0)))
@@ -297,15 +297,15 @@ fn generated_contexts(generated: &[PathBuf]) -> Result<bool, Box<dyn Error>> {
             || if name == "PackageContext" {
                 !source.contains("RecordInfo")
             } else if name == "PackageLayoutDefaultContext" || name == "PackageLayoutMetadataContext" {
-                !source.contains("protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true };")
-                    || !source.contains("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {")
-                    || !source.contains("public global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;")
+                !source.contains("protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true };")
+                    || !source.contains("new global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {")
+                    || !source.contains("public global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;")
             } else if name == "PackageFormatDefaultContext" || name == "PackageFormatMetadataContext" {
-                !source.contains("protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };")
-                    || !source.contains("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {")
-                    || !source.contains("public global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;")
+                !source.contains("protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };")
+                    || !source.contains("new global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {")
+                    || !source.contains("public global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;")
             } else {
-                !source.contains("protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy.SnakeCaseLower };")
+                !source.contains("protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { DictionaryKeyPolicy = global::CoreXml.XmlNamingPolicy.SnakeCaseLower };")
             }
         {
             return Ok(false);
@@ -590,7 +590,7 @@ fn negative_causes(name: &str) -> Result<Vec<Value>, Box<dyn Error>> {
             ("PackageFormatMetadataContext", 672),
         ],
         "invalid-setting-build" => {
-            causes.push(json!({"id":"STXG005","line":5,"column":29,
+            causes.push(json!({"id":"CXMLG005","line":5,"column":29,
                 "message":"'MaxDepth' must be an integer constant from 1 through 1024."}));
             vec![("BadContext", 7)]
         }
@@ -732,7 +732,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         .map(|key| (key, std::env::var(key).ok()));
     evidence.save("stage-plan.json", &json!({
         "package_version":version,
-        "ordered_stages":["pack-System.Text.Xml","pack-System.Text.Xml.SourceGeneration",
+        "ordered_stages":["pack-CoreXml","pack-CoreXml.SourceGeneration",
             "consumer-restore","consumer-build","consumer-run","missing-analyzer-restore",
             "missing-analyzer-build","invalid-setting-restore","invalid-setting-build"],
         "unrun":"Any stage absent from commands.json was not attempted; no automatic retry",
@@ -764,8 +764,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         ("runtime-source", root.join("src").join(RUNTIME), true, true),
         // Both role-specific source fences now point to Core-owned directories
         // also covered by the runtime-source membership fence.
-        ("reader-source", root.join("src/System.Text.Xml/Internal/Reader"), true, true),
-        ("writer-source", root.join("src/System.Text.Xml/Internal/Writer"), true, true),
+        ("reader-source", root.join("src/CoreXml/Internal/Reader"), true, true),
+        ("writer-source", root.join("src/CoreXml/Internal/Writer"), true, true),
         ("generator-source", root.join("src").join(GENERATOR), true, true),
     ] {
         required_package_input(&path, directory)?;
@@ -774,30 +774,30 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     for relative in [
         "tools/stx-workflow/src/main.rs", "tools/stx-workflow/src/packages.rs",
         "tools/stx-workflow/src/process.rs", "tools/stx-workflow/fixtures/consumer.cs",
-        "tools/stx-workflow/fixtures/invalid.cs", "src/System.Text.Xml/System.Text.Xml.csproj",
-        "src/System.Text.Xml/README.md",
-        "src/System.Text.Xml/DOTNET-LICENSE.txt",
-        "src/System.Text.Xml/Internal/Reader/StandardXmlReader.cs",
-        "src/System.Text.Xml/Internal/Reader/StandardXmlReader.Navigation.cs",
-        "src/System.Text.Xml/Internal/Reader/ReaderNamespaceContext.cs",
-        "src/System.Text.Xml/Dtd/DtdModel.cs",
-        "src/System.Text.Xml/Dtd/InternalSubsetReader.cs",
-        "src/System.Text.Xml/Dtd/InternalSubsetReader.Attributes.cs",
-        "src/System.Text.Xml/Dtd/InternalSubsetReader.Elements.cs",
-        "src/System.Text.Xml/Dtd/InternalSubsetReader.Entities.cs",
-        "src/System.Text.Xml/Dtd/InternalSubsetReader.Markup.cs",
-        "src/System.Text.Xml/Dtd/InternalSubsetReader.Notations.cs",
-        "src/System.Text.Xml/Internal/Reader/ParserContracts.cs",
-        "src/System.Text.Xml/Internal/Reader/ParserInput.cs",
-        "src/System.Text.Xml/Internal/Reader/XmlStreamTextReader.cs",
-        "src/System.Text.Xml/Internal/Reader/PROVENANCE.md",
-        "src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt",
-        "src/System.Text.Xml/Internal/Writer/CoreUtf8XmlWriter.cs",
-        "src/System.Text.Xml/XmlSerializer.cs", "src/System.Text.Xml/Serialization/Attributes.cs",
-        "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
-        "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
-        "src/System.Text.Xml.SourceGeneration/README.md",
-        "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
+        "tools/stx-workflow/fixtures/invalid.cs", "src/CoreXml/CoreXml.csproj",
+        "src/CoreXml/README.md",
+        "src/CoreXml/DOTNET-LICENSE.txt",
+        "src/CoreXml/Internal/Reader/StandardXmlReader.cs",
+        "src/CoreXml/Internal/Reader/StandardXmlReader.Navigation.cs",
+        "src/CoreXml/Internal/Reader/ReaderNamespaceContext.cs",
+        "src/CoreXml/Dtd/DtdModel.cs",
+        "src/CoreXml/Dtd/InternalSubsetReader.cs",
+        "src/CoreXml/Dtd/InternalSubsetReader.Attributes.cs",
+        "src/CoreXml/Dtd/InternalSubsetReader.Elements.cs",
+        "src/CoreXml/Dtd/InternalSubsetReader.Entities.cs",
+        "src/CoreXml/Dtd/InternalSubsetReader.Markup.cs",
+        "src/CoreXml/Dtd/InternalSubsetReader.Notations.cs",
+        "src/CoreXml/Internal/Reader/ParserContracts.cs",
+        "src/CoreXml/Internal/Reader/ParserInput.cs",
+        "src/CoreXml/Internal/Reader/XmlStreamTextReader.cs",
+        "src/CoreXml/Internal/Reader/PROVENANCE.md",
+        "src/CoreXml/Internal/Reader/DOTNET-LICENSE.txt",
+        "src/CoreXml/Internal/Writer/CoreUtf8XmlWriter.cs",
+        "src/CoreXml/XmlSerializer.cs", "src/CoreXml/Serialization/Attributes.cs",
+        "src/CoreXml/Serialization/Metadata/XmlTypeInfo.cs",
+        "src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj",
+        "src/CoreXml.SourceGeneration/README.md",
+        "src/CoreXml.SourceGeneration/XmlSerializerGenerator.cs",
     ] {
         required_package_input(&root.join(relative), false)?;
     }
@@ -819,12 +819,12 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     let bundled_analyzers = root
         .join("src")
-        .join("System.Text.Xml.CodeFixes")
+        .join("CoreXml.CodeFixes")
         .join("bin")
         .join(&pc)
         .join("netstandard2.0");
     required_package_input(&bundled_analyzers, true)?;
-    for analyzer_dll in ["System.Text.Xml.Analyzers.dll", "System.Text.Xml.CodeFixes.dll"] {
+    for analyzer_dll in ["CoreXml.Analyzers.dll", "CoreXml.CodeFixes.dll"] {
         required_package_input(&bundled_analyzers.join(analyzer_dll), false)?;
     }
     pin_package_path(
@@ -862,7 +862,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
                     )
                 })
                 .collect();
-            for analyzer_dll in ["System.Text.Xml.Analyzers.dll", "System.Text.Xml.CodeFixes.dll"] {
+            for analyzer_dll in ["CoreXml.Analyzers.dll", "CoreXml.CodeFixes.dll"] {
                 runtime_dlls.push((
                     format!("analyzers/dotnet/cs/{analyzer_dll}"),
                     bundled_analyzers.join(analyzer_dll),
@@ -947,8 +947,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             let mut notice = Vec::new();
             zip.by_name("DOTNET-LICENSE.txt")?.read_to_end(&mut notice)?;
             require(
-                notice == fs::read(root.join("src/System.Text.Xml/DOTNET-LICENSE.txt"))?
-                    && notice == fs::read(root.join("src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt"))?,
+                notice == fs::read(root.join("src/CoreXml/DOTNET-LICENSE.txt"))?
+                    && notice == fs::read(root.join("src/CoreXml/Internal/Reader/DOTNET-LICENSE.txt"))?,
                 "Core package MIT notice differs from runtime or reader source notice",
             )?;
         }
@@ -1006,7 +1006,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     for (name, source, analyzer, diag) in [
         ("consumer", CONSUMER, true, None),
         ("missing-analyzer", CONSUMER, false, Some("CS0534")),
-        ("invalid-setting", INVALID, true, Some("STXG005")),
+        ("invalid-setting", INVALID, true, Some("CXMLG005")),
     ] {
         let dir = work.join(name);
         fs::create_dir(&dir)?;
@@ -1021,7 +1021,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             ("ImplicitUsings", "enable"),
             ("LangVersion", "14"),
             ("TreatWarningsAsErrors", "true"),
-            ("NoWarn", "$(NoWarn);STX1004;STX2001;STX2051"),
+            ("NoWarn", "$(NoWarn);CXML1004;CXML2001;CXML2051"),
             ("RuntimeFrameworkVersion", "10.0.16"),
             ("RollForward", "Disable"),
             ("EmitCompilerGeneratedFiles", "true"),
@@ -1180,7 +1180,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "selected_consumer_configuration":cc,"negative_dll_absent":true}))?;
     evidence.save(
         "result.json",
-        &json!({"package_version":version,"packages":packages,"commands":commands,"work_directory":work.display().to_string(),"package_configuration":pc,"consumer_configuration":cc,"consumer":"passed","negative_controls":["CS0534","STXG005"],"scope":"Local SDK10.0.405/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}),
+        &json!({"package_version":version,"packages":packages,"commands":commands,"work_directory":work.display().to_string(),"package_configuration":pc,"consumer_configuration":cc,"consumer":"passed","negative_controls":["CS0534","CXMLG005"],"scope":"Local SDK10.0.405/net10.0 package consumption only; no publication, host matrix, trim or AOT acceptance"}),
     )?;
     check_package_pins(&pins)?;
     evidence.check()?;
@@ -1248,9 +1248,9 @@ fn command_with_evidence(
         require(project.file_name().is_some_and(|n| n == "Consumer.csproj"), "Wrong negative project")?;
         let dir = project.parent().ok_or("Missing negative directory")?;
         let (fixture, expected_hash) = if name == "missing-analyzer-build" {
-            (CONSUMER, "908abe296d1bc00d0e26f3142d011d65567e0bfbe3dac914c338bd22133d0f40")
+            (CONSUMER, "426d49a05e9e374e9abdfd89d91a81e4304aa4a2daa506c3713346b370543aba")
         } else {
-            (INVALID, "6f011842a9a3f729263c0a8ded85e9157e091bdb57fd0f6bf3988dd3bb2577c8")
+            (INVALID, "852a25c21cb3d787aa0b912499479f9217cd4c75ac299d6060f26ccc2881b961")
         };
         require(sha(fixture.as_bytes()) == expected_hash
             && fs::read(dir.join("Program.cs"))? == fixture.as_bytes(), "Negative source pin differs")?;
@@ -1364,11 +1364,11 @@ fn generated_fixture_census_rejects_missing_duplicate_unexpected_and_wrong_conte
         let body = if name == "PackageContext" {
             "RecordInfo"
         } else if name == "PackageLayoutDefaultContext" || name == "PackageLayoutMetadataContext" {
-            "protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true };\nnew global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;"
+            "protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true };\nnew global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;"
         } else if name == "PackageFormatDefaultContext" || name == "PackageFormatMetadataContext" {
-            "protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };\nnew global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;"
+            "protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };\nnew global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;"
         } else {
-            "protected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy.SnakeCaseLower };"
+            "protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { DictionaryKeyPolicy = global::CoreXml.XmlNamingPolicy.SnakeCaseLower };"
         };
         let source = format!("partial class {name} {{\n{body}\n}}");
         fs::write(&path, &source).unwrap();
@@ -1412,13 +1412,13 @@ fn generated_fixture_census_rejects_missing_duplicate_unexpected_and_wrong_conte
         if i >= 3 {
             bad_sources.extend([
                 sources[i].replace(
-                    "new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>",
-                    "new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::WrongLayoutRecord>",
+                    "new global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>",
+                    "new global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::WrongLayoutRecord>",
                 ),
                 sources[i].replace("new global::PackageLayoutRecord()", "new global::WrongLayoutRecord()"),
                 sources[i].replace(
-                    "public global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;",
-                    "public global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::WrongLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;",
+                    "public global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;",
+                    "public global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::WrongLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;",
                 ),
             ]);
         }

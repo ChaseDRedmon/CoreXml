@@ -1,4 +1,4 @@
-using System.Text.Xml.Serialization;
+using CoreXml.Serialization;
 using static CcdaValidation.CdaNamespaces;
 
 namespace CcdaValidation;

@@ -22,7 +22,7 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: "cargo"
-    directory: "/benchmarks/System.Text.Xml.PubMedBenchmarks/rust"
+    directory: "/benchmarks/CoreXml.PubMedBenchmarks/rust"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5

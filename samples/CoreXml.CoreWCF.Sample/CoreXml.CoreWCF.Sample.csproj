@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>CoreXml.CoreWCF.Sample</RootNamespace>
+    <AssemblyName>CoreXml.CoreWCF.Sample</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- Mirrors the adapter's nullable-disabled setting so the sample's echo service
+         returns null-able header values without nullable warnings. -->
+    <!-- CoreWCF's hosting API uses WebHostBuilder/IWebHost, deprecated in .NET 11. This
+         is a host concern, not the adapter; suppress so the net11.0 sample builds clean
+         under TreatWarningsAsErrors. -->
+    <NoWarn>$(NoWarn);ASPDEPR004;ASPDEPR008</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.ServiceModel.Primitives" />
+    <PackageReference Include="System.ServiceModel.Http" />
+    <PackageReference Include="CoreWCF.Primitives" />
+    <PackageReference Include="CoreWCF.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CoreXml.CoreWCF\CoreXml.CoreWCF.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Analyzers\CoreXml.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

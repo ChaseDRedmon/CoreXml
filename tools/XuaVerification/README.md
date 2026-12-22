@@ -1,6 +1,6 @@
 # Receiving a signed SAML 2.0 assertion before CoreWCF dispatch
 
-This loopback test covers a selected bearer assertion in a SOAP 1.2 WS-Security header. [ITI-40](https://profiles.ihe.net/ITI/TF/Volume2/ITI-40.html) requires the provider to sign the assertion. The [WS-Security SAML Token Profile](https://docs.oasis-open.org/wss-m/wss/v1.1.1/os/wss-SAMLTokenProfile-v1.1.1-os.html) and [XML Signature core validation](https://www.w3.org/TR/xmldsig-core1/#sec-CoreValidation) inform the fixture. All identities, keys, service addresses and patient data are synthetic. *(Note: `Host/Receiver.cs` in this standalone tool is a historical `SignedXml` witness; the library's production XMLDSig and XUA validators live in `System.Text.Xml.Cryptography` and `System.Text.Xml.CoreWCF.Security`.)*
+This loopback test covers a selected bearer assertion in a SOAP 1.2 WS-Security header. [ITI-40](https://profiles.ihe.net/ITI/TF/Volume2/ITI-40.html) requires the provider to sign the assertion. The [WS-Security SAML Token Profile](https://docs.oasis-open.org/wss-m/wss/v1.1.1/os/wss-SAMLTokenProfile-v1.1.1-os.html) and [XML Signature core validation](https://www.w3.org/TR/xmldsig-core1/#sec-CoreValidation) inform the fixture. All identities, keys, service addresses and patient data are synthetic. *(Note: `Host/Receiver.cs` in this standalone tool is a historical `SignedXml` witness; the library's production XMLDSig and XUA validators live in `CoreXml.Cryptography` and `CoreXml.CoreWCF.Security`.)*
 
 ## Where validation happens
 
@@ -25,7 +25,7 @@ The host uses ASP.NET Core middleware **before** CoreWCF 1.9.2. A custom HTTP bi
 | Missing security header | No assertion | Profile failed | 401 | 0 |
 | Duplicate security header | Both headers contain the signed original | Profile failed | 401 | 0 |
 
-The fixture checks authorization input, separate from the [unsigned attribute round trip](../../tests/System.Text.Xml.CoreWCF.Tests). It exercises no CoreWCF native SAML authenticator, token issuance service, encrypted message, signature forwarding or SOAP body signature. The test intentionally reuses assertions, discloses failure stages and a fixed time, and uses a pinned local certificate without a production trust chain. Replay protection, transport security, access policy and operational key management remain application responsibilities. These results establish neither general WS-Security support nor XUA actor conformance.
+The fixture checks authorization input, separate from the [unsigned attribute round trip](../../tests/CoreXml.CoreWCF.Tests). It exercises no CoreWCF native SAML authenticator, token issuance service, encrypted message, signature forwarding or SOAP body signature. The test intentionally reuses assertions, discloses failure stages and a fixed time, and uses a pinned local certificate without a production trust chain. Replay protection, transport security, access policy and operational key management remain application responsibilities. These results establish neither general WS-Security support nor XUA actor conformance.
 
 ## Reproduction
 
@@ -35,7 +35,7 @@ From the repository root, prepare an isolated Python environment (tested with 3.
 python3 -m venv /tmp/xua-check
 /tmp/xua-check/bin/python -m pip install -r tools/XuaVerification/requirements.txt
 dotnet restore tools/XuaVerification/Host
-dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release
+dotnet test tests/CoreXml.CoreWCF.Tests -c Release
 dotnet build tools/XuaVerification/Host -c Release --no-restore
 ```
 

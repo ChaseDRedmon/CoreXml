@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-using System.Text.Xml;
-using System.Text.Xml.Internal.Reader;
+using CoreXml;
+using CoreXml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlTools.Shared.HistoricalNativeReader;
@@ -655,7 +655,7 @@ internal static class EditionMatrix
         if (engine is not ("decoded" or "decoded-xml11")) return null;
         var policy = new Dictionary<string, object>(StringComparer.Ordinal)
         {
-            ["Reader"] = "System.Text.Xml.Internal.Reader.StandardXmlReader",
+            ["Reader"] = "CoreXml.Internal.Reader.StandardXmlReader",
             ["HistoricalExperimentalSemantics"] = true,
             ["ReaderContract"] = typeof(CoreXmlReader).FullName!,
             ["Input"] = "Unmodified snapshot bytes including BOM and encoding declaration",

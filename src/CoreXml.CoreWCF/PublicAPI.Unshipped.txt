@@ -1,0 +1,105 @@
+#nullable enable
+CoreXml.CoreWCF.UseCoreXmlAttribute
+CoreXml.CoreWCF.UseCoreXmlAttribute.AddBindingParameters(CoreWCF.Description.OperationDescription! operationDescription, CoreWCF.Channels.BindingParameterCollection! bindingParameters) -> void
+CoreXml.CoreWCF.UseCoreXmlAttribute.ApplyClientBehavior(CoreWCF.Description.OperationDescription! operationDescription, CoreWCF.Dispatcher.ClientOperation! clientOperation) -> void
+CoreXml.CoreWCF.UseCoreXmlAttribute.ApplyDispatchBehavior(CoreWCF.Description.OperationDescription! operationDescription, CoreWCF.Dispatcher.DispatchOperation! dispatchOperation) -> void
+CoreXml.CoreWCF.UseCoreXmlAttribute.PreserveObjectReferences.get -> bool
+CoreXml.CoreWCF.UseCoreXmlAttribute.PreserveObjectReferences.set -> void
+CoreXml.CoreWCF.UseCoreXmlAttribute.SerializerContextType.get -> System.Type?
+CoreXml.CoreWCF.UseCoreXmlAttribute.SerializerContextType.set -> void
+CoreXml.CoreWCF.UseCoreXmlAttribute.UseCoreXmlAttribute() -> void
+CoreXml.CoreWCF.UseCoreXmlAttribute.UseCoreXmlAttribute(System.Type! serializerContextType) -> void
+CoreXml.CoreWCF.UseCoreXmlAttribute.Validate(CoreWCF.Description.OperationDescription! operationDescription) -> void
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.CoreXmlMtomMessageEncodingBindingElement() -> void
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.CoreXmlMtomMessageEncodingBindingElement(CoreWCF.Channels.MessageVersion! messageVersion, System.Text.Encoding! writeEncoding) -> void
+override CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.Clone() -> CoreWCF.Channels.BindingElement!
+override CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.CreateMessageEncoderFactory() -> CoreWCF.Channels.MessageEncoderFactory!
+~override CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.GetProperty<T>(CoreWCF.Channels.BindingContext! context) -> T?
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.Limits.get -> CoreXml.Mtom.XmlXopLimits!
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.Limits.set -> void
+override CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.MessageVersion.get -> CoreWCF.Channels.MessageVersion!
+override CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.MessageVersion.set -> void
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.MtomThresholdBytes.get -> int
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.MtomThresholdBytes.set -> void
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.ReaderQuotas.get -> System.Xml.XmlDictionaryReaderQuotas!
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.WriteEncoding.get -> System.Text.Encoding!
+CoreXml.CoreWCF.CoreXmlMtomMessageEncodingBindingElement.WriteEncoding.set -> void
+CoreXml.CoreWCF.UseCoreXmlAttribute.FormatFaults.get -> bool
+CoreXml.CoreWCF.UseCoreXmlAttribute.FormatFaults.set -> void
+CoreXml.CoreWCF.CoreXmlSoapFaultSerializer
+static CoreXml.CoreWCF.CoreXmlSoapFaultSerializer.CreateFaultMessage<TDetail>(CoreWCF.Channels.MessageVersion! version, TDetail detail, string! reason, CoreWCF.FaultCode? code = null, string? action = null, string? detailName = null, string? detailNamespace = null, CoreXml.Serialization.XmlSerializerContext? serializerContext = null, bool useDataContract = false, CoreXml.XmlSerializerOptions? serializerOptions = null) -> CoreWCF.Channels.Message!
+static CoreXml.CoreWCF.CoreXmlSoapFaultSerializer.TryReadFaultDetail<TDetail>(CoreWCF.Channels.MessageFault! fault, out TDetail detail, string? detailName = null, string? detailNamespace = null, CoreXml.Serialization.XmlSerializerContext? serializerContext = null, bool useDataContract = false, CoreXml.XmlSerializerOptions? serializerOptions = null) -> bool
+CoreXml.CoreWCF.CoreXmlObjectSerializer
+CoreXml.CoreWCF.CoreXmlObjectSerializer.DetailType.get -> System.Type!
+override CoreXml.CoreWCF.CoreXmlObjectSerializer.IsStartObject(System.Xml.XmlDictionaryReader! reader) -> bool
+override CoreXml.CoreWCF.CoreXmlObjectSerializer.ReadObject(System.Xml.XmlDictionaryReader! reader, bool verifyObjectName) -> object?
+CoreXml.CoreWCF.CoreXmlObjectSerializer.RootName.get -> string!
+CoreXml.CoreWCF.CoreXmlObjectSerializer.RootNamespace.get -> string!
+CoreXml.CoreWCF.CoreXmlObjectSerializer.CoreXmlObjectSerializer(System.Type! detailType, string? rootName = null, string? rootNamespace = null, CoreXml.Serialization.XmlSerializerContext? serializerContext = null, bool useDataContract = false, CoreXml.XmlSerializerOptions? serializerOptions = null) -> void
+override CoreXml.CoreWCF.CoreXmlObjectSerializer.WriteEndObject(System.Xml.XmlDictionaryWriter! writer) -> void
+override CoreXml.CoreWCF.CoreXmlObjectSerializer.WriteObject(System.Xml.XmlDictionaryWriter! writer, object? graph) -> void
+override CoreXml.CoreWCF.CoreXmlObjectSerializer.WriteObjectContent(System.Xml.XmlDictionaryWriter! writer, object? graph) -> void
+override CoreXml.CoreWCF.CoreXmlObjectSerializer.WriteStartObject(System.Xml.XmlDictionaryWriter! writer, object? graph) -> void
+CoreXml.CoreWCF.WsAddressing10
+const CoreXml.CoreWCF.WsAddressing10.ActionElementName = "Action" -> string!
+const CoreXml.CoreWCF.WsAddressing10.AddressElementName = "Address" -> string!
+const CoreXml.CoreWCF.WsAddressing10.AnonymousUri = "http://www.w3.org/2005/08/addressing/anonymous" -> string!
+const CoreXml.CoreWCF.WsAddressing10.EndpointReferenceElementName = "EndpointReference" -> string!
+const CoreXml.CoreWCF.WsAddressing10.FaultActionUri = "http://www.w3.org/2005/08/addressing/fault" -> string!
+const CoreXml.CoreWCF.WsAddressing10.FaultToElementName = "FaultTo" -> string!
+const CoreXml.CoreWCF.WsAddressing10.FromElementName = "From" -> string!
+const CoreXml.CoreWCF.WsAddressing10.IsReferenceParameterAttributeName = "IsReferenceParameter" -> string!
+const CoreXml.CoreWCF.WsAddressing10.MessageIdElementName = "MessageID" -> string!
+const CoreXml.CoreWCF.WsAddressing10.MetadataElementName = "Metadata" -> string!
+const CoreXml.CoreWCF.WsAddressing10.Namespace = "http://www.w3.org/2005/08/addressing" -> string!
+const CoreXml.CoreWCF.WsAddressing10.NoneUri = "http://www.w3.org/2005/08/addressing/none" -> string!
+const CoreXml.CoreWCF.WsAddressing10.ReferenceParametersElementName = "ReferenceParameters" -> string!
+const CoreXml.CoreWCF.WsAddressing10.RelatesToElementName = "RelatesTo" -> string!
+const CoreXml.CoreWCF.WsAddressing10.RelationshipTypeAttributeName = "RelationshipType" -> string!
+const CoreXml.CoreWCF.WsAddressing10.ReplyRelationshipUri = "http://www.w3.org/2005/08/addressing/reply" -> string!
+const CoreXml.CoreWCF.WsAddressing10.ReplyToElementName = "ReplyTo" -> string!
+const CoreXml.CoreWCF.WsAddressing10.SoapFaultActionUri = "http://www.w3.org/2005/08/addressing/soap/fault" -> string!
+const CoreXml.CoreWCF.WsAddressing10.ToElementName = "To" -> string!
+CoreXml.CoreWCF.WsAddressingCoreWcfExtensions
+static CoreXml.CoreWCF.WsAddressingCoreWcfExtensions.ApplyWsAddressingHeaders(this CoreWCF.Channels.MessageHeaders! headers, CoreXml.CoreWCF.WsAddressingHeaders! addressing) -> void
+static CoreXml.CoreWCF.WsAddressingCoreWcfExtensions.ReadWsAddressingHeaders(this CoreWCF.Channels.MessageHeaders! headers) -> CoreXml.CoreWCF.WsAddressingHeaders!
+CoreXml.CoreWCF.WsAddressingEndpointReference
+static CoreXml.CoreWCF.WsAddressingEndpointReference.Anonymous.get -> CoreXml.CoreWCF.WsAddressingEndpointReference!
+CoreXml.CoreWCF.WsAddressingEndpointReference.Address.get -> string!
+static CoreXml.CoreWCF.WsAddressingEndpointReference.CreateReferenceParameter(string! localName, string? namespaceUri, string? innerText) -> System.Xml.XmlElement!
+CoreXml.CoreWCF.WsAddressingEndpointReference.IsAnonymous.get -> bool
+CoreXml.CoreWCF.WsAddressingEndpointReference.IsNone.get -> bool
+CoreXml.CoreWCF.WsAddressingEndpointReference.Metadata.get -> System.Collections.Generic.IReadOnlyList<System.Xml.XmlElement!>!
+static CoreXml.CoreWCF.WsAddressingEndpointReference.None.get -> CoreXml.CoreWCF.WsAddressingEndpointReference!
+static CoreXml.CoreWCF.WsAddressingEndpointReference.ReadFrom(System.Xml.XmlDictionaryReader! reader) -> CoreXml.CoreWCF.WsAddressingEndpointReference!
+CoreXml.CoreWCF.WsAddressingEndpointReference.ReferenceParameters.get -> System.Collections.Generic.IReadOnlyList<System.Xml.XmlElement!>!
+CoreXml.CoreWCF.WsAddressingEndpointReference.WriteContentsTo(CoreXml.Utf8XmlWriter! writer) -> void
+CoreXml.CoreWCF.WsAddressingEndpointReference.WriteContentsTo(System.Xml.XmlDictionaryWriter! writer) -> void
+CoreXml.CoreWCF.WsAddressingEndpointReference.WriteTo(CoreXml.Utf8XmlWriter! writer, string! localName = "EndpointReference", string? namespaceUri = "http://www.w3.org/2005/08/addressing") -> void
+CoreXml.CoreWCF.WsAddressingEndpointReference.WriteTo(System.Xml.XmlDictionaryWriter! writer, string! localName = "EndpointReference", string? namespaceUri = "http://www.w3.org/2005/08/addressing") -> void
+CoreXml.CoreWCF.WsAddressingEndpointReference.WsAddressingEndpointReference(string! address, System.Collections.Generic.IEnumerable<System.Xml.XmlElement!>? referenceParameters = null, System.Collections.Generic.IEnumerable<System.Xml.XmlElement!>? metadata = null) -> void
+CoreXml.CoreWCF.WsAddressingHeaders
+CoreXml.CoreWCF.WsAddressingHeaders.Action.get -> string?
+CoreXml.CoreWCF.WsAddressingHeaders.Action.set -> void
+CoreXml.CoreWCF.WsAddressingHeaders.CreateDeferredCallbackHeaders(string! callbackAction, string? callbackMessageId = null) -> CoreXml.CoreWCF.WsAddressingHeaders!
+CoreXml.CoreWCF.WsAddressingHeaders.CreateFaultHeaders(string? faultAction = null, string? faultMessageId = null) -> CoreXml.CoreWCF.WsAddressingHeaders!
+CoreXml.CoreWCF.WsAddressingHeaders.CreateReplyHeaders(string! replyAction, string? replyMessageId = null) -> CoreXml.CoreWCF.WsAddressingHeaders!
+CoreXml.CoreWCF.WsAddressingHeaders.FaultTo.get -> CoreXml.CoreWCF.WsAddressingEndpointReference?
+CoreXml.CoreWCF.WsAddressingHeaders.FaultTo.set -> void
+CoreXml.CoreWCF.WsAddressingHeaders.From.get -> CoreXml.CoreWCF.WsAddressingEndpointReference?
+CoreXml.CoreWCF.WsAddressingHeaders.From.set -> void
+CoreXml.CoreWCF.WsAddressingHeaders.MessageId.get -> string?
+CoreXml.CoreWCF.WsAddressingHeaders.MessageId.set -> void
+CoreXml.CoreWCF.WsAddressingHeaders.ReferenceParameters.get -> System.Collections.Generic.IList<System.Xml.XmlElement!>!
+CoreXml.CoreWCF.WsAddressingHeaders.RelatesTo.get -> System.Collections.Generic.IList<CoreXml.CoreWCF.WsAddressingRelatesTo!>!
+CoreXml.CoreWCF.WsAddressingHeaders.ReplyTo.get -> CoreXml.CoreWCF.WsAddressingEndpointReference?
+CoreXml.CoreWCF.WsAddressingHeaders.ReplyTo.set -> void
+CoreXml.CoreWCF.WsAddressingHeaders.To.get -> string?
+CoreXml.CoreWCF.WsAddressingHeaders.To.set -> void
+CoreXml.CoreWCF.WsAddressingHeaders.Validate(bool requireAction = true, bool requireMessageId = false, bool requireTo = false) -> void
+CoreXml.CoreWCF.WsAddressingHeaders.WsAddressingHeaders() -> void
+CoreXml.CoreWCF.WsAddressingRelatesTo
+CoreXml.CoreWCF.WsAddressingRelatesTo.RelationshipType.get -> string!
+CoreXml.CoreWCF.WsAddressingRelatesTo.Uri.get -> string!
+CoreXml.CoreWCF.WsAddressingRelatesTo.WsAddressingRelatesTo(string! uri, string? relationshipType = "http://www.w3.org/2005/08/addressing/reply") -> void

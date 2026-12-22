@@ -22,9 +22,9 @@ from typing import Any
 SKIP_DIRS = {".git", "bin", "obj", "artifacts", "target", ".bdn", "BenchmarkDotNet.Artifacts"}
 DEV_DIR_PREFIXES = ("tests/", "benchmarks/", "tools/")
 DEV_SRC_PROJECTS = {
-    "system.text.xml.analyzers",
-    "system.text.xml.codefixes",
-    "system.text.xml.sourcegeneration",
+    "corexml.analyzers",
+    "corexml.codefixes",
+    "corexml.sourcegeneration",
 }
 DEV_ONLY_PACKAGES = {
     "meziantou.analyzer",
@@ -32,7 +32,7 @@ DEV_ONLY_PACKAGES = {
 }
 DETECTOR_NAME = "stx-nuget-lockfile-submission"
 DETECTOR_VERSION = "1.0.0"
-DETECTOR_URL = "https://github.com/ChaseDRedmon/System.Text.Xml"
+DETECTOR_URL = "https://github.com/ChaseDRedmon/CoreXml"
 
 
 def make_purl(package_id: str, version: str) -> str:

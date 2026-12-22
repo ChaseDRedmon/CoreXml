@@ -1,8 +1,8 @@
 using System.Net.Http.Headers;
-using System.Net.Http.Xml;
+using CoreXml.Http;
 using System.Text;
-using System.Text.Xml;
-using System.Text.Xml.Serialization;
+using CoreXml;
+using CoreXml.Serialization;
 using System.Xml.Linq;
 using static MhdRetrieval.Profile;
 

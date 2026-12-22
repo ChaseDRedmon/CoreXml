@@ -1,0 +1,437 @@
+#nullable enable
+CoreXml.Wsdl.Wsdl11Binding
+CoreXml.Wsdl.Wsdl11Binding.<Clone>$() -> CoreXml.Wsdl.Wsdl11Binding!
+CoreXml.Wsdl.Wsdl11Binding.Deconstruct(out string! Name, out string! NamespaceUri, out CoreXml.Wsdl.WsdlQName PortType, out CoreXml.Wsdl.WsdlSoapVersion SoapVersion, out CoreXml.Wsdl.WsdlBindingStyle Style, out string? Transport, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11BindingOperation!>! Operations) -> void
+CoreXml.Wsdl.Wsdl11Binding.Equals(CoreXml.Wsdl.Wsdl11Binding? other) -> bool
+CoreXml.Wsdl.Wsdl11Binding.Name.get -> string!
+CoreXml.Wsdl.Wsdl11Binding.Name.init -> void
+CoreXml.Wsdl.Wsdl11Binding.NamespaceUri.get -> string!
+CoreXml.Wsdl.Wsdl11Binding.NamespaceUri.init -> void
+CoreXml.Wsdl.Wsdl11Binding.Operations.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11BindingOperation!>!
+CoreXml.Wsdl.Wsdl11Binding.Operations.init -> void
+CoreXml.Wsdl.Wsdl11Binding.PortType.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl11Binding.PortType.init -> void
+CoreXml.Wsdl.Wsdl11Binding.SoapVersion.get -> CoreXml.Wsdl.WsdlSoapVersion
+CoreXml.Wsdl.Wsdl11Binding.SoapVersion.init -> void
+CoreXml.Wsdl.Wsdl11Binding.Style.get -> CoreXml.Wsdl.WsdlBindingStyle
+CoreXml.Wsdl.Wsdl11Binding.Style.init -> void
+CoreXml.Wsdl.Wsdl11Binding.Transport.get -> string?
+CoreXml.Wsdl.Wsdl11Binding.Transport.init -> void
+CoreXml.Wsdl.Wsdl11Binding.Wsdl11Binding(string! Name, string! NamespaceUri, CoreXml.Wsdl.WsdlQName PortType, CoreXml.Wsdl.WsdlSoapVersion SoapVersion, CoreXml.Wsdl.WsdlBindingStyle Style, string? Transport, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11BindingOperation!>! Operations) -> void
+CoreXml.Wsdl.Wsdl11BindingOperation
+CoreXml.Wsdl.Wsdl11BindingOperation.<Clone>$() -> CoreXml.Wsdl.Wsdl11BindingOperation!
+CoreXml.Wsdl.Wsdl11BindingOperation.Deconstruct(out string! Name, out string? SoapAction, out CoreXml.Wsdl.WsdlBindingStyle Style, out CoreXml.Wsdl.WsdlBodyUse InputUse, out CoreXml.Wsdl.WsdlBodyUse OutputUse, out string? InputEncodingStyle, out string? OutputEncodingStyle, out System.Collections.Generic.IReadOnlyList<string!>! FaultNames) -> void
+CoreXml.Wsdl.Wsdl11BindingOperation.Equals(CoreXml.Wsdl.Wsdl11BindingOperation? other) -> bool
+CoreXml.Wsdl.Wsdl11BindingOperation.FaultNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Wsdl.Wsdl11BindingOperation.FaultNames.init -> void
+CoreXml.Wsdl.Wsdl11BindingOperation.InputEncodingStyle.get -> string?
+CoreXml.Wsdl.Wsdl11BindingOperation.InputEncodingStyle.init -> void
+CoreXml.Wsdl.Wsdl11BindingOperation.InputUse.get -> CoreXml.Wsdl.WsdlBodyUse
+CoreXml.Wsdl.Wsdl11BindingOperation.InputUse.init -> void
+CoreXml.Wsdl.Wsdl11BindingOperation.Name.get -> string!
+CoreXml.Wsdl.Wsdl11BindingOperation.Name.init -> void
+CoreXml.Wsdl.Wsdl11BindingOperation.OutputEncodingStyle.get -> string?
+CoreXml.Wsdl.Wsdl11BindingOperation.OutputEncodingStyle.init -> void
+CoreXml.Wsdl.Wsdl11BindingOperation.OutputUse.get -> CoreXml.Wsdl.WsdlBodyUse
+CoreXml.Wsdl.Wsdl11BindingOperation.OutputUse.init -> void
+CoreXml.Wsdl.Wsdl11BindingOperation.SoapAction.get -> string?
+CoreXml.Wsdl.Wsdl11BindingOperation.SoapAction.init -> void
+CoreXml.Wsdl.Wsdl11BindingOperation.Style.get -> CoreXml.Wsdl.WsdlBindingStyle
+CoreXml.Wsdl.Wsdl11BindingOperation.Style.init -> void
+CoreXml.Wsdl.Wsdl11BindingOperation.Wsdl11BindingOperation(string! Name, string? SoapAction, CoreXml.Wsdl.WsdlBindingStyle Style, CoreXml.Wsdl.WsdlBodyUse InputUse, CoreXml.Wsdl.WsdlBodyUse OutputUse, string? InputEncodingStyle, string? OutputEncodingStyle, System.Collections.Generic.IReadOnlyList<string!>! FaultNames) -> void
+CoreXml.Wsdl.Wsdl11Document
+CoreXml.Wsdl.Wsdl11Document.Bindings.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Binding!>!
+CoreXml.Wsdl.Wsdl11Document.CompiledSchema.get -> CoreXml.Schema.XmlCompiledSchema?
+CoreXml.Wsdl.Wsdl11Document.DocumentUri.get -> string?
+CoreXml.Wsdl.Wsdl11Document.Imports.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Import!>!
+CoreXml.Wsdl.Wsdl11Document.Messages.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Message!>!
+CoreXml.Wsdl.Wsdl11Document.Name.get -> string?
+CoreXml.Wsdl.Wsdl11Document.PortTypes.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11PortType!>!
+CoreXml.Wsdl.Wsdl11Document.Schemas.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlSchemaDocument!>!
+CoreXml.Wsdl.Wsdl11Document.Services.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Service!>!
+CoreXml.Wsdl.Wsdl11Document.TargetNamespace.get -> string!
+CoreXml.Wsdl.Wsdl11FaultRef
+CoreXml.Wsdl.Wsdl11FaultRef.<Clone>$() -> CoreXml.Wsdl.Wsdl11FaultRef!
+CoreXml.Wsdl.Wsdl11FaultRef.Deconstruct(out string! Name, out CoreXml.Wsdl.WsdlQName Message) -> void
+CoreXml.Wsdl.Wsdl11FaultRef.Equals(CoreXml.Wsdl.Wsdl11FaultRef? other) -> bool
+CoreXml.Wsdl.Wsdl11FaultRef.Message.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl11FaultRef.Message.init -> void
+CoreXml.Wsdl.Wsdl11FaultRef.Name.get -> string!
+CoreXml.Wsdl.Wsdl11FaultRef.Name.init -> void
+CoreXml.Wsdl.Wsdl11FaultRef.Wsdl11FaultRef(string! Name, CoreXml.Wsdl.WsdlQName Message) -> void
+CoreXml.Wsdl.Wsdl11Import
+CoreXml.Wsdl.Wsdl11Import.<Clone>$() -> CoreXml.Wsdl.Wsdl11Import!
+CoreXml.Wsdl.Wsdl11Import.Deconstruct(out string? Namespace, out string! Location) -> void
+CoreXml.Wsdl.Wsdl11Import.Equals(CoreXml.Wsdl.Wsdl11Import? other) -> bool
+CoreXml.Wsdl.Wsdl11Import.Location.get -> string!
+CoreXml.Wsdl.Wsdl11Import.Location.init -> void
+CoreXml.Wsdl.Wsdl11Import.Namespace.get -> string?
+CoreXml.Wsdl.Wsdl11Import.Namespace.init -> void
+CoreXml.Wsdl.Wsdl11Import.Wsdl11Import(string? Namespace, string! Location) -> void
+CoreXml.Wsdl.Wsdl11Message
+CoreXml.Wsdl.Wsdl11Message.<Clone>$() -> CoreXml.Wsdl.Wsdl11Message!
+CoreXml.Wsdl.Wsdl11Message.Deconstruct(out string! Name, out string! NamespaceUri, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11MessagePart!>! Parts) -> void
+CoreXml.Wsdl.Wsdl11Message.Equals(CoreXml.Wsdl.Wsdl11Message? other) -> bool
+CoreXml.Wsdl.Wsdl11Message.Name.get -> string!
+CoreXml.Wsdl.Wsdl11Message.Name.init -> void
+CoreXml.Wsdl.Wsdl11Message.NamespaceUri.get -> string!
+CoreXml.Wsdl.Wsdl11Message.NamespaceUri.init -> void
+CoreXml.Wsdl.Wsdl11Message.Parts.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11MessagePart!>!
+CoreXml.Wsdl.Wsdl11Message.Parts.init -> void
+CoreXml.Wsdl.Wsdl11Message.Wsdl11Message(string! Name, string! NamespaceUri, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11MessagePart!>! Parts) -> void
+CoreXml.Wsdl.Wsdl11MessagePart
+CoreXml.Wsdl.Wsdl11MessagePart.<Clone>$() -> CoreXml.Wsdl.Wsdl11MessagePart!
+CoreXml.Wsdl.Wsdl11MessagePart.Deconstruct(out string! Name, out CoreXml.Wsdl.WsdlQName Element, out CoreXml.Wsdl.WsdlQName Type) -> void
+CoreXml.Wsdl.Wsdl11MessagePart.Element.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl11MessagePart.Element.init -> void
+CoreXml.Wsdl.Wsdl11MessagePart.Equals(CoreXml.Wsdl.Wsdl11MessagePart? other) -> bool
+CoreXml.Wsdl.Wsdl11MessagePart.Name.get -> string!
+CoreXml.Wsdl.Wsdl11MessagePart.Name.init -> void
+CoreXml.Wsdl.Wsdl11MessagePart.Type.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl11MessagePart.Type.init -> void
+CoreXml.Wsdl.Wsdl11MessagePart.Wsdl11MessagePart(string! Name, CoreXml.Wsdl.WsdlQName Element, CoreXml.Wsdl.WsdlQName Type) -> void
+CoreXml.Wsdl.Wsdl11Operation
+CoreXml.Wsdl.Wsdl11Operation.<Clone>$() -> CoreXml.Wsdl.Wsdl11Operation!
+CoreXml.Wsdl.Wsdl11Operation.Deconstruct(out string! Name, out CoreXml.Wsdl.WsdlQName InputMessage, out CoreXml.Wsdl.WsdlQName OutputMessage, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11FaultRef!>! Faults) -> void
+CoreXml.Wsdl.Wsdl11Operation.Equals(CoreXml.Wsdl.Wsdl11Operation? other) -> bool
+CoreXml.Wsdl.Wsdl11Operation.Faults.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11FaultRef!>!
+CoreXml.Wsdl.Wsdl11Operation.Faults.init -> void
+CoreXml.Wsdl.Wsdl11Operation.InputMessage.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl11Operation.InputMessage.init -> void
+CoreXml.Wsdl.Wsdl11Operation.Name.get -> string!
+CoreXml.Wsdl.Wsdl11Operation.Name.init -> void
+CoreXml.Wsdl.Wsdl11Operation.OutputMessage.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl11Operation.OutputMessage.init -> void
+CoreXml.Wsdl.Wsdl11Operation.Wsdl11Operation(string! Name, CoreXml.Wsdl.WsdlQName InputMessage, CoreXml.Wsdl.WsdlQName OutputMessage, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11FaultRef!>! Faults) -> void
+CoreXml.Wsdl.Wsdl11Port
+CoreXml.Wsdl.Wsdl11Port.<Clone>$() -> CoreXml.Wsdl.Wsdl11Port!
+CoreXml.Wsdl.Wsdl11Port.Address.get -> string?
+CoreXml.Wsdl.Wsdl11Port.Address.init -> void
+CoreXml.Wsdl.Wsdl11Port.Binding.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl11Port.Binding.init -> void
+CoreXml.Wsdl.Wsdl11Port.Deconstruct(out string! Name, out CoreXml.Wsdl.WsdlQName Binding, out CoreXml.Wsdl.WsdlSoapVersion SoapVersion, out string? Address) -> void
+CoreXml.Wsdl.Wsdl11Port.Equals(CoreXml.Wsdl.Wsdl11Port? other) -> bool
+CoreXml.Wsdl.Wsdl11Port.Name.get -> string!
+CoreXml.Wsdl.Wsdl11Port.Name.init -> void
+CoreXml.Wsdl.Wsdl11Port.SoapVersion.get -> CoreXml.Wsdl.WsdlSoapVersion
+CoreXml.Wsdl.Wsdl11Port.SoapVersion.init -> void
+CoreXml.Wsdl.Wsdl11Port.Wsdl11Port(string! Name, CoreXml.Wsdl.WsdlQName Binding, CoreXml.Wsdl.WsdlSoapVersion SoapVersion, string? Address) -> void
+CoreXml.Wsdl.Wsdl11PortType
+CoreXml.Wsdl.Wsdl11PortType.<Clone>$() -> CoreXml.Wsdl.Wsdl11PortType!
+CoreXml.Wsdl.Wsdl11PortType.Deconstruct(out string! Name, out string! NamespaceUri, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Operation!>! Operations) -> void
+CoreXml.Wsdl.Wsdl11PortType.Equals(CoreXml.Wsdl.Wsdl11PortType? other) -> bool
+CoreXml.Wsdl.Wsdl11PortType.Name.get -> string!
+CoreXml.Wsdl.Wsdl11PortType.Name.init -> void
+CoreXml.Wsdl.Wsdl11PortType.NamespaceUri.get -> string!
+CoreXml.Wsdl.Wsdl11PortType.NamespaceUri.init -> void
+CoreXml.Wsdl.Wsdl11PortType.Operations.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Operation!>!
+CoreXml.Wsdl.Wsdl11PortType.Operations.init -> void
+CoreXml.Wsdl.Wsdl11PortType.Wsdl11PortType(string! Name, string! NamespaceUri, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Operation!>! Operations) -> void
+CoreXml.Wsdl.Wsdl11Service
+CoreXml.Wsdl.Wsdl11Service.<Clone>$() -> CoreXml.Wsdl.Wsdl11Service!
+CoreXml.Wsdl.Wsdl11Service.Deconstruct(out string! Name, out string! NamespaceUri, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Port!>! Ports) -> void
+CoreXml.Wsdl.Wsdl11Service.Equals(CoreXml.Wsdl.Wsdl11Service? other) -> bool
+CoreXml.Wsdl.Wsdl11Service.Name.get -> string!
+CoreXml.Wsdl.Wsdl11Service.Name.init -> void
+CoreXml.Wsdl.Wsdl11Service.NamespaceUri.get -> string!
+CoreXml.Wsdl.Wsdl11Service.NamespaceUri.init -> void
+CoreXml.Wsdl.Wsdl11Service.Ports.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Port!>!
+CoreXml.Wsdl.Wsdl11Service.Ports.init -> void
+CoreXml.Wsdl.Wsdl11Service.Wsdl11Service(string! Name, string! NamespaceUri, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl11Port!>! Ports) -> void
+CoreXml.Wsdl.Wsdl20Binding
+CoreXml.Wsdl.Wsdl20Binding.<Clone>$() -> CoreXml.Wsdl.Wsdl20Binding!
+CoreXml.Wsdl.Wsdl20Binding.BindingType.get -> string?
+CoreXml.Wsdl.Wsdl20Binding.BindingType.init -> void
+CoreXml.Wsdl.Wsdl20Binding.Deconstruct(out string! Name, out string! NamespaceUri, out CoreXml.Wsdl.WsdlQName InterfaceRef, out string? BindingType, out CoreXml.Wsdl.WsdlSoapVersion SoapVersion, out string? SoapProtocol, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20BindingOperation!>! Operations) -> void
+CoreXml.Wsdl.Wsdl20Binding.Equals(CoreXml.Wsdl.Wsdl20Binding? other) -> bool
+CoreXml.Wsdl.Wsdl20Binding.InterfaceRef.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl20Binding.InterfaceRef.init -> void
+CoreXml.Wsdl.Wsdl20Binding.Name.get -> string!
+CoreXml.Wsdl.Wsdl20Binding.Name.init -> void
+CoreXml.Wsdl.Wsdl20Binding.NamespaceUri.get -> string!
+CoreXml.Wsdl.Wsdl20Binding.NamespaceUri.init -> void
+CoreXml.Wsdl.Wsdl20Binding.Operations.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20BindingOperation!>!
+CoreXml.Wsdl.Wsdl20Binding.Operations.init -> void
+CoreXml.Wsdl.Wsdl20Binding.SoapProtocol.get -> string?
+CoreXml.Wsdl.Wsdl20Binding.SoapProtocol.init -> void
+CoreXml.Wsdl.Wsdl20Binding.SoapVersion.get -> CoreXml.Wsdl.WsdlSoapVersion
+CoreXml.Wsdl.Wsdl20Binding.SoapVersion.init -> void
+CoreXml.Wsdl.Wsdl20Binding.Wsdl20Binding(string! Name, string! NamespaceUri, CoreXml.Wsdl.WsdlQName InterfaceRef, string? BindingType, CoreXml.Wsdl.WsdlSoapVersion SoapVersion, string? SoapProtocol, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20BindingOperation!>! Operations) -> void
+CoreXml.Wsdl.Wsdl20BindingOperation
+CoreXml.Wsdl.Wsdl20BindingOperation.<Clone>$() -> CoreXml.Wsdl.Wsdl20BindingOperation!
+CoreXml.Wsdl.Wsdl20BindingOperation.Deconstruct(out CoreXml.Wsdl.WsdlQName OperationRef, out string? SoapAction, out string? SoapMep) -> void
+CoreXml.Wsdl.Wsdl20BindingOperation.Equals(CoreXml.Wsdl.Wsdl20BindingOperation? other) -> bool
+CoreXml.Wsdl.Wsdl20BindingOperation.OperationRef.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl20BindingOperation.OperationRef.init -> void
+CoreXml.Wsdl.Wsdl20BindingOperation.SoapAction.get -> string?
+CoreXml.Wsdl.Wsdl20BindingOperation.SoapAction.init -> void
+CoreXml.Wsdl.Wsdl20BindingOperation.SoapMep.get -> string?
+CoreXml.Wsdl.Wsdl20BindingOperation.SoapMep.init -> void
+CoreXml.Wsdl.Wsdl20BindingOperation.Wsdl20BindingOperation(CoreXml.Wsdl.WsdlQName OperationRef, string? SoapAction, string? SoapMep) -> void
+CoreXml.Wsdl.Wsdl20Document
+CoreXml.Wsdl.Wsdl20Document.Bindings.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Binding!>!
+CoreXml.Wsdl.Wsdl20Document.CompiledSchema.get -> CoreXml.Schema.XmlCompiledSchema?
+CoreXml.Wsdl.Wsdl20Document.DocumentUri.get -> string?
+CoreXml.Wsdl.Wsdl20Document.Interfaces.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Interface!>!
+CoreXml.Wsdl.Wsdl20Document.Schemas.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlSchemaDocument!>!
+CoreXml.Wsdl.Wsdl20Document.Services.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Service!>!
+CoreXml.Wsdl.Wsdl20Document.TargetNamespace.get -> string!
+CoreXml.Wsdl.Wsdl20Endpoint
+CoreXml.Wsdl.Wsdl20Endpoint.<Clone>$() -> CoreXml.Wsdl.Wsdl20Endpoint!
+CoreXml.Wsdl.Wsdl20Endpoint.Address.get -> string?
+CoreXml.Wsdl.Wsdl20Endpoint.Address.init -> void
+CoreXml.Wsdl.Wsdl20Endpoint.BindingRef.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl20Endpoint.BindingRef.init -> void
+CoreXml.Wsdl.Wsdl20Endpoint.Deconstruct(out string! Name, out CoreXml.Wsdl.WsdlQName BindingRef, out string? Address) -> void
+CoreXml.Wsdl.Wsdl20Endpoint.Equals(CoreXml.Wsdl.Wsdl20Endpoint? other) -> bool
+CoreXml.Wsdl.Wsdl20Endpoint.Name.get -> string!
+CoreXml.Wsdl.Wsdl20Endpoint.Name.init -> void
+CoreXml.Wsdl.Wsdl20Endpoint.Wsdl20Endpoint(string! Name, CoreXml.Wsdl.WsdlQName BindingRef, string? Address) -> void
+CoreXml.Wsdl.Wsdl20Fault
+CoreXml.Wsdl.Wsdl20Fault.<Clone>$() -> CoreXml.Wsdl.Wsdl20Fault!
+CoreXml.Wsdl.Wsdl20Fault.Deconstruct(out string! Name, out CoreXml.Wsdl.WsdlQName Element) -> void
+CoreXml.Wsdl.Wsdl20Fault.Element.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl20Fault.Element.init -> void
+CoreXml.Wsdl.Wsdl20Fault.Equals(CoreXml.Wsdl.Wsdl20Fault? other) -> bool
+CoreXml.Wsdl.Wsdl20Fault.Name.get -> string!
+CoreXml.Wsdl.Wsdl20Fault.Name.init -> void
+CoreXml.Wsdl.Wsdl20Fault.Wsdl20Fault(string! Name, CoreXml.Wsdl.WsdlQName Element) -> void
+CoreXml.Wsdl.Wsdl20Interface
+CoreXml.Wsdl.Wsdl20Interface.<Clone>$() -> CoreXml.Wsdl.Wsdl20Interface!
+CoreXml.Wsdl.Wsdl20Interface.Deconstruct(out string! Name, out string! NamespaceUri, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlQName>! Extends, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Fault!>! Faults, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Operation!>! Operations) -> void
+CoreXml.Wsdl.Wsdl20Interface.Equals(CoreXml.Wsdl.Wsdl20Interface? other) -> bool
+CoreXml.Wsdl.Wsdl20Interface.Extends.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlQName>!
+CoreXml.Wsdl.Wsdl20Interface.Extends.init -> void
+CoreXml.Wsdl.Wsdl20Interface.Faults.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Fault!>!
+CoreXml.Wsdl.Wsdl20Interface.Faults.init -> void
+CoreXml.Wsdl.Wsdl20Interface.Name.get -> string!
+CoreXml.Wsdl.Wsdl20Interface.Name.init -> void
+CoreXml.Wsdl.Wsdl20Interface.NamespaceUri.get -> string!
+CoreXml.Wsdl.Wsdl20Interface.NamespaceUri.init -> void
+CoreXml.Wsdl.Wsdl20Interface.Operations.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Operation!>!
+CoreXml.Wsdl.Wsdl20Interface.Operations.init -> void
+CoreXml.Wsdl.Wsdl20Interface.Wsdl20Interface(string! Name, string! NamespaceUri, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlQName>! Extends, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Fault!>! Faults, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Operation!>! Operations) -> void
+CoreXml.Wsdl.Wsdl20Operation
+CoreXml.Wsdl.Wsdl20Operation.<Clone>$() -> CoreXml.Wsdl.Wsdl20Operation!
+CoreXml.Wsdl.Wsdl20Operation.Deconstruct(out string! Name, out string? Pattern, out string? Style, out CoreXml.Wsdl.WsdlQName InputElement, out CoreXml.Wsdl.WsdlQName OutputElement, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlQName>! InFaultRefs, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlQName>! OutFaultRefs) -> void
+CoreXml.Wsdl.Wsdl20Operation.Equals(CoreXml.Wsdl.Wsdl20Operation? other) -> bool
+CoreXml.Wsdl.Wsdl20Operation.InFaultRefs.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlQName>!
+CoreXml.Wsdl.Wsdl20Operation.InFaultRefs.init -> void
+CoreXml.Wsdl.Wsdl20Operation.InputElement.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl20Operation.InputElement.init -> void
+CoreXml.Wsdl.Wsdl20Operation.Name.get -> string!
+CoreXml.Wsdl.Wsdl20Operation.Name.init -> void
+CoreXml.Wsdl.Wsdl20Operation.OutFaultRefs.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlQName>!
+CoreXml.Wsdl.Wsdl20Operation.OutFaultRefs.init -> void
+CoreXml.Wsdl.Wsdl20Operation.OutputElement.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl20Operation.OutputElement.init -> void
+CoreXml.Wsdl.Wsdl20Operation.Pattern.get -> string?
+CoreXml.Wsdl.Wsdl20Operation.Pattern.init -> void
+CoreXml.Wsdl.Wsdl20Operation.Style.get -> string?
+CoreXml.Wsdl.Wsdl20Operation.Style.init -> void
+CoreXml.Wsdl.Wsdl20Operation.Wsdl20Operation(string! Name, string? Pattern, string? Style, CoreXml.Wsdl.WsdlQName InputElement, CoreXml.Wsdl.WsdlQName OutputElement, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlQName>! InFaultRefs, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.WsdlQName>! OutFaultRefs) -> void
+CoreXml.Wsdl.Wsdl20Service
+CoreXml.Wsdl.Wsdl20Service.<Clone>$() -> CoreXml.Wsdl.Wsdl20Service!
+CoreXml.Wsdl.Wsdl20Service.Deconstruct(out string! Name, out string! NamespaceUri, out CoreXml.Wsdl.WsdlQName InterfaceRef, out System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Endpoint!>! Endpoints) -> void
+CoreXml.Wsdl.Wsdl20Service.Endpoints.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Endpoint!>!
+CoreXml.Wsdl.Wsdl20Service.Endpoints.init -> void
+CoreXml.Wsdl.Wsdl20Service.Equals(CoreXml.Wsdl.Wsdl20Service? other) -> bool
+CoreXml.Wsdl.Wsdl20Service.InterfaceRef.get -> CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.Wsdl20Service.InterfaceRef.init -> void
+CoreXml.Wsdl.Wsdl20Service.Name.get -> string!
+CoreXml.Wsdl.Wsdl20Service.Name.init -> void
+CoreXml.Wsdl.Wsdl20Service.NamespaceUri.get -> string!
+CoreXml.Wsdl.Wsdl20Service.NamespaceUri.init -> void
+CoreXml.Wsdl.Wsdl20Service.Wsdl20Service(string! Name, string! NamespaceUri, CoreXml.Wsdl.WsdlQName InterfaceRef, System.Collections.Generic.IReadOnlyList<CoreXml.Wsdl.Wsdl20Endpoint!>! Endpoints) -> void
+CoreXml.Wsdl.WsdlBindingStyle
+CoreXml.Wsdl.WsdlBindingStyle.Document = 0 -> CoreXml.Wsdl.WsdlBindingStyle
+CoreXml.Wsdl.WsdlBindingStyle.Rpc = 1 -> CoreXml.Wsdl.WsdlBindingStyle
+CoreXml.Wsdl.WsdlBodyUse
+CoreXml.Wsdl.WsdlBodyUse.Encoded = 1 -> CoreXml.Wsdl.WsdlBodyUse
+CoreXml.Wsdl.WsdlBodyUse.Literal = 0 -> CoreXml.Wsdl.WsdlBodyUse
+CoreXml.Wsdl.WsdlCodeGenerationOptions
+CoreXml.Wsdl.WsdlCodeGenerationOptions.ContextName.get -> string?
+CoreXml.Wsdl.WsdlCodeGenerationOptions.ContextName.set -> void
+CoreXml.Wsdl.WsdlCodeGenerationOptions.EmitClientStub.get -> bool
+CoreXml.Wsdl.WsdlCodeGenerationOptions.EmitClientStub.set -> void
+CoreXml.Wsdl.WsdlCodeGenerationOptions.Namespace.get -> string?
+CoreXml.Wsdl.WsdlCodeGenerationOptions.Namespace.set -> void
+CoreXml.Wsdl.WsdlCodeGenerationOptions.WsdlCodeGenerationOptions() -> void
+CoreXml.Wsdl.WsdlCodeGenerator
+CoreXml.Wsdl.WsdlException
+CoreXml.Wsdl.WsdlException.DocumentUri.get -> string?
+CoreXml.Wsdl.WsdlException.FailureKind.get -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlException.WsdlException(string! message, CoreXml.Wsdl.WsdlFailureKind failureKind = CoreXml.Wsdl.WsdlFailureKind.None, string? documentUri = null, System.Exception? innerException = null) -> void
+CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.CyclicImport = 7 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.DtdProhibited = 2 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.ExternalResolutionFailed = 4 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.InvalidDocument = 9 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.LimitExceeded = 3 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.None = 0 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.RpcEncodedProhibited = 5 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.SchemaCompilationFailed = 8 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.SyntaxError = 1 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlFailureKind.UnsupportedBindingStyle = 6 -> CoreXml.Wsdl.WsdlFailureKind
+CoreXml.Wsdl.WsdlGeneratedSource
+CoreXml.Wsdl.WsdlGeneratedSource.ContextTypeName.get -> string!
+CoreXml.Wsdl.WsdlGeneratedSource.GeneratedTypes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Wsdl.WsdlGeneratedSource.Namespace.get -> string!
+CoreXml.Wsdl.WsdlGeneratedSource.SourceCode.get -> string!
+CoreXml.Wsdl.WsdlGeneratedSource.Warnings.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Wsdl.WsdlGeneratedSource.WsdlGeneratedSource(string! sourceCode, string! namespace, string! contextTypeName, System.Collections.Generic.IReadOnlyList<string!>! generatedTypes, System.Collections.Generic.IReadOnlyList<string!>! warnings) -> void
+CoreXml.Wsdl.WsdlIdentifierSanitizer
+CoreXml.Wsdl.WsdlNamespaces
+CoreXml.Wsdl.WsdlParseOptions
+CoreXml.Wsdl.WsdlParseOptions.AllowRpcEncoded.get -> bool
+CoreXml.Wsdl.WsdlParseOptions.AllowRpcEncoded.set -> void
+CoreXml.Wsdl.WsdlParseOptions.AllowRpcLiteral.get -> bool
+CoreXml.Wsdl.WsdlParseOptions.AllowRpcLiteral.set -> void
+CoreXml.Wsdl.WsdlParseOptions.CompileSchemas.get -> bool
+CoreXml.Wsdl.WsdlParseOptions.CompileSchemas.set -> void
+CoreXml.Wsdl.WsdlParseOptions.MaxDepth.get -> int
+CoreXml.Wsdl.WsdlParseOptions.MaxDepth.set -> void
+CoreXml.Wsdl.WsdlParseOptions.MaxDocumentBytes.get -> long
+CoreXml.Wsdl.WsdlParseOptions.MaxDocumentBytes.set -> void
+CoreXml.Wsdl.WsdlParseOptions.MaxDocuments.get -> int
+CoreXml.Wsdl.WsdlParseOptions.MaxDocuments.set -> void
+CoreXml.Wsdl.WsdlParseOptions.MaxImportDepth.get -> int
+CoreXml.Wsdl.WsdlParseOptions.MaxImportDepth.set -> void
+CoreXml.Wsdl.WsdlParseOptions.MaxOperations.get -> int
+CoreXml.Wsdl.WsdlParseOptions.MaxOperations.set -> void
+CoreXml.Wsdl.WsdlParseOptions.MaxTotalBytes.get -> long
+CoreXml.Wsdl.WsdlParseOptions.MaxTotalBytes.set -> void
+CoreXml.Wsdl.WsdlParseOptions.Resolver.get -> CoreXml.Catalogs.CatalogRestrictedResolver?
+CoreXml.Wsdl.WsdlParseOptions.Resolver.set -> void
+CoreXml.Wsdl.WsdlParseOptions.WsdlParseOptions() -> void
+CoreXml.Wsdl.WsdlQName
+CoreXml.Wsdl.WsdlQName.Deconstruct(out string! NamespaceUri, out string! LocalName) -> void
+CoreXml.Wsdl.WsdlQName.Equals(CoreXml.Wsdl.WsdlQName other) -> bool
+CoreXml.Wsdl.WsdlQName.IsEmpty.get -> bool
+CoreXml.Wsdl.WsdlQName.LocalName.get -> string!
+CoreXml.Wsdl.WsdlQName.LocalName.init -> void
+CoreXml.Wsdl.WsdlQName.NamespaceUri.get -> string!
+CoreXml.Wsdl.WsdlQName.NamespaceUri.init -> void
+CoreXml.Wsdl.WsdlQName.WsdlQName() -> void
+CoreXml.Wsdl.WsdlQName.WsdlQName(string! NamespaceUri, string! LocalName) -> void
+CoreXml.Wsdl.WsdlSchemaDocument
+CoreXml.Wsdl.WsdlSchemaDocument.SourceUri.get -> string?
+CoreXml.Wsdl.WsdlSchemaDocument.TargetNamespace.get -> string?
+CoreXml.Wsdl.WsdlSchemaDocument.Utf8Xml.get -> System.ReadOnlyMemory<byte>
+CoreXml.Wsdl.WsdlSchemaDocument.WsdlSchemaDocument(string? targetNamespace, string? sourceUri, System.ReadOnlyMemory<byte> utf8Xml) -> void
+CoreXml.Wsdl.WsdlSoapVersion
+CoreXml.Wsdl.WsdlSoapVersion.Soap11 = 1 -> CoreXml.Wsdl.WsdlSoapVersion
+CoreXml.Wsdl.WsdlSoapVersion.Soap12 = 2 -> CoreXml.Wsdl.WsdlSoapVersion
+const CoreXml.Wsdl.WsdlNamespaces.Soap11Encoding = "http://schemas.xmlsoap.org/soap/encoding/" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.Soap11Envelope = "http://schemas.xmlsoap.org/soap/envelope/" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.Soap12Envelope = "http://www.w3.org/2003/05/soap-envelope" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.SoapHttpTransport = "http://schemas.xmlsoap.org/soap/http" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.Wsdl11 = "http://schemas.xmlsoap.org/wsdl/" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.Wsdl11Soap11 = "http://schemas.xmlsoap.org/wsdl/soap/" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.Wsdl11Soap12 = "http://schemas.xmlsoap.org/wsdl/soap12/" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.Wsdl20 = "http://www.w3.org/ns/wsdl" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.Wsdl20RpcStyle = "http://www.w3.org/ns/wsdl/style/rpc" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.Wsdl20Soap = "http://www.w3.org/ns/wsdl/soap" -> string!
+const CoreXml.Wsdl.WsdlNamespaces.XmlSchema = "http://www.w3.org/2001/XMLSchema" -> string!
+override CoreXml.Wsdl.Wsdl11Binding.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11Binding.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11Binding.ToString() -> string!
+override CoreXml.Wsdl.Wsdl11BindingOperation.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11BindingOperation.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11BindingOperation.ToString() -> string!
+override CoreXml.Wsdl.Wsdl11FaultRef.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11FaultRef.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11FaultRef.ToString() -> string!
+override CoreXml.Wsdl.Wsdl11Import.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11Import.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11Import.ToString() -> string!
+override CoreXml.Wsdl.Wsdl11Message.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11Message.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11Message.ToString() -> string!
+override CoreXml.Wsdl.Wsdl11MessagePart.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11MessagePart.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11MessagePart.ToString() -> string!
+override CoreXml.Wsdl.Wsdl11Operation.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11Operation.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11Operation.ToString() -> string!
+override CoreXml.Wsdl.Wsdl11Port.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11Port.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11Port.ToString() -> string!
+override CoreXml.Wsdl.Wsdl11PortType.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11PortType.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11PortType.ToString() -> string!
+override CoreXml.Wsdl.Wsdl11Service.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl11Service.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl11Service.ToString() -> string!
+override CoreXml.Wsdl.Wsdl20Binding.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl20Binding.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl20Binding.ToString() -> string!
+override CoreXml.Wsdl.Wsdl20BindingOperation.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl20BindingOperation.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl20BindingOperation.ToString() -> string!
+override CoreXml.Wsdl.Wsdl20Endpoint.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl20Endpoint.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl20Endpoint.ToString() -> string!
+override CoreXml.Wsdl.Wsdl20Fault.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl20Fault.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl20Fault.ToString() -> string!
+override CoreXml.Wsdl.Wsdl20Interface.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl20Interface.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl20Interface.ToString() -> string!
+override CoreXml.Wsdl.Wsdl20Operation.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl20Operation.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl20Operation.ToString() -> string!
+override CoreXml.Wsdl.Wsdl20Service.Equals(object? obj) -> bool
+override CoreXml.Wsdl.Wsdl20Service.GetHashCode() -> int
+override CoreXml.Wsdl.Wsdl20Service.ToString() -> string!
+override CoreXml.Wsdl.WsdlQName.GetHashCode() -> int
+static CoreXml.Wsdl.Wsdl11Binding.operator !=(CoreXml.Wsdl.Wsdl11Binding? left, CoreXml.Wsdl.Wsdl11Binding? right) -> bool
+static CoreXml.Wsdl.Wsdl11Binding.operator ==(CoreXml.Wsdl.Wsdl11Binding? left, CoreXml.Wsdl.Wsdl11Binding? right) -> bool
+static CoreXml.Wsdl.Wsdl11BindingOperation.operator !=(CoreXml.Wsdl.Wsdl11BindingOperation? left, CoreXml.Wsdl.Wsdl11BindingOperation? right) -> bool
+static CoreXml.Wsdl.Wsdl11BindingOperation.operator ==(CoreXml.Wsdl.Wsdl11BindingOperation? left, CoreXml.Wsdl.Wsdl11BindingOperation? right) -> bool
+static CoreXml.Wsdl.Wsdl11Document.Parse(System.ReadOnlySpan<byte> utf8Wsdl, CoreXml.Wsdl.WsdlParseOptions? options = null, string? documentUri = null) -> CoreXml.Wsdl.Wsdl11Document!
+static CoreXml.Wsdl.Wsdl11Document.Parse(string! wsdlXml, CoreXml.Wsdl.WsdlParseOptions? options = null, string? documentUri = null) -> CoreXml.Wsdl.Wsdl11Document!
+static CoreXml.Wsdl.Wsdl11Document.ParseFromCatalog(string! wsdlUri, CoreXml.Catalogs.CatalogRestrictedResolver! resolver, CoreXml.Wsdl.WsdlParseOptions? options = null) -> CoreXml.Wsdl.Wsdl11Document!
+static CoreXml.Wsdl.Wsdl11FaultRef.operator !=(CoreXml.Wsdl.Wsdl11FaultRef? left, CoreXml.Wsdl.Wsdl11FaultRef? right) -> bool
+static CoreXml.Wsdl.Wsdl11FaultRef.operator ==(CoreXml.Wsdl.Wsdl11FaultRef? left, CoreXml.Wsdl.Wsdl11FaultRef? right) -> bool
+static CoreXml.Wsdl.Wsdl11Import.operator !=(CoreXml.Wsdl.Wsdl11Import? left, CoreXml.Wsdl.Wsdl11Import? right) -> bool
+static CoreXml.Wsdl.Wsdl11Import.operator ==(CoreXml.Wsdl.Wsdl11Import? left, CoreXml.Wsdl.Wsdl11Import? right) -> bool
+static CoreXml.Wsdl.Wsdl11Message.operator !=(CoreXml.Wsdl.Wsdl11Message? left, CoreXml.Wsdl.Wsdl11Message? right) -> bool
+static CoreXml.Wsdl.Wsdl11Message.operator ==(CoreXml.Wsdl.Wsdl11Message? left, CoreXml.Wsdl.Wsdl11Message? right) -> bool
+static CoreXml.Wsdl.Wsdl11MessagePart.operator !=(CoreXml.Wsdl.Wsdl11MessagePart? left, CoreXml.Wsdl.Wsdl11MessagePart? right) -> bool
+static CoreXml.Wsdl.Wsdl11MessagePart.operator ==(CoreXml.Wsdl.Wsdl11MessagePart? left, CoreXml.Wsdl.Wsdl11MessagePart? right) -> bool
+static CoreXml.Wsdl.Wsdl11Operation.operator !=(CoreXml.Wsdl.Wsdl11Operation? left, CoreXml.Wsdl.Wsdl11Operation? right) -> bool
+static CoreXml.Wsdl.Wsdl11Operation.operator ==(CoreXml.Wsdl.Wsdl11Operation? left, CoreXml.Wsdl.Wsdl11Operation? right) -> bool
+static CoreXml.Wsdl.Wsdl11Port.operator !=(CoreXml.Wsdl.Wsdl11Port? left, CoreXml.Wsdl.Wsdl11Port? right) -> bool
+static CoreXml.Wsdl.Wsdl11Port.operator ==(CoreXml.Wsdl.Wsdl11Port? left, CoreXml.Wsdl.Wsdl11Port? right) -> bool
+static CoreXml.Wsdl.Wsdl11PortType.operator !=(CoreXml.Wsdl.Wsdl11PortType? left, CoreXml.Wsdl.Wsdl11PortType? right) -> bool
+static CoreXml.Wsdl.Wsdl11PortType.operator ==(CoreXml.Wsdl.Wsdl11PortType? left, CoreXml.Wsdl.Wsdl11PortType? right) -> bool
+static CoreXml.Wsdl.Wsdl11Service.operator !=(CoreXml.Wsdl.Wsdl11Service? left, CoreXml.Wsdl.Wsdl11Service? right) -> bool
+static CoreXml.Wsdl.Wsdl11Service.operator ==(CoreXml.Wsdl.Wsdl11Service? left, CoreXml.Wsdl.Wsdl11Service? right) -> bool
+static CoreXml.Wsdl.Wsdl20Binding.operator !=(CoreXml.Wsdl.Wsdl20Binding? left, CoreXml.Wsdl.Wsdl20Binding? right) -> bool
+static CoreXml.Wsdl.Wsdl20Binding.operator ==(CoreXml.Wsdl.Wsdl20Binding? left, CoreXml.Wsdl.Wsdl20Binding? right) -> bool
+static CoreXml.Wsdl.Wsdl20BindingOperation.operator !=(CoreXml.Wsdl.Wsdl20BindingOperation? left, CoreXml.Wsdl.Wsdl20BindingOperation? right) -> bool
+static CoreXml.Wsdl.Wsdl20BindingOperation.operator ==(CoreXml.Wsdl.Wsdl20BindingOperation? left, CoreXml.Wsdl.Wsdl20BindingOperation? right) -> bool
+static CoreXml.Wsdl.Wsdl20Document.Parse(System.ReadOnlySpan<byte> utf8Wsdl, CoreXml.Wsdl.WsdlParseOptions? options = null, string? documentUri = null) -> CoreXml.Wsdl.Wsdl20Document!
+static CoreXml.Wsdl.Wsdl20Document.Parse(string! wsdlXml, CoreXml.Wsdl.WsdlParseOptions? options = null, string? documentUri = null) -> CoreXml.Wsdl.Wsdl20Document!
+static CoreXml.Wsdl.Wsdl20Document.ParseFromCatalog(string! wsdlUri, CoreXml.Catalogs.CatalogRestrictedResolver! resolver, CoreXml.Wsdl.WsdlParseOptions? options = null) -> CoreXml.Wsdl.Wsdl20Document!
+static CoreXml.Wsdl.Wsdl20Endpoint.operator !=(CoreXml.Wsdl.Wsdl20Endpoint? left, CoreXml.Wsdl.Wsdl20Endpoint? right) -> bool
+static CoreXml.Wsdl.Wsdl20Endpoint.operator ==(CoreXml.Wsdl.Wsdl20Endpoint? left, CoreXml.Wsdl.Wsdl20Endpoint? right) -> bool
+static CoreXml.Wsdl.Wsdl20Fault.operator !=(CoreXml.Wsdl.Wsdl20Fault? left, CoreXml.Wsdl.Wsdl20Fault? right) -> bool
+static CoreXml.Wsdl.Wsdl20Fault.operator ==(CoreXml.Wsdl.Wsdl20Fault? left, CoreXml.Wsdl.Wsdl20Fault? right) -> bool
+static CoreXml.Wsdl.Wsdl20Interface.operator !=(CoreXml.Wsdl.Wsdl20Interface? left, CoreXml.Wsdl.Wsdl20Interface? right) -> bool
+static CoreXml.Wsdl.Wsdl20Interface.operator ==(CoreXml.Wsdl.Wsdl20Interface? left, CoreXml.Wsdl.Wsdl20Interface? right) -> bool
+static CoreXml.Wsdl.Wsdl20Operation.operator !=(CoreXml.Wsdl.Wsdl20Operation? left, CoreXml.Wsdl.Wsdl20Operation? right) -> bool
+static CoreXml.Wsdl.Wsdl20Operation.operator ==(CoreXml.Wsdl.Wsdl20Operation? left, CoreXml.Wsdl.Wsdl20Operation? right) -> bool
+static CoreXml.Wsdl.Wsdl20Service.operator !=(CoreXml.Wsdl.Wsdl20Service? left, CoreXml.Wsdl.Wsdl20Service? right) -> bool
+static CoreXml.Wsdl.Wsdl20Service.operator ==(CoreXml.Wsdl.Wsdl20Service? left, CoreXml.Wsdl.Wsdl20Service? right) -> bool
+static CoreXml.Wsdl.WsdlCodeGenerator.Generate(CoreXml.Wsdl.Wsdl11Document! document, CoreXml.Wsdl.WsdlCodeGenerationOptions? options = null) -> CoreXml.Wsdl.WsdlGeneratedSource!
+static CoreXml.Wsdl.WsdlCodeGenerator.Generate(CoreXml.Wsdl.Wsdl20Document! document, CoreXml.Wsdl.WsdlCodeGenerationOptions? options = null) -> CoreXml.Wsdl.WsdlGeneratedSource!
+static CoreXml.Wsdl.WsdlIdentifierSanitizer.EscapeStringLiteral(string! value) -> string!
+static CoreXml.Wsdl.WsdlIdentifierSanitizer.MakeUnique(string! sanitizedName, System.Collections.Generic.ISet<string!>! usedNames, string? enclosingTypeName = null) -> string!
+static CoreXml.Wsdl.WsdlIdentifierSanitizer.SanitizeNamespace(string! rawNamespace, string! fallback = "GeneratedWsdl") -> string!
+static CoreXml.Wsdl.WsdlIdentifierSanitizer.SanitizePascalCase(string! rawName, string! fallback = "Item") -> string!
+static CoreXml.Wsdl.WsdlQName.operator !=(CoreXml.Wsdl.WsdlQName left, CoreXml.Wsdl.WsdlQName right) -> bool
+static CoreXml.Wsdl.WsdlQName.operator ==(CoreXml.Wsdl.WsdlQName left, CoreXml.Wsdl.WsdlQName right) -> bool
+~override CoreXml.Wsdl.WsdlQName.Equals(object obj) -> bool
+~override CoreXml.Wsdl.WsdlQName.ToString() -> string

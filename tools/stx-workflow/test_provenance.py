@@ -11,8 +11,8 @@ import unittest
 
 TOOL = Path(__file__).resolve().with_name('provenance.py')
 TAG = 'v0.1.0-preview.1'
-PROJECTS = ('System.Text.Xml', 'System.Text.Xml.SourceGeneration', 'System.Text.Xml.AspNetCore',
-            'System.Net.Http.Xml', 'System.Text.Xml.CoreWCF')
+PROJECTS = ('CoreXml', 'CoreXml.SourceGeneration', 'CoreXml.AspNetCore',
+            'CoreXml.Http', 'CoreXml.CoreWCF')
 
 
 class ProvenanceTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class ProvenanceTests(unittest.TestCase):
         self.packages.mkdir()
         for project in PROJECTS:
             for extension in ('nupkg', 'snupkg'):
-                if project == 'System.Text.Xml.SourceGeneration' and extension == 'snupkg':
+                if project == 'CoreXml.SourceGeneration' and extension == 'snupkg':
                     continue
                 name = f'{project}.{TAG[1:]}.{extension}'
                 (self.packages / name).write_bytes(name.encode())
@@ -153,7 +153,7 @@ class ProvenanceTests(unittest.TestCase):
         sub_pkgs.mkdir()
         for project in PROJECTS:
             for extension in ('nupkg', 'snupkg'):
-                if project == 'System.Text.Xml.SourceGeneration' and extension == 'snupkg':
+                if project == 'CoreXml.SourceGeneration' and extension == 'snupkg':
                     continue
                 name = f'{project}.{sub_tag[1:]}.{extension}'
                 (sub_pkgs / name).write_bytes(name.encode())

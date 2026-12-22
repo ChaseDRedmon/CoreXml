@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>NativeAOT-compatible EN 16931, Peppol BIS Billing 3.0, XRechnung 3.0/3.0.2, Factur-X CII D22B (XML layer), and FatturaPA 1.2.2 (XML layer) validators with in-process ISO Schematron xpath2 rules, exact decimal VAT rounding, and optional XAdES/ASiC verification for CoreXml on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;einvoicing;en16931;peppol;xrechnung;facturx;fatturapa;schematron;xpath2;xades;asic;aot</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.Catalogs/CoreXml.Catalogs.csproj" />
+    <ProjectReference Include="../CoreXml.Schema/CoreXml.Schema.csproj" />
+    <ProjectReference Include="../CoreXml.Schematron/CoreXml.Schematron.csproj" />
+    <ProjectReference Include="../CoreXml.XPath2/CoreXml.XPath2.csproj" />
+    <ProjectReference Include="../CoreXml.Cryptography.XAdES/CoreXml.Cryptography.XAdES.csproj" />
+    <ProjectReference Include="../CoreXml.Packaging.Asic/CoreXml.Packaging.Asic.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

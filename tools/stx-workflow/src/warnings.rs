@@ -204,7 +204,7 @@ impl Gate<'_> {
     }
 
     fn checker(&mut self, label: &str, role: &str, source: &Path, sarif: &Path, reject: bool) -> Result<()> {
-        let fixture = self.root.join("tests/System.Text.Xml.WarningConsumers");
+        let fixture = self.root.join("tests/CoreXml.WarningConsumers");
         let args = vec![self.options.jq.display().to_string(), "-e".into(), "--slurpfile".into(),
             "expected".into(), fixture.join("expected.json").display().to_string(), "--arg".into(),
             "role".into(), role.into(), "--arg".into(), "uri".into(), uri(source)?, "-f".into(),
@@ -220,7 +220,7 @@ fn profile(o: &Options, root: &Path) -> Result<Vec<PathBuf>> {
     executable(&o.dotnet.join("dotnet"))?;
     executable(&o.jq)?;
     executable(Path::new("/usr/bin/env"))?;
-    for (path, name) in [(&o.core, "System.Text.Xml.dll"), (&o.generator, "System.Text.Xml.SourceGeneration.dll"), (&o.linker, "ILLink.RoslynAnalyzer.dll")] {
+    for (path, name) in [(&o.core, "CoreXml.dll"), (&o.generator, "CoreXml.SourceGeneration.dll"), (&o.linker, "ILLink.RoslynAnalyzer.dll")] {
         file(path)?;
         require(path.file_name().is_some_and(|n| n == name), format!("Expected selected {name}"))?;
     }
@@ -245,7 +245,7 @@ fn profile(o: &Options, root: &Path) -> Result<Vec<PathBuf>> {
     require(refs.len() == 167, "Expected exactly 167 reference DLLs in 10.0.16/net10.0")?;
     for path in &refs { file(path)?; path_text(path)?; }
     for name in ["NegativeConsumer.cs", "PositiveConsumer.cs", "consumer.globalconfig", "expected.json", "check-consumer.jq", "route-policy.json", "README.md"] {
-        file(&root.join("tests/System.Text.Xml.WarningConsumers").join(name))?;
+        file(&root.join("tests/CoreXml.WarningConsumers").join(name))?;
     }
     Ok(refs)
 }
@@ -265,7 +265,7 @@ fn environment(o: &Options) -> BTreeMap<String, String> {
 }
 
 fn prepare(o: &Options, root: &Path, refs: &[PathBuf], roots: &mut Vec<PathBuf>) -> Result<()> {
-    let fixture = root.join("tests/System.Text.Xml.WarningConsumers");
+    let fixture = root.join("tests/CoreXml.WarningConsumers");
     for role in ROLES {
         let dir = o.output.join(role);
         private_dir(&dir)?;
@@ -295,7 +295,7 @@ fn prepare(o: &Options, root: &Path, refs: &[PathBuf], roots: &mut Vec<PathBuf>)
 }
 
 fn compile_cases(gate: &mut Gate<'_>, roots: &mut Vec<PathBuf>, before: &mut Pins) -> Result<()> {
-    let fixture = gate.root.join("tests/System.Text.Xml.WarningConsumers");
+    let fixture = gate.root.join("tests/CoreXml.WarningConsumers");
     for role in ROLES {
         let dir = gate.options.output.join(role);
         let label = format!("compile-{role}");
@@ -369,7 +369,7 @@ fn controls(gate: &mut Gate<'_>, roots: &mut Vec<PathBuf>, before: &mut Pins) ->
         before.insert(path_text(&manifest)?.into(), pin(&manifest)?);
         roots.push(manifest);
         roots.push(path.clone());
-        let source = gate.root.join("tests/System.Text.Xml.WarningConsumers/NegativeConsumer.cs");
+        let source = gate.root.join("tests/CoreXml.WarningConsumers/NegativeConsumer.cs");
         gate.checker(&format!("tamper-{control}"), "current", &source, &path, true)?;
     }
     Ok(())
@@ -378,7 +378,7 @@ fn controls(gate: &mut Gate<'_>, roots: &mut Vec<PathBuf>, before: &mut Pins) ->
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let o = Options::parse(args)?;
     path_text(root)?;
-    let fixture = root.join("tests/System.Text.Xml.WarningConsumers");
+    let fixture = root.join("tests/CoreXml.WarningConsumers");
     let mut roots = vec![fixture.clone(), o.dotnet.join("dotnet"), o.dotnet.join("sdk/10.0.405/.version"),
         o.dotnet.join("sdk/10.0.405/Roslyn/bincore"), o.dotnet.join("shared/Microsoft.NETCore.App/10.0.16"),
         o.dotnet.join("host/fxr"), o.dotnet.join("packs/Microsoft.NETCore.App.Ref/10.0.16"),

@@ -1,7 +1,7 @@
 using System.Collections.Frozen;
 using System.Security.Cryptography;
-using System.Text.Xml;
-using System.Text.Xml.Internal.Reader;
+using CoreXml;
+using CoreXml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 

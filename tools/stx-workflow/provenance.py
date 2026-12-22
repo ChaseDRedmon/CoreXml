@@ -12,8 +12,8 @@ import tempfile
 
 
 # The five projects packed by release.yml, not all projects in the solution.
-RUNTIME_PROJECTS = ('System.Text.Xml', 'System.Text.Xml.AspNetCore',
-                    'System.Net.Http.Xml', 'System.Text.Xml.CoreWCF')
+RUNTIME_PROJECTS = ('CoreXml', 'CoreXml.AspNetCore',
+                    'CoreXml.Http', 'CoreXml.CoreWCF')
 SUMS = 'SHA256SUMS.txt'
 
 
@@ -71,7 +71,7 @@ def release_files(tag, directory, *, allow_bundle_files=False):
     names = {f'{package}.{tag[1:]}.{extension}' for package in RUNTIME_PROJECTS
              for extension in ('nupkg', 'snupkg')}
     # The analyzer ships a DLL explicitly and does not pack a symbols project.
-    names.add(f'System.Text.Xml.SourceGeneration.{tag[1:]}.nupkg')
+    names.add(f'CoreXml.SourceGeneration.{tag[1:]}.nupkg')
     if allow_bundle_files:
         actual = {p.name for p in directory.iterdir() if p.suffix.lower() in ('.nupkg', '.snupkg')}
     else:

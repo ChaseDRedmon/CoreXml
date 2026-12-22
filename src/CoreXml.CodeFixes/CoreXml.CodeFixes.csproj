@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <!-- Standalone analyzer package bundles both CoreXml.Analyzers.dll and CoreXml.CodeFixes.dll
+         so legacy System.Xml projects can audit and migrate before adding runtime CoreXml references. -->
+    <PackageId>CoreXml.Analyzers</PackageId>
+    <IsPackable>true</IsPackable>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Description>Roslyn analyzers and code fixes for CoreXml anti-patterns, performance, AOT safety, and System.Xml migration.</Description>
+    <PackageTags>xml;serializer;roslyn;analyzer;codefix;migration;aot;performance</PackageTags>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
+    <ProjectReference Include="../CoreXml.Analyzers/CoreXml.Analyzers.csproj" PrivateAssets="all" />
+    <None Include="$(OutputPath)CoreXml.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs/" Visible="false" />
+    <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs/" Visible="false" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CoreXml.Analyzers.Tests" />
+  </ItemGroup>
+</Project>

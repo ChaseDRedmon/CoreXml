@@ -1,5 +1,5 @@
-using System.Text.Xml;
-using System.Text.Xml.Serialization;
+using CoreXml;
+using CoreXml.Serialization;
 using CcdaValidation;
 
 if (args.Length != 2)

@@ -1,5 +1,5 @@
 using System.Xml;
-using System.Text.Xml;
+using CoreXml;
 
 namespace XmlTools.Shared.HistoricalNativeReader;
 

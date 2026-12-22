@@ -1,0 +1,196 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <RuntimeFrameworkVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.16</RuntimeFrameworkVersion>
+    <RuntimeFrameworkVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.1</RuntimeFrameworkVersion>
+    <TargetLatestRuntimePatch>false</TargetLatestRuntimePatch>
+    <RollForward>Disable</RollForward>
+    <StxLibraryConfiguration Condition="'$(StxLibraryConfiguration)' == ''">Release</StxLibraryConfiguration>
+    <StxRuntimeAssembly Condition="'$(StxRuntimeAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.dll</StxRuntimeAssembly>
+    <StxGeneratorAssembly Condition="'$(StxGeneratorAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.SourceGeneration/bin/$(StxLibraryConfiguration)/net10.0/CoreXml.SourceGeneration.dll</StxGeneratorAssembly>
+    <StxAnalyzerAssembly Condition="'$(StxAnalyzerAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Analyzers/bin/$(StxLibraryConfiguration)/netstandard2.0/CoreXml.Analyzers.dll</StxAnalyzerAssembly>
+    <StxHttpAssembly Condition="'$(StxHttpAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Http/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Http.dll</StxHttpAssembly>
+    <StxAspNetCoreAssembly Condition="'$(StxAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.AspNetCore.dll</StxAspNetCoreAssembly>
+    <StxXPathAssembly Condition="'$(StxXPathAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.XPath/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.XPath.dll</StxXPathAssembly>
+    <StxTriviaAssembly Condition="'$(StxTriviaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Trivia/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Trivia.dll</StxTriviaAssembly>
+    <StxBuildToolsAssembly Condition="'$(StxBuildToolsAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.BuildTools/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.BuildTools.dll</StxBuildToolsAssembly>
+    <StxLocalizationAssembly Condition="'$(StxLocalizationAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Localization/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Localization.dll</StxLocalizationAssembly>
+    <StxXPath2Assembly Condition="'$(StxXPath2Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.XPath2/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.XPath2.dll</StxXPath2Assembly>
+    <StxCryptographyAssembly Condition="'$(StxCryptographyAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Cryptography/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Cryptography.dll</StxCryptographyAssembly>
+    <StxCryptographyLegacyAssembly Condition="'$(StxCryptographyLegacyAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Cryptography.Legacy/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Cryptography.Legacy.dll</StxCryptographyLegacyAssembly>
+    <StxXadesAssembly Condition="'$(StxXadesAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Cryptography.XAdES/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Cryptography.XAdES.dll</StxXadesAssembly>
+    <StxSaml2Assembly Condition="'$(StxSaml2Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Saml2/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Saml2.dll</StxSaml2Assembly>
+    <StxAs4Assembly Condition="'$(StxAs4Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.As4/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.As4.dll</StxAs4Assembly>
+    <StxDtdInfosetAssembly Condition="'$(StxDtdInfosetAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.DtdInfoset/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.DtdInfoset.dll</StxDtdInfosetAssembly>
+    <StxSchemaAssembly Condition="'$(StxSchemaAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Schema/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Schema.dll</StxSchemaAssembly>
+    <StxCatalogsAssembly Condition="'$(StxCatalogsAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Catalogs/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Catalogs.dll</StxCatalogsAssembly>
+    <StxIso20022Assembly Condition="'$(StxIso20022Assembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Iso20022/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Iso20022.dll</StxIso20022Assembly>
+    <StxSchematronAssembly Condition="'$(StxSchematronAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Schematron/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Schematron.dll</StxSchematronAssembly>
+    <StxSvgSanitizerAssembly Condition="'$(StxSvgSanitizerAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Svg.Sanitizer/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Svg.Sanitizer.dll</StxSvgSanitizerAssembly>
+    <StxRelaxNgAssembly Condition="'$(StxRelaxNgAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.RelaxNg/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.RelaxNg.dll</StxRelaxNgAssembly>
+    <StxJsonAssembly Condition="'$(StxJsonAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Json/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Json.dll</StxJsonAssembly>
+    <StxJsonAspNetCoreAssembly Condition="'$(StxJsonAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Json.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Json.AspNetCore.dll</StxJsonAspNetCoreAssembly>
+    <StxLinkingAssembly Condition="'$(StxLinkingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Linking/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Linking.dll</StxLinkingAssembly>
+    <StxPackagingAsicAssembly Condition="'$(StxPackagingAsicAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Packaging.Asic/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Packaging.Asic.dll</StxPackagingAsicAssembly>
+    <StxPackagingZipAssembly Condition="'$(StxPackagingZipAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Packaging.Zip/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Packaging.Zip.dll</StxPackagingZipAssembly>
+    <StxXbrlAssembly Condition="'$(StxXbrlAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Xbrl/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Xbrl.dll</StxXbrlAssembly>
+    <StxFpmlAssembly Condition="'$(StxFpmlAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Fpml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Fpml.dll</StxFpmlAssembly>
+    <StxEInvoicingAssembly Condition="'$(StxEInvoicingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.EInvoicing/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.EInvoicing.dll</StxEInvoicingAssembly>
+    <StxTaxFilingAssembly Condition="'$(StxTaxFilingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.TaxFiling/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.TaxFiling.dll</StxTaxFilingAssembly>
+    <StxLegalDocMLAssembly Condition="'$(StxLegalDocMLAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.LegalDocML/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.LegalDocML.dll</StxLegalDocMLAssembly>
+    <StxNiemAssembly Condition="'$(StxNiemAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Niem/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Niem.dll</StxNiemAssembly>
+    <StxCodeListsAssembly Condition="'$(StxCodeListsAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.CodeLists/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.CodeLists.dll</StxCodeListsAssembly>
+    <StxWsdlAssembly Condition="'$(StxWsdlAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Wsdl/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Wsdl.dll</StxWsdlAssembly>
+    <StxReliableMessagingAssembly Condition="'$(StxReliableMessagingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.ReliableMessaging/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.ReliableMessaging.dll</StxReliableMessagingAssembly>
+    <StxEpubAssembly Condition="'$(StxEpubAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Epub/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Epub.dll</StxEpubAssembly>
+    <StxPublishingAssembly Condition="'$(StxPublishingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Publishing/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Publishing.dll</StxPublishingAssembly>
+    <StxS1000DAssembly Condition="'$(StxS1000DAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.S1000D/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.S1000D.dll</StxS1000DAssembly>
+    <StxManufacturingAssembly Condition="'$(StxManufacturingAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Manufacturing/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Manufacturing.dll</StxManufacturingAssembly>
+    <StxGeospatialGpxAssembly Condition="'$(StxGeospatialGpxAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Geospatial.Gpx/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Geospatial.Gpx.dll</StxGeospatialGpxAssembly>
+    <StxGeospatialKmlAssembly Condition="'$(StxGeospatialKmlAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Geospatial.Kml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Geospatial.Kml.dll</StxGeospatialKmlAssembly>
+    <StxGeospatialGmlAssembly Condition="'$(StxGeospatialGmlAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Geospatial.Gml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Geospatial.Gml.dll</StxGeospatialGmlAssembly>
+    <StxGeospatialMetadataAssembly Condition="'$(StxGeospatialMetadataAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Geospatial.Metadata/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Geospatial.Metadata.dll</StxGeospatialMetadataAssembly>
+    <StxMediaTimedTextAssembly Condition="'$(StxMediaTimedTextAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Media.TimedText/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Media.TimedText.dll</StxMediaTimedTextAssembly>
+    <StxMediaDashAssembly Condition="'$(StxMediaDashAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Media.Dash/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Media.Dash.dll</StxMediaDashAssembly>
+    <StxMediaImfAssembly Condition="'$(StxMediaImfAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Media.Imf/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Media.Imf.dll</StxMediaImfAssembly>
+    <StxMediaBroadcastAssembly Condition="'$(StxMediaBroadcastAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Media.Broadcast/bin/$(StxLibraryConfiguration)/$(TargetFramework)/CoreXml.Media.Broadcast.dll</StxMediaBroadcastAssembly>
+    <StxCompressionAssembly Condition="'$(TargetFramework)' == 'net11.0' and '$(StxCompressionAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/CoreXml.Compression/bin/$(StxLibraryConfiguration)/net11.0/CoreXml.Compression.dll</StxCompressionAssembly>
+    <!-- Strict zero-warning trim & NativeAOT gate for all AOT-compatible source-generated packages. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- ASP.NET Core MVC's ModelMetadata base ctor uses this feature switch to disable dynamic reflection metadata under trimming/AOT. -->
+    <RuntimeHostConfigurationOption Include="Microsoft.AspNetCore.Mvc.ApiExplorer.IsEnhancedModelMetadataSupported" Value="false" Trim="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="CoreXml" HintPath="$(StxRuntimeAssembly)" />
+    <Reference Include="CoreXml.Http" HintPath="$(StxHttpAssembly)" />
+    <Reference Include="CoreXml.AspNetCore" HintPath="$(StxAspNetCoreAssembly)" />
+    <Reference Include="CoreXml.XPath" HintPath="$(StxXPathAssembly)" />
+    <Reference Include="CoreXml.Trivia" HintPath="$(StxTriviaAssembly)" />
+    <Reference Include="CoreXml.BuildTools" HintPath="$(StxBuildToolsAssembly)" />
+    <Reference Include="CoreXml.Localization" HintPath="$(StxLocalizationAssembly)" />
+    <Reference Include="CoreXml.XPath2" HintPath="$(StxXPath2Assembly)" />
+    <Reference Include="CoreXml.Cryptography" HintPath="$(StxCryptographyAssembly)" />
+    <Reference Include="CoreXml.Cryptography.Legacy" HintPath="$(StxCryptographyLegacyAssembly)" />
+    <Reference Include="CoreXml.Cryptography.XAdES" HintPath="$(StxXadesAssembly)" />
+    <Reference Include="CoreXml.Saml2" HintPath="$(StxSaml2Assembly)" />
+    <Reference Include="CoreXml.As4" HintPath="$(StxAs4Assembly)" />
+    <Reference Include="CoreXml.DtdInfoset" HintPath="$(StxDtdInfosetAssembly)" />
+    <Reference Include="CoreXml.Schema" HintPath="$(StxSchemaAssembly)" />
+    <Reference Include="CoreXml.Catalogs" HintPath="$(StxCatalogsAssembly)" />
+    <Reference Include="CoreXml.Iso20022" HintPath="$(StxIso20022Assembly)" />
+    <Reference Include="CoreXml.Schematron" HintPath="$(StxSchematronAssembly)" />
+    <Reference Include="CoreXml.Svg.Sanitizer" HintPath="$(StxSvgSanitizerAssembly)" />
+    <Reference Include="CoreXml.RelaxNg" HintPath="$(StxRelaxNgAssembly)" />
+    <Reference Include="CoreXml.Json" HintPath="$(StxJsonAssembly)" />
+    <Reference Include="CoreXml.Json.AspNetCore" HintPath="$(StxJsonAspNetCoreAssembly)" />
+    <Reference Include="CoreXml.Linking" HintPath="$(StxLinkingAssembly)" />
+    <Reference Include="CoreXml.Packaging.Asic" HintPath="$(StxPackagingAsicAssembly)" />
+    <Reference Include="CoreXml.Packaging.Zip" HintPath="$(StxPackagingZipAssembly)" />
+    <Reference Include="CoreXml.Xbrl" HintPath="$(StxXbrlAssembly)" />
+    <Reference Include="CoreXml.Fpml" HintPath="$(StxFpmlAssembly)" />
+    <Reference Include="CoreXml.EInvoicing" HintPath="$(StxEInvoicingAssembly)" />
+    <Reference Include="CoreXml.TaxFiling" HintPath="$(StxTaxFilingAssembly)" />
+    <Reference Include="CoreXml.LegalDocML" HintPath="$(StxLegalDocMLAssembly)" />
+    <Reference Include="CoreXml.Niem" HintPath="$(StxNiemAssembly)" />
+    <Reference Include="CoreXml.CodeLists" HintPath="$(StxCodeListsAssembly)" />
+    <Reference Include="CoreXml.Wsdl" HintPath="$(StxWsdlAssembly)" />
+    <Reference Include="CoreXml.ReliableMessaging" HintPath="$(StxReliableMessagingAssembly)" />
+    <Reference Include="CoreXml.Epub" HintPath="$(StxEpubAssembly)" />
+    <Reference Include="CoreXml.Publishing" HintPath="$(StxPublishingAssembly)" />
+    <Reference Include="CoreXml.S1000D" HintPath="$(StxS1000DAssembly)" />
+    <Reference Include="CoreXml.Manufacturing" HintPath="$(StxManufacturingAssembly)" />
+    <Reference Include="CoreXml.Geospatial.Gpx" HintPath="$(StxGeospatialGpxAssembly)" />
+    <Reference Include="CoreXml.Geospatial.Kml" HintPath="$(StxGeospatialKmlAssembly)" />
+    <Reference Include="CoreXml.Geospatial.Gml" HintPath="$(StxGeospatialGmlAssembly)" />
+    <Reference Include="CoreXml.Geospatial.Metadata" HintPath="$(StxGeospatialMetadataAssembly)" />
+    <Reference Include="CoreXml.Media.TimedText" HintPath="$(StxMediaTimedTextAssembly)" />
+    <Reference Include="CoreXml.Media.Dash" HintPath="$(StxMediaDashAssembly)" />
+    <Reference Include="CoreXml.Media.Imf" HintPath="$(StxMediaImfAssembly)" />
+    <Reference Include="CoreXml.Media.Broadcast" HintPath="$(StxMediaBroadcastAssembly)" />
+    <Reference Include="CoreXml.Compression" HintPath="$(StxCompressionAssembly)" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <Analyzer Include="$(StxGeneratorAssembly)" />
+    <Analyzer Include="$(StxAnalyzerAssembly)" />
+    <Compile Include="Cases/aot-gate.cs" />
+    <Compile Include="Cases/aot-gate-pq.cs" />
+    <Compile Include="Cases/aot-gate-legacy.cs" />
+    <Compile Include="Cases/aot-gate-xades.cs" />
+    <Compile Include="Cases/aot-gate-saml2.cs" />
+    <Compile Include="Cases/aot-gate-as4.cs" />
+    <Compile Include="Cases/aot-gate-iso20022.cs" />
+    <Compile Include="Cases/aot-gate-xpath2.cs" />
+    <Compile Include="Cases/aot-gate-relaxng.cs" />
+    <Compile Include="Cases/aot-gate-dtd-infoset.cs" />
+    <Compile Include="Cases/aot-gate-s4-1.cs" />
+    <Compile Include="Cases/aot-gate-s4-2.cs" />
+    <Compile Include="Cases/aot-gate-s4-3.cs" />
+    <Compile Include="Cases/aot-gate-s4-4.cs" />
+    <Compile Include="Cases/aot-gate-s4-5.cs" />
+    <Compile Include="Cases/aot-gate-s4-6.cs" />
+    <Compile Include="Cases/aot-gate-s4-7.cs" />
+    <Compile Include="Cases/aot-gate-s4-8.cs" />
+  </ItemGroup>
+  <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected CoreXml DLL is missing." />
+    <Error Condition="!Exists('$(StxGeneratorAssembly)')" Text="Selected CoreXml.SourceGeneration DLL is missing." />
+    <Error Condition="!Exists('$(StxAnalyzerAssembly)')" Text="Selected CoreXml.Analyzers DLL is missing." />
+    <Error Condition="!Exists('$(StxHttpAssembly)')" Text="Selected CoreXml.Http DLL is missing." />
+    <Error Condition="!Exists('$(StxAspNetCoreAssembly)')" Text="Selected CoreXml.AspNetCore DLL is missing." />
+    <Error Condition="!Exists('$(StxXPathAssembly)')" Text="Selected CoreXml.XPath DLL is missing." />
+    <Error Condition="!Exists('$(StxTriviaAssembly)')" Text="Selected CoreXml.Trivia DLL is missing." />
+    <Error Condition="!Exists('$(StxBuildToolsAssembly)')" Text="Selected CoreXml.BuildTools DLL is missing." />
+    <Error Condition="!Exists('$(StxLocalizationAssembly)')" Text="Selected CoreXml.Localization DLL is missing." />
+    <Error Condition="!Exists('$(StxXPath2Assembly)')" Text="Selected CoreXml.XPath2 DLL is missing." />
+    <Error Condition="!Exists('$(StxCryptographyAssembly)')" Text="Selected CoreXml.Cryptography DLL is missing." />
+    <Error Condition="!Exists('$(StxCryptographyLegacyAssembly)')" Text="Selected CoreXml.Cryptography.Legacy DLL is missing." />
+    <Error Condition="!Exists('$(StxXadesAssembly)')" Text="Selected CoreXml.Cryptography.XAdES DLL is missing." />
+    <Error Condition="!Exists('$(StxSaml2Assembly)')" Text="Selected CoreXml.Saml2 DLL is missing." />
+    <Error Condition="!Exists('$(StxAs4Assembly)')" Text="Selected CoreXml.As4 DLL is missing." />
+    <Error Condition="!Exists('$(StxDtdInfosetAssembly)')" Text="Selected CoreXml.DtdInfoset DLL is missing." />
+    <Error Condition="!Exists('$(StxSchemaAssembly)')" Text="Selected CoreXml.Schema DLL is missing." />
+    <Error Condition="!Exists('$(StxCatalogsAssembly)')" Text="Selected CoreXml.Catalogs DLL is missing." />
+    <Error Condition="!Exists('$(StxIso20022Assembly)')" Text="Selected CoreXml.Iso20022 DLL is missing." />
+    <Error Condition="!Exists('$(StxSchematronAssembly)')" Text="Selected CoreXml.Schematron DLL is missing." />
+    <Error Condition="!Exists('$(StxSvgSanitizerAssembly)')" Text="Selected CoreXml.Svg.Sanitizer DLL is missing." />
+    <Error Condition="!Exists('$(StxRelaxNgAssembly)')" Text="Selected CoreXml.RelaxNg DLL is missing." />
+    <Error Condition="!Exists('$(StxJsonAssembly)')" Text="Selected CoreXml.Json DLL is missing." />
+    <Error Condition="!Exists('$(StxJsonAspNetCoreAssembly)')" Text="Selected CoreXml.Json.AspNetCore DLL is missing." />
+    <Error Condition="!Exists('$(StxLinkingAssembly)')" Text="Selected CoreXml.Linking DLL is missing." />
+    <Error Condition="!Exists('$(StxPackagingAsicAssembly)')" Text="Selected CoreXml.Packaging.Asic DLL is missing." />
+    <Error Condition="!Exists('$(StxPackagingZipAssembly)')" Text="Selected CoreXml.Packaging.Zip DLL is missing." />
+    <Error Condition="!Exists('$(StxXbrlAssembly)')" Text="Selected CoreXml.Xbrl DLL is missing." />
+    <Error Condition="!Exists('$(StxFpmlAssembly)')" Text="Selected CoreXml.Fpml DLL is missing." />
+    <Error Condition="!Exists('$(StxEInvoicingAssembly)')" Text="Selected CoreXml.EInvoicing DLL is missing." />
+    <Error Condition="!Exists('$(StxTaxFilingAssembly)')" Text="Selected CoreXml.TaxFiling DLL is missing." />
+    <Error Condition="!Exists('$(StxLegalDocMLAssembly)')" Text="Selected CoreXml.LegalDocML DLL is missing." />
+    <Error Condition="!Exists('$(StxNiemAssembly)')" Text="Selected CoreXml.Niem DLL is missing." />
+    <Error Condition="!Exists('$(StxCodeListsAssembly)')" Text="Selected CoreXml.CodeLists DLL is missing." />
+    <Error Condition="!Exists('$(StxWsdlAssembly)')" Text="Selected CoreXml.Wsdl DLL is missing." />
+    <Error Condition="!Exists('$(StxReliableMessagingAssembly)')" Text="Selected CoreXml.ReliableMessaging DLL is missing." />
+    <Error Condition="!Exists('$(StxEpubAssembly)')" Text="Selected CoreXml.Epub DLL is missing." />
+    <Error Condition="!Exists('$(StxPublishingAssembly)')" Text="Selected CoreXml.Publishing DLL is missing." />
+    <Error Condition="!Exists('$(StxS1000DAssembly)')" Text="Selected CoreXml.S1000D DLL is missing." />
+    <Error Condition="!Exists('$(StxManufacturingAssembly)')" Text="Selected CoreXml.Manufacturing DLL is missing." />
+    <Error Condition="!Exists('$(StxGeospatialGpxAssembly)')" Text="Selected CoreXml.Geospatial.Gpx DLL is missing." />
+    <Error Condition="!Exists('$(StxGeospatialKmlAssembly)')" Text="Selected CoreXml.Geospatial.Kml DLL is missing." />
+    <Error Condition="!Exists('$(StxGeospatialGmlAssembly)')" Text="Selected CoreXml.Geospatial.Gml DLL is missing." />
+    <Error Condition="!Exists('$(StxGeospatialMetadataAssembly)')" Text="Selected CoreXml.Geospatial.Metadata DLL is missing." />
+    <Error Condition="!Exists('$(StxMediaTimedTextAssembly)')" Text="Selected CoreXml.Media.TimedText DLL is missing." />
+    <Error Condition="!Exists('$(StxMediaDashAssembly)')" Text="Selected CoreXml.Media.Dash DLL is missing." />
+    <Error Condition="!Exists('$(StxMediaImfAssembly)')" Text="Selected CoreXml.Media.Imf DLL is missing." />
+    <Error Condition="!Exists('$(StxMediaBroadcastAssembly)')" Text="Selected CoreXml.Media.Broadcast DLL is missing." />
+    <Error Condition="'$(TargetFramework)' == 'net11.0' and !Exists('$(StxCompressionAssembly)')" Text="Selected CoreXml.Compression DLL is missing." />
+  </Target>
+</Project>

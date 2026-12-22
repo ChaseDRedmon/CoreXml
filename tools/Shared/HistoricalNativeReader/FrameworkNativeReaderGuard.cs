@@ -1,5 +1,5 @@
 using System.Xml;
-using System.Text.Xml;
+using CoreXml;
 using System.Net;
 using System.Runtime.ExceptionServices;
 

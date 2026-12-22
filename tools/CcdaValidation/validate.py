@@ -283,7 +283,7 @@ def roundtrip(validator, dll, original, fields):
     out = validator.out
     require(dll.name == "CcdaValidation.dll" and dll.is_file(), f"Missing serializer {dll}")
     write_json(out / "assemblies.json", {name: digest(dll.parent / name)
-                                         for name in (dll.name, "System.Text.Xml.dll")})
+                                         for name in (dll.name, "CoreXml.dll")})
     stderr = validator.run("serializer", ["dotnet", str(dll), str(out / "ccd.xml"), str(out)],
                            out / "serializer.log")
     require(not stderr, stderr)

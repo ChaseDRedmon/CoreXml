@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Debug-only conformance seam (issue #287): the reader-injectable corpus walk compiles only
+       in DEBUG builds. Release excludes this file and defines no seam symbol, so production test
+       assemblies never carry debug development scaffolding. -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
+    <DefineConstants>$(DefineConstants);STX_NO_CONFORMANCE_SEAM</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="W3cCorpusReaderConformanceTests.cs" />
+    <Compile Remove="ConformanceAdaptersTests.cs" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../../tools/XmlConformance/XmlConformance.csproj" />
+    <ProjectReference Include="../../tools/XmlParserAudit/XmlParserAudit.csproj" />
+    <Compile Include="../../benchmarks/CoreXml.Benchmarks/BdnThroughput.cs" Link="Benchmarking/BdnThroughput.cs" />
+    <Compile Include="../../benchmarks/CoreXml.Benchmarks/BclDocument.cs" Link="Benchmarking/BclDocument.cs" />
+    <Compile Include="../../src/CoreXml.SourceGeneration/Emitter/SourceWriter.cs" Link="SourceGeneration/SourceWriter.cs" />
+    <ProjectReference Include="../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
+    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="true" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="true" />
+    <!-- Original corpus remains a local, untracked fixture pending redistribution review. -->
+    <EmbeddedResource Include="../../artifacts/w3c-20130923.zip" LogicalName="W3cCorpus.Original.zip"
+                      Condition="Exists('../../artifacts/w3c-20130923.zip')" />
+    <EmbeddedResource Include="../CoreXml.WarningConsumers/NegativeConsumer.cs" LogicalName="WarningConsumers.Negative.cs" />
+    <EmbeddedResource Include="../CoreXml.WarningConsumers/expected.json" LogicalName="WarningConsumers.expected.json" />
+    <EmbeddedResource Include="../CoreXml.WarningConsumers/route-policy.json" LogicalName="WarningConsumers.route-policy.json" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.cs" LogicalName="WarningConsumers.XmlSerializer.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncRead.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncRead.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncEnumerable.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncEnumerable.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncWrite.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncStreamWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncStreamWrite.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncStreamRead.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncStreamRead.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncSequenceWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncSequenceWrite.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncSequenceRead.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncSequenceRead.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Capabilities.cs" LogicalName="WarningConsumers.XmlSerializer.Capabilities.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Nodes.cs" LogicalName="WarningConsumers.XmlSerializer.Nodes.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Read.cs" LogicalName="WarningConsumers.XmlSerializer.Read.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.RootOverride.cs" LogicalName="WarningConsumers.XmlSerializer.RootOverride.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs" LogicalName="WarningConsumers.ReflectionXmlTypeInfoResolver.cs" />
+    <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/Consumer.cs" Link="EntryIdentity.Consumer.cs" LogicalName="EntryIdentity.Consumer.cs" />
+    <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/Lookalikes.cs" Link="EntryIdentity.Lookalikes.cs" LogicalName="EntryIdentity.Lookalikes.cs" />
+    <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/expected.json" Link="EntryIdentity.expected.json" LogicalName="EntryIdentity.expected.json" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

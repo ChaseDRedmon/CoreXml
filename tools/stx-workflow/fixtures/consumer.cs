@@ -1,10 +1,10 @@
 
 using System.Text;
-using System.Text.Xml;
-using System.Text.Xml.Serialization;
-using System.Text.Xml.Serialization.Metadata;
+using CoreXml;
+using CoreXml.Serialization;
+using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Serializer = System.Text.Xml.XmlSerializer;
+using Serializer = CoreXml.XmlSerializer;
 
 public static partial class Program
 {
@@ -111,7 +111,7 @@ public static partial class Program
                 Check(error.GetType() == typeof(XmlProcessingException) && error.LineNumber == 1 && error.LinePosition == 10 &&
                       error.Message == new XmlProcessingException("DTD processing is prohibited.", null, 1, 10).Message &&
                       error.InnerException is XmlProcessingException cause &&
-                      cause.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserFailure" &&
+                      cause.GetType().FullName == "CoreXml.Internal.Reader.ParserFailure" &&
                       cause.LineNumber == 1 && cause.LinePosition == 10 && cause.Message == error.Message,
                       "exact normalized candidate DTD rejection and preserved cause");
             }
@@ -690,7 +690,7 @@ public static partial class Program
             Check(error.GetType() == typeof(XmlProcessingException) && error.LineNumber == 1 && error.LinePosition == 10 &&
                   error.Message == new XmlProcessingException("DTD processing is prohibited.", null, 1, 10).Message &&
                   error.InnerException is XmlProcessingException cause &&
-                  cause.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserFailure" &&
+                  cause.GetType().FullName == "CoreXml.Internal.Reader.ParserFailure" &&
                   cause.LineNumber == 1 && cause.LinePosition == 10 && cause.Message == error.Message,
                   "exact owned Fourth edition DTD rejection and preserved cause");
         }
