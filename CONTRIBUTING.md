@@ -30,7 +30,7 @@ dotnet test tests/System.Net.Http.Xml.Tests/System.Net.Http.Xml.Tests.csproj -c 
 dotnet test tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.Analyzers.Tests/System.Text.Xml.Analyzers.Tests.csproj -c Release
 
-# Remaining companion suites (all 16 companion projects pass with 0 warnings)
+# Remaining companion suites (55 active test suites total: 54 dual-TFM + Compression.Tests net11.0-only, 0 warnings)
 dotnet test tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release
 dotnet test tests/System.Text.Xml.CoreWCF.Security.Tests/System.Text.Xml.CoreWCF.Security.Tests.csproj -c Release

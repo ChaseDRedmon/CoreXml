@@ -1,12 +1,12 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **111 Roslyn diagnostics (`STX1001`–`STX7016`, `STX9001`–`STX9005`)** and **73 automated IDE / `dotnet format` code fixes** (including code fixes for `STXG001`–`STXG011` source generator diagnostics) covering all 13 target packages (14 total packable packages including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, and stock CoreWCF.
+`System.Text.Xml` ships **112 Roslyn diagnostics (`STX1001`–`STX7016`, `STX9001`–`STX9006`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **73 automated IDE / `dotnet format` code fixes** (`68` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, and stock CoreWCF.
 
 ## Installation
 
 ### 1. Automatic (Bundled with `System.Text.Xml`)
 
-No extra package reference is required. `System.Text.Xml.Analyzers.dll` and `System.Text.Xml.CodeFixes.dll` are bundled under `analyzers/dotnet/cs/` inside the core `System.Text.Xml` NuGet package and flow transitively to every companion runtime package (`System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`, `System.Text.Xml.CoreWCF.Security`, `System.Text.Xml.Cryptography`, `System.Text.Xml.XPath`, `System.Text.Xml.Schema`, `System.Text.Xml.Schematron`, `System.Text.Xml.Json`, `System.Text.Xml.Json.AspNetCore`, and `System.Text.Xml.Compression`).
+No extra package reference is required. `System.Text.Xml.Analyzers.dll` and `System.Text.Xml.CodeFixes.dll` are bundled under `analyzers/dotnet/cs/` inside the core `System.Text.Xml` NuGet package and flow transitively to every companion runtime package built on `System.Text.Xml` (all 48 companion runtime libraries).
 
 ### 2. Standalone Migration Audit (Zero Runtime Dependency)
 
