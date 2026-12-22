@@ -49,10 +49,10 @@ Order? copy = Serializer.Deserialize<Order>(xml, OrderContext.Default);
 ## Documentation & Companion Packages
 
 - [Getting Started](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/GETTING-STARTED.md)
-- [Feature Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURE-GUIDE.md)
-- [UTF-8 Token APIs](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/UTF8-TOKENS.md)
+- [Feature Map & Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURES.md)
+- [UTF-8 Token APIs](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURES.md#utf-8-token-and-buffer-apis)
 - [Analyzers & Migration Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/analyzers/README.md)
 - [Conformance](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CONFORMANCE.md)
-- [Performance & Benchmarks](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/PERFORMANCE.md)
+- [Benchmarks Overview](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/BENCHMARKS.md)
 - [Security Policy](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/SECURITY.md)
 - [Repository & Companion Packages](https://github.com/ChaseDRedmon/System.Text.Xml)

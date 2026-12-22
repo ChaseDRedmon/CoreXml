@@ -32,6 +32,6 @@ This analyzer targets `net10.0` (`Microsoft.CodeAnalysis.CSharp` 5.3.0) with `Su
 ## Documentation
 
 - [Getting Started — Source Generation](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/GETTING-STARTED.md#5-source-generation-optional)
-- [Feature Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURE-GUIDE.md)
+- [Feature Map & Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURES.md)
 - [Analyzer & Code Fix Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/analyzers/README.md)
 - [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)

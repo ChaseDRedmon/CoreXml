@@ -2,7 +2,7 @@
 
 Current repository baseline: SDK **`11.0.101`** (`latestPatch` roll-forward in `global.json`) + `.NET 10.0.405` (`10.0.16`) reference pack, targeting **`net10.0;net11.0`** across **52 `src/*` projects** (**51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `System.Text.Xml.Compression` on `net11.0`), `System.Text.Xml.slnx` (**130** evaluated MSBuild projects / 127 explicit entries), and `System.Text.Xml.CoreWCF.slnx` (**22** evaluated MSBuild projects / 18 explicit entries). Zero `#if NET*` preprocessor blocks are permitted in `src/` (enforced via `.net10.cs`/`.net11.cs` suffix routing in `Directory.Build.targets`).
 
-*(Historical note: the `Supported harness` table below preserves the Nov 2026 (`2026-11-25`, `a8c860d3`) initial Pi trial setup record.)* This is a tooling/compatibility record, not a second backlog or a product acceptance result. GitHub Issues and Milestones own task status and milestone dependencies; [CONFORMANCE.md](CONFORMANCE.md) and [PERFORMANCE.md](PERFORMANCE.md) record conformance and performance evidence. [Project instructions](../AGENTS.md) apply to isolated worktrees as well as the original checkout.
+*(Historical note: the `Supported harness` table below preserves the Nov 2026 (`2026-11-25`, `a8c860d3`) initial Pi trial setup record.)* This is a tooling/compatibility record, not a second backlog or a product acceptance result. GitHub Issues and Milestones own task status and milestone dependencies; [CONFORMANCE.md](CONFORMANCE.md) and [BENCHMARKS.md](BENCHMARKS.md) record conformance and performance evidence. [Project instructions](../AGENTS.md) apply to isolated worktrees as well as the original checkout.
 
 ## Supported harness (Nov 2026 Initial Pi Setup Record)
 
@@ -175,7 +175,7 @@ successful hosted run on the corrected PR head.
 
 ### Build, package and measurement
 
-Start from `System.Text.Xml.slnx`, [workflow CLI instructions](../tools/stx-workflow/README.md), [conformance guide](CONFORMANCE.md), and [performance methodology](PERFORMANCE.md). Actual checks are selected per contract and performed only in the final gate. Preserve exact source/PE bindings, current matching local packages, independent expected warnings, literal output and real full-trim/NativeAOT execution if selected. Run regression before a separate solution build. Benchmark actual repeatable warm/cold equivalent-XML runs, not only capability/help probes. No builds, tests, package publication, deployment, benchmarks or new library gate were run for this tooling setup. Prior successful delivery and finite deployment receipts remain separate historical product evidence.
+Start from `System.Text.Xml.slnx`, [workflow CLI instructions](../tools/stx-workflow/README.md), [conformance guide](CONFORMANCE.md), and [benchmarks overview](BENCHMARKS.md). Actual checks are selected per contract and performed only in the final gate. Preserve exact source/PE bindings, current matching local packages, independent expected warnings, literal output and real full-trim/NativeAOT execution if selected. Run regression before a separate solution build. Benchmark actual repeatable warm/cold equivalent-XML runs, not only capability/help probes. No builds, tests, package publication, deployment, benchmarks or new library gate were run for this tooling setup. Prior successful delivery and finite deployment receipts remain separate historical product evidence.
 
 ### Target framework policy, `.NET 11` Runtime Async, PublicApiAnalyzers, and packaging hygiene
 
@@ -187,7 +187,7 @@ Start from `System.Text.Xml.slnx`, [workflow CLI instructions](../tools/stx-work
   - `.NET 8` and `.NET 9` remain intentionally unsupported because the runtime relies directly on `.NET 9`/`.NET 10` APIs (`System.Threading.Lock`, `Dictionary<K, V>.GetAlternateLookup<ReadOnlySpan<byte>>`, C# 14).
   - Note two `.NET 11` platform changes verified in the test suite: `Convert.FromBase64String` now delegates to `Base64.DecodeFromChars` (rejecting non-zero unused Base64 pad bits per RFC 4648 §3.5), and `ConcurrentDictionary<,>` moved into `System.Private.CoreLib.dll`.
 - **Public API Freeze (`Microsoft.CodeAnalysis.PublicApiAnalyzers` 5.6.0):** All **49** runtime libraries carry `PublicAPI.Shipped.txt` and `PublicAPI.Unshipped.txt` with `RS0016`/`RS0017`/`RS0022`/`RS0024`/`RS0025`/`RS0036`/`RS0037` enforced as errors under `TreatWarningsAsErrors=true` (`RS0026`/`RS0027` are disabled in `.editorconfig` to preserve `System.Text.Json`-parity optional-parameter overloads). Currently **14,830** API symbol lines (including **2,830** in `src/System.Text.Xml/PublicAPI.Unshipped.txt`) remain in `PublicAPI.Unshipped.txt` (`0` in `PublicAPI.Shipped.txt`), and **123** analyzer/generator rules (`112 STX*` + `11 STXG*`) remain in `AnalyzerReleases.Unshipped.md`. Before cutting a `1.0` or subsequent stable release, promote entries from `PublicAPI.Unshipped.txt` to `PublicAPI.Shipped.txt` (and `AnalyzerReleases.Shipped.md`) so breaking removals (`RS0017`) fail compilation.
-- **Compiler Helpers & XML Documentation:** All `System.Text.Xml.Internal.*` source-generator helper types are annotated with `[EditorBrowsable(EditorBrowsableState.Never)]`. Missing XML documentation warnings (`CS1591`) are enforced on **48 of the 49** runtime packages; `src/System.Text.Xml/System.Text.Xml.csproj` retains `<NoWarn>$(NoWarn);CS1591</NoWarn>` pending a dedicated core XML doc pass (see [BACKLOG-AND-NEXT-STEPS.md](BACKLOG-AND-NEXT-STEPS.md)).
+- **Compiler Helpers & XML Documentation:** All `System.Text.Xml.Internal.*` source-generator helper types are annotated with `[EditorBrowsable(EditorBrowsableState.Never)]`. Missing XML documentation warnings (`CS1591`) are enforced on **48 of the 49** runtime packages; `src/System.Text.Xml/System.Text.Xml.csproj` retains `<NoWarn>$(NoWarn);CS1591</NoWarn>` pending a dedicated core XML doc pass before `1.0`.
 - **Deterministic SourceLink & Symbols:** `Directory.Build.props` enables `<Deterministic>true</Deterministic>`, `<PublishRepositoryUrl>true</PublishRepositoryUrl>`, `<EmbedUntrackedSources>true</EmbedUntrackedSources>`, and `<ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>` using the built-in `.NET 10`+ SDK SourceLink support. All **49** runtime packages emit `.snupkg` symbol packages and `.xml` documentation files; `System.Text.Xml.SourceGeneration` (`net10.0`) and `System.Text.Xml.Analyzers` (`netstandard2.0`) pack exclusively under `analyzers/dotnet/cs/` with no `lib/` payload.
 - **Zero-`#if` Multi-Targeting Layout:**
   - [Directory.Build.targets](../Directory.Build.targets) routes file-suffixed partials centrally across all projects: `**/*.net11.cs` compiles only when `IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0')` (`net11.0` and future `net12.0+`), and `**/*.net10.cs` compiles only on pre-`net11.0` targets (`net10.0`). `VerifyNoMismatchedTfmSources` fails `CoreCompile` loudly if any mismatched file ever leaks into `@(Compile)`.
@@ -305,3 +305,39 @@ The [library inventory](https://learn.microsoft.com/dotnet/core/whats-new/dotnet
 ### Evidence boundaries
 
 The [external consumer instructions](../tests/System.Text.Xml.PublishSmoke/README.md#local-package-consumers-on-both-sdks) check same-configuration local packages under each compiler host. The Rust consumer also checks cross-configuration net10 builds and negative diagnostics. Publish and execute `AotGate.csproj` separately for self-contained trimmed JIT and NativeAOT with each runtime. It covers selected generated contracts and integrations. F# reflection, arbitrary contracts and live CoreWCF transports are outside that deployment claim. A release or public package publication requires a separate decision.
+
+## Fuzzing and Security Audit Runbook
+
+`tools/System.Text.Xml.Fuzzing` provides a 7-target harness (`reader`, `pipe`, `c14n`, `xsw`, `zstd`, `soap`, `json`) backed by SharpFuzz + `libfuzzer-dotnet` and a zero-dependency in-process mutation driver, paired with permanent CI regressions in `tests/System.Text.Xml.FuzzRegressions`.
+
+- **Input framing (4-byte header):** `input[0]` flags (`bit0` `AllowDtd`, `bit1` `SingleByteChunking`, `bit2` `UseXml11`/`JsonToXml`/`ZstdLowWindow`, `bit3` `UseXml10Fourth`, `bit4` `UsePrefixList`, `bit5` `UseFramedSequence`), `input[1]` chunk hint (`>= 1`), `input[2]` mutation selector, `input[3]` secondary selector, `input[4..]` payload.
+
+```sh
+# Zero-dependency in-process smoke across all 7 targets
+tools/System.Text.Xml.Fuzzing/run-fuzz.sh smoke
+tools/System.Text.Xml.Fuzzing/run-fuzz.sh inproc reader 15
+
+# Coverage-guided SharpFuzz + libfuzzer-dotnet (Linux; net11.0 includes zstd)
+tools/System.Text.Xml.Fuzzing/run-fuzz.sh sharpfuzz reader 60
+
+# Deterministic crash replay and permanent regression suite
+tools/System.Text.Xml.Fuzzing/run-fuzz.sh replay reader ./artifacts/fuzz-crashes/crash-xxxx
+dotnet test tests/System.Text.Xml.FuzzRegressions/System.Text.Xml.FuzzRegressions.csproj -c Release
+```
+
+## Signed Checkpoints and Release Provenance
+
+[`tools/stx-workflow/provenance.py`](../tools/stx-workflow/provenance.py) verifies **local SSH-signed, annotated Git tags** and reproducible checksum manifests (`SHA256SUMS.txt` + `source.tar`). Establish trust out of band with an OpenSSH `allowed_signers` file and expected principal:
+
+```sh
+tool=tools/stx-workflow/provenance.py
+trust=(--allowed-signers "$SIGNERS" --principal "$PRINCIPAL")
+git -c gpg.ssh.allowedSignersFile="$SIGNERS" verify-tag "refs/tags/$TAG"
+python3 -I -B "$tool" create checkpoint "$TAG" checkpoint "${trust[@]}"
+python3 -I -B "$tool" verify checkpoint "$TAG" checkpoint "${trust[@]}"
+python3 -I -B "$tool" create release "$TAG" release-bundle "${trust[@]}" --packages packages
+python3 -I -B "$tool" verify release "$TAG" release-bundle "${trust[@]}" --manifest-sha256 "$TRUSTED_SHA256"
+```
+
+- **Package scope:** [`.github/workflows/release.yml`](../.github/workflows/release.yml) packs and checks all **51** packable packages (**49** runtime `.nupkg` + `.snupkg` pairs, plus **2** analyzer-only `.nupkg` packages: `System.Text.Xml.SourceGeneration` and `System.Text.Xml.Analyzers`). [`tests/System.Text.Xml.PublishSmoke/verify_packages.py`](../tests/System.Text.Xml.PublishSmoke/verify_packages.py) verifies external consumption on `net10.0` (50 packages) and `net11.0` (51 packages).
+- **Optional attestations:** When release attestations are published, verify each package with `gh attestation verify "$file" --repo ChaseDRedmon/System.Text.Xml --source-digest "$commit" --signer-workflow ChaseDRedmon/System.Text.Xml/.github/workflows/release.yml`. OpenTimestamps (`.ots`) proofs remain external and optional. Run local CLI unit tests with `python3 -I -B tools/stx-workflow/test_provenance.py -v`.

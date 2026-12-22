@@ -16,7 +16,7 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
     public void Legacy_name_event_profiles_preserve_exact_schema_wires_and_observational_rejections()
     {
         string repository = CorpusRepository.Root, archive = CorpusRepository.ArchivePath;
-        string pins = Path.Combine(repository, "docs/evidence/candidate-name-corpus-pins.json");
+        string pins = Path.Combine(repository, "tools/XmlConformance/overlays/candidate-name-corpus-pins.json");
         var oracle = NameEventCorpusAudit.Authenticate(repository, archive, pins);
         string directory = Path.Combine(CorpusRepository.ReportRoot, "legacy-name-events-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         var profiles = NameEventCorpusAudit.LegacyProfiles; Assert.Equal(12, profiles.Length); Assert.Equal(12, profiles.Select(p => p.Schema).Distinct(StringComparer.Ordinal).Count());
@@ -74,7 +74,7 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
     public void Public_name_events_originals_match_independent_literal_projection_and_native_controls()
     {
         string repository = CorpusRepository.Root, archive = CorpusRepository.ArchivePath;
-        string pins = Path.Combine(repository, "docs/evidence/candidate-name-corpus-pins.json");
+        string pins = Path.Combine(repository, "tools/XmlConformance/overlays/candidate-name-corpus-pins.json");
         var oracle = NameEventCorpusAudit.Authenticate(repository, archive, pins);
         string directory = Path.Combine(CorpusRepository.ReportRoot, "name-events-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "public-name-events.json");

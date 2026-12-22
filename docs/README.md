@@ -8,19 +8,19 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, SDK
 
 - [Getting Started](GETTING-STARTED.md) — referencing the packages, defining contracts, options, and source generation.
 - [Package Catalog](PACKAGES.md) — all 51 packable NuGet packages grouped by domain with targets and links.
-- [Feature Guide](FEATURE-GUIDE.md) — reading/writing, `XmlElementNode` editable trees, wildcards, collections, dictionaries, scalars, choices, `DataContract`, `IXmlSerializable`, async streaming, and XML editions.
-- [Feature Map](FEATURES.md) — capability matrix comparing `System.Text.Json` / `System.Xml` areas to `System.Text.Xml` support and tracking issues.
-- [UTF-8 Token APIs](UTF8-TOKENS.md) — low-level `Utf8XmlReader`, `Utf8XmlWriter`, `Utf8XmlStreamWriter`, and `XmlWriterOptions`.
-- [XML Cryptography & SOAP Security](CRYPTOGRAPHY.md) — streaming Exc-C14N / C14N 1.0 / C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, XML Encryption 1.1, IHE XUA SAML 2.0, WS-Security 1.1.1, WS-Trust 1.3/1.4, SwA/MTOM attachments, and PQ / XAdES architecture decisions.
+- [Feature Map & Guide](FEATURES.md) — capability matrix, reading/writing, UTF-8 token APIs, `XmlElementNode` editable trees, wildcards, collections, dictionaries, scalars, `DataContract`, polymorphism, and async streaming.
+- [XML Cryptography & SOAP Security](CRYPTOGRAPHY.md) — streaming Exc-C14N / C14N 1.0 / C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, XML Encryption 1.1, post-quantum ML-DSA/ML-KEM, quarantined legacy interop, IHE XUA SAML 2.0, WS-Security 1.1.1, WS-Trust 1.3/1.4, and SwA/MTOM attachments.
+- [Conformance & BCL Parity](CONFORMANCE.md) — XML 1.0/1.1 profiles, W3C 20130923 corpus setup, test coverage, and intentional `System.Xml` divergences (`DIV-01`–`DIV-10`).
+- [Benchmarks Overview](BENCHMARKS.md) — cross-language PubMed, E2E HTTP/MVC/CoreWCF, serializer/DOM, companion, cryptography, and SIMD comparisons.
+- [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, zero-`#if` multi-targeting, PublicApiAnalyzers, NativeAOT/trim checks, fuzzing runbook, and signed release provenance.
 - [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — 112 diagnostics (`STX1001`–`STX7016`, `STX9001`–`STX9006`), 11 generator diagnostics (`STXG001`–`STXG011`), 73 automated code fixes, `.editorconfig` migration presets, and per-rule documentation.
-- [Backlog & Next-Steps Assessment](BACKLOG-AND-NEXT-STEPS.md) — open backlog workstreams, CI/release workflow gaps, pre-`1.0` API freeze & `CS1591` readiness, hardware SIMD status, and deferred standards roadmap.
 
 ---
 
 ## Package Documentation
 
 ### Core & Tooling
-- [System.Text.Xml](../src/System.Text.Xml/README.md) — [Getting Started](GETTING-STARTED.md) · [Feature Guide](FEATURE-GUIDE.md) · [UTF-8 Tokens](UTF8-TOKENS.md)
+- [System.Text.Xml](../src/System.Text.Xml/README.md) — [Getting Started](GETTING-STARTED.md) · [Features & UTF-8 Tokens](FEATURES.md)
 - [System.Text.Xml.SourceGeneration](../src/System.Text.Xml.SourceGeneration/README.md) — [Source Generation Setup](GETTING-STARTED.md#5-source-generation-optional)
 - [System.Text.Xml.Analyzers](../src/System.Text.Xml.CodeFixes/README.md) — [Analyzer Index & Migration Presets](analyzers/README.md)
 
@@ -88,21 +88,6 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, SDK
 
 ---
 
-## Standards, Conformance, Security & Testing
+## Project Links
 
-- [Conformance](CONFORMANCE.md) — XML 1.0 Fourth & Fifth Edition conformance, W3C 20130923 corpus verification, and compatibility boundaries.
-- [XML Edition Profiles](XML-EDITION-PROFILES.md) — XML 1.0 Fourth/Fifth Edition and XML 1.1 rules & byte admission.
-- [DTD & Validation Controls](DTD-VALIDATION-CONTROLS.md) — internal/external DTD controls and resource quotas.
-- [XML 1.1 Content Models](XML11-CONTENT-MODELS.md) & [XSD Profiles](XSD-PROFILES.md) — grammar and schema projection boundaries.
-- [Fuzzing & Security Audit Runbook](FUZZING-AND-SECURITY-AUDIT.md) — 7-target SharpFuzz / in-process mutation harness, crash triage, and CI regression workflow.
-- [BCL `System.Xml` Parity Triage Ledger](BCL-PARITY-TRIAGE.md) — bugs fixed, excluded legacy APIs, and 10 documented intentional security/spec divergences.
-- [Security Policy](../SECURITY.md) — default security posture and vulnerability reporting.
-
----
-
-## Performance & Engineering
-
-- [Benchmarks Overview](BENCHMARKS.md) — headline PubMed cross-language, E2E HTTP/MVC/CoreWCF, serializer/DOM, cryptography, and SIMD comparisons.
-- [Performance & Benchmarks](PERFORMANCE.md) — full BenchmarkDotNet, E2E Kestrel/CoreWCF, SIMD, Runtime Async, cryptography stage/SIMD measurements, and transport reproduction scripts.
-- [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, zero-`#if` multi-targeting, PublicApiAnalyzers, NativeAOT/trim checks, and audit profiles.
-- [Backlog & Next Steps](BACKLOG-AND-NEXT-STEPS.md) · [Provenance](PROVENANCE.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) · [Third-Party Notices](../THIRD-PARTY-NOTICES.md)
+[Security Policy](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) · [Third-Party Notices](../THIRD-PARTY-NOTICES.md)

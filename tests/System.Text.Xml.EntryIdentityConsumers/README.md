@@ -93,9 +93,7 @@ are executed. Compile-only negatives and foreign base/registration control bodie
 
 `EntryConsumerFixtureBindingTests` embeds these sources/manifest and checks the **bound uses** of
 source/metadata fake contracts and genuine aliases/FQN, not just their matching display names.
-Existing entry tests retain the fuller in-process generator matrix. The external profile's actual
-capture argv, generated sources, response files, SARIF, package hashes and runtime outputs are recorded
-in the [evidence registry](../../docs/evidence/entry-identity-consumer-proof-summary.json).
+Existing entry tests retain the fuller in-process generator matrix.
 
 No new public API, production fix, parser, performance, broad ABI/IDE/TFM/trim/AOT, or global reflection-
 disable claim. Independent acceptance and any residual host/AOT admission remain separate.

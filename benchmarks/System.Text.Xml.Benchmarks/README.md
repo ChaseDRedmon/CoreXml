@@ -1,6 +1,6 @@
 # BenchmarkDotNet: comparable public serializer operations
 
-> **Current SDK & Targets (`main`):** Built with repository SDK `11.0.101` (`global.json`). The default target is `net10.0` (BenchmarkDotNet `0.15.8`); set `EnableNet11Benchmarks=true` for `net11.0` (`BenchmarkDotNet` `0.16.0-preview.2`, `runtime-async=on` unless `UseRuntimeAsync=false`). See [../../docs/PERFORMANCE.md](../../docs/PERFORMANCE.md) for current E2E, SIMD microbenchmark, and stage delta measurements alongside the historical campaign.
+> **Current SDK & Targets (`main`):** Built with repository SDK `11.0.101` (`global.json`). The default target is `net10.0` (BenchmarkDotNet `0.15.8`); set `EnableNet11Benchmarks=true` for `net11.0` (`BenchmarkDotNet` `0.16.0-preview.2`, `runtime-async=on` unless `UseRuntimeAsync=false`). See [../../docs/BENCHMARKS.md](../../docs/BENCHMARKS.md) for current headline measurements and cross-language summaries.
 
 The default `net10.0` target uses BenchmarkDotNet 0.15.8 with `MemoryDiagnoser` and full JSON
 exports. It compares warm public reflection, generated Default and generated
@@ -91,8 +91,7 @@ input identity/position/length and borrowed-open ownership. The timed invocation
 includes synthetic gate and readiness coordination; it does not measure exact
 await-registration counts, physical I/O, real backpressure or cancellation. Scalar
 reads have no separate generated binder or native async peer.
-The separate namespace-aware token matrix includes 35 cases / five preflights
-([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix)).
+The separate namespace-aware token matrix includes 35 cases / five preflights.
 It measures complete token operations, not an object binder: owned UTF-8 writes,
 stream reads against genuine native `XmlReader`, and span/segmented sequence push
 reads (no native push equivalent), through 4,320,037- and 10,800,037-byte documents.
@@ -153,13 +152,12 @@ fixtures and complete value oracles with reflection, generated Default and Metad
 Setup also checks member aliases under the enabled option. Compare against the
 existing matching case-sensitive read rows; no native option-equivalence claim.
 The total is 361 cases / 57 fixture-carrier preflights; setup correctness is not
-per-invocation validation during measurement. A separate incremental token read
-[peak process memory probe](TOKENS.md#incremental-token-read-process-peak-memory)
+per-invocation validation during measurement. A separate incremental token read peak process memory probe
 uses the two multi-MiB fixtures, four in-memory correctness routes and 12 fresh
 file-read children for actual Linux process-lifetime RSS high-water observations.
-It is not an additional BDN case or managed heap peak/retention measurement. The
-12 actual observations and the full 361-case warm campaign are summarized in the
-[performance documentation](../../docs/PERFORMANCE.md).
+It is not an additional BDN case or managed heap peak/retention measurement.
+Headline measurements across the suite are summarized in
+[benchmarks documentation](../../docs/BENCHMARKS.md).
 Compare only like carriers.
 
 ```sh
@@ -555,33 +553,3 @@ and exit status (including failures):
 ```sh
 dotnet System.Text.Xml.Benchmarks.dll --verify-generated-utf8
 ```
-
-## Coordinator-authorized execution only
-
-After generator integration, source review and authorization for the SDK gate,
-build Release separately. With the resulting executable assembly:
-
-```sh
-dotnet System.Text.Xml.Benchmarks.dll --generated-write-cost --verify-only
-dotnet System.Text.Xml.Benchmarks.dll --generated-write-cost
-```
-
-Reuse the baseline methodology: run each measurement in a fresh process under
-an external hard timeout, retaining separate raw JSON, stderr and exit status
-for every attempt, including failures. Do not pool trials across processes or
-discard slow samples. Record exact source/build identity, runtime, OS and host
-conditions. Replicate processes before interpreting medians.
-
-Each process reuses 1,000 warmups per operation, paired calibration to at least
-250 ms for both operations, one frozen iteration count and 16 rounds with
-alternating paired order. Raw calibration/trial samples, elapsed ticks,
-thread-managed allocations and process-wide collection counts are retained.
-Cooperative batch/run limits and their overhead are unchanged; they cannot
-interrupt one blocked synchronous call.
-
-This is a bounded warm flat-model probe, not cold-start, general handler
-compatibility, configurable options, allocation-stack attribution, CPU-isolated
-statistics, backend superiority, AOT safety or issue/milestone acceptance.
-No fallback demonstration is included because this benchmark does not authorize
-such a feature. Compilation, literal preflight and measured execution remain
-separate evidence requirements; source authorship alone proves none of them.
