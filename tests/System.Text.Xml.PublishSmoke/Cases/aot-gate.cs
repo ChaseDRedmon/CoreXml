@@ -721,6 +721,7 @@ internal static partial class AotGateProgram
                 xmlWriter.EndElement();
                 xmlWriter.EndElement();
                 xmlWriter.Complete();
+                writer.Finish();
             }
 
             ocfStream.Position = 0;
@@ -753,6 +754,7 @@ internal static partial class AotGateProgram
                     ws.EndElement();
                     ws.EndElement();
                 }
+                writer.Finish();
             }
 
             opcStream.Position = 0;

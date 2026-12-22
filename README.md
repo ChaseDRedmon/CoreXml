@@ -11,7 +11,7 @@
 - **Secure by default:** `AllowDtd = false`, bounded depth/size/entity quotas, XML 1.0 (4e/5e) & XML 1.1, and fail-closed profiles ([Conformance](docs/CONFORMANCE.md), [Security](SECURITY.md)).
 - **DOM, query & validation:** Read-only `XmlDocument`, mutable `XmlElementNode`, lossless `Trivia`, plus XPath 1.0/2.0, XSD 1.0, ISO Schematron, and RELAX NG/NVDL.
 - **Modular ecosystem:** 51 NuGet packages covering HTTP, ASP.NET Core, CoreWCF SOAP, XML Cryptography (classical & post-quantum ML-DSA/ML-KEM), SAML 2.0, AS4, Zstandard, JSON/FHIR, and industry formats ([Package Catalog](docs/PACKAGES.md)).
-- **Migration tooling:** 112 Roslyn diagnostics (`STX*`), 11 generator rules (`STXG*`), and 73 automated code fixes for `System.Xml` migration and AOT fast paths ([Analyzer Guide](docs/analyzers/README.md)).
+- **Migration tooling:** 143 Roslyn diagnostics (`STX*`), 11 generator rules (`STXG*`), and 86 automated code fixes for `System.Xml` migration and AOT fast paths ([Analyzer Guide](docs/analyzers/README.md)).
 
 ## Quick Start
 

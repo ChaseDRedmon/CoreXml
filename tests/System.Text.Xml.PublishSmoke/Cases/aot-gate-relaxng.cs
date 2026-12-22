@@ -108,18 +108,19 @@ internal static partial class AotGateProgram
 
     private static void VerifyRelaxNgAndNvdl()
     {
-        const string catalogXml = "<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"3\">pen</d:item><d:item price=\"12\">book</d:item><d:item price=\"25\">lamp</d:item></d:catalog>";
+        ReadOnlySpan<byte> catalogXml = "<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"3\">pen</d:item><d:item price=\"12\">book</d:item><d:item price=\"25\">lamp</d:item></d:catalog>"u8;
+        ReadOnlySpan<byte> invalidCatalogXml = "<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>"u8;
 
         RelaxNgValidationResult rngOk = s_compiledRng.Validate(catalogXml, new RelaxNgValidationOptions { CollectInfosetAnnotations = true });
         Require(rngOk.IsValid && rngOk.DefaultedAttributes.Count == 3, "RELAX NG XML infoset annotation check failed");
-        Require(!s_compiledRng.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>").IsValid, "RELAX NG XML invalid doc accepted");
+        Require(!s_compiledRng.Validate(invalidCatalogXml).IsValid, "RELAX NG XML invalid doc accepted");
         Require(s_compiledRnc.Validate(catalogXml).IsValid, "RELAX NG compact valid doc rejected");
-        Require(!s_compiledRnc.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>").IsValid, "RELAX NG compact invalid doc accepted");
+        Require(!s_compiledRnc.Validate(invalidCatalogXml).IsValid, "RELAX NG compact invalid doc accepted");
         Require(s_compiledNvdl.Validate(catalogXml).IsValid, "NVDL valid doc rejected");
-        NvdlValidationResult nvdlBad = s_compiledNvdl.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
+        NvdlValidationResult nvdlBad = s_compiledNvdl.Validate(invalidCatalogXml);
         Require(!nvdlBad.IsValid && nvdlBad.Diagnostics.Count >= 2, "NVDL invalid doc did not surface multi-validator diagnostics");
         Require(s_compiledCatalogRng.Validate(catalogXml).IsValid, "CatalogRelaxNgResourceResolver valid doc rejected");
-        Require(!s_compiledCatalogRng.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>").IsValid, "CatalogRelaxNgResourceResolver invalid doc accepted");
+        Require(!s_compiledCatalogRng.Validate(invalidCatalogXml).IsValid, "CatalogRelaxNgResourceResolver invalid doc accepted");
 
         Console.WriteLine("  OK System.Text.Xml.RelaxNg + NVDL + CatalogRelaxNgResourceResolver");
     }

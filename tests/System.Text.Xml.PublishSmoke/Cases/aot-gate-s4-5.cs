@@ -37,6 +37,7 @@ internal static partial class AotGateProgram
                     </dmStatus></identAndStatusSection><content><description/></content></dmodule>
                     """));
                 w.AddEntry("ICN-AEROX-A-291000-0-U8025-00001-A-00001-01.SVG", Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>x()</script></svg>"));
+                w.Finish();
             }
 
             csdbStream.Position = 0;
@@ -50,7 +51,10 @@ internal static partial class AotGateProgram
         using (var stpxz = new MemoryStream())
         {
             using (XmlZipPackageWriter w = XmlZipPackageWriter.Create(stpxz, leaveOpen: true))
+            {
                 w.AddEntry("model.stpx", Encoding.UTF8.GetBytes("<uos><product id=\"p1\"><parent ref=\"p2\"/></product><product id=\"p2\"/></uos>"));
+                w.Finish();
+            }
             stpxz.Position = 0;
             using StepXmlIndex idx = StepXmlReader.ReadStpxz(stpxz);
             Require(idx.EntityCount == 2 && idx.TraverseReferences("p1").NodesVisited == 2, "Manufacturing AOT STEP-XML failed");

@@ -9,6 +9,8 @@ namespace SystemTextXml.PublishSmoke;
 
 internal static partial class AotGateProgram
 {
+    private static readonly WsRmSequenceManager s_wsRmManager = new();
+
     private static void VerifyS4_3EnterpriseB2B()
     {
         // 1. System.Text.Xml.CodeLists (genericode 1.0 + CVA 1.0 XPath 1.0 & 2.0)
@@ -96,12 +98,11 @@ internal static partial class AotGateProgram
         Require(generated.SourceCode.Contains("XmlSerializerContext", StringComparison.Ordinal), "WSDL codegen missing XmlSerializerContext");
 
         // 3. System.Text.Xml.ReliableMessaging (WS-RM 1.1/1.2 codec + sequence manager)
-        var manager = new WsRmSequenceManager();
-        WsRmCreateSequenceResponse seqResp = manager.CreateSequence("urn:uuid:aot-rm-1");
-        Require(manager.RecordInboundMessage(seqResp.Identifier, 2).Status == WsRmDeliveryStatus.Buffered, "WS-RM expected buffered");
-        WsRmDeliveryResult delivered = manager.RecordInboundMessage(seqResp.Identifier, 1);
+        WsRmCreateSequenceResponse seqResp = s_wsRmManager.CreateSequence("urn:uuid:aot-rm-1");
+        Require(s_wsRmManager.RecordInboundMessage(seqResp.Identifier, 2).Status == WsRmDeliveryStatus.Buffered, "WS-RM expected buffered");
+        WsRmDeliveryResult delivered = s_wsRmManager.RecordInboundMessage(seqResp.Identifier, 1);
         Require(delivered.DeliveredMessages.Count == 2, "WS-RM expected 2 in-order deliveries");
-        WsRmSequenceAcknowledgement ack = manager.BuildAcknowledgement(seqResp.Identifier);
+        WsRmSequenceAcknowledgement ack = s_wsRmManager.BuildAcknowledgement(seqResp.Identifier);
         byte[] ackWire = WsRmHeaderCodec.SerializeSequenceAcknowledgement(ack);
         WsRmHeaderSet parsedAck = WsRmHeaderCodec.Parse(ackWire);
         Require(parsedAck.SequenceAcknowledgements is { Count: 1 } && parsedAck.SequenceAcknowledgements[0].AcknowledgementRanges.Count == 1, "WS-RM ack round-trip failed");

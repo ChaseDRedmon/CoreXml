@@ -14,7 +14,7 @@ internal static partial class AotGateProgram
         Require(msbuild.ToXmlString().Contains("Version='2.0.0'", StringComparison.Ordinal), "S4.8 MSBuild patch mismatch");
 
         SlnxDocument slnx = SlnxDocument.Parse("<Solution><Folder Name=\"/src/\"><Project Path=\"src/A/A.csproj\" /></Folder></Solution>")
-            .ReplaceProjectPath("src/A/A.csproj", "src/B/B.csproj");
+            .ReplaceProjectPath("src/A/A.csproj", "src/B/B.csproj", new BuildPathContainmentPolicy(Directory.GetCurrentDirectory()));
         Require(slnx.ToXmlString().Contains("src/B/B.csproj", StringComparison.Ordinal), "S4.8 SLNX patch mismatch");
 
         NuspecDocument nuspec = NuspecDocument.Parse("<package xmlns=\"http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd\"><metadata><id>P</id><version>1.0.0</version></metadata></package>")

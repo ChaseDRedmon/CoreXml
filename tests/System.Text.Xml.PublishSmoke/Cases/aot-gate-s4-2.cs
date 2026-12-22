@@ -31,12 +31,12 @@ internal static partial class AotGateProgram
             </Invoice>
             """;
         EInvoicingValidationResult invOk = PeppolBis3Profile.Validate(peppolXml);
-        Require(invOk.IsValid && invOk.PayableAmount == 119.00m, "EInvoicing Peppol BIS 3.0 AOT validation failed");
+        Require(invOk.IsValid && !invOk.Truncated && invOk.PayableAmount == 119.00m, "EInvoicing Peppol BIS 3.0 AOT validation failed");
 
         // 2. System.Text.Xml.TaxFiling (CRS v3.0 valid + v2.0 rejected + SAF-T 2.0 streaming)
         const string crsV3 = "<CRS_OECD xmlns=\"urn:oecd:ties:crs:v3\" version=\"3.0\"><MessageSpec><TransmittingCountry>DE</TransmittingCountry><ReceivingCountry>FR</ReceivingCountry><MessageType>CRS</MessageType><MessageRefId>R1</MessageRefId><MessageTypeIndic>CRS701</MessageTypeIndic><ReportingPeriod>2025-12-31</ReportingPeriod></MessageSpec><CrsBody><ReportingGroup><AccountReport><DocSpec><DocTypeIndic>OECD1</DocTypeIndic><DocRefId>D1</DocRefId></DocSpec><AccountBalance currCode=\"EUR\">25.50</AccountBalance></AccountReport></ReportingGroup></CrsBody></CRS_OECD>";
         TaxFilingValidationResult crsOk = CrsV3Validator.Validate(crsV3);
-        Require(crsOk.IsValid && crsOk.ControlTotal == 25.50m, "TaxFiling CRS v3.0 AOT validation failed");
+        Require(crsOk.IsValid && !crsOk.Truncated && crsOk.ControlTotal == 25.50m, "TaxFiling CRS v3.0 AOT validation failed");
         Require(!CrsV3Validator.Validate("<CRS_OECD xmlns=\"urn:oecd:ties:crs:v2\" version=\"2.0\"/>").IsValid, "TaxFiling CRS v2.0 rejection failed");
 
         // 3. System.Text.Xml.LegalDocML (FRBR URI + Akoma Ntoso + minimal-diff redlining)
@@ -57,6 +57,7 @@ internal static partial class AotGateProgram
             zw.AddEntry("xml-catalog.xml", Encoding.UTF8.GetBytes(catXml));
             zw.AddEntry("xsd/t.xsd", Encoding.UTF8.GetBytes(tXsd));
             zw.AddEntry("xsd/e.xsd", Encoding.UTF8.GetBytes(eXsd));
+            zw.Finish();
         }
 
         zipMs.Position = 0;

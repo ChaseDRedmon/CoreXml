@@ -8,6 +8,9 @@ namespace SystemTextXml.PublishSmoke;
 
 internal static class AotGateAs4
 {
+    private static readonly BoundedAs4ReplayCache s_as4ReplayCache115 = new();
+    private static readonly BoundedAs4ReplayCache s_as4ReplayCache20 = new();
+
     public static async Task VerifyAs4Async()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -49,6 +52,7 @@ internal static class AotGateAs4
                 new As4ValidationOptions
                 {
                     PMode = pMode115,
+                    ReplayCache = s_as4ReplayCache115,
                     TrustPolicy = new PinnedCertificateTrustPolicy([senderCert]),
                     RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(rxCert, "aot-rx"),
                 });
@@ -89,6 +93,7 @@ internal static class AotGateAs4
                 new As4ValidationOptions
                 {
                     PMode = pMode20,
+                    ReplayCache = s_as4ReplayCache20,
                     TrustPolicy = new PinnedCertificateTrustPolicy([ecCert]),
                     KeyAgreementDecryptionKeyResolver = StaticEcdhDecryptionKeyResolver.FromEcdh(ecdh, "aot-ecdh"),
                 });
