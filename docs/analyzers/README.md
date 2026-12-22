@@ -1,6 +1,6 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **112 Roslyn diagnostics (`STX1001`–`STX7016`, `STX9001`–`STX9006`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **73 automated IDE / `dotnet format` code fixes** (`68` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, and stock CoreWCF.
+`System.Text.Xml` ships **115 Roslyn diagnostics (`STX1001`–`STX7016`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **74 automated IDE / `dotnet format` code fixes** (`69` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, and stock CoreWCF.
 
 ## Installation
 
@@ -51,6 +51,16 @@ When `<PublishAot>true</PublishAot>` or `<PublishTrimmed>true</PublishTrimmed>` 
 ```ini
 [*.cs]
 dotnet_analyzer_diagnostic.category-System.Text.Xml.AOT.severity = error
+```
+
+### Preset D: Post-Quantum & Strict Lifecycle Governance
+
+Enable `STX9008` (disabled by default) and elevate `STX9004` to track legacy compatibility dependencies and guide active classical presets toward directional transition or post-quantum presets:
+
+```ini
+[*.cs]
+dotnet_diagnostic.STX9004.severity = warning
+dotnet_diagnostic.STX9008.severity = suggestion
 ```
 
 ### Excluding Intentional BCL Oracle Tests or Benchmarks
@@ -242,6 +252,9 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX9004](STX9004.md) | `System.Text.Xml.Security` | `Info` | — | Dependency on System.Text.Xml.Cryptography.Legacy or LegacyCompat security tier API |
 | [STX9005](STX9005.md) | `System.Text.Xml.Security` | `Info` | Yes | Prefer RSA-PSS or ECDSA P-384+ over RSASSA-PKCS1-v1_5 signature algorithms |
 | [STX9006](STX9006.md) | `System.Text.Xml.Security` | `Warning` | — | Unauthenticated legacy AES-CBC encryption used without outer-signature guard |
+| [STX9007](STX9007.md) | `System.Text.Xml.Security` | `Warning` | Yes | Deprecated legacy cryptography API scheduled for removal from Legacy |
+| [STX9008](STX9008.md) | `System.Text.Xml.Security` | `Disabled` | — | Post-quantum or transition preset available for active classical preset |
+| [STX9009](STX9009.md) | `System.Text.Xml.Security` | `Warning` | — | Evicted legacy algorithm URI passed outside System.Text.Xml.Cryptography.Legacy |
 
 ### Source Generator Diagnostics (`STXG001`–`STXG011`)
 

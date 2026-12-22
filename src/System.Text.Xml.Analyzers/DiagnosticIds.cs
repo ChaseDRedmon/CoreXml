@@ -158,8 +158,9 @@ internal static class DiagnosticIds
     public const string LegacyCompatCryptoDependency = "STX9004";
     public const string PreferPssOrEcdsaOverRsaPkcs1 = "STX9005";
     public const string UnauthenticatedLegacyCbcEncryption = "STX9006";
-    // Reserved (not yet shipped / intentionally omitted from AnalyzerReleases.Unshipped.md):
-    // STX9007, STX9008, STX9009
+    public const string DeprecatedLegacyCryptoApi = "STX9007";
+    public const string PostQuantumPresetAvailable = "STX9008";
+    public const string UnquarantinedEvictedAlgorithmUri = "STX9009";
 
     public static string HelpLink(string diagnosticId) => $"{HelpLinkPrefix}{diagnosticId}.md";
 }

@@ -114,3 +114,6 @@ STX9003 | System.Text.Xml.Security | Warning | Deprecated or weak classical XML 
 STX9004 | System.Text.Xml.Security | Info | Dependency on System.Text.Xml.Cryptography.Legacy or LegacyCompat security tier API
 STX9005 | System.Text.Xml.Security | Info | Prefer RSA-PSS or ECDSA P-384+ over RSASSA-PKCS1-v1_5 signature algorithms
 STX9006 | System.Text.Xml.Security | Warning | Unauthenticated legacy AES-CBC encryption used without outer-signature guard
+STX9007 | System.Text.Xml.Security | Warning | Deprecated legacy cryptography API scheduled for removal from Legacy
+STX9008 | System.Text.Xml.Security | Disabled | Post-quantum or transition preset available for active classical preset
+STX9009 | System.Text.Xml.Security | Warning | Evicted legacy algorithm URI passed outside System.Text.Xml.Cryptography.Legacy
