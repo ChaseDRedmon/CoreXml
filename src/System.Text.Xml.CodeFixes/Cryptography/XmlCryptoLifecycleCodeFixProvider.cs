@@ -71,9 +71,10 @@ public sealed class XmlCryptoLifecycleCodeFixProvider : CodeFixProvider
                     string mirrorShortName = legacyMirror.Substring(prefix.Length);
                     bool isInvocation = memberAccess.Parent is InvocationExpressionSyntax inv &&
                         ReferenceEquals(inv.Expression, memberAccess);
-                    if (!string.IsNullOrWhiteSpace(mirrorShortName) &&
-                        mirrorShortName.IndexOf('.') < 0 &&
-                        (!isInvocation || IsCallableMember(legacyProfilesType, mirrorShortName)))
+                    if (SyntaxFacts.IsValidIdentifier(mirrorShortName) &&
+                        (isInvocation
+                            ? IsCallableMember(legacyProfilesType, mirrorShortName)
+                            : IsAccessibleStaticValueMember(legacyProfilesType, mirrorShortName)))
                     {
                         context.RegisterCodeFix(
                             CodeAction.Create(
@@ -136,11 +137,28 @@ public sealed class XmlCryptoLifecycleCodeFixProvider : CodeFixProvider
     {
         foreach (ISymbol member in type.GetMembers(memberName))
         {
-            if (member is IMethodSymbol)
+            if (!member.IsStatic || member.DeclaredAccessibility != Accessibility.Public)
+                continue;
+            if (member is IMethodSymbol method && method.MethodKind == MethodKind.Ordinary)
                 return true;
-            if (member is IPropertySymbol prop && prop.Type.TypeKind == TypeKind.Delegate)
+            if (member is IPropertySymbol prop && prop.GetMethod?.DeclaredAccessibility == Accessibility.Public && prop.Type.TypeKind == TypeKind.Delegate)
                 return true;
             if (member is IFieldSymbol field && field.Type.TypeKind == TypeKind.Delegate)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsAccessibleStaticValueMember(INamedTypeSymbol type, string memberName)
+    {
+        foreach (ISymbol member in type.GetMembers(memberName))
+        {
+            if (!member.IsStatic || member.DeclaredAccessibility != Accessibility.Public)
+                continue;
+            if (member is IPropertySymbol prop && prop.GetMethod?.DeclaredAccessibility == Accessibility.Public)
+                return true;
+            if (member is IFieldSymbol)
                 return true;
         }
 

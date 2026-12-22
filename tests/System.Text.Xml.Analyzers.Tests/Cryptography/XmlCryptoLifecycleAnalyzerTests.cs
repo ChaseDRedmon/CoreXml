@@ -1094,4 +1094,204 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             ],
             additionalReferences: s_cryptoRefs);
     }
+
+    [Fact]
+    public async Task STX9001_DeprecatedCtor_OnActiveType_TargetTypedNew_ReportsWarning()
+    {
+        const string source = """
+            using System;
+            using System.Text.Xml.Cryptography;
+
+            namespace System.Text.Xml.Cryptography
+            {
+                public enum XmlCryptoLifecycleStage { Active = 1, Deprecated = 2, Evicted = 3 }
+                public enum XmlAlgorithmSecurityTier { LegacyCompat = 0, ClassicalStrong = 1, PostQuantum = 2 }
+
+                [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method | AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Constructor, Inherited = false)]
+                public sealed class XmlAlgorithmLifecycleAttribute : Attribute
+                {
+                    public XmlAlgorithmLifecycleAttribute(XmlCryptoLifecycleStage stage, XmlAlgorithmSecurityTier securityTier)
+                    {
+                        Stage = stage;
+                        SecurityTier = securityTier;
+                    }
+
+                    public XmlCryptoLifecycleStage Stage { get; }
+                    public XmlAlgorithmSecurityTier SecurityTier { get; }
+                    public string? Replacement { get; set; }
+                    public string? TargetEvictionVersion { get; set; }
+                }
+            }
+
+            public sealed class ActiveType
+            {
+                public ActiveType() { }
+
+                [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = "ActiveType()")]
+                public ActiveType(int legacyFlag) { }
+            }
+
+            public static class Demo
+            {
+                public static ActiveType Create()
+                {
+                    ActiveType x = new(1);
+                    return x;
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX9001", Line: 37, Severity: DiagnosticSeverity.Warning, MessageContains: "ActiveType"),
+            ],
+            includeSystemTextXml: false);
+    }
+
+    [Fact]
+    public async Task STX9001_LegacyMirror_CodeFix_RejectsNonLegacyProfilesPrefix()
+    {
+        const string source = """
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Cryptography.Legacy;
+
+            namespace System.Text.Xml.Cryptography.Legacy
+            {
+                public static class XmlLegacyProfiles
+                {
+                    public static XmlSignatureProfile Stage2Mirror { get; } = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+                }
+            }
+
+            public static class FakeProfiles
+            {
+                public static XmlSignatureProfile Stage2Mirror { get; } = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+            }
+
+            public static class OtherHost
+            {
+                [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(NewProp), LegacyMirror = "FakeProfiles.Stage2Mirror")]
+                public static XmlSignatureProfile OldProp => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+
+                public static XmlSignatureProfile NewProp => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+            }
+
+            public static class Demo
+            {
+                public static XmlSignatureProfile Run() => OtherHost.OldProp;
+            }
+            """;
+
+        const string expected = """
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Cryptography.Legacy;
+
+            namespace System.Text.Xml.Cryptography.Legacy
+            {
+                public static class XmlLegacyProfiles
+                {
+                    public static XmlSignatureProfile Stage2Mirror { get; } = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+                }
+            }
+
+            public static class FakeProfiles
+            {
+                public static XmlSignatureProfile Stage2Mirror { get; } = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+            }
+
+            public static class OtherHost
+            {
+                [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(NewProp), LegacyMirror = "FakeProfiles.Stage2Mirror")]
+                public static XmlSignatureProfile OldProp => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+
+                public static XmlSignatureProfile NewProp => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+            }
+
+            public static class Demo
+            {
+                public static XmlSignatureProfile Run() => OtherHost.NewProp;
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<XmlCryptoLifecycleAnalyzer, XmlCryptoLifecycleCodeFixProvider>(
+            source,
+            expected,
+            [
+                new ExpectedDiagnostic("STX9004", Severity: DiagnosticSeverity.Info, MessageContains: "System.Text.Xml.Cryptography.Legacy"),
+                new ExpectedDiagnostic("STX9001", Severity: DiagnosticSeverity.Warning, MessageContains: "OldProp"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
+
+    [Fact]
+    public async Task STX9001_LegacyMirror_CodeFix_RejectsMultiSegmentSuffix()
+    {
+        const string source = """
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Cryptography.Legacy;
+
+            namespace System.Text.Xml.Cryptography.Legacy
+            {
+                public static class XmlLegacyProfiles
+                {
+                    public static class Nested
+                    {
+                        public static XmlSignatureProfile Stage2Mirror { get; } = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+                    }
+                }
+            }
+
+            public static class OtherHost
+            {
+                [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(NewProp), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Nested.Stage2Mirror")]
+                public static XmlSignatureProfile OldProp => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+
+                public static XmlSignatureProfile NewProp => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+            }
+
+            public static class Demo
+            {
+                public static XmlSignatureProfile Run() => OtherHost.OldProp;
+            }
+            """;
+
+        const string expected = """
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Cryptography.Legacy;
+
+            namespace System.Text.Xml.Cryptography.Legacy
+            {
+                public static class XmlLegacyProfiles
+                {
+                    public static class Nested
+                    {
+                        public static XmlSignatureProfile Stage2Mirror { get; } = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+                    }
+                }
+            }
+
+            public static class OtherHost
+            {
+                [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(NewProp), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Nested.Stage2Mirror")]
+                public static XmlSignatureProfile OldProp => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+
+                public static XmlSignatureProfile NewProp => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+            }
+
+            public static class Demo
+            {
+                public static XmlSignatureProfile Run() => OtherHost.NewProp;
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<XmlCryptoLifecycleAnalyzer, XmlCryptoLifecycleCodeFixProvider>(
+            source,
+            expected,
+            [
+                new ExpectedDiagnostic("STX9004", Severity: DiagnosticSeverity.Info, MessageContains: "System.Text.Xml.Cryptography.Legacy"),
+                new ExpectedDiagnostic("STX9001", Severity: DiagnosticSeverity.Warning, MessageContains: "OldProp"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
 }

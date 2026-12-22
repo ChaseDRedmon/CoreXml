@@ -652,7 +652,11 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         {
             if (ctorLifecycle.Stage == 2)
             {
-                if (!skipImplicitDeprecated)
+                bool skipForDeprecatedType = skipImplicitDeprecated &&
+                    type is not null &&
+                    TryGetLifecycle(type, symbols.LifecycleAttrType, out LifecycleInfo typeLc) &&
+                    typeLc.Stage == 2;
+                if (!skipForDeprecatedType)
                 {
                     ReportDeprecatedLifecycle(context, ctor, typeLoc, ctorLifecycle, symbols.LifecycleAttrType, emitCodeFix: emitDeprecatedCodeFix);
                 }
