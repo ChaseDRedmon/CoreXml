@@ -113,10 +113,11 @@ public sealed class CoreXmlReaderCancellationTests
     [Fact]
     public async Task ReadContentAsStringAsync_CancelsInFlightStreamRead()
     {
-        using var stream = new BlockingReadStream("<root>abc"u8.ToArray());
+        using var stream = new BlockingReadStream("<root><![CDATA[abc]]>"u8.ToArray());
         using CoreXmlReader reader = CreateReader(stream);
         Assert.True(await reader.ReadAsync(CancellationToken.None));
         Assert.True(await reader.ReadAsync(CancellationToken.None));
+        Assert.Equal(CoreXmlNodeType.CDATA, reader.NodeType);
 
         using var cts = new CancellationTokenSource();
         Task<string> pending = reader.ReadContentAsStringAsync(cts.Token);
