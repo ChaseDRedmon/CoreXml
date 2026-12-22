@@ -872,4 +872,102 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
             ],
             additionalReferences: s_xpathRefs);
     }
+
+    [Fact]
+    public async Task Round1Regressions_StaticExtMethod_UnsafeHoist_AndMemberAccessZeroCountFix()
+    {
+        string unsafeHoistAndStaticExt = $$"""
+            using System.IO;
+            using System.Text.Xml.Dom;
+            using System.Text.Xml.RelaxNg;
+            using System.Text.Xml.XPath;
+            using System.Text.Xml.XPath2;
+
+            public sealed class UnsafeHoistDemo
+            {
+                private static readonly XmlNamespaceContext s_ctorNs;
+                private static XmlNamespaceContext s_mutableNs = new();
+                private static RelaxNgCompilationOptions s_mutableOpts = new();
+
+                static UnsafeHoistDemo()
+                {
+                    s_ctorNs = new XmlNamespaceContext().AddNamespace("p", "urn:x");
+                }
+
+                private static XmlXPath2Options LoadOptions() => new();
+
+                public void Run(XmlDocument doc)
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        _ = XmlDocumentXPath2Extensions.SelectNodesXPath2(doc, "//item");
+                        _ = XmlXPath2Expression.Compile("//item", s_ctorNs);
+                        _ = XmlXPath2Expression.Compile("//item", s_mutableNs);
+                        _ = XmlXPath2Expression.Compile("//item", null, LoadOptions());
+                        _ = RelaxNgSchema.CompileXml("<grammar/>", s_mutableOpts);
+                        _ = RelaxNgSchema.CompileXml("<grammar/>", new RelaxNgCompilationOptions { MaxSchemaBytes = File.ReadAllText("x").Length });
+                    }
+                }
+            }
+
+            {{XPath2Stubs}}
+            {{RelaxNgStubs}}
+            """;
+
+        System.Collections.Immutable.ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<XPath2AndRelaxNgAnalyzer>(
+            unsafeHoistAndStaticExt,
+            additionalReferences: s_xpathRefs);
+        Assert.Equal(6, diags.Length);
+        Assert.All(diags, static d =>
+        {
+            Assert.True(d.Id is "STX7020" or "STX7024");
+            Assert.False(d.Properties.ContainsKey(XPath2AndRelaxNgAnalyzer.FixKindProperty));
+        });
+
+        string zeroMemberSource = $$"""
+            using System.Text.Xml.RelaxNg;
+
+            public static class Holder
+            {
+                public static class Nested
+                {
+                    public const int Zero = 0;
+                }
+            }
+
+            public static class CheckDemo
+            {
+                public static bool Check(RelaxNgValidationResult result) =>
+                    Holder.Nested.Zero == result.Diagnostics.Count;
+            }
+
+            {{RelaxNgStubs}}
+            """;
+
+        string zeroMemberExpected = $$"""
+            using System.Text.Xml.RelaxNg;
+
+            public static class Holder
+            {
+                public static class Nested
+                {
+                    public const int Zero = 0;
+                }
+            }
+
+            public static class CheckDemo
+            {
+                public static bool Check(RelaxNgValidationResult result) =>
+                    result.IsValid;
+            }
+
+            {{RelaxNgStubs}}
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<XPath2AndRelaxNgAnalyzer, XPath2AndRelaxNgCodeFixProvider>(
+            zeroMemberSource,
+            zeroMemberExpected,
+            [new ExpectedDiagnostic("STX7023", Line: 14, Severity: DiagnosticSeverity.Warning)],
+            additionalReferences: s_xpathRefs);
+    }
 }

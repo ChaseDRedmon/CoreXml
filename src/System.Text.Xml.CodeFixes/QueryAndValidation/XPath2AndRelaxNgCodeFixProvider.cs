@@ -275,8 +275,8 @@ public sealed class XPath2AndRelaxNgCodeFixProvider : CodeFixProvider
             return document;
         }
 
-        MemberAccessExpressionSyntax? countAccess = binExpr.Left as MemberAccessExpressionSyntax
-            ?? binExpr.Right as MemberAccessExpressionSyntax;
+        MemberAccessExpressionSyntax? countAccess = UnwrapDiagnosticsCountAccess(binExpr.Left)
+            ?? UnwrapDiagnosticsCountAccess(binExpr.Right);
         if (countAccess?.Expression is not MemberAccessExpressionSyntax collAccess)
         {
             return document;
@@ -286,6 +286,22 @@ public sealed class XPath2AndRelaxNgCodeFixProvider : CodeFixProvider
         string replacementText = isNegated ? $"!{ownerExpr}.IsValid" : $"{ownerExpr}.IsValid";
         ExpressionSyntax replacement = SyntaxFactory.ParseExpression(replacementText).WithTriviaFrom(binExpr);
         return document.WithSyntaxRoot(root.ReplaceNode(binExpr, replacement));
+    }
+
+    private static MemberAccessExpressionSyntax? UnwrapDiagnosticsCountAccess(ExpressionSyntax expr)
+    {
+        while (expr is ParenthesizedExpressionSyntax paren)
+        {
+            expr = paren.Expression;
+        }
+
+        return expr is MemberAccessExpressionSyntax
+        {
+            Name.Identifier.ValueText: "Count",
+            Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Diagnostics" }
+        } countAccess
+            ? countAccess
+            : null;
     }
 
     private static async Task<Document> RewriteSyncValidateToAsyncAsync(

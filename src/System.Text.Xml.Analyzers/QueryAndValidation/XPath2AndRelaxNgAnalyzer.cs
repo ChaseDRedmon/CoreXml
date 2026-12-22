@@ -229,7 +229,7 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
             if ((isConstant && IsUncachedHotCall(invocation.Syntax))
                 || (!isConstant && IsInsideLoop(invocation.Syntax)))
             {
-                ImmutableDictionary<string, string?> props = isConstant && CanHoistOperation(invocation, context.CancellationToken)
+                ImmutableDictionary<string, string?> props = isConstant && CanHoistArguments(invocation, context.CancellationToken)
                     ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
                     : ImmutableDictionary<string, string?>.Empty;
                 string message = isConstant
@@ -344,7 +344,7 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
                 || (!isConstant && IsInsideLoop(invocation.Syntax)))
             {
                 string typeName = containing!.Name;
-                ImmutableDictionary<string, string?> props = isConstant && CanHoistOperation(invocation, context.CancellationToken)
+                ImmutableDictionary<string, string?> props = isConstant && CanHoistArguments(invocation, context.CancellationToken)
                     ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
                     : ImmutableDictionary<string, string?>.Empty;
                 string message = isConstant
@@ -734,7 +734,9 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? domElementView,
         CancellationToken cancellationToken)
     {
-        if (invocation.Syntax is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax })
+        if (invocation.Syntax is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax ma }
+            || invocation.Arguments.Length == 0
+            || invocation.Arguments[0].Syntax.Span.End > ma.OperatorToken.SpanStart)
         {
             return ImmutableDictionary<string, string?>.Empty;
         }
@@ -773,7 +775,8 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
             if (string.Equals(paramName, "expression", StringComparison.Ordinal))
             {
                 if (arg.Value.ConstantValue is not { HasValue: true, Value: string }
-                    || !CanHoistOperation(arg.Value, cancellationToken))
+                    || !CanHoistContainer(invocation.Syntax)
+                    || !CanHoistArgument(arg.Value, cancellationToken))
                 {
                     return ImmutableDictionary<string, string?>.Empty;
                 }
@@ -782,7 +785,7 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
             {
                 if (arg.Value.ConstantValue is not { HasValue: true, Value: null })
                 {
-                    if (!CanHoistOperation(arg.Value, cancellationToken))
+                    if (!CanHoistContainer(invocation.Syntax) || !CanHoistArgument(arg.Value, cancellationToken))
                     {
                         return ImmutableDictionary<string, string?>.Empty;
                     }
@@ -1175,23 +1178,42 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
         syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>() is (ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax)
         && syntax.FirstAncestorOrSelf<MethodDeclarationSyntax>() is not null;
 
-    private static bool CanHoistOperation(IOperation op, CancellationToken cancellationToken)
+    private static bool CanHoistArguments(IInvocationOperation invocation, CancellationToken cancellationToken)
     {
-        if (!CanHoistContainer(op.Syntax))
+        if (!CanHoistContainer(invocation.Syntax))
         {
             return false;
         }
 
-        INamedTypeSymbol? enclosingType = op.SemanticModel?.GetEnclosingSymbol(op.Syntax.SpanStart, cancellationToken)?.ContainingType;
-        bool isMultiPartPartial = enclosingType is not null && enclosingType.DeclaringSyntaxReferences.Length > 1;
+        foreach (IArgumentOperation arg in invocation.Arguments)
+        {
+            if (arg.ArgumentKind == ArgumentKind.DefaultValue)
+            {
+                continue;
+            }
 
+            if (!CanHoistArgument(arg.Value, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool CanHoistArgument(IOperation op, CancellationToken cancellationToken)
+    {
+        _ = cancellationToken;
         foreach (IOperation child in op.DescendantsAndSelf())
         {
             if (child is ILocalReferenceOperation
                 or IParameterReferenceOperation
                 or IInstanceReferenceOperation
                 or IAwaitOperation
-                or IAnonymousFunctionOperation)
+                or IAnonymousFunctionOperation
+                or IInvocationOperation
+                or IMethodReferenceOperation
+                || child.Syntax is StackAllocArrayCreationExpressionSyntax or ImplicitStackAllocArrayCreationExpressionSyntax)
             {
                 return false;
             }
@@ -1206,30 +1228,9 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
                 return false;
             }
 
-            if (child is IInvocationOperation childInv)
-            {
-                if (childInv.TargetMethod.MethodKind == MethodKind.LocalFunction
-                    || ContainsMethodTypeParameter(childInv.TargetMethod.ContainingType))
-                {
-                    return false;
-                }
-
-                foreach (ITypeSymbol ta in childInv.TargetMethod.TypeArguments)
-                {
-                    if (ContainsMethodTypeParameter(ta))
-                    {
-                        return false;
-                    }
-                }
-            }
-
             if (child is IFieldReferenceOperation fRef)
             {
-                if (ContainsMethodTypeParameter(fRef.Field.ContainingType)
-                    || (isMultiPartPartial
-                        && fRef.Field.IsStatic
-                        && !fRef.Field.IsConst
-                        && SymbolEqualityComparer.Default.Equals(fRef.Field.ContainingType, enclosingType)))
+                if (!fRef.Field.IsConst || ContainsMethodTypeParameter(fRef.Field.ContainingType))
                 {
                     return false;
                 }
@@ -1237,20 +1238,28 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
 
             if (child is IPropertyReferenceOperation pRef)
             {
-                if (ContainsMethodTypeParameter(pRef.Property.ContainingType)
-                    || (isMultiPartPartial
-                        && pRef.Property.IsStatic
-                        && SymbolEqualityComparer.Default.Equals(pRef.Property.ContainingType, enclosingType)))
+                bool isKnownImmutableSingleton = pRef.Property.IsStatic
+                    && ((string.Equals(pRef.Property.Name, "Empty", StringComparison.Ordinal)
+                            && string.Equals(pRef.Property.ContainingType?.ToDisplayString(), "System.Text.Xml.XPath.XmlNamespaceContext", StringComparison.Ordinal))
+                        || (string.Equals(pRef.Property.Name, "Default", StringComparison.Ordinal)
+                            && string.Equals(pRef.Property.ContainingType?.ToDisplayString(), "System.Text.Xml.XPath2.XmlXPath2Options", StringComparison.Ordinal)));
+                if (!isKnownImmutableSingleton || ContainsMethodTypeParameter(pRef.Property.ContainingType))
                 {
                     return false;
                 }
             }
 
-            if (child is IMethodReferenceOperation mRef
-                && (mRef.Method.MethodKind == MethodKind.LocalFunction
-                    || ContainsMethodTypeParameter(mRef.Method.ContainingType)))
+            if (child is IObjectCreationOperation ctor)
             {
-                return false;
+                string? typeName = ctor.Type?.ToDisplayString();
+                if (typeName is not (
+                    "System.Text.Xml.XPath.XmlNamespaceContext"
+                    or "System.Text.Xml.XPath2.XmlXPath2Options"
+                    or "System.Text.Xml.RelaxNg.RelaxNgCompilationOptions"
+                    or "System.Text.Xml.RelaxNg.Nvdl.NvdlCompilationOptions"))
+                {
+                    return false;
+                }
             }
         }
 
