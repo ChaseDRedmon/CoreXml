@@ -1,14 +1,18 @@
 <Solution>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
+    <File Path=".gitattributes" />
     <File Path=".gitignore" />
     <File Path="AGENTS.md" />
     <File Path="CHANGELOG.md" />
+    <File Path="CODE_OF_CONDUCT.md" />
     <File Path="CONTRIBUTING.md" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Build.targets" />
+    <File Path="Directory.Packages.props" />
     <File Path="global.json" />
     <File Path="LICENSE" />
+    <File Path="nuget.config" />
     <File Path="README.md" />
     <File Path="SECURITY.md" />
     <File Path="THIRD-PARTY-NOTICES.md" />
@@ -117,32 +121,6 @@
     <Project Path="tests/System.Text.Xml.XPath2.Tests/System.Text.Xml.XPath2.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Wsdl.Tests/System.Text.Xml.Wsdl.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Xbrl.Tests/System.Text.Xml.Xbrl.Tests.csproj" />
-  </Folder>
-  <Folder Name="/benchmarks/">
-    <Project Path="benchmarks/System.Text.Xml.AerospaceManufacturing.Benchmarks/System.Text.Xml.AerospaceManufacturing.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.XAdES.Benchmarks/System.Text.Xml.XAdES.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Saml2.Benchmarks/System.Text.Xml.Saml2.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.As4.Benchmarks/System.Text.Xml.As4.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Benchmarks.WriteCostGenerator/System.Text.Xml.Benchmarks.WriteCostGenerator.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.BuildTools.Benchmarks/System.Text.Xml.BuildTools.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Catalogs.Benchmarks/System.Text.Xml.Catalogs.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.DtdInfoset.Benchmarks/System.Text.Xml.DtdInfoset.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.EnterpriseB2B.Benchmarks/System.Text.Xml.EnterpriseB2B.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Geospatial.Benchmarks/System.Text.Xml.Geospatial.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.GovLegalTax.Benchmarks/System.Text.Xml.GovLegalTax.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Iso20022.Benchmarks/System.Text.Xml.Iso20022.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Linking.Benchmarks/System.Text.Xml.Linking.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Media.Benchmarks/System.Text.Xml.Media.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Packaging.Zip.Benchmarks/System.Text.Xml.Packaging.Zip.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Publishing.Benchmarks/System.Text.Xml.Publishing.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.RelaxNg.Benchmarks/System.Text.Xml.RelaxNg.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks/System.Text.Xml.Svg.Sanitizer.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.TechEmpowerBenchmarks/System.Text.Xml.TechEmpowerBenchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Trivia.Benchmarks/System.Text.Xml.Trivia.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.XPath2.Benchmarks/System.Text.Xml.XPath2.Benchmarks.csproj" />
-    <Project Path="benchmarks/System.Text.Xml.Xbrl.Benchmarks/System.Text.Xml.Xbrl.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/XmlConformance/XmlConformance.csproj" />

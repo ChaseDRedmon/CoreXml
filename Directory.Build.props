@@ -12,6 +12,7 @@
     <Version Condition="'$(Version)' == ''">0.1.0-preview.1</Version>
     <Authors>Chase Redmon</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://github.com/ChaseDRedmon/System.Text.Xml</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

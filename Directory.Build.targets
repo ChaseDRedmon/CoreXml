@@ -24,6 +24,10 @@
     <Features>$(Features);runtime-async=on</Features>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)assets/icon.png" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(TargetFramework)' != '' And '$(_StxIsNet11OrGreater)' != 'true'">
     <Compile Remove="**/*.net11.cs" />
   </ItemGroup>

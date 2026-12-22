@@ -104,10 +104,15 @@ def packages_for_tfm(tfm):
 
 
 def check_readme_and_metadata(name, package, manifest):
+    icon_entry = manifest.findtext("./{*}metadata/{*}icon")
+    if icon_entry != "icon.png":
+        raise ValueError(f"{name}.nuspec missing <icon>icon.png</icon>: got {icon_entry!r}")
     readme_entry = manifest.findtext("./{*}metadata/{*}readme")
     if readme_entry != "README.md":
         raise ValueError(f"{name}.nuspec missing <readme>README.md</readme>: got {readme_entry!r}")
     names = set(package.namelist())
+    if "icon.png" not in names:
+        raise ValueError(f"{name} package is missing icon.png")
     if "README.md" not in names:
         raise ValueError(f"{name} package is missing README.md")
     readme_text = re.sub(r"```.*?```", "", package.read("README.md").decode("utf-8"), flags=re.DOTALL)
