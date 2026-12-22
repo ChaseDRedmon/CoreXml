@@ -121,6 +121,12 @@ STX8022 | System.Text.Xml.Performance | Info | Pass UTF-8 bytes directly to XmlT
 STX8030 | System.Text.Xml.Security | Warning | Review unsafe SSRF, DTD, or path-disclosure opt-in in Catalogs, Linking, or DtdInfoset
 STX8031 | System.Text.Xml.Security | Warning | Handle CatalogResolutionStatus.MappedNotFound and avoid unjailed externalCatalogLoader I/O
 STX8032 | System.Text.Xml.Performance | Warning | Cache XmlCatalog, parse XLinkGraph from UTF-8 bytes, and avoid UTF-8 string decoding
+STX8100 | System.Text.Xml.Security | Warning | Do not call XadesTimestampCodec.CreateSyntheticTimestampToken outside test projects
+STX8101 | System.Text.Xml.Security | Warning | Incomplete XAdES/ASiC configuration, verification order, or ignored IsValid
+STX8102 | System.Text.Xml.Security | Warning | Weakened SAML 2.0 verification or unverified metadata parsing
+STX8103 | System.Text.Xml.Security | Warning | Weakened AS4 / ebMS 3.0 replay cache, P-Mode, or GZip decompression limits
+STX8104 | System.Text.Xml.Security | Warning | Ignored ISO 20022 LAU/validation result or disabled envelope compliance check
+STX8105 | System.Text.Xml.Migration | Info | Migrate manual SignedXml or Microsoft.IdentityModel.Tokens.Saml2 code to System.Text.Xml.Saml2 or XAdES
 STX9001 | System.Text.Xml.Security | Warning | Deprecated Stage-2 XML security profile preset; migrate to strict classical replacement
 STX9002 | System.Text.Xml.Security | Warning | Classical RSA or elliptic-curve key below strict classical floor (RSA-3072 / P-384)
 STX9003 | System.Text.Xml.Security | Warning | Deprecated or weak classical XML cryptographic algorithm enum usage
