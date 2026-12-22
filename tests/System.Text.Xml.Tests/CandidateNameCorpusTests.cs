@@ -29,13 +29,13 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
         XDocument catalog;
         using (var reader = XmlReader.Create(manifest, settings)) catalog = XDocument.Load(reader);
         var all = Catalog.Validate(catalog);
-        using var evidence = JsonDocument.Parse(File.ReadAllText(Path.Combine(repository, "docs/evidence/conformance-step2-summary.json")));
+        using var evidence = JsonDocument.Parse(File.ReadAllText(Path.Combine(repository, "tools/XmlConformance/overlays/conformance-step2-summary.json")));
         var chosenIds = evidence.RootElement.GetProperty("RemainingFailureIdsByTriageGroup").GetProperty("fifth-edition-names")
             .EnumerateArray().Select(x => x.GetString()!).ToArray();
         var ids = chosenIds.ToHashSet(StringComparer.Ordinal);
         Assert.Equal(ExpectedCases, chosenIds.Length);
         Assert.Equal(ExpectedCases, ids.Count);
-        using var pinDocument = JsonDocument.Parse(File.ReadAllText(Path.Combine(repository, "docs/evidence/candidate-name-corpus-pins.json")));
+        using var pinDocument = JsonDocument.Parse(File.ReadAllText(Path.Combine(repository, "tools/XmlConformance/overlays/candidate-name-corpus-pins.json")));
         var pins = pinDocument.RootElement.GetProperty("Cases").EnumerateArray().ToArray();
         Assert.Equal(ExpectedCases, pins.Length);
         var pinsById = pins.ToDictionary(x => x.GetProperty("Id").GetString()!, StringComparer.Ordinal);

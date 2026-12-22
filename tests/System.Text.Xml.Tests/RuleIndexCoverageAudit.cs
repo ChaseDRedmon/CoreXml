@@ -57,7 +57,7 @@ internal static class RuleIndexCoverageAudit
             mandatory[ns ? targets[1] : targets[0]].Add(o.Id);
         }
         Assert.Equal(1670, mandatory[targets[0]].Count); Assert.Equal(48, mandatory[targets[1]].Count);
-        byte[] namesRaw = ReadBounded(Path.Combine(CorpusRepository.Root, "docs/evidence/candidate-name-corpus-pins.json"), 4194304);
+        byte[] namesRaw = ReadBounded(Path.Combine(CorpusRepository.Root, "tools/XmlConformance/overlays/candidate-name-corpus-pins.json"), 4194304);
         Assert.Equal("9285c904addeaf708a3c595d39dd54458b67768815ca4f676176d422bec0000c", Hash(namesRaw));
         using var namesDocument = JsonDocument.Parse(namesRaw); var names = namesDocument.RootElement.GetProperty("Cases").EnumerateArray().ToArray();
         var nameIds = names.Select(p => Get(p, "Id")).ToHashSet(StringComparer.Ordinal); Assert.Equal(313, names.Length); Assert.Equal(313, nameIds.Count);

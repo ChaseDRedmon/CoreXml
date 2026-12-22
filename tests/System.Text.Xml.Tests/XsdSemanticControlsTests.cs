@@ -5,7 +5,7 @@ using Xunit;
 namespace SystemTextXml.Tests;
 
 // Independent hand-written XSD 1.0 Second Edition controls, NOT original W3C suite cases.
-// Normative rule mapping and limits: docs/XSD-PROFILES.md.
+// Normative rule mapping and limits: docs/CONFORMANCE.md.
 public sealed class XsdSemanticControlsTests
 {
     private const string Facets = """

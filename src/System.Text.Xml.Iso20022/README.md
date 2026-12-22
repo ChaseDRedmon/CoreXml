@@ -23,4 +23,4 @@ Streaming, bounded-memory, NativeAOT-compatible (`IsAotCompatible=true`) ISO 200
 
 - [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)
 - [Cryptography Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md)
-- [XSD Profiles](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/XSD-PROFILES.md)
+- [Conformance & Boundaries](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CONFORMANCE.md)

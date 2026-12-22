@@ -31,5 +31,5 @@ The benchmark host has a separate `--fhir-transcode --verify` command. It checks
 
 - [System.Text.Xml.Json](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/src/System.Text.Xml.Json/README.md)
 - [Getting Started](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/GETTING-STARTED.md)
-- [Feature Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURE-GUIDE.md)
+- [Feature Map & Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURES.md)
 - [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)

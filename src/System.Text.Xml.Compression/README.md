@@ -94,5 +94,5 @@ For a filtered response, call `TrySelectHttpEncoding` first, apply the same head
 ## Documentation
 
 - [Getting Started](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/GETTING-STARTED.md)
-- [Feature Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURE-GUIDE.md)
+- [Feature Map & Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURES.md)
 - [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)

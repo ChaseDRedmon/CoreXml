@@ -7,7 +7,7 @@ internal sealed record DtdCasePin(string Id, string Expected, string Rule, DtdFi
     DtdFilePin[] Dependencies);
 
 // Independent catalog/specification oracle, not observed parser results.
-// Original ZIP and catalog provenance: docs/DTD-VALIDATION-CONTROLS.md.
+// Original ZIP and catalog provenance: docs/CONFORMANCE.md.
 internal static class DtdValidationOracle
 {
     // Separate local-rule cohort: never appended to or substituted for the historical DTD32.
