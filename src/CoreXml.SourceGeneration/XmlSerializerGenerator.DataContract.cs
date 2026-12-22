@@ -567,6 +567,7 @@ public sealed partial class XmlSerializerGenerator
 
         b.AppendLine("}");
         if (ns is not null) b.AppendLine("}");
+        b.Replace("\r\n", "\n");
         return b.ToString();
     }
 

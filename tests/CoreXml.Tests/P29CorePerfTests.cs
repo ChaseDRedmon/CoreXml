@@ -293,7 +293,15 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
         Assert.Equal("urn:m4:test", nsItem?.QName?.Namespace);
         Assert.True(contextNonMemoryWriteAlloc <= 1024, $"Expected non-memory flat context write <= 1024 B, got {contextNonMemoryWriteAlloc} B");
         Assert.True(contextBagNonMemoryWriteAlloc <= 1536, $"Expected non-memory bag context write <= 1536 B, got {contextBagNonMemoryWriteAlloc} B");
-        Assert.True(seqAlloc <= 4096, $"Expected framed async sequence <= 4096 B, got {seqAlloc} B");
+        // Debug builds without runtime-async compile async state machines as heap-allocated classes
+        // (for Edit-and-Continue), inflating per-item async sequence allocations.
+        long seqBudget =
+#if DEBUG
+            32768;
+#else
+            4096;
+#endif
+        Assert.True(seqAlloc <= seqBudget, $"Expected framed async sequence <= {seqBudget} B, got {seqAlloc} B");
     }
 
     private sealed class NonMemoryWriteStream(Stream inner) : Stream

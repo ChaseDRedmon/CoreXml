@@ -410,7 +410,7 @@ public sealed class XmlPathConfinementAndVirtualPathTests
             Assert.False(XmlPathConfinement.IsWithinRoot(secret, root));
             Assert.Equal(
                 XmlPathConfinementStatus.EscapesRoot,
-                XmlPathConfinement.ResolvePath(root, secret, new XmlPathConfinementOptions { AllowAbsolutePathsWithinRoot = true }).Status);
+                XmlPathConfinement.ResolvePath(root, secret, new XmlPathConfinementOptions { AllowAbsolutePathsWithinRoot = true, AllowBackslashes = OperatingSystem.IsWindows() }).Status);
 
             string link = Path.Combine(root, "esc.xml");
             if (!TryCreateFileSymlink(link, secret))
@@ -640,6 +640,7 @@ public sealed class XmlPathConfinementAndVirtualPathTests
             var catalogLikeOpts = new XmlPathConfinementOptions
             {
                 AllowAbsolutePathsWithinRoot = true,
+                AllowBackslashes = OperatingSystem.IsWindows(),
                 AllowDescendantSymlinks = true,
                 AllowParentTraversalWithinRoot = true,
                 AllowDotSegments = true,
@@ -650,7 +651,7 @@ public sealed class XmlPathConfinementAndVirtualPathTests
                 XmlPathConfinementStatus.ParentTraversal,
                 XmlPathConfinement.ResolvePath(realRoot, symEscapeAttempt, catalogLikeOpts).Status);
 
-            var strictAbsOpts = new XmlPathConfinementOptions { AllowAbsolutePathsWithinRoot = true };
+            var strictAbsOpts = new XmlPathConfinementOptions { AllowAbsolutePathsWithinRoot = true, AllowBackslashes = OperatingSystem.IsWindows() };
             Assert.Equal(
                 XmlPathConfinementStatus.ParentTraversal,
                 XmlPathConfinement.ResolvePath(realRoot, Path.Combine(baseDir, "other", "..", "root", "ok.xml"), strictAbsOpts).Status);

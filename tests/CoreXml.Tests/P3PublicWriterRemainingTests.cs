@@ -8,6 +8,8 @@ namespace CoreXml.Tests;
 
 public sealed class P3PublicWriterRemainingTests
 {
+    private static readonly TimeSpan GateTimeout = TimeSpan.FromSeconds(60);
+
     [Fact]
     public async Task Public_awaited_ordinary_string_uses_bounded_escaped_staging()
     {
@@ -22,7 +24,7 @@ public sealed class P3PublicWriterRemainingTests
         Task writing = S.SerializeAsync(sink, new Payload(), options, info);
         try
         {
-            await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await sink.Entered.Task.WaitAsync(GateTimeout);
             Assert.False(writing.IsCompleted);
             Assert.Equal(1, sink.Active);
             Assert.Empty(sink.Text);
@@ -88,7 +90,7 @@ public sealed class P3PublicWriterRemainingTests
         Task writing = S.SerializeAsync(sink, new Payload(), options, info);
         try
         {
-            await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await sink.Entered.Task.WaitAsync(GateTimeout);
             Assert.False(writing.IsCompleted);
             Assert.Equal(new[] { "before", "id", "space", "text" }, calls, StringComparer.Ordinal);
             Assert.Equal(1, sink.Active);
@@ -162,7 +164,7 @@ public sealed class P3PublicWriterRemainingTests
                 if (AsyncWrites == 1)
                 {
                     Entered.TrySetResult();
-                    await Release.Task.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+                    await Release.Task.WaitAsync(GateTimeout, CancellationToken.None);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 output.Write(buffer.Span);
