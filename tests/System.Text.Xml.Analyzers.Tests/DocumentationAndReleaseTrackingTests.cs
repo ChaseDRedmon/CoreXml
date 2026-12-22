@@ -113,7 +113,7 @@ public sealed class DocumentationAndReleaseTrackingTests
             // 2. Category and DefaultSeverity match AnalyzerReleases.Unshipped.md
             (string trackedCategory, string trackedSeverity) = tracked[id];
             Assert.Equal(trackedCategory, descriptor.Category);
-            Assert.Equal(trackedSeverity, descriptor.DefaultSeverity.ToString());
+            Assert.Equal(trackedSeverity, descriptor.IsEnabledByDefault ? descriptor.DefaultSeverity.ToString() : "Disabled");
 
             // 3. Matching per-rule markdown doc exists, is non-empty, and starts with '# <ID>:'
             string docFile = Path.Combine(docsDir, $"{id}.md");
