@@ -1,6 +1,7 @@
 using System.Text.Xml.Analyzers.SvgAndTrivia;
 using System.Text.Xml.CodeFixes.SvgAndTrivia;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
 namespace System.Text.Xml.Analyzers.Tests.SvgAndTrivia;
@@ -290,5 +291,54 @@ public sealed class SvgSanitizerAnalyzerTests
             source,
             [],
             includeSystemTextXml: false);
+    }
+
+    [Fact]
+    public async Task STX8011_SameTypeStaticOptions_AndLengthReturn_DoNotOfferUnsafeCodeFix()
+    {
+        const string source = """
+            using System.Text;
+            using System.Text.Xml.Svg.Sanitizer;
+
+            public static class Demo
+            {
+                private static readonly SvgSanitizerOptions s_opts = new SvgSanitizerOptions();
+
+                public static int CleanLength(byte[] utf8Svg)
+                {
+                    for (int i = 0; i < 1; i++)
+                    {
+                        var sanitizer = new SvgSanitizer(s_opts);
+                        var cleaned = sanitizer.Sanitize(Encoding.UTF8.GetString(utf8Svg), out _);
+                        return cleaned.Length;
+                    }
+
+                    return 0;
+                }
+            }
+            """;
+
+        using var workspace = new Microsoft.CodeAnalysis.AdhocWorkspace();
+        var projectId = Microsoft.CodeAnalysis.ProjectId.CreateNewId();
+        Microsoft.CodeAnalysis.Solution solution = workspace.CurrentSolution
+            .AddProject(projectId, "T", "T", Microsoft.CodeAnalysis.LanguageNames.CSharp)
+            .WithProjectParseOptions(projectId, Microsoft.CodeAnalysis.CSharp.CSharpParseOptions.Default.WithLanguageVersion(Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview))
+            .WithProjectCompilationOptions(projectId, new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: Microsoft.CodeAnalysis.NullableContextOptions.Enable))
+            .AddMetadataReferences(projectId, AnalyzerTestHarness.GetReferences(includeSystemTextXml: true, s_svgRefs));
+        var docId = Microsoft.CodeAnalysis.DocumentId.CreateNewId(projectId);
+        solution = solution.AddDocument(docId, "Test0.cs", Microsoft.CodeAnalysis.Text.SourceText.From(source));
+        Microsoft.CodeAnalysis.Document doc = solution.GetDocument(docId)!;
+        Microsoft.CodeAnalysis.Compilation compilation = (await doc.Project.GetCompilationAsync())!;
+        Microsoft.CodeAnalysis.Diagnostics.CompilationWithAnalyzers cwa = compilation.WithAnalyzers([new SvgSanitizerAnalyzer()]);
+        System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.Diagnostic> diagnostics = await cwa.GetAnalyzerDiagnosticsAsync();
+        Assert.Equal(2, diagnostics.Length);
+        var provider = new SvgAndTriviaCodeFixProvider();
+        foreach (Microsoft.CodeAnalysis.Diagnostic diag in diagnostics)
+        {
+            var actions = new List<Microsoft.CodeAnalysis.CodeActions.CodeAction>();
+            var ctx = new Microsoft.CodeAnalysis.CodeFixes.CodeFixContext(doc, diag, (a, _) => actions.Add(a), CancellationToken.None);
+            await provider.RegisterCodeFixesAsync(ctx);
+            Assert.Empty(actions);
+        }
     }
 }

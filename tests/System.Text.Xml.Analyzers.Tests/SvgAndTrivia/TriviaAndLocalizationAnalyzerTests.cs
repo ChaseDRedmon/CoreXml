@@ -444,4 +444,104 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             [],
             includeSystemTextXml: false);
     }
+
+    [Fact]
+    public async Task STX8020_NullableString_NullCoalesce_AndWriterShadowing_ProduceSafeCodeFix()
+    {
+        const string source = """
+            using System.Text.Xml.Trivia;
+
+            public static class Demo
+            {
+                public static string Insert(XmlTriviaDocument doc, string? userText, string? writer)
+                {
+                    var patcher = new XmlSpanPatcher(doc);
+                    var anchor = doc.Root.Element("a")!;
+                    patcher.InsertElementAfter(anchor, $"<item>{userText ?? writer}</item>");
+                    return patcher.ToXmlString();
+                }
+            }
+            """;
+
+        const string expected = """
+            using System.Text.Xml.Trivia;
+
+            public static class Demo
+            {
+                public static string Insert(XmlTriviaDocument doc, string? userText, string? writer)
+                {
+                    var patcher = new XmlSpanPatcher(doc);
+                    var anchor = doc.Root.Element("a")!;
+                    patcher.InsertElementAfter(anchor, xmlWriter => { xmlWriter.StartElement("item"); xmlWriter.Text(((userText ?? writer) ?? string.Empty)); xmlWriter.FullEndElement(); });
+                    return patcher.ToXmlString();
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<TriviaAndLocalizationAnalyzer, SvgAndTriviaCodeFixProvider>(
+            source,
+            expected,
+            [new ExpectedDiagnostic("STX8020", Severity: DiagnosticSeverity.Warning)],
+            additionalReferences: s_triviaAndLocRefs);
+
+        const string objCoalesceSource = """
+            using System.Text.Xml.Trivia;
+
+            public static class DemoObj
+            {
+                public static string Insert(XmlTriviaDocument doc, object? a, object? b)
+                {
+                    var patcher = new XmlSpanPatcher(doc);
+                    var anchor = doc.Root.Element("a")!;
+                    patcher.InsertElementAfter(anchor, $"<item>{a ?? b}</item>");
+                    return patcher.ToXmlString();
+                }
+            }
+            """;
+
+        const string objCoalesceExpected = """
+            using System.Text.Xml.Trivia;
+
+            public static class DemoObj
+            {
+                public static string Insert(XmlTriviaDocument doc, object? a, object? b)
+                {
+                    var patcher = new XmlSpanPatcher(doc);
+                    var anchor = doc.Root.Element("a")!;
+                    patcher.InsertElementAfter(anchor, writer => { writer.StartElement("item"); writer.Text(((a ?? b)?.ToString() ?? string.Empty)); writer.FullEndElement(); });
+                    return patcher.ToXmlString();
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<TriviaAndLocalizationAnalyzer, SvgAndTriviaCodeFixProvider>(
+            objCoalesceSource,
+            objCoalesceExpected,
+            [new ExpectedDiagnostic("STX8020", Severity: DiagnosticSeverity.Warning)],
+            additionalReferences: s_triviaAndLocRefs);
+    }
+
+    [Fact]
+    public async Task STX8021_SequentialPatcherReassignment_ReportsDiscardedFirstPatcher()
+    {
+        const string source = """
+            using System.Text.Xml.Trivia;
+
+            public static class Demo
+            {
+                public static string Reassign(XmlTriviaDocument doc)
+                {
+                    var patcher = new XmlSpanPatcher(doc);
+                    patcher.SetAttribute(doc.Root, "a", "1");
+                    patcher = new XmlSpanPatcher(doc);
+                    return patcher.ToXmlString();
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<TriviaAndLocalizationAnalyzer>(
+            source,
+            [new ExpectedDiagnostic("STX8021", Line: 8, Severity: DiagnosticSeverity.Warning, MessageContains: "discarded")],
+            additionalReferences: s_triviaAndLocRefs);
+    }
 }

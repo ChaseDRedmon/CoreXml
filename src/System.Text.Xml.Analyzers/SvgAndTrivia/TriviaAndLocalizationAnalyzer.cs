@@ -278,7 +278,7 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol xmlSpanPatcherType,
         INamedTypeSymbol xmlTriviaDocType)
     {
-        var localPatchers = new Dictionary<ILocalSymbol, PatcherState>(SymbolEqualityComparer.Default);
+        var localPatchers = new Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>>(SymbolEqualityComparer.Default);
         var inlinePatchers = new Dictionary<IObjectCreationOperation, PatcherState>();
         var docOutputs = new List<IInvocationOperation>();
 
@@ -295,7 +295,7 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                     {
                         ISymbol? docSym = ExtractDocumentSymbol(creation);
                         var state = new PatcherState(docSym);
-                        localPatchers[declarator.Symbol] = state;
+                        AddLocalPatcherState(localPatchers, declarator.Symbol, creation.Syntax.SpanStart, state);
                         inlinePatchers[creation] = state;
                         break;
                     }
@@ -309,12 +309,17 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                         {
                             ISymbol? docSym = ExtractDocumentSymbol(creation);
                             var state = new PatcherState(docSym);
-                            localPatchers[targetLocal.Local] = state;
+                            AddLocalPatcherState(localPatchers, targetLocal.Local, creation.Syntax.SpanStart, state);
                             inlinePatchers[creation] = state;
                         }
                         break;
                     }
                 }
+            }
+
+            foreach (List<(int CreationSpanStart, PatcherState State)> list in localPatchers.Values)
+            {
+                list.Sort(static (a, b) => a.CreationSpanStart.CompareTo(b.CreationSpanStart));
             }
 
             foreach (IOperation op in block.DescendantsAndSelf())
@@ -328,7 +333,7 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                         {
                             if (s_patcherMutationMethods.Contains(method.Name))
                             {
-                                PatcherState? state = ResolveOrCreatePatcherState(inv.Instance, xmlSpanPatcherType, localPatchers, inlinePatchers);
+                                PatcherState? state = ResolveOrCreatePatcherState(inv.Instance, inv.Syntax.SpanStart, xmlSpanPatcherType, localPatchers, inlinePatchers);
                                 if (state is not null)
                                 {
                                     if (state.FirstMutation is null || inv.Syntax.SpanStart < state.FirstMutation.Syntax.SpanStart)
@@ -339,7 +344,7 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                             }
                             else if (s_patcherOutputMethods.Contains(method.Name))
                             {
-                                PatcherState? state = ResolveOrCreatePatcherState(inv.Instance, xmlSpanPatcherType, localPatchers, inlinePatchers);
+                                PatcherState? state = ResolveOrCreatePatcherState(inv.Instance, inv.Syntax.SpanStart, xmlSpanPatcherType, localPatchers, inlinePatchers);
                                 if (state is not null)
                                 {
                                     state.HasOutputCall = true;
@@ -355,25 +360,28 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                         // Check if any local patcher escapes as a method argument
                         foreach (IArgumentOperation arg in inv.Arguments)
                         {
-                            MarkIfEscaped(arg.Value, localPatchers, inlinePatchers);
+                            MarkIfEscaped(arg.Value, arg.Syntax.SpanStart, localPatchers, inlinePatchers);
                         }
 
                         break;
                     }
 
                     case IReturnOperation ret when ret.ReturnedValue is not null:
-                        MarkIfEscaped(ret.ReturnedValue, localPatchers, inlinePatchers);
+                        MarkIfEscaped(ret.ReturnedValue, ret.ReturnedValue.Syntax.SpanStart, localPatchers, inlinePatchers);
                         break;
 
                     case ISimpleAssignmentOperation assign:
                     {
                         IOperation rhsRoot = UnwrapFluentChain(assign.Value, xmlSpanPatcherType);
-                        bool isSameLocalReassignment = assign.Target is ILocalReferenceOperation tgtLocal
-                            && rhsRoot is ILocalReferenceOperation rhsLocal
-                            && SymbolEqualityComparer.Default.Equals(tgtLocal.Local, rhsLocal.Local);
-                        if (!isSameLocalReassignment)
+                        bool isLocalPatcherAssignment = assign.Target is ILocalReferenceOperation tgtLocal
+                            && SymbolEqualityComparer.Default.Equals(tgtLocal.Type, xmlSpanPatcherType)
+                            && ((rhsRoot is ILocalReferenceOperation rhsLocal
+                                    && SymbolEqualityComparer.Default.Equals(tgtLocal.Local, rhsLocal.Local))
+                                || (rhsRoot is IObjectCreationOperation rhsCreation
+                                    && SymbolEqualityComparer.Default.Equals(rhsCreation.Type, xmlSpanPatcherType)));
+                        if (!isLocalPatcherAssignment)
                         {
-                            MarkIfEscaped(assign.Value, localPatchers, inlinePatchers);
+                            MarkIfEscaped(assign.Value, assign.Value.Syntax.SpanStart, localPatchers, inlinePatchers);
                         }
 
                         break;
@@ -383,9 +391,9 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                     {
                         IOperation rhsRoot = UnwrapFluentChain(declarator.Initializer.Value, xmlSpanPatcherType);
                         if (rhsRoot is ILocalReferenceOperation localRef
-                            && localPatchers.TryGetValue(localRef.Local, out PatcherState? state))
+                            && TryGetPatcherStateAt(localPatchers, localRef.Local, rhsRoot.Syntax.SpanStart, out PatcherState? state))
                         {
-                            state.Escapes = true;
+                            state!.Escapes = true;
                         }
 
                         break;
@@ -397,11 +405,14 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
         // Report STX8021 on local and inline patchers
         var reportedDocs = new HashSet<IInvocationOperation>();
         var reportedStates = new HashSet<PatcherState>();
-        foreach (KeyValuePair<ILocalSymbol, PatcherState> entry in localPatchers)
+        foreach (KeyValuePair<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> entry in localPatchers)
         {
-            if (reportedStates.Add(entry.Value))
+            foreach ((int _, PatcherState state) in entry.Value)
             {
-                ReportIfDiscardedOrSavedOriginal(context, entry.Key, entry.Value, docOutputs, reportedDocs, xmlSpanPatcherType);
+                if (reportedStates.Add(state))
+                {
+                    ReportIfDiscardedOrSavedOriginal(context, entry.Key, state, docOutputs, reportedDocs, xmlSpanPatcherType);
+                }
             }
         }
 
@@ -493,10 +504,50 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
+    private static void AddLocalPatcherState(
+        Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> localPatchers,
+        ILocalSymbol local,
+        int creationSpanStart,
+        PatcherState state)
+    {
+        if (!localPatchers.TryGetValue(local, out List<(int CreationSpanStart, PatcherState State)>? list))
+        {
+            list = [];
+            localPatchers[local] = list;
+        }
+
+        list.Add((creationSpanStart, state));
+    }
+
+    private static bool TryGetPatcherStateAt(
+        Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> localPatchers,
+        ILocalSymbol local,
+        int useSpanStart,
+        out PatcherState? state)
+    {
+        state = null;
+        if (!localPatchers.TryGetValue(local, out List<(int CreationSpanStart, PatcherState State)>? list))
+        {
+            return false;
+        }
+
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            if (list[i].CreationSpanStart <= useSpanStart)
+            {
+                state = list[i].State;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static PatcherState? ResolveOrCreatePatcherState(
         IOperation? instance,
+        int useSpanStart,
         INamedTypeSymbol xmlSpanPatcherType,
-        Dictionary<ILocalSymbol, PatcherState> localPatchers,
+        Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> localPatchers,
         Dictionary<IObjectCreationOperation, PatcherState> inlinePatchers)
     {
         if (instance is null)
@@ -506,7 +557,7 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
 
         IOperation root = UnwrapFluentChain(instance, xmlSpanPatcherType);
         if (root is ILocalReferenceOperation localRef
-            && localPatchers.TryGetValue(localRef.Local, out PatcherState? state))
+            && TryGetPatcherStateAt(localPatchers, localRef.Local, useSpanStart, out PatcherState? state))
         {
             return state;
         }
@@ -528,14 +579,15 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
 
     private static void MarkIfEscaped(
         IOperation value,
-        Dictionary<ILocalSymbol, PatcherState> localPatchers,
+        int useSpanStart,
+        Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> localPatchers,
         Dictionary<IObjectCreationOperation, PatcherState> inlinePatchers)
     {
         IOperation unwrapped = UnwrapConversion(value);
         if (unwrapped is ILocalReferenceOperation localRef
-            && localPatchers.TryGetValue(localRef.Local, out PatcherState? localState))
+            && TryGetPatcherStateAt(localPatchers, localRef.Local, useSpanStart, out PatcherState? localState))
         {
-            localState.Escapes = true;
+            localState!.Escapes = true;
             return;
         }
 
@@ -553,9 +605,9 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
         {
             IOperation root = UnwrapFluentChain(inv, ct);
             if (root is ILocalReferenceOperation rootLocal
-                && localPatchers.TryGetValue(rootLocal.Local, out PatcherState? rootLocalState))
+                && TryGetPatcherStateAt(localPatchers, rootLocal.Local, useSpanStart, out PatcherState? rootLocalState))
             {
-                rootLocalState.Escapes = true;
+                rootLocalState!.Escapes = true;
             }
             else if (root is IObjectCreationOperation rootCreation
                 && inlinePatchers.TryGetValue(rootCreation, out PatcherState? rootInlineState))

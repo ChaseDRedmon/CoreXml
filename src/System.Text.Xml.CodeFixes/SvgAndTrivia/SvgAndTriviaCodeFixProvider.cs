@@ -69,7 +69,8 @@ public sealed class SvgAndTriviaCodeFixProvider : CodeFixProvider
             }
 
             SemanticModel? model = await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
-            if (model is null || !CanSafelyHoistCreation(creation, model, context.CancellationToken))
+            INamedTypeSymbol? containingTypeSymbol = model?.GetDeclaredSymbol(containingType, context.CancellationToken);
+            if (model is null || !CanSafelyHoistCreation(creation, model, containingTypeSymbol, context.CancellationToken))
             {
                 return;
             }
@@ -137,20 +138,33 @@ public sealed class SvgAndTriviaCodeFixProvider : CodeFixProvider
                     return;
                 }
 
-                ITypeSymbol? innerType = model.GetTypeInfo(innerExpr!, context.CancellationToken).Type;
+                TypeInfo innerTypeInfo = model.GetTypeInfo(innerExpr!, context.CancellationToken);
+                ITypeSymbol? innerType = innerTypeInfo.Type;
                 string exprText = innerExpr!.WithoutTrivia().ToString();
-                string valueText = innerType is not null && innerType.SpecialType == SpecialType.System_String
-                    ? exprText
-                    : innerType is not null
-                        && innerType.IsValueType
-                        && innerType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T
-                        ? $"({exprText}).ToString()"
-                        : $"({exprText}?.ToString() ?? string.Empty)";
+                string valueText;
+                if (innerType is not null && innerType.SpecialType == SpecialType.System_String)
+                {
+                    valueText = innerTypeInfo.Nullability.FlowState == NullableFlowState.NotNull
+                        ? exprText
+                        : $"(({exprText}) ?? string.Empty)";
+                }
+                else if (innerType is not null
+                    && innerType.IsValueType
+                    && innerType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                {
+                    valueText = $"({exprText}).ToString()";
+                }
+                else
+                {
+                    valueText = $"(({exprText})?.ToString() ?? string.Empty)";
+                }
+
+                string writerParamName = ChooseUniqueWriterParamName(model, rawArg.SpanStart);
 
                 context.RegisterCodeFix(
                     CodeAction.Create(
                         "Use auto-escaping Action<Utf8XmlWriter> overload",
-                        ct => RewriteToUtf8XmlWriterAsync(context.Document, rawArg, tagName!, valueText, ct),
+                        ct => RewriteToUtf8XmlWriterAsync(context.Document, rawArg, tagName!, valueText, writerParamName, ct),
                         equivalenceKey: "UseUtf8XmlWriter"),
                     diagnostic);
                 break;
@@ -279,6 +293,7 @@ public sealed class SvgAndTriviaCodeFixProvider : CodeFixProvider
     private static bool CanSafelyHoistCreation(
         BaseObjectCreationExpressionSyntax creation,
         SemanticModel model,
+        INamedTypeSymbol? containingTypeSymbol,
         CancellationToken cancellationToken)
     {
         foreach (IdentifierNameSyntax id in creation.DescendantNodes().OfType<IdentifierNameSyntax>())
@@ -294,9 +309,21 @@ public sealed class SvgAndTriviaCodeFixProvider : CodeFixProvider
                 return false;
             }
 
-            if (sym is IFieldSymbol or IPropertySymbol or IMethodSymbol && !sym.IsStatic)
+            if (sym is IFieldSymbol field)
             {
-                return false;
+                if (!field.IsStatic
+                    || (containingTypeSymbol is not null && !field.IsConst && SymbolEqualityComparer.Default.Equals(field.ContainingType, containingTypeSymbol)))
+                {
+                    return false;
+                }
+            }
+            else if (sym is IPropertySymbol or IMethodSymbol)
+            {
+                if (!sym.IsStatic
+                    || (containingTypeSymbol is not null && SymbolEqualityComparer.Default.Equals(sym.ContainingType, containingTypeSymbol)))
+                {
+                    return false;
+                }
             }
         }
 
@@ -366,11 +393,6 @@ public sealed class SvgAndTriviaCodeFixProvider : CodeFixProvider
                     }
 
                     if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(id, cancellationToken).Symbol, localSym))
-                    {
-                        continue;
-                    }
-
-                    if (id.Parent is MemberAccessExpressionSyntax ma && string.Equals(ma.Name.Identifier.ValueText, "Length", StringComparison.Ordinal))
                     {
                         continue;
                     }
@@ -506,6 +528,7 @@ public sealed class SvgAndTriviaCodeFixProvider : CodeFixProvider
         ArgumentSyntax rawArg,
         string tagName,
         string valueText,
+        string writerParamName,
         CancellationToken cancellationToken)
     {
         SyntaxNode? root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
@@ -516,7 +539,7 @@ public sealed class SvgAndTriviaCodeFixProvider : CodeFixProvider
 
         string escapedTag = SymbolDisplay.FormatLiteral(tagName, quote: true);
         ExpressionSyntax lambda = SyntaxFactory.ParseExpression(
-            $"writer => {{ writer.StartElement({escapedTag}); writer.Text({valueText}); writer.FullEndElement(); }}")
+            $"{writerParamName} => {{ {writerParamName}.StartElement({escapedTag}); {writerParamName}.Text({valueText}); {writerParamName}.FullEndElement(); }}")
             .WithTriviaFrom(rawArg.Expression);
 
         ArgumentSyntax updatedArg = rawArg.WithExpression(lambda);
@@ -527,6 +550,31 @@ public sealed class SvgAndTriviaCodeFixProvider : CodeFixProvider
         }
 
         return document.WithSyntaxRoot(root.ReplaceNode(rawArg, updatedArg));
+    }
+
+    private static string ChooseUniqueWriterParamName(SemanticModel model, int position)
+    {
+        var used = new HashSet<string>(
+            model.LookupSymbols(position).Select(static s => s.Name),
+            StringComparer.Ordinal);
+        if (!used.Contains("writer"))
+        {
+            return "writer";
+        }
+
+        if (!used.Contains("xmlWriter"))
+        {
+            return "xmlWriter";
+        }
+
+        for (int i = 2; ; i++)
+        {
+            string candidate = "w" + i.ToString(CultureInfo.InvariantCulture);
+            if (!used.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
     }
 
     private static async Task<Document> RewriteSetTargetRawXmlAsync(
