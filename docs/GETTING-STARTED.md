@@ -1,6 +1,6 @@
 # Getting started with System.Text.Xml
 
-Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `System.Text.Xml.Compression` apply on `net11.0`). `System.Text.Xml` auto-bundles `System.Text.Xml.Analyzers` (**112 `STX*` diagnostics**, **11 `STXG*` generator diagnostics**, and **73 automated code fixes**). This independent library is in pre-release (`0.1.0-preview.1`). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) for open items.
+Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `System.Text.Xml.Compression` apply on `net11.0`). `System.Text.Xml` auto-bundles `System.Text.Xml.Analyzers` (**143 `STX*` diagnostics**, **11 `STXG*` generator diagnostics**, and **86 automated code fixes**). This independent library is in pre-release (`0.1.0-preview.1`). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) for open items.
 
 ## 1. Reference the library
 

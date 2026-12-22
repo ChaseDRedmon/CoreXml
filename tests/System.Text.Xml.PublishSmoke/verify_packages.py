@@ -323,9 +323,18 @@ def consume_adapter(feed, configuration, hashes, tfm, sdk, runtime, web):
     if web:
         # Run the real server and stock ServiceModel client against packages only.
         project = ET.parse(sample / "System.Text.Xml.CoreWCF.Sample.csproj").getroot()
+        cpm_versions = {
+            elem.get("Include"): elem.get("Version")
+            for elem in ET.parse(ROOT / "Directory.Packages.props").getroot().findall(".//PackageVersion")
+            if elem.get("Include") and elem.get("Version")
+        }
         for item_group in project.findall("./ItemGroup"):
             for pref in list(item_group.findall("ProjectReference")):
                 item_group.remove(pref)
+            for pkg_ref in item_group.findall("PackageReference"):
+                pkg_id = pkg_ref.get("Include")
+                if not pkg_ref.get("Version") and pkg_id in cpm_versions:
+                    pkg_ref.set("Version", cpm_versions[pkg_id])
         group = project.find("./ItemGroup")
         shutil.copyfile(sample / "Program.cs", work / "Program.cs")
     else:
@@ -393,7 +402,7 @@ public class Envelope { public string Value { get; set; } }
 
 
 def verify_bundled_analyzers(feed, configuration, tfm, sdk, runtime):
-    """Verify packed System.Text.Xml.nupkg transitively activates System.Text.Xml.Analyzers in real dotnet build."""
+    """Verify packed System.Text.Xml.nupkg transitively activates core and companion analyzers in real dotnet build."""
     work = feed.parent / f"{tfm}-bundled-analyzers"
     work.mkdir()
     for file in ("global.json", "NuGet.Config"):
@@ -411,12 +420,22 @@ def verify_bundled_analyzers(feed, configuration, tfm, sdk, runtime):
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Text.Xml.XPath" Version="[{VERSION}]" />
+    <PackageReference Include="System.Text.Xml.Packaging.Zip" Version="[{VERSION}]" />
+    <PackageReference Include="System.Text.Xml.Svg.Sanitizer" Version="[{VERSION}]" />
+    <PackageReference Include="System.Text.Xml.Catalogs" Version="[{VERSION}]" />
+    <PackageReference Include="System.Text.Xml.XPath2" Version="[{VERSION}]" />
+    <PackageReference Include="System.Text.Xml.EInvoicing" Version="[{VERSION}]" />
   </ItemGroup>
 </Project>
 """)
     (work / "Probe.cs").write_text("""using System.Text.Xml;
+using System.Text.Xml.Catalogs;
 using System.Text.Xml.Dom;
+using System.Text.Xml.EInvoicing;
+using System.Text.Xml.Packaging.Zip;
+using System.Text.Xml.Svg.Sanitizer;
 using System.Text.Xml.XPath;
+using System.Text.Xml.XPath2;
 
 public static class Probe
 {
@@ -433,13 +452,32 @@ public static class Probe
         var expr = XmlXPathExpression.Compile("string(/root/id)");
         return expr.EvaluateString(doc);
     }
+
+    public static int QueryXPath2(XmlDocument doc)
+    {
+        var expr = XmlXPath2Expression.Compile("//item");
+        return expr.EvaluateNodes(doc).Count;
+    }
+
+    public static OpcPackageOptions UnsafeOpc() => new() { AllowExternalRelationships = true };
+
+    public static SvgSanitizerOptions UnsafeSvg() => new() { AllowExternalLinks = true };
+
+    public static XmlCatalogOptions UnsafeCatalog() => new() { PrivacySafeDiagnostics = false };
+
+    public static void UncheckedInvoice()
+    {
+        var result = En16931Validator.Validate("<Invoice/>"u8);
+        _ = result.ToString();
+    }
 }
 """)
     cache = feed.parent / f"{tfm}-bundled-analyzers-cache"
     run(work, "restore", "restore", "--configfile", "NuGet.Config", "--packages", cache,
         "-p:NuGetAudit=false", "-p:DisableImplicitNuGetFallbackFolder=true")
     build_out = run(work, "build", "build", "-c", configuration, "--no-restore", "-p:TreatWarningsAsErrors=false")
-    for expected_id in ("STX2001", "STX7004"):
+    expected_ids = ("STX2001", "STX7004", "STX7020", "STX8001", "STX8010", "STX8030", "STX8200")
+    for expected_id in expected_ids:
         if f"warning {expected_id}:" not in build_out:
             raise ValueError(
                 f"Expected bundled analyzer diagnostic {expected_id} in {tfm} build output:\n{build_out}")
@@ -447,11 +485,57 @@ public static class Probe
     for dll in BUNDLED_ANALYZER_DLLS:
         if (binaries / dll).exists():
             raise ValueError(f"Bundled analyzer must not copy to consumer output: {dll}")
-    print(f"PASS bundled-analyzers {tfm} (STX2001, STX7004) SDK {sdk} {configuration}", flush=True)
+    print(f"PASS bundled-analyzers {tfm} ({', '.join(expected_ids)}) SDK {sdk} {configuration}", flush=True)
+
+
+def verify_core_only_analyzers_clean(feed, configuration, tfm, sdk, runtime):
+    """Verify core-only consumers build with zero warnings when companion packages are not referenced."""
+    work = feed.parent / f"{tfm}-core-only-analyzers"
+    work.mkdir()
+    for file in ("global.json", "NuGet.Config"):
+        shutil.copyfile(feed.parent / tfm / file, work / file)
+    if run(work, "host", "--version") != sdk:
+        raise ValueError(f"Wrong SDK for {tfm} core-only-analyzers")
+    (work / "CoreConsumer.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>{tfm}</TargetFramework>
+    <RuntimeFrameworkVersion>{runtime}</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+    <OutputType>Library</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Text.Xml" Version="[{VERSION}]" />
+  </ItemGroup>
+</Project>
+""")
+    (work / "CleanProbe.cs").write_text("""using System.Text.Xml;
+
+public static class CleanProbe
+{
+    private static readonly XmlSerializerOptions s_options = new() { WriteIndented = true };
+
+    public sealed class Item { public int Id { get; set; } }
+
+    public static string Serialize(Item item) => XmlSerializer.Serialize(item, s_options);
+}
+""")
+    cache = feed.parent / f"{tfm}-core-only-analyzers-cache"
+    run(work, "restore", "restore", "--configfile", "NuGet.Config", "--packages", cache,
+        "-p:NuGetAudit=false", "-p:DisableImplicitNuGetFallbackFolder=true")
+    build_out = run(work, "build", "build", "-c", configuration, "--no-restore", "-p:TreatWarningsAsErrors=true")
+    if "warning STX" in build_out:
+        raise ValueError(f"Unexpected STX warning in core-only {tfm} build:\n{build_out}")
+    binaries = work / "bin" / configuration / tfm
+    for dll in BUNDLED_ANALYZER_DLLS:
+        if (binaries / dll).exists():
+            raise ValueError(f"Bundled analyzer must not copy to consumer output: {dll}")
+    print(f"PASS core-only-analyzers {tfm} (0 warnings) SDK {sdk} {configuration}", flush=True)
 
 
 def verify_standalone_analyzers(feed, configuration, tfm, sdk, runtime):
-    """Verify standalone System.Text.Xml.Analyzers.nupkg fires STX3001 on legacy System.Xml with zero STX runtime dep."""
+    """Verify standalone System.Text.Xml.Analyzers.nupkg fires STX3001 and STX8005 with zero STX runtime dep."""
     work = feed.parent / f"{tfm}-standalone-analyzers"
     work.mkdir()
     for file in ("global.json", "NuGet.Config"):
@@ -477,13 +561,23 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = warning
   </ItemGroup>
 </Project>
 """)
-    (work / "Legacy.cs").write_text("""using System.Xml.Serialization;
+    (work / "Legacy.cs").write_text("""using System.IO;
+using System.IO.Compression;
+using System.Xml;
+using System.Xml.Serialization;
 
 public static class Legacy
 {
     public sealed class Order { public int Id { get; set; } }
 
     public static XmlSerializer Create() => new XmlSerializer(typeof(Order));
+
+    public static void ReadArchive(Stream stream)
+    {
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        using Stream entry = archive.GetEntry("content.xml")!.Open();
+        using var reader = XmlReader.Create(entry);
+    }
 }
 """)
     cache = feed.parent / f"{tfm}-standalone-analyzers-cache"
@@ -493,14 +587,15 @@ public static class Legacy
     if f"System.Text.Xml/{VERSION}" in assets["libraries"]:
         raise ValueError("Standalone System.Text.Xml.Analyzers must not pull in System.Text.Xml runtime package")
     build_out = run(work, "build", "build", "-c", configuration, "--no-restore", "-p:TreatWarningsAsErrors=false")
-    if "warning STX3001:" not in build_out:
-        raise ValueError(
-            f"Expected standalone migration diagnostic STX3001 in {tfm} build output:\n{build_out}")
+    for expected_id in ("STX3001", "STX8005"):
+        if f"warning {expected_id}:" not in build_out:
+            raise ValueError(
+                f"Expected standalone migration diagnostic {expected_id} in {tfm} build output:\n{build_out}")
     binaries = work / "bin" / configuration / tfm
     for dll in BUNDLED_ANALYZER_DLLS:
         if (binaries / dll).exists():
             raise ValueError(f"Standalone analyzer must not copy to consumer output: {dll}")
-    print(f"PASS standalone-analyzers {tfm} (STX3001, zero runtime dep) SDK {sdk} {configuration}", flush=True)
+    print(f"PASS standalone-analyzers {tfm} (STX3001, STX8005, zero runtime dep) SDK {sdk} {configuration}", flush=True)
 
 
 def main():
@@ -523,6 +618,7 @@ def main():
         for web in (False, True):
             consume_adapter(feed, args.configuration, hashes, *host, web)
         verify_bundled_analyzers(feed, args.configuration, *host)
+        verify_core_only_analyzers_clean(feed, args.configuration, *host)
         verify_standalone_analyzers(feed, args.configuration, *host)
 
 

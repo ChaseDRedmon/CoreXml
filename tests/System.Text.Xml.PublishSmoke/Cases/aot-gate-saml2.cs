@@ -45,7 +45,9 @@ internal static class Saml2AotGate
             "_aot_a1",
             now,
             new Saml2Issuer("https://idp.example.invalid"),
-            new Saml2Subject(new Saml2NameId("aot@example.invalid", Saml2Constants.NameIdFormatEmailAddress), []),
+            new Saml2Subject(
+                new Saml2NameId("aot@example.invalid", Saml2Constants.NameIdFormatEmailAddress),
+                [new Saml2SubjectConfirmation("urn:oasis:names:tc:SAML:2.0:cm:bearer", new Saml2SubjectConfirmationData(NotOnOrAfter: now.AddMinutes(5), Recipient: "https://sp.example.invalid/acs"))]),
             new Saml2Conditions(now.AddMinutes(-1), now.AddMinutes(5), [new Saml2AudienceRestriction(["https://sp.example.invalid"])]));
         byte[] signedAssertion = Saml2ProtocolVerifier.SignAssertion(
             Saml2ProtocolSerializer.WriteAssertion(assertion),
@@ -68,6 +70,7 @@ internal static class Saml2AotGate
             {
                 TimeProvider = clock,
                 ExpectedAudience = "https://sp.example.invalid",
+                ExpectedRecipient = "https://sp.example.invalid/acs",
                 SignatureProfile = Saml2SignatureProfiles.StrictClassicalV1,
             });
         if (!string.Equals(va.Assertion.Subject?.NameId?.Value, "aot@example.invalid", StringComparison.Ordinal))
