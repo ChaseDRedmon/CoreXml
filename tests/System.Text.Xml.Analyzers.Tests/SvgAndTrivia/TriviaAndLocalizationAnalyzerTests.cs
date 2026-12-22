@@ -618,5 +618,61 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             ifElseDiscardSource,
             [new ExpectedDiagnostic("STX8021", Line: 11, Severity: DiagnosticSeverity.Warning, MessageContains: "discarded")],
             additionalReferences: s_triviaAndLocRefs);
+
+        const string switchGotoAndTryCatchSource = """
+            using System;
+            using System.Text.Xml.Trivia;
+
+            public static class DemoControlFlow
+            {
+                public static string SwitchGotoCase(XmlTriviaDocument doc, int mode)
+                {
+                    var patcher = new XmlSpanPatcher(doc);
+                    switch (mode)
+                    {
+                        case 1:
+                            patcher = new XmlSpanPatcher(doc);
+                            patcher.SetAttribute(doc.Root, "a", "1");
+                            goto case 2;
+                        case 2:
+                            return patcher.ToXmlString();
+                    }
+
+                    return string.Empty;
+                }
+
+                public static string TryCatchInit(XmlTriviaDocument doc)
+                {
+                    XmlSpanPatcher patcher;
+                    try
+                    {
+                        patcher = new XmlSpanPatcher(doc);
+                        patcher.SetAttribute(doc.Root, "a", "1");
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        patcher = new XmlSpanPatcher(doc);
+                        patcher.SetAttribute(doc.Root, "b", "2");
+                    }
+
+                    return patcher.ToXmlString();
+                }
+
+                public static string ReassignFromHelper(XmlTriviaDocument doc)
+                {
+                    var patcher = new XmlSpanPatcher(doc);
+                    patcher.SetAttribute(doc.Root, "a", "1");
+                    patcher = new XmlSpanPatcher(Helper(patcher));
+                    return patcher.ToXmlString();
+                }
+
+                private static XmlTriviaDocument Helper(XmlSpanPatcher p) => p.Document;
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<TriviaAndLocalizationAnalyzer>(
+            switchGotoAndTryCatchSource,
+            [],
+            additionalReferences: s_triviaAndLocRefs);
     }
 }

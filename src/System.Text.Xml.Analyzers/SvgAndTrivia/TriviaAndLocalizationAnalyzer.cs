@@ -631,7 +631,8 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
             }
             else if (cur is SwitchSectionSyntax secondSection
                 && cur.Parent is SwitchStatementSyntax switchStmt
-                && firstAncestors.Contains(switchStmt))
+                && firstAncestors.Contains(switchStmt)
+                && !HasDirectGotoCaseOrDefault(switchStmt))
             {
                 SwitchSectionSyntax? firstSection = switchStmt.Sections.FirstOrDefault(s => s.Span.Contains(first.Span));
                 if (firstSection is not null && !ReferenceEquals(firstSection, secondSection))
@@ -640,11 +641,30 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                 }
             }
             else if (cur is CatchClauseSyntax secondCatch
+                && secondCatch.Block.Span.Contains(second.Span)
                 && cur.Parent is TryStatementSyntax tryStmt
                 && firstAncestors.Contains(tryStmt))
             {
-                CatchClauseSyntax? firstCatch = tryStmt.Catches.FirstOrDefault(c => c.Span.Contains(first.Span));
+                CatchClauseSyntax? firstCatch = tryStmt.Catches.FirstOrDefault(c => c.Block.Span.Contains(first.Span));
                 if (firstCatch is not null && !ReferenceEquals(firstCatch, secondCatch))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasDirectGotoCaseOrDefault(SwitchStatementSyntax switchStmt)
+    {
+        foreach (SwitchSectionSyntax section in switchStmt.Sections)
+        {
+            foreach (SyntaxNode descendant in section.DescendantNodes(
+                static n => n is not SwitchStatementSyntax and not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax))
+            {
+                if (descendant is GotoStatementSyntax gotoStmt
+                    && gotoStmt.Kind() is SyntaxKind.GotoCaseStatement or SyntaxKind.GotoDefaultStatement)
                 {
                     return true;
                 }
