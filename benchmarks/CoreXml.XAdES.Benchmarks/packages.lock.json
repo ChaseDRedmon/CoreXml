@@ -28,36 +28,36 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "corexml.cryptography.xades": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Cryptography": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Cryptography": "[0.1.0, )"
         }
       },
       "corexml.packaging.asic": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Cryptography": "[0.1.0-preview.1, )",
-          "CoreXml.Cryptography.XAdES": "[0.1.0-preview.1, )",
-          "CoreXml.Packaging.Zip": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Cryptography": "[0.1.0, )",
+          "CoreXml.Cryptography.XAdES": "[0.1.0, )",
+          "CoreXml.Packaging.Zip": "[0.1.0, )"
         }
       },
       "corexml.packaging.zip": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       }
     },
@@ -88,36 +88,36 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "corexml.cryptography.xades": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Cryptography": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Cryptography": "[0.1.0, )"
         }
       },
       "corexml.packaging.asic": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Cryptography": "[0.1.0-preview.1, )",
-          "CoreXml.Cryptography.XAdES": "[0.1.0-preview.1, )",
-          "CoreXml.Packaging.Zip": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Cryptography": "[0.1.0, )",
+          "CoreXml.Cryptography.XAdES": "[0.1.0, )",
+          "CoreXml.Packaging.Zip": "[0.1.0, )"
         }
       },
       "corexml.packaging.zip": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       }
     }

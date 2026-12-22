@@ -131,7 +131,7 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0-preview.1, )",
+          "CoreXml": "[0.1.0, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )"
         }
       },
@@ -275,7 +275,7 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0-preview.1, )",
+          "CoreXml": "[0.1.0, )",
           "Microsoft.Bcl.Cryptography": "[11.0.1, )"
         }
       },

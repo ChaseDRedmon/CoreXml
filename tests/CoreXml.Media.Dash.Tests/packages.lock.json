@@ -105,14 +105,14 @@
       "corexml.linking": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.media.dash": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Linking": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Linking": "[0.1.0, )"
         }
       }
     },
@@ -220,14 +220,14 @@
       "corexml.linking": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.media.dash": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Linking": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Linking": "[0.1.0, )"
         }
       }
     }

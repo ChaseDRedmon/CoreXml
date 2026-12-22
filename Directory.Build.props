@@ -8,8 +8,8 @@
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
-    <!-- Shared pre-release package metadata; pack-time -p:Version=... still overrides. -->
-    <Version Condition="'$(Version)' == ''">0.1.0-preview.1</Version>
+    <!-- Shared package version; pack-time -p:Version=... still overrides. -->
+    <Version Condition="'$(Version)' == ''">0.1.0</Version>
     <Authors>Chase Redmon</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageIcon>icon.png</PackageIcon>

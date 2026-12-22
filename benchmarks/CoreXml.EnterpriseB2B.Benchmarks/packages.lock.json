@@ -169,58 +169,58 @@
       "corexml.catalogs": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Schema": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Schema": "[0.1.0, )"
         }
       },
       "corexml.codelists": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )",
-          "CoreXml.XPath2": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )",
+          "CoreXml.XPath2": "[0.1.0, )"
         }
       },
       "corexml.reliablemessaging": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.schematron": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "corexml.wsdl": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Catalogs": "[0.1.0-preview.1, )",
-          "CoreXml.Schema": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Catalogs": "[0.1.0, )",
+          "CoreXml.Schema": "[0.1.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.xpath2": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Schema": "[0.1.0-preview.1, )",
-          "CoreXml.Schematron": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Schema": "[0.1.0, )",
+          "CoreXml.Schematron": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "Microsoft.CodeAnalysis.CSharp": {

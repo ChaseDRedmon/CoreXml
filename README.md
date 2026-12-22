@@ -2,7 +2,7 @@
 
 `CoreXml` is a high-performance, secure-by-default XML stack for modern .NET (`net10.0` and `net11.0`). It combines reflection and Roslyn source-generated serialization, SIMD-accelerated UTF-8 token APIs, streaming `PipeReader`/`PipeWriter` I/O, and modular companion packages for query, validation, SOAP/HTTP, XML cryptography, and industry standards.
 
-**Pre-release** · `0.1.0-preview.1` · [Getting Started](docs/GETTING-STARTED.md) · [Packages](docs/PACKAGES.md) · [Benchmarks](docs/BENCHMARKS.md) · [Docs Hub](docs/README.md) · [MIT](LICENSE)
+**Pre-1.0** · `0.1.0` · [Getting Started](docs/GETTING-STARTED.md) · [Packages](docs/PACKAGES.md) · [Benchmarks](docs/BENCHMARKS.md) · [Docs Hub](docs/README.md) · [MIT](LICENSE)
 
 ## Highlights
 

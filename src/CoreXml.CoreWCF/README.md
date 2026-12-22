@@ -8,12 +8,12 @@ fork CoreWCF, does not use private reflection, and does not duplicate the core s
 The stock `XmlSerializerOperationFormatter` is internal, so this package builds its own
 `OperationFormatter` and installs it via an `IOperationBehavior`.
 
-**Status:** prerelease (`0.1.0-preview.1`), aligned with the reserved `CoreXml` family version (see [Engineering Workflow](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/ENGINEERING.md) and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for remaining pre-1.0 publication and CI gates). Upstream CoreWCF 1.9.2 uses reflection/emit dispatch, so `IsAotCompatible` is intentionally omitted on this package while trim and AOT analyzers remain enabled (`EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`).
+**Status:** pre-1.0 (`0.1.0`), aligned with the `CoreXml` family version (see [Engineering Workflow](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/ENGINEERING.md) and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for remaining pre-1.0 publication and CI gates). Upstream CoreWCF 1.9.2 uses reflection/emit dispatch, so `IsAotCompatible` is intentionally omitted on this package while trim and AOT analyzers remain enabled (`EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`).
 
 ## Requirements
 
 - CoreWCF 1.9.2 (`CoreWCF.Primitives` + `CoreWCF.Http`)
-- CoreXml 0.1.0-preview.1
+- CoreXml 0.1.0
 - .NET 10 or .NET 11
 
 The adapter package requires Microsoft.AspNetCore.WebUtilities 2.3.15 and

@@ -1,6 +1,6 @@
 # Getting started with CoreXml
 
-Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `CoreXml.Compression` apply on `net11.0`). `CoreXml` auto-bundles `CoreXml.Analyzers` (**143 `CXML*` diagnostics**, **11 `CXMLG*` generator diagnostics**, and **86 automated code fixes**). This independent library is in pre-release (`0.1.0-preview.1`). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for open items.
+Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `CoreXml.Compression` apply on `net11.0`). `CoreXml` auto-bundles `CoreXml.Analyzers` (**143 `CXML*` diagnostics**, **11 `CXMLG*` generator diagnostics**, and **86 automated code fixes**). This independent library is currently at `0.1.0` (pre-1.0). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for open items.
 
 ## 1. Reference the library
 
@@ -15,7 +15,7 @@ From a source checkout, reference the projects directly:
 </ItemGroup>
 ```
 
-From local packages (private preview artifacts — no public NuGet), add the matching `CoreXml` and `CoreXml.SourceGeneration` package references at **0.1.0-preview.1** and keep them in lockstep. Package build and verification details live in [CONTRIBUTING.md](../CONTRIBUTING.md).
+From packages, add the matching `CoreXml` and `CoreXml.SourceGeneration` package references at **`0.1.0`** and keep them in lockstep. Package build and verification details live in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 The runtime and generator add **no NuGet dependencies**.
 
