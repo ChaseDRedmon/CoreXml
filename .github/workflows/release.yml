@@ -11,10 +11,16 @@ on:
         default: ""
 permissions:
   contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   pack-and-verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      is_prerelease: ${{ steps.ver.outputs.is_prerelease }}
     permissions:
       contents: read
       id-token: write
@@ -36,17 +42,34 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$INPUT_PACKAGE_VERSION" ]; then
+            if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+              echo "package_version override is not allowed when running on a tag ref ($GITHUB_REF_NAME)." >&2
+              exit 1
+            fi
             ver="$INPUT_PACKAGE_VERSION"
           elif [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then
             ver="${GITHUB_REF_NAME#v}"
           else
-            ver=""
+            ver="$(python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("Directory.Build.props").getroot()
+          version = root.findtext("./PropertyGroup/Version")
+          print((version or "").strip())
+          PY
+            )"
           fi
-          if [ -n "$ver" ] && [[ ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid SemVer package version: $ver" >&2
+          semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$'
+          if [ -z "$ver" ] || [[ ! "$ver" =~ $semver_re ]]; then
+            echo "Invalid or empty SemVer 2.0 package version: '$ver'" >&2
             exit 1
           fi
+          is_prerelease="false"
+          if [[ "$ver" == *-* ]]; then
+            is_prerelease="true"
+          fi
           printf 'version=%s\n' "$ver" >> "$GITHUB_OUTPUT"
+          printf 'is_prerelease=%s\n' "$is_prerelease" >> "$GITHUB_OUTPUT"
       - name: Build and verify core & source-gen packages
         shell: bash
         run: |
@@ -62,10 +85,6 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/nupkgs"
           mkdir -p "$out"
-          ver_args=()
-          if [ -n "$PACKAGE_VERSION" ]; then
-            ver_args=(-p:Version="$PACKAGE_VERSION")
-          fi
           projects=(
             src/CoreXml/CoreXml.csproj
             src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj
@@ -120,11 +139,13 @@ jobs:
             src/CoreXml.Localization/CoreXml.Localization.csproj
           )
           for proj in "${projects[@]}"; do
-            dotnet pack "$proj" -c Release -o "$out" "${ver_args[@]}"
+            dotnet pack "$proj" -c Release -o "$out" -p:Version="$PACKAGE_VERSION"
           done
           ls -la "$out"
-      - name: Verify package artifacts (snupkg, XML docs, and README links)
+      - name: Verify package artifacts (snupkg, XML docs, README links, and version parity)
         shell: bash
+        env:
+          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
           python3 - "$RUNNER_TEMP/nupkgs" <<'PY'
@@ -132,6 +153,7 @@ jobs:
           import xml.etree.ElementTree as ET
 
           out_dir = sys.argv[1]
+          expected_version = os.environ["PACKAGE_VERSION"]
           nupkgs = sorted(f for f in os.listdir(out_dir) if f.endswith(".nupkg"))
           snupkgs = sorted(f for f in os.listdir(out_dir) if f.endswith(".snupkg"))
           analyzer_ids = {"CoreXml.Analyzers", "CoreXml.SourceGeneration"}
@@ -171,6 +193,19 @@ jobs:
                       errors.append(f"{fname}: duplicate package id {pkg_id}")
                       continue
                   seen_ids.add(pkg_id)
+
+                  pkg_ver = root.findtext("./{*}metadata/{*}version")
+                  if pkg_ver != expected_version:
+                      errors.append(f"{fname}: expected <version>{expected_version}</version>, got {pkg_ver!r}")
+
+                  for dep in root.findall("./{*}metadata/{*}dependencies//{*}dependency"):
+                      dep_id = dep.attrib.get("id", "")
+                      if dep_id == "CoreXml" or dep_id.startswith("CoreXml."):
+                          dep_ver = dep.attrib.get("version")
+                          if dep_ver != expected_version:
+                              errors.append(
+                                  f"{fname}: internal dependency {dep_id} has version {dep_ver!r}, expected {expected_version!r}"
+                              )
 
                   readme_meta = root.findtext("./{*}metadata/{*}readme")
                   if readme_meta != "README.md":
@@ -212,14 +247,22 @@ jobs:
               for err in errors:
                   print(f"ERROR: {err}", file=sys.stderr)
               sys.exit(1)
-          print(f"Verified {len(nupkgs)} .nupkg files ({len(expected_snupkgs)} runtime with .snupkg + XML docs, {len(analyzer_ids)} Roslyn analyzers) and README.md link hygiene.")
+          print(f"Verified {len(nupkgs)} .nupkg files ({len(expected_snupkgs)} runtime with .snupkg + XML docs, {len(analyzer_ids)} Roslyn analyzers), version {expected_version}, internal dependency parity, and README.md link hygiene.")
           PY
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/nupkgs" && LC_ALL=C sha256sum *.nupkg *.snupkg > SHA256SUMS.txt)
+          cat "$RUNNER_TEMP/nupkgs/SHA256SUMS.txt"
       - name: Attest build provenance for packages and symbol packages
+        if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             ${{ runner.temp }}/nupkgs/*.nupkg
             ${{ runner.temp }}/nupkgs/*.snupkg
+            ${{ runner.temp }}/nupkgs/SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: corexml-packages
@@ -230,3 +273,175 @@ jobs:
           name: corexml-symbols
           path: ${{ runner.temp }}/nupkgs/*.snupkg
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: corexml-checksums
+          path: ${{ runner.temp }}/nupkgs/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish-nuget:
+    needs: pack-and-verify
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: nuget-release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: corexml-packages
+          path: ${{ runner.temp }}/nupkgs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: corexml-symbols
+          path: ${{ runner.temp }}/nupkgs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: corexml-checksums
+          path: ${{ runner.temp }}/nupkgs
+      - name: Verify downloaded artifacts and configuration
+        shell: bash
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NUGET_USER" ]; then
+            echo "Missing required repository/environment secret NUGET_USER (your individual NuGet.org username)." >&2
+            exit 1
+          fi
+          dir="$RUNNER_TEMP/nupkgs"
+          nupkg_count="$(find "$dir" -maxdepth 1 -name '*.nupkg' | wc -l)"
+          snupkg_count="$(find "$dir" -maxdepth 1 -name '*.snupkg' | wc -l)"
+          checksum_lines="$(wc -l < "$dir/SHA256SUMS.txt")"
+          test "$nupkg_count" -eq 51
+          test "$snupkg_count" -eq 49
+          test "$checksum_lines" -eq 100
+          (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.405
+      - name: NuGet Trusted Publishing login (OIDC)
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      - name: Push packages and symbols to NuGet.org
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          PACKAGE_VERSION: ${{ needs.pack-and-verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "NuGet/login did not return a temporary API key." >&2
+            exit 1
+          fi
+          echo "::add-mask::$NUGET_API_KEY"
+          dir="$RUNNER_TEMP/nupkgs"
+          first=(
+            "CoreXml.${PACKAGE_VERSION}.nupkg"
+            "CoreXml.Analyzers.${PACKAGE_VERSION}.nupkg"
+            "CoreXml.SourceGeneration.${PACKAGE_VERSION}.nupkg"
+          )
+          declare -A pushed=()
+          for name in "${first[@]}"; do
+            pkg="$dir/$name"
+            if [ ! -f "$pkg" ]; then
+              echo "Expected priority package not found: $pkg" >&2
+              exit 1
+            fi
+            dotnet nuget push "$pkg" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+            pushed["$name"]=1
+          done
+          while IFS= read -r pkg; do
+            name="$(basename "$pkg")"
+            if [ -n "${pushed[$name]:-}" ]; then
+              continue
+            fi
+            dotnet nuget push "$pkg" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done < <(LC_ALL=C find "$dir" -maxdepth 1 -name '*.nupkg' | LC_ALL=C sort)
+
+  publish-github-release:
+    needs: [pack-and-verify, publish-nuget]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: corexml-packages
+          path: ${{ runner.temp }}/nupkgs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: corexml-symbols
+          path: ${{ runner.temp }}/nupkgs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: corexml-checksums
+          path: ${{ runner.temp }}/nupkgs
+      - name: Verify downloaded artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/nupkgs"
+          nupkg_count="$(find "$dir" -maxdepth 1 -name '*.nupkg' | wc -l)"
+          snupkg_count="$(find "$dir" -maxdepth 1 -name '*.snupkg' | wc -l)"
+          checksum_lines="$(wc -l < "$dir/SHA256SUMS.txt")"
+          test "$nupkg_count" -eq 51
+          test "$snupkg_count" -eq 49
+          test "$checksum_lines" -eq 100
+          (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+      - name: Stage draft release, upload all 101 assets, and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          PACKAGE_VERSION: ${{ needs.pack-and-verify.outputs.version }}
+          IS_PRERELEASE: ${{ needs.pack-and-verify.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/nupkgs"
+          mapfile -t assets < <(LC_ALL=C find "$dir" -maxdepth 1 \( -name '*.nupkg' -o -name '*.snupkg' -o -name 'SHA256SUMS.txt' \) | LC_ALL=C sort)
+          if [ "${#assets[@]}" -ne 101 ]; then
+            echo "Expected 101 release assets (51 .nupkg + 49 .snupkg + SHA256SUMS.txt), found ${#assets[@]}" >&2
+            exit 1
+          fi
+          err_file="$(mktemp)"
+          trap 'rm -f "$err_file"' EXIT
+          if state="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' 2>"$err_file")"; then
+            if [ "$state" != "true" ]; then
+              echo "Release $RELEASE_TAG is already published and immutable; refusing to modify." >&2
+              exit 1
+            fi
+            echo "Reusing existing draft release $RELEASE_TAG"
+            gh release upload "$RELEASE_TAG" --clobber "${assets[@]}"
+          elif grep -qi "release not found" "$err_file"; then
+            create_args=(--draft --verify-tag --generate-notes --title "CoreXml $PACKAGE_VERSION")
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              create_args+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" "${create_args[@]}" "${assets[@]}"
+          else
+            cat "$err_file" >&2
+            exit 1
+          fi
+          uploaded="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets | length')"
+          if [ "$uploaded" -ne 101 ]; then
+            echo "Expected 101 uploaded release assets on $RELEASE_TAG, found $uploaded" >&2
+            exit 1
+          fi
+          edit_args=(--draft=false)
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            edit_args+=(--prerelease)
+          fi
+          gh release edit "$RELEASE_TAG" "${edit_args[@]}"
