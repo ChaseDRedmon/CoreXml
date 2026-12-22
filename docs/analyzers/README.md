@@ -1,6 +1,6 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **128 Roslyn diagnostics (`STX1001`–`STX8032`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **80 automated IDE / `dotnet format` code fixes** (`75` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
+`System.Text.Xml` ships **134 Roslyn diagnostics (`STX1001`–`STX8105`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **80 automated IDE / `dotnet format` code fixes** (`75` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
 
 ## Installation
 
@@ -36,7 +36,7 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = suggest
 
 ### Preset B: Strict `System.Xml` Migration Mode
 
-Promote all `System.Text.Xml.Migration` rules (`STX3xxx`, `STX4008`, `STX4027`, `STX4045`, `STX5007`, `STX5016`, `STX6008`, `STX6009`, `STX7006`, `STX7011`, `STX7016`, `STX8005`) to `warning` or `error` to systematically eliminate legacy `System.Xml` usage and prevent regressions in CI:
+Promote all `System.Text.Xml.Migration` rules (`STX3xxx`, `STX4008`, `STX4027`, `STX4045`, `STX5007`, `STX5016`, `STX6008`, `STX6009`, `STX7006`, `STX7011`, `STX7016`, `STX8005`, `STX8105`) to `warning` or `error` to systematically eliminate legacy `System.Xml` usage and prevent regressions in CI:
 
 ```ini
 [*.cs]
@@ -269,6 +269,17 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX8030](STX8030.md) | `System.Text.Xml.Security` | `Warning` | — | Review unsafe SSRF, DTD, or path-disclosure opt-in in Catalogs, Linking, or DtdInfoset |
 | [STX8031](STX8031.md) | `System.Text.Xml.Security` | `Warning` | — | Fail-closed XML catalog resolution bypass |
 | [STX8032](STX8032.md) | `System.Text.Xml.Performance` | `Warning` | Yes | Cache XmlCatalog, parse XLinkGraph from UTF-8 bytes, and avoid UTF-8 string decoding |
+
+### Trust, Verification Ordering & Regulated Messaging (`XAdES`, `ASiC`, `SAML 2.0`, `AS4`, `ISO 20022`)
+
+| Rule ID | Category | Default Severity | Code Fix | Summary |
+| --- | --- | --- | :---: | --- |
+| [STX8100](STX8100.md) | `System.Text.Xml.Security` | `Warning` | — | Do not call XadesTimestampCodec.CreateSyntheticTimestampToken outside test projects |
+| [STX8101](STX8101.md) | `System.Text.Xml.Security` | `Warning` | — | Incomplete XAdES/ASiC configuration, verification order, or ignored IsValid |
+| [STX8102](STX8102.md) | `System.Text.Xml.Security` | `Warning` | — | Weakened SAML 2.0 verification or unverified metadata parsing |
+| [STX8103](STX8103.md) | `System.Text.Xml.Security` | `Warning` | — | Weakened AS4 / ebMS 3.0 replay cache, P-Mode, or GZip decompression limits |
+| [STX8104](STX8104.md) | `System.Text.Xml.Security` | `Warning` | — | Ignored ISO 20022 LAU/validation result or disabled envelope compliance check |
+| [STX8105](STX8105.md) | `System.Text.Xml.Migration` | `Info` | — | Migrate manual SignedXml or Microsoft.IdentityModel.Tokens.Saml2 code to System.Text.Xml.Saml2 or XAdES |
 
 ### Cryptographic Lifecycle & Deprecation Governance (`System.Text.Xml.Cryptography`)
 
