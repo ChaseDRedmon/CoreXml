@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using CoreXml.Http;
+using CoreXml.Mtom;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
@@ -335,6 +336,75 @@ internal static partial class AotGateProgram
             clientCount++;
         }
         Require(clientCount == 1, $"Expected 1 item from GetFromXmlAsAsyncEnumerable, got {clientCount}");
+
+        // MTOM/XOP context overloads & zero-spill streaming multipart
+        using (MtomXmlContent directMtom = MtomXmlContent.Create(sample, context, startInfo: "application/soap+xml"))
+        {
+            Require(directMtom.IsMtomContent(), "Expected MtomXmlContent.IsMtomContent() == true");
+            using XmlMtomDeserializationResult<GateOrder> directResult =
+                await directMtom.ReadFromMtomXmlAsync<GateOrder>(context);
+            Require(directResult.Package.AttachmentContentIds.Count == 1,
+                $"Expected 1 XOP attachment in direct MtomXmlContent, got {directResult.Package.AttachmentContentIds.Count}");
+            AssertOrderEqual(sample, directResult.Value, "http-mtom-direct");
+        }
+
+        using var mtomHandler = new EchoContentTypeHandler();
+        using var mtomClient = new HttpClient(mtomHandler) { BaseAddress = new Uri("https://aot.local/") };
+
+        using (HttpResponseMessage mtomPost = await mtomClient.PostAsMtomXmlAsync("mtom", sample, context, startInfo: "application/soap+xml"))
+        {
+            mtomPost.EnsureSuccessStatusCode();
+            Require(mtomPost.Content.IsMtomContent(), "Expected POST MTOM response IsMtomContent() == true");
+            using XmlMtomDeserializationResult<GateOrder> postResult =
+                await mtomPost.Content.ReadFromMtomXmlAsync<GateOrder>(context);
+            Require(postResult.Package.AttachmentContentIds.Count == 1, "Expected 1 XOP attachment on POST MTOM");
+            AssertOrderEqual(sample, postResult.Value, "http-mtom-post");
+        }
+
+        using (HttpResponseMessage mtomPut = await mtomClient.PutAsMtomXmlAsync("mtom", sample, context))
+        {
+            mtomPut.EnsureSuccessStatusCode();
+            using XmlMtomDeserializationResult<GateOrder> putResult =
+                await mtomPut.Content.ReadFromMtomXmlAsync<GateOrder>(context);
+            AssertOrderEqual(sample, putResult.Value, "http-mtom-put");
+        }
+
+        using (XmlMtomDeserializationResult<GateOrder> mtomGet = await mtomClient.GetFromMtomXmlAsync<GateOrder>("mtom", context))
+        {
+            AssertOrderEqual(sample, mtomGet.Value, "http-mtom-get");
+        }
+
+        using (XmlMtomPackageReader mtomPkg = await mtomClient.GetMtomPackageAsync("mtom"))
+        {
+            Require(mtomPkg.AttachmentContentIds.Count == 1, "Expected 1 attachment from GetMtomPackageAsync");
+        }
+
+        byte[] rawAttachment = new byte[1024];
+        Array.Fill(rawAttachment, (byte)0x5A);
+        using (var pkgContent = new MtomPackageContent(async (writer, token) =>
+        {
+            await using Stream root = await writer.OpenRootXmlStreamAsync(token).ConfigureAwait(false);
+            await root.WriteAsync("<Envelope/>"u8.ToArray(), token).ConfigureAwait(false);
+            writer.RegisterAttachment(rawAttachment, "application/octet-stream");
+        }))
+        {
+            using HttpResponseMessage pkgResp = await mtomClient.PostAsync("mtom/pkg", pkgContent);
+            pkgResp.EnsureSuccessStatusCode();
+            await using XmlMultipartReader mpReader = await pkgResp.Content.ReadAsMultipartReaderAsync();
+            int partCount = 0;
+            while (await mpReader.ReadNextSectionAsync() is { } section)
+            {
+                partCount++;
+                await using Stream body = section.Body;
+                using var copy = new MemoryStream();
+                await body.CopyToAsync(copy);
+                if (partCount == 2)
+                {
+                    Require(copy.ToArray().AsSpan().SequenceEqual(rawAttachment), "MtomPackageContent multipart attachment mismatch");
+                }
+            }
+            Require(partCount == 2, $"Expected 2 multipart sections from MtomPackageContent, got {partCount}");
+        }
 
         Console.WriteLine("  OK CoreXml.Http context overloads");
     }
@@ -1083,6 +1153,30 @@ internal static partial class AotGateProgram
                 Content = new ByteArrayContent(_lastPayload)
             };
             response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            return response;
+        }
+    }
+
+    private sealed class EchoContentTypeHandler : HttpMessageHandler
+    {
+        private byte[] _lastPayload = [];
+        private string? _lastContentType;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Content is not null)
+            {
+                _lastContentType = request.Content.Headers.ContentType?.ToString();
+                _lastPayload = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(_lastPayload)
+            };
+            if (_lastContentType is not null)
+            {
+                response.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(_lastContentType);
+            }
             return response;
         }
     }
