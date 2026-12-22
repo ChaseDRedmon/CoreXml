@@ -143,6 +143,71 @@ jobs:
               echo "::endgroup::"
             done
           done
+  cross-platform-sanity:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+      - name: Build cross-platform core, path confinement, ZIP, and cryptography test projects (Release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          projects=(
+            tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj
+            tests/System.Text.Xml.Catalogs.Tests/System.Text.Xml.Catalogs.Tests.csproj
+            tests/System.Text.Xml.Packaging.Zip.Tests/System.Text.Xml.Packaging.Zip.Tests.csproj
+            tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj
+            tests/System.Text.Xml.Cryptography.Legacy.Tests/System.Text.Xml.Cryptography.Legacy.Tests.csproj
+            tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj
+            tests/System.Text.Xml.Packaging.Asic.Tests/System.Text.Xml.Packaging.Asic.Tests.csproj
+          )
+          for proj in "${projects[@]}"; do
+            echo "::group::dotnet build $proj -c Release"
+            dotnet build "$proj" -c Release
+            echo "::endgroup::"
+          done
+      - name: Test cross-platform suites sequentially on net10.0 and net11.0
+        shell: bash
+        env:
+          STX_XML_TEST_SOURCE_ROOT: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          suites=(
+            tests/System.Text.Xml.Catalogs.Tests/System.Text.Xml.Catalogs.Tests.csproj
+            tests/System.Text.Xml.Packaging.Zip.Tests/System.Text.Xml.Packaging.Zip.Tests.csproj
+            tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj
+            tests/System.Text.Xml.Cryptography.Legacy.Tests/System.Text.Xml.Cryptography.Legacy.Tests.csproj
+            tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj
+            tests/System.Text.Xml.Packaging.Asic.Tests/System.Text.Xml.Packaging.Asic.Tests.csproj
+          )
+          for tfm in net10.0 net11.0; do
+            img_root="$(mktemp -d "$RUNNER_TEMP/stx-images-${tfm}.XXXXXXXX")"
+            if command -v cygpath >/dev/null 2>&1; then
+              img_root="$(cygpath -w "$img_root")"
+            fi
+            echo "::group::dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release -f $tfm"
+            STX_XML_TEST_IMAGE_ROOT="$img_root" dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release -f "$tfm" --no-build --filter "Category!=Corpus&FullyQualifiedName!~ApiInventoryTests"
+            echo "::endgroup::"
+            for proj in "${suites[@]}"; do
+              echo "::group::dotnet test $proj -c Release -f $tfm"
+              dotnet test "$proj" -c Release -f "$tfm" --no-build
+              echo "::endgroup::"
+            done
+          done
+      - name: Run process-isolated SIMD width-forcing test matrix
+        shell: bash
+        run: bash tools/stx-workflow/run-simd-matrix.sh -c Release
   aspnetcore-adapter:
     runs-on: ubuntu-latest
     timeout-minutes: 30
