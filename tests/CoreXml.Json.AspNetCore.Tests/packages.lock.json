@@ -105,19 +105,19 @@
       "corexml.healthcare.contracts": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.json": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.json.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml.Json": "[0.1.0-preview.1, )"
+          "CoreXml.Json": "[0.1.0, )"
         }
       }
     },
@@ -225,19 +225,19 @@
       "corexml.healthcare.contracts": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.json": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.json.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml.Json": "[0.1.0-preview.1, )"
+          "CoreXml.Json": "[0.1.0, )"
         }
       }
     }

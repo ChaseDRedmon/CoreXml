@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       package_version:
-        description: "Package version override (e.g. 0.1.0-preview.2). Leave empty to use Directory.Build.props."
+        description: "Package version override (e.g. 0.1.1). Leave empty to use Directory.Build.props."
         required: false
         default: ""
 permissions:

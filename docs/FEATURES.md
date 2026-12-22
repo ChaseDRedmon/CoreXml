@@ -2,7 +2,7 @@
 
 This document maps `System.Text.Json` / `System.Xml` capability areas to their current status in `CoreXml` and summarizes the shipping contracts, I/O shapes, UTF-8 token APIs, and documented bounds. Measured performance lives in [BENCHMARKS.md](BENCHMARKS.md), conformance and intentional `System.Xml` divergences live in [CONFORMANCE.md](CONFORMANCE.md), and the full package list lives in [PACKAGES.md](PACKAGES.md). Authoritative per-issue status lives in [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues).
 
-> **Status:** pre-release (`0.1.0-preview.1`), independent library. "Implemented" below means code exists and is test-verified within the documented profile — not complete `System.Text.Json` or legacy `System.Xml` parity, certification, or general AOT safety.
+> **Status:** pre-1.0 (`0.1.0`), independent library. "Implemented" below means code exists and is test-verified within the documented profile — not complete `System.Text.Json` or legacy `System.Xml` parity, certification, or general AOT safety.
 
 ## Architecture Overview
 
@@ -185,4 +185,4 @@ These synthetic messages illustrate specific contracts and failure modes. Check 
 
 - Core `XmlSchemaProjection.Export` projects flat single-namespace write contracts only and rejects wildcards/extension data. Use [CoreXml.Schema](../src/CoreXml.Schema/README.md) for streaming W3C XSD 1.0 (XSD 1.1 `#965` deferred) and [CoreXml.Schematron](../src/CoreXml.Schematron/README.md) for ISO Schematron.
 - Reflection-capable paths retain trimming/AOT warnings; generated `XmlSerializerContext` paths are the trim/AOT route within tested contracts.
-- Public NuGet publication (`0.1.0-preview.1` preview artifacts only), `1.0` PublicAPI freeze, and core `CS1591` docs are tracked in [ENGINEERING.md](ENGINEERING.md) and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues).
+- Initial `0.1.0` publication, `1.0` PublicAPI freeze, and core `CS1591` docs are tracked in [ENGINEERING.md](ENGINEERING.md) and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues).

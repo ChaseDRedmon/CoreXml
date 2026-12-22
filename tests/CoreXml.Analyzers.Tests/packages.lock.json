@@ -202,58 +202,58 @@
       "corexml.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "corexml.http": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.json": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.json.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml.Json": "[0.1.0-preview.1, )"
+          "CoreXml.Json": "[0.1.0, )"
         }
       },
       "corexml.localization": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Trivia": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Trivia": "[0.1.0, )"
         }
       },
       "corexml.packaging.zip": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.schematron": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "corexml.sourcegeneration": {
@@ -262,19 +262,19 @@
       "corexml.svg.sanitizer": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.trivia": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "Microsoft.CodeAnalysis.CSharp": {
@@ -489,64 +489,64 @@
       "corexml.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.compression": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "corexml.http": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.json": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.json.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml.Json": "[0.1.0-preview.1, )"
+          "CoreXml.Json": "[0.1.0, )"
         }
       },
       "corexml.localization": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.Trivia": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.Trivia": "[0.1.0, )"
         }
       },
       "corexml.packaging.zip": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.schematron": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "corexml.sourcegeneration": {
@@ -555,19 +555,19 @@
       "corexml.svg.sanitizer": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.trivia": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "Microsoft.CodeAnalysis.CSharp": {

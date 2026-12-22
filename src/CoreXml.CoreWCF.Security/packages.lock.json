@@ -109,21 +109,21 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0-preview.1, )",
+          "CoreXml": "[0.1.0, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )"
         }
       },
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "CoreWCF.Http": {
@@ -265,21 +265,21 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0-preview.1, )",
+          "CoreXml": "[0.1.0, )",
           "Microsoft.Bcl.Cryptography": "[11.0.1, )"
         }
       },
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )",
-          "CoreXml.XPath": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )",
+          "CoreXml.XPath": "[0.1.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "CoreWCF.Http": {

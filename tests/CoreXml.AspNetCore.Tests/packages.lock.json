@@ -125,7 +125,7 @@
       "corexml.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.sourcegeneration": {
@@ -256,7 +256,7 @@
       "corexml.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0-preview.1, )"
+          "CoreXml": "[0.1.0, )"
         }
       },
       "corexml.sourcegeneration": {

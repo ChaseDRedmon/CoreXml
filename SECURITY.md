@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-`CoreXml` is currently in pre-release (`0.1.0-preview.1`, spanning all 51 packable packages; not yet published to public NuGet). Security fixes are applied to `main`.
+`CoreXml` is currently at `0.1.0` (pre-1.0, spanning all 51 packable packages). Security fixes are applied to `main`.
 
 ## Default XML Security Posture
 
