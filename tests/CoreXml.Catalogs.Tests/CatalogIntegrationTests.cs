@@ -896,6 +896,8 @@ public sealed class CatalogIntegrationTests
     {
         string path = Path.Combine(Path.GetTempPath(), $"stx-cat-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
-        return path;
+        // Resolve ancestor symlinks (e.g., macOS /var -> /private/var) so expected paths match canonical resolver output.
+        XmlPathConfinementResult canonical = XmlPathConfinement.CanonicalizeRoot(path, XmlSymlinkRootPolicy.ResolveCanonical);
+        return canonical.IsValid && canonical.CanonicalPath is not null ? canonical.CanonicalPath : path;
     }
 }
