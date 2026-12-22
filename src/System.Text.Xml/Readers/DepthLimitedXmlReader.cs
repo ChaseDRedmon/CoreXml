@@ -339,7 +339,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
 
     public override Task<bool> ReadAsync() => ReadAsync(CancellationToken.None).AsTask();
 
-    internal ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
+    public override ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return ReadCoreAsync(true, cancellationToken);

@@ -367,7 +367,7 @@ public static class DtdInfosetReader
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (!await reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None))
+                    if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                     {
                         break;
                     }
@@ -746,9 +746,11 @@ public static class DtdInfosetReader
             return result;
         }
 
-        public override async Task<bool> ReadAsync()
+        public override Task<bool> ReadAsync() => ReadAsync(CancellationToken.None).AsTask();
+
+        public override async ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
         {
-            bool result = await inner.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None);
+            bool result = await inner.ReadAsync(cancellationToken).ConfigureAwait(false);
             if (result && !allowInternalSubset && inner.NodeType == CoreXmlNodeType.DocumentType && inner.Value.Length > 0)
             {
                 throw new XmlProcessingException(

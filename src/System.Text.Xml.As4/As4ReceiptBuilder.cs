@@ -56,6 +56,7 @@ public static class As4ReceiptBuilder
         ArgumentNullException.ThrowIfNull(pMode);
 
         pMode.ValidateRuntimeLimits();
+        cancellationToken.ThrowIfCancellationRequested();
         TimeProvider clock = timeProvider ?? TimeProvider.System;
         DateTimeOffset now = clock.GetUtcNow();
 
@@ -90,7 +91,8 @@ public static class As4ReceiptBuilder
                 tsWsuId,
                 pMode,
                 signingCredentials!,
-                customSignatureProvider);
+                customSignatureProvider,
+                cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();

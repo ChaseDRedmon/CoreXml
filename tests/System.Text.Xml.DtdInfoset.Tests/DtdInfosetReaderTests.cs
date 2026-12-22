@@ -280,6 +280,75 @@ public sealed class DtdInfosetReaderTests
         Assert.Throws<ObjectDisposedException>(() => _ = syncDoc.Utf8Bytes);
     }
 
+    [Fact]
+    public async Task ParseAsync_CancelsInFlightStreamRead()
+    {
+        using var stream = new BlockingReadStream("<topic><p>"u8.ToArray());
+        var options = new DtdInfosetOptions { AllowInternalSubset = true };
+        using var cts = new CancellationTokenSource();
+
+        ValueTask<DtdInfosetDocument> pending = DtdInfosetReader.ParseAsync(stream, options, cts.Token);
+        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pending.AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private sealed class BlockingReadStream(byte[] initialBytes) : Stream
+    {
+        private int _offset;
+        public TaskCompletionSource EnteredBlockedRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_offset < initialBytes.Length)
+            {
+                int copy = Math.Min(count, initialBytes.Length - _offset);
+                initialBytes.AsSpan(_offset, copy).CopyTo(buffer.AsSpan(offset));
+                _offset += copy;
+                return copy;
+            }
+
+            throw new NotSupportedException("Unexpected synchronous Read after initialBytes priming.");
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_offset < initialBytes.Length)
+            {
+                int copy = Math.Min(buffer.Length, initialBytes.Length - _offset);
+                initialBytes.AsSpan(_offset, copy).CopyTo(buffer.Span);
+                _offset += copy;
+                return ValueTask.FromResult(copy);
+            }
+
+            return ReadBlockedAsync(cancellationToken);
+        }
+
+        private async ValueTask<int> ReadBlockedAsync(CancellationToken cancellationToken)
+        {
+            var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using CancellationTokenRegistration reg = cancellationToken.Register(static state =>
+            {
+                var (source, token) = ((TaskCompletionSource<int>, CancellationToken))state!;
+                source.TrySetCanceled(token);
+            }, (tcs, cancellationToken));
+            EnteredBlockedRead.TrySetResult();
+            return await tcs.Task.ConfigureAwait(false);
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private sealed class TrackingResolver(List<XmlExternalResourceRequest> log, IXmlExternalResourceResolver inner) : IXmlExternalResourceResolver
     {
         public XmlExternalResource? Resolve(XmlExternalResourceRequest request)

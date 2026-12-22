@@ -181,7 +181,7 @@ public sealed class WsSecuritySoapMiddleware
                 auth.Signer.ThumbprintSha256,
                 startTs);
 
-            byte[] dispatchBytes = validated.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader);
+            byte[] dispatchBytes = validated.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader, context.RequestAborted);
             Stream originalReqBody = context.Request.Body;
             long? originalReqLength = context.Request.ContentLength;
 
@@ -442,7 +442,8 @@ public sealed class WsSecuritySoapMiddleware
 
         public void DisableBuffering() { }
 
-        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task StartAsync(CancellationToken cancellationToken = default) =>
+            cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) : Task.CompletedTask;
 
         public Task SendFileAsync(string path, long offset, long? count, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("SendFileAsync is not supported when WS-Security response protection is enabled.");

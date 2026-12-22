@@ -301,6 +301,8 @@ internal sealed class XmlByteReader : CoreXmlReader
     }
 
     public override Task<bool> ReadAsync() => Task.FromResult(Read());
+    public override ValueTask<bool> ReadAsync(CancellationToken cancellationToken) =>
+        cancellationToken.IsCancellationRequested ? ValueTask.FromCanceled<bool>(cancellationToken) : new ValueTask<bool>(Read());
 
     public override bool MoveToFirstAttribute()
     {

@@ -144,7 +144,7 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
         out AttributeSyntax? orderAttr)
     {
         string shortName = ExtractShortName(attribute, semanticModel, cancellationToken);
-        bool isElementOnCollection = IsXmlElementOnCollection(attribute, semanticModel, shortName);
+        bool isElementOnCollection = IsXmlElementOnCollection(attribute, semanticModel, shortName, cancellationToken);
         bool preservesIsNullable = string.Equals(shortName, "XmlArray", StringComparison.Ordinal)
             || string.Equals(shortName, "XmlArrayItem", StringComparison.Ordinal);
         bool isXmlAnyElement = string.Equals(shortName, "XmlAnyElement", StringComparison.Ordinal);
@@ -457,7 +457,7 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
             : raw;
     }
 
-    private static bool IsXmlElementOnCollection(AttributeSyntax attribute, SemanticModel semanticModel, string shortName)
+    private static bool IsXmlElementOnCollection(AttributeSyntax attribute, SemanticModel semanticModel, string shortName, CancellationToken cancellationToken)
     {
         if (!string.Equals(shortName, "XmlElement", StringComparison.Ordinal))
         {
@@ -467,9 +467,9 @@ public sealed class CoreAttributeNamespaceCodeFixProvider : CodeFixProvider
         SyntaxNode? targetMember = attribute.Parent?.Parent;
         ITypeSymbol? memberType = targetMember switch
         {
-            PropertyDeclarationSyntax prop => semanticModel.GetDeclaredSymbol(prop)?.Type,
+            PropertyDeclarationSyntax prop => semanticModel.GetDeclaredSymbol(prop, cancellationToken)?.Type,
             FieldDeclarationSyntax field when field.Declaration.Variables.Count == 1
-                => (semanticModel.GetDeclaredSymbol(field.Declaration.Variables[0]) as IFieldSymbol)?.Type,
+                => (semanticModel.GetDeclaredSymbol(field.Declaration.Variables[0], cancellationToken) as IFieldSymbol)?.Type,
             _ => null,
         };
 

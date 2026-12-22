@@ -266,7 +266,8 @@ public static class XadesSigner
                         c14nAlg,
                         XmlTargetSelector.ForWholeDocument(rootName),
                         excludeEnvelopedSignature: false,
-                        limits);
+                        limits,
+                        cancellationToken);
                     targetRefSpecs.Add(new XadesTargetReferenceSpec(firstTargetRefUri, targetDigest, firstTargetTransforms));
                     break;
                 }
@@ -290,7 +291,8 @@ public static class XadesSigner
                         c14nAlg,
                         XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.DsObjectName, XmlIdAttributeRule.Id, [XadesXmlHelpers.DsSignatureName]),
                         excludeEnvelopedSignature: false,
-                        limits);
+                        limits,
+                        cancellationToken);
                     targetRefSpecs.Add(new XadesTargetReferenceSpec(firstTargetRefUri, targetDigest, firstTargetTransforms));
                     break;
                 }
@@ -366,7 +368,8 @@ public static class XadesSigner
                     c14nAlg,
                     XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
                     excludeEnvelopedSignature: false,
-                    provLimits);
+                    provLimits,
+                    cancellationToken);
             }
             else
             {
@@ -378,7 +381,8 @@ public static class XadesSigner
                     c14nAlg,
                     XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
                     excludeEnvelopedSignature: false,
-                    limits);
+                    limits,
+                    cancellationToken);
             }
 
             // 4. Build SignedInfo XML and canonicalize in exact final context before signing.
@@ -497,7 +501,8 @@ public static class XadesSigner
                     c14nAlg,
                     XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignatureValueName, sigPath),
                     excludeEnvelopedSignature: false,
-                    workingLimits);
+                    workingLimits,
+                    cancellationToken);
 
                 var tsReq = new XadesTimestampRequest(sigValImprint, tsDigestAlg, requestedTimeUtc: signingTimeUtc);
                 ReadOnlyMemory<byte> tsTokenDer = await options.TimestampClient!.RequestTimestampAsync(tsReq, cancellationToken).ConfigureAwait(false);
@@ -621,7 +626,8 @@ public static class XadesSigner
                             c14nAlg,
                             uspElem,
                             exclusiveArchiveTimestampIndex: -1,
-                            workingLimits)
+                            workingLimits,
+                            cancellationToken)
                         : XadesXmlHelpers.ComputeArchiveTimestampImprint(
                             currentDoc,
                             sigElem,
@@ -634,7 +640,8 @@ public static class XadesSigner
                             detachedPayload: null,
                             uspElem,
                             exclusiveArchiveTimestampIndex: -1,
-                            workingLimits);
+                            workingLimits,
+                            cancellationToken);
                 }
 
                 var atsReq = new XadesTimestampRequest(atsImprint, atsDigestAlg, requestedTimeUtc: signingTimeUtc);

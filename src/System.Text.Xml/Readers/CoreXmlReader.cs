@@ -53,6 +53,14 @@ public abstract partial class CoreXmlReader : IDisposable, ICoreXmlNamespaceReso
     public abstract bool ReadAttributeValue();
     public abstract bool Read();
     public abstract Task<bool> ReadAsync();
+    public virtual ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return ValueTask.FromCanceled<bool>(cancellationToken);
+#pragma warning disable MA0040 // Default virtual fallback delegates to abstract parameterless ReadAsync(); subclasses overriding both avoid recursion.
+        return new ValueTask<bool>(ReadAsync());
+#pragma warning restore MA0040
+    }
     public abstract void Close();
     public abstract string? LookupNamespace(string prefix);
     internal virtual string? LookupNamespace(ReadOnlySpan<char> prefix) =>
@@ -105,6 +113,8 @@ public abstract partial class CoreXmlReader : IDisposable, ICoreXmlNamespaceReso
     }
     public virtual string ReadInnerXml() { CheckCompositeOperation(); return CoreXmlFragmentRenderer.Read(this, outer: false); }
     public virtual string ReadOuterXml() { CheckCompositeOperation(); return CoreXmlFragmentRenderer.Read(this, outer: true); }
-    public virtual Task<string> ReadInnerXmlAsync() { CheckCompositeOperation(); return CoreXmlFragmentRenderer.ReadAsync(this, outer: false); }
-    public virtual Task<string> ReadOuterXmlAsync() { CheckCompositeOperation(); return CoreXmlFragmentRenderer.ReadAsync(this, outer: true); }
+    public virtual Task<string> ReadInnerXmlAsync() => ReadInnerXmlAsync(CancellationToken.None);
+    public virtual Task<string> ReadInnerXmlAsync(CancellationToken cancellationToken) { CheckCompositeOperation(); return CoreXmlFragmentRenderer.ReadAsync(this, outer: false, cancellationToken); }
+    public virtual Task<string> ReadOuterXmlAsync() => ReadOuterXmlAsync(CancellationToken.None);
+    public virtual Task<string> ReadOuterXmlAsync(CancellationToken cancellationToken) { CheckCompositeOperation(); return CoreXmlFragmentRenderer.ReadAsync(this, outer: true, cancellationToken); }
 }

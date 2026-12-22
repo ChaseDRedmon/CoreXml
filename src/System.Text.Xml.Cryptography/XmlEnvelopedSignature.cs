@@ -32,10 +32,12 @@ public static class XmlEnvelopedSignature
         ReadOnlySpan<byte> xmlBytes,
         XmlTargetSelector targetSelector,
         XmlSigningCredentials credentials,
-        XmlSigningOptions? options = null)
+        XmlSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(targetSelector);
         ArgumentNullException.ThrowIfNull(credentials);
+        cancellationToken.ThrowIfCancellationRequested();
         XmlSigningOptions effectiveOptions = options ?? XmlSigningOptions.Default;
         XmlSignatureProfile profile = effectiveOptions.Profile;
         XmlSecurityLimits limits = effectiveOptions.Limits;
@@ -71,7 +73,7 @@ public static class XmlEnvelopedSignature
                 limits,
                 requireTargetReferenceMatch: true,
                 ref extraction,
-                CancellationToken.None);
+                cancellationToken);
 
             var targetLoc = new SigningTargetLocation(
                 preflight.TargetId,
@@ -95,7 +97,7 @@ public static class XmlEnvelopedSignature
             Span<byte> digestBuf = stackalloc byte[64];
             string digestUri = effectiveOptions.ResolveDigestAlgorithmUri();
             string sigUri = effectiveOptions.ResolveSignatureAlgorithmUri();
-            int digestLen = Utf8Canonicalizer.ComputeDigestByUri(utf8, digestUri, profile.CryptoProviders, digestBuf, refC14nOptions);
+            int digestLen = Utf8Canonicalizer.ComputeDigestByUri(utf8, digestUri, profile.CryptoProviders, digestBuf, refC14nOptions, cancellationToken);
             ReadOnlySpan<byte> digestBytes = digestBuf[..digestLen];
 
             // Stage 3: Build canonical <SignedInfo> UTF-8 bytes in its actual document ancestor context and sign directly.
@@ -105,8 +107,10 @@ public static class XmlEnvelopedSignature
                 targetLoc,
                 effectiveOptions,
                 referenceUri,
-                digestBytes);
+                digestBytes,
+                cancellationToken);
 
+            cancellationToken.ThrowIfCancellationRequested();
             byte[]? signatureBytes = null;
             try
             {
@@ -165,7 +169,8 @@ public static class XmlEnvelopedSignature
         Stream destination,
         XmlTargetSelector targetSelector,
         XmlSigningCredentials credentials,
-        XmlSigningOptions? options = null)
+        XmlSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
@@ -173,12 +178,14 @@ public static class XmlEnvelopedSignature
         ArgumentNullException.ThrowIfNull(credentials);
         if (!destination.CanWrite)
             throw new ArgumentException("Destination stream must be writable.", nameof(destination));
+        cancellationToken.ThrowIfCancellationRequested();
 
         XmlSigningOptions effectiveOptions = options ?? XmlSigningOptions.Default;
         byte[] signed;
         using (XmlPooledBufferWriter staged = XmlEncodingTranscoder.ReadBoundedStream(source, effectiveOptions.Limits.MaxInputBytes))
         {
-            signed = Sign(staged.WrittenSpan, targetSelector, credentials, effectiveOptions);
+            cancellationToken.ThrowIfCancellationRequested();
+            signed = Sign(staged.WrittenSpan, targetSelector, credentials, effectiveOptions, cancellationToken);
         }
 
         destination.Write(signed, 0, signed.Length);
@@ -193,16 +200,18 @@ public static class XmlEnvelopedSignature
         XmlTargetSelector targetSelector,
         XmlSigningCredentials credentials,
         XmlSerializerContext context,
-        XmlSigningOptions? options = null)
+        XmlSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(targetSelector);
         ArgumentNullException.ThrowIfNull(credentials);
         ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
 
         byte[] serialized = XmlSerializer.SerializeToUtf8Bytes(value, context);
         try
         {
-            return Sign(serialized, targetSelector, credentials, options);
+            return Sign(serialized, targetSelector, credentials, options, cancellationToken);
         }
         finally
         {
@@ -221,15 +230,17 @@ public static class XmlEnvelopedSignature
         XmlTargetSelector targetSelector,
         XmlSigningCredentials credentials,
         XmlSerializerOptions? serializerOptions = null,
-        XmlSigningOptions? options = null)
+        XmlSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(targetSelector);
         ArgumentNullException.ThrowIfNull(credentials);
+        cancellationToken.ThrowIfCancellationRequested();
 
         byte[] serialized = XmlSerializer.SerializeToUtf8Bytes(value, serializerOptions);
         try
         {
-            return Sign(serialized, targetSelector, credentials, options);
+            return Sign(serialized, targetSelector, credentials, options, cancellationToken);
         }
         finally
         {
@@ -245,10 +256,12 @@ public static class XmlEnvelopedSignature
         ReadOnlySpan<byte> xmlBytes,
         XmlTargetSelector targetSelector,
         IXmlSignerTrustPolicy trustPolicy,
-        XmlVerificationOptions? options = null)
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(targetSelector);
         ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
 
         XmlVerificationOptions effectiveOptions = options ?? XmlVerificationOptions.Default;
         XmlSignatureProfile profile = effectiveOptions.Profile;
@@ -285,7 +298,7 @@ public static class XmlEnvelopedSignature
                 limits,
                 requireTargetReferenceMatch: true,
                 ref extraction,
-                CancellationToken.None);
+                cancellationToken);
 
             // Stage 2: Resolve and evaluate caller-trusted candidate certificates (ds:KeyInfo is strictly an untrusted hint).
             IReadOnlyList<X509Certificate2> candidates = trustPolicy.ResolveCandidateCertificates(preflight.UntrustedSignerHint);
@@ -337,13 +350,15 @@ public static class XmlEnvelopedSignature
                         utf8,
                         extraction.SignedInfoOrdinal,
                         signedInfoWriter,
-                        signedInfoC14nOptions);
+                        signedInfoC14nOptions,
+                        cancellationToken);
 
                     ReadOnlySpan<byte> canonicalSignedInfo = signedInfoWriter.WrittenSpan;
                     ReadOnlySpan<byte> sigValueBytes = extraction.SignatureValueBytes!;
 
                     for (int i = 0; i < trustedCandidates.Count; i++)
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         (X509Certificate2 cert, XmlTrustDecision decision) = trustedCandidates[i];
                         if (XmlSignatureCrypto.VerifyByUri(
                             canonicalSignedInfo,
@@ -390,7 +405,8 @@ public static class XmlEnvelopedSignature
                         profile.CryptoProviders,
                         computedDigest,
                         canonicalTargetWriter,
-                        targetC14nOptions);
+                        targetC14nOptions,
+                        cancellationToken);
 
                     if (!CryptographicOperations.FixedTimeEquals(computedDigest[..digestLen], extraction.DeclaredDigestBytes!))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "STX_SEC_CANONICAL_DIGEST_MISMATCH");
@@ -440,15 +456,18 @@ public static class XmlEnvelopedSignature
         Stream source,
         XmlTargetSelector targetSelector,
         IXmlSignerTrustPolicy trustPolicy,
-        XmlVerificationOptions? options = null)
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(targetSelector);
         ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
 
         XmlVerificationOptions effectiveOptions = options ?? XmlVerificationOptions.Default;
         using XmlPooledBufferWriter staged = XmlEncodingTranscoder.ReadBoundedStream(source, effectiveOptions.Limits.MaxInputBytes);
-        return Verify(staged.WrittenSpan, targetSelector, trustPolicy, effectiveOptions);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Verify(staged.WrittenSpan, targetSelector, trustPolicy, effectiveOptions, cancellationToken);
     }
 
     private static void ValidateSigningConfiguration(XmlTargetSelector targetSelector, XmlSigningOptions options)
@@ -544,7 +563,8 @@ public static class XmlEnvelopedSignature
         SigningTargetLocation targetLoc,
         XmlSigningOptions options,
         string referenceUri,
-        ReadOnlySpan<byte> digestBytes)
+        ReadOnlySpan<byte> digestBytes,
+        CancellationToken cancellationToken)
     {
         string c14nUri = XmlSecurityAlgorithmUris.GetUri(options.CanonicalizationAlgorithm);
         string refC14nTransformUri = XmlSecurityAlgorithmUris.GetUri(options.Profile.RequiredTransforms[1]);
@@ -569,7 +589,8 @@ public static class XmlEnvelopedSignature
                 {
                     Algorithm = options.CanonicalizationAlgorithm,
                     Limits = options.Limits,
-                });
+                },
+                cancellationToken);
         }
 
         // Inclusive C14N 1.0 / 1.1 inherits ancestor xmlns:* and xml:* (lang/space/base fixup) from the enclosing document.
@@ -596,7 +617,8 @@ public static class XmlEnvelopedSignature
                 {
                     Algorithm = options.CanonicalizationAlgorithm,
                     Limits = options.Limits,
-                });
+                },
+                cancellationToken);
             return canonicalWriter.ToArray();
         }
         finally

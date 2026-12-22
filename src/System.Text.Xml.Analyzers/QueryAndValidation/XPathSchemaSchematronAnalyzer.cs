@@ -566,7 +566,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
 
                 if (IsUncachedHotCall(invocation.Syntax))
                 {
-                    ImmutableDictionary<string, string?> props = CanHoistExpression(invocation)
+                    ImmutableDictionary<string, string?> props = CanHoistExpression(invocation, context.CancellationToken)
                         ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
                         : ImmutableDictionary<string, string?>.Empty;
                     context.ReportDiagnostic(Diagnostic.Create(
@@ -678,7 +678,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
             && IsConstantSchemaInput(invocation.Arguments[0].Value)
             && IsUncachedHotCall(invocation.Syntax))
         {
-            ImmutableDictionary<string, string?> props = CanHoistExpression(invocation)
+            ImmutableDictionary<string, string?> props = CanHoistExpression(invocation, context.CancellationToken)
                 ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
                 : ImmutableDictionary<string, string?>.Empty;
             context.ReportDiagnostic(Diagnostic.Create(
@@ -770,7 +770,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
             && IsConstantSchemaInput(invocation.Arguments[0].Value)
             && IsUncachedHotCall(invocation.Syntax))
         {
-            ImmutableDictionary<string, string?> props = CanHoistExpression(invocation)
+            ImmutableDictionary<string, string?> props = CanHoistExpression(invocation, context.CancellationToken)
                 ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
                 : ImmutableDictionary<string, string?>.Empty;
             context.ReportDiagnostic(Diagnostic.Create(
@@ -1396,7 +1396,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool CanHoistExpression(IOperation op)
+    private static bool CanHoistExpression(IOperation op, CancellationToken cancellationToken)
     {
         if (op.Syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not (ClassDeclarationSyntax or StructDeclarationSyntax))
         {
@@ -1408,7 +1408,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        INamedTypeSymbol? enclosingType = op.SemanticModel?.GetEnclosingSymbol(op.Syntax.SpanStart)?.ContainingType;
+        INamedTypeSymbol? enclosingType = op.SemanticModel?.GetEnclosingSymbol(op.Syntax.SpanStart, cancellationToken)?.ContainingType;
         bool isMultiPartPartial = enclosingType is not null && enclosingType.DeclaringSyntaxReferences.Length > 1;
 
         foreach (IOperation child in op.DescendantsAndSelf())

@@ -24,14 +24,18 @@ dotnet_diagnostic.RS0026.severity = none
 dotnet_diagnostic.RS0027.severity = none
 
 # Promote high-value Meziantou.Analyzer informational suggestions to warnings in production libraries
+dotnet_diagnostic.CA1068.severity = warning
+dotnet_diagnostic.CA2016.severity = warning
 dotnet_diagnostic.MA0001.severity = warning
 dotnet_diagnostic.MA0020.severity = warning
 dotnet_diagnostic.MA0028.severity = warning
 dotnet_diagnostic.MA0029.severity = warning
 dotnet_diagnostic.MA0031.severity = warning
+dotnet_diagnostic.MA0040.severity = warning
 dotnet_diagnostic.MA0071.severity = warning
 dotnet_diagnostic.MA0075.severity = warning
 dotnet_diagnostic.MA0076.severity = warning
+dotnet_diagnostic.MA0079.severity = warning
 dotnet_diagnostic.MA0089.severity = warning
 dotnet_diagnostic.MA0102.severity = warning
 dotnet_diagnostic.MA0111.severity = warning

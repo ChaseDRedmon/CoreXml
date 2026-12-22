@@ -24,6 +24,8 @@ public sealed class DenyAllLinkResolver : IXmlLinkResolver
     public ValueTask<XmlLinkResource?> ResolveAsync(XmlLinkRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return ValueTask.FromResult<XmlLinkResource?>(null);
+        return cancellationToken.IsCancellationRequested
+            ? ValueTask.FromCanceled<XmlLinkResource?>(cancellationToken)
+            : ValueTask.FromResult<XmlLinkResource?>(null);
     }
 }

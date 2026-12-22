@@ -491,6 +491,8 @@ namespace System.Text.Xml.CoreWCF
         }
 
         public override Task<bool> ReadAsync() => Task.FromResult(Read());
+        public override ValueTask<bool> ReadAsync(CancellationToken cancellationToken) =>
+            cancellationToken.IsCancellationRequested ? ValueTask.FromCanceled<bool>(cancellationToken) : new ValueTask<bool>(Read());
 
         public override string? LookupNamespace(string prefix) => _eof ? null : _inner.LookupNamespace(prefix);
 

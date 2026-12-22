@@ -815,10 +815,11 @@ public sealed class ValidatedSoapAttachmentPackage : IDisposable
     }
 
     /// <summary>Creates a UTF-8 SOAP 1.2 envelope ready for CoreWCF dispatch (optionally stripping <c>wsse:Security</c>).</summary>
-    public byte[] CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true)
+    public byte[] CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _envelope.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader);
+        cancellationToken.ThrowIfCancellationRequested();
+        return _envelope.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader, cancellationToken);
     }
 
     /// <summary>Zeros and deletes all owned envelope and attachment buffers/staging files.</summary>
