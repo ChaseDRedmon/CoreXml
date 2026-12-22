@@ -172,6 +172,14 @@ internal static class DiagnosticIds
     public const string CatalogResolutionBypass = "STX8031";
     public const string CatalogLinkingDtdPerformance = "STX8032";
 
+    // Trust, verification ordering & regulated messaging (XAdES, ASiC, SAML 2.0, AS4, ISO 20022)
+    public const string SyntheticTimestampTokenOutsideTests = "STX8100";
+    public const string IncompleteXadesOrAsicConfigurationOrOrder = "STX8101";
+    public const string WeakenedSaml2Verification = "STX8102";
+    public const string WeakenedAs4Security = "STX8103";
+    public const string Iso20022VerificationOrComplianceBypass = "STX8104";
+    public const string MigrateManualSaml2OrXadesSignedXml = "STX8105";
+
     // Cryptographic lifecycle & deprecation governance
     public const string DeprecatedXmlSecurityProfile = "STX9001";
     public const string ClassicalKeyBelowStrictFloor = "STX9002";
