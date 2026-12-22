@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\tools\CoreXml.Fuzzing\CoreXml.Fuzzing.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml\CoreXml.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Cryptography\CoreXml.Cryptography.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.CoreWCF.Security\CoreXml.CoreWCF.Security.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Json\CoreXml.Json.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <ProjectReference Include="..\..\src\CoreXml.Compression\CoreXml.Compression.csproj" />
+  </ItemGroup>
+</Project>

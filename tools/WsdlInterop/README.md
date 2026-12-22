@@ -1,6 +1,6 @@
 # Generated WCF client against live document/literal endpoints
 
-This test qualifies a SOAP 1.1 BasicHttpBinding service with [WSDL 1.1](https://www.w3.org/TR/2001/NOTE-wsdl-20010315), imported XSD 1.0 schemas, XML serialization, explicit actions and a declared typed fault. The same [client](Client/Program.cs) uses the **unmodified proxy generated from the stock export** against the stock, System.Text.Xml reflection and generated hosts. The client project references only System.ServiceModel.Http and Primitives 8.1.2. It shares no DTO assembly with the service.
+This test qualifies a SOAP 1.1 BasicHttpBinding service with [WSDL 1.1](https://www.w3.org/TR/2001/NOTE-wsdl-20010315), imported XSD 1.0 schemas, XML serialization, explicit actions and a declared typed fault. The same [client](Client/Program.cs) uses the **unmodified proxy generated from the stock export** against the stock, CoreXml reflection and generated hosts. The client project references only System.ServiceModel.Http and Primitives 8.1.2. It shares no DTO assembly with the service.
 
 ## Reproduce offline
 
@@ -9,7 +9,7 @@ Tested on Linux x64 with SDK 11.0.101, .NET 11.0.1, CoreWCF 1.9.2, [dotnet-svcut
 ```sh
 dotnet restore tools/WsdlInterop/Host
 dotnet restore tools/WsdlInterop/Client
-dotnet restore tests/System.Text.Xml.CoreWCF.Tests
+dotnet restore tests/CoreXml.CoreWCF.Tests
 dotnet tool install dotnet-svcutil --version 8.0.0 --tool-path "$toolDir"
 ```
 
@@ -24,7 +24,7 @@ unshare --user --map-root-user --net bash -euo pipefail <<'OFFLINE'
 ip link set lo up
 app=tools/WsdlInterop
 for c in Release Debug; do
-  dotnet test tests/System.Text.Xml.CoreWCF.Tests -c "$c" --no-restore
+  dotnet test tests/CoreXml.CoreWCF.Tests -c "$c" --no-restore
 done
 for c in Release Debug; do
   dotnet build "$app/Host" -c "$c" --no-restore
@@ -55,7 +55,7 @@ Exports, hashes, and expanded metadata match in all three modes. HTTP statuses, 
 
 Previously, both unknown-type requests returned CoreWCF’s generic
 `InternalServiceFault` in all modes. The stock control still does.
-The [formatter](../../src/System.Text.Xml.CoreWCF/StxOperationFormatter.cs)
+The [formatter](../../src/CoreXml.CoreWCF/CoreXmlOperationFormatter.cs)
 now maps invalid request content to SOAP 1.1 `Client` in reflection and
 generated mode. The exercise checks the expanded fault code, the fixed
 reason `Invalid SOAP request content.` and the absence of detail.

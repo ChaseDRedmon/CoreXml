@@ -1,6 +1,6 @@
-# Getting started with System.Text.Xml
+# Getting started with CoreXml
 
-Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `System.Text.Xml.Compression` apply on `net11.0`). `System.Text.Xml` auto-bundles `System.Text.Xml.Analyzers` (**143 `STX*` diagnostics**, **11 `STXG*` generator diagnostics**, and **86 automated code fixes**). This independent library is in pre-release (`0.1.0-preview.1`). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) for open items.
+Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `CoreXml.Compression` apply on `net11.0`). `CoreXml` auto-bundles `CoreXml.Analyzers` (**143 `CXML*` diagnostics**, **11 `CXMLG*` generator diagnostics**, and **86 automated code fixes**). This independent library is in pre-release (`0.1.0-preview.1`). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for open items.
 
 ## 1. Reference the library
 
@@ -8,25 +8,25 @@ From a source checkout, reference the projects directly:
 
 ```xml
 <ItemGroup>
-  <ProjectReference Include="path/to/checkout/src/System.Text.Xml/System.Text.Xml.csproj" />
+  <ProjectReference Include="path/to/checkout/src/CoreXml/CoreXml.csproj" />
   <!-- Optional: compile-time generated metadata (see step 5) -->
-  <ProjectReference Include="path/to/checkout/src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj"
+  <ProjectReference Include="path/to/checkout/src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj"
                     OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
 </ItemGroup>
 ```
 
-From local packages (private preview artifacts — no public NuGet), add the matching `System.Text.Xml` and `System.Text.Xml.SourceGeneration` package references at **0.1.0-preview.1** and keep them in lockstep. Package build and verification details live in [CONTRIBUTING.md](../CONTRIBUTING.md).
+From local packages (private preview artifacts — no public NuGet), add the matching `CoreXml` and `CoreXml.SourceGeneration` package references at **0.1.0-preview.1** and keep them in lockstep. Package build and verification details live in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 The runtime and generator add **no NuGet dependencies**.
 
 ## 2. Your first contract
 
-Mapping attributes live in `System.Text.Xml.Serialization` as the primary API. For migration convenience, `System.Text.Xml` also honors BCL `System.Xml.Serialization` member attributes (`[XmlArray]`, `[XmlArrayItem]`, `[XmlChoiceIdentifier]`, `[XmlEnum]`, `[XmlText]`, and `[XmlNamespaceDeclarations]`) as well as `System.Runtime.Serialization` `[DataContract]` / `[DataMember]` contracts (via `DataContractXmlTypeInfoResolver`). These adapters do not imply full wire-format compatibility with the legacy BCL serializer — see [CONFORMANCE.md](CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for intentional security and specification divergences:
+Mapping attributes live in `CoreXml.Serialization` as the primary API. For migration convenience, `CoreXml` also honors BCL `System.Xml.Serialization` member attributes (`[XmlArray]`, `[XmlArrayItem]`, `[XmlChoiceIdentifier]`, `[XmlEnum]`, `[XmlText]`, and `[XmlNamespaceDeclarations]`) as well as `System.Runtime.Serialization` `[DataContract]` / `[DataMember]` contracts (via `DataContractXmlTypeInfoResolver`). These adapters do not imply full wire-format compatibility with the legacy BCL serializer — see [CONFORMANCE.md](CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for intentional security and specification divergences:
 
 ```csharp
-using System.Text.Xml;
-using System.Text.Xml.Serialization;
-using Serializer = System.Text.Xml.XmlSerializer;
+using CoreXml;
+using CoreXml.Serialization;
+using Serializer = CoreXml.XmlSerializer;
 
 [XmlRoot("order", Namespace = "urn:orders")]
 public class Order
@@ -51,7 +51,7 @@ Order? order = Serializer.Deserialize<Order>(xml);
 byte[] utf8 = Serializer.SerializeToUtf8Bytes(order);
 ```
 
-Buffers, streams, pipes, async sequences, and MTOM packages are supported too: `Serializer.Serialize<T>(IBufferWriter<byte>, value)` writes directly into pooled buffers (including `XmlPooledBufferWriter` with `MaxBytes` and `TryReadFrom*` helpers); `Serialize` / `SerializeAsync` and `Deserialize` / `DeserializeAsync` work over `Stream` (including `XmlPrefixedReadStream`), `PipeWriter`, and `PipeReader`; `SerializeAsyncEnumerable` / `DeserializeAsyncEnumerable` stream both scalar and complex items (in wrapped documents or `0x1E` `XmlAsyncSequenceMode.FramedDocuments`); `Utf8XmlReader` (`Utf8XmlStartTag`, `FragmentMode`) and `Utf8XmlWriter` (`FragmentMode`, `AddInheritedNamespace*`) provide low-level UTF-8 token I/O; and `XmlMtomSerializer` / `XmlMultipartReader` stream MIME `multipart/related` (`application/xop+xml`) packages. `System.Text.Xml.Dom.XmlDocument` enforces bounded quotas with typed `XmlProcessingException` (`XmlProcessingFailureKind`) errors, and `XmlWhitespace.{CharSearchValues,Utf8SearchValues,IsAllXmlWhitespace}` / `XmlEncoding.CountUtf16Chars` expose SIMD-accelerated helpers. See [FEATURES.md](FEATURES.md#reading-and-writing) and [UTF-8 Token & Buffer APIs](FEATURES.md#utf-8-token-and-buffer-apis).
+Buffers, streams, pipes, async sequences, and MTOM packages are supported too: `Serializer.Serialize<T>(IBufferWriter<byte>, value)` writes directly into pooled buffers (including `XmlPooledBufferWriter` with `MaxBytes` and `TryReadFrom*` helpers); `Serialize` / `SerializeAsync` and `Deserialize` / `DeserializeAsync` work over `Stream` (including `XmlPrefixedReadStream`), `PipeWriter`, and `PipeReader`; `SerializeAsyncEnumerable` / `DeserializeAsyncEnumerable` stream both scalar and complex items (in wrapped documents or `0x1E` `XmlAsyncSequenceMode.FramedDocuments`); `Utf8XmlReader` (`Utf8XmlStartTag`, `FragmentMode`) and `Utf8XmlWriter` (`FragmentMode`, `AddInheritedNamespace*`) provide low-level UTF-8 token I/O; and `XmlMtomSerializer` / `XmlMultipartReader` stream MIME `multipart/related` (`application/xop+xml`) packages. `CoreXml.Dom.XmlDocument` enforces bounded quotas with typed `XmlProcessingException` (`XmlProcessingFailureKind`) errors, and `XmlWhitespace.{CharSearchValues,Utf8SearchValues,IsAllXmlWhitespace}` / `XmlEncoding.CountUtf16Chars` expose SIMD-accelerated helpers. See [FEATURES.md](FEATURES.md#reading-and-writing) and [UTF-8 Token & Buffer APIs](FEATURES.md#utf-8-token-and-buffer-apis).
 
 ## 4. Options
 
@@ -75,7 +75,7 @@ Actual operation options are authoritative and freeze on preparation. See [Layou
 Add the analyzer reference from step 1 and declare a context in its own file.
 
 ```csharp
-using System.Text.Xml.Serialization;
+using CoreXml.Serialization;
 
 [XmlSerializable(typeof(Order))]
 public partial class OrderContext : XmlSerializerContext;
@@ -99,4 +99,4 @@ For options-based calls, set `XmlSerializerOptions.TypeInfoResolver` to `OrderCo
 - [Conformance & BCL Parity](CONFORMANCE.md) — XML 1.0/1.1 profiles, W3C 20130923 setup, test coverage, and intentional `System.Xml` divergences (`DIV-01`–`DIV-10`).
 - [Benchmarks Overview](BENCHMARKS.md) — cross-language PubMed, E2E HTTP/MVC/CoreWCF, companion, cryptography, and SIMD highlights.
 - [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, PublicApiAnalyzers, fuzzing runbook, and signed release provenance.
-- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `143 STX*` + `11 STXG*` diagnostics and `86` code fixes.
+- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `143 CXML*` + `11 CXMLG*` diagnostics and `86` code fixes.

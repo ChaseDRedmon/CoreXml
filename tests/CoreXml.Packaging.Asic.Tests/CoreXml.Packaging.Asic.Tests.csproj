@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CoreXml.Packaging.Asic.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreXml.Packaging.Asic/CoreXml.Packaging.Asic.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Cryptography.XAdES/CoreXml.Cryptography.XAdES.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Cryptography/CoreXml.Cryptography.csproj" />
+    <Compile Include="../CoreXml.Cryptography.XAdES.Tests/SyntheticPkiHelpers.cs" Link="SyntheticPkiHelpers.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -11,8 +11,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
-const RUNTIME: &str = "System.Text.Xml";
-const GENERATOR: &str = "System.Text.Xml.SourceGeneration";
+const RUNTIME: &str = "CoreXml";
+const GENERATOR: &str = "CoreXml.SourceGeneration";
 
 fn dir() -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -31,12 +31,12 @@ fn package(root: &Path, name: &str, configuration: &str) {
         vec![
             (format!("lib/net10.0/{name}.dll"), "net10.0"),
             (format!("lib/net11.0/{name}.dll"), "net11.0"),
-            ("analyzers/dotnet/cs/System.Text.Xml.Analyzers.dll".into(), "netstandard2.0"),
-            ("analyzers/dotnet/cs/System.Text.Xml.CodeFixes.dll".into(), "netstandard2.0"),
+            ("analyzers/dotnet/cs/CoreXml.Analyzers.dll".into(), "netstandard2.0"),
+            ("analyzers/dotnet/cs/CoreXml.CodeFixes.dll".into(), "netstandard2.0"),
         ]
     };
     let description = if name == GENERATOR {
-        "Source generator for System.Text.Xml contracts."
+        "Source generator for CoreXml contracts."
     } else {
         "XML-first serialization with cached and generated contracts."
     };
@@ -47,19 +47,19 @@ fn package(root: &Path, name: &str, configuration: &str) {
         zip.start_file(dll, SimpleFileOptions::default()).unwrap();
         zip.write_all(fixture.as_bytes()).unwrap();
     }
-    for(path,bytes)in[("README.md".into(),b"fixture readme".as_slice()),(format!("{name}.nuspec"),format!("<package xmlns=\"urn:nuget\"><metadata><id>{name}</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>{description}</description></metadata></package>").as_bytes())] {
+    for(path,bytes)in[("README.md".into(),b"fixture readme".as_slice()),(format!("{name}.nuspec"),format!("<package xmlns=\"urn:nuget\"><metadata><id>{name}</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/CoreXml\"/><description>{description}</description></metadata></package>").as_bytes())] {
         zip.start_file(path,SimpleFileOptions::default()).unwrap();zip.write_all(bytes).unwrap();
     }
     if name == RUNTIME {
         zip.start_file("DOTNET-LICENSE.txt", SimpleFileOptions::default()).unwrap();
-        zip.write_all(&fs::read(root.join("src/System.Text.Xml/DOTNET-LICENSE.txt")).unwrap()).unwrap();
+        zip.write_all(&fs::read(root.join("src/CoreXml/DOTNET-LICENSE.txt")).unwrap()).unwrap();
     }
     zip.finish().unwrap();
     for (dll, tfm) in &dlls {
         if *tfm == "netstandard2.0" {
             let file_name = Path::new(dll).file_name().unwrap();
             let built = root
-                .join("src/System.Text.Xml.CodeFixes/bin")
+                .join("src/CoreXml.CodeFixes/bin")
                 .join(configuration)
                 .join(tfm);
             fs::create_dir_all(&built).unwrap();
@@ -86,10 +86,10 @@ fn setup(pc: &str) -> PathBuf {
         (true, "assets-positive.json"),
         (false, "assets-negative.json"),
     ] {
-        let mut libraries = json!({"System.Text.Xml/0.0.0-local":{}});
+        let mut libraries = json!({"CoreXml/0.0.0-local":{}});
         if analyzer {
             libraries.as_object_mut().unwrap().insert(
-                "System.Text.Xml.SourceGeneration/0.0.0-local".into(),
+                "CoreXml.SourceGeneration/0.0.0-local".into(),
                 json!({}),
             );
         }
@@ -109,27 +109,27 @@ fn setup(pc: &str) -> PathBuf {
         ),
         (
             "PackageNamedDefaultContext",
-            "partial class PackageNamedDefaultContext {\nprotected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy.SnakeCaseLower };\n}",
+            "partial class PackageNamedDefaultContext {\nprotected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { DictionaryKeyPolicy = global::CoreXml.XmlNamingPolicy.SnakeCaseLower };\n}",
         ),
         (
             "PackageNamedMetadataContext",
-            "partial class PackageNamedMetadataContext {\nprotected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { DictionaryKeyPolicy = global::System.Text.Xml.XmlNamingPolicy.SnakeCaseLower };\n}",
+            "partial class PackageNamedMetadataContext {\nprotected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { DictionaryKeyPolicy = global::CoreXml.XmlNamingPolicy.SnakeCaseLower };\n}",
         ),
         (
             "PackageLayoutDefaultContext",
-            "partial class PackageLayoutDefaultContext {\nprotected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true };\nnew global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;\n}",
+            "partial class PackageLayoutDefaultContext {\nprotected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true };\nnew global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;\n}",
         ),
         (
             "PackageLayoutMetadataContext",
-            "partial class PackageLayoutMetadataContext {\nprotected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true };\nnew global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;\n}",
+            "partial class PackageLayoutMetadataContext {\nprotected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true };\nnew global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;\n}",
         ),
         (
             "PackageFormatDefaultContext",
-            "partial class PackageFormatDefaultContext {\nprotected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };\nnew global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;\n}",
+            "partial class PackageFormatDefaultContext {\nprotected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };\nnew global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;\n}",
         ),
         (
             "PackageFormatMetadataContext",
-            "partial class PackageFormatMetadataContext {\nprotected override global::System.Text.Xml.XmlSerializerOptions? CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };\nnew global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;\n}",
+            "partial class PackageFormatMetadataContext {\nprotected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\\t', IndentSize = 1, NewLine = \"\\r\\n\" };\nnew global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord>(\"layout\", static () => new global::PackageLayoutRecord(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {\npublic global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::PackageLayoutRecord> PackageLayoutRecord => __xmlInfo0.Value;\n}",
         ),
     ] {
         let hint: String = name.encode_utf16().map(|c| format!("{c:04X}")).collect();
@@ -137,10 +137,10 @@ fn setup(pc: &str) -> PathBuf {
     }
     let script = r#"#!/bin/sh
 if [ "$MOCK_BAD_UTF8" = 1 ]; then printf '\377'; exit 0; fi
-if [ "$MOCK_LOG_FAIL" = 1 ]; then /bin/mkdir "$MOCK_ROOT/output/pack-System.Text.Xml.log"; fi
+if [ "$MOCK_LOG_FAIL" = 1 ]; then /bin/mkdir "$MOCK_ROOT/output/pack-CoreXml.log"; fi
 case "$1" in
  pack)
-  case "$2" in *SourceGeneration.csproj) name=System.Text.Xml.SourceGeneration;; *) name=System.Text.Xml;; esac
+  case "$2" in *SourceGeneration.csproj) name=CoreXml.SourceGeneration;; *) name=CoreXml;; esac
   version=0.0.0-local
   for arg in "$@"; do case "$arg" in -p:PackageVersion=*) version="${arg#*=}";; esac; done
   printf '%s\n' "$@" >> "$MOCK_ROOT/pack-argv.txt"
@@ -164,7 +164,7 @@ case "$1" in
        printf "%s/Program.cs(%s,22): error CS0534: '%s' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)' [%s/Consumer.csproj]\n" "$directory" "$1" "$2" "$directory"
       done;;
      *)
-      printf "%s/Program.cs(5,29): error STXG005: 'MaxDepth' must be an integer constant from 1 through 1024. [%s/Consumer.csproj]\n" "$directory" "$directory"
+      printf "%s/Program.cs(5,29): error CXMLG005: 'MaxDepth' must be an integer constant from 1 through 1024. [%s/Consumer.csproj]\n" "$directory" "$directory"
       printf "%s/Program.cs(7,22): error CS0534: 'BadContext' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)' [%s/Consumer.csproj]\n" "$directory" "$directory";;
     esac
     exit 1;;
@@ -296,8 +296,8 @@ fn mock_cli_preview_version_flows_and_stale_assets_stop_dependents() {
         for role in ["consumer", "missing-analyzer", "invalid-setting"] {
             let project = Path::new(work.trim()).join(role);
             let xml = fs::read_to_string(project.join("Consumer.csproj")).unwrap();
-            assert!(xml.contains("Include=\"System.Text.Xml\" Version=\"0.1.0-preview.1\""));
-            assert_eq!(xml.contains("Include=\"System.Text.Xml.SourceGeneration\" Version=\"0.1.0-preview.1\""), role != "missing-analyzer");
+            assert!(xml.contains("Include=\"CoreXml\" Version=\"0.1.0-preview.1\""));
+            assert_eq!(xml.contains("Include=\"CoreXml.SourceGeneration\" Version=\"0.1.0-preview.1\""), role != "missing-analyzer");
             assert!(!xml.contains("0.0.0-local"));
             let hash = format!("{:x}", Sha256::digest(xml.as_bytes()));
             for phase in ["pre-restore", "post-restore"] {
@@ -308,8 +308,8 @@ fn mock_cli_preview_version_flows_and_stale_assets_stop_dependents() {
             let assets: Value = serde_json::from_slice(&fs::read(project.join("obj/project.assets.json")).unwrap()).unwrap();
             let mut keys = assets["libraries"].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
             keys.sort();
-            let mut expected = vec!["System.Text.Xml/0.1.0-preview.1".to_string()];
-            if role != "missing-analyzer" { expected.push("System.Text.Xml.SourceGeneration/0.1.0-preview.1".into()); }
+            let mut expected = vec!["CoreXml/0.1.0-preview.1".to_string()];
+            if role != "missing-analyzer" { expected.push("CoreXml.SourceGeneration/0.1.0-preview.1".into()); }
             expected.sort();
             assert_eq!(keys, expected);
         }
@@ -379,7 +379,7 @@ fn mock_cli_missing_linked_source_or_notice_stops_before_pack() {
         let output = invoke(&root, "Release", "Release", &[]);
         assert!(!output.status.success(), "accepted missing {relative}");
         assert!(!root.join("pack-argv.txt").exists());
-        assert!(!root.join("output/pack-System.Text.Xml-attempt.json").exists());
+        assert!(!root.join("output/pack-CoreXml-attempt.json").exists());
         assert!(!root.join("output/commands.json").exists());
         assert!(!root.join("output/consumer-restore-attempt.json").exists());
         assert!(!root.join("output/result.json").exists());
@@ -400,7 +400,7 @@ fn mock_cli_missing_or_wrong_core_notice_payload_stops_before_consumer() {
             "Core package MIT notice differs"
         }), "{error}");
         assert_eq!(load(&root, "commands.json").as_array().unwrap().len(), 1);
-        assert!(!root.join("output/pack-System.Text.Xml.SourceGeneration-attempt.json").exists());
+        assert!(!root.join("output/pack-CoreXml.SourceGeneration-attempt.json").exists());
         assert!(!root.join("output/consumer-restore-attempt.json").exists());
         assert!(!root.join("output/result.json").exists());
     }
@@ -409,8 +409,8 @@ fn mock_cli_missing_or_wrong_core_notice_payload_stops_before_consumer() {
 #[test]
 fn mock_cli_core_notice_must_match_both_source_notices() {
     for relative in [
-        "src/System.Text.Xml/DOTNET-LICENSE.txt",
-        "src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt",
+        "src/CoreXml/DOTNET-LICENSE.txt",
+        "src/CoreXml/Internal/Reader/DOTNET-LICENSE.txt",
     ] {
         let root = setup("Release");
         fs::write(root.join(relative), b"wrong source notice").unwrap();
@@ -419,7 +419,7 @@ fn mock_cli_core_notice_must_match_both_source_notices() {
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("Core package MIT notice differs"), "{error}");
         assert_eq!(load(&root, "commands.json").as_array().unwrap().len(), 1);
-        assert!(!root.join("output/pack-System.Text.Xml.SourceGeneration-attempt.json").exists());
+        assert!(!root.join("output/pack-CoreXml.SourceGeneration-attempt.json").exists());
         assert!(!root.join("output/consumer-restore-attempt.json").exists());
         assert!(!root.join("output/result.json").exists());
     }
@@ -608,13 +608,13 @@ fn mock_cli_invalid_utf8_keeps_raw_terminal_and_index_before_decode() {
     let result = invoke(&root, "Release", "Release", &[("MOCK_BAD_UTF8", "1")]);
     assert!(!result.status.success());
     assert_eq!(
-        fs::read(root.join("output/pack-System.Text.Xml-stdout.bin")).unwrap(),
+        fs::read(root.join("output/pack-CoreXml-stdout.bin")).unwrap(),
         vec![255]
     );
-    let terminal = load(&root, "pack-System.Text.Xml-exit.json");
+    let terminal = load(&root, "pack-CoreXml-exit.json");
     assert_eq!(terminal["exit_code"], 0);
     assert_eq!(terminal["streams_complete"], true);
     assert_eq!(load(&root, "commands.json")[0]["exit_code"], 0);
-    assert!(!root.join("output/pack-System.Text.Xml.log").exists());
+    assert!(!root.join("output/pack-CoreXml.log").exists());
     assert!(!root.join("output/result.json").exists());
 }

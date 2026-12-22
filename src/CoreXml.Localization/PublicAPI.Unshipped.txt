@@ -1,0 +1,321 @@
+#nullable enable
+CoreXml.Localization.AndroidBinaryXmlException
+CoreXml.Localization.AndroidBinaryXmlException.AndroidBinaryXmlException(uint magicHeader) -> void
+CoreXml.Localization.AndroidBinaryXmlException.MagicHeader.get -> uint
+CoreXml.Localization.AndroidResourceXmlEditor
+CoreXml.Localization.AndroidResourceXmlEditor.AddString(string! name, string! text, bool translatable = true, bool escape = true) -> CoreXml.Localization.AndroidResourceXmlEditor!
+CoreXml.Localization.AndroidResourceXmlEditor.Document.get -> CoreXml.Trivia.XmlTriviaDocument!
+CoreXml.Localization.AndroidResourceXmlEditor.EditCount.get -> int
+CoreXml.Localization.AndroidResourceXmlEditor.RemoveString(string! name) -> CoreXml.Localization.AndroidResourceXmlEditor!
+CoreXml.Localization.AndroidResourceXmlEditor.Save(System.Buffers.IBufferWriter<byte>! destination) -> void
+CoreXml.Localization.AndroidResourceXmlEditor.SetString(string! name, string! text, bool escape = true, bool? translatable = null) -> CoreXml.Localization.AndroidResourceXmlEditor!
+CoreXml.Localization.AndroidResourceXmlEditor.SetStringWithPlaceholders(string! name, string! rawInnerXml, bool? translatable = null) -> CoreXml.Localization.AndroidResourceXmlEditor!
+CoreXml.Localization.AndroidResourceXmlEditor.Strings.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.AndroidStringEntry!>!
+CoreXml.Localization.AndroidResourceXmlEditor.ToUtf8Bytes() -> byte[]!
+CoreXml.Localization.AndroidResourceXmlEditor.ToXmlString() -> string!
+CoreXml.Localization.AndroidStringEntry
+CoreXml.Localization.AndroidStringEntry.<Clone>$() -> CoreXml.Localization.AndroidStringEntry!
+CoreXml.Localization.AndroidStringEntry.AndroidStringEntry(string! Name, string! RawInnerXml, string! UnescapedText, bool Translatable, System.Collections.Generic.IReadOnlyList<CoreXml.Localization.AndroidXliffPlaceholder!>! Placeholders, CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.AndroidStringEntry.Deconstruct(out string! Name, out string! RawInnerXml, out string! UnescapedText, out bool Translatable, out System.Collections.Generic.IReadOnlyList<CoreXml.Localization.AndroidXliffPlaceholder!>! Placeholders, out CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.AndroidStringEntry.Element.get -> CoreXml.Trivia.XmlTriviaElement!
+CoreXml.Localization.AndroidStringEntry.Element.init -> void
+CoreXml.Localization.AndroidStringEntry.Equals(CoreXml.Localization.AndroidStringEntry? other) -> bool
+CoreXml.Localization.AndroidStringEntry.Name.get -> string!
+CoreXml.Localization.AndroidStringEntry.Name.init -> void
+CoreXml.Localization.AndroidStringEntry.Placeholders.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.AndroidXliffPlaceholder!>!
+CoreXml.Localization.AndroidStringEntry.Placeholders.init -> void
+CoreXml.Localization.AndroidStringEntry.RawInnerXml.get -> string!
+CoreXml.Localization.AndroidStringEntry.RawInnerXml.init -> void
+CoreXml.Localization.AndroidStringEntry.Translatable.get -> bool
+CoreXml.Localization.AndroidStringEntry.Translatable.init -> void
+CoreXml.Localization.AndroidStringEntry.UnescapedText.get -> string!
+CoreXml.Localization.AndroidStringEntry.UnescapedText.init -> void
+CoreXml.Localization.AndroidXliffPlaceholder
+CoreXml.Localization.AndroidXliffPlaceholder.<Clone>$() -> CoreXml.Localization.AndroidXliffPlaceholder!
+CoreXml.Localization.AndroidXliffPlaceholder.AndroidXliffPlaceholder(string? Id, string? Example, string! Content, string! RawXml) -> void
+CoreXml.Localization.AndroidXliffPlaceholder.Content.get -> string!
+CoreXml.Localization.AndroidXliffPlaceholder.Content.init -> void
+CoreXml.Localization.AndroidXliffPlaceholder.Deconstruct(out string? Id, out string? Example, out string! Content, out string! RawXml) -> void
+CoreXml.Localization.AndroidXliffPlaceholder.Equals(CoreXml.Localization.AndroidXliffPlaceholder? other) -> bool
+CoreXml.Localization.AndroidXliffPlaceholder.Example.get -> string?
+CoreXml.Localization.AndroidXliffPlaceholder.Example.init -> void
+CoreXml.Localization.AndroidXliffPlaceholder.Id.get -> string?
+CoreXml.Localization.AndroidXliffPlaceholder.Id.init -> void
+CoreXml.Localization.AndroidXliffPlaceholder.RawXml.get -> string!
+CoreXml.Localization.AndroidXliffPlaceholder.RawXml.init -> void
+CoreXml.Localization.ResxEntry
+CoreXml.Localization.ResxEntry.<Clone>$() -> CoreXml.Localization.ResxEntry!
+CoreXml.Localization.ResxEntry.Comment.get -> string?
+CoreXml.Localization.ResxEntry.Comment.init -> void
+CoreXml.Localization.ResxEntry.Deconstruct(out string! Name, out CoreXml.Localization.ResxEntryKind Kind, out string! Value, out string? Comment, out string? TypeName, out CoreXml.Localization.ResxFileRef? FileRef, out bool PreserveWhitespace) -> void
+CoreXml.Localization.ResxEntry.Equals(CoreXml.Localization.ResxEntry? other) -> bool
+CoreXml.Localization.ResxEntry.FileRef.get -> CoreXml.Localization.ResxFileRef?
+CoreXml.Localization.ResxEntry.FileRef.init -> void
+CoreXml.Localization.ResxEntry.Kind.get -> CoreXml.Localization.ResxEntryKind
+CoreXml.Localization.ResxEntry.Kind.init -> void
+CoreXml.Localization.ResxEntry.Name.get -> string!
+CoreXml.Localization.ResxEntry.Name.init -> void
+CoreXml.Localization.ResxEntry.PreserveWhitespace.get -> bool
+CoreXml.Localization.ResxEntry.PreserveWhitespace.init -> void
+CoreXml.Localization.ResxEntry.ResxEntry(string! Name, CoreXml.Localization.ResxEntryKind Kind, string! Value, string? Comment = null, string? TypeName = null, CoreXml.Localization.ResxFileRef? FileRef = null, bool PreserveWhitespace = true) -> void
+CoreXml.Localization.ResxEntry.TypeName.get -> string?
+CoreXml.Localization.ResxEntry.TypeName.init -> void
+CoreXml.Localization.ResxEntry.Value.get -> string!
+CoreXml.Localization.ResxEntry.Value.init -> void
+CoreXml.Localization.ResxEntryKind
+CoreXml.Localization.ResxEntryKind.FileRef = 1 -> CoreXml.Localization.ResxEntryKind
+CoreXml.Localization.ResxEntryKind.Primitive = 2 -> CoreXml.Localization.ResxEntryKind
+CoreXml.Localization.ResxEntryKind.Text = 0 -> CoreXml.Localization.ResxEntryKind
+CoreXml.Localization.ResxFileRef
+CoreXml.Localization.ResxFileRef.<Clone>$() -> CoreXml.Localization.ResxFileRef!
+CoreXml.Localization.ResxFileRef.Deconstruct(out string! RelativePath, out string? TargetType, out string? EncodingName) -> void
+CoreXml.Localization.ResxFileRef.EncodingName.get -> string?
+CoreXml.Localization.ResxFileRef.EncodingName.init -> void
+CoreXml.Localization.ResxFileRef.Equals(CoreXml.Localization.ResxFileRef? other) -> bool
+CoreXml.Localization.ResxFileRef.RelativePath.get -> string!
+CoreXml.Localization.ResxFileRef.RelativePath.init -> void
+CoreXml.Localization.ResxFileRef.ResxFileRef(string! RelativePath, string? TargetType, string? EncodingName) -> void
+CoreXml.Localization.ResxFileRef.TargetType.get -> string?
+CoreXml.Localization.ResxFileRef.TargetType.init -> void
+CoreXml.Localization.ResxReaderOptions
+CoreXml.Localization.ResxReaderOptions.AllowFileRefs.get -> bool
+CoreXml.Localization.ResxReaderOptions.AllowFileRefs.init -> void
+CoreXml.Localization.ResxReaderOptions.AllowPrimitives.get -> bool
+CoreXml.Localization.ResxReaderOptions.AllowPrimitives.init -> void
+CoreXml.Localization.ResxReaderOptions.CheckFilesystemSymlinks.get -> bool
+CoreXml.Localization.ResxReaderOptions.CheckFilesystemSymlinks.init -> void
+CoreXml.Localization.ResxReaderOptions.Equals(CoreXml.Localization.ResxReaderOptions other) -> bool
+CoreXml.Localization.ResxReaderOptions.RepositoryRoot.get -> string?
+CoreXml.Localization.ResxReaderOptions.RepositoryRoot.init -> void
+CoreXml.Localization.ResxReaderOptions.ResxReaderOptions() -> void
+CoreXml.Localization.ResxReaderOptions.XmlOptions.get -> CoreXml.Trivia.XmlTriviaOptions
+CoreXml.Localization.ResxReaderOptions.XmlOptions.init -> void
+CoreXml.Localization.ResxSafeReader
+CoreXml.Localization.ResxSafeWriter
+CoreXml.Localization.ResxSecurityException
+CoreXml.Localization.ResxSecurityException.EntryName.get -> string?
+CoreXml.Localization.ResxSecurityException.FailureKind.get -> CoreXml.Localization.ResxSecurityFailureKind
+CoreXml.Localization.ResxSecurityException.ResxSecurityException(CoreXml.Localization.ResxSecurityFailureKind failureKind, string? entryName, string? valueOrType, string! message) -> void
+CoreXml.Localization.ResxSecurityException.ValueOrType.get -> string?
+CoreXml.Localization.ResxSecurityFailureKind
+CoreXml.Localization.ResxSecurityFailureKind.DtdProhibited = 3 -> CoreXml.Localization.ResxSecurityFailureKind
+CoreXml.Localization.ResxSecurityFailureKind.InvalidHeader = 4 -> CoreXml.Localization.ResxSecurityFailureKind
+CoreXml.Localization.ResxSecurityFailureKind.MalformedEntry = 5 -> CoreXml.Localization.ResxSecurityFailureKind
+CoreXml.Localization.ResxSecurityFailureKind.UnsafeFileRefPath = 2 -> CoreXml.Localization.ResxSecurityFailureKind
+CoreXml.Localization.ResxSecurityFailureKind.UnsafeMimeType = 0 -> CoreXml.Localization.ResxSecurityFailureKind
+CoreXml.Localization.ResxSecurityFailureKind.UnsafeType = 1 -> CoreXml.Localization.ResxSecurityFailureKind
+CoreXml.Localization.Xliff12Document
+CoreXml.Localization.Xliff12Document.Document.get -> CoreXml.Trivia.XmlTriviaDocument!
+CoreXml.Localization.Xliff12Document.EditCount.get -> int
+CoreXml.Localization.Xliff12Document.Files.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff12File!>!
+CoreXml.Localization.Xliff12Document.NamespaceUri.get -> string!
+CoreXml.Localization.Xliff12Document.Save(System.Buffers.IBufferWriter<byte>! destination) -> void
+CoreXml.Localization.Xliff12Document.SetTargetRawXml(string! unitId, string! targetInnerXml, bool preserveWhitespace = false) -> CoreXml.Localization.Xliff12Document!
+CoreXml.Localization.Xliff12Document.SetTargetText(string! unitId, string! targetText, bool preserveWhitespace = false) -> CoreXml.Localization.Xliff12Document!
+CoreXml.Localization.Xliff12Document.ToUtf8Bytes() -> byte[]!
+CoreXml.Localization.Xliff12Document.ToXmlString() -> string!
+CoreXml.Localization.Xliff12File
+CoreXml.Localization.Xliff12File.<Clone>$() -> CoreXml.Localization.Xliff12File!
+CoreXml.Localization.Xliff12File.DataType.get -> string?
+CoreXml.Localization.Xliff12File.DataType.init -> void
+CoreXml.Localization.Xliff12File.Deconstruct(out string! Original, out string! SourceLanguage, out string? TargetLanguage, out string? DataType, out System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff12TransUnit!>! Units, out CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.Xliff12File.Element.get -> CoreXml.Trivia.XmlTriviaElement!
+CoreXml.Localization.Xliff12File.Element.init -> void
+CoreXml.Localization.Xliff12File.Equals(CoreXml.Localization.Xliff12File? other) -> bool
+CoreXml.Localization.Xliff12File.Original.get -> string!
+CoreXml.Localization.Xliff12File.Original.init -> void
+CoreXml.Localization.Xliff12File.SourceLanguage.get -> string!
+CoreXml.Localization.Xliff12File.SourceLanguage.init -> void
+CoreXml.Localization.Xliff12File.TargetLanguage.get -> string?
+CoreXml.Localization.Xliff12File.TargetLanguage.init -> void
+CoreXml.Localization.Xliff12File.Units.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff12TransUnit!>!
+CoreXml.Localization.Xliff12File.Units.init -> void
+CoreXml.Localization.Xliff12File.Xliff12File(string! Original, string! SourceLanguage, string? TargetLanguage, string? DataType, System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff12TransUnit!>! Units, CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.Xliff12TransUnit
+CoreXml.Localization.Xliff12TransUnit.<Clone>$() -> CoreXml.Localization.Xliff12TransUnit!
+CoreXml.Localization.Xliff12TransUnit.Approved.get -> bool
+CoreXml.Localization.Xliff12TransUnit.Approved.init -> void
+CoreXml.Localization.Xliff12TransUnit.Deconstruct(out string! Id, out string? ResName, out bool Translate, out bool Approved, out CoreXml.Localization.XliffSegmentContent! Source, out CoreXml.Localization.XliffSegmentContent? Target, out CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.Xliff12TransUnit.Element.get -> CoreXml.Trivia.XmlTriviaElement!
+CoreXml.Localization.Xliff12TransUnit.Element.init -> void
+CoreXml.Localization.Xliff12TransUnit.Equals(CoreXml.Localization.Xliff12TransUnit? other) -> bool
+CoreXml.Localization.Xliff12TransUnit.Id.get -> string!
+CoreXml.Localization.Xliff12TransUnit.Id.init -> void
+CoreXml.Localization.Xliff12TransUnit.ResName.get -> string?
+CoreXml.Localization.Xliff12TransUnit.ResName.init -> void
+CoreXml.Localization.Xliff12TransUnit.Source.get -> CoreXml.Localization.XliffSegmentContent!
+CoreXml.Localization.Xliff12TransUnit.Source.init -> void
+CoreXml.Localization.Xliff12TransUnit.Target.get -> CoreXml.Localization.XliffSegmentContent?
+CoreXml.Localization.Xliff12TransUnit.Target.init -> void
+CoreXml.Localization.Xliff12TransUnit.Translate.get -> bool
+CoreXml.Localization.Xliff12TransUnit.Translate.init -> void
+CoreXml.Localization.Xliff12TransUnit.Xliff12TransUnit(string! Id, string? ResName, bool Translate, bool Approved, CoreXml.Localization.XliffSegmentContent! Source, CoreXml.Localization.XliffSegmentContent? Target, CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.Xliff2Document
+CoreXml.Localization.Xliff2Document.Document.get -> CoreXml.Trivia.XmlTriviaDocument!
+CoreXml.Localization.Xliff2Document.EditCount.get -> int
+CoreXml.Localization.Xliff2Document.Files.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff2File!>!
+CoreXml.Localization.Xliff2Document.NamespaceUri.get -> string!
+CoreXml.Localization.Xliff2Document.Save(System.Buffers.IBufferWriter<byte>! destination) -> void
+CoreXml.Localization.Xliff2Document.SetTargetRawXml(string! unitId, string? segmentId, string! targetInnerXml, string? state = null, bool preserveWhitespace = false) -> CoreXml.Localization.Xliff2Document!
+CoreXml.Localization.Xliff2Document.SetTargetText(string! unitId, string? segmentId, string! targetText, string? state = null, bool preserveWhitespace = false) -> CoreXml.Localization.Xliff2Document!
+CoreXml.Localization.Xliff2Document.SourceLanguage.get -> string!
+CoreXml.Localization.Xliff2Document.TargetLanguage.get -> string?
+CoreXml.Localization.Xliff2Document.ToUtf8Bytes() -> byte[]!
+CoreXml.Localization.Xliff2Document.ToXmlString() -> string!
+CoreXml.Localization.Xliff2Document.Version.get -> string!
+CoreXml.Localization.Xliff2File
+CoreXml.Localization.Xliff2File.<Clone>$() -> CoreXml.Localization.Xliff2File!
+CoreXml.Localization.Xliff2File.Deconstruct(out string! Id, out string? Original, out System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff2Unit!>! Units, out CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.Xliff2File.Element.get -> CoreXml.Trivia.XmlTriviaElement!
+CoreXml.Localization.Xliff2File.Element.init -> void
+CoreXml.Localization.Xliff2File.Equals(CoreXml.Localization.Xliff2File? other) -> bool
+CoreXml.Localization.Xliff2File.Id.get -> string!
+CoreXml.Localization.Xliff2File.Id.init -> void
+CoreXml.Localization.Xliff2File.Original.get -> string?
+CoreXml.Localization.Xliff2File.Original.init -> void
+CoreXml.Localization.Xliff2File.Units.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff2Unit!>!
+CoreXml.Localization.Xliff2File.Units.init -> void
+CoreXml.Localization.Xliff2File.Xliff2File(string! Id, string? Original, System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff2Unit!>! Units, CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.Xliff2Segment
+CoreXml.Localization.Xliff2Segment.<Clone>$() -> CoreXml.Localization.Xliff2Segment!
+CoreXml.Localization.Xliff2Segment.Deconstruct(out string? Id, out string? State, out CoreXml.Localization.XliffSegmentContent! Source, out CoreXml.Localization.XliffSegmentContent? Target, out CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.Xliff2Segment.Element.get -> CoreXml.Trivia.XmlTriviaElement!
+CoreXml.Localization.Xliff2Segment.Element.init -> void
+CoreXml.Localization.Xliff2Segment.Equals(CoreXml.Localization.Xliff2Segment? other) -> bool
+CoreXml.Localization.Xliff2Segment.Id.get -> string?
+CoreXml.Localization.Xliff2Segment.Id.init -> void
+CoreXml.Localization.Xliff2Segment.Source.get -> CoreXml.Localization.XliffSegmentContent!
+CoreXml.Localization.Xliff2Segment.Source.init -> void
+CoreXml.Localization.Xliff2Segment.State.get -> string?
+CoreXml.Localization.Xliff2Segment.State.init -> void
+CoreXml.Localization.Xliff2Segment.Target.get -> CoreXml.Localization.XliffSegmentContent?
+CoreXml.Localization.Xliff2Segment.Target.init -> void
+CoreXml.Localization.Xliff2Segment.Xliff2Segment(string? Id, string? State, CoreXml.Localization.XliffSegmentContent! Source, CoreXml.Localization.XliffSegmentContent? Target, CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.Xliff2Unit
+CoreXml.Localization.Xliff2Unit.<Clone>$() -> CoreXml.Localization.Xliff2Unit!
+CoreXml.Localization.Xliff2Unit.Deconstruct(out string! Id, out string? Name, out System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff2Segment!>! Segments, out CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.Xliff2Unit.Element.get -> CoreXml.Trivia.XmlTriviaElement!
+CoreXml.Localization.Xliff2Unit.Element.init -> void
+CoreXml.Localization.Xliff2Unit.Equals(CoreXml.Localization.Xliff2Unit? other) -> bool
+CoreXml.Localization.Xliff2Unit.Id.get -> string!
+CoreXml.Localization.Xliff2Unit.Id.init -> void
+CoreXml.Localization.Xliff2Unit.Name.get -> string?
+CoreXml.Localization.Xliff2Unit.Name.init -> void
+CoreXml.Localization.Xliff2Unit.Segments.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff2Segment!>!
+CoreXml.Localization.Xliff2Unit.Segments.init -> void
+CoreXml.Localization.Xliff2Unit.Xliff2Unit(string! Id, string? Name, System.Collections.Generic.IReadOnlyList<CoreXml.Localization.Xliff2Segment!>! Segments, CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.XliffInlineCode
+CoreXml.Localization.XliffInlineCode.<Clone>$() -> CoreXml.Localization.XliffInlineCode!
+CoreXml.Localization.XliffInlineCode.CodeType.get -> string?
+CoreXml.Localization.XliffInlineCode.CodeType.init -> void
+CoreXml.Localization.XliffInlineCode.Deconstruct(out string! Name, out string? Id, out string? CodeType, out string! RawXml, out int Depth) -> void
+CoreXml.Localization.XliffInlineCode.Depth.get -> int
+CoreXml.Localization.XliffInlineCode.Depth.init -> void
+CoreXml.Localization.XliffInlineCode.Equals(CoreXml.Localization.XliffInlineCode? other) -> bool
+CoreXml.Localization.XliffInlineCode.Id.get -> string?
+CoreXml.Localization.XliffInlineCode.Id.init -> void
+CoreXml.Localization.XliffInlineCode.Name.get -> string!
+CoreXml.Localization.XliffInlineCode.Name.init -> void
+CoreXml.Localization.XliffInlineCode.RawXml.get -> string!
+CoreXml.Localization.XliffInlineCode.RawXml.init -> void
+CoreXml.Localization.XliffInlineCode.XliffInlineCode(string! Name, string? Id, string? CodeType, string! RawXml, int Depth) -> void
+CoreXml.Localization.XliffSegmentContent
+CoreXml.Localization.XliffSegmentContent.<Clone>$() -> CoreXml.Localization.XliffSegmentContent!
+CoreXml.Localization.XliffSegmentContent.Deconstruct(out string! PlainText, out string! RawInnerXml, out bool PreserveWhitespace, out System.Collections.Generic.IReadOnlyList<CoreXml.Localization.XliffInlineCode!>! InlineCodes, out CoreXml.Trivia.XmlTriviaElement! Element) -> void
+CoreXml.Localization.XliffSegmentContent.Element.get -> CoreXml.Trivia.XmlTriviaElement!
+CoreXml.Localization.XliffSegmentContent.Element.init -> void
+CoreXml.Localization.XliffSegmentContent.Equals(CoreXml.Localization.XliffSegmentContent? other) -> bool
+CoreXml.Localization.XliffSegmentContent.InlineCodes.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.XliffInlineCode!>!
+CoreXml.Localization.XliffSegmentContent.InlineCodes.init -> void
+CoreXml.Localization.XliffSegmentContent.PlainText.get -> string!
+CoreXml.Localization.XliffSegmentContent.PlainText.init -> void
+CoreXml.Localization.XliffSegmentContent.PreserveWhitespace.get -> bool
+CoreXml.Localization.XliffSegmentContent.PreserveWhitespace.init -> void
+CoreXml.Localization.XliffSegmentContent.RawInnerXml.get -> string!
+CoreXml.Localization.XliffSegmentContent.RawInnerXml.init -> void
+CoreXml.Localization.XliffSegmentContent.XliffSegmentContent(string! PlainText, string! RawInnerXml, bool PreserveWhitespace, System.Collections.Generic.IReadOnlyList<CoreXml.Localization.XliffInlineCode!>! InlineCodes, CoreXml.Trivia.XmlTriviaElement! Element) -> void
+const CoreXml.Localization.AndroidBinaryXmlException.AxmlMagicHeader = 524291 -> uint
+const CoreXml.Localization.AndroidResourceXmlEditor.AndroidNamespace = "http://schemas.android.com/apk/res/android" -> string!
+const CoreXml.Localization.AndroidResourceXmlEditor.ResAutoNamespace = "http://schemas.android.com/apk/res-auto" -> string!
+const CoreXml.Localization.AndroidResourceXmlEditor.ToolsNamespace = "http://schemas.android.com/tools" -> string!
+const CoreXml.Localization.AndroidResourceXmlEditor.XliffNamespace = "urn:oasis:names:tc:xliff:document:1.2" -> string!
+const CoreXml.Localization.Xliff12Document.Xliff12Namespace = "urn:oasis:names:tc:xliff:document:1.2" -> string!
+const CoreXml.Localization.Xliff2Document.Xliff20Namespace = "urn:oasis:names:tc:xliff:document:2.0" -> string!
+override CoreXml.Localization.AndroidStringEntry.Equals(object? obj) -> bool
+override CoreXml.Localization.AndroidStringEntry.GetHashCode() -> int
+override CoreXml.Localization.AndroidStringEntry.ToString() -> string!
+override CoreXml.Localization.AndroidXliffPlaceholder.Equals(object? obj) -> bool
+override CoreXml.Localization.AndroidXliffPlaceholder.GetHashCode() -> int
+override CoreXml.Localization.AndroidXliffPlaceholder.ToString() -> string!
+override CoreXml.Localization.ResxEntry.Equals(object? obj) -> bool
+override CoreXml.Localization.ResxEntry.GetHashCode() -> int
+override CoreXml.Localization.ResxEntry.ToString() -> string!
+override CoreXml.Localization.ResxFileRef.Equals(object? obj) -> bool
+override CoreXml.Localization.ResxFileRef.GetHashCode() -> int
+override CoreXml.Localization.ResxFileRef.ToString() -> string!
+override CoreXml.Localization.ResxReaderOptions.GetHashCode() -> int
+override CoreXml.Localization.Xliff12File.Equals(object? obj) -> bool
+override CoreXml.Localization.Xliff12File.GetHashCode() -> int
+override CoreXml.Localization.Xliff12File.ToString() -> string!
+override CoreXml.Localization.Xliff12TransUnit.Equals(object? obj) -> bool
+override CoreXml.Localization.Xliff12TransUnit.GetHashCode() -> int
+override CoreXml.Localization.Xliff12TransUnit.ToString() -> string!
+override CoreXml.Localization.Xliff2File.Equals(object? obj) -> bool
+override CoreXml.Localization.Xliff2File.GetHashCode() -> int
+override CoreXml.Localization.Xliff2File.ToString() -> string!
+override CoreXml.Localization.Xliff2Segment.Equals(object? obj) -> bool
+override CoreXml.Localization.Xliff2Segment.GetHashCode() -> int
+override CoreXml.Localization.Xliff2Segment.ToString() -> string!
+override CoreXml.Localization.Xliff2Unit.Equals(object? obj) -> bool
+override CoreXml.Localization.Xliff2Unit.GetHashCode() -> int
+override CoreXml.Localization.Xliff2Unit.ToString() -> string!
+override CoreXml.Localization.XliffInlineCode.Equals(object? obj) -> bool
+override CoreXml.Localization.XliffInlineCode.GetHashCode() -> int
+override CoreXml.Localization.XliffInlineCode.ToString() -> string!
+override CoreXml.Localization.XliffSegmentContent.Equals(object? obj) -> bool
+override CoreXml.Localization.XliffSegmentContent.GetHashCode() -> int
+override CoreXml.Localization.XliffSegmentContent.ToString() -> string!
+static CoreXml.Localization.AndroidResourceXmlEditor.EscapeAndroidString(string! text) -> string!
+static CoreXml.Localization.AndroidResourceXmlEditor.GetAttributesByPrefix(CoreXml.Trivia.XmlTriviaElement! element, string! prefix) -> System.Collections.Generic.IReadOnlyList<CoreXml.Trivia.XmlTriviaAttribute!>!
+static CoreXml.Localization.AndroidResourceXmlEditor.Parse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Trivia.XmlTriviaOptions options = default(CoreXml.Trivia.XmlTriviaOptions)) -> CoreXml.Localization.AndroidResourceXmlEditor!
+static CoreXml.Localization.AndroidResourceXmlEditor.Parse(string! xml, CoreXml.Trivia.XmlTriviaOptions options = default(CoreXml.Trivia.XmlTriviaOptions)) -> CoreXml.Localization.AndroidResourceXmlEditor!
+static CoreXml.Localization.AndroidResourceXmlEditor.RejectBinaryAxml(System.ReadOnlySpan<byte> data) -> void
+static CoreXml.Localization.AndroidResourceXmlEditor.UnescapeAndroidString(string! raw) -> string!
+static CoreXml.Localization.AndroidStringEntry.operator !=(CoreXml.Localization.AndroidStringEntry? left, CoreXml.Localization.AndroidStringEntry? right) -> bool
+static CoreXml.Localization.AndroidStringEntry.operator ==(CoreXml.Localization.AndroidStringEntry? left, CoreXml.Localization.AndroidStringEntry? right) -> bool
+static CoreXml.Localization.AndroidXliffPlaceholder.operator !=(CoreXml.Localization.AndroidXliffPlaceholder? left, CoreXml.Localization.AndroidXliffPlaceholder? right) -> bool
+static CoreXml.Localization.AndroidXliffPlaceholder.operator ==(CoreXml.Localization.AndroidXliffPlaceholder? left, CoreXml.Localization.AndroidXliffPlaceholder? right) -> bool
+static CoreXml.Localization.ResxEntry.operator !=(CoreXml.Localization.ResxEntry? left, CoreXml.Localization.ResxEntry? right) -> bool
+static CoreXml.Localization.ResxEntry.operator ==(CoreXml.Localization.ResxEntry? left, CoreXml.Localization.ResxEntry? right) -> bool
+static CoreXml.Localization.ResxFileRef.operator !=(CoreXml.Localization.ResxFileRef? left, CoreXml.Localization.ResxFileRef? right) -> bool
+static CoreXml.Localization.ResxFileRef.operator ==(CoreXml.Localization.ResxFileRef? left, CoreXml.Localization.ResxFileRef? right) -> bool
+static CoreXml.Localization.ResxReaderOptions.operator !=(CoreXml.Localization.ResxReaderOptions left, CoreXml.Localization.ResxReaderOptions right) -> bool
+static CoreXml.Localization.ResxReaderOptions.operator ==(CoreXml.Localization.ResxReaderOptions left, CoreXml.Localization.ResxReaderOptions right) -> bool
+static CoreXml.Localization.ResxSafeReader.EnsureSafeMimeType(string? entryName, string? mimeType) -> void
+static CoreXml.Localization.ResxSafeReader.ParseAndValidateFileRef(string? entryName, string! rawValue, string? repositoryRoot = null, bool checkFilesystemSymlinks = true) -> CoreXml.Localization.ResxFileRef!
+static CoreXml.Localization.ResxSafeReader.Read(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Localization.ResxReaderOptions options = default(CoreXml.Localization.ResxReaderOptions)) -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.ResxEntry!>!
+static CoreXml.Localization.ResxSafeReader.Read(string! xml, CoreXml.Localization.ResxReaderOptions options = default(CoreXml.Localization.ResxReaderOptions)) -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.ResxEntry!>!
+static CoreXml.Localization.ResxSafeReader.ReadDocument(CoreXml.Trivia.XmlTriviaDocument! document, CoreXml.Localization.ResxReaderOptions options = default(CoreXml.Localization.ResxReaderOptions)) -> System.Collections.Generic.IReadOnlyList<CoreXml.Localization.ResxEntry!>!
+static CoreXml.Localization.ResxSafeWriter.UpdateEntryMinimalDiff(System.ReadOnlySpan<byte> existingUtf8Resx, string! name, string! value, string? comment = null, CoreXml.Localization.ResxReaderOptions options = default(CoreXml.Localization.ResxReaderOptions)) -> byte[]!
+static CoreXml.Localization.ResxSafeWriter.Write(System.Buffers.IBufferWriter<byte>! destination, System.Collections.Generic.IEnumerable<CoreXml.Localization.ResxEntry!>! entries, string? repositoryRoot = null, bool checkFilesystemSymlinks = true) -> void
+static CoreXml.Localization.ResxSafeWriter.WriteToUtf8Bytes(System.Collections.Generic.IEnumerable<CoreXml.Localization.ResxEntry!>! entries, string? repositoryRoot = null, bool checkFilesystemSymlinks = true) -> byte[]!
+static CoreXml.Localization.Xliff12Document.Parse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Trivia.XmlTriviaOptions options = default(CoreXml.Trivia.XmlTriviaOptions)) -> CoreXml.Localization.Xliff12Document!
+static CoreXml.Localization.Xliff12Document.Parse(string! xml, CoreXml.Trivia.XmlTriviaOptions options = default(CoreXml.Trivia.XmlTriviaOptions)) -> CoreXml.Localization.Xliff12Document!
+static CoreXml.Localization.Xliff12File.operator !=(CoreXml.Localization.Xliff12File? left, CoreXml.Localization.Xliff12File? right) -> bool
+static CoreXml.Localization.Xliff12File.operator ==(CoreXml.Localization.Xliff12File? left, CoreXml.Localization.Xliff12File? right) -> bool
+static CoreXml.Localization.Xliff12TransUnit.operator !=(CoreXml.Localization.Xliff12TransUnit? left, CoreXml.Localization.Xliff12TransUnit? right) -> bool
+static CoreXml.Localization.Xliff12TransUnit.operator ==(CoreXml.Localization.Xliff12TransUnit? left, CoreXml.Localization.Xliff12TransUnit? right) -> bool
+static CoreXml.Localization.Xliff2Document.Parse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Trivia.XmlTriviaOptions options = default(CoreXml.Trivia.XmlTriviaOptions)) -> CoreXml.Localization.Xliff2Document!
+static CoreXml.Localization.Xliff2Document.Parse(string! xml, CoreXml.Trivia.XmlTriviaOptions options = default(CoreXml.Trivia.XmlTriviaOptions)) -> CoreXml.Localization.Xliff2Document!
+static CoreXml.Localization.Xliff2File.operator !=(CoreXml.Localization.Xliff2File? left, CoreXml.Localization.Xliff2File? right) -> bool
+static CoreXml.Localization.Xliff2File.operator ==(CoreXml.Localization.Xliff2File? left, CoreXml.Localization.Xliff2File? right) -> bool
+static CoreXml.Localization.Xliff2Segment.operator !=(CoreXml.Localization.Xliff2Segment? left, CoreXml.Localization.Xliff2Segment? right) -> bool
+static CoreXml.Localization.Xliff2Segment.operator ==(CoreXml.Localization.Xliff2Segment? left, CoreXml.Localization.Xliff2Segment? right) -> bool
+static CoreXml.Localization.Xliff2Unit.operator !=(CoreXml.Localization.Xliff2Unit? left, CoreXml.Localization.Xliff2Unit? right) -> bool
+static CoreXml.Localization.Xliff2Unit.operator ==(CoreXml.Localization.Xliff2Unit? left, CoreXml.Localization.Xliff2Unit? right) -> bool
+static CoreXml.Localization.XliffInlineCode.operator !=(CoreXml.Localization.XliffInlineCode? left, CoreXml.Localization.XliffInlineCode? right) -> bool
+static CoreXml.Localization.XliffInlineCode.operator ==(CoreXml.Localization.XliffInlineCode? left, CoreXml.Localization.XliffInlineCode? right) -> bool
+static CoreXml.Localization.XliffSegmentContent.operator !=(CoreXml.Localization.XliffSegmentContent? left, CoreXml.Localization.XliffSegmentContent? right) -> bool
+static CoreXml.Localization.XliffSegmentContent.operator ==(CoreXml.Localization.XliffSegmentContent? left, CoreXml.Localization.XliffSegmentContent? right) -> bool
+~override CoreXml.Localization.ResxReaderOptions.Equals(object obj) -> bool
+~override CoreXml.Localization.ResxReaderOptions.ToString() -> string

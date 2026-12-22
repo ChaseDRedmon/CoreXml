@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Offline-first, NativeAOT-compatible ETSI EN 319 162-1 ASiC-S and ASiC-E signed container writer and verifier built on CoreXml.Packaging.Zip and CoreXml.Cryptography.XAdES.</Description>
+    <PackageTags>xml;asic;asic-s;asic-e;xades;zip;signature;etsi;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CoreXml.Packaging.Asic.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj" />
+    <ProjectReference Include="../CoreXml.Cryptography/CoreXml.Cryptography.csproj" />
+    <ProjectReference Include="../CoreXml.Cryptography.XAdES/CoreXml.Cryptography.XAdES.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

@@ -50,7 +50,7 @@ fn package_launch_failure_retains_none_kinds_without_second_command() {
         .unwrap();
     assert!(!result.status.success());
     let exit: Value =
-        serde_json::from_slice(&fs::read(output.join("pack-System.Text.Xml-exit.json")).unwrap())
+        serde_json::from_slice(&fs::read(output.join("pack-CoreXml-exit.json")).unwrap())
             .unwrap();
     assert!(exit["exit_code"].is_null());
     assert_eq!(exit["stdout_kind"], "NoneType");
@@ -61,7 +61,7 @@ fn package_launch_failure_retains_none_kinds_without_second_command() {
     assert_eq!(commands[0]["exception"], exit["exception"]);
     assert!(
         !output
-            .join("pack-System.Text.Xml.SourceGeneration-attempt.json")
+            .join("pack-CoreXml.SourceGeneration-attempt.json")
             .exists()
     );
     assert!(!output.join("result.json").exists());
@@ -73,7 +73,7 @@ fn package_derived_log_failure_does_not_destroy_terminal_receipt() {
     fs::create_dir(&root).unwrap();
     common::package_inputs(&root, "Release");
     let output = root.join("result");
-    fs::write(root.join("dotnet"),"#!/bin/sh\n/bin/mkdir \"$MOCK_OUTPUT/pack-System.Text.Xml.log\"\nprintf 'stdout\\r\\n'\nprintf stderr >&2\n").unwrap();
+    fs::write(root.join("dotnet"),"#!/bin/sh\n/bin/mkdir \"$MOCK_OUTPUT/pack-CoreXml.log\"\nprintf 'stdout\\r\\n'\nprintf stderr >&2\n").unwrap();
     fs::set_permissions(root.join("dotnet"), fs::Permissions::from_mode(0o755)).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_stx-workflow"))
         .args(["--root", root.to_str().unwrap(), "verify-packages", output.to_str().unwrap()])
@@ -83,15 +83,15 @@ fn package_derived_log_failure_does_not_destroy_terminal_receipt() {
         .unwrap();
     assert!(!result.status.success());
     assert_eq!(
-        fs::read(output.join("pack-System.Text.Xml-stdout.bin")).unwrap(),
+        fs::read(output.join("pack-CoreXml-stdout.bin")).unwrap(),
         b"stdout\r\n"
     );
     assert_eq!(
-        fs::read(output.join("pack-System.Text.Xml-stderr.bin")).unwrap(),
+        fs::read(output.join("pack-CoreXml-stderr.bin")).unwrap(),
         b"stderr"
     );
     let terminal: Value =
-        serde_json::from_slice(&fs::read(output.join("pack-System.Text.Xml-exit.json")).unwrap())
+        serde_json::from_slice(&fs::read(output.join("pack-CoreXml-exit.json")).unwrap())
             .unwrap();
     let commands: Value =
         serde_json::from_slice(&fs::read(output.join("commands.json")).unwrap()).unwrap();

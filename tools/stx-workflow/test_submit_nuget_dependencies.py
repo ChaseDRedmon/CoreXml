@@ -184,13 +184,13 @@ class SubmitNuGetDependenciesTests(unittest.TestCase):
         )
         self.assertGreater(len(snap["manifests"]), 100)
 
-        corewcf_manifest = snap["manifests"]["src/System.Text.Xml.CoreWCF/packages.lock.json"]["resolved"]
+        corewcf_manifest = snap["manifests"]["src/CoreXml.CoreWCF/packages.lock.json"]["resolved"]
         self.assertEqual(corewcf_manifest["pkg:nuget/CoreWCF.Primitives@1.9.2"]["scope"], "runtime")
         self.assertEqual(corewcf_manifest["pkg:nuget/CoreWCF.Primitives@1.9.2"]["relationship"], "direct")
         self.assertGreater(len(corewcf_manifest["pkg:nuget/CoreWCF.Primitives@1.9.2"]["dependencies"]), 0)
         self.assertTrue(any(v["relationship"] == "indirect" and v["scope"] == "runtime" for v in corewcf_manifest.values()))
 
-        sec_manifest = snap["manifests"]["src/System.Text.Xml.CoreWCF.Security/packages.lock.json"]["resolved"]
+        sec_manifest = snap["manifests"]["src/CoreXml.CoreWCF.Security/packages.lock.json"]["resolved"]
         self.assertEqual(sec_manifest["pkg:nuget/Microsoft.IdentityModel.Tokens.Saml@8.25.0"]["scope"], "runtime")
         self.assertGreater(len(sec_manifest["pkg:nuget/Microsoft.IdentityModel.Tokens.Saml@8.25.0"]["dependencies"]), 0)
 

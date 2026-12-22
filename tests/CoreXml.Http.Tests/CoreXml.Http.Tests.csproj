@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CoreXml.Http.Tests</RootNamespace>
+    <AssemblyName>CoreXml.Http.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Http/CoreXml.Http.csproj" />
+    <ProjectReference Include="../../src/CoreXml.AspNetCore/CoreXml.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

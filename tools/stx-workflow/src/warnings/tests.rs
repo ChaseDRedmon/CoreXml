@@ -20,8 +20,8 @@ fn arguments(root: &Path) -> Vec<String> {
     for (flag, name) in [
         ("--dotnet-root", "dotnet"),
         ("--illink-analyzer", "ILLink.RoslynAnalyzer.dll"),
-        ("--core", "System.Text.Xml.dll"),
-        ("--generator", "System.Text.Xml.SourceGeneration.dll"),
+        ("--core", "CoreXml.dll"),
+        ("--generator", "CoreXml.SourceGeneration.dll"),
         ("--jq", "jq"),
     ] {
         let path = inputs.join(name);
@@ -185,7 +185,7 @@ fn compiler_response_and_environment_keep_the_three_roles_distinct() {
         if role == "positive" { expected.push(format!("-analyzer:\"{}\"", o.generator.display())); }
         assert_eq!(analyzers, expected);
         let source = if role == "positive" { "PositiveConsumer.cs" } else { "NegativeConsumer.cs" };
-        let expected_source = format!("\"{}/tests/System.Text.Xml.WarningConsumers/{source}\"", root.display());
+        let expected_source = format!("\"{}/tests/CoreXml.WarningConsumers/{source}\"", root.display());
         assert_eq!(lines.last().copied(), Some(expected_source.as_str()));
         let expectation: Value = serde_json::from_slice(&fs::read(dir.join("expectation.json")).unwrap()).unwrap();
         assert_eq!(expectation["compiler_exit"], if role == "current" { 1 } else { 0 });
@@ -270,10 +270,10 @@ fn checker_exit_policy_is_not_compiler_or_diagnostic_acceptance() {
         assert_eq!(&command[2..checker], allowlist.as_slice());
         assert_eq!(&command[checker + 1..], &[
             json!("-e"), json!("--slurpfile"), json!("expected"),
-            json!(root.join("tests/System.Text.Xml.WarningConsumers/expected.json")),
+            json!(root.join("tests/CoreXml.WarningConsumers/expected.json")),
             json!("--arg"), json!("role"), json!("current"), json!("--arg"), json!("uri"),
             json!(format!("file://{}/source%20space%23%E9%9B%AA.cs", root.display())),
-            json!("-f"), json!(root.join("tests/System.Text.Xml.WarningConsumers/check-consumer.jq")), json!(sarif),
+            json!("-f"), json!(root.join("tests/CoreXml.WarningConsumers/check-consumer.jq")), json!(sarif),
         ]);
         assert_eq!(attempt["automatic_retry"], false);
     }

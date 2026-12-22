@@ -1,5 +1,5 @@
 using CoreWCF;
-using System.Text.Xml.CoreWCF;
+using CoreXml.CoreWCF;
 
 namespace Literal;
 
@@ -17,12 +17,12 @@ public interface IStock
 [ServiceContract(Name = "Dispatch", Namespace = Names.Service), XmlSerializerFormat(SupportFaults = true)]
 public interface IReflection
 {
-    [UseSystemTextXml]
+    [UseCoreXml]
     [OperationContract(Action = Names.Service + "/Submit", ReplyAction = Names.Service + "/SubmitResponse")]
     [FaultContract(typeof(Problem), Name = "Problem", Namespace = Names.Error, Action = Names.Service + "/Problem")]
     Confirmation Submit(Submission request);
 
-    [UseSystemTextXml]
+    [UseCoreXml]
     [OperationContract(Action = Names.Service + "/Review", ReplyAction = Names.Service + "/Reviewed")]
     BareResponse Review(BareRequest request);
 }
@@ -30,12 +30,12 @@ public interface IReflection
 [ServiceContract(Name = "Dispatch", Namespace = Names.Service), XmlSerializerFormat(SupportFaults = true)]
 public interface IGenerated
 {
-    [UseSystemTextXml(typeof(ExportContext))]
+    [UseCoreXml(typeof(ExportContext))]
     [OperationContract(Action = Names.Service + "/Submit", ReplyAction = Names.Service + "/SubmitResponse")]
     [FaultContract(typeof(Problem), Name = "Problem", Namespace = Names.Error, Action = Names.Service + "/Problem")]
     Confirmation Submit(Submission request);
 
-    [UseSystemTextXml(typeof(ExportContext))]
+    [UseCoreXml(typeof(ExportContext))]
     [OperationContract(Action = Names.Service + "/Review", ReplyAction = Names.Service + "/Reviewed")]
     BareResponse Review(BareRequest request);
 }

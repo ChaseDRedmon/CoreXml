@@ -1,6 +1,6 @@
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
-using System.Text.Xml.DocumentBenchmarks;
+using CoreXml.DocumentBenchmarks;
 using CoreWCF;
 using CoreWCF.Channels;
 using Microsoft.AspNetCore.WebUtilities;

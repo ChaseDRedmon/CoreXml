@@ -21,10 +21,10 @@ jobs:
             11.0.101
       - name: Restore locked NuGet solutions and verify lock files
         run: |
-          dotnet restore System.Text.Xml.slnx
-          dotnet restore System.Text.Xml.CoreWCF.slnx
-          dotnet restore System.Text.Xml.Benchmarks.slnx
-          dotnet restore tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj
+          dotnet restore CoreXml.slnx
+          dotnet restore CoreXml.CoreWCF.slnx
+          dotnet restore CoreXml.Benchmarks.slnx
+          dotnet restore tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj
       - name: Submit NuGet dependency graph snapshot from packages.lock.json
         env:
           GH_TOKEN: ${{ github.token }}

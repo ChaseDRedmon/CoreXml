@@ -1,8 +1,8 @@
 **/bin/
 **/obj/
 BenchmarkDotNet.Artifacts/
-/benchmarks/System.Text.Xml.Benchmarks/.bdn/
-/benchmarks/System.Text.Xml.Json.Benchmarks/.bdn/
+/benchmarks/CoreXml.Benchmarks/.bdn/
+/benchmarks/CoreXml.Json.Benchmarks/.bdn/
 .vs/
 .idea/
 .serena/

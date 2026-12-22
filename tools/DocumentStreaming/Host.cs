@@ -1,6 +1,6 @@
 using System.Net;
-using System.Text.Xml.CoreWCF;
-using System.Text.Xml.Healthcare.Contracts.Tefca;
+using CoreXml.CoreWCF;
+using CoreXml.Healthcare.Contracts.Tefca;
 using CoreWCF;
 using CoreWCF.Configuration;
 
@@ -19,11 +19,11 @@ public interface IStock
 [ServiceContract(Name = "Transfer", Namespace = Names.Service), XmlSerializerFormat]
 public interface IReflection
 {
-    [UseSystemTextXml]
+    [UseCoreXml]
     [OperationContract(Action = Names.Upload, ReplyAction = Names.Upload + "Response")]
     Task<string> Upload(Stream content);
 
-    [UseSystemTextXml]
+    [UseCoreXml]
     [OperationContract(Action = Names.Download, ReplyAction = Names.Download + "Response")]
     Stream Download();
 }
@@ -31,11 +31,11 @@ public interface IReflection
 [ServiceContract(Name = "Transfer", Namespace = Names.Service), XmlSerializerFormat]
 public interface IGenerated
 {
-    [UseSystemTextXml(typeof(TefcaXmlContext))]
+    [UseCoreXml(typeof(TefcaXmlContext))]
     [OperationContract(Action = Names.Upload, ReplyAction = Names.Upload + "Response")]
     Task<string> Upload(Stream content);
 
-    [UseSystemTextXml(typeof(TefcaXmlContext))]
+    [UseCoreXml(typeof(TefcaXmlContext))]
     [OperationContract(Action = Names.Download, ReplyAction = Names.Download + "Response")]
     Stream Download();
 }

@@ -1,8 +1,8 @@
 # Reusable local workflows
 
 > **Current status (`main`):** Built with Rust `1.93+` alongside `.NET` SDK `11.0.101` (`global.json`). Note two scope boundaries for the Rust subcommands below:
-> - `verify-packages` covers the legacy 2-package (`System.Text.Xml` + `System.Text.Xml.SourceGeneration`) check; full **14-package** verification across `net10.0` and `net11.0` runs via `tests/System.Text.Xml.PublishSmoke/verify_packages.py`.
-> - `tests/System.Text.Xml.WarningConsumers/` has since expanded to **126 serializer routes + 6 reflection acquisitions = 132 sites** (`expected.json` `current: 132`); the subsections below preserve the earlier epoch notes (`46+6=52` / `104` diagnostics).
+> - `verify-packages` covers the legacy 2-package (`CoreXml` + `CoreXml.SourceGeneration`) check; full **14-package** verification across `net10.0` and `net11.0` runs via `tests/CoreXml.PublishSmoke/verify_packages.py`.
+> - `tests/CoreXml.WarningConsumers/` has since expanded to **126 serializer routes + 6 reflection acquisitions = 132 sites** (`expected.json` `current: 132`); the subsections below preserve the earlier epoch notes (`46+6=52` / `104` diagnostics).
 
 ## Additive async warning migration
 
@@ -53,7 +53,7 @@ preparation commands, not commands run by `verify-packages`:
 
 ```sh
 set -e
-for name in System.Text.Xml System.Text.Xml.SourceGeneration; do
+for name in CoreXml CoreXml.SourceGeneration; do
   rtk proxy dotnet restore "src/$name/$name.csproj" --configfile "$NUGET_CONFIG" -p:Configuration=Release \
     -p:NuGetAudit=false -p:DisableImplicitLibraryPacksFolder=true -p:DisableImplicitNuGetFallbackFolder=true \
     -p:Version=0.1.0-preview.1 -p:PackageVersion=0.1.0-preview.1
@@ -72,13 +72,13 @@ inputs and actual selected assembly metadata separately: pack cannot repair an o
 DLL's version. Existing payload equality, pins and package checks do **not** prove that an old
 compiled DLL was built with the requested version.
 
-The private local feed must contain `System.Text.Xml.0.1.0-preview.1.nupkg` and
-`System.Text.Xml.SourceGeneration.0.1.0-preview.1.nupkg`. The verifier checks each actual
+The private local feed must contain `CoreXml.0.1.0-preview.1.nupkg` and
+`CoreXml.SourceGeneration.0.1.0-preview.1.nupkg`. The verifier checks each actual
 nuspec for exactly one matching `id` and one matching `version`, including when the option is
 omitted; filenames alone are insufficient. It retains README/description/repository/no-dependency,
 layout, selected build DLL/PDB pins and packaged DLL byte checks. Consumer PackageReferences use the same selected
-version, and `project.assets.json` library keys must be exactly `System.Text.Xml/0.1.0-preview.1`
-and, only for analyzer consumers, `System.Text.Xml.SourceGeneration/0.1.0-preview.1`.
+version, and `project.assets.json` library keys must be exactly `CoreXml/0.1.0-preview.1`
+and, only for analyzer consumers, `CoreXml.SourceGeneration/0.1.0-preview.1`.
 Stale `0.0.0-local` keys or extra libraries reject; restore sources must be the private feed only.
 This is local unsigned preview verification, not public-feed publication or release approval.
 Project distribution licensing, signing and publication authorization remain separate holds.
@@ -94,7 +94,7 @@ package capture supplies environment overrides, not `env_clear` or a sandbox.
 
 Each intended negative must exit **1** with complete, separately parsed UTF-8 LF streams. The
 missing-analyzer fixture requires all seven exact CS0534 context causes; invalid-setting requires
-both the MaxDepth STXG005 and BadContext CS0534 causes. Every error record must match the pinned
+both the MaxDepth CXMLG005 and BadContext CS0534 causes. Every error record must match the pinned
 fixture's complete message, source, project, line and column. ID tokens, arbitrary nonzero exits,
 missing/extra/codeless/unparsed errors and duplicate originals reject. One byte-identical MSBuild
 failure-summary copy is allowed. This is a bounded SDK10.0.405/C.UTF-8 diagnostic grammar.
@@ -112,18 +112,18 @@ receipts are required. Mock DLL/PDB bytes and fake `dotnet` transcripts are plum
 
 ## Linked reader/writer package source closure
 
-`verify-packages` also retains `src/System.Text.Xml/Internal/Reader` as `reader-source-pins.json`
+`verify-packages` also retains `src/CoreXml/Internal/Reader` as `reader-source-pins.json`
 in the existing trusted source fence, also within the runtime-source membership fence. The 13 owned reader/DTD implementation files are all required regular, non-symlink files: `StandardXmlReader.cs`,
 `StandardXmlReader.Navigation.cs`, `ReaderNamespaceContext.cs`, `ParserContracts.cs`, `ParserInput.cs`, and
-`XmlStreamTextReader.cs` under `src/System.Text.Xml/Internal/Reader`, plus `DtdModel.cs`, `InternalSubsetReader.cs`,
+`XmlStreamTextReader.cs` under `src/CoreXml/Internal/Reader`, plus `DtdModel.cs`, `InternalSubsetReader.cs`,
 `InternalSubsetReader.Attributes.cs`, `InternalSubsetReader.Elements.cs`, `InternalSubsetReader.Entities.cs`,
-`InternalSubsetReader.Markup.cs`, and `InternalSubsetReader.Notations.cs` under `src/System.Text.Xml/Dtd`. The relocated reader `PROVENANCE.md`, reader `DOTNET-LICENSE.txt`
-and runtime `src/System.Text.Xml/DOTNET-LICENSE.txt` are required too. The retired experimental
+`InternalSubsetReader.Markup.cs`, and `InternalSubsetReader.Notations.cs` under `src/CoreXml/Dtd`. The relocated reader `PROVENANCE.md`, reader `DOTNET-LICENSE.txt`
+and runtime `src/CoreXml/DOTNET-LICENSE.txt` are required too. The retired experimental
 project and external compile links are no longer live requirements. SDK source inclusion under
 Core compiles the reader once; tree retention does not authorize a missing listed file.
 Bytes, modes and tree membership remain checked at the existing stage and terminal fences.
 
-The same source fence retains `src/System.Text.Xml/Internal/Writer` as
+The same source fence retains `src/CoreXml/Internal/Writer` as
 `writer-source-pins.json`, also within the runtime-source membership fence. The exact
 `CoreUtf8XmlWriter.cs` is required as a regular, non-symlink file. The old linked
 writer path and experimental project are historical; Core compiles the owned source once.
@@ -216,8 +216,8 @@ tools/stx-workflow/target/release/stx-workflow --root /absolute/checkout \
   verify-warning-consumers /absolute/existing-parent/new-warning-evidence \
   --dotnet-root /absolute/dotnet \
   --illink-analyzer /absolute/cache/microsoft.net.illink.tasks/10.0.16/analyzers/dotnet/cs/ILLink.RoslynAnalyzer.dll \
-  --core /absolute/checkout/src/System.Text.Xml/bin/Release/net10.0/System.Text.Xml.dll \
-  --generator /absolute/checkout/src/System.Text.Xml.SourceGeneration/bin/Release/net10.0/System.Text.Xml.SourceGeneration.dll \
+  --core /absolute/checkout/src/CoreXml/bin/Release/net10.0/CoreXml.dll \
+  --generator /absolute/checkout/src/CoreXml.SourceGeneration/bin/Release/net10.0/CoreXml.SourceGeneration.dll \
   --jq /usr/bin/jq --timeout-seconds 180
 ```
 

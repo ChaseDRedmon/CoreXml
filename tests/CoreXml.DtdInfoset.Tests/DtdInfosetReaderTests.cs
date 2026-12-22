@@ -1,0 +1,360 @@
+using System.Text;
+using CoreXml;
+using CoreXml.Dom;
+using CoreXml.DtdInfoset;
+using Xunit;
+
+namespace CoreXml.DtdInfoset.Tests;
+
+public sealed class DtdInfosetReaderTests
+{
+    [Fact]
+    public void CoreDefaults_RemainStrictlyDtdDisabled()
+    {
+        Assert.False(new XmlSerializerOptions().AllowDtd);
+        Assert.Null(new XmlSerializerOptions().ExternalDtdResolver);
+        Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<!DOCTYPE root><root/>"));
+    }
+
+    [Fact]
+    public void DitaDefaultAndFixedAttributes_MaterializedAndRecorded_ExplicitOverrides()
+    {
+        byte[] catalog = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+              <public publicId="-//OASIS//DTD DITA Topic//EN" uri="topic.dtd"/>
+            </catalog>
+            """u8.ToArray();
+        byte[] dtd = """
+            <!ATTLIST topic
+              class CDATA "- topic/topic "
+              domains CDATA "(topic hi-d)"
+              status CDATA #FIXED "approved">
+            <!ATTLIST p
+              class CDATA "- topic/p ">
+            """u8.ToArray();
+
+        CatalogJailedDtdResolver resolver = CatalogJailedDtdResolver.FromInMemoryCatalog(
+            catalog,
+            new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal) { ["topic.dtd"] = dtd });
+
+        const string xml = """
+            <!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "http://oasis.invalid/topic.dtd">
+            <topic id="t1" domains="(custom)">
+              <p>First</p>
+              <p class="override">Second</p>
+            </topic>
+            """;
+
+        var options = new DtdInfosetOptions { ExternalDtdResolver = resolver };
+
+        // CoreXmlReader.IsDefault verification.
+        using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
+        using (CoreXmlReader reader = DtdInfosetReader.CreateReader(ms, options))
+        {
+            while (reader.Read() && reader.NodeType != CoreXmlNodeType.Element)
+            {
+            }
+
+            Assert.True(reader.MoveToAttribute("class"));
+            Assert.True(reader.IsDefault);
+            Assert.True(reader.MoveToAttribute("domains"));
+            Assert.False(reader.IsDefault);
+            Assert.True(reader.MoveToAttribute("status"));
+            Assert.True(reader.IsDefault);
+            Assert.True(ms.CanRead);
+        }
+
+        // Materialized DtdInfosetDocument verification.
+        using DtdInfosetDocument infoset = DtdInfosetReader.Parse(xml, options);
+        XmlElementView root = infoset.Document.RootElement;
+        Assert.Equal("- topic/topic ", root.GetAttribute("class"));
+        Assert.Equal("(custom)", root.GetAttribute("domains"));
+        Assert.Equal("approved", root.GetAttribute("status"));
+        Assert.Equal(3, infoset.DefaultedAttributes.Count);
+        Assert.Equal("/topic[1]", infoset.DefaultedAttributes[0].ElementPath);
+        Assert.Equal("class", infoset.DefaultedAttributes[0].AttributeLocalName);
+        Assert.Equal("/topic[1]", infoset.DefaultedAttributes[1].ElementPath);
+        Assert.Equal("status", infoset.DefaultedAttributes[1].AttributeLocalName);
+        Assert.Equal("/topic[1]/p[1]", infoset.DefaultedAttributes[2].ElementPath);
+        Assert.DoesNotContain("<!DOCTYPE", Encoding.UTF8.GetString(infoset.Utf8Bytes.Span), StringComparison.Ordinal);
+
+        // IncludeDefaultAttributes = false omits defaults from both DOM and DefaultedAttributes.
+        using DtdInfosetDocument noDefaults = DtdInfosetReader.Parse(
+            xml,
+            new DtdInfosetOptions { ExternalDtdResolver = resolver, IncludeDefaultAttributes = false });
+        Assert.Empty(noDefaults.DefaultedAttributes);
+        Assert.Null(noDefaults.Document.RootElement.GetAttribute("class"));
+        Assert.Equal("(custom)", noDefaults.Document.RootElement.GetAttribute("domains"));
+    }
+
+    [Fact]
+    public void UnparsedEntitiesAndNotations_ExtractedWithoutLoadingGraphics()
+    {
+        var requested = new List<XmlExternalResourceRequest>();
+        var trackingResolver = new TrackingResolver(
+            requested,
+            CatalogJailedDtdResolver.FromInMemoryCatalog(
+                "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><system systemId=\"urn:ata:2200\" uri=\"ata.dtd\"/></catalog>"u8,
+                new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+                {
+                    ["ata.dtd"] = """
+                        <!NOTATION cgm PUBLIC "-//USA-DOD//NOTATION Computer Graphics Metafile//EN">
+                        <!NOTATION tif SYSTEM "urn:notation:tiff">
+                        <!ENTITY fig_wing SYSTEM "graphics/wing.cgm" NDATA cgm>
+                        <!ENTITY fig_gear PUBLIC "-//ATA//GRAPHIC GEAR//EN" "graphics/gear.tif" NDATA tif>
+                        """u8.ToArray(),
+                }));
+
+        const string xml = """
+            <!DOCTYPE amm SYSTEM "urn:ata:2200">
+            <amm>
+              <graphic boardno="fig_wing"/>
+              <graphic boardno="fig_gear"/>
+            </amm>
+            """;
+
+        using DtdInfosetDocument infoset = DtdInfosetReader.Parse(
+            xml,
+            new DtdInfosetOptions { ExternalDtdResolver = trackingResolver });
+
+        Assert.Equal(2, infoset.UnparsedEntities.Count);
+        Assert.Equal(2, infoset.Notations.Count);
+        Assert.True(infoset.TryGetUnparsedEntity("fig_wing", out XmlDtdUnparsedEntity? wing));
+        Assert.Equal("cgm", wing.NotationName);
+        Assert.Equal("graphics/wing.cgm", wing.SystemId);
+        Assert.True(infoset.TryGetNotation("tif", out XmlDtdNotation? tif));
+        Assert.Equal("urn:notation:tiff", tif.SystemId);
+
+        // Exactly one external request (the DTD subset); unparsed binary graphics are never requested.
+        XmlExternalResourceRequest single = Assert.Single(requested);
+        Assert.Equal(XmlExternalResourceKind.ExternalDtdSubset, single.Kind);
+        Assert.DoesNotContain(requested, r => r.SystemId.Contains("graphics/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void SecurityLimits_BlockBillionLaughsExternalNullInternalSubsetOutputAndDefaultCaps()
+    {
+        // General entity billion-laughs bounded by MaxCharactersFromEntities.
+        const string billionLaughs = """
+            <!DOCTYPE lolz [
+              <!ENTITY lol "lol">
+              <!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">
+              <!ENTITY lol3 "&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;">
+              <!ENTITY lol4 "&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;">
+              <!ENTITY lol5 "&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;">
+            ]>
+            <lolz>&lol5;</lolz>
+            """;
+        Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(billionLaughs, new DtdInfosetOptions { MaxCharactersFromEntities = 1024 }));
+
+        // Parameter entity recursive bomb bounded by MaxCharactersFromEntities / MaxExternalEntityDepth.
+        const string peBomb = """
+            <!DOCTYPE root [
+              <!ENTITY % p1 "<!ENTITY a 'aaaaaaaaaa'>">
+              <!ENTITY % p2 "%p1;%p1;%p1;">
+              <!ENTITY % p3 "%p2;%p2;%p2;">
+              %p3;
+            ]>
+            <root/>
+            """;
+        Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(peBomb, new DtdInfosetOptions { MaxCharactersFromEntities = 200 }));
+
+        // External parameter entity nesting bomb bounded by MaxExternalEntityDepth.
+        CatalogJailedDtdResolver recursivePeResolver = CatalogJailedDtdResolver.FromInMemoryCatalog(
+            "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><system systemId=\"urn:loop\" uri=\"loop.dtd\"/></catalog>"u8,
+            new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+            {
+                ["loop.dtd"] = "<!ENTITY % self SYSTEM \"urn:loop\">%self;"u8.ToArray(),
+            });
+        Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(
+                "<!DOCTYPE root SYSTEM \"urn:loop\"><root/>",
+                new DtdInfosetOptions
+                {
+                    ExternalDtdResolver = recursivePeResolver,
+                    ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalEntityDepth = 4, MaxExternalResources = 16 },
+                }));
+
+        // ExternalDtdResolver = null rejects external DTD subsets.
+        Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse("<!DOCTYPE root SYSTEM \"external.dtd\"><root/>", new DtdInfosetOptions()));
+
+        // AllowInternalSubset = false rejects internal subset on Parse, ParseAsync, and CreateReader.
+        Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse("<!DOCTYPE root [<!ENTITY x \"1\">]><root/>", new DtdInfosetOptions { AllowInternalSubset = false }));
+        Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse("<!DOCTYPE root []><root/>", new DtdInfosetOptions { AllowInternalSubset = false }));
+        using (var msInternal = new MemoryStream("<!DOCTYPE root [<!ENTITY x \"1\">]><root/>"u8.ToArray()))
+        {
+            Assert.Throws<XmlProcessingException>(() =>
+                DtdInfosetReader.Parse(msInternal, new DtdInfosetOptions { AllowInternalSubset = false }));
+        }
+        using (var sr = new StringReader("<!DOCTYPE root [<!ENTITY x \"1\">]><root/>"))
+        {
+            Assert.Throws<XmlProcessingException>(() =>
+                DtdInfosetReader.CreateReader(sr, new DtdInfosetOptions { AllowInternalSubset = false }));
+        }
+
+        // AllowInternalSubset = false fails closed past prolog scan cap (even for empty internal subset) and for UTF-32.
+        string paddedEmptySubset = "<!--" + new string('a', 300 * 1024) + "--><!DOCTYPE root []><root/>";
+        var padStrEx = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(paddedEmptySubset, new DtdInfosetOptions { AllowInternalSubset = false }));
+        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, padStrEx.FailureKind);
+
+        byte[] paddedBytes = Encoding.UTF8.GetBytes(paddedEmptySubset);
+        var padByteEx = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(paddedBytes, new DtdInfosetOptions { AllowInternalSubset = false }));
+        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, padByteEx.FailureKind);
+
+        using (var paddedStream = new MemoryStream(paddedBytes))
+        {
+            var padStreamEx = Assert.Throws<XmlProcessingException>(() =>
+                DtdInfosetReader.Parse(paddedStream, new DtdInfosetOptions { AllowInternalSubset = false }));
+            Assert.Equal(XmlProcessingFailureKind.DtdProhibited, padStreamEx.FailureKind);
+        }
+
+        byte[] utf32EmptySubset = [.. Encoding.UTF32.GetPreamble(), .. Encoding.UTF32.GetBytes("<?xml version=\"1.0\" encoding=\"utf-32\"?><!DOCTYPE root []><root/>")];
+        var utf32Ex = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(utf32EmptySubset, new DtdInfosetOptions { AllowInternalSubset = false }));
+        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, utf32Ex.FailureKind);
+
+        // Multi-byte UTF-8 document within small MaxCharactersInDocument (100 chars, 278 UTF-8 bytes) succeeds with AllowInternalSubset = false.
+        byte[] cjkXml = Encoding.UTF8.GetBytes("<!--" + new string('\u4E2D', 89) + "--><r/>");
+        using (DtdInfosetDocument cjkDoc = DtdInfosetReader.Parse(
+            cjkXml,
+            new DtdInfosetOptions { AllowInternalSubset = false, MaxCharactersInDocument = 100 }))
+        {
+            Assert.Equal("r", cjkDoc.Document.RootElement.LocalName);
+        }
+
+        // MaxOutputBytes enforced cleanly with DtdInfoset limit semantics (text and attribute value overflow).
+        var outEx = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse("<root>01234567890123456789</root>", new DtdInfosetOptions { MaxOutputBytes = 12 }));
+        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, outEx.FailureKind);
+
+        var attrOutEx = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse("<r a=\"012345678901234567890123456789\"/>", new DtdInfosetOptions { MaxOutputBytes = 24 }));
+        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, attrOutEx.FailureKind);
+
+        // MaxRecordedDefaultAttributes enforced cleanly.
+        const string manyDefaults = """
+            <!DOCTYPE r [<!ATTLIST item a CDATA "1" b CDATA "2">]>
+            <r><item/><item/></r>
+            """;
+        var capEx = Assert.Throws<XmlProcessingException>(() =>
+            DtdInfosetReader.Parse(manyDefaults, new DtdInfosetOptions { MaxRecordedDefaultAttributes = 3 }));
+        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, capEx.FailureKind);
+    }
+
+    [Fact]
+    public async Task SyncAndAsyncParse_MatchAndDisposeCleanly()
+    {
+        byte[] xml = """
+            <!DOCTYPE topic [
+              <!ATTLIST topic class CDATA "- topic/topic ">
+              <!NOTATION svg SYSTEM "urn:svg">
+              <!ENTITY img1 SYSTEM "img/one.svg" NDATA svg>
+            ]>
+            <topic><p>Hello &amp; world</p></topic>
+            """u8.ToArray();
+
+        var options = new DtdInfosetOptions();
+        using DtdInfosetDocument syncDoc = DtdInfosetReader.Parse(xml, options);
+        using var ms = new MemoryStream(xml);
+        using DtdInfosetDocument asyncDoc = await DtdInfosetReader.ParseAsync(ms, options);
+
+        Assert.True(ms.CanRead);
+        Assert.True(syncDoc.Utf8Bytes.Span.SequenceEqual(asyncDoc.Utf8Bytes.Span));
+        Assert.Equal(syncDoc.DefaultedAttributes, asyncDoc.DefaultedAttributes);
+        Assert.Equal(syncDoc.UnparsedEntities.Keys, asyncDoc.UnparsedEntities.Keys, StringComparer.Ordinal);
+        Assert.Equal(syncDoc.Notations.Keys, asyncDoc.Notations.Keys, StringComparer.Ordinal);
+
+        using var msInternalAsync = new MemoryStream("<!DOCTYPE root [<!ENTITY x \"1\">]><root/>"u8.ToArray());
+        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await DtdInfosetReader.ParseAsync(msInternalAsync, new DtdInfosetOptions { AllowInternalSubset = false }));
+
+        syncDoc.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => _ = syncDoc.Document);
+        Assert.Throws<ObjectDisposedException>(() => _ = syncDoc.Utf8Bytes);
+    }
+
+    [Fact]
+    public async Task ParseAsync_CancelsInFlightStreamRead()
+    {
+        using var stream = new BlockingReadStream("<topic><p>"u8.ToArray());
+        var options = new DtdInfosetOptions { AllowInternalSubset = true };
+        using var cts = new CancellationTokenSource();
+
+        ValueTask<DtdInfosetDocument> pending = DtdInfosetReader.ParseAsync(stream, options, cts.Token);
+        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pending.AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private sealed class BlockingReadStream(byte[] initialBytes) : Stream
+    {
+        private int _offset;
+        public TaskCompletionSource EnteredBlockedRead { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_offset < initialBytes.Length)
+            {
+                int copy = Math.Min(count, initialBytes.Length - _offset);
+                initialBytes.AsSpan(_offset, copy).CopyTo(buffer.AsSpan(offset));
+                _offset += copy;
+                return copy;
+            }
+
+            throw new NotSupportedException("Unexpected synchronous Read after initialBytes priming.");
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_offset < initialBytes.Length)
+            {
+                int copy = Math.Min(buffer.Length, initialBytes.Length - _offset);
+                initialBytes.AsSpan(_offset, copy).CopyTo(buffer.Span);
+                _offset += copy;
+                return ValueTask.FromResult(copy);
+            }
+
+            return ReadBlockedAsync(cancellationToken);
+        }
+
+        private async ValueTask<int> ReadBlockedAsync(CancellationToken cancellationToken)
+        {
+            var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using CancellationTokenRegistration reg = cancellationToken.Register(static state =>
+            {
+                var (source, token) = ((TaskCompletionSource<int>, CancellationToken))state!;
+                source.TrySetCanceled(token);
+            }, (tcs, cancellationToken));
+            EnteredBlockedRead.TrySetResult();
+            return await tcs.Task.ConfigureAwait(false);
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class TrackingResolver(List<XmlExternalResourceRequest> log, IXmlExternalResourceResolver inner) : IXmlExternalResourceResolver
+    {
+        public XmlExternalResource? Resolve(XmlExternalResourceRequest request)
+        {
+            log.Add(request);
+            return inner.Resolve(request);
+        }
+    }
+}

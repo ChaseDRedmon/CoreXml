@@ -1,5 +1,5 @@
 using CoreWCF;
-using System.Text.Xml.Serialization;
+using CoreXml.Serialization;
 using Stock = System.Xml.Serialization;
 
 namespace Literal;

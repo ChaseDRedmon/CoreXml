@@ -1,0 +1,81 @@
+#nullable enable
+CoreXml.Niem.NiemConformanceTargetValidator
+static CoreXml.Niem.NiemConformanceTargetValidator.ValidateSchema(System.ReadOnlySpan<byte> xsdUtf8, CoreXml.Niem.NiemVersion expectedVersion = CoreXml.Niem.NiemVersion.Unknown) -> CoreXml.Niem.NiemValidationResult!
+static CoreXml.Niem.NiemConformanceTargetValidator.ValidateSchema(CoreXml.Dom.XmlDocument! xsdDocument, CoreXml.Niem.NiemVersion expectedVersion = CoreXml.Niem.NiemVersion.Unknown) -> CoreXml.Niem.NiemValidationResult!
+static CoreXml.Niem.NiemConformanceTargetValidator.ValidateSchema(string! xsdXml, CoreXml.Niem.NiemVersion expectedVersion = CoreXml.Niem.NiemVersion.Unknown) -> CoreXml.Niem.NiemValidationResult!
+CoreXml.Niem.NiemConstants
+const CoreXml.Niem.NiemConstants.Ctas30Namespace = "http://release.niem.gov/niem/conformanceTargets/3.0/" -> string!
+const CoreXml.Niem.NiemConstants.Ctas60Namespace = "https://docs.oasis-open.org/niemopen/ns/specification/conformanceTargets/6.0/" -> string!
+const CoreXml.Niem.NiemConstants.CtasTargetExt52 = "http://reference.niem.gov/niem/specification/naming-and-design-rules/5.0/#ExtensionSchemaDocument" -> string!
+const CoreXml.Niem.NiemConstants.CtasTargetExt60 = "https://docs.oasis-open.org/niemopen/ns/specification/NDR/6.0/#ExtensionSchemaDocument" -> string!
+const CoreXml.Niem.NiemConstants.CtasTargetRef52 = "http://reference.niem.gov/niem/specification/naming-and-design-rules/5.0/#ReferenceSchemaDocument" -> string!
+const CoreXml.Niem.NiemConstants.CtasTargetRef60 = "https://docs.oasis-open.org/niemopen/ns/specification/NDR/6.0/#ReferenceSchemaDocument" -> string!
+const CoreXml.Niem.NiemConstants.CtasTargetSubset52 = "http://reference.niem.gov/niem/specification/naming-and-design-rules/5.0/#SubsetSchemaDocument" -> string!
+const CoreXml.Niem.NiemConstants.CtasTargetSubset60 = "https://docs.oasis-open.org/niemopen/ns/specification/NDR/6.0/#SubsetSchemaDocument" -> string!
+const CoreXml.Niem.NiemConstants.Niem52CoreNamespace = "http://release.niem.gov/niem/niem-core/5.0/" -> string!
+const CoreXml.Niem.NiemConstants.Niem52StructuresNamespace = "http://release.niem.gov/niem/structures/5.0/" -> string!
+const CoreXml.Niem.NiemConstants.Niem60CoreNamespace = "https://docs.oasis-open.org/niemopen/ns/model/niem-core/6.0/" -> string!
+const CoreXml.Niem.NiemConstants.Niem60StructuresNamespace = "https://docs.oasis-open.org/niemopen/ns/model/structures/6.0/" -> string!
+const CoreXml.Niem.NiemConstants.XsdNamespace = "http://www.w3.org/2001/XMLSchema" -> string!
+CoreXml.Niem.NiemDiagnostic
+CoreXml.Niem.NiemDiagnostic.<Clone>$() -> CoreXml.Niem.NiemDiagnostic!
+CoreXml.Niem.NiemDiagnostic.Code.get -> string!
+CoreXml.Niem.NiemDiagnostic.Code.init -> void
+CoreXml.Niem.NiemDiagnostic.Deconstruct(out string! Code, out CoreXml.Niem.NiemDiagnosticSeverity Severity, out string! Location, out string! Message) -> void
+CoreXml.Niem.NiemDiagnostic.Equals(CoreXml.Niem.NiemDiagnostic? other) -> bool
+CoreXml.Niem.NiemDiagnostic.Location.get -> string!
+CoreXml.Niem.NiemDiagnostic.Location.init -> void
+CoreXml.Niem.NiemDiagnostic.Message.get -> string!
+CoreXml.Niem.NiemDiagnostic.Message.init -> void
+CoreXml.Niem.NiemDiagnostic.NiemDiagnostic(string! Code, CoreXml.Niem.NiemDiagnosticSeverity Severity, string! Location, string! Message) -> void
+CoreXml.Niem.NiemDiagnostic.Severity.get -> CoreXml.Niem.NiemDiagnosticSeverity
+CoreXml.Niem.NiemDiagnostic.Severity.init -> void
+override CoreXml.Niem.NiemDiagnostic.Equals(object? obj) -> bool
+override CoreXml.Niem.NiemDiagnostic.GetHashCode() -> int
+override CoreXml.Niem.NiemDiagnostic.ToString() -> string!
+static CoreXml.Niem.NiemDiagnostic.operator !=(CoreXml.Niem.NiemDiagnostic? left, CoreXml.Niem.NiemDiagnostic? right) -> bool
+static CoreXml.Niem.NiemDiagnostic.operator ==(CoreXml.Niem.NiemDiagnostic? left, CoreXml.Niem.NiemDiagnostic? right) -> bool
+CoreXml.Niem.NiemDiagnosticSeverity
+CoreXml.Niem.NiemDiagnosticSeverity.Error = 0 -> CoreXml.Niem.NiemDiagnosticSeverity
+CoreXml.Niem.NiemDiagnosticSeverity.Information = 2 -> CoreXml.Niem.NiemDiagnosticSeverity
+CoreXml.Niem.NiemDiagnosticSeverity.Warning = 1 -> CoreXml.Niem.NiemDiagnosticSeverity
+CoreXml.Niem.NiemIepdOptions
+CoreXml.Niem.NiemIepdOptions.CatalogRelativePath.get -> string?
+CoreXml.Niem.NiemIepdOptions.CatalogRelativePath.set -> void
+CoreXml.Niem.NiemIepdOptions.MaxCatalogBytes.get -> int
+CoreXml.Niem.NiemIepdOptions.MaxCatalogBytes.set -> void
+CoreXml.Niem.NiemIepdOptions.MaxCompressionRatio.get -> double
+CoreXml.Niem.NiemIepdOptions.MaxCompressionRatio.set -> void
+CoreXml.Niem.NiemIepdOptions.MaxDepth.get -> int
+CoreXml.Niem.NiemIepdOptions.MaxDepth.set -> void
+CoreXml.Niem.NiemIepdOptions.MaxEntries.get -> int
+CoreXml.Niem.NiemIepdOptions.MaxEntries.set -> void
+CoreXml.Niem.NiemIepdOptions.MaxSchemaBytes.get -> long
+CoreXml.Niem.NiemIepdOptions.MaxSchemaBytes.set -> void
+CoreXml.Niem.NiemIepdOptions.MaxTotalBytes.get -> long
+CoreXml.Niem.NiemIepdOptions.MaxTotalBytes.set -> void
+CoreXml.Niem.NiemIepdOptions.NiemIepdOptions() -> void
+CoreXml.Niem.NiemIepdPackage
+CoreXml.Niem.NiemIepdPackage.Catalog.get -> CoreXml.Catalogs.XmlCatalog!
+CoreXml.Niem.NiemIepdPackage.CompileSchema(string! entrySchemaPath, CoreXml.Schema.XmlSchemaCompilationOptions? options = null) -> CoreXml.Schema.XmlCompiledSchema!
+CoreXml.Niem.NiemIepdPackage.MetadataXml.get -> System.ReadOnlyMemory<byte>?
+CoreXml.Niem.NiemIepdPackage.SamplePaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Niem.NiemIepdPackage.SchemaPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Niem.NiemIepdPackage.TryReadResource(string! relativePath, out System.ReadOnlyMemory<byte> bytes) -> bool
+CoreXml.Niem.NiemIepdPackage.ValidateAllSchemas(CoreXml.Niem.NiemVersion expectedVersion = CoreXml.Niem.NiemVersion.Unknown) -> CoreXml.Niem.NiemValidationResult!
+CoreXml.Niem.NiemIepdPackage.ValidateInstance(string! entrySchemaPath, System.ReadOnlySpan<byte> instanceUtf8, CoreXml.Schema.XmlSchemaValidationOptions? options = null) -> CoreXml.Schema.XmlSchemaValidationResult!
+CoreXml.Niem.NiemIepdPackage.Version.get -> CoreXml.Niem.NiemVersion
+CoreXml.Niem.NiemIepdReader
+static CoreXml.Niem.NiemIepdReader.ReadFromDirectory(string! rootDirectory, CoreXml.Niem.NiemIepdOptions? options = null) -> CoreXml.Niem.NiemIepdPackage!
+static CoreXml.Niem.NiemIepdReader.ReadFromZip(System.IO.Stream! zipStream, CoreXml.Niem.NiemIepdOptions? options = null, bool leaveOpen = false) -> CoreXml.Niem.NiemIepdPackage!
+CoreXml.Niem.NiemValidationResult
+CoreXml.Niem.NiemValidationResult.ConformanceTargets.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Niem.NiemValidationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Niem.NiemDiagnostic!>!
+CoreXml.Niem.NiemValidationResult.IsValid.get -> bool
+CoreXml.Niem.NiemValidationResult.SchemasChecked.get -> int
+CoreXml.Niem.NiemValidationResult.Version.get -> CoreXml.Niem.NiemVersion
+CoreXml.Niem.NiemValidationResult.NiemValidationResult(CoreXml.Niem.NiemVersion version, System.Collections.Generic.IReadOnlyList<string!>! conformanceTargets, System.Collections.Generic.IReadOnlyList<CoreXml.Niem.NiemDiagnostic!>! diagnostics, int schemasChecked = 1) -> void
+CoreXml.Niem.NiemVersion
+CoreXml.Niem.NiemVersion.Niem52 = 1 -> CoreXml.Niem.NiemVersion
+CoreXml.Niem.NiemVersion.Niem60 = 2 -> CoreXml.Niem.NiemVersion
+CoreXml.Niem.NiemVersion.Unknown = 0 -> CoreXml.Niem.NiemVersion

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CoreXml.Integration.Tests</RootNamespace>
+    <AssemblyName>CoreXml.Integration.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../../benchmarks/CoreXml.IntegrationBenchmarks/DirectorySearchWire.cs" Link="Benchmarks/DirectorySearchWire.cs" />
+    <Compile Include="../../benchmarks/CoreXml.IntegrationBenchmarks/BenchmarkWarmup.cs" Link="Benchmarks/BenchmarkWarmup.cs" />
+    <Compile Include="../CoreXml.Tests/AsyncMetadataInspector.cs" Link="AsyncMetadataInspector.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../../src/CoreXml.AspNetCore/CoreXml.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Http/CoreXml.Http.csproj" />
+    <ProjectReference Include="../../src/CoreXml.RelaxNg/CoreXml.RelaxNg.csproj" />
+    <ProjectReference Include="../../benchmarks/CoreXml.Healthcare.Contracts/CoreXml.Healthcare.Contracts.csproj" />
+    <ProjectReference Include="../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Fixtures/Atna/dicom-ps315-a51.rnc" LogicalName="Atna.dicom-ps315-a51.rnc" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

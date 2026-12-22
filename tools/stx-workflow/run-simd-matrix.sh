@@ -39,8 +39,8 @@ USAGE
 done
 
 cd "$ROOT_DIR"
-CORE_TESTS="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj"
-CRYPTO_TESTS="tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj"
+CORE_TESTS="tests/CoreXml.Tests/CoreXml.Tests.csproj"
+CRYPTO_TESTS="tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj"
 CORE_FILTER="FullyQualifiedName~SimdGuardPageTests|FullyQualifiedName~ScanTests|FullyQualifiedName~P22CoreSimdTests|FullyQualifiedName~XmlLiteralRunTests|FullyQualifiedName~XmlUtf8TranscoderTests|FullyQualifiedName~FastPathMilestoneS1Tests|FullyQualifiedName~AsyncStream|FullyQualifiedName~P23TextScalarEncodingTests|FullyQualifiedName~XmlSingleByteDecoderTests|FullyQualifiedName~XmlEncoding|FullyQualifiedName~XmlName|FullyQualifiedName~XmlWhitespace"
 CRYPTO_FILTER="FullyQualifiedName~XmlPreflightSimdAndBase64Tests"
 

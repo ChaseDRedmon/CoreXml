@@ -1,0 +1,1252 @@
+using System.Buffers;
+using System.Globalization;
+using CoreXml.Cryptography;
+using CoreXml.Dom;
+
+namespace CoreXml.Saml2;
+
+/// <summary>
+/// Bounded, NativeAOT-compatible OASIS SAML 2.0 protocol serializer and reader built directly on
+/// <see cref="Utf8XmlWriter"/> and <see cref="Utf8XmlReader"/>.
+/// Preserves exact text whitespace and rejects XML comments/PIs inside identifier elements fail-closed.
+/// </summary>
+public static class Saml2ProtocolSerializer
+{
+    private const string DateTimeFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+
+    /// <summary>Serializes a <see cref="Saml2AuthnRequest"/> to UTF-8 XML bytes.</summary>
+    public static byte[] WriteAuthnRequest(Saml2AuthnRequest request, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        writer.StartElement("samlp:AuthnRequest");
+        writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
+        writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
+        writer.Attribute("ID", request.Id);
+        writer.Attribute("Version", request.Version);
+        writer.Attribute("IssueInstant", FormatInstant(request.IssueInstant));
+        if (request.Destination is not null)
+            writer.Attribute("Destination", request.Destination);
+        if (request.AssertionConsumerServiceUrl is not null)
+            writer.Attribute("AssertionConsumerServiceURL", request.AssertionConsumerServiceUrl);
+        if (request.ProtocolBinding is not null)
+            writer.Attribute("ProtocolBinding", request.ProtocolBinding);
+        if (request.ForceAuthn.HasValue)
+            writer.Attribute("ForceAuthn", request.ForceAuthn.Value ? "true" : "false");
+        if (request.IsPassive.HasValue)
+            writer.Attribute("IsPassive", request.IsPassive.Value ? "true" : "false");
+
+        WriteIssuer(writer, request.Issuer);
+
+        if (request.NameIdPolicyFormat is not null || request.NameIdPolicyAllowCreate.HasValue)
+        {
+            writer.StartElement("samlp:NameIDPolicy");
+            if (request.NameIdPolicyFormat is not null)
+                writer.Attribute("Format", request.NameIdPolicyFormat);
+            if (request.NameIdPolicyAllowCreate.HasValue)
+                writer.Attribute("AllowCreate", request.NameIdPolicyAllowCreate.Value ? "true" : "false");
+            writer.EndElement();
+        }
+
+        writer.EndElement();
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Serializes a <see cref="Saml2Response"/> to UTF-8 XML bytes.</summary>
+    public static byte[] WriteResponse(Saml2Response response, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        var buffer = new ArrayBufferWriter<byte>(2048);
+        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        writer.StartElement("samlp:Response");
+        writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
+        writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
+        writer.Attribute("ID", response.Id);
+        writer.Attribute("Version", response.Version);
+        writer.Attribute("IssueInstant", FormatInstant(response.IssueInstant));
+        if (response.Destination is not null)
+            writer.Attribute("Destination", response.Destination);
+        if (response.InResponseTo is not null)
+            writer.Attribute("InResponseTo", response.InResponseTo);
+
+        if (response.Issuer is not null)
+            WriteIssuer(writer, response.Issuer);
+
+        WriteStatus(writer, response.Status);
+
+        if (response.Assertions is not null)
+        {
+            foreach (Saml2Assertion assertion in response.Assertions)
+                WriteAssertionCore(writer, assertion, declareNamespaces: false);
+        }
+
+        writer.EndElement();
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Serializes a <see cref="Saml2LogoutRequest"/> to UTF-8 XML bytes.</summary>
+    public static byte[] WriteLogoutRequest(Saml2LogoutRequest request, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        writer.StartElement("samlp:LogoutRequest");
+        writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
+        writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
+        writer.Attribute("ID", request.Id);
+        writer.Attribute("Version", request.Version);
+        writer.Attribute("IssueInstant", FormatInstant(request.IssueInstant));
+        if (request.Destination is not null)
+            writer.Attribute("Destination", request.Destination);
+        if (request.Reason is not null)
+            writer.Attribute("Reason", request.Reason);
+        if (request.NotOnOrAfter.HasValue)
+            writer.Attribute("NotOnOrAfter", FormatInstant(request.NotOnOrAfter.Value));
+
+        WriteIssuer(writer, request.Issuer);
+        WriteNameId(writer, request.NameId);
+
+        if (request.SessionIndex is not null)
+        {
+            writer.StartElement("samlp:SessionIndex");
+            writer.Text(request.SessionIndex);
+            writer.EndElement();
+        }
+
+        writer.EndElement();
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Serializes a <see cref="Saml2LogoutResponse"/> to UTF-8 XML bytes.</summary>
+    public static byte[] WriteLogoutResponse(Saml2LogoutResponse response, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        writer.StartElement("samlp:LogoutResponse");
+        writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
+        writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
+        writer.Attribute("ID", response.Id);
+        writer.Attribute("Version", response.Version);
+        writer.Attribute("IssueInstant", FormatInstant(response.IssueInstant));
+        if (response.Destination is not null)
+            writer.Attribute("Destination", response.Destination);
+        if (response.InResponseTo is not null)
+            writer.Attribute("InResponseTo", response.InResponseTo);
+
+        if (response.Issuer is not null)
+            WriteIssuer(writer, response.Issuer);
+
+        WriteStatus(writer, response.Status);
+
+        writer.EndElement();
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Serializes a standalone <see cref="Saml2Assertion"/> to UTF-8 XML bytes.</summary>
+    public static byte[] WriteAssertion(Saml2Assertion assertion, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(assertion);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        var buffer = new ArrayBufferWriter<byte>(1536);
+        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        WriteAssertionCore(writer, assertion, declareNamespaces: true);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Parses a <see cref="Saml2AuthnRequest"/> with strict comment/PI-injection and duplicate-ID enforcement.</summary>
+    public static Saml2AuthnRequest ReadAuthnRequest(ReadOnlySpan<byte> utf8Xml, Saml2Limits? limits = null)
+    {
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        XmlElementView root = doc.RootElement;
+        ExpectElement(root, Saml2Constants.ProtocolNamespace, "AuthnRequest");
+        return ParseAuthnRequest(root);
+    }
+
+    /// <summary>Parses a <see cref="Saml2Response"/> with strict comment/PI-injection and duplicate-ID enforcement.</summary>
+    public static Saml2Response ReadResponse(ReadOnlySpan<byte> utf8Xml, Saml2Limits? limits = null)
+    {
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        XmlElementView root = doc.RootElement;
+        ExpectElement(root, Saml2Constants.ProtocolNamespace, "Response");
+        return ParseResponse(root, effective);
+    }
+
+    /// <summary>Parses a <see cref="Saml2LogoutRequest"/> with strict comment/PI-injection and duplicate-ID enforcement.</summary>
+    public static Saml2LogoutRequest ReadLogoutRequest(ReadOnlySpan<byte> utf8Xml, Saml2Limits? limits = null)
+    {
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        XmlElementView root = doc.RootElement;
+        ExpectElement(root, Saml2Constants.ProtocolNamespace, "LogoutRequest");
+        return ParseLogoutRequest(root);
+    }
+
+    /// <summary>Parses a <see cref="Saml2LogoutResponse"/> with strict comment/PI-injection and duplicate-ID enforcement.</summary>
+    public static Saml2LogoutResponse ReadLogoutResponse(ReadOnlySpan<byte> utf8Xml, Saml2Limits? limits = null)
+    {
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        XmlElementView root = doc.RootElement;
+        ExpectElement(root, Saml2Constants.ProtocolNamespace, "LogoutResponse");
+        return ParseLogoutResponse(root);
+    }
+
+    /// <summary>Parses a <see cref="Saml2Assertion"/> with strict comment/PI-injection and duplicate-ID enforcement.</summary>
+    public static Saml2Assertion ReadAssertion(ReadOnlySpan<byte> utf8Xml, Saml2Limits? limits = null)
+    {
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        _ = Saml2XmlScanner.InspectWireSafety(utf8Xml, effective);
+        using XmlDocument doc = ParseStrictDocument(utf8Xml, effective);
+        XmlElementView root = doc.RootElement;
+        ExpectElement(root, Saml2Constants.AssertionNamespace, "Assertion");
+        return ParseAssertion(root, effective);
+    }
+
+    internal static XmlDocument ParseStrictDocument(ReadOnlySpan<byte> utf8Xml, Saml2Limits limits)
+    {
+        if (utf8Xml.Length >= 3 && utf8Xml[0] == 0xEF && utf8Xml[1] == 0xBB && utf8Xml[2] == 0xBF)
+            utf8Xml = utf8Xml[3..];
+        try
+        {
+            return XmlDocument.Parse(utf8Xml, new XmlDocumentOptions
+            {
+                MaxDocumentBytes = limits.MaxXmlBytes,
+                ReaderOptions = Saml2XmlScanner.CreateStrictReaderOptions(limits),
+            });
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw Saml2Exception.FromXmlProcessing(ex);
+        }
+    }
+
+    internal static Saml2AuthnRequest ParseAuthnRequest(XmlElementView root)
+    {
+        string id = RequireAttr(root, "ID");
+        string version = GetAttr(root, "Version") ?? "2.0";
+        if (!string.Equals(version, "2.0", StringComparison.Ordinal))
+            throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_UNSUPPORTED_VERSION");
+        DateTimeOffset issueInstant = ParseInstant(RequireAttr(root, "IssueInstant"));
+        Saml2Issuer? issuer = null;
+        bool seenNameIdPolicy = false;
+        string? nameIdPolicyFormat = null;
+        bool? nameIdPolicyAllowCreate = null;
+
+        foreach (XmlElementView child in root.Elements())
+        {
+            if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
+                issuer = ParseIssuer(child);
+            }
+            else if (IsElement(child, Saml2Constants.ProtocolNamespace, "NameIDPolicy"))
+            {
+                EnsureUnique(seenNameIdPolicy);
+                seenNameIdPolicy = true;
+                nameIdPolicyFormat = GetAttr(child, "Format");
+                nameIdPolicyAllowCreate = ParseOptionalBool(GetAttr(child, "AllowCreate"));
+            }
+        }
+
+        if (issuer is null)
+            throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_ISSUER");
+
+        return new Saml2AuthnRequest(
+            id,
+            issueInstant,
+            issuer,
+            Destination: GetAttr(root, "Destination"),
+            AssertionConsumerServiceUrl: GetAttr(root, "AssertionConsumerServiceURL"),
+            ProtocolBinding: GetAttr(root, "ProtocolBinding"),
+            ForceAuthn: ParseOptionalBool(GetAttr(root, "ForceAuthn")),
+            IsPassive: ParseOptionalBool(GetAttr(root, "IsPassive")),
+            NameIdPolicyFormat: nameIdPolicyFormat,
+            NameIdPolicyAllowCreate: nameIdPolicyAllowCreate,
+            Version: version);
+    }
+
+    internal static Saml2Response ParseResponse(XmlElementView root, Saml2Limits limits)
+    {
+        string id = RequireAttr(root, "ID");
+        string version = GetAttr(root, "Version") ?? "2.0";
+        if (!string.Equals(version, "2.0", StringComparison.Ordinal))
+            throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_UNSUPPORTED_VERSION");
+        DateTimeOffset issueInstant = ParseInstant(RequireAttr(root, "IssueInstant"));
+        Saml2Issuer? issuer = null;
+        Saml2Status? status = null;
+        List<Saml2Assertion>? assertions = null;
+
+        foreach (XmlElementView child in root.Elements())
+        {
+            if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
+                issuer = ParseIssuer(child);
+            }
+            else if (IsElement(child, Saml2Constants.ProtocolNamespace, "Status"))
+            {
+                EnsureUnique(status is not null);
+                status = ParseStatus(child);
+            }
+            else if (IsElement(child, Saml2Constants.AssertionNamespace, "Assertion"))
+            {
+                assertions ??= [];
+                assertions.Add(ParseAssertion(child, limits));
+            }
+        }
+
+        if (status is null)
+            throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_STATUS");
+
+        return new Saml2Response(
+            id,
+            issueInstant,
+            status,
+            issuer,
+            Destination: GetAttr(root, "Destination"),
+            InResponseTo: GetAttr(root, "InResponseTo"),
+            Assertions: assertions,
+            Version: version);
+    }
+
+    internal static Saml2LogoutRequest ParseLogoutRequest(XmlElementView root)
+    {
+        string id = RequireAttr(root, "ID");
+        string version = GetAttr(root, "Version") ?? "2.0";
+        if (!string.Equals(version, "2.0", StringComparison.Ordinal))
+            throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_UNSUPPORTED_VERSION");
+        DateTimeOffset issueInstant = ParseInstant(RequireAttr(root, "IssueInstant"));
+        Saml2Issuer? issuer = null;
+        Saml2NameId? nameId = null;
+        string? sessionIndex = null;
+
+        foreach (XmlElementView child in root.Elements())
+        {
+            if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
+                issuer = ParseIssuer(child);
+            }
+            else if (IsElement(child, Saml2Constants.AssertionNamespace, "NameID"))
+            {
+                EnsureUnique(nameId is not null);
+                nameId = ParseNameId(child);
+            }
+            else if (IsElement(child, Saml2Constants.ProtocolNamespace, "SessionIndex"))
+            {
+                EnsureUnique(sessionIndex is not null);
+                sessionIndex = child.GetInnerText();
+            }
+        }
+
+        if (issuer is null)
+            throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_ISSUER");
+        if (nameId is null)
+            throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_NAMEID");
+
+        return new Saml2LogoutRequest(
+            id,
+            issueInstant,
+            issuer,
+            nameId,
+            Destination: GetAttr(root, "Destination"),
+            Reason: GetAttr(root, "Reason"),
+            NotOnOrAfter: ParseOptionalInstant(GetAttr(root, "NotOnOrAfter")),
+            SessionIndex: sessionIndex,
+            Version: version);
+    }
+
+    internal static Saml2LogoutResponse ParseLogoutResponse(XmlElementView root)
+    {
+        string id = RequireAttr(root, "ID");
+        string version = GetAttr(root, "Version") ?? "2.0";
+        if (!string.Equals(version, "2.0", StringComparison.Ordinal))
+            throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_UNSUPPORTED_VERSION");
+        DateTimeOffset issueInstant = ParseInstant(RequireAttr(root, "IssueInstant"));
+        Saml2Issuer? issuer = null;
+        Saml2Status? status = null;
+
+        foreach (XmlElementView child in root.Elements())
+        {
+            if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
+                issuer = ParseIssuer(child);
+            }
+            else if (IsElement(child, Saml2Constants.ProtocolNamespace, "Status"))
+            {
+                EnsureUnique(status is not null);
+                status = ParseStatus(child);
+            }
+        }
+
+        if (status is null)
+            throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_STATUS");
+
+        return new Saml2LogoutResponse(
+            id,
+            issueInstant,
+            status,
+            issuer,
+            Destination: GetAttr(root, "Destination"),
+            InResponseTo: GetAttr(root, "InResponseTo"),
+            Version: version);
+    }
+
+    internal static Saml2Assertion ParseAssertion(XmlElementView elem, Saml2Limits limits)
+    {
+        string id = RequireAttr(elem, "ID");
+        string version = GetAttr(elem, "Version") ?? "2.0";
+        if (!string.Equals(version, "2.0", StringComparison.Ordinal))
+            throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_UNSUPPORTED_VERSION");
+        DateTimeOffset issueInstant = ParseInstant(RequireAttr(elem, "IssueInstant"));
+        Saml2Issuer? issuer = null;
+        Saml2Subject? subject = null;
+        Saml2Conditions? conditions = null;
+        List<Saml2AuthnStatement>? authnStatements = null;
+        List<Saml2AttributeStatement>? attributeStatements = null;
+
+        foreach (XmlElementView child in elem.Elements())
+        {
+            if (IsElement(child, Saml2Constants.AssertionNamespace, "Issuer"))
+            {
+                EnsureUnique(issuer is not null);
+                issuer = ParseIssuer(child);
+            }
+            else if (IsElement(child, Saml2Constants.AssertionNamespace, "Subject"))
+            {
+                EnsureUnique(subject is not null);
+                subject = ParseSubject(child);
+            }
+            else if (IsElement(child, Saml2Constants.AssertionNamespace, "Conditions"))
+            {
+                EnsureUnique(conditions is not null);
+                conditions = ParseConditions(child);
+            }
+            else if (IsElement(child, Saml2Constants.AssertionNamespace, "AuthnStatement"))
+            {
+                authnStatements ??= [];
+                authnStatements.Add(ParseAuthnStatement(child));
+            }
+            else if (IsElement(child, Saml2Constants.AssertionNamespace, "AttributeStatement"))
+            {
+                attributeStatements ??= [];
+                attributeStatements.Add(ParseAttributeStatement(child, limits));
+            }
+        }
+
+        if (issuer is null)
+            throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_ISSUER");
+
+        return new Saml2Assertion(id, issueInstant, issuer, subject, conditions, authnStatements, attributeStatements, version);
+    }
+
+    private static void WriteAssertionCore(Utf8XmlWriter writer, Saml2Assertion assertion, bool declareNamespaces)
+    {
+        writer.StartElement("saml:Assertion");
+        if (declareNamespaces)
+            writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
+        writer.Attribute("ID", assertion.Id);
+        writer.Attribute("Version", assertion.Version);
+        writer.Attribute("IssueInstant", FormatInstant(assertion.IssueInstant));
+
+        WriteIssuer(writer, assertion.Issuer);
+
+        if (assertion.Subject is { } subject)
+        {
+            writer.StartElement("saml:Subject");
+            if (subject.NameId is not null)
+                WriteNameId(writer, subject.NameId);
+            foreach (Saml2SubjectConfirmation sc in subject.Confirmations)
+            {
+                writer.StartElement("saml:SubjectConfirmation");
+                writer.Attribute("Method", sc.Method);
+                if (sc.ConfirmationData is { } scd)
+                {
+                    writer.StartElement("saml:SubjectConfirmationData");
+                    if (scd.NotBefore.HasValue)
+                        writer.Attribute("NotBefore", FormatInstant(scd.NotBefore.Value));
+                    if (scd.NotOnOrAfter.HasValue)
+                        writer.Attribute("NotOnOrAfter", FormatInstant(scd.NotOnOrAfter.Value));
+                    if (scd.Recipient is not null)
+                        writer.Attribute("Recipient", scd.Recipient);
+                    if (scd.InResponseTo is not null)
+                        writer.Attribute("InResponseTo", scd.InResponseTo);
+                    if (scd.Address is not null)
+                        writer.Attribute("Address", scd.Address);
+                    writer.EndElement();
+                }
+                writer.EndElement();
+            }
+            writer.EndElement();
+        }
+
+        if (assertion.Conditions is { } conditions)
+        {
+            writer.StartElement("saml:Conditions");
+            if (conditions.NotBefore.HasValue)
+                writer.Attribute("NotBefore", FormatInstant(conditions.NotBefore.Value));
+            if (conditions.NotOnOrAfter.HasValue)
+                writer.Attribute("NotOnOrAfter", FormatInstant(conditions.NotOnOrAfter.Value));
+            if (conditions.AudienceRestrictions is not null)
+            {
+                foreach (Saml2AudienceRestriction ar in conditions.AudienceRestrictions)
+                {
+                    writer.StartElement("saml:AudienceRestriction");
+                    foreach (string audience in ar.Audiences)
+                    {
+                        writer.StartElement("saml:Audience");
+                        writer.Text(audience);
+                        writer.EndElement();
+                    }
+                    writer.EndElement();
+                }
+            }
+            writer.EndElement();
+        }
+
+        if (assertion.AuthnStatements is not null)
+        {
+            foreach (Saml2AuthnStatement authn in assertion.AuthnStatements)
+            {
+                writer.StartElement("saml:AuthnStatement");
+                writer.Attribute("AuthnInstant", FormatInstant(authn.AuthnInstant));
+                if (authn.SessionIndex is not null)
+                    writer.Attribute("SessionIndex", authn.SessionIndex);
+                if (authn.SessionNotOnOrAfter.HasValue)
+                    writer.Attribute("SessionNotOnOrAfter", FormatInstant(authn.SessionNotOnOrAfter.Value));
+                writer.StartElement("saml:AuthnContext");
+                if (authn.AuthnContext.AuthnContextClassRef is not null)
+                {
+                    writer.StartElement("saml:AuthnContextClassRef");
+                    writer.Text(authn.AuthnContext.AuthnContextClassRef);
+                    writer.EndElement();
+                }
+                if (authn.AuthnContext.AuthnContextDeclRef is not null)
+                {
+                    writer.StartElement("saml:AuthnContextDeclRef");
+                    writer.Text(authn.AuthnContext.AuthnContextDeclRef);
+                    writer.EndElement();
+                }
+                writer.EndElement();
+                writer.EndElement();
+            }
+        }
+
+        if (assertion.AttributeStatements is not null)
+        {
+            foreach (Saml2AttributeStatement stmt in assertion.AttributeStatements)
+            {
+                writer.StartElement("saml:AttributeStatement");
+                foreach (Saml2Attribute attr in stmt.Attributes)
+                {
+                    writer.StartElement("saml:Attribute");
+                    writer.Attribute("Name", attr.Name);
+                    if (attr.NameFormat is not null)
+                        writer.Attribute("NameFormat", attr.NameFormat);
+                    if (attr.FriendlyName is not null)
+                        writer.Attribute("FriendlyName", attr.FriendlyName);
+                    foreach (string val in attr.Values)
+                    {
+                        writer.StartElement("saml:AttributeValue");
+                        writer.Text(val);
+                        writer.EndElement();
+                    }
+                    writer.EndElement();
+                }
+                writer.EndElement();
+            }
+        }
+
+        writer.EndElement();
+    }
+
+    private static void WriteIssuer(Utf8XmlWriter writer, Saml2Issuer issuer)
+    {
+        writer.StartElement("saml:Issuer");
+        if (issuer.Format is not null)
+            writer.Attribute("Format", issuer.Format);
+        writer.Text(issuer.Value);
+        writer.EndElement();
+    }
+
+    private static void WriteNameId(Utf8XmlWriter writer, Saml2NameId nameId)
+    {
+        writer.StartElement("saml:NameID");
+        if (nameId.Format is not null)
+            writer.Attribute("Format", nameId.Format);
+        if (nameId.NameQualifier is not null)
+            writer.Attribute("NameQualifier", nameId.NameQualifier);
+        if (nameId.SpNameQualifier is not null)
+            writer.Attribute("SPNameQualifier", nameId.SpNameQualifier);
+        writer.Text(nameId.Value);
+        writer.EndElement();
+    }
+
+    private static void WriteStatus(Utf8XmlWriter writer, Saml2Status status)
+    {
+        writer.StartElement("samlp:Status");
+        WriteStatusCode(writer, status.StatusCode);
+        if (status.StatusMessage is not null)
+        {
+            writer.StartElement("samlp:StatusMessage");
+            writer.Text(status.StatusMessage);
+            writer.EndElement();
+        }
+        writer.EndElement();
+    }
+
+    private static void WriteStatusCode(Utf8XmlWriter writer, Saml2StatusCode code)
+    {
+        writer.StartElement("samlp:StatusCode");
+        writer.Attribute("Value", code.Value);
+        if (code.SubCode is not null)
+            WriteStatusCode(writer, code.SubCode);
+        writer.EndElement();
+    }
+
+    private static Saml2Issuer ParseIssuer(XmlElementView elem) =>
+        new(elem.GetInnerText(), GetAttr(elem, "Format"));
+
+    private static Saml2NameId ParseNameId(XmlElementView elem) =>
+        new(
+            elem.GetInnerText(),
+            GetAttr(elem, "Format"),
+            GetAttr(elem, "NameQualifier"),
+            GetAttr(elem, "SPNameQualifier"));
+
+    private static Saml2Subject ParseSubject(XmlElementView elem)
+    {
+        Saml2NameId? nameId = null;
+        var confirmations = new List<Saml2SubjectConfirmation>();
+        foreach (XmlElementView child in elem.Elements())
+        {
+            if (IsElement(child, Saml2Constants.AssertionNamespace, "NameID"))
+            {
+                EnsureUnique(nameId is not null);
+                nameId = ParseNameId(child);
+            }
+            else if (IsElement(child, Saml2Constants.AssertionNamespace, "SubjectConfirmation"))
+            {
+                string method = RequireAttr(child, "Method");
+                Saml2SubjectConfirmationData? data = null;
+                foreach (XmlElementView scChild in child.Elements())
+                {
+                    if (IsElement(scChild, Saml2Constants.AssertionNamespace, "SubjectConfirmationData"))
+                    {
+                        EnsureUnique(data is not null);
+                        data = new Saml2SubjectConfirmationData(
+                            NotBefore: ParseOptionalInstant(GetAttr(scChild, "NotBefore")),
+                            NotOnOrAfter: ParseOptionalInstant(GetAttr(scChild, "NotOnOrAfter")),
+                            Recipient: GetAttr(scChild, "Recipient"),
+                            InResponseTo: GetAttr(scChild, "InResponseTo"),
+                            Address: GetAttr(scChild, "Address"));
+                    }
+                }
+                confirmations.Add(new Saml2SubjectConfirmation(method, data));
+            }
+        }
+        return new Saml2Subject(nameId, confirmations);
+    }
+
+    private static Saml2Conditions ParseConditions(XmlElementView elem)
+    {
+        List<Saml2AudienceRestriction>? restrictions = null;
+        foreach (XmlElementView child in elem.Elements())
+        {
+            if (IsElement(child, Saml2Constants.AssertionNamespace, "AudienceRestriction"))
+            {
+                var audiences = new List<string>();
+                foreach (XmlElementView aud in child.Elements())
+                {
+                    if (IsElement(aud, Saml2Constants.AssertionNamespace, "Audience"))
+                        audiences.Add(aud.GetInnerText());
+                }
+                restrictions ??= [];
+                restrictions.Add(new Saml2AudienceRestriction(audiences));
+            }
+        }
+
+        return new Saml2Conditions(
+            ParseOptionalInstant(GetAttr(elem, "NotBefore")),
+            ParseOptionalInstant(GetAttr(elem, "NotOnOrAfter")),
+            restrictions);
+    }
+
+    private static Saml2AuthnStatement ParseAuthnStatement(XmlElementView elem)
+    {
+        DateTimeOffset authnInstant = ParseInstant(RequireAttr(elem, "AuthnInstant"));
+        Saml2AuthnContext? context = null;
+        foreach (XmlElementView child in elem.Elements())
+        {
+            if (IsElement(child, Saml2Constants.AssertionNamespace, "AuthnContext"))
+            {
+                EnsureUnique(context is not null);
+                string? classRef = null;
+                string? declRef = null;
+                foreach (XmlElementView ctxChild in child.Elements())
+                {
+                    if (IsElement(ctxChild, Saml2Constants.AssertionNamespace, "AuthnContextClassRef"))
+                    {
+                        EnsureUnique(classRef is not null);
+                        classRef = ctxChild.GetInnerText();
+                    }
+                    else if (IsElement(ctxChild, Saml2Constants.AssertionNamespace, "AuthnContextDeclRef"))
+                    {
+                        EnsureUnique(declRef is not null);
+                        declRef = ctxChild.GetInnerText();
+                    }
+                }
+                context = new Saml2AuthnContext(classRef, declRef);
+            }
+        }
+
+        return new Saml2AuthnStatement(
+            authnInstant,
+            context ?? new Saml2AuthnContext(),
+            GetAttr(elem, "SessionIndex"),
+            ParseOptionalInstant(GetAttr(elem, "SessionNotOnOrAfter")));
+    }
+
+    private static Saml2AttributeStatement ParseAttributeStatement(XmlElementView elem, Saml2Limits limits)
+    {
+        var attributes = new List<Saml2Attribute>();
+        foreach (XmlElementView child in elem.Elements())
+        {
+            if (IsElement(child, Saml2Constants.AssertionNamespace, "Attribute"))
+            {
+                if (attributes.Count >= limits.MaxAttributesPerAssertion)
+                    throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_ATTRIBUTES");
+                string name = RequireAttr(child, "Name");
+                var values = new List<string>();
+                foreach (XmlElementView val in child.Elements())
+                {
+                    if (IsElement(val, Saml2Constants.AssertionNamespace, "AttributeValue"))
+                    {
+                        if (values.Count >= limits.MaxAttributeValuesPerAttribute)
+                            throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_ATTRIBUTE_VALUES");
+                        values.Add(val.GetInnerText());
+                    }
+                }
+                attributes.Add(new Saml2Attribute(name, values, GetAttr(child, "NameFormat"), GetAttr(child, "FriendlyName")));
+            }
+        }
+        return new Saml2AttributeStatement(attributes);
+    }
+
+    private static Saml2Status ParseStatus(XmlElementView elem)
+    {
+        Saml2StatusCode? code = null;
+        string? message = null;
+        foreach (XmlElementView child in elem.Elements())
+        {
+            if (IsElement(child, Saml2Constants.ProtocolNamespace, "StatusCode"))
+            {
+                EnsureUnique(code is not null);
+                code = ParseStatusCode(child);
+            }
+            else if (IsElement(child, Saml2Constants.ProtocolNamespace, "StatusMessage"))
+            {
+                EnsureUnique(message is not null);
+                message = child.GetInnerText();
+            }
+        }
+        if (code is null)
+            throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_STATUS_CODE");
+        return new Saml2Status(code, message);
+    }
+
+    private static Saml2StatusCode ParseStatusCode(XmlElementView elem)
+    {
+        string value = RequireAttr(elem, "Value");
+        Saml2StatusCode? sub = null;
+        foreach (XmlElementView child in elem.Elements())
+        {
+            if (IsElement(child, Saml2Constants.ProtocolNamespace, "StatusCode"))
+            {
+                EnsureUnique(sub is not null);
+                sub = ParseStatusCode(child);
+            }
+        }
+        return new Saml2StatusCode(value, sub);
+    }
+
+    private static void EnsureUnique(bool alreadySeen)
+    {
+        if (alreadySeen)
+            throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+    }
+
+    internal static string FormatInstant(DateTimeOffset instant) =>
+        instant.ToUniversalTime().ToString(DateTimeFormat, CultureInfo.InvariantCulture);
+
+    internal static DateTimeOffset ParseInstant(string value)
+    {
+        if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset result))
+            throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_TIMESTAMP");
+        return result;
+    }
+
+    internal static DateTimeOffset? ParseOptionalInstant(string? value) =>
+        string.IsNullOrEmpty(value) ? null : ParseInstant(value);
+
+    internal static bool? ParseOptionalBool(string? value) => value switch
+    {
+        null or "" => null,
+        "true" or "1" => true,
+        "false" or "0" => false,
+        _ => throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_BOOLEAN"),
+    };
+
+    internal static bool IsElement(XmlElementView elem, string ns, string localName) =>
+        elem.LocalNameEquals(localName.AsSpan()) && elem.NamespaceUriEquals(ns.AsSpan());
+
+    internal static void ExpectElement(XmlElementView elem, string ns, string localName)
+    {
+        if (!IsElement(elem, ns, localName))
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
+    }
+
+    internal static string? GetAttr(XmlElementView elem, string localName)
+    {
+        foreach (XmlAttributeView attr in elem.Attributes())
+        {
+            if (attr.NamespaceUri.Length == 0 && attr.LocalNameEquals(localName.AsSpan()))
+                return attr.Value;
+        }
+        return null;
+    }
+
+    internal static string RequireAttr(XmlElementView elem, string localName) =>
+        GetAttr(elem, localName) ?? throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_ATTRIBUTE");
+}
+
+/// <summary>
+/// Enveloped XMLDSig signing and fail-closed XSW-resistant verification for SAML 2.0 protocol messages and assertions.
+/// Never deserializes unverified bytes; always consumes <see cref="VerifiedXmlSelection.OpenVerifiedDocument"/>.
+/// </summary>
+public static class Saml2ProtocolVerifier
+{
+    /// <summary>Signs a standalone <c>saml:Assertion</c> using <see cref="XmlIdAttributeRule.SamlId"/>.</summary>
+    public static byte[] SignAssertion(
+        ReadOnlySpan<byte> assertionXml,
+        XmlSigningCredentials credentials,
+        XmlSignatureAlgorithm algorithm = XmlSignatureAlgorithm.RsaSha256,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha256,
+        Saml2Limits? limits = null) =>
+        SignCore(assertionXml, Saml2Constants.AssertionElement, null, credentials, algorithm, digestAlgorithm, limits);
+
+    /// <summary>Signs a standalone <c>saml:Assertion</c> using explicit <see cref="XmlSigningOptions"/> (for example, strict classical or post-quantum profiles).</summary>
+    public static byte[] SignAssertion(
+        ReadOnlySpan<byte> assertionXml,
+        XmlSigningCredentials credentials,
+        XmlSigningOptions options,
+        Saml2Limits? limits = null) =>
+        SignCoreWithOptions(assertionXml, Saml2Constants.AssertionElement, null, credentials, options, limits);
+
+    /// <summary>Signs a <c>samlp:Response</c> root element using <see cref="XmlIdAttributeRule.SamlId"/>.</summary>
+    public static byte[] SignResponse(
+        ReadOnlySpan<byte> responseXml,
+        XmlSigningCredentials credentials,
+        XmlSignatureAlgorithm algorithm = XmlSignatureAlgorithm.RsaSha256,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha256,
+        Saml2Limits? limits = null) =>
+        SignCore(responseXml, Saml2Constants.ResponseElement, null, credentials, algorithm, digestAlgorithm, limits);
+
+    /// <summary>Signs a <c>samlp:Response</c> root element using explicit <see cref="XmlSigningOptions"/> (for example, strict classical or post-quantum profiles).</summary>
+    public static byte[] SignResponse(
+        ReadOnlySpan<byte> responseXml,
+        XmlSigningCredentials credentials,
+        XmlSigningOptions options,
+        Saml2Limits? limits = null) =>
+        SignCoreWithOptions(responseXml, Saml2Constants.ResponseElement, null, credentials, options, limits);
+
+    /// <summary>Signs the <c>saml:Assertion</c> child inside a <c>samlp:Response</c> using <see cref="XmlIdAttributeRule.SamlId"/>.</summary>
+    public static byte[] SignResponseAssertion(
+        ReadOnlySpan<byte> responseXml,
+        XmlSigningCredentials credentials,
+        XmlSignatureAlgorithm algorithm = XmlSignatureAlgorithm.RsaSha256,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha256,
+        Saml2Limits? limits = null) =>
+        SignCore(responseXml, Saml2Constants.AssertionElement, [Saml2Constants.ResponseElement], credentials, algorithm, digestAlgorithm, limits);
+
+    /// <summary>Signs the <c>saml:Assertion</c> child inside a <c>samlp:Response</c> using explicit <see cref="XmlSigningOptions"/> (for example, strict classical or post-quantum profiles).</summary>
+    public static byte[] SignResponseAssertion(
+        ReadOnlySpan<byte> responseXml,
+        XmlSigningCredentials credentials,
+        XmlSigningOptions options,
+        Saml2Limits? limits = null) =>
+        SignCoreWithOptions(responseXml, Saml2Constants.AssertionElement, [Saml2Constants.ResponseElement], credentials, options, limits);
+
+    /// <summary>Signs a <c>samlp:AuthnRequest</c> root element using <see cref="XmlIdAttributeRule.SamlId"/>.</summary>
+    public static byte[] SignAuthnRequest(
+        ReadOnlySpan<byte> authnRequestXml,
+        XmlSigningCredentials credentials,
+        XmlSignatureAlgorithm algorithm = XmlSignatureAlgorithm.RsaSha256,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha256,
+        Saml2Limits? limits = null) =>
+        SignCore(authnRequestXml, Saml2Constants.AuthnRequestElement, null, credentials, algorithm, digestAlgorithm, limits);
+
+    /// <summary>Signs a <c>samlp:LogoutRequest</c> root element using <see cref="XmlIdAttributeRule.SamlId"/>.</summary>
+    public static byte[] SignLogoutRequest(
+        ReadOnlySpan<byte> logoutRequestXml,
+        XmlSigningCredentials credentials,
+        XmlSignatureAlgorithm algorithm = XmlSignatureAlgorithm.RsaSha256,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha256,
+        Saml2Limits? limits = null) =>
+        SignCore(logoutRequestXml, Saml2Constants.LogoutRequestElement, null, credentials, algorithm, digestAlgorithm, limits);
+
+    /// <summary>Signs a <c>samlp:LogoutResponse</c> root element using <see cref="XmlIdAttributeRule.SamlId"/>.</summary>
+    public static byte[] SignLogoutResponse(
+        ReadOnlySpan<byte> logoutResponseXml,
+        XmlSigningCredentials credentials,
+        XmlSignatureAlgorithm algorithm = XmlSignatureAlgorithm.RsaSha256,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha256,
+        Saml2Limits? limits = null) =>
+        SignCore(logoutResponseXml, Saml2Constants.LogoutResponseElement, null, credentials, algorithm, digestAlgorithm, limits);
+
+    /// <summary>
+    /// Verifies a standalone signed <c>saml:Assertion</c> with comment-injection, duplicate-ID, and condition checks.
+    /// </summary>
+    public static Saml2VerifiedAssertion VerifyAssertion(
+        ReadOnlySpan<byte> assertionXml,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+
+        Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(assertionXml, effective.Limits);
+        if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.AssertionNamespace, StringComparison.Ordinal) ||
+            !string.Equals(wire.RootLocalName, "Assertion", StringComparison.Ordinal))
+        {
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
+        }
+
+        if (wire.SignatureCount != 1 || !wire.RootHasDirectSignature)
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
+        if (wire.TotalAssertionCount != 1 || wire.TotalEncryptedAssertionCount != 0)
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_XSW_DETECTED");
+
+        var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.AssertionElement, XmlIdAttributeRule.SamlId);
+        using VerifiedXmlSelection verified = VerifyXml(assertionXml, selector, trustPolicy, effective);
+        using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
+        Saml2Assertion assertion = Saml2ProtocolSerializer.ParseAssertion(verifiedDoc.RootElement, effective.Limits);
+        ValidateAssertionConditions(assertion, effective, inResponseToOverride: null);
+        return new Saml2VerifiedAssertion(assertion, verified.Signer, verified.ProfileName);
+    }
+
+    /// <summary>
+    /// Verifies a <c>samlp:Response</c> where either the <c>Response</c> or its direct <c>saml:Assertion</c> child carries
+    /// the single enveloped XMLDSig signature. Defends against XSW 1-8 and comment injection.
+    /// </summary>
+    public static Saml2VerifiedResponse VerifyResponse(
+        ReadOnlySpan<byte> responseXml,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+
+        Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(responseXml, effective.Limits);
+        if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.ProtocolNamespace, StringComparison.Ordinal) ||
+            !string.Equals(wire.RootLocalName, "Response", StringComparison.Ordinal))
+        {
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
+        }
+
+        if (wire.SignatureCount != 1)
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
+        if (wire.DirectAssertionCount != 1 || wire.TotalAssertionCount != 1 || wire.TotalEncryptedAssertionCount != 0)
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_XSW_DETECTED");
+
+        if (wire.RootHasDirectSignature)
+        {
+            var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.ResponseElement, XmlIdAttributeRule.SamlId);
+            using VerifiedXmlSelection verified = VerifyXml(responseXml, selector, trustPolicy, effective);
+            using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
+            Saml2Response response = Saml2ProtocolSerializer.ParseResponse(verifiedDoc.RootElement, effective.Limits);
+            if (response.Assertions is not { Count: 1 })
+                throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_XSW_DETECTED");
+            Saml2Assertion assertion = response.Assertions[0];
+            ValidateAssertionConditions(assertion, effective, response.InResponseTo);
+            return new Saml2VerifiedResponse(response, assertion, verified.Signer, IsResponseSigned: true, verified.ProfileName);
+        }
+
+        if (wire.DirectAssertionHasDirectSignature)
+        {
+            var selector = XmlTargetSelector.ForIdentifiedElement(
+                Saml2Constants.AssertionElement,
+                XmlIdAttributeRule.SamlId,
+                [Saml2Constants.ResponseElement]);
+            using VerifiedXmlSelection verified = VerifyXml(responseXml, selector, trustPolicy, effective);
+            using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
+            Saml2Assertion assertion = Saml2ProtocolSerializer.ParseAssertion(verifiedDoc.RootElement, effective.Limits);
+            ValidateAssertionConditions(assertion, effective, inResponseToOverride: null);
+            // Outer Response envelope is unauthenticated when only Assertion is signed; expose a minimal envelope carrying the verified assertion only.
+            var verifiedOnlyResponse = new Saml2Response(
+                Id: assertion.Id,
+                IssueInstant: assertion.IssueInstant,
+                Status: new Saml2Status(new Saml2StatusCode(Saml2Constants.StatusSuccess)),
+                Issuer: assertion.Issuer,
+                Assertions: [assertion]);
+            return new Saml2VerifiedResponse(verifiedOnlyResponse, assertion, verified.Signer, IsResponseSigned: false, verified.ProfileName);
+        }
+
+        throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
+    }
+
+    /// <summary>Verifies a signed <c>samlp:AuthnRequest</c>.</summary>
+    public static (Saml2AuthnRequest Request, XmlVerifiedSigner Signer) VerifyAuthnRequest(
+        ReadOnlySpan<byte> authnRequestXml,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+        Saml2AuthnRequest req = VerifyRootProtocolMessage(authnRequestXml, Saml2Constants.AuthnRequestElement, trustPolicy, effective, Saml2ProtocolSerializer.ParseAuthnRequest, out XmlVerifiedSigner signer);
+        return (req, signer);
+    }
+
+    /// <summary>Verifies a signed <c>samlp:LogoutRequest</c>.</summary>
+    public static (Saml2LogoutRequest Request, XmlVerifiedSigner Signer) VerifyLogoutRequest(
+        ReadOnlySpan<byte> logoutRequestXml,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+        Saml2LogoutRequest req = VerifyRootProtocolMessage(logoutRequestXml, Saml2Constants.LogoutRequestElement, trustPolicy, effective, Saml2ProtocolSerializer.ParseLogoutRequest, out XmlVerifiedSigner signer);
+        return (req, signer);
+    }
+
+    /// <summary>Verifies a signed <c>samlp:LogoutResponse</c>.</summary>
+    public static (Saml2LogoutResponse Response, XmlVerifiedSigner Signer) VerifyLogoutResponse(
+        ReadOnlySpan<byte> logoutResponseXml,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+        Saml2LogoutResponse resp = VerifyRootProtocolMessage(logoutResponseXml, Saml2Constants.LogoutResponseElement, trustPolicy, effective, Saml2ProtocolSerializer.ParseLogoutResponse, out XmlVerifiedSigner signer);
+        return (resp, signer);
+    }
+
+    internal static void ValidateAssertionConditions(
+        Saml2Assertion assertion,
+        Saml2VerificationOptions options,
+        string? inResponseToOverride)
+    {
+        DateTimeOffset now = options.TimeProvider.GetUtcNow();
+        TimeSpan skew = options.ClockSkew;
+
+        if (options.ValidateLifetime)
+        {
+            if (assertion.Conditions is { } cond)
+            {
+                if (cond.NotBefore.HasValue && now + skew < cond.NotBefore.Value)
+                    throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_ASSERTION_NOT_YET_VALID");
+                if (cond.NotOnOrAfter.HasValue && now - skew >= cond.NotOnOrAfter.Value)
+                    throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_ASSERTION_EXPIRED");
+            }
+
+            if (assertion.Subject is { } lifetimeSubject)
+            {
+                foreach (Saml2SubjectConfirmation sc in lifetimeSubject.Confirmations)
+                {
+                    if (sc.ConfirmationData is { } scd)
+                    {
+                        if (scd.NotBefore.HasValue && now + skew < scd.NotBefore.Value)
+                            throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_CONFIRMATION_NOT_YET_VALID");
+                        if (scd.NotOnOrAfter.HasValue && now - skew >= scd.NotOnOrAfter.Value)
+                            throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_CONFIRMATION_EXPIRED");
+                    }
+                }
+            }
+        }
+
+        if (options.ExpectedAudience is not null)
+        {
+            bool matched = false;
+            if (assertion.Conditions?.AudienceRestrictions is { } restrictions)
+            {
+                foreach (Saml2AudienceRestriction restriction in restrictions)
+                {
+                    foreach (string audience in restriction.Audiences)
+                    {
+                        if (string.Equals(audience, options.ExpectedAudience, StringComparison.Ordinal))
+                        {
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (matched)
+                        break;
+                }
+            }
+            if (!matched)
+                throw Saml2Exception.Create(Saml2FailureKind.ConditionFailed, "CXML_SAML2_AUDIENCE_MISMATCH");
+        }
+
+        if (options.ExpectedRecipient is not null)
+        {
+            bool matched = false;
+            if (assertion.Subject is { } subject)
+            {
+                foreach (Saml2SubjectConfirmation sc in subject.Confirmations)
+                {
+                    if (string.Equals(sc.ConfirmationData?.Recipient, options.ExpectedRecipient, StringComparison.Ordinal))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (!matched)
+                throw Saml2Exception.Create(Saml2FailureKind.ConditionFailed, "CXML_SAML2_RECIPIENT_MISMATCH");
+        }
+
+        if (options.ExpectedInResponseTo is not null)
+        {
+            if (inResponseToOverride is not null &&
+                !string.Equals(inResponseToOverride, options.ExpectedInResponseTo, StringComparison.Ordinal))
+            {
+                throw Saml2Exception.Create(Saml2FailureKind.ConditionFailed, "CXML_SAML2_IN_RESPONSE_TO_MISMATCH");
+            }
+
+            bool matched = string.Equals(inResponseToOverride, options.ExpectedInResponseTo, StringComparison.Ordinal);
+            if (assertion.Subject is { } subject)
+            {
+                foreach (Saml2SubjectConfirmation sc in subject.Confirmations)
+                {
+                    string? scInResponseTo = sc.ConfirmationData?.InResponseTo;
+                    if (scInResponseTo is not null)
+                    {
+                        if (!string.Equals(scInResponseTo, options.ExpectedInResponseTo, StringComparison.Ordinal))
+                            throw Saml2Exception.Create(Saml2FailureKind.ConditionFailed, "CXML_SAML2_IN_RESPONSE_TO_MISMATCH");
+                        matched = true;
+                    }
+                }
+            }
+            if (!matched)
+                throw Saml2Exception.Create(Saml2FailureKind.ConditionFailed, "CXML_SAML2_IN_RESPONSE_TO_MISMATCH");
+        }
+    }
+
+    private static T VerifyRootProtocolMessage<T>(
+        ReadOnlySpan<byte> xml,
+        XmlExpandedName expectedRoot,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions options,
+        Func<XmlElementView, T> parser,
+        out XmlVerifiedSigner signer)
+    {
+        Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(xml, options.Limits);
+        if (!string.Equals(wire.RootNamespaceUri, expectedRoot.Namespace, StringComparison.Ordinal) ||
+            !string.Equals(wire.RootLocalName, expectedRoot.Name, StringComparison.Ordinal))
+        {
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
+        }
+
+        if (wire.SignatureCount != 1 || !wire.RootHasDirectSignature)
+            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
+
+        var selector = XmlTargetSelector.ForIdentifiedElement(expectedRoot, XmlIdAttributeRule.SamlId);
+        using VerifiedXmlSelection verified = VerifyXml(xml, selector, trustPolicy, options);
+        signer = verified.Signer;
+        using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(options.Limits));
+        return parser(verifiedDoc.RootElement);
+    }
+
+    private static byte[] SignCore(
+        ReadOnlySpan<byte> xml,
+        XmlExpandedName elementName,
+        IReadOnlyList<XmlExpandedName>? ancestorPath,
+        XmlSigningCredentials credentials,
+        XmlSignatureAlgorithm algorithm,
+        XmlDigestAlgorithm digestAlgorithm,
+        Saml2Limits? limits)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        XmlTargetSelector selector = XmlTargetSelector.ForIdentifiedElement(elementName, XmlIdAttributeRule.SamlId, ancestorPath);
+        try
+        {
+            return XmlEnvelopedSignature.Sign(
+                xml,
+                selector,
+                credentials,
+                new XmlSigningOptions
+                {
+                    Profile = Saml2SignatureProfiles.ModernV1,
+                    Limits = effective.ToXmlSecurityLimits(),
+                    SignatureAlgorithm = algorithm,
+                    DigestAlgorithm = digestAlgorithm,
+                });
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw Saml2Exception.FromXmlSecurity(ex);
+        }
+    }
+
+    private static byte[] SignCoreWithOptions(
+        ReadOnlySpan<byte> xml,
+        XmlExpandedName elementName,
+        IReadOnlyList<XmlExpandedName>? ancestorPath,
+        XmlSigningCredentials credentials,
+        XmlSigningOptions options,
+        Saml2Limits? limits)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        ArgumentNullException.ThrowIfNull(options);
+        XmlSigningOptions effectiveOptions = limits is null
+            ? options
+            : options.WithLimits(limits.ToXmlSecurityLimits());
+        XmlTargetSelector selector = XmlTargetSelector.ForIdentifiedElement(elementName, XmlIdAttributeRule.SamlId, ancestorPath);
+        try
+        {
+            return XmlEnvelopedSignature.Sign(xml, selector, credentials, effectiveOptions);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw Saml2Exception.FromXmlSecurity(ex);
+        }
+    }
+
+    internal static VerifiedXmlSelection VerifyXml(
+        ReadOnlySpan<byte> xml,
+        XmlTargetSelector selector,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions options)
+    {
+        try
+        {
+            return XmlEnvelopedSignature.Verify(
+                xml,
+                selector,
+                trustPolicy,
+                new XmlVerificationOptions
+                {
+                    Profile = options.SignatureProfile,
+                    Limits = options.Limits.ToXmlSecurityLimits(),
+                });
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw Saml2Exception.FromXmlSecurity(ex);
+        }
+    }
+}

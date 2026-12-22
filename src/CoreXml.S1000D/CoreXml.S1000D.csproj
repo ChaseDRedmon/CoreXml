@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Air-gapped, NativeAOT-compatible S1000D (Issues 4.1-6.0) companion library over CoreXml providing DMC/PMC/ICN parsing, layered XPath 1.0/2.0 BREX validation, PCT/ACT/CCT applicability evaluation, contained CSDB package reading with SVG ICN sanitization and opt-in catalog-jailed DTD unparsed entity support, and ITAR privacy-safe diagnostics on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;s1000d;aerospace;defense;brex;csdb;dmc;pmc;icn;applicability;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj" />
+    <ProjectReference Include="../CoreXml.Catalogs/CoreXml.Catalogs.csproj" />
+    <ProjectReference Include="../CoreXml.Linking/CoreXml.Linking.csproj" />
+    <ProjectReference Include="../CoreXml.XPath/CoreXml.XPath.csproj" />
+    <ProjectReference Include="../CoreXml.XPath2/CoreXml.XPath2.csproj" />
+    <ProjectReference Include="../CoreXml.Schematron/CoreXml.Schematron.csproj" />
+    <ProjectReference Include="../CoreXml.Svg.Sanitizer/CoreXml.Svg.Sanitizer.csproj" />
+    <ProjectReference Include="../CoreXml.DtdInfoset/CoreXml.DtdInfoset.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

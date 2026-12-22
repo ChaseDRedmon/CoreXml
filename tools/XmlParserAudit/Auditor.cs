@@ -3,11 +3,11 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Xml;
+using CoreXml;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using System.Text.Xml.Serialization.Metadata;
+using CoreXml.Serialization.Metadata;
 
 namespace XmlParserAudit;
 

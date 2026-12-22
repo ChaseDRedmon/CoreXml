@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Serialization;
-using System.Text.Xml;
-using System.Text.Xml.Internal.Reader;
+using CoreXml;
+using CoreXml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlTools.Shared;

@@ -5,7 +5,7 @@
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../benchmarks/System.Text.Xml.DocumentBenchmarks/System.Text.Xml.DocumentBenchmarks.csproj" />
+    <ProjectReference Include="../../benchmarks/CoreXml.DocumentBenchmarks/CoreXml.DocumentBenchmarks.csproj" />
     <PackageReference Include="CoreWCF.Http" />
     <PackageReference Include="CoreWCF.Primitives" />
     <PackageReference Include="System.ServiceModel.Http" />

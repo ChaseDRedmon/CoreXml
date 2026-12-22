@@ -1,0 +1,204 @@
+#nullable enable
+CoreXml.Packaging.Zip.OpcContentTypes
+CoreXml.Packaging.Zip.OpcContentTypes.AddDefault(string! extension, string! contentType) -> void
+CoreXml.Packaging.Zip.OpcContentTypes.AddOverride(string! partName, string! contentType) -> void
+CoreXml.Packaging.Zip.OpcContentTypes.Defaults.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+CoreXml.Packaging.Zip.OpcContentTypes.GetContentType(string! partPath) -> string?
+const CoreXml.Packaging.Zip.OpcContentTypes.NamespaceUri = "http://schemas.openxmlformats.org/package/2006/content-types" -> string!
+CoreXml.Packaging.Zip.OpcContentTypes.OpcContentTypes() -> void
+CoreXml.Packaging.Zip.OpcContentTypes.Overrides.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+const CoreXml.Packaging.Zip.OpcContentTypes.PartPath = "[Content_Types].xml" -> string!
+CoreXml.Packaging.Zip.OpcContentTypes.ToUtf8Bytes(CoreXml.XmlWriterOptions options = default(CoreXml.XmlWriterOptions)) -> byte[]!
+static CoreXml.Packaging.Zip.OpcContentTypes.Parse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Utf8XmlReaderOptions options = default(CoreXml.Utf8XmlReaderOptions)) -> CoreXml.Packaging.Zip.OpcContentTypes!
+CoreXml.Packaging.Zip.OpcPackageOptions
+CoreXml.Packaging.Zip.OpcPackageOptions.AllowExternalRelationships.get -> bool
+CoreXml.Packaging.Zip.OpcPackageOptions.AllowExternalRelationships.set -> void
+CoreXml.Packaging.Zip.OpcPackageOptions.AllowInterleavedPieceParts.get -> bool
+CoreXml.Packaging.Zip.OpcPackageOptions.AllowInterleavedPieceParts.set -> void
+CoreXml.Packaging.Zip.OpcPackageOptions.CompressionLevel.get -> System.IO.Compression.CompressionLevel
+CoreXml.Packaging.Zip.OpcPackageOptions.CompressionLevel.set -> void
+CoreXml.Packaging.Zip.OpcPackageOptions.Limits.get -> CoreXml.Packaging.Zip.XmlZipPackageLimits!
+CoreXml.Packaging.Zip.OpcPackageOptions.Limits.set -> void
+CoreXml.Packaging.Zip.OpcPackageOptions.OpcPackageOptions() -> void
+CoreXml.Packaging.Zip.OpcPackageOptions.ReaderOptions.get -> CoreXml.Utf8XmlReaderOptions
+CoreXml.Packaging.Zip.OpcPackageOptions.ReaderOptions.set -> void
+CoreXml.Packaging.Zip.OpcPackageOptions.WriterOptions.get -> CoreXml.XmlWriterOptions?
+CoreXml.Packaging.Zip.OpcPackageOptions.WriterOptions.set -> void
+static CoreXml.Packaging.Zip.OpcPackageOptions.Default.get -> CoreXml.Packaging.Zip.OpcPackageOptions!
+CoreXml.Packaging.Zip.OpcPackageReader
+CoreXml.Packaging.Zip.OpcPackageReader.ContentTypes.get -> CoreXml.Packaging.Zip.OpcContentTypes!
+CoreXml.Packaging.Zip.OpcPackageReader.Dispose() -> void
+CoreXml.Packaging.Zip.OpcPackageReader.GetPartRelationships(string! partPath) -> System.Collections.Generic.IReadOnlyList<CoreXml.Packaging.Zip.OpcRelationship!>!
+CoreXml.Packaging.Zip.OpcPackageReader.OpenPartStream(string! partPath) -> System.IO.Stream!
+CoreXml.Packaging.Zip.OpcPackageReader.OpenPartXmlReader(string! partPath, CoreXml.Utf8XmlReaderOptions options = default(CoreXml.Utf8XmlReaderOptions)) -> CoreXml.Packaging.Zip.XmlZipXmlPartReader!
+CoreXml.Packaging.Zip.OpcPackageReader.PackageReader.get -> CoreXml.Packaging.Zip.XmlZipPackageReader!
+CoreXml.Packaging.Zip.OpcPackageReader.PackageRelationships.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Packaging.Zip.OpcRelationship!>!
+const CoreXml.Packaging.Zip.OpcPackageReader.PackageRelationshipsPartPath = "_rels/.rels" -> string!
+CoreXml.Packaging.Zip.OpcPackageReader.PartExists(string! partPath) -> bool
+CoreXml.Packaging.Zip.OpcPackageReader.Parts.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Packaging.Zip.OpcPackageReader.ReadPartBytes(string! partPath) -> byte[]!
+CoreXml.Packaging.Zip.OpcPackageReader.ReadPartXmlDocument(string! partPath, CoreXml.Utf8XmlReaderOptions options = default(CoreXml.Utf8XmlReaderOptions)) -> CoreXml.Dom.XmlDocument!
+const CoreXml.Packaging.Zip.OpcPackageReader.RelationshipsNamespaceUri = "http://schemas.openxmlformats.org/package/2006/relationships" -> string!
+CoreXml.Packaging.Zip.OpcPackageReader.TryReadPartBytes(string! partPath) -> byte[]?
+static CoreXml.Packaging.Zip.OpcPackageReader.GetRelationshipsPartPath(string! sourcePartPath) -> string!
+static CoreXml.Packaging.Zip.OpcPackageReader.Open(System.IO.Stream! stream, CoreXml.Packaging.Zip.OpcPackageOptions? options = null, bool leaveOpen = false) -> CoreXml.Packaging.Zip.OpcPackageReader!
+CoreXml.Packaging.Zip.OpcPackageWriter
+CoreXml.Packaging.Zip.OpcPackageWriter.AddPackageRelationship(string! id, string! type, string! target, CoreXml.Packaging.Zip.OpcTargetMode targetMode = CoreXml.Packaging.Zip.OpcTargetMode.Internal) -> CoreXml.Packaging.Zip.OpcRelationship!
+CoreXml.Packaging.Zip.OpcPackageWriter.AddPart(string! partPath, string! contentType, System.ReadOnlySpan<byte> content, System.IO.Compression.CompressionLevel? compressionLevel = null) -> void
+CoreXml.Packaging.Zip.OpcPackageWriter.AddPartRelationship(string! sourcePartPath, string! id, string! type, string! target, CoreXml.Packaging.Zip.OpcTargetMode targetMode = CoreXml.Packaging.Zip.OpcTargetMode.Internal) -> CoreXml.Packaging.Zip.OpcRelationship!
+CoreXml.Packaging.Zip.OpcPackageWriter.ContentTypes.get -> CoreXml.Packaging.Zip.OpcContentTypes!
+CoreXml.Packaging.Zip.OpcPackageWriter.Dispose() -> void
+CoreXml.Packaging.Zip.OpcPackageWriter.Finish() -> void
+CoreXml.Packaging.Zip.OpcPackageWriter.OpenPartStream(string! partPath, string! contentType, System.IO.Compression.CompressionLevel? compressionLevel = null) -> System.IO.Stream!
+CoreXml.Packaging.Zip.OpcPackageWriter.OpenPartXmlWriter(string! partPath, string! contentType, CoreXml.XmlWriterOptions? options = null, System.IO.Compression.CompressionLevel? compressionLevel = null) -> CoreXml.Packaging.Zip.XmlZipXmlPartWriter!
+static CoreXml.Packaging.Zip.OpcPackageWriter.Create(System.IO.Stream! stream, CoreXml.Packaging.Zip.OpcPackageOptions? options = null, bool leaveOpen = false) -> CoreXml.Packaging.Zip.OpcPackageWriter!
+CoreXml.Packaging.Zip.OpcRelationship
+CoreXml.Packaging.Zip.OpcRelationship.Id.get -> string!
+CoreXml.Packaging.Zip.OpcRelationship.OpcRelationship(string! id, string! type, string! target, CoreXml.Packaging.Zip.OpcTargetMode targetMode, string? resolvedTarget = null) -> void
+CoreXml.Packaging.Zip.OpcRelationship.ResolvedTarget.get -> string?
+CoreXml.Packaging.Zip.OpcRelationship.Target.get -> string!
+CoreXml.Packaging.Zip.OpcRelationship.TargetMode.get -> CoreXml.Packaging.Zip.OpcTargetMode
+CoreXml.Packaging.Zip.OpcRelationship.Type.get -> string!
+CoreXml.Packaging.Zip.OpcTargetMode
+CoreXml.Packaging.Zip.OpcTargetMode.External = 1 -> CoreXml.Packaging.Zip.OpcTargetMode
+CoreXml.Packaging.Zip.OpcTargetMode.Internal = 0 -> CoreXml.Packaging.Zip.OpcTargetMode
+CoreXml.Packaging.Zip.XmlZipEntryInfo
+CoreXml.Packaging.Zip.XmlZipEntryInfo.CompressedLength.get -> long
+CoreXml.Packaging.Zip.XmlZipEntryInfo.CompressionMethod.get -> ushort
+CoreXml.Packaging.Zip.XmlZipEntryInfo.ExternalAttributes.get -> uint
+CoreXml.Packaging.Zip.XmlZipEntryInfo.HasExtraField.get -> bool
+CoreXml.Packaging.Zip.XmlZipEntryInfo.LocalHeaderOffset.get -> long
+CoreXml.Packaging.Zip.XmlZipEntryInfo.NormalizedPath.get -> string!
+CoreXml.Packaging.Zip.XmlZipEntryInfo.UncompressedLength.get -> long
+CoreXml.Packaging.Zip.XmlZipEntryInfo.XmlZipEntryInfo(string! normalizedPath, long compressedLength, long uncompressedLength, ushort compressionMethod, bool hasExtraField, long localHeaderOffset, uint externalAttributes = 0) -> void
+CoreXml.Packaging.Zip.XmlZipPackageException
+CoreXml.Packaging.Zip.XmlZipPackageException.EntryPath.get -> string?
+CoreXml.Packaging.Zip.XmlZipPackageException.FailureKind.get -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageException.XmlZipPackageException(CoreXml.Packaging.Zip.XmlZipPackageFailureKind failureKind, string! message, string? entryPath = null, System.Exception? innerException = null) -> void
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.CaseCollision = 4 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.CompressionRatioExceeded = 10 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.DuplicateEntry = 3 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.EntryNotFound = 11 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.ExternalRelationshipDisallowed = 15 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.InterleavedPiecePartDisallowed = 16 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.InvalidArchive = 1 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.InvalidContentTypes = 13 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.InvalidPath = 2 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.InvalidRelationships = 14 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.InvalidStoredFirstEntry = 12 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.InvalidXml = 17 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.MaxEntriesExceeded = 7 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.MaxEntryBytesExceeded = 8 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.MaxTotalBytesExceeded = 9 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.NestedArchive = 6 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.SymlinkEntry = 5 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageFailureKind.UnsupportedFeature = 18 -> CoreXml.Packaging.Zip.XmlZipPackageFailureKind
+CoreXml.Packaging.Zip.XmlZipPackageLimits
+CoreXml.Packaging.Zip.XmlZipPackageLimits.AllowDirectoryEntries.get -> bool
+CoreXml.Packaging.Zip.XmlZipPackageLimits.AllowDirectoryEntries.set -> void
+CoreXml.Packaging.Zip.XmlZipPackageLimits.AllowNestedArchives.get -> bool
+CoreXml.Packaging.Zip.XmlZipPackageLimits.AllowNestedArchives.set -> void
+static CoreXml.Packaging.Zip.XmlZipPackageLimits.Default.get -> CoreXml.Packaging.Zip.XmlZipPackageLimits!
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxCompressionRatio.get -> double
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxCompressionRatio.set -> void
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxEntries.get -> int
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxEntries.set -> void
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxEntryBytes.get -> long
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxEntryBytes.set -> void
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxPathLength.get -> int
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxPathLength.set -> void
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxTotalBytes.get -> long
+CoreXml.Packaging.Zip.XmlZipPackageLimits.MaxTotalBytes.set -> void
+CoreXml.Packaging.Zip.XmlZipPackageLimits.Validate() -> void
+CoreXml.Packaging.Zip.XmlZipPackageLimits.XmlZipPackageLimits() -> void
+CoreXml.Packaging.Zip.XmlZipPackageReader
+CoreXml.Packaging.Zip.XmlZipPackageReader.DirectoryEntries.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Packaging.Zip.XmlZipPackageReader.Dispose() -> void
+CoreXml.Packaging.Zip.XmlZipPackageReader.Entries.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Packaging.Zip.XmlZipEntryInfo!>!
+CoreXml.Packaging.Zip.XmlZipPackageReader.EntryExists(string! normalizedPath) -> bool
+CoreXml.Packaging.Zip.XmlZipPackageReader.Limits.get -> CoreXml.Packaging.Zip.XmlZipPackageLimits!
+CoreXml.Packaging.Zip.XmlZipPackageReader.OpenEntryStream(string! normalizedPath) -> System.IO.Stream!
+CoreXml.Packaging.Zip.XmlZipPackageReader.OpenXmlReader(string! normalizedPath, CoreXml.Utf8XmlReaderOptions options = default(CoreXml.Utf8XmlReaderOptions)) -> CoreXml.Packaging.Zip.XmlZipXmlPartReader!
+CoreXml.Packaging.Zip.XmlZipPackageReader.ReadEntryBytes(string! normalizedPath) -> byte[]!
+CoreXml.Packaging.Zip.XmlZipPackageReader.ReadXmlDocument(string! normalizedPath, CoreXml.Utf8XmlReaderOptions options = default(CoreXml.Utf8XmlReaderOptions)) -> CoreXml.Dom.XmlDocument!
+CoreXml.Packaging.Zip.XmlZipPackageReader.TotalBytesRead.get -> long
+CoreXml.Packaging.Zip.XmlZipPackageReader.TryGetEntry(string! normalizedPath, out CoreXml.Packaging.Zip.XmlZipEntryInfo? entryInfo) -> bool
+CoreXml.Packaging.Zip.XmlZipPackageReader.TryReadEntryBytes(string! normalizedPath) -> byte[]?
+CoreXml.Packaging.Zip.XmlZipPackageReader.ValidateStoredFirstEntry(string! expectedMediaType) -> void
+static CoreXml.Packaging.Zip.XmlZipPackageReader.Open(System.IO.Stream! stream, CoreXml.Packaging.Zip.XmlZipPackageLimits? limits = null, bool leaveOpen = false) -> CoreXml.Packaging.Zip.XmlZipPackageReader!
+CoreXml.Packaging.Zip.XmlZipPackageWriter
+CoreXml.Packaging.Zip.XmlZipPackageWriter.AddEntry(string! path, System.IO.Stream! content, System.IO.Compression.CompressionLevel compressionLevel = System.IO.Compression.CompressionLevel.Fastest) -> void
+CoreXml.Packaging.Zip.XmlZipPackageWriter.AddEntry(string! path, System.ReadOnlySpan<byte> content, System.IO.Compression.CompressionLevel compressionLevel = System.IO.Compression.CompressionLevel.Fastest) -> void
+static CoreXml.Packaging.Zip.XmlZipPackageWriter.Create(System.IO.Stream! stream, CoreXml.Packaging.Zip.XmlZipPackageLimits? limits = null, bool leaveOpen = false) -> CoreXml.Packaging.Zip.XmlZipPackageWriter!
+CoreXml.Packaging.Zip.XmlZipPackageWriter.Dispose() -> void
+CoreXml.Packaging.Zip.XmlZipPackageWriter.Finish() -> void
+CoreXml.Packaging.Zip.XmlZipPackageWriter.OpenEntryStream(string! path, System.IO.Compression.CompressionLevel compressionLevel = System.IO.Compression.CompressionLevel.Fastest) -> System.IO.Stream!
+CoreXml.Packaging.Zip.XmlZipPackageWriter.OpenXmlWriter(string! path, CoreXml.XmlWriterOptions? options = null, System.IO.Compression.CompressionLevel compressionLevel = System.IO.Compression.CompressionLevel.Fastest) -> CoreXml.Packaging.Zip.XmlZipXmlPartWriter!
+CoreXml.Packaging.Zip.XmlZipPackageWriter.WriteStoredFirstEntry(string! mediaType, string! entryPath = "mimetype") -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartReader
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.AdvanceAndRefill(long bytesConsumed, CoreXml.Utf8XmlReaderState state) -> bool
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.CurrentDepth.get -> int
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.Dispose() -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.GetBufferedChunk(out bool isFinalBlock, out CoreXml.Utf8XmlReaderState state) -> System.ReadOnlySpan<byte>
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.GetLocalName() -> string!
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.GetName() -> string!
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.GetPrefix() -> string!
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.GetString() -> string!
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.IsEmptyElement.get -> bool
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.LocalNameEquals(System.ReadOnlySpan<byte> utf8LocalName) -> bool
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.LocalNameSpan.get -> System.ReadOnlySpan<byte>
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.NameEquals(System.ReadOnlySpan<byte> utf8Name) -> bool
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.NameSpan.get -> System.ReadOnlySpan<byte>
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.PrefixSpan.get -> System.ReadOnlySpan<byte>
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.Read() -> bool
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.TokenType.get -> CoreXml.XmlTokenType
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.ValueIsEscaped.get -> bool
+CoreXml.Packaging.Zip.XmlZipXmlPartReader.ValueSpan.get -> System.ReadOnlySpan<byte>
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.Attribute(string! name, string! value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.Attribute(CoreXml.XmlEncodedText name, string! value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.Attribute(CoreXml.XmlEncodedText name, CoreXml.XmlEncodedText value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.AttributeAsync(string! name, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.AttributeAsync(CoreXml.XmlEncodedText name, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.AttributeAsync(CoreXml.XmlEncodedText name, CoreXml.XmlEncodedText value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.AttributeUtf8(System.ReadOnlySpan<byte> utf8Name, System.ReadOnlySpan<byte> utf8Value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.AttributeUtf8(CoreXml.XmlEncodedText name, System.ReadOnlySpan<byte> utf8Value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.AttributeUtf8(string! name, System.ReadOnlySpan<byte> value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.AttributeUtf8Async(string! name, System.ReadOnlyMemory<byte> value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.BytesWritten.get -> long
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.Comment(string! value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.CommentAsync(string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.Complete() -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.CompleteAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.Dispose() -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.EndElement() -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.EndElementAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.FinishStartAttributeUtf8(CoreXml.XmlEncodedText name, System.ReadOnlySpan<byte> value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.Flush() -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.FlushAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.FullEndElement() -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.FullEndElementAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.ProcessingInstruction(string! target, string! value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.ProcessingInstructionAsync(string! target, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.StartElement(string! name) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.StartElement(CoreXml.XmlEncodedText name) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.StartElementAsync(string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.StartElementAsync(CoreXml.XmlEncodedText name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.StartElementUtf8(System.ReadOnlySpan<byte> utf8Name) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.Text(string! value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.Text(CoreXml.XmlEncodedText value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.TextAsync(string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.TextAsync(CoreXml.XmlEncodedText value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.TextUtf8(System.ReadOnlySpan<byte> value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.TextUtf8Async(System.ReadOnlyMemory<byte> value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(bool value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(decimal value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(double value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(int value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.TextValue(long value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.UnderlyingWriter.get -> CoreXml.Utf8XmlStreamWriter!
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.WriteScalarElement(CoreXml.XmlScalarElement! element, System.ReadOnlySpan<byte> value) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.XmlDeclaration(bool includeEncoding = true, bool? standalone = null) -> void
+CoreXml.Packaging.Zip.XmlZipXmlPartWriter.XmlDeclarationAsync(bool includeEncoding = true, bool? standalone = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask

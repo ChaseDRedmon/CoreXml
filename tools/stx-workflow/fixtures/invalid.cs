@@ -1,5 +1,5 @@
 
-using System.Text.Xml.Serialization;
+using CoreXml.Serialization;
 public static class Program { public static void Main() { } }
 public class Model { public int Value { get; set; } }
 [XmlSourceGenerationOptions(MaxDepth = 0)]

@@ -25,11 +25,11 @@ jobs:
             10.0.405
             11.0.101
       - name: Test the adapter on net10.0
-        run: dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release -f net10.0
+        run: dotnet test tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release -f net10.0
       - name: Test the adapter on net11.0
-        run: dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release -f net11.0
+        run: dotnet test tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release -f net11.0
       - name: Verify E2E ASP.NET Core and CoreWCF integration benchmark harness (no timings)
-        run: dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
+        run: dotnet run --project benchmarks/CoreXml.IntegrationBenchmarks/CoreXml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
   companion-suites:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -44,66 +44,66 @@ jobs:
             11.0.101
       - name: Restore solutions
         run: |
-          dotnet restore System.Text.Xml.slnx
-          dotnet restore System.Text.Xml.CoreWCF.slnx
-          dotnet restore System.Text.Xml.Benchmarks.slnx
+          dotnet restore CoreXml.slnx
+          dotnet restore CoreXml.CoreWCF.slnx
+          dotnet restore CoreXml.Benchmarks.slnx
       - name: Build solutions (Release)
         run: |
-          dotnet build System.Text.Xml.slnx -c Release --no-restore
-          dotnet build System.Text.Xml.CoreWCF.slnx -c Release --no-restore
-          dotnet build System.Text.Xml.Benchmarks.slnx -c Release --no-restore
+          dotnet build CoreXml.slnx -c Release --no-restore
+          dotnet build CoreXml.CoreWCF.slnx -c Release --no-restore
+          dotnet build CoreXml.Benchmarks.slnx -c Release --no-restore
       - name: Test all companion, analyzer, F#, fuzz, query/validation, JSON, compression, and BCL parity suites
         shell: bash
         run: |
           set -euo pipefail
           suites=(
-            tests/System.Text.Xml.Analyzers.Tests/System.Text.Xml.Analyzers.Tests.csproj
-            tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj
-            tests/System.Text.Xml.FuzzRegressions/System.Text.Xml.FuzzRegressions.csproj
-            tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj
-            tests/System.Text.Xml.Json.AspNetCore.Tests/System.Text.Xml.Json.AspNetCore.Tests.csproj
-            tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj
-            tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj
-            tests/System.Text.Xml.XPath.Tests/System.Text.Xml.XPath.Tests.csproj
-            tests/System.Text.Xml.Trivia.Tests/System.Text.Xml.Trivia.Tests.csproj
-            tests/System.Text.Xml.Svg.Sanitizer.Tests/System.Text.Xml.Svg.Sanitizer.Tests.csproj
-            tests/System.Text.Xml.Packaging.Zip.Tests/System.Text.Xml.Packaging.Zip.Tests.csproj
-            tests/System.Text.Xml.Catalogs.Tests/System.Text.Xml.Catalogs.Tests.csproj
-            tests/System.Text.Xml.Linking.Tests/System.Text.Xml.Linking.Tests.csproj
-            tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj
-            tests/System.Text.Xml.Cryptography.Legacy.Tests/System.Text.Xml.Cryptography.Legacy.Tests.csproj
-            tests/System.Text.Xml.CoreWCF.Security.Tests/System.Text.Xml.CoreWCF.Security.Tests.csproj
-            tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj
-            tests/System.Text.Xml.Packaging.Asic.Tests/System.Text.Xml.Packaging.Asic.Tests.csproj
-            tests/System.Text.Xml.Saml2.Tests/System.Text.Xml.Saml2.Tests.csproj
-            tests/System.Text.Xml.As4.Tests/System.Text.Xml.As4.Tests.csproj
-            tests/System.Text.Xml.Iso20022.Tests/System.Text.Xml.Iso20022.Tests.csproj
-            tests/System.Text.Xml.XPath2.Tests/System.Text.Xml.XPath2.Tests.csproj
-            tests/System.Text.Xml.RelaxNg.Tests/System.Text.Xml.RelaxNg.Tests.csproj
-            tests/System.Text.Xml.DtdInfoset.Tests/System.Text.Xml.DtdInfoset.Tests.csproj
-            tests/System.Text.Xml.Xbrl.Tests/System.Text.Xml.Xbrl.Tests.csproj
-            tests/System.Text.Xml.Fpml.Tests/System.Text.Xml.Fpml.Tests.csproj
-            tests/System.Text.Xml.EInvoicing.Tests/System.Text.Xml.EInvoicing.Tests.csproj
-            tests/System.Text.Xml.TaxFiling.Tests/System.Text.Xml.TaxFiling.Tests.csproj
-            tests/System.Text.Xml.LegalDocML.Tests/System.Text.Xml.LegalDocML.Tests.csproj
-            tests/System.Text.Xml.Niem.Tests/System.Text.Xml.Niem.Tests.csproj
-            tests/System.Text.Xml.CodeLists.Tests/System.Text.Xml.CodeLists.Tests.csproj
-            tests/System.Text.Xml.Wsdl.Tests/System.Text.Xml.Wsdl.Tests.csproj
-            tests/System.Text.Xml.ReliableMessaging.Tests/System.Text.Xml.ReliableMessaging.Tests.csproj
-            tests/System.Text.Xml.Epub.Tests/System.Text.Xml.Epub.Tests.csproj
-            tests/System.Text.Xml.Publishing.Tests/System.Text.Xml.Publishing.Tests.csproj
-            tests/System.Text.Xml.S1000D.Tests/System.Text.Xml.S1000D.Tests.csproj
-            tests/System.Text.Xml.Manufacturing.Tests/System.Text.Xml.Manufacturing.Tests.csproj
-            tests/System.Text.Xml.Geospatial.Gpx.Tests/System.Text.Xml.Geospatial.Gpx.Tests.csproj
-            tests/System.Text.Xml.Geospatial.Kml.Tests/System.Text.Xml.Geospatial.Kml.Tests.csproj
-            tests/System.Text.Xml.Geospatial.Gml.Tests/System.Text.Xml.Geospatial.Gml.Tests.csproj
-            tests/System.Text.Xml.Geospatial.Metadata.Tests/System.Text.Xml.Geospatial.Metadata.Tests.csproj
-            tests/System.Text.Xml.Media.TimedText.Tests/System.Text.Xml.Media.TimedText.Tests.csproj
-            tests/System.Text.Xml.Media.Dash.Tests/System.Text.Xml.Media.Dash.Tests.csproj
-            tests/System.Text.Xml.Media.Imf.Tests/System.Text.Xml.Media.Imf.Tests.csproj
-            tests/System.Text.Xml.Media.Broadcast.Tests/System.Text.Xml.Media.Broadcast.Tests.csproj
-            tests/System.Text.Xml.BuildTools.Tests/System.Text.Xml.BuildTools.Tests.csproj
-            tests/System.Text.Xml.Localization.Tests/System.Text.Xml.Localization.Tests.csproj
+            tests/CoreXml.Analyzers.Tests/CoreXml.Analyzers.Tests.csproj
+            tests/CoreXml.FSharp.Tests/CoreXml.FSharp.Tests.fsproj
+            tests/CoreXml.FuzzRegressions/CoreXml.FuzzRegressions.csproj
+            tests/CoreXml.Json.Tests/CoreXml.Json.Tests.csproj
+            tests/CoreXml.Json.AspNetCore.Tests/CoreXml.Json.AspNetCore.Tests.csproj
+            tests/CoreXml.Schema.Tests/CoreXml.Schema.Tests.csproj
+            tests/CoreXml.Schematron.Tests/CoreXml.Schematron.Tests.csproj
+            tests/CoreXml.XPath.Tests/CoreXml.XPath.Tests.csproj
+            tests/CoreXml.Trivia.Tests/CoreXml.Trivia.Tests.csproj
+            tests/CoreXml.Svg.Sanitizer.Tests/CoreXml.Svg.Sanitizer.Tests.csproj
+            tests/CoreXml.Packaging.Zip.Tests/CoreXml.Packaging.Zip.Tests.csproj
+            tests/CoreXml.Catalogs.Tests/CoreXml.Catalogs.Tests.csproj
+            tests/CoreXml.Linking.Tests/CoreXml.Linking.Tests.csproj
+            tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj
+            tests/CoreXml.Cryptography.Legacy.Tests/CoreXml.Cryptography.Legacy.Tests.csproj
+            tests/CoreXml.CoreWCF.Security.Tests/CoreXml.CoreWCF.Security.Tests.csproj
+            tests/CoreXml.Cryptography.XAdES.Tests/CoreXml.Cryptography.XAdES.Tests.csproj
+            tests/CoreXml.Packaging.Asic.Tests/CoreXml.Packaging.Asic.Tests.csproj
+            tests/CoreXml.Saml2.Tests/CoreXml.Saml2.Tests.csproj
+            tests/CoreXml.As4.Tests/CoreXml.As4.Tests.csproj
+            tests/CoreXml.Iso20022.Tests/CoreXml.Iso20022.Tests.csproj
+            tests/CoreXml.XPath2.Tests/CoreXml.XPath2.Tests.csproj
+            tests/CoreXml.RelaxNg.Tests/CoreXml.RelaxNg.Tests.csproj
+            tests/CoreXml.DtdInfoset.Tests/CoreXml.DtdInfoset.Tests.csproj
+            tests/CoreXml.Xbrl.Tests/CoreXml.Xbrl.Tests.csproj
+            tests/CoreXml.Fpml.Tests/CoreXml.Fpml.Tests.csproj
+            tests/CoreXml.EInvoicing.Tests/CoreXml.EInvoicing.Tests.csproj
+            tests/CoreXml.TaxFiling.Tests/CoreXml.TaxFiling.Tests.csproj
+            tests/CoreXml.LegalDocML.Tests/CoreXml.LegalDocML.Tests.csproj
+            tests/CoreXml.Niem.Tests/CoreXml.Niem.Tests.csproj
+            tests/CoreXml.CodeLists.Tests/CoreXml.CodeLists.Tests.csproj
+            tests/CoreXml.Wsdl.Tests/CoreXml.Wsdl.Tests.csproj
+            tests/CoreXml.ReliableMessaging.Tests/CoreXml.ReliableMessaging.Tests.csproj
+            tests/CoreXml.Epub.Tests/CoreXml.Epub.Tests.csproj
+            tests/CoreXml.Publishing.Tests/CoreXml.Publishing.Tests.csproj
+            tests/CoreXml.S1000D.Tests/CoreXml.S1000D.Tests.csproj
+            tests/CoreXml.Manufacturing.Tests/CoreXml.Manufacturing.Tests.csproj
+            tests/CoreXml.Geospatial.Gpx.Tests/CoreXml.Geospatial.Gpx.Tests.csproj
+            tests/CoreXml.Geospatial.Kml.Tests/CoreXml.Geospatial.Kml.Tests.csproj
+            tests/CoreXml.Geospatial.Gml.Tests/CoreXml.Geospatial.Gml.Tests.csproj
+            tests/CoreXml.Geospatial.Metadata.Tests/CoreXml.Geospatial.Metadata.Tests.csproj
+            tests/CoreXml.Media.TimedText.Tests/CoreXml.Media.TimedText.Tests.csproj
+            tests/CoreXml.Media.Dash.Tests/CoreXml.Media.Dash.Tests.csproj
+            tests/CoreXml.Media.Imf.Tests/CoreXml.Media.Imf.Tests.csproj
+            tests/CoreXml.Media.Broadcast.Tests/CoreXml.Media.Broadcast.Tests.csproj
+            tests/CoreXml.BuildTools.Tests/CoreXml.BuildTools.Tests.csproj
+            tests/CoreXml.Localization.Tests/CoreXml.Localization.Tests.csproj
           )
           for tfm in net10.0 net11.0; do
             for proj in "${suites[@]}"; do
@@ -112,22 +112,22 @@ jobs:
               echo "::endgroup::"
             done
           done
-          echo "::group::dotnet test tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj -c Release -f net11.0"
-          dotnet test tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj -c Release -f net11.0 --no-build
+          echo "::group::dotnet test tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release -f net11.0"
+          dotnet test tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release -f net11.0 --no-build
           echo "::endgroup::"
-          echo "::group::dotnet build tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release"
-          dotnet build tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release
+          echo "::group::dotnet build tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release"
+          dotnet build tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release
           echo "::endgroup::"
           for tfm in net10.0 net11.0; do
-            echo "::group::dotnet test tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release -f $tfm"
-            dotnet test tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release -f "$tfm" --no-build
+            echo "::group::dotnet test tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release -f $tfm"
+            dotnet test tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release -f "$tfm" --no-build
             echo "::endgroup::"
           done
       - name: Publish and execute AotGate (jit trimmed & native aot on net10.0 and net11.0)
         shell: bash
         run: |
           set -euo pipefail
-          # Keep NuGetAudit enabled (default) across all publishes and mirror tests/System.Text.Xml.PublishSmoke/README.md.
+          # Keep NuGetAudit enabled (default) across all publishes and mirror tests/CoreXml.PublishSmoke/README.md.
           for tfm in net10.0 net11.0; do
             for mode in jit aot; do
               out="$RUNNER_TEMP/aot-gate/$tfm-$mode"
@@ -136,7 +136,7 @@ jobs:
                 publish_args=(-p:PublishAot=true)
               fi
               echo "::group::AotGate $tfm ($mode)"
-              dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj \
+              dotnet publish tests/CoreXml.PublishSmoke/AotGate.csproj \
                 -c Release -f "$tfm" -r linux-x64 --self-contained true \
                 "${publish_args[@]}" --artifacts-path "$out/artifacts" -o "$out/run"
               output="$("$out/run/AotGate" "$mode")"
@@ -166,13 +166,13 @@ jobs:
         run: |
           set -euo pipefail
           projects=(
-            tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj
-            tests/System.Text.Xml.Catalogs.Tests/System.Text.Xml.Catalogs.Tests.csproj
-            tests/System.Text.Xml.Packaging.Zip.Tests/System.Text.Xml.Packaging.Zip.Tests.csproj
-            tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj
-            tests/System.Text.Xml.Cryptography.Legacy.Tests/System.Text.Xml.Cryptography.Legacy.Tests.csproj
-            tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj
-            tests/System.Text.Xml.Packaging.Asic.Tests/System.Text.Xml.Packaging.Asic.Tests.csproj
+            tests/CoreXml.Tests/CoreXml.Tests.csproj
+            tests/CoreXml.Catalogs.Tests/CoreXml.Catalogs.Tests.csproj
+            tests/CoreXml.Packaging.Zip.Tests/CoreXml.Packaging.Zip.Tests.csproj
+            tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj
+            tests/CoreXml.Cryptography.Legacy.Tests/CoreXml.Cryptography.Legacy.Tests.csproj
+            tests/CoreXml.Cryptography.XAdES.Tests/CoreXml.Cryptography.XAdES.Tests.csproj
+            tests/CoreXml.Packaging.Asic.Tests/CoreXml.Packaging.Asic.Tests.csproj
           )
           for proj in "${projects[@]}"; do
             echo "::group::dotnet build $proj -c Release"
@@ -186,20 +186,20 @@ jobs:
         run: |
           set -euo pipefail
           suites=(
-            tests/System.Text.Xml.Catalogs.Tests/System.Text.Xml.Catalogs.Tests.csproj
-            tests/System.Text.Xml.Packaging.Zip.Tests/System.Text.Xml.Packaging.Zip.Tests.csproj
-            tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj
-            tests/System.Text.Xml.Cryptography.Legacy.Tests/System.Text.Xml.Cryptography.Legacy.Tests.csproj
-            tests/System.Text.Xml.Cryptography.XAdES.Tests/System.Text.Xml.Cryptography.XAdES.Tests.csproj
-            tests/System.Text.Xml.Packaging.Asic.Tests/System.Text.Xml.Packaging.Asic.Tests.csproj
+            tests/CoreXml.Catalogs.Tests/CoreXml.Catalogs.Tests.csproj
+            tests/CoreXml.Packaging.Zip.Tests/CoreXml.Packaging.Zip.Tests.csproj
+            tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj
+            tests/CoreXml.Cryptography.Legacy.Tests/CoreXml.Cryptography.Legacy.Tests.csproj
+            tests/CoreXml.Cryptography.XAdES.Tests/CoreXml.Cryptography.XAdES.Tests.csproj
+            tests/CoreXml.Packaging.Asic.Tests/CoreXml.Packaging.Asic.Tests.csproj
           )
           for tfm in net10.0 net11.0; do
             img_root="$(mktemp -d "$RUNNER_TEMP/stx-images-${tfm}.XXXXXXXX")"
             if command -v cygpath >/dev/null 2>&1; then
               img_root="$(cygpath -w "$img_root")"
             fi
-            echo "::group::dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release -f $tfm"
-            STX_XML_TEST_IMAGE_ROOT="$img_root" dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release -f "$tfm" --no-build --filter "Category!=Corpus&FullyQualifiedName!~ApiInventoryTests"
+            echo "::group::dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release -f $tfm"
+            STX_XML_TEST_IMAGE_ROOT="$img_root" dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release -f "$tfm" --no-build --filter "Category!=Corpus&FullyQualifiedName!~ApiInventoryTests"
             echo "::endgroup::"
             for proj in "${suites[@]}"; do
               echo "::group::dotnet test $proj -c Release -f $tfm"
@@ -227,10 +227,10 @@ jobs:
             10.0.405
             11.0.101
       - name: Test the ASP.NET Core formatters
-        run: dotnet test tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj -c ${{ matrix.configuration }}
-      - name: Pack System.Text.Xml.AspNetCore (Release sanity check)
+        run: dotnet test tests/CoreXml.AspNetCore.Tests/CoreXml.AspNetCore.Tests.csproj -c ${{ matrix.configuration }}
+      - name: Pack CoreXml.AspNetCore (Release sanity check)
         if: matrix.configuration == 'Release'
-        run: dotnet pack src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj -c Release -o "$RUNNER_TEMP/aspnetcore-pack"
+        run: dotnet pack src/CoreXml.AspNetCore/CoreXml.AspNetCore.csproj -c Release -o "$RUNNER_TEMP/aspnetcore-pack"
   test-build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -277,7 +277,7 @@ jobs:
       - name: Run workflow Python tool unit tests
         if: matrix.configuration == 'Release'
         run: python3 -I -B -m unittest discover -s tools/stx-workflow -p 'test_*.py' -v
-      - run: dotnet restore System.Text.Xml.slnx
+      - run: dotnet restore CoreXml.slnx
       - name: Fetch pinned corpus into private runner temporary storage
         shell: bash
         run: |
@@ -287,12 +287,12 @@ jobs:
           printf 'STX_XML5_CORPUS_ROOT=%s\nSTX_XML5_CORPUS_ARCHIVE=%s\n' "$fixture_root/corpus/w3c-20130923/xmlconf" "$RUNNER_TEMP/stx-original.zip" >> "$GITHUB_ENV"
       - name: Test spec-derived XML 1.0 4e/5e conformance, HTTP client, and integration suites
         run: |
-          dotnet test tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj -c ${{ matrix.configuration }} --no-restore
-          dotnet test tests/System.Net.Http.Xml.Tests/System.Net.Http.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
-          dotnet test tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj -c ${{ matrix.configuration }} --no-restore
-      - name: Pack System.Net.Http.Xml (Release sanity check)
+          dotnet test tests/CoreXml.Conformance.Tests/CoreXml.Conformance.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+          dotnet test tests/CoreXml.Http.Tests/CoreXml.Http.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+          dotnet test tests/CoreXml.Integration.Tests/CoreXml.Integration.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+      - name: Pack CoreXml.Http (Release sanity check)
         if: matrix.configuration == 'Release'
-        run: dotnet pack src/System.Net.Http.Xml/System.Net.Http.Xml.csproj -c Release -o "$RUNNER_TEMP/net-http-xml-pack" --no-build
+        run: dotnet pack src/CoreXml.Http/CoreXml.Http.csproj -c Release -o "$RUNNER_TEMP/net-http-xml-pack" --no-build
       - name: Run complete regression with pinned corpus and private image root
         shell: bash
         env:
@@ -302,25 +302,25 @@ jobs:
           STX_XML_TEST_IMAGE_ROOT="$(mktemp -d "$RUNNER_TEMP/stx-images.XXXXXXXX")"
           export STX_XML_TEST_IMAGE_ROOT
           printf 'STX_XML_TEST_IMAGE_ROOT=%s\n' "$STX_XML_TEST_IMAGE_ROOT" >> "$GITHUB_ENV"
-          dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
-      - run: dotnet build System.Text.Xml.slnx -c ${{ matrix.configuration }} --no-restore
+          dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+      - run: dotnet build CoreXml.slnx -c ${{ matrix.configuration }} --no-restore
       - name: Run process-isolated SIMD width-forcing test matrix
         run: bash tools/stx-workflow/run-simd-matrix.sh -c ${{ matrix.configuration }}
       - name: Build serializer benchmark harness for fixture checks
-        run: dotnet build benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj -c ${{ matrix.configuration }}
+        run: dotnet build benchmarks/CoreXml.Benchmarks/CoreXml.Benchmarks.csproj -c ${{ matrix.configuration }}
       - name: Verify serializer fixtures before benchmark-specific checks
-        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --verify-only
+        run: dotnet benchmarks/CoreXml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/CoreXml.Benchmarks.dll --verify-only
       - name: Verify generated UTF-8 writes against literal bytes and model values
-        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --verify-generated-utf8
+        run: dotnet benchmarks/CoreXml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/CoreXml.Benchmarks.dll --verify-generated-utf8
       - name: Verify BenchmarkDotNet fixture bytes and complete model values (no timings)
-        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --bdn-verify
+        run: dotnet benchmarks/CoreXml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/CoreXml.Benchmarks.dll --bdn-verify
       - name: Verify cold-flat fixture routes (no timings)
-        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --cold-flat-verify
+        run: dotnet benchmarks/CoreXml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/CoreXml.Benchmarks.dll --cold-flat-verify
       - name: Verify cold-nested fixture routes (no timings)
-        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --cold-nested-verify
+        run: dotnet benchmarks/CoreXml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/CoreXml.Benchmarks.dll --cold-nested-verify
       - name: Verify nested retention fixture routes (no heap measurements)
-        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --nested-retention-verify
+        run: dotnet benchmarks/CoreXml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/CoreXml.Benchmarks.dll --nested-retention-verify
       - name: Verify incremental token read fixtures (no peak measurements)
-        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --token-peak-verify
+        run: dotnet benchmarks/CoreXml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/CoreXml.Benchmarks.dll --token-peak-verify
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug

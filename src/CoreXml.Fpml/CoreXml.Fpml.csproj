@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Streaming, NativeAOT-compatible FpML 5.13/5.14 message envelope reader, exact-decimal trade parser, bounded id/href graph resolver, and XPath 2.0 validation rule packs for CoreXml on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;fpml;derivatives;otc;financial;xpath2;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.Catalogs/CoreXml.Catalogs.csproj" />
+    <ProjectReference Include="../CoreXml.Linking/CoreXml.Linking.csproj" />
+    <ProjectReference Include="../CoreXml.Schema/CoreXml.Schema.csproj" />
+    <ProjectReference Include="../CoreXml.XPath2/CoreXml.XPath2.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>
