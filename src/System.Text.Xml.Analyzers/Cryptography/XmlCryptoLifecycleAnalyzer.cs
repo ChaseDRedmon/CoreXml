@@ -23,7 +23,6 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
     public const string LegacyMirrorProperty = "LegacyMirror";
     public const string FixKindReplaceMember = "ReplaceMember";
     public const string FixKindRaiseRsaLiteral = "RaiseRsaLiteral";
-    public const string FixKindReplaceLegacyMirror = "ReplaceLegacyMirror";
 
     private const string LifecycleAttributeMetadataName = "System.Text.Xml.Cryptography.XmlAlgorithmLifecycleAttribute";
     private const string LegacyNamespacePrefix = "System.Text.Xml.Cryptography.Legacy";
@@ -641,12 +640,22 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
             ? explicitCreation.Type.GetLocation()
             : creation.GetLocation();
 
+        bool isImplicitCreation = creation is ImplicitObjectCreationExpressionSyntax;
+        bool skipImplicitDeprecated = isImplicitCreation &&
+            HasEnclosingExplicitTypeSyntax((ImplicitObjectCreationExpressionSyntax)creation);
+        bool emitDeprecatedCodeFix = !isImplicitCreation &&
+            creation is ObjectCreationExpressionSyntax explicitOc &&
+            explicitOc.Type is IdentifierNameSyntax;
+
         // STX9001 / STX9007 / STX9004 on constructed type or constructor
         if (TryGetLifecycle(ctor, symbols.LifecycleAttrType, out LifecycleInfo ctorLifecycle))
         {
             if (ctorLifecycle.Stage == 2)
             {
-                ReportDeprecatedLifecycle(context, ctor, typeLoc, ctorLifecycle, symbols.LifecycleAttrType);
+                if (!skipImplicitDeprecated)
+                {
+                    ReportDeprecatedLifecycle(context, ctor, typeLoc, ctorLifecycle, symbols.LifecycleAttrType, emitCodeFix: emitDeprecatedCodeFix);
+                }
             }
             else if (ctorLifecycle.Stage == 3 && !IsNodeInsideLegacyNamespace(creation, context.SemanticModel, context.CancellationToken))
             {
@@ -660,7 +669,10 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         {
             if (typeLifecycle.Stage == 2)
             {
-                ReportDeprecatedLifecycle(context, type, typeLoc, typeLifecycle, symbols.LifecycleAttrType);
+                if (!skipImplicitDeprecated)
+                {
+                    ReportDeprecatedLifecycle(context, type, typeLoc, typeLifecycle, symbols.LifecycleAttrType, emitCodeFix: emitDeprecatedCodeFix);
+                }
             }
             else if (typeLifecycle.Stage == 3 && !IsNodeInsideLegacyNamespace(creation, context.SemanticModel, context.CancellationToken))
             {
@@ -709,8 +721,30 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (assignment.Left is not IdentifierNameSyntax leftId ||
-            !string.Equals(leftId.Identifier.ValueText, "MinimumRsaKeySizeBits", StringComparison.Ordinal))
+        if (assignment.Left is not IdentifierNameSyntax leftId)
+            return;
+
+        if (symbols.LifecycleAttrType is not null &&
+            context.SemanticModel.GetSymbolInfo(leftId, context.CancellationToken).Symbol is ISymbol memberSymbol &&
+            (memberSymbol is IPropertySymbol || (memberSymbol is IFieldSymbol fieldSym && fieldSym.ContainingType.TypeKind != TypeKind.Enum)))
+        {
+            bool hasMemberLifecycle = TryGetLifecycle(memberSymbol, symbols.LifecycleAttrType, out LifecycleInfo memberLifecycle);
+            if (hasMemberLifecycle && memberLifecycle.Stage == 2)
+            {
+                ReportDeprecatedLifecycle(context, memberSymbol, leftId.GetLocation(), memberLifecycle, symbols.LifecycleAttrType);
+            }
+            else if (((hasMemberLifecycle && memberLifecycle.Stage == 3) ||
+                      IsContainingTypeEvicted(memberSymbol, symbols.LifecycleAttrType)) &&
+                     !IsNodeInsideLegacyNamespace(assignment, context.SemanticModel, context.CancellationToken))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_legacyCompatDependencyRule,
+                    leftId.GetLocation(),
+                    FormatSymbolDisplay(memberSymbol)));
+            }
+        }
+
+        if (!string.Equals(leftId.Identifier.ValueText, "MinimumRsaKeySizeBits", StringComparison.Ordinal))
         {
             return;
         }
@@ -848,7 +882,14 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
                 {
                     if (element is ExpressionElementSyntax exprElement)
                         InspectExpressionForEvictedUris(context, exprElement.Expression);
+                    else if (element is SpreadElementSyntax spreadElement)
+                        InspectExpressionForEvictedUris(context, spreadElement.Expression);
                 }
+                return;
+
+            case BaseObjectCreationExpressionSyntax objCreation when objCreation.Initializer is not null:
+                foreach (ExpressionSyntax item in objCreation.Initializer.Expressions)
+                    InspectExpressionForEvictedUris(context, item);
                 return;
 
             case ArrayCreationExpressionSyntax arrayCreation when arrayCreation.Initializer is not null:
@@ -965,6 +1006,13 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         if (IsInLegacyNamespace(symbol) || IsPostQuantumOrTransitionName(symbol.Name))
             return;
 
+        if (symbol is IMethodSymbol factory &&
+            SymbolEqualityComparer.Default.Equals(containingType, symbols.Iso20022SigProfileType) &&
+            string.Equals(factory.Name, "Create", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         // Restrict hints to preset-returning static properties/methods (e.g., returning T, XmlSignatureProfile, or XmlEncryptionProfile).
         ITypeSymbol? memberType = symbol switch
         {
@@ -1040,27 +1088,45 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         name.Contains("PostQuantum") ||
         name.Contains("Cnsa20");
 
+    private static bool HasEnclosingExplicitTypeSyntax(ImplicitObjectCreationExpressionSyntax creation)
+    {
+        switch (creation.Parent)
+        {
+            case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax varDecl } }:
+                return !varDecl.Type.IsVar;
+            case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:
+            case EqualsValueClauseSyntax { Parent: ParameterSyntax }:
+            case ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax }:
+            case ArrowExpressionClauseSyntax { Parent: MethodDeclarationSyntax }:
+            case ArrowExpressionClauseSyntax { Parent: LocalFunctionStatementSyntax }:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private static void ReportDeprecatedLifecycle(
         SyntaxNodeAnalysisContext context,
         ISymbol symbol,
         Location location,
         LifecycleInfo lifecycle,
-        INamedTypeSymbol? lifecycleAttrType)
+        INamedTypeSymbol? lifecycleAttrType,
+        bool emitCodeFix = true)
     {
         if (IsInLegacyNamespace(symbol) || IsContainingTypeEvicted(symbol, lifecycleAttrType))
         {
-            ReportDeprecatedLegacyApi(context, symbol, location, lifecycle);
+            ReportDeprecatedLegacyApi(context, symbol, location, lifecycle, emitCodeFix);
             return;
         }
 
         var props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
-        if (lifecycle.Replacement is not null)
+        if (emitCodeFix && lifecycle.Replacement is not null)
         {
             props.Add(FixKindProperty, FixKindReplaceMember);
             props.Add(ReplacementNameProperty, lifecycle.Replacement);
         }
 
-        if (lifecycle.LegacyMirror is not null)
+        if (emitCodeFix && lifecycle.LegacyMirror is not null)
         {
             props.Add(LegacyMirrorProperty, lifecycle.LegacyMirror);
         }
@@ -1082,10 +1148,11 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         SyntaxNodeAnalysisContext context,
         ISymbol symbol,
         Location location,
-        LifecycleInfo lifecycle)
+        LifecycleInfo lifecycle,
+        bool emitCodeFix = true)
     {
         var props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
-        if (lifecycle.Replacement is not null)
+        if (emitCodeFix && lifecycle.Replacement is not null)
         {
             props.Add(FixKindProperty, FixKindReplaceMember);
             props.Add(ReplacementNameProperty, lifecycle.Replacement);

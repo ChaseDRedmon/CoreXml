@@ -63,11 +63,17 @@ public sealed class XmlCryptoLifecycleCodeFixProvider : CodeFixProvider
                 ReferenceEquals(memberAccess.Name, idName))
             {
                 SemanticModel? semanticModel = await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
-                if (semanticModel?.Compilation.GetTypeByMetadataName(LegacyProfilesMetadataName) is not null)
+                INamedTypeSymbol? legacyProfilesType = semanticModel?.Compilation.GetTypeByMetadataName(LegacyProfilesMetadataName);
+                const string prefix = LegacyProfilesMetadataName + ".";
+                if (legacyProfilesType is not null &&
+                    legacyMirror!.StartsWith(prefix, StringComparison.Ordinal))
                 {
-                    int lastDot = legacyMirror!.LastIndexOf('.');
-                    string mirrorShortName = lastDot >= 0 ? legacyMirror.Substring(lastDot + 1) : legacyMirror;
-                    if (!string.IsNullOrWhiteSpace(mirrorShortName))
+                    string mirrorShortName = legacyMirror.Substring(prefix.Length);
+                    bool isInvocation = memberAccess.Parent is InvocationExpressionSyntax inv &&
+                        ReferenceEquals(inv.Expression, memberAccess);
+                    if (!string.IsNullOrWhiteSpace(mirrorShortName) &&
+                        mirrorShortName.IndexOf('.') < 0 &&
+                        (!isInvocation || IsCallableMember(legacyProfilesType, mirrorShortName)))
                     {
                         context.RegisterCodeFix(
                             CodeAction.Create(
@@ -124,6 +130,21 @@ public sealed class XmlCryptoLifecycleCodeFixProvider : CodeFixProvider
         }
 
         return Task.FromResult(document.WithSyntaxRoot(updatedRoot));
+    }
+
+    private static bool IsCallableMember(INamedTypeSymbol type, string memberName)
+    {
+        foreach (ISymbol member in type.GetMembers(memberName))
+        {
+            if (member is IMethodSymbol)
+                return true;
+            if (member is IPropertySymbol prop && prop.Type.TypeKind == TypeKind.Delegate)
+                return true;
+            if (member is IFieldSymbol field && field.Type.TypeKind == TypeKind.Delegate)
+                return true;
+        }
+
+        return false;
     }
 
     private static Task<Document> ReplaceWithNumericLiteralAsync(

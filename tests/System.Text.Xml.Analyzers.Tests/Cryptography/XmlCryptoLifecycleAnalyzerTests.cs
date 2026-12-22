@@ -945,4 +945,153 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             [],
             includeSystemTextXml: false);
     }
+
+    [Fact]
+    public async Task STX9001_ImplicitObjectCreation_ReportsOnceOnTypeDeclaration_NotDoubleReportOnNew()
+    {
+        const string source = """
+            using System.Text.Xml.Cryptography;
+
+            public static class Demo
+            {
+                [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(NewOptions), TargetEvictionVersion = "2.0")]
+                public sealed class OldOptions { }
+                public sealed class NewOptions { }
+
+                public static void Build()
+                {
+                    OldOptions opts = new();
+                    _ = opts;
+                }
+
+                public static OldOptions ReturnImplicit() => new();
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX9001", Line: 11, Severity: DiagnosticSeverity.Warning, MessageContains: "OldOptions"),
+                new ExpectedDiagnostic("STX9001", Line: 15, Severity: DiagnosticSeverity.Warning, MessageContains: "OldOptions"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
+
+    [Fact]
+    public async Task STX9009_ObjectInitializer_And_SpreadElement_Detected()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Text.Xml.Cryptography;
+
+            public static class Demo
+            {
+                public static XmlSignatureProfile BadSpreadAndList() =>
+                    XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.WithCryptoProviders(
+                        XmlCryptoProviderSet.Empty,
+                        allowedSignatureAlgorithmUris: new List<string> { "http://www.w3.org/2000/09/xmldsig#rsa-sha1" },
+                        allowedDigestAlgorithmUris: [.. new[] { "http://www.w3.org/2000/09/xmldsig#sha1" }]);
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX9009", Severity: DiagnosticSeverity.Warning, MessageContains: "rsa-sha1"),
+                new ExpectedDiagnostic("STX9009", Severity: DiagnosticSeverity.Warning, MessageContains: "#sha1"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
+
+    [Fact]
+    public async Task STX9004_EvictedProperty_InObjectInitializer_ReportsInfo()
+    {
+        const string source = """
+            using System.Text.Xml.Cryptography;
+
+            public sealed class FakeImfOptions
+            {
+                [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Evicted, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Non-cryptographic bit-rot only.")]
+                public bool AllowLegacySha1BitRotCheck { get; init; }
+            }
+
+            public static class Demo
+            {
+                public static FakeImfOptions Create() => new FakeImfOptions { AllowLegacySha1BitRotCheck = true };
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX9004", Line: 11, Severity: DiagnosticSeverity.Info, MessageContains: "AllowLegacySha1BitRotCheck"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
+
+    [Fact]
+    public async Task STX9001_LegacyMirror_CodeFix_RejectsNonLegacyProfilesPrefix_AndNonCallableMethodMirror()
+    {
+        const string source = """
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Cryptography.Legacy;
+
+            namespace System.Text.Xml.Cryptography.Legacy
+            {
+                public static class XmlLegacyProfiles
+                {
+                    public static XmlSignatureProfile Stage2Mirror { get; } = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+                }
+            }
+
+            public static class OtherHost
+            {
+                [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(NewMethod), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2Mirror")]
+                public static XmlSignatureProfile OldMethod() => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+
+                public static XmlSignatureProfile NewMethod() => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+            }
+
+            public static class Demo
+            {
+                public static XmlSignatureProfile Run() => OtherHost.OldMethod();
+            }
+            """;
+
+        const string expected = """
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Cryptography.Legacy;
+
+            namespace System.Text.Xml.Cryptography.Legacy
+            {
+                public static class XmlLegacyProfiles
+                {
+                    public static XmlSignatureProfile Stage2Mirror { get; } = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+                }
+            }
+
+            public static class OtherHost
+            {
+                [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(NewMethod), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2Mirror")]
+                public static XmlSignatureProfile OldMethod() => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+
+                public static XmlSignatureProfile NewMethod() => XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1;
+            }
+
+            public static class Demo
+            {
+                public static XmlSignatureProfile Run() => OtherHost.NewMethod();
+            }
+            """;
+
+        // Because equivalenceKey is null, VerifyCodeFixAsync asserts Assert.Single(actions) — proving Stage2Mirror (property) is NOT offered on OldMethod().
+        await AnalyzerTestHarness.VerifyCodeFixAsync<XmlCryptoLifecycleAnalyzer, XmlCryptoLifecycleCodeFixProvider>(
+            source,
+            expected,
+            [
+                new ExpectedDiagnostic("STX9004", Severity: DiagnosticSeverity.Info, MessageContains: "System.Text.Xml.Cryptography.Legacy"),
+                new ExpectedDiagnostic("STX9001", Severity: DiagnosticSeverity.Warning, MessageContains: "OldMethod"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
 }
