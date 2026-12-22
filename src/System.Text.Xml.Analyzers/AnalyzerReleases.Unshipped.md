@@ -118,6 +118,9 @@ STX8011 | System.Text.Xml.Performance | Warning | Cache SvgSanitizer instance an
 STX8020 | System.Text.Xml.Security | Warning | Avoid raw XML injection or disabled escaping in patcher and localization APIs
 STX8021 | System.Text.Xml.Usage | Warning | Emit output from XmlSpanPatcher instead of original XmlTriviaDocument or discarding edits
 STX8022 | System.Text.Xml.Performance | Info | Pass UTF-8 bytes directly to XmlTriviaDocument.Parse and use UTF-8 GetAttribute in loops
+STX8030 | System.Text.Xml.Security | Warning | Review unsafe SSRF, DTD, or path-disclosure opt-in in Catalogs, Linking, or DtdInfoset
+STX8031 | System.Text.Xml.Security | Warning | Handle CatalogResolutionStatus.MappedNotFound and avoid unjailed externalCatalogLoader I/O
+STX8032 | System.Text.Xml.Performance | Warning | Cache XmlCatalog, parse XLinkGraph from UTF-8 bytes, and avoid UTF-8 string decoding
 STX9001 | System.Text.Xml.Security | Warning | Deprecated Stage-2 XML security profile preset; migrate to strict classical replacement
 STX9002 | System.Text.Xml.Security | Warning | Classical RSA or elliptic-curve key below strict classical floor (RSA-3072 / P-384)
 STX9003 | System.Text.Xml.Security | Warning | Deprecated or weak classical XML cryptographic algorithm enum usage
