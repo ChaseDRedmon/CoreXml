@@ -1,6 +1,12 @@
+using System.Collections.Immutable;
 using System.Text.Xml.Analyzers.Packaging;
 using System.Text.Xml.CodeFixes.Packaging;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 using Xunit;
 
 namespace System.Text.Xml.Analyzers.Tests.Packaging;
@@ -597,6 +603,65 @@ public sealed class XmlPackagingZipAnalyzerTests
     }
 
     [Fact]
+    public async Task STX8003_UsingStatementInsideLambda_AndSeparateUsingLocal_DoNotEmitUnsafeInsertFix()
+    {
+        const string source = """
+            using System;
+            using System.IO;
+            using System.Text.Xml.Packaging.Zip;
+            using System.Threading.Tasks;
+
+            public static class UsingBoundaries
+            {
+                public static void InLambda(Stream output)
+                {
+                    Action write = () =>
+                    {
+                        using (var opc = OpcPackageWriter.Create(output))
+                        {
+                            opc.AddPart("a.xml", "application/xml", []);
+                        }
+                    };
+                    write();
+                }
+
+                public static void SeparateUsing(Stream output)
+                {
+                    var opc = OpcPackageWriter.Create(output);
+                    using (opc)
+                    {
+                        opc.AddPart("a.xml", "application/xml", []);
+                    }
+                }
+
+                public static async Task AsyncPartInLambda(Stream output)
+                {
+                    using var opc = OpcPackageWriter.Create(output);
+                    Func<Task> write = async () =>
+                    {
+                        await using (var part = opc.OpenPartXmlWriter("a.xml", "application/xml"))
+                        {
+                            await part.StartElementAsync("root");
+                            await part.EndElementAsync();
+                        }
+                    };
+                    await write();
+                    opc.Finish();
+                }
+            }
+            """;
+
+        await VerifyNoCodeActionsAsync(
+            source,
+            [
+                new ExpectedDiagnostic("STX8003", Line: 12, Severity: DiagnosticSeverity.Warning, MessageContains: "Finish()"),
+                new ExpectedDiagnostic("STX8003", Line: 22, Severity: DiagnosticSeverity.Warning, MessageContains: "Finish()"),
+                new ExpectedDiagnostic("STX8003", Line: 34, Severity: DiagnosticSeverity.Warning, MessageContains: "CompleteAsync()"),
+            ],
+            equivalenceKey: null);
+    }
+
+    [Fact]
     public async Task STX8004_StreamingSuggestions_AndSafeCodeFixes()
     {
         const string source = """
@@ -657,11 +722,11 @@ public sealed class XmlPackagingZipAnalyzerTests
             ],
             additionalReferences: s_packagingRefs);
 
-        const string fixReadDocSource = """
+        const string readDocNoFixSource = """
             using System.IO;
             using System.Text.Xml.Packaging.Zip;
 
-            public static class FixReadDoc
+            public static class ReadDocNoAutoFix
             {
                 public static void Read(Stream opcStream, Stream zipStream)
                 {
@@ -675,33 +740,13 @@ public sealed class XmlPackagingZipAnalyzerTests
             }
             """;
 
-        const string fixReadDocExpected = """
-            using System.IO;
-            using System.Text.Xml.Packaging.Zip;
-
-            public static class FixReadDoc
-            {
-                public static void Read(Stream opcStream, Stream zipStream)
-                {
-                    using var opc = OpcPackageReader.Open(opcStream);
-                    using var doc = opc.OpenPartXmlReader("word/settings.xml");
-                    _ = doc;
-                    using var zip = XmlZipPackageReader.Open(zipStream);
-                    using var zdoc = zip.OpenXmlReader("content.xml");
-                    _ = zdoc;
-                }
-            }
-            """;
-
-        await AnalyzerTestHarness.VerifyFixAllAsync<XmlPackagingZipAnalyzer, XmlPackagingZipCodeFixProvider>(
-            fixReadDocSource,
-            fixReadDocExpected,
+        await VerifyNoCodeActionsAsync(
+            readDocNoFixSource,
             [
                 new ExpectedDiagnostic("STX8004", Line: 9, Severity: DiagnosticSeverity.Info, MessageContains: "OpenPartXmlReader"),
                 new ExpectedDiagnostic("STX8004", Line: 12, Severity: DiagnosticSeverity.Info, MessageContains: "OpenXmlReader"),
             ],
-            equivalenceKey: "STX8004_UseStreamingReader",
-            additionalReferences: s_packagingRefs);
+            equivalenceKey: "STX8004_UseStreamingReader");
 
         const string fixDomParseSource = """
             using System.IO;
@@ -821,5 +866,65 @@ public sealed class XmlPackagingZipAnalyzerTests
                 new ExpectedDiagnostic("STX8005", Line: 40, Severity: DiagnosticSeverity.Info, MessageContains: "XmlZipPackageReader"),
             ],
             includeSystemTextXml: false);
+    }
+
+    private static async Task VerifyNoCodeActionsAsync(
+        string source,
+        ExpectedDiagnostic[] expected,
+        string? equivalenceKey)
+    {
+        using var workspace = new AdhocWorkspace();
+        var projectId = ProjectId.CreateNewId();
+        var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
+        var compilationOptions = new CSharpCompilationOptions(
+            OutputKind.DynamicallyLinkedLibrary,
+            nullableContextOptions: NullableContextOptions.Enable);
+        Solution solution = workspace.CurrentSolution
+            .AddProject(projectId, "AnalyzerTestProject", "AnalyzerTestAssembly", LanguageNames.CSharp)
+            .WithProjectParseOptions(projectId, parseOptions)
+            .WithProjectCompilationOptions(projectId, compilationOptions)
+            .AddMetadataReferences(projectId, AnalyzerTestHarness.GetReferences(includeSystemTextXml: true, s_packagingRefs));
+        var docId = DocumentId.CreateNewId(projectId);
+        solution = solution.AddDocument(docId, "Test0.cs", SourceText.From(source));
+        Document document = solution.GetDocument(docId)!;
+
+        Compilation compilation = (await document.Project.GetCompilationAsync().ConfigureAwait(false))!;
+        Assert.Empty(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+
+        ImmutableArray<Diagnostic> diagnostics = await compilation
+            .WithAnalyzers([new XmlPackagingZipAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync()
+            .ConfigureAwait(false);
+        diagnostics = [.. diagnostics.OrderBy(static d => d.Location.SourceSpan.Start).ThenBy(static d => d.Id, StringComparer.Ordinal)];
+        Assert.Equal(expected.Length, diagnostics.Length);
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.Equal(expected[i].Id, diagnostics[i].Id);
+            if (expected[i].Line.HasValue)
+            {
+                Assert.Equal(expected[i].Line!.Value, diagnostics[i].Location.GetLineSpan().StartLinePosition.Line + 1);
+            }
+
+            if (expected[i].MessageContains is not null)
+            {
+                Assert.Contains(expected[i].MessageContains!, diagnostics[i].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            }
+        }
+
+        var provider = new XmlPackagingZipCodeFixProvider();
+        foreach (Diagnostic diagnostic in diagnostics)
+        {
+            var actions = new List<CodeAction>();
+            var ctx = new CodeFixContext(document, diagnostic, (a, _) => actions.Add(a), CancellationToken.None);
+            await provider.RegisterCodeFixesAsync(ctx).ConfigureAwait(false);
+            if (equivalenceKey is null)
+            {
+                Assert.Empty(actions);
+            }
+            else
+            {
+                Assert.DoesNotContain(actions, a => string.Equals(a.EquivalenceKey, equivalenceKey, StringComparison.Ordinal));
+            }
+        }
     }
 }

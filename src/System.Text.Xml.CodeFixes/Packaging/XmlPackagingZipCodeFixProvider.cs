@@ -63,7 +63,7 @@ public sealed class XmlPackagingZipCodeFixProvider : CodeFixProvider
             case XmlPackagingZipAnalyzer.FixKindInsertFinish:
                 if (diagnostic.Properties.TryGetValue(XmlPackagingZipAnalyzer.WriterNameProperty, out string? finishWriter)
                     && !string.IsNullOrEmpty(finishWriter)
-                    && node.FirstAncestorOrSelf<LocalDeclarationStatementSyntax>() is { Parent: BlockSyntax } finishDecl)
+                    && GetDirectBlockLocalDeclaration(node) is { } finishDecl)
                 {
                     string callText = $"{finishWriter}.Finish();";
                     context.RegisterCodeFix(
@@ -78,7 +78,7 @@ public sealed class XmlPackagingZipCodeFixProvider : CodeFixProvider
             case XmlPackagingZipAnalyzer.FixKindInsertCompleteAsync:
                 if (diagnostic.Properties.TryGetValue(XmlPackagingZipAnalyzer.WriterNameProperty, out string? asyncWriter)
                     && !string.IsNullOrEmpty(asyncWriter)
-                    && node.FirstAncestorOrSelf<LocalDeclarationStatementSyntax>() is { Parent: BlockSyntax } asyncDecl)
+                    && GetDirectBlockLocalDeclaration(node) is { } asyncDecl)
                 {
                     string callText = $"await {asyncWriter}.CompleteAsync();";
                     context.RegisterCodeFix(
@@ -162,15 +162,6 @@ public sealed class XmlPackagingZipCodeFixProvider : CodeFixProvider
 
         switch (fixKind)
         {
-            case XmlPackagingZipAnalyzer.FixKindReplaceReadDocWithReader:
-                context.RegisterCodeFix(
-                    CodeAction.Create(
-                        $"Use streaming '{replacementMethod}'",
-                        ct => ReplaceInvocationMethodNameAsync(context.Document, invocation, replacementMethod!, ct),
-                        equivalenceKey: "STX8004_UseStreamingReader"),
-                    diagnostic);
-                break;
-
             case XmlPackagingZipAnalyzer.FixKindReplaceDomParseGetString:
                 context.RegisterCodeFix(
                     CodeAction.Create(
@@ -205,6 +196,11 @@ public sealed class XmlPackagingZipCodeFixProvider : CodeFixProvider
         for (int i = declIndex + 1; i < block.Statements.Count; i++)
         {
             StatementSyntax stmt = block.Statements[i];
+            if (IsUsingDisposalOfLocal(stmt, localName))
+            {
+                return document;
+            }
+
             if (stmt is ReturnStatementSyntax || IsDisposeCallOnLocal(stmt, localName))
             {
                 break;
@@ -291,22 +287,25 @@ public sealed class XmlPackagingZipCodeFixProvider : CodeFixProvider
         return document.WithSyntaxRoot(root.ReplaceNode(usingStmt, updated));
     }
 
-    private static async Task<Document> ReplaceInvocationMethodNameAsync(
-        Document document,
-        InvocationExpressionSyntax invocation,
-        string replacementMethod,
-        CancellationToken cancellationToken)
+    private static LocalDeclarationStatementSyntax? GetDirectBlockLocalDeclaration(SyntaxNode node)
     {
-        SyntaxNode? root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root is null || invocation.Expression is not MemberAccessExpressionSyntax ma)
+        SyntaxNode? cur = node;
+        while (cur is not null and not BlockSyntax and not UsingStatementSyntax and not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax)
         {
-            return document;
+            if (cur is LocalDeclarationStatementSyntax localDecl)
+            {
+                return localDecl.Parent is BlockSyntax ? localDecl : null;
+            }
+
+            cur = cur.Parent;
         }
 
-        MemberAccessExpressionSyntax updatedMa = ma.WithName(
-            SyntaxFactory.IdentifierName(replacementMethod).WithTriviaFrom(ma.Name));
-        return document.WithSyntaxRoot(root.ReplaceNode(ma, updatedMa));
+        return null;
     }
+
+    private static bool IsUsingDisposalOfLocal(StatementSyntax stmt, string localName) =>
+        stmt is UsingStatementSyntax { Expression: IdentifierNameSyntax id }
+        && string.Equals(id.Identifier.ValueText, localName, StringComparison.Ordinal);
 
     private static async Task<Document> ReplaceDomParseGetStringAsync(
         Document document,

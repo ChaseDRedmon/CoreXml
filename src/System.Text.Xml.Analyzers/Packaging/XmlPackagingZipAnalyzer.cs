@@ -22,7 +22,6 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
     public const string FixKindReplaceCompleteWithAsync = "ReplaceCompleteWithAsync";
     public const string FixKindAddAwaitUsing = "AddAwaitUsing";
     public const string FixKindConvertToAwaitUsing = "ConvertToAwaitUsing";
-    public const string FixKindReplaceReadDocWithReader = "ReplaceReadDocWithReader";
     public const string FixKindReplaceDomParseGetString = "ReplaceDomParseGetString";
 
     private static readonly DiagnosticDescriptor s_unsafeOptInRule = new(
@@ -235,6 +234,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
             List<OpenEntryRecord>? openEntries = null;
             Dictionary<ISymbol, List<int>>? writerReassignments = null;
             Dictionary<ILocalSymbol, List<DisposeSite>>? streamDisposes = null;
+            HashSet<ILocalSymbol>? separatelyUsingDisposed = null;
 
             foreach (IOperation op in block.Descendants())
             {
@@ -320,6 +320,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
                         {
                             streamDisposes ??= new Dictionary<ILocalSymbol, List<DisposeSite>>(SymbolEqualityComparer.Default);
                             RecordDispose(streamDisposes, usingResLocal, usingOp.Syntax.Span.End, usingOp.Syntax);
+                            (separatelyUsingDisposed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(usingResLocal);
                         }
                         break;
 
@@ -352,13 +353,13 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
             // Evaluate STX8003 (a): Explicit Finish() on OpcPackageWriter / XmlZipPackageWriter
             if (packageWriters is not null)
             {
-                ReportMissingPackageFinish(context, packageWriters, finishedWriters, escapedPackageWriters);
+                ReportMissingPackageFinish(context, packageWriters, finishedWriters, escapedPackageWriters, separatelyUsingDisposed);
             }
 
             // Evaluate STX8003 (b): await using + await CompleteAsync() on XmlZipXmlPartWriter when *Async methods are called
             if (partWriters is not null)
             {
-                ReportAsyncPartWriterLifecycle(context, partWriters);
+                ReportAsyncPartWriterLifecycle(context, partWriters, separatelyUsingDisposed);
             }
         }
     }
@@ -585,7 +586,8 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
         OperationBlockAnalysisContext context,
         Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type)> packageWriters,
         HashSet<ILocalSymbol>? finishedWriters,
-        HashSet<ILocalSymbol>? escapedPackageWriters)
+        HashSet<ILocalSymbol>? escapedPackageWriters,
+        HashSet<ILocalSymbol>? separatelyUsingDisposed)
     {
         foreach (KeyValuePair<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type)> entry in packageWriters)
         {
@@ -596,7 +598,8 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            bool canInsert = entry.Value.Decl.Syntax.FirstAncestorOrSelf<LocalDeclarationStatementSyntax>()?.Parent is BlockSyntax;
+            bool canInsert = IsDirectBlockLocalDeclaration(entry.Value.Decl.Syntax)
+                && (separatelyUsingDisposed is null || !separatelyUsingDisposed.Contains(local));
             ImmutableDictionary<string, string?> props = canInsert
                 ? ImmutableDictionary<string, string?>.Empty
                     .Add(FixKindProperty, FixKindInsertFinish)
@@ -613,7 +616,8 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
 
     private static void ReportAsyncPartWriterLifecycle(
         OperationBlockAnalysisContext context,
-        Dictionary<ILocalSymbol, PartWriterState> partWriters)
+        Dictionary<ILocalSymbol, PartWriterState> partWriters,
+        HashSet<ILocalSymbol>? separatelyUsingDisposed)
     {
         foreach (KeyValuePair<ILocalSymbol, PartWriterState> entry in partWriters)
         {
@@ -668,7 +672,8 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
             else if (!state.HasCompleteAsync)
             {
                 bool canInsert = isAsyncCallable
-                    && declSyntax.FirstAncestorOrSelf<LocalDeclarationStatementSyntax>()?.Parent is BlockSyntax;
+                    && IsDirectBlockLocalDeclaration(declSyntax)
+                    && (separatelyUsingDisposed is null || !separatelyUsingDisposed.Contains(local));
                 ImmutableDictionary<string, string?> props = canInsert
                     ? ImmutableDictionary<string, string?>.Empty
                         .Add(FixKindProperty, FixKindInsertCompleteAsync)
@@ -683,6 +688,9 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
             }
         }
     }
+
+    private static bool IsDirectBlockLocalDeclaration(SyntaxNode declSyntax) =>
+        declSyntax.Parent is VariableDeclarationSyntax { Parent: LocalDeclarationStatementSyntax { Parent: BlockSyntax } };
 
     // STX8004: Prefer streaming OpenPartXmlReader/OpenXmlReader/OpenPartXmlWriter/OpenXmlWriter
     private static void AnalyzeStreamingPerformanceInvocation(
@@ -752,16 +760,9 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
             }
 
             string replacementMethod = isOpcReadDoc ? "OpenPartXmlReader" : "OpenXmlReader";
-            ImmutableDictionary<string, string?> props = CanReplaceReadDocWithStreamingReader(invocation)
-                ? ImmutableDictionary<string, string?>.Empty
-                    .Add(FixKindProperty, FixKindReplaceReadDocWithReader)
-                    .Add(ReplacementMethodProperty, replacementMethod)
-                : ImmutableDictionary<string, string?>.Empty;
-
             context.ReportDiagnostic(Diagnostic.Create(
                 s_preferStreamingRule,
                 invocation.Syntax.GetLocation(),
-                props,
                 $"Prefer streaming '{replacementMethod}' over '{method.Name}' when full DOM materialization is not required"));
             return;
         }
@@ -982,61 +983,6 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
         return parent is IReturnOperation
             || (parent is ISimpleAssignmentOperation assign
                 && assign.Target is IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation);
-    }
-
-    private static bool CanReplaceReadDocWithStreamingReader(IInvocationOperation invocation)
-    {
-        if (invocation.Syntax.Parent is not EqualsValueClauseSyntax
-            {
-                Parent: VariableDeclaratorSyntax
-                {
-                    Parent: VariableDeclarationSyntax { Type.IsVar: true }
-                }
-            })
-        {
-            return false;
-        }
-
-        if (invocation.Parent is not IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator })
-        {
-            return false;
-        }
-
-        ILocalSymbol local = declarator.Symbol;
-        IOperation root = invocation;
-        while (root.Parent is not null)
-        {
-            root = root.Parent;
-        }
-
-        foreach (IOperation op in root.Descendants())
-        {
-            if (op is not ILocalReferenceOperation localRef
-                || !SymbolEqualityComparer.Default.Equals(localRef.Local, local))
-            {
-                continue;
-            }
-
-            // Allow discard assignment: _ = doc;
-            if (localRef.Parent is ISimpleAssignmentOperation { Target: IDiscardOperation } discardAssign
-                && ReferenceEquals(discardAssign.Value, localRef))
-            {
-                continue;
-            }
-
-            // Allow explicit doc.Dispose()
-            if (localRef.Parent is IInvocationOperation call
-                && ReferenceEquals(call.Instance, localRef)
-                && string.Equals(call.TargetMethod.Name, "Dispose", StringComparison.Ordinal)
-                && call.Arguments.Length == 0)
-            {
-                continue;
-            }
-
-            return false;
-        }
-
-        return true;
     }
 
     private static bool IsPackageWriterType(ITypeSymbol type, PackagingZipSymbols symbols) =>
