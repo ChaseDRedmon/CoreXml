@@ -27,6 +27,7 @@ static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirr
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorMultiReferenceSignature.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSaml2Signature.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignatureC14n11.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorWsSecuritySignature.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.TefcaSamlInbound.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.TefcaSamlOutbound.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!

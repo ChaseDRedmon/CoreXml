@@ -142,6 +142,25 @@ public static class XmlLegacyProfiles
             ],
             outboundSignatureAlgorithmUri: XmlLegacyAlgorithmUris.Stage2RsaSha256);
 
+    /// <summary>Pre-mirrored Stage-2 classical C14N 1.1 enveloped signature profile (<c>RSA-2048</c> <c>RSA-SHA256</c> and <c>P-256</c> <c>ECDSA-SHA256</c>).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Active LegacyCompat mirror of core Stage-2 C14N 1.1 enveloped signature profile for partner-locked routes.")]
+    public static XmlSignatureProfile Stage2ClassicalMirrorSignatureC14n11 { get; } =
+        new XmlSignatureProfile(
+            name: XmlSignatureProfile.EnvelopedRsaSha256C14n11V1.Name,
+            allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256, XmlSignatureAlgorithm.EcdsaSha256],
+            allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256],
+            allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments],
+            requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.InclusiveC14n11WithoutComments],
+            idAttributeRule: XmlIdAttributeRule.Id,
+            minimumRsaKeySizeBits: 2048,
+            allowWholeDocumentReference: true,
+            allowSameDocumentIdReference: true,
+            allowMultipleReferences: false)
+        .WithCryptoProviders(
+            XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlStage2ClassicalSignatureProvider.Instance),
+            allowedSignatureAlgorithmUris: [XmlLegacyAlgorithmUris.Stage2RsaSha256, XmlLegacyAlgorithmUris.Stage2EcdsaSha256],
+            outboundSignatureAlgorithmUri: XmlLegacyAlgorithmUris.Stage2RsaSha256);
+
     /// <summary>Pre-mirrored Stage-2 classical encryption profile (<c>AES-128-GCM</c> outbound, <c>AES-256-GCM</c> inbound, and <c>RSA-OAEP-SHA256</c> <c>&gt;= 2048</c>).</summary>
     [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Active LegacyCompat mirror of core Stage-2 AES-GCM/RSA-2048 encryption profiles for partner-locked routes.")]
     public static XmlEncryptionProfile Stage2ClassicalMirrorEncryption { get; } =
@@ -150,12 +169,45 @@ public static class XmlLegacyProfiles
             allowedContentEncryptionAlgorithmUris: [XmlSecurityAlgorithmUris.Aes256Gcm, XmlLegacyAlgorithmUris.Stage2Aes128Gcm],
             outboundContentEncryptionAlgorithmUri: XmlLegacyAlgorithmUris.Stage2Aes128Gcm);
 
-    /// <summary>Pre-mirrored Stage-2 classical SAML 2.0 enveloped signature profile (<c>ID</c>, <c>RSA-2048</c> <c>RSA-SHA256</c> + <c>P-256</c> <c>ECDSA-SHA256</c>).</summary>
+    /// <summary>Pre-mirrored Stage-2 classical SAML 2.0 enveloped signature profile (<c>ID</c>, <c>RSA-2048</c>, <c>P-256</c>, <c>RSA-PSS</c>, <c>SHA-256/384/512</c>).</summary>
     [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Active LegacyCompat mirror of core Stage-2 SAML 2.0 enveloped signature profiles for partner-locked routes.")]
     public static XmlSignatureProfile Stage2ClassicalMirrorSaml2Signature { get; } =
-        XmlSignatureProfile.Saml2EnvelopedRsaSha256V1.WithCryptoProviders(
+        new XmlSignatureProfile(
+            name: XmlSignatureProfile.Saml2EnvelopedRsaSha256V1.Name,
+            allowedSignatureAlgorithms:
+            [
+                XmlSignatureAlgorithm.RsaSha256,
+                XmlSignatureAlgorithm.RsaSha384,
+                XmlSignatureAlgorithm.RsaSha512,
+                XmlSignatureAlgorithm.RsaPssSha256,
+                XmlSignatureAlgorithm.RsaPssSha384,
+                XmlSignatureAlgorithm.RsaPssSha512,
+                XmlSignatureAlgorithm.EcdsaSha256,
+                XmlSignatureAlgorithm.EcdsaSha384,
+                XmlSignatureAlgorithm.EcdsaSha512,
+            ],
+            allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha256, XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+            allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+            requiredTransforms: [XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments],
+            idAttributeRule: XmlIdAttributeRule.SamlId,
+            minimumRsaKeySizeBits: 2048,
+            allowWholeDocumentReference: false,
+            allowSameDocumentIdReference: true,
+            allowMultipleReferences: false)
+        .WithCryptoProviders(
             XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlStage2ClassicalSignatureProvider.Instance),
-            allowedSignatureAlgorithmUris: [XmlLegacyAlgorithmUris.Stage2RsaSha256, XmlLegacyAlgorithmUris.Stage2EcdsaSha256],
+            allowedSignatureAlgorithmUris:
+            [
+                XmlLegacyAlgorithmUris.Stage2RsaSha256,
+                XmlLegacyAlgorithmUris.Stage2EcdsaSha256,
+                XmlSecurityAlgorithmUris.RsaPssSha256,
+                XmlSecurityAlgorithmUris.RsaSha384,
+                XmlSecurityAlgorithmUris.RsaSha512,
+                XmlSecurityAlgorithmUris.RsaPssSha384,
+                XmlSecurityAlgorithmUris.RsaPssSha512,
+                XmlSecurityAlgorithmUris.EcdsaSha384,
+                XmlSecurityAlgorithmUris.EcdsaSha512,
+            ],
             outboundSignatureAlgorithmUri: XmlLegacyAlgorithmUris.Stage2RsaSha256);
 
     /// <summary>Pre-mirrored Stage-2 classical WS-Security multi-reference signature profile (<c>wsu:Id</c>, required Exc-C14N transform, <c>RSA-2048</c> <c>RSA-SHA256</c> + <c>P-256</c> <c>ECDSA-SHA256</c>).</summary>

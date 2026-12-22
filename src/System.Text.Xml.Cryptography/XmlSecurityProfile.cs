@@ -90,7 +90,7 @@ public sealed class XmlSignatureProfile
     /// Canonical XML 1.1 without comments, exact transform sequence [EnvelopedSignature, InclusiveC14n11WithoutComments],
     /// minimum 2048-bit RSA key, single reference.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedStrictClassicalExcC14nV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedStrictClassicalExcC14nV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignatureC14n11", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static XmlSignatureProfile EnvelopedRsaSha256C14n11V1 { get; } = new(
         name: "stx-xmldsig-enveloped-rsa-sha256-c14n11/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
