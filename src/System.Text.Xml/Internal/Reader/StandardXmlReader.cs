@@ -233,7 +233,7 @@ internal sealed partial class StandardXmlReader
 
     public override Task<bool> ReadAsync() => ReadAsync(CancellationToken.None).AsTask();
 
-    internal ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
+    public override ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
     {
         // Admission is effect-free, including for a terminal reader.
         cancellationToken.ThrowIfCancellationRequested();

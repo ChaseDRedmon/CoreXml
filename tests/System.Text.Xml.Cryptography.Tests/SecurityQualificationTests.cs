@@ -483,4 +483,36 @@ public sealed class SecurityQualificationTests : IDisposable
         rng.NextBytes(randomBytes);
         return randomBytes;
     }
+
+    [Fact]
+    public void EnvelopedAndStreamingSignatures_ThrowImmediately_WhenPreCanceled()
+    {
+        byte[] payload = "<Record xmlns=\"urn:example:qual\" Id=\"rec-1\"><Data>ok</Data></Record>"u8.ToArray();
+        XmlTargetSelector recordSelector = XmlTargetSelector.ForIdentifiedElement(
+            new XmlExpandedName("Record", "urn:example:qual"),
+            XmlIdAttributeRule.Id);
+        XmlSigningCredentials signingCreds = XmlSigningCredentials.FromRsa(_rsa, _cert);
+        byte[] validSigned = XmlEnvelopedSignature.Sign(payload, recordSelector, signingCreds);
+        byte[] validEnveloping = XmlStreamingSignature.SignEnvelopingXml(payload, "obj-1", signingCreds);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        CancellationToken ct = cts.Token;
+
+        Assert.ThrowsAny<OperationCanceledException>(() => XmlEnvelopedSignature.Sign(payload, recordSelector, signingCreds, cancellationToken: ct));
+        Assert.ThrowsAny<OperationCanceledException>(() => XmlEnvelopedSignature.Verify(validSigned, recordSelector, _trustPolicy, cancellationToken: ct));
+        Assert.ThrowsAny<OperationCanceledException>(() => XmlStreamingSignature.SignEnvelopingXml(payload, "obj-1", signingCreds, cancellationToken: ct));
+        Assert.ThrowsAny<OperationCanceledException>(() => XmlStreamingSignature.VerifyMultiReference(
+            validEnveloping,
+            [XmlExpectedReference.ForEnvelopingXmlObject("obj-1")],
+            expectedSignatureParent: null,
+            _trustPolicy,
+            new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopingRsaSha256ExcC14nV1 },
+            ct));
+        Assert.ThrowsAny<OperationCanceledException>(() => XmlStreamingSignature.VerifyDetached(
+            validEnveloping,
+            [XmlDetachedResource.FromBinary("urn:example:bin", payload)],
+            _trustPolicy,
+            cancellationToken: ct));
+    }
 }

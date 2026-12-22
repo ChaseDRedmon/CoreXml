@@ -14,84 +14,110 @@ public abstract partial class CoreXmlReader
     // Value is already materialized; this default never performs synchronous I/O.
     public virtual Task<string> GetValueAsync() => Task.FromResult(Value);
 
-    public virtual Task<object> ReadContentAsObjectAsync()
+    public virtual Task<object> ReadContentAsObjectAsync() => ReadContentAsObjectAsync(CancellationToken.None);
+
+    public virtual Task<object> ReadContentAsObjectAsync(CancellationToken cancellationToken)
     {
         CheckCompositeOperation();
-        return ReadCompoundObjectAsync(element: false);
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<object>(cancellationToken);
+        return ReadCompoundObjectAsync(element: false, cancellationToken);
     }
 
-    public virtual Task<string> ReadContentAsStringAsync()
+    public virtual Task<string> ReadContentAsStringAsync() => ReadContentAsStringAsync(CancellationToken.None);
+
+    public virtual Task<string> ReadContentAsStringAsync(CancellationToken cancellationToken)
     {
         CheckCompositeOperation();
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<string>(cancellationToken);
         // Preserve this overload's synchronous invalid-node rejection where practical.
         CheckContentOperation();
         CheckCompoundContentNode(nameof(ReadContentAsString));
-        return ReadCompoundStringAsync(element: false);
+        return ReadCompoundStringAsync(element: false, cancellationToken);
     }
 
-    public virtual Task<object> ReadContentAsAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver)
+    public virtual Task<object> ReadContentAsAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver) =>
+        ReadContentAsAsync(returnType, namespaceResolver, CancellationToken.None);
+
+    public virtual Task<object> ReadContentAsAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver, CancellationToken cancellationToken)
     {
         CheckCompositeOperation();
-        return ReadCompoundTypedAsync(returnType, namespaceResolver, element: false);
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<object>(cancellationToken);
+        return ReadCompoundTypedAsync(returnType, namespaceResolver, element: false, cancellationToken);
     }
 
-    public virtual Task<object> ReadElementContentAsObjectAsync()
+    public virtual Task<object> ReadElementContentAsObjectAsync() => ReadElementContentAsObjectAsync(CancellationToken.None);
+
+    public virtual Task<object> ReadElementContentAsObjectAsync(CancellationToken cancellationToken)
     {
         CheckCompositeOperation();
-        return ReadCompoundObjectAsync(element: true);
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<object>(cancellationToken);
+        return ReadCompoundObjectAsync(element: true, cancellationToken);
     }
 
-    public virtual Task<string> ReadElementContentAsStringAsync()
+    public virtual Task<string> ReadElementContentAsStringAsync() => ReadElementContentAsStringAsync(CancellationToken.None);
+
+    public virtual Task<string> ReadElementContentAsStringAsync(CancellationToken cancellationToken)
     {
         CheckCompositeOperation();
-        return ReadCompoundStringAsync(element: true);
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<string>(cancellationToken);
+        return ReadCompoundStringAsync(element: true, cancellationToken);
     }
 
-    public virtual Task<object> ReadElementContentAsAsync(Type returnType, ICoreXmlNamespaceResolver namespaceResolver)
+    public virtual Task<object> ReadElementContentAsAsync(Type returnType, ICoreXmlNamespaceResolver namespaceResolver) =>
+        ReadElementContentAsAsync(returnType, namespaceResolver, CancellationToken.None);
+
+    public virtual Task<object> ReadElementContentAsAsync(Type returnType, ICoreXmlNamespaceResolver namespaceResolver, CancellationToken cancellationToken)
     {
         CheckCompositeOperation();
-        return ReadCompoundTypedAsync(returnType, namespaceResolver, element: true);
+        if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<object>(cancellationToken);
+        return ReadCompoundTypedAsync(returnType, namespaceResolver, element: true, cancellationToken);
     }
 
-    private async Task<object> ReadCompoundObjectAsync(bool element)
+    private async Task<object> ReadCompoundObjectAsync(bool element, CancellationToken cancellationToken)
     {
         if (!element)
-            return await ReadCompoundStringAsync(false, nameof(ReadContentAsObject)).ConfigureAwait(ConfigureAwaitOptions.None);
+            return await ReadCompoundStringAsync(false, cancellationToken, nameof(ReadContentAsObject)).ConfigureAwait(ConfigureAwaitOptions.None);
 
         CheckContentOperation();
-        if (!await StartCompoundElementAsync(nameof(ReadElementContentAsObject)).ConfigureAwait(false)) return string.Empty;
-        object content = await ReadContentAsObjectAsync().ConfigureAwait(ConfigureAwaitOptions.None);
-        await FinishCompoundElementAsync().ConfigureAwait(false);
+        if (!await StartCompoundElementAsync(nameof(ReadElementContentAsObject), cancellationToken).ConfigureAwait(false)) return string.Empty;
+#pragma warning disable CA2016, MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
+        object content = await (cancellationToken.CanBeCanceled ? ReadContentAsObjectAsync(cancellationToken) : ReadContentAsObjectAsync()).ConfigureAwait(ConfigureAwaitOptions.None);
+#pragma warning restore CA2016, MA0040
+        await FinishCompoundElementAsync(cancellationToken).ConfigureAwait(false);
         return content;
     }
 
-    private async Task<string> ReadCompoundStringAsync(bool element,
+    private async Task<string> ReadCompoundStringAsync(bool element, CancellationToken cancellationToken,
         string contentMethod = nameof(ReadContentAsString), string elementMethod = nameof(ReadElementContentAsString))
     {
         CheckContentOperation();
-        if (element && !await StartCompoundElementAsync(elementMethod).ConfigureAwait(false)) return string.Empty;
+        if (element && !await StartCompoundElementAsync(elementMethod, cancellationToken).ConfigureAwait(false)) return string.Empty;
         string content = element
-            ? await ReadContentAsStringAsync().ConfigureAwait(ConfigureAwaitOptions.None)
-            : await CollectCompoundContentAsync(contentMethod).ConfigureAwait(false);
-        if (element) await FinishCompoundElementAsync().ConfigureAwait(false);
+#pragma warning disable MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
+            ? await (cancellationToken.CanBeCanceled ? ReadContentAsStringAsync(cancellationToken) : ReadContentAsStringAsync()).ConfigureAwait(ConfigureAwaitOptions.None)
+#pragma warning restore MA0040
+            : await CollectCompoundContentAsync(contentMethod, cancellationToken).ConfigureAwait(false);
+        if (element) await FinishCompoundElementAsync(cancellationToken).ConfigureAwait(false);
         return content;
     }
 
-    private async Task<object> ReadCompoundTypedAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver, bool element)
+    private async Task<object> ReadCompoundTypedAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver, bool element, CancellationToken cancellationToken)
     {
         CheckContentOperation();
         if (element)
         {
-            if (!await StartCompoundElementAsync(nameof(ReadElementContentAs)).ConfigureAwait(false))
+            if (!await StartCompoundElementAsync(nameof(ReadElementContentAs), cancellationToken).ConfigureAwait(false))
                 // Empty elements advance first and retain raw conversion exceptions.
                 return ParseCompoundContent(string.Empty, returnType, namespaceResolver, emptyElement: true);
 
-            object contentValue = await ReadContentAsAsync(returnType, namespaceResolver).ConfigureAwait(ConfigureAwaitOptions.None);
-            await FinishCompoundElementAsync().ConfigureAwait(false);
+#pragma warning disable CA2016, MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
+            object contentValue = await (cancellationToken.CanBeCanceled ? ReadContentAsAsync(returnType, namespaceResolver, cancellationToken) : ReadContentAsAsync(returnType, namespaceResolver)).ConfigureAwait(ConfigureAwaitOptions.None);
+#pragma warning restore CA2016, MA0040
+            await FinishCompoundElementAsync(cancellationToken).ConfigureAwait(false);
             return contentValue;
         }
 
-        string content = await CollectCompoundContentAsync(nameof(ReadContentAs)).ConfigureAwait(false);
+        string content = await CollectCompoundContentAsync(nameof(ReadContentAs), cancellationToken).ConfigureAwait(false);
         object value;
         try { value = ParseCompoundContent(content, returnType, namespaceResolver); }
         catch (Exception error) when (error is FormatException or InvalidCastException)
@@ -133,8 +159,9 @@ public abstract partial class CoreXmlReader
         throw new InvalidOperationException(message + string.Create(CultureInfo.InvariantCulture, $" Line {LineNumber}, position {LinePosition}."));
     }
 
-    private async ValueTask<string> CollectCompoundContentAsync(string methodName)
+    private async ValueTask<string> CollectCompoundContentAsync(string methodName, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         CheckCompoundContentNode(methodName);
         if (NodeType == CoreXmlNodeType.Attribute) return await GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);
         string? first = null;
@@ -159,20 +186,20 @@ public abstract partial class CoreXmlReader
                 CheckReaderOperation();
                 if (!ReadAttributeValue()) break;
             }
-            else if (!await ReadCompoundNodeAsync().ConfigureAwait(false)) break;
+            else if (!await ReadCompoundNodeAsync(cancellationToken).ConfigureAwait(false)) break;
         }
         return combined?.ToString() ?? first ?? string.Empty;
     }
 
-    private async ValueTask<bool> StartCompoundElementAsync(string methodName)
+    private async ValueTask<bool> StartCompoundElementAsync(string methodName, CancellationToken cancellationToken)
     {
         if (NodeType != CoreXmlNodeType.Element) ThrowCompoundNodeError(methodName, elementContent: true);
         bool empty = IsEmptyElement;
-        await ReadCompoundNodeAsync().ConfigureAwait(false);
+        await ReadCompoundNodeAsync(cancellationToken).ConfigureAwait(false);
         if (empty) return false;
         if (NodeType == CoreXmlNodeType.EndElement)
         {
-            await ReadCompoundNodeAsync().ConfigureAwait(false);
+            await ReadCompoundNodeAsync(cancellationToken).ConfigureAwait(false);
             return false;
         }
         if (NodeType == CoreXmlNodeType.Element)
@@ -181,25 +208,28 @@ public abstract partial class CoreXmlReader
         return true;
     }
 
-    private async ValueTask FinishCompoundElementAsync()
+    private async ValueTask FinishCompoundElementAsync(CancellationToken cancellationToken)
     {
         ThrowIfReaderFailed();
         if (NodeType != CoreXmlNodeType.EndElement)
             ThrowHelper.ThrowXmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.");
-        await ReadCompoundNodeAsync().ConfigureAwait(false);
+        await ReadCompoundNodeAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async ValueTask<bool> ReadCompoundNodeAsync()
+    private async ValueTask<bool> ReadCompoundNodeAsync(CancellationToken cancellationToken)
     {
         ThrowIfReaderFailed();
         CheckReaderOperation();
-        bool result = await ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None);
+        bool result = await ReadAsync(cancellationToken).ConfigureAwait(false);
         ThrowIfReaderFailed();
         return result;
     }
 
-    public virtual async Task<CoreXmlNodeType> MoveToContentAsync()
+    public virtual Task<CoreXmlNodeType> MoveToContentAsync() => MoveToContentAsync(CancellationToken.None);
+
+    public virtual async Task<CoreXmlNodeType> MoveToContentAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         // A content-node observation is passive, as on the synchronous route.
         if (NodeType is CoreXmlNodeType.Element or CoreXmlNodeType.EndElement or CoreXmlNodeType.CDATA or
             CoreXmlNodeType.Text or CoreXmlNodeType.EntityReference or CoreXmlNodeType.EndEntity)
@@ -221,16 +251,20 @@ public abstract partial class CoreXmlReader
                 case CoreXmlNodeType.EndEntity:
                     return NodeType;
             }
-        } while (await ReadCompoundNodeAsync().ConfigureAwait(false));
+        } while (await ReadCompoundNodeAsync(cancellationToken).ConfigureAwait(false));
         return NodeType;
     }
 
-    public virtual Task SkipAsync()
+    public virtual Task SkipAsync() => SkipAsync(CancellationToken.None);
+
+    public virtual Task SkipAsync(CancellationToken cancellationToken)
     {
-        return ReadState != CoreXmlReadState.Interactive ? Task.CompletedTask : SkipCompoundSubtreeAsync();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
+        return ReadState != CoreXmlReadState.Interactive ? Task.CompletedTask : SkipCompoundSubtreeAsync(cancellationToken);
     }
 
-    private async Task SkipCompoundSubtreeAsync()
+    private async Task SkipCompoundSubtreeAsync(CancellationToken cancellationToken)
     {
         CheckContentOperation();
         CheckReaderOperation();
@@ -238,10 +272,10 @@ public abstract partial class CoreXmlReader
         if (NodeType == CoreXmlNodeType.Element && !IsEmptyElement)
         {
             int depth = Depth;
-            while (await ReadCompoundNodeAsync().ConfigureAwait(false) && depth < Depth) { }
+            while (await ReadCompoundNodeAsync(cancellationToken).ConfigureAwait(false) && depth < Depth) { }
             if (NodeType == CoreXmlNodeType.EndElement)
-                await ReadCompoundNodeAsync().ConfigureAwait(false);
+                await ReadCompoundNodeAsync(cancellationToken).ConfigureAwait(false);
         }
-        else await ReadCompoundNodeAsync().ConfigureAwait(false);
+        else await ReadCompoundNodeAsync(cancellationToken).ConfigureAwait(false);
     }
 }

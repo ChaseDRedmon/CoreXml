@@ -456,7 +456,8 @@ public sealed class XuaSamlAssertionValidator
                 soapEnvelopeUtf8,
                 AssertionSelector,
                 _options.SignerTrustPolicy,
-                verifyOptions);
+                verifyOptions,
+                cancellationToken);
 
             expectedId = verified.TargetId
                 ?? throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "STX_XUA_MISSING_ASSERTION_ID");

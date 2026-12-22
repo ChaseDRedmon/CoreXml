@@ -280,9 +280,9 @@ public sealed class XmlProblemEncodingTests
         var recursive = new List<object>();
         recursive.Add(recursive);
         problem.Extensions["nested"] = recursive;
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await Assert.ThrowsAsync<XmlProcessingException>(() =>
             formatter.WriteResponseBodyAsync(Context(stream, problem), Encoding.UTF8));
-        Assert.Contains("depth", error.Message);
+        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, error.FailureKind);
         Assert.True(stream.CanWrite);
     }
 
@@ -313,7 +313,15 @@ public sealed class XmlProblemEncodingTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         await formatter.WriteResponseBodyAsync(Context(stream, problem), Encoding.UTF8);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.True(allocated < 4096, $"Expected warm ProblemXml write allocation < 4 KiB, got {allocated} B.");
+#if DEBUG
+        // In Debug builds on net10.0, Roslyn emits reference-type async state machines for
+        // synchronously-completing ValueTask methods (net11.0 uses Runtime Async), adding ~2-3 KiB
+        // of state-machine allocations that are absent in Release.
+        const long maxWarmAllocationBytes = 8192;
+#else
+        const long maxWarmAllocationBytes = 4096;
+#endif
+        Assert.True(allocated < maxWarmAllocationBytes, $"Expected warm ProblemXml write allocation < {maxWarmAllocationBytes} B, got {allocated} B.");
     }
 
     [Theory]

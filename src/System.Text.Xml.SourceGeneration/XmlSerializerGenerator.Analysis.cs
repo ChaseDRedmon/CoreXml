@@ -1243,11 +1243,11 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static bool CanEmitEditionSettings(IAssemblySymbol coreAssembly,
-        (SemanticModel Model, int Position) binding, AttributeData[] settings)
+        (SemanticModel Model, int Position) binding, AttributeData[] settings, CancellationToken cancellationToken)
     {
         // Syntax also records explicit requests against an older Core without this property.
         if (!settings.Any(attribute => attribute.NamedArguments.Any(argument => string.Equals(argument.Key, "XmlEdition", StringComparison.Ordinal)) ||
-            attribute.ApplicationSyntaxReference?.GetSyntax() is AttributeSyntax syntax &&
+            attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken) is AttributeSyntax syntax &&
             syntax.ArgumentList?.Arguments.Any(argument => string.Equals(argument.NameEquals?.Name.Identifier.ValueText, "XmlEdition", StringComparison.Ordinal)) == true))
             return true;
         return CanBindEditionContract(coreAssembly, binding);

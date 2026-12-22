@@ -103,7 +103,7 @@ public sealed class SoapAttachmentMiddleware
         using (pkg)
         {
             AuthenticatedWsSecurityContext auth = pkg.SoapContext;
-            byte[] dispatchBytes = pkg.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader);
+            byte[] dispatchBytes = pkg.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader, context.RequestAborted);
             Stream originalBody = context.Request.Body;
             long? originalLength = context.Request.ContentLength;
             string? originalContentType = context.Request.ContentType;

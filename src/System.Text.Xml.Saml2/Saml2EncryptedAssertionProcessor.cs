@@ -25,9 +25,11 @@ public static class Saml2EncryptedAssertionProcessor
         ReadOnlySpan<byte> signedAssertionXml,
         XmlEncryptionRecipient recipient,
         XmlEncryptionOptions? options = null,
-        Saml2Limits? limits = null)
+        Saml2Limits? limits = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recipient);
+        cancellationToken.ThrowIfCancellationRequested();
         Saml2Limits effectiveLimits = limits ?? Saml2Limits.Default;
         _ = Saml2XmlScanner.InspectWireSafety(signedAssertionXml, effectiveLimits);
 
@@ -40,7 +42,8 @@ public static class Saml2EncryptedAssertionProcessor
                 XmlTargetSelector.ForElement(Saml2Constants.AssertionElement),
                 XmlEncryptionMode.Element,
                 recipient,
-                effectiveOptions);
+                effectiveOptions,
+                cancellationToken: cancellationToken);
         }
         catch (XmlSecurityException ex)
         {
@@ -124,10 +127,12 @@ public static class Saml2EncryptedAssertionProcessor
         IXmlDecryptionKeyResolver decryptionKeyResolver,
         IXmlSignerTrustPolicy trustPolicy,
         XmlDecryptionOptions? decryptionOptions = null,
-        Saml2VerificationOptions? verificationOptions = null)
+        Saml2VerificationOptions? verificationOptions = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(decryptionKeyResolver);
         ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
 
         Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
         XmlDecryptionOptions effectiveDecrypt = decryptionOptions ?? new XmlDecryptionOptions
@@ -138,7 +143,7 @@ public static class Saml2EncryptedAssertionProcessor
 
         ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
 
-        using DecryptedXmlResult decrypted = DecryptWithRsa(responseXml, decryptionKeyResolver, effectiveDecrypt);
+        using DecryptedXmlResult decrypted = DecryptWithRsa(responseXml, decryptionKeyResolver, effectiveDecrypt, cancellationToken);
         return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
     }
 
@@ -151,10 +156,12 @@ public static class Saml2EncryptedAssertionProcessor
         IXmlKeyAgreementDecryptionKeyResolver keyAgreementKeyResolver,
         IXmlSignerTrustPolicy trustPolicy,
         XmlDecryptionOptions? decryptionOptions = null,
-        Saml2VerificationOptions? verificationOptions = null)
+        Saml2VerificationOptions? verificationOptions = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(keyAgreementKeyResolver);
         ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
 
         Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
         XmlDecryptionOptions effectiveDecrypt = decryptionOptions ?? new XmlDecryptionOptions
@@ -165,7 +172,7 @@ public static class Saml2EncryptedAssertionProcessor
 
         ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
 
-        using DecryptedXmlResult decrypted = DecryptWithEcdh(responseXml, keyAgreementKeyResolver, effectiveDecrypt);
+        using DecryptedXmlResult decrypted = DecryptWithEcdh(responseXml, keyAgreementKeyResolver, effectiveDecrypt, cancellationToken);
         return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
     }
 
@@ -178,10 +185,12 @@ public static class Saml2EncryptedAssertionProcessor
         IXmlKeyMaterialResolver keyMaterialResolver,
         IXmlSignerTrustPolicy trustPolicy,
         XmlDecryptionOptions? decryptionOptions = null,
-        Saml2VerificationOptions? verificationOptions = null)
+        Saml2VerificationOptions? verificationOptions = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(keyMaterialResolver);
         ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
 
         Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
         XmlDecryptionOptions effectiveDecrypt = decryptionOptions ?? new XmlDecryptionOptions
@@ -192,7 +201,7 @@ public static class Saml2EncryptedAssertionProcessor
 
         ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
 
-        using DecryptedXmlResult decrypted = DecryptWithKeyMaterial(responseXml, keyMaterialResolver, effectiveDecrypt);
+        using DecryptedXmlResult decrypted = DecryptWithKeyMaterial(responseXml, keyMaterialResolver, effectiveDecrypt, cancellationToken);
         return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
     }
 
@@ -215,11 +224,12 @@ public static class Saml2EncryptedAssertionProcessor
     private static DecryptedXmlResult DecryptWithRsa(
         ReadOnlySpan<byte> responseXml,
         IXmlDecryptionKeyResolver resolver,
-        XmlDecryptionOptions options)
+        XmlDecryptionOptions options,
+        CancellationToken cancellationToken)
     {
         try
         {
-            return XmlEncryption.Decrypt(responseXml, EncryptedAssertionDataSelector, resolver, options);
+            return XmlEncryption.Decrypt(responseXml, EncryptedAssertionDataSelector, resolver, options, cancellationToken);
         }
         catch (XmlSecurityException ex)
         {
@@ -230,11 +240,12 @@ public static class Saml2EncryptedAssertionProcessor
     private static DecryptedXmlResult DecryptWithEcdh(
         ReadOnlySpan<byte> responseXml,
         IXmlKeyAgreementDecryptionKeyResolver resolver,
-        XmlDecryptionOptions options)
+        XmlDecryptionOptions options,
+        CancellationToken cancellationToken)
     {
         try
         {
-            return XmlEncryption.Decrypt(responseXml, EncryptedAssertionDataSelector, resolver, options);
+            return XmlEncryption.Decrypt(responseXml, EncryptedAssertionDataSelector, resolver, options, cancellationToken);
         }
         catch (XmlSecurityException ex)
         {
@@ -245,11 +256,12 @@ public static class Saml2EncryptedAssertionProcessor
     private static DecryptedXmlResult DecryptWithKeyMaterial(
         ReadOnlySpan<byte> responseXml,
         IXmlKeyMaterialResolver resolver,
-        XmlDecryptionOptions options)
+        XmlDecryptionOptions options,
+        CancellationToken cancellationToken)
     {
         try
         {
-            return XmlEncryption.Decrypt(responseXml, EncryptedAssertionDataSelector, resolver, options);
+            return XmlEncryption.Decrypt(responseXml, EncryptedAssertionDataSelector, resolver, options, cancellationToken);
         }
         catch (XmlSecurityException ex)
         {

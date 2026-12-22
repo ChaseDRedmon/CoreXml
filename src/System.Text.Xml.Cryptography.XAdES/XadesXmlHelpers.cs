@@ -478,7 +478,8 @@ internal static class XadesXmlHelpers
         XmlCanonicalizationAlgorithm c14nAlg,
         XmlTargetSelector targetSelector,
         bool excludeEnvelopedSignature,
-        XadesLimits limits)
+        XadesLimits limits,
+        CancellationToken cancellationToken = default)
     {
         return Utf8Canonicalizer.ComputeDigest(
             xmlUtf8,
@@ -489,7 +490,8 @@ internal static class XadesXmlHelpers
                 TargetSelector = targetSelector,
                 ExcludeEnvelopedSignature = excludeEnvelopedSignature,
                 Limits = limits.ToXmlSecurityLimits(),
-            });
+            },
+            cancellationToken);
     }
 
     public static byte[] ComputeArchiveTimestampImprint(
@@ -504,7 +506,8 @@ internal static class XadesXmlHelpers
         XadesDetachedPayload? detachedPayload,
         XmlElementView? unsignedSigProps,
         int exclusiveArchiveTimestampIndex,
-        XadesLimits limits)
+        XadesLimits limits,
+        CancellationToken cancellationToken = default)
     {
         HashAlgorithmName hashName = XadesConstants.GetHashAlgorithmName(atsDigestAlg);
         using IncrementalHash hasher = IncrementalHash.CreateHash(hashName);
@@ -521,7 +524,8 @@ internal static class XadesXmlHelpers
             detachedPayload,
             unsignedSigProps,
             exclusiveArchiveTimestampIndex,
-            limits);
+            limits,
+            cancellationToken);
     }
 
     public static byte[] ComputeArchiveTimestampImprintFromPrefedHasher(
@@ -532,7 +536,8 @@ internal static class XadesXmlHelpers
         XmlCanonicalizationAlgorithm atsC14nAlg,
         XmlElementView? unsignedSigProps,
         int exclusiveArchiveTimestampIndex,
-        XadesLimits limits)
+        XadesLimits limits,
+        CancellationToken cancellationToken = default)
     {
         return FinalizeArchiveTimestampImprint(
             signedDocUtf8,
@@ -547,7 +552,8 @@ internal static class XadesXmlHelpers
             detachedPayload: null,
             unsignedSigProps,
             exclusiveArchiveTimestampIndex,
-            limits);
+            limits,
+            cancellationToken);
     }
 
     private static byte[] FinalizeArchiveTimestampImprint(
@@ -563,8 +569,10 @@ internal static class XadesXmlHelpers
         XadesDetachedPayload? detachedPayload,
         XmlElementView? unsignedSigProps,
         int exclusiveArchiveTimestampIndex,
-        XadesLimits limits)
+        XadesLimits limits,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
         using var hashSink = new IncrementalHashBufferWriter(hasher);
 
@@ -589,7 +597,8 @@ internal static class XadesXmlHelpers
                             TargetSelector = XmlTargetSelector.ForWholeDocument(rootName),
                             ExcludeEnvelopedSignature = true,
                             Limits = xmlLimits,
-                        });
+                        },
+                        cancellationToken);
                     break;
                 }
                 case XadesPackaging.Enveloping:
@@ -604,14 +613,15 @@ internal static class XadesXmlHelpers
                             Algorithm = targetC14nAlg,
                             TargetSelector = XmlTargetSelector.ForIdentifiedElement(DsObjectName, XmlIdAttributeRule.Id, sigPath),
                             Limits = xmlLimits,
-                        });
+                        },
+                        cancellationToken);
                     break;
                 }
                 case XadesPackaging.Detached:
                 {
                     if (detachedPayload is null)
                         throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "STX_XADES_MISSING_DETACHED", "Detached resource is required for ArchiveTimeStamp.");
-                    AppendDetachedPayload(hashSink, hasher, detachedPayload.Value, targetC14nAlg, targetTransforms, xmlLimits);
+                    AppendDetachedPayload(hashSink, hasher, detachedPayload.Value, targetC14nAlg, targetTransforms, xmlLimits, cancellationToken);
                     break;
                 }
             }
@@ -627,7 +637,8 @@ internal static class XadesXmlHelpers
                 Algorithm = atsC14nAlg,
                 TargetSelector = XmlTargetSelector.ForIdentifiedElement(XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
                 Limits = xmlLimits,
-            });
+            },
+            cancellationToken);
 
         // Step 3: ds:SignedInfo
         _ = Utf8Canonicalizer.Canonicalize(
@@ -638,7 +649,8 @@ internal static class XadesXmlHelpers
                 Algorithm = atsC14nAlg,
                 TargetSelector = XmlTargetSelector.ForElement(DsSignedInfoName, sigPath),
                 Limits = xmlLimits,
-            });
+            },
+            cancellationToken);
 
         // Step 4: ds:SignatureValue
         _ = Utf8Canonicalizer.Canonicalize(
@@ -649,7 +661,8 @@ internal static class XadesXmlHelpers
                 Algorithm = atsC14nAlg,
                 TargetSelector = XmlTargetSelector.ForElement(DsSignatureValueName, sigPath),
                 Limits = xmlLimits,
-            });
+            },
+            cancellationToken);
 
         // Step 5: ds:KeyInfo (if present)
         if (FindDirectChild(sigElem, "KeyInfo", XadesConstants.XmlDsigNamespace) is not null)
@@ -662,7 +675,8 @@ internal static class XadesXmlHelpers
                     Algorithm = atsC14nAlg,
                     TargetSelector = XmlTargetSelector.ForElement(DsKeyInfoName, sigPath),
                     Limits = xmlLimits,
-                });
+                },
+                cancellationToken);
         }
 
         // Step 6: Preceding children of xades:UnsignedSignatureProperties (SignatureTimeStamp, CertificateValues, RevocationValues, prior ArchiveTimeStamps).
@@ -672,6 +686,7 @@ internal static class XadesXmlHelpers
             int idx = 0;
             foreach (XmlElementView child in usp.EnumerateElements())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (exclusiveArchiveTimestampIndex >= 0 && idx >= exclusiveArchiveTimestampIndex)
                     break;
                 idx++;
@@ -693,7 +708,8 @@ internal static class XadesXmlHelpers
                             MaxIdsInDocument = xmlLimits.MaxIdsInDocument,
                             MaxAggregateWorkUnits = Math.Max(xmlLimits.MaxAggregateWorkUnits, wrapped.Length * 4L + 10_000L),
                         },
-                    });
+                    },
+                    cancellationToken);
             }
         }
 
@@ -706,8 +722,10 @@ internal static class XadesXmlHelpers
         XadesDetachedPayload resource,
         XmlCanonicalizationAlgorithm c14nAlg,
         IReadOnlyList<XmlTransformAlgorithm> transforms,
-        XmlSecurityLimits xmlLimits)
+        XmlSecurityLimits xmlLimits,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         switch (resource.ContentKind)
         {
             case XmlDetachedContentKind.BinaryOctets:
@@ -733,7 +751,8 @@ internal static class XadesXmlHelpers
                     {
                         Algorithm = effC14n,
                         Limits = xmlLimits,
-                    });
+                    },
+                    cancellationToken);
                 break;
             }
             default:
@@ -745,8 +764,10 @@ internal static class XadesXmlHelpers
         XadesDetachedPayload payload,
         XmlDigestAlgorithm digestAlg,
         XmlCanonicalizationAlgorithm c14nAlg,
-        XadesLimits limits)
+        XadesLimits limits,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         switch (payload.ContentKind)
         {
             case XmlDetachedContentKind.BinaryOctets:
@@ -766,7 +787,8 @@ internal static class XadesXmlHelpers
                     {
                         Algorithm = c14nAlg,
                         Limits = limits.ToXmlSecurityLimits(),
-                    });
+                    },
+                    cancellationToken);
             default:
                 throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "STX_XADES_UNSUPPORTED_DETACHED_KIND", "Unsupported detached resource kind.");
         }

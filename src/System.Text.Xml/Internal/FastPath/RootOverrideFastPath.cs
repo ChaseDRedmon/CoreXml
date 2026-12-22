@@ -919,6 +919,7 @@ internal static class RootOverrideFastPath
         public override bool ReadAttributeValue() => _inner!.ReadAttributeValue();
         public override bool Read() => _inner!.Read();
         public override Task<bool> ReadAsync() => _inner!.ReadAsync();
+        public override ValueTask<bool> ReadAsync(CancellationToken cancellationToken) => _inner!.ReadAsync(cancellationToken);
         public override void ResolveEntity() => _inner!.ResolveEntity();
         public override string? LookupNamespace(string prefix) => _inner!.LookupNamespace(prefix);
         public override string? LookupPrefix(string namespaceName) => _inner!.LookupPrefix(namespaceName);
