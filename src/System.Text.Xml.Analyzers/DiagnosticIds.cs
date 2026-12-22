@@ -187,6 +187,12 @@ internal static class DiagnosticIds
     public const string Iso20022VerificationOrComplianceBypass = "STX8104";
     public const string MigrateManualSaml2OrXadesSignedXml = "STX8105";
 
+    // Industry vertical companion packages
+    public const string CheckVerticalValidationOrDeliveryResult = "STX8200";
+    public const string UnsafeVerticalSecurityOrComplianceOptIn = "STX8201";
+    public const string UnvalidatedBuildPathContainment = "STX8202";
+    public const string UncachedVerticalCompilationOrUtf8FastPath = "STX8203";
+
     // Cryptographic lifecycle & deprecation governance
     public const string DeprecatedXmlSecurityProfile = "STX9001";
     public const string ClassicalKeyBelowStrictFloor = "STX9002";

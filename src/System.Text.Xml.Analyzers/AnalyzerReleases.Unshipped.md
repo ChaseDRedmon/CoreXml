@@ -132,6 +132,10 @@ STX8102 | System.Text.Xml.Security | Warning | Weakened SAML 2.0 verification or
 STX8103 | System.Text.Xml.Security | Warning | Weakened AS4 / ebMS 3.0 replay cache, P-Mode, or GZip decompression limits
 STX8104 | System.Text.Xml.Security | Warning | Ignored ISO 20022 LAU/validation result or disabled envelope compliance check
 STX8105 | System.Text.Xml.Migration | Info | Migrate manual SignedXml or Microsoft.IdentityModel.Tokens.Saml2 code to System.Text.Xml.Saml2 or XAdES
+STX8200 | System.Text.Xml.Usage | Warning | Check vertical validation, delivery, and path-containment results
+STX8201 | System.Text.Xml.Security | Warning | Review weakened vertical security, DTD, network, privacy, or compliance opt-ins
+STX8202 | System.Text.Xml.Security | Warning | Validate build-file paths with BuildPathContainmentPolicy
+STX8203 | System.Text.Xml.Performance | Warning | Cache compiled vertical assets and prefer UTF-8 fast paths
 STX9001 | System.Text.Xml.Security | Warning | Deprecated Stage-2 XML security profile preset; migrate to strict classical replacement
 STX9002 | System.Text.Xml.Security | Warning | Classical RSA or elliptic-curve key below strict classical floor (RSA-3072 / P-384)
 STX9003 | System.Text.Xml.Security | Warning | Deprecated or weak classical XML cryptographic algorithm enum usage
