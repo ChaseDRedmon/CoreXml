@@ -17,15 +17,19 @@ public enum XmlDigestAlgorithm
 public enum XmlSignatureAlgorithm
 {
     /// <summary>RSA-SHA256 (<c>http://www.w3.org/2001/04/xmldsig-more#rsa-sha256</c>).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.ClassicalStrong, Replacement = nameof(RsaPssSha384), TargetEvictionVersion = "2.0", Reason = "RSASSA-PKCS1-v1_5; prefer RSASSA-PSS or ECDSA P-384+.")]
     RsaSha256 = 1,
 
     /// <summary>RSA-SHA384 (<c>http://www.w3.org/2001/04/xmldsig-more#rsa-sha384</c>).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.ClassicalStrong, Replacement = nameof(RsaPssSha384), TargetEvictionVersion = "2.0", Reason = "RSASSA-PKCS1-v1_5; prefer RSASSA-PSS or ECDSA P-384+.")]
     RsaSha384 = 2,
 
     /// <summary>RSA-SHA512 (<c>http://www.w3.org/2001/04/xmldsig-more#rsa-sha512</c>).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.ClassicalStrong, Replacement = nameof(RsaPssSha512), TargetEvictionVersion = "2.0", Reason = "RSASSA-PKCS1-v1_5; prefer RSASSA-PSS or ECDSA P-384+.")]
     RsaSha512 = 3,
 
     /// <summary>ECDSA-SHA256 (<c>http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256</c>).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EcdsaSha384), TargetEvictionVersion = "2.0", Reason = "ECDSA-SHA256 permits P-256; migrate to EcdsaSha384.")]
     EcdsaSha256 = 4,
 
     /// <summary>ECDSA-SHA384 (<c>http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384</c>).</summary>
@@ -107,6 +111,7 @@ public enum XmlContentEncryptionAlgorithm
     Aes256Gcm = 1,
 
     /// <summary>AES-128-GCM (<c>http://www.w3.org/2009/xmlenc11#aes128-gcm</c>).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256Gcm), TargetEvictionVersion = "2.0", Reason = "Prefer AES-256-GCM for strict classical and post-quantum security margins.")]
     Aes128Gcm = 2,
 }
 
@@ -117,9 +122,11 @@ public enum XmlKeyManagementAlgorithm
     RsaOaepSha256Mgf1Sha256 = 1,
 
     /// <summary>ECDH-ES (NIST P-256/P-384/P-521) with HKDF-SHA256 and RFC 3394 AES-128 Key Wrap.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EcdhEsHkdfSha384Aes256KeyWrap), TargetEvictionVersion = "2.0", Reason = "Permits NIST P-256 and AES-128 Key Wrap; migrate to EcdhEsHkdfSha384Aes256KeyWrap.")]
     EcdhEsHkdfSha256Aes128KeyWrap = 2,
 
     /// <summary>ECDH-ES (NIST P-256/P-384/P-521) with HKDF-SHA256 and RFC 3394 AES-256 Key Wrap.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EcdhEsHkdfSha384Aes256KeyWrap), TargetEvictionVersion = "2.0", Reason = "Permits NIST P-256 and HKDF-SHA256; migrate to EcdhEsHkdfSha384Aes256KeyWrap.")]
     EcdhEsHkdfSha256Aes256KeyWrap = 3,
 
     /// <summary>X25519 with HKDF-SHA256 and RFC 3394 AES-128 Key Wrap. Requires an opt-in <see cref="IXmlKeyAgreementProvider"/>; fails closed by default.</summary>

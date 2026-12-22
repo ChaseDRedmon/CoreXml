@@ -7,6 +7,7 @@ namespace System.Text.Xml.Cryptography.Legacy;
 /// Legacy XMLDSig <c>SHA-1</c> digest provider backed exclusively by BCL <see cref="SHA1"/> and <see cref="IncrementalHash"/>.
 /// Quarantined inside <c>System.Text.Xml.Cryptography.Legacy</c>; tagged <see cref="XmlAlgorithmSecurityTier.LegacyCompat"/>.
 /// </summary>
+[XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Evicted, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Evicted legacy SHA-1 digest provider quarantined for explicit partner interoperability.")]
 public sealed class XmlLegacySha1DigestProvider : IXmlDigestAlgorithmProvider
 {
     private const int Sha1DigestBytes = 20;

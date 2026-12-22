@@ -10,6 +10,7 @@ namespace System.Text.Xml.Cryptography.Legacy;
 /// <b>Unauthenticated encryption (no MAC):</b> use constant-time padding validation, uniform error responses,
 /// and outer XMLDSig / WS-Security signing whenever peers support it.
 /// </summary>
+[XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Evicted, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Evicted unauthenticated legacy AES-CBC provider quarantined for explicit partner interoperability.")]
 public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvider
 {
     private const int BlockSizeBytes = 16;
@@ -192,6 +193,7 @@ public static class XmlLegacyEncryptionPolicy
 /// Pre-mirrored Stage-2 classical <c>AES-128-GCM</c> content encryption provider backed by BCL <see cref="AesGcm"/>.
 /// Tagged <see cref="XmlAlgorithmSecurityTier.LegacyCompat"/> and <see cref="XmlCryptoLifecycleStage.Deprecated"/>.
 /// </summary>
+[XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Active LegacyCompat mirror provider for Stage-2 AES-128-GCM encryption.")]
 public sealed class XmlStage2Aes128GcmEncryptionProvider : IXmlContentEncryptionProvider
 {
     private const int KeyBytes = 16;

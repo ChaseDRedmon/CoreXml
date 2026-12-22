@@ -184,7 +184,8 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
             return;
 
         // STX9001: Deprecated Stage-2 preset decorated with [XmlAlgorithmLifecycle(Deprecated, ...)]
-        if (lifecycleAttrType is not null && symbol is IPropertySymbol or IFieldSymbol)
+        if (lifecycleAttrType is not null &&
+            (symbol is IPropertySymbol || (symbol is IFieldSymbol fieldSymbol && fieldSymbol.ContainingType.TypeKind != TypeKind.Enum)))
         {
             foreach (AttributeData attr in symbol.GetAttributes())
             {

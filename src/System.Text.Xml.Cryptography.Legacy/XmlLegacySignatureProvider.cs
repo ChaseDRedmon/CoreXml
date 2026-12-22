@@ -8,6 +8,7 @@ namespace System.Text.Xml.Cryptography.Legacy;
 /// Legacy XMLDSig <c>RSA-SHA1</c> signature provider backed exclusively by BCL <see cref="RSA"/>.
 /// Quarantined inside <c>System.Text.Xml.Cryptography.Legacy</c>; tagged <see cref="XmlAlgorithmSecurityTier.LegacyCompat"/>.
 /// </summary>
+[XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Evicted, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Evicted legacy RSA-SHA1 signature provider quarantined for explicit partner interoperability.")]
 public sealed class XmlLegacyRsaSha1SignatureProvider : IXmlSignatureAlgorithmProvider
 {
     private readonly ImmutableArray<XmlAlgorithmUri> _supported =
@@ -158,6 +159,7 @@ public sealed class XmlLegacyRsaSha1SignatureProvider : IXmlSignatureAlgorithmPr
 /// establishing the rolling eviction contract ahead of the <c>2.0</c> major release.
 /// Tagged <see cref="XmlAlgorithmSecurityTier.LegacyCompat"/> and <see cref="XmlCryptoLifecycleStage.Deprecated"/>.
 /// </summary>
+[XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Active LegacyCompat mirror provider for Stage-2 RSA-2048/P-256 signatures.")]
 public sealed class XmlStage2ClassicalSignatureProvider : IXmlSignatureAlgorithmProvider
 {
     private readonly ImmutableArray<XmlAlgorithmUri> _supported =
