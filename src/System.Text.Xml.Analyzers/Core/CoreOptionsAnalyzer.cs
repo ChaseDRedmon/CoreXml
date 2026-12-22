@@ -87,6 +87,9 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? documentOptionsType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Dom.XmlDocumentOptions");
             INamedTypeSymbol? includeOptionsType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XInclude.XmlIncludeOptions");
             INamedTypeSymbol? serializableFactoryType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializableConverterFactory");
+            INamedTypeSymbol? pathConfinementOptionsType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlPathConfinementOptions");
+            INamedTypeSymbol? pathConfinementResultType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlPathConfinementResult");
+            INamedTypeSymbol? virtualPathResultType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlVirtualPathResult");
             bool isAotOrTrimmed = WellKnownSymbols.IsAotOrTrimmed(startContext.Options.AnalyzerConfigOptionsProvider);
 
             startContext.RegisterOperationAction(
@@ -98,11 +101,19 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                     documentOptionsType,
                     includeOptionsType,
                     serializableFactoryType,
+                    pathConfinementOptionsType,
                     isAotOrTrimmed),
                 OperationKind.ObjectCreation);
 
+            if (pathConfinementOptionsType is not null)
+            {
+                startContext.RegisterOperationAction(
+                    ctx => AnalyzeWithPathConfinementOptions(ctx, pathConfinementOptionsType),
+                    OperationKind.With);
+            }
+
             startContext.RegisterOperationAction(
-                ctx => AnalyzePropertyAssignment(ctx, symbols, readerOptionsType, documentOptionsType),
+                ctx => AnalyzePropertyAssignment(ctx, symbols, readerOptionsType, documentOptionsType, pathConfinementOptionsType),
                 OperationKind.SimpleAssignment);
 
             startContext.RegisterOperationAction(
@@ -111,6 +122,12 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
 
             startContext.RegisterOperationBlockAction(
                 ctx => AnalyzeLocalOptionsMutations(ctx, symbols));
+
+            if (pathConfinementResultType is not null || virtualPathResultType is not null)
+            {
+                startContext.RegisterOperationBlockAction(
+                    ctx => AnalyzePathResultAccess(ctx, pathConfinementResultType, virtualPathResultType));
+            }
 
             if (symbols.StxXmlSerializerContext is not null && symbols.StxXmlSourceGenerationOptionsAttribute is not null)
             {
@@ -160,6 +177,7 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? documentOptionsType,
         INamedTypeSymbol? includeOptionsType,
         INamedTypeSymbol? serializableFactoryType,
+        INamedTypeSymbol? pathConfinementOptionsType,
         bool isAotOrTrimmed)
     {
         var creation = (IObjectCreationOperation)context.Operation;
@@ -180,6 +198,12 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
 
         if (creation.Initializer is null)
         {
+            return;
+        }
+
+        if (pathConfinementOptionsType is not null && SymbolEqualityComparer.Default.Equals(createdType, pathConfinementOptionsType))
+        {
+            ValidatePathConfinementInitializer(context, creation.Initializer);
             return;
         }
 
@@ -425,14 +449,50 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    private static void AnalyzeWithPathConfinementOptions(
+        OperationAnalysisContext context,
+        INamedTypeSymbol pathConfinementOptionsType)
+    {
+        var withOp = (IWithOperation)context.Operation;
+        if (SymbolEqualityComparer.Default.Equals(withOp.Type, pathConfinementOptionsType))
+        {
+            ValidatePathConfinementInitializer(context, withOp.Initializer);
+        }
+    }
+
+    private static void ValidatePathConfinementInitializer(
+        OperationAnalysisContext context,
+        IObjectOrCollectionInitializerOperation initializer)
+    {
+        foreach (IOperation init in initializer.Initializers)
+        {
+            if (init is ISimpleAssignmentOperation assign
+                && assign.Target is IPropertyReferenceOperation propRef
+                && IsWeakenedPathConfinementProperty(propRef.Property.Name)
+                && IsConstantBool(assign.Value, true))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_unsafeDtdOrExternalResourceRule,
+                    assign.Syntax.GetLocation(),
+                    $"Enabling XmlPathConfinementOptions.{propRef.Property.Name} weakens filesystem path confinement; confirm root boundaries and symlink policy"));
+            }
+        }
+    }
+
+    private static bool IsWeakenedPathConfinementProperty(string name) =>
+        string.Equals(name, "AllowDescendantSymlinks", StringComparison.Ordinal)
+        || string.Equals(name, "AllowAbsolutePathsWithinRoot", StringComparison.Ordinal)
+        || string.Equals(name, "AllowParentTraversalWithinRoot", StringComparison.Ordinal);
+
     private static void AnalyzePropertyAssignment(
         OperationAnalysisContext context,
         WellKnownSymbols symbols,
         INamedTypeSymbol? readerOptionsType,
-        INamedTypeSymbol? documentOptionsType)
+        INamedTypeSymbol? documentOptionsType,
+        INamedTypeSymbol? pathConfinementOptionsType)
     {
         var assignment = (ISimpleAssignmentOperation)context.Operation;
-        // Skip object initializer assignments (already analyzed in AnalyzeObjectCreation)
+        // Skip object initializer assignments (already analyzed in AnalyzeObjectCreation / AnalyzeWithPathConfinementOptions)
         if (assignment.Parent is IObjectOrCollectionInitializerOperation)
         {
             return;
@@ -444,6 +504,19 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
         }
 
         INamedTypeSymbol? containingType = propRef.Property.ContainingType;
+
+        // Standalone XmlPathConfinementOptions weakened security opt-in assignment (STX1004)
+        if (pathConfinementOptionsType is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, pathConfinementOptionsType)
+            && IsWeakenedPathConfinementProperty(propRef.Property.Name)
+            && IsConstantBool(assignment.Value, true))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_unsafeDtdOrExternalResourceRule,
+                assignment.Syntax.GetLocation(),
+                $"Enabling XmlPathConfinementOptions.{propRef.Property.Name} weakens filesystem path confinement; confirm root boundaries and symlink policy"));
+            return;
+        }
 
         // Standalone AllowDtd = true assignment (STX1004)
         if (string.Equals(propRef.Property.Name, "AllowDtd", StringComparison.Ordinal)
@@ -494,6 +567,147 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                     ownerProp.Syntax.ToString()));
             }
         }
+    }
+
+    private static void AnalyzePathResultAccess(
+        OperationBlockAnalysisContext context,
+        INamedTypeSymbol? pathConfinementResultType,
+        INamedTypeSymbol? virtualPathResultType)
+    {
+        foreach (IOperation block in context.OperationBlocks)
+        {
+            Dictionary<ISymbol, List<int>>? statusChecks = null;
+            Dictionary<ISymbol, List<int>>? reassignments = null;
+            List<(IPropertyReferenceOperation PropRef, ISymbol? TargetSym, string TypeName, string PropName)>? pathReads = null;
+
+            foreach (IOperation op in block.Descendants())
+            {
+                if (op is IPropertyReferenceOperation propRef && propRef.Parent is not IPropertySubpatternOperation)
+                {
+                    INamedTypeSymbol? owner = propRef.Property.ContainingType;
+                    bool isConfinementResult = pathConfinementResultType is not null && SymbolEqualityComparer.Default.Equals(owner, pathConfinementResultType);
+                    bool isVirtualResult = virtualPathResultType is not null && SymbolEqualityComparer.Default.Equals(owner, virtualPathResultType);
+                    if (!isConfinementResult && !isVirtualResult)
+                    {
+                        continue;
+                    }
+
+                    string propName = propRef.Property.Name;
+                    ISymbol? targetSym = propRef.Instance is not null ? ExtractLocalOrParamSymbol(propRef.Instance) : null;
+
+                    if (string.Equals(propName, "IsValid", StringComparison.Ordinal)
+                        || string.Equals(propName, "Status", StringComparison.Ordinal))
+                    {
+                        if (targetSym is not null)
+                        {
+                            statusChecks ??= new Dictionary<ISymbol, List<int>>(SymbolEqualityComparer.Default);
+                            AddPosition(statusChecks, targetSym, propRef.Syntax.SpanStart);
+                        }
+                    }
+                    else if ((isConfinementResult && string.Equals(propName, "CanonicalPath", StringComparison.Ordinal))
+                        || (isVirtualResult && string.Equals(propName, "NormalizedPath", StringComparison.Ordinal)))
+                    {
+                        (pathReads ??= []).Add((propRef, targetSym, owner!.Name, propName));
+                    }
+                }
+                else if (op is IRecursivePatternOperation recPattern
+                    && recPattern.MatchedType is INamedTypeSymbol matchedType
+                    && ((pathConfinementResultType is not null && SymbolEqualityComparer.Default.Equals(matchedType, pathConfinementResultType))
+                        || (virtualPathResultType is not null && SymbolEqualityComparer.Default.Equals(matchedType, virtualPathResultType)))
+                    && recPattern.Parent is IIsPatternOperation isPattern
+                    && ExtractLocalOrParamSymbol(isPattern.Value) is { } testedSym)
+                {
+                    foreach (IPropertySubpatternOperation sub in recPattern.PropertySubpatterns)
+                    {
+                        if (sub.Member is IPropertyReferenceOperation subProp
+                            && (string.Equals(subProp.Property.Name, "IsValid", StringComparison.Ordinal)
+                                || string.Equals(subProp.Property.Name, "Status", StringComparison.Ordinal)))
+                        {
+                            statusChecks ??= new Dictionary<ISymbol, List<int>>(SymbolEqualityComparer.Default);
+                            AddPosition(statusChecks, testedSym, recPattern.Syntax.SpanStart);
+                            break;
+                        }
+                    }
+                }
+                else if (op is ISimpleAssignmentOperation assign
+                    && ExtractLocalOrParamSymbol(assign.Target) is { } reassignedSym
+                    && ((pathConfinementResultType is not null && SymbolEqualityComparer.Default.Equals(GetTypeOrNull(reassignedSym), pathConfinementResultType))
+                        || (virtualPathResultType is not null && SymbolEqualityComparer.Default.Equals(GetTypeOrNull(reassignedSym), virtualPathResultType))))
+                {
+                    reassignments ??= new Dictionary<ISymbol, List<int>>(SymbolEqualityComparer.Default);
+                    AddPosition(reassignments, reassignedSym, assign.Syntax.SpanStart);
+                }
+            }
+
+            if (pathReads is null)
+            {
+                continue;
+            }
+
+            foreach ((IPropertyReferenceOperation propRef, ISymbol? targetSym, string typeName, string propName) in pathReads)
+            {
+                bool isGuarded = false;
+                if (targetSym is not null && statusChecks is not null && statusChecks.TryGetValue(targetSym, out List<int>? checks))
+                {
+                    int readPos = propRef.Syntax.SpanStart;
+                    int lastReassign = -1;
+                    if (reassignments is not null && reassignments.TryGetValue(targetSym, out List<int>? reassignList))
+                    {
+                        foreach (int pos in reassignList)
+                        {
+                            if (pos < readPos && pos > lastReassign)
+                            {
+                                lastReassign = pos;
+                            }
+                        }
+                    }
+
+                    foreach (int checkPos in checks)
+                    {
+                        if (checkPos < readPos && checkPos > lastReassign)
+                        {
+                            isGuarded = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!isGuarded)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_unsafeDtdOrExternalResourceRule,
+                        propRef.Syntax.GetLocation(),
+                        $"Check '{typeName}.IsValid' or 'Status' before reading '{propName}'"));
+                }
+            }
+        }
+    }
+
+    private static ISymbol? ExtractLocalOrParamSymbol(IOperation op) =>
+        UnwrapConversion(op) switch
+        {
+            ILocalReferenceOperation localRef => localRef.Local,
+            IParameterReferenceOperation paramRef => paramRef.Parameter,
+            _ => null,
+        };
+
+    private static ITypeSymbol? GetTypeOrNull(ISymbol symbol) =>
+        symbol switch
+        {
+            ILocalSymbol local => local.Type,
+            IParameterSymbol param => param.Type,
+            _ => null,
+        };
+
+    private static void AddPosition(Dictionary<ISymbol, List<int>> map, ISymbol key, int position)
+    {
+        if (!map.TryGetValue(key, out List<int>? list))
+        {
+            list = [];
+            map[key] = list;
+        }
+
+        list.Add(position);
     }
 
     private static void AnalyzeLocalOptionsMutations(OperationBlockAnalysisContext context, WellKnownSymbols symbols)

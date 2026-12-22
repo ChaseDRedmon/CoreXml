@@ -101,7 +101,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor s_avoidUtf16TagInLoopRule = new(
         DiagnosticIds.AvoidUtf16TagInWriterLoop,
         "Avoid repeated UTF-16 string tag encoding in Utf8XmlWriter loops",
-        "Avoid repeated UTF-16 string tag '{0}' inside a loop; use 'StartElementUtf8' or a cached 'XmlEncodedText'",
+        "{0}",
         DiagnosticCategories.Performance,
         DiagnosticSeverity.Info,
         isEnabledByDefault: true,
@@ -173,9 +173,11 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? xmlNodeBase = symbols.StxXmlDocumentNode is not null || symbols.StxXmlElementNode is not null
                 ? startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Nodes.XmlNode")
                 : null;
+            INamedTypeSymbol? zipPartWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter");
+            INamedTypeSymbol? xmlScalarElementType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlScalarElement");
 
             startContext.RegisterOperationAction(
-                ctx => AnalyzeObjectCreation(ctx, symbols, xmlTypeInfoType, asyncSeqModeType),
+                ctx => AnalyzeObjectCreation(ctx, symbols, xmlTypeInfoType, asyncSeqModeType, xmlScalarElementType),
                 OperationKind.ObjectCreation);
 
             startContext.RegisterOperationAction(
@@ -190,7 +192,8 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
                     xmlTypeInfoType,
                     xmlRootOverrideType,
                     asyncSeqModeType,
-                    cancellationTokenType),
+                    cancellationTokenType,
+                    zipPartWriterType),
                 OperationKind.Invocation);
 
             startContext.RegisterOperationAction(
@@ -206,7 +209,8 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
         OperationAnalysisContext context,
         WellKnownSymbols symbols,
         INamedTypeSymbol? xmlTypeInfoType,
-        INamedTypeSymbol? asyncSeqModeType)
+        INamedTypeSymbol? asyncSeqModeType,
+        INamedTypeSymbol? xmlScalarElementType)
     {
         var creation = (IObjectCreationOperation)context.Operation;
         INamedTypeSymbol? createdType = creation.Type as INamedTypeSymbol;
@@ -236,6 +240,18 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
                 s_reuseUtf8WriterInLoopRule,
                 creation.Syntax.GetLocation(),
                 createdType.Name));
+            return;
+        }
+
+        // STX2007: Allocating uncached XmlScalarElement inside a loop
+        if (xmlScalarElementType is not null
+            && SymbolEqualityComparer.Default.Equals(createdType, xmlScalarElementType)
+            && IsInsideLoop(creation.Syntax))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_avoidUtf16TagInLoopRule,
+                creation.Syntax.GetLocation(),
+                "Avoid allocating 'XmlScalarElement' inside a loop; hoist and reuse a cached 'XmlScalarElement' instance"));
         }
     }
 
@@ -250,7 +266,8 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? xmlTypeInfoType,
         INamedTypeSymbol? xmlRootOverrideType,
         INamedTypeSymbol? asyncSeqModeType,
-        INamedTypeSymbol? cancellationTokenType)
+        INamedTypeSymbol? cancellationTokenType,
+        INamedTypeSymbol? zipPartWriterType)
     {
         var invocation = (IInvocationOperation)context.Operation;
         IMethodSymbol method = invocation.TargetMethod;
@@ -298,8 +315,9 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
             AnalyzeStringEqualsInvocation(context, invocation, symbols);
         }
 
-        // STX2007: Utf8XmlWriter.StartElement("const") / Attribute("const", ...) inside a loop
-        if (SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.StxUtf8XmlWriter)
+        // STX2007: Utf8XmlWriter / XmlZipXmlPartWriter.StartElement("const") / Attribute("const", ...) inside a loop
+        if ((SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.StxUtf8XmlWriter)
+                || (zipPartWriterType is not null && SymbolEqualityComparer.Default.Equals(method.ContainingType, zipPartWriterType)))
             && (string.Equals(method.Name, "StartElement", StringComparison.Ordinal)
                 || string.Equals(method.Name, "Attribute", StringComparison.Ordinal))
             && invocation.Arguments.Length >= 1
@@ -313,7 +331,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
                 s_avoidUtf16TagInLoopRule,
                 invocation.Syntax.GetLocation(),
                 props,
-                tagLiteral));
+                $"Avoid repeated UTF-16 string tag '{tagLiteral}' inside a loop; use 'StartElementUtf8' or a cached 'XmlEncodedText'"));
         }
 
         if (!SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.StxXmlSerializer))

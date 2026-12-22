@@ -463,4 +463,200 @@ public sealed class XmlCryptographyAnalyzerTests
             ],
             additionalReferences: refs);
     }
+
+    [Fact]
+    public async Task STX6001_DetectsCompanionDisposablesIncludingGenericImfVerifiedDocument()
+    {
+        const string source = """
+            using System;
+            using System.IO;
+            using System.Threading.Tasks;
+            using System.Text.Xml.Packaging.Asic;
+            using System.Text.Xml.Iso20022;
+            using System.Text.Xml.As4;
+            using System.Text.Xml.Saml2;
+            using System.Text.Xml.Media.Imf;
+
+            namespace System.Text.Xml.Packaging.Asic
+            {
+                public sealed class AsicContainerReader : IDisposable
+                {
+                    public static AsicContainerReader Open(Stream s) => new();
+                    public void Dispose() { }
+                }
+            }
+            namespace System.Text.Xml.Iso20022
+            {
+                public sealed class Iso20022VerifiedEnvelope : IDisposable { public void Dispose() { } }
+            }
+            namespace System.Text.Xml.As4
+            {
+                public sealed class As4ProtectedMessage : IDisposable, IAsyncDisposable
+                {
+                    public void Dispose() { }
+                    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+                }
+                public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
+                {
+                    public void Dispose() { }
+                    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+                }
+                public sealed class As4VerifiedAttachment : IDisposable, IAsyncDisposable
+                {
+                    public void Dispose() { }
+                    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+                }
+            }
+            namespace System.Text.Xml.Saml2
+            {
+                public sealed class Saml2TrustedEntity : IDisposable { public void Dispose() { } }
+            }
+            namespace System.Text.Xml.Media.Imf
+            {
+                public sealed class ImfCompositionPlaylist { }
+                public sealed class ImfVerifiedDocument<T> : IDisposable { public void Dispose() { } }
+            }
+            namespace Unrelated
+            {
+                public sealed class AsicContainerReader : IDisposable { public void Dispose() { } }
+            }
+
+            public static class Demo
+            {
+                public static void Leak(Stream s)
+                {
+                    var asic = AsicContainerReader.Open(s);
+                    var iso = new Iso20022VerifiedEnvelope();
+                    var prot = new As4ProtectedMessage();
+                    var val = new As4ValidatedMessage();
+                    var att = new As4VerifiedAttachment();
+                    var saml = new Saml2TrustedEntity();
+                    var imf = new ImfVerifiedDocument<ImfCompositionPlaylist>();
+                    var unrelated = new Unrelated.AsicContainerReader();
+                    _ = (asic, iso, prot, val, att, saml, imf, unrelated);
+                }
+
+                public static void Disposed(Stream s)
+                {
+                    using var asic = AsicContainerReader.Open(s);
+                    using var imf = new ImfVerifiedDocument<ImfCompositionPlaylist>();
+                    _ = (asic, imf);
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptographyAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX6001", Severity: DiagnosticSeverity.Warning, MessageContains: "AsicContainerReader"),
+                new ExpectedDiagnostic("STX6001", Severity: DiagnosticSeverity.Warning, MessageContains: "Iso20022VerifiedEnvelope"),
+                new ExpectedDiagnostic("STX6001", Severity: DiagnosticSeverity.Warning, MessageContains: "As4ProtectedMessage"),
+                new ExpectedDiagnostic("STX6001", Severity: DiagnosticSeverity.Warning, MessageContains: "As4ValidatedMessage"),
+                new ExpectedDiagnostic("STX6001", Severity: DiagnosticSeverity.Warning, MessageContains: "As4VerifiedAttachment"),
+                new ExpectedDiagnostic("STX6001", Severity: DiagnosticSeverity.Warning, MessageContains: "Saml2TrustedEntity"),
+                new ExpectedDiagnostic("STX6001", Severity: DiagnosticSeverity.Warning, MessageContains: "ImfVerifiedDocument"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
+
+    [Fact]
+    public async Task STX6002_DetectsAsicRawZipBypassAndIso20022EnvelopeReparse()
+    {
+        const string source = """
+            using System;
+            using System.IO;
+            using System.IO.Compression;
+            using System.Threading.Tasks;
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Dom;
+            using System.Text.Xml.Iso20022;
+            using System.Text.Xml.Packaging.Asic;
+            using System.Text.Xml.Packaging.Zip;
+
+            namespace System.Text.Xml.Packaging.Zip
+            {
+                public sealed class XmlZipPackageReader : IDisposable
+                {
+                    public static XmlZipPackageReader Open(Stream s) => new();
+                    public void Dispose() { }
+                }
+                public sealed class OpcPackageReader : IDisposable
+                {
+                    public static OpcPackageReader Open(Stream s) => new();
+                    public void Dispose() { }
+                }
+            }
+            namespace System.Text.Xml.Packaging.Asic
+            {
+                public sealed class AsicContainerReader : IDisposable
+                {
+                    public static AsicContainerReader Open(Stream s) => new();
+                    public static void Verify(Stream s, IXmlSignerTrustPolicy trust) { }
+                    public Stream OpenVerifiedEntryStream(string path) => Stream.Null;
+                    public byte[] ReadVerifiedEntryBytes(string path) => [];
+                    public void Dispose() { }
+                }
+            }
+            namespace System.Text.Xml.Iso20022
+            {
+                public sealed class Iso20022VerifiedEnvelope : IDisposable
+                {
+                    public VerifiedXmlSelection AppHdrSelection => throw new NotSupportedException();
+                    public VerifiedXmlSelection DocumentSelection => throw new NotSupportedException();
+                    public void Dispose() { }
+                }
+                public static class Iso20022Verifier
+                {
+                    public static ValueTask<Iso20022VerifiedEnvelope> VerifyEnvelopeAsync(ReadOnlyMemory<byte> envelope, IXmlSignerTrustPolicy trust)
+                        => ValueTask.FromResult(new Iso20022VerifiedEnvelope());
+                }
+            }
+
+            public static class Demo
+            {
+                public static void AsicBypass(Stream zipStream, IXmlSignerTrustPolicy trust)
+                {
+                    using var asic = AsicContainerReader.Open(zipStream);
+                    using var rawZip = XmlZipPackageReader.Open(zipStream);
+                    using var rawOpc = OpcPackageReader.Open(zipStream);
+                    using var rawArc = new ZipArchive(zipStream, ZipArchiveMode.Read, leaveOpen: true);
+                    _ = (asic, rawZip, rawOpc, rawArc, trust);
+                }
+
+                public static void AsicSafe(Stream zipStream)
+                {
+                    using var asic = AsicContainerReader.Open(zipStream);
+                    using var verifiedStream = asic.OpenVerifiedEntryStream("doc.xml");
+                    using var parsed = XmlDocument.Parse(verifiedStream);
+                    _ = asic.ReadVerifiedEntryBytes("doc.xml");
+                    _ = parsed;
+                }
+
+                public static async Task IsoBypassAsync(ReadOnlyMemory<byte> signedEnvelope, IXmlSignerTrustPolicy trust)
+                {
+                    using var verified = await Iso20022Verifier.VerifyEnvelopeAsync(signedEnvelope, trust);
+                    using var reparsed = XmlDocument.Parse(signedEnvelope.Span);
+                    _ = (verified, reparsed);
+                }
+
+                public static async Task IsoSafeAsync(ReadOnlyMemory<byte> signedEnvelope, IXmlSignerTrustPolicy trust)
+                {
+                    using var verified = await Iso20022Verifier.VerifyEnvelopeAsync(signedEnvelope, trust);
+                    using var doc = verified.DocumentSelection.OpenVerifiedDocument();
+                    using var hdr = verified.AppHdrSelection.OpenVerifiedDocument();
+                    _ = (doc, hdr);
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptographyAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX6002", Line: 55, Severity: DiagnosticSeverity.Warning, MessageContains: "OpenVerifiedEntryStream"),
+                new ExpectedDiagnostic("STX6002", Line: 56, Severity: DiagnosticSeverity.Warning, MessageContains: "OpenVerifiedEntryStream"),
+                new ExpectedDiagnostic("STX6002", Line: 57, Severity: DiagnosticSeverity.Warning, MessageContains: "OpenVerifiedEntryStream"),
+                new ExpectedDiagnostic("STX6002", Line: 73, Severity: DiagnosticSeverity.Warning, MessageContains: "signedEnvelope"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
 }

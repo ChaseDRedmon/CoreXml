@@ -343,4 +343,225 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             [new ExpectedDiagnostic("STX7004", Severity: DiagnosticSeverity.Warning)],
             additionalReferences: s_queryRefs);
     }
+
+    [Fact]
+    public async Task STX7008_And_STX7009_XmlSchemaRegexCompile_TimeoutAndLoopChecks()
+    {
+        const string source = """
+            using System;
+            using System.Text.RegularExpressions;
+            using System.Text.Xml.Schema;
+            using System.Threading;
+
+            public sealed class RegexDemo
+            {
+                private static readonly Regex s_ok = XmlSchemaRegex.Compile("[a-z]+");
+                private static readonly Regex s_okTimeout = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: TimeSpan.FromMilliseconds(250));
+                private static readonly Regex s_okNull = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: null);
+                private static readonly Regex s_inf = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: Timeout.InfiniteTimeSpan);
+                private static readonly Regex s_regexInf = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: Regex.InfiniteMatchTimeout);
+                private static readonly Regex s_zero = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: TimeSpan.Zero);
+                private static readonly Regex s_neg = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: TimeSpan.FromMilliseconds(-5));
+                private static readonly Regex s_default = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: default(TimeSpan));
+                private static readonly Regex s_negUnary = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: -TimeSpan.FromSeconds(1));
+
+                public void Loop(string dynamicPattern, int count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        _ = XmlSchemaRegex.Compile("[0-9]+");
+                        _ = XmlSchemaRegex.Compile(dynamicPattern);
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XPathSchemaSchematronAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX7008", Line: 11, Severity: DiagnosticSeverity.Warning, MessageContains: "InfiniteTimeSpan"),
+                new ExpectedDiagnostic("STX7008", Line: 12, Severity: DiagnosticSeverity.Warning, MessageContains: "InfiniteMatchTimeout"),
+                new ExpectedDiagnostic("STX7008", Line: 13, Severity: DiagnosticSeverity.Warning, MessageContains: "TimeSpan.Zero"),
+                new ExpectedDiagnostic("STX7008", Line: 14, Severity: DiagnosticSeverity.Warning, MessageContains: "TimeSpan.Zero"),
+                new ExpectedDiagnostic("STX7008", Line: 15, Severity: DiagnosticSeverity.Warning, MessageContains: "TimeSpan.Zero"),
+                new ExpectedDiagnostic("STX7008", Line: 16, Severity: DiagnosticSeverity.Warning, MessageContains: "TimeSpan.Zero"),
+                new ExpectedDiagnostic("STX7009", Line: 22, Severity: DiagnosticSeverity.Warning, MessageContains: "XmlSchemaRegex"),
+                new ExpectedDiagnostic("STX7009", Line: 23, Severity: DiagnosticSeverity.Warning, MessageContains: "XmlSchemaRegex"),
+            ],
+            additionalReferences: s_queryRefs);
+
+        const string fixSource = """
+            using System.Text.RegularExpressions;
+            using System.Text.Xml.Schema;
+
+            public sealed class RegexLoop
+            {
+                public bool MatchAll(string[] values)
+                {
+                    foreach (string v in values)
+                    {
+                        if (!XmlSchemaRegex.Compile("[0-9]+").IsMatch(v)) return false;
+                    }
+                    return true;
+                }
+            }
+            """;
+
+        const string fixExpected = """
+            using System.Text.RegularExpressions;
+            using System.Text.Xml.Schema;
+
+            public sealed class RegexLoop
+            {
+                private static readonly Regex s_compiled = XmlSchemaRegex.Compile("[0-9]+");
+                public bool MatchAll(string[] values)
+                {
+                    foreach (string v in values)
+                    {
+                        if (!s_compiled.IsMatch(v)) return false;
+                    }
+                    return true;
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<XPathSchemaSchematronAnalyzer, QueryAndValidationCodeFixProvider>(
+            fixSource,
+            fixExpected,
+            [new ExpectedDiagnostic("STX7009", Line: 10, Severity: DiagnosticSeverity.Warning)],
+            additionalReferences: s_queryRefs);
+    }
+
+    [Fact]
+    public async Task STX7003_DetectsEscapingNodeBearingXdmValues_AndAllowsOwnedAtomics()
+    {
+        const string source = """
+            using System;
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Text.Xml.Dom;
+            using System.Text.Xml.XPath;
+            using System.Text.Xml.XPath2;
+
+            namespace System.Text.Xml.XPath2
+            {
+                public readonly struct XdmItem
+                {
+                    public static XdmItem FromNode(XmlXPathNode node) => default;
+                    public static XdmItem FromString(string value) => default;
+                    public static XdmItem FromInteger(long value) => default;
+                    public XdmItem Atomize() => default;
+                }
+
+                public readonly struct XdmSequence : IReadOnlyList<XdmItem>
+                {
+                    public static XdmSequence Empty => default;
+                    public static XdmSequence FromNodes(IReadOnlyList<XmlXPathNode> nodes) => default;
+                    public static XdmSequence Singleton(XdmItem item) => default;
+                    public static XdmSequence Create(ReadOnlySpan<XdmItem> items) => default;
+                    public XdmSequence Atomize() => default;
+                    public int Count => 0;
+                    public XdmItem this[int index] => default;
+                    public IEnumerator<XdmItem> GetEnumerator() => throw new NotSupportedException();
+                    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+                }
+
+                public sealed class XmlXPath2Expression
+                {
+                    public XdmSequence Evaluate(XmlDocument doc) => default;
+                    public XdmSequence Evaluate(XmlElementView elem) => default;
+                }
+
+                public static class XmlDocumentXPath2Extensions
+                {
+                    public static XdmSequence EvaluateXPath2(this XmlDocument doc, string expr) => default;
+                    public static XdmSequence EvaluateXPath2(this XmlElementView elem, string expr) => default;
+                }
+            }
+
+            public static class Demo
+            {
+                public static XdmSequence EscapeEval(string xml)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    return doc.EvaluateXPath2("//item");
+                }
+
+                public static XdmSequence EscapeCompiledEval(string xml, XmlXPath2Expression expr)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    var root = doc.RootElement;
+                    return expr.Evaluate(root);
+                }
+
+                public static XdmItem EscapeIndexedItem(string xml)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    var seq = doc.EvaluateXPath2("//item");
+                    return seq[0];
+                }
+
+                public static XdmItem EscapeFromNode(string xml)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    var node = doc.SelectSingleNode("//item");
+                    return XdmItem.FromNode(node!.Value);
+                }
+
+                public static XdmSequence EscapeFromNodes(string xml)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    var nodes = doc.SelectNodes("//item");
+                    return XdmSequence.FromNodes(nodes);
+                }
+
+                public static XdmItem EscapeForeachItem(string xml)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    foreach (XdmItem item in doc.EvaluateXPath2("//item"))
+                    {
+                        return item;
+                    }
+                    return default;
+                }
+
+                public static XdmItem SafeAtomicCopy(string xml)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    return XdmItem.FromString(doc.RootElement.LocalName);
+                }
+
+                public static XdmSequence SafeAtomized(string xml)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    return doc.EvaluateXPath2("//item").Atomize();
+                }
+
+                public static XdmSequence SafeScalarCount(string xml)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    return doc.EvaluateXPath2("count(//item)");
+                }
+
+                public static XdmSequence SafeEmpty(string xml)
+                {
+                    using var doc = XmlDocument.Parse(xml);
+                    _ = doc;
+                    return XdmSequence.Empty;
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XPathSchemaSchematronAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX7003", Line: 49, Severity: DiagnosticSeverity.Warning, MessageContains: "XdmSequence"),
+                new ExpectedDiagnostic("STX7003", Line: 56, Severity: DiagnosticSeverity.Warning, MessageContains: "XdmSequence"),
+                new ExpectedDiagnostic("STX7003", Line: 63, Severity: DiagnosticSeverity.Warning, MessageContains: "XdmItem"),
+                new ExpectedDiagnostic("STX7003", Line: 70, Severity: DiagnosticSeverity.Warning, MessageContains: "XdmItem"),
+                new ExpectedDiagnostic("STX7003", Line: 77, Severity: DiagnosticSeverity.Warning, MessageContains: "XdmSequence"),
+                new ExpectedDiagnostic("STX7003", Line: 85, Severity: DiagnosticSeverity.Warning, MessageContains: "XdmItem"),
+            ],
+            additionalReferences: s_queryRefs);
+    }
 }
