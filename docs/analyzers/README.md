@@ -1,6 +1,6 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **125 Roslyn diagnostics (`STX1001`–`STX8022`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **79 automated IDE / `dotnet format` code fixes** (`74` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
+`System.Text.Xml` ships **128 Roslyn diagnostics (`STX1001`–`STX8032`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **80 automated IDE / `dotnet format` code fixes** (`75` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
 
 ## Installation
 
@@ -261,6 +261,14 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX8020](STX8020.md) | `System.Text.Xml.Security` | `Warning` | Yes | Avoid raw XML injection or disabled escaping in patcher and localization APIs |
 | [STX8021](STX8021.md) | `System.Text.Xml.Usage` | `Warning` | — | Emit output from XmlSpanPatcher instead of original XmlTriviaDocument or discarding edits |
 | [STX8022](STX8022.md) | `System.Text.Xml.Performance` | `Info` | Yes | Pass UTF-8 bytes directly to XmlTriviaDocument.Parse and use UTF-8 GetAttribute in loops |
+
+### Catalogs, Linking & DTD Infoset (`Catalogs`, `Linking`, `DtdInfoset`)
+
+| Rule ID | Category | Default Severity | Code Fix | Summary |
+| --- | --- | --- | :---: | --- |
+| [STX8030](STX8030.md) | `System.Text.Xml.Security` | `Warning` | — | Review unsafe SSRF, DTD, or path-disclosure opt-in in Catalogs, Linking, or DtdInfoset |
+| [STX8031](STX8031.md) | `System.Text.Xml.Security` | `Warning` | — | Fail-closed XML catalog resolution bypass |
+| [STX8032](STX8032.md) | `System.Text.Xml.Performance` | `Warning` | Yes | Cache XmlCatalog, parse XLinkGraph from UTF-8 bytes, and avoid UTF-8 string decoding |
 
 ### Cryptographic Lifecycle & Deprecation Governance (`System.Text.Xml.Cryptography`)
 

@@ -167,6 +167,11 @@ internal static class DiagnosticIds
     public const string DiscardedXmlSpanPatcherEdits = "STX8021";
     public const string TriviaUtf8FastPath = "STX8022";
 
+    // System.Text.Xml.Catalogs, System.Text.Xml.Linking & System.Text.Xml.DtdInfoset
+    public const string UnsafeCatalogLinkingDtdOptIn = "STX8030";
+    public const string CatalogResolutionBypass = "STX8031";
+    public const string CatalogLinkingDtdPerformance = "STX8032";
+
     // Cryptographic lifecycle & deprecation governance
     public const string DeprecatedXmlSecurityProfile = "STX9001";
     public const string ClassicalKeyBelowStrictFloor = "STX9002";
