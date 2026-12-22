@@ -1,5 +1,10 @@
+using System.Collections.Immutable;
 using System.Text.Xml.Analyzers.Verticals;
 using System.Text.Xml.CodeFixes.Verticals;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
 namespace System.Text.Xml.Analyzers.Tests.Verticals;
@@ -363,6 +368,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             public static class EpubValidator
             {
                 public static EpubValidationResult Validate(EpubPackage package, EpubValidationOptions? options = null) => new();
+                public static System.Threading.Tasks.Task<EpubValidationResult> ValidateAsync(EpubPackage package, EpubValidationOptions? options = null) => System.Threading.Tasks.Task.FromResult(new EpubValidationResult());
             }
         }
 
@@ -1352,5 +1358,351 @@ public sealed class IndustryVerticalsAnalyzerTests
             [new ExpectedDiagnostic("STX8203", MessageContains: expectedMessage)],
             equivalenceKey: "VerticalUseWriteToUtf8Bytes",
             includeSystemTextXml: false);
+    }
+
+    [Fact]
+    public async Task STX8200_CountZeroComparison_MemberAccessZeroAndParens_CodeFix()
+    {
+        string source = AllVerticalStubs + """
+            static class Holder
+            {
+                public static class Zero
+                {
+                    public const int Count = 0;
+                }
+            }
+
+            class Test
+            {
+                bool Check(byte[] bytes)
+                {
+                    var a = System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);
+                    var b = System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);
+                    var c = System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);
+                    return Holder.Zero.Count == a.Diagnostics.Count
+                        && Holder.Zero.Count < b.Diagnostics.Count
+                        && (c.Diagnostics).Count == 0;
+                }
+            }
+            """;
+
+        string expected = AllVerticalStubs + """
+            static class Holder
+            {
+                public static class Zero
+                {
+                    public const int Count = 0;
+                }
+            }
+
+            class Test
+            {
+                bool Check(byte[] bytes)
+                {
+                    var a = System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);
+                    var b = System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);
+                    var c = System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);
+                    return a.IsValid
+                        && !b.IsValid
+                        && c.IsValid;
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyFixAllAsync<IndustryVerticalsAnalyzer, IndustryVerticalsCodeFixProvider>(
+            source,
+            expected,
+            [
+                new ExpectedDiagnostic("STX8200", MessageContains: "Check 'IsValid' on 'NiemValidationResult'"),
+                new ExpectedDiagnostic("STX8200", MessageContains: "Check '!IsValid' on 'NiemValidationResult'"),
+                new ExpectedDiagnostic("STX8200", MessageContains: "Check 'IsValid' on 'NiemValidationResult'"),
+            ],
+            equivalenceKey: "VerticalUsePassMember_IsValid",
+            includeSystemTextXml: false);
+    }
+
+    [Fact]
+    public async Task STX8203_HoistTwoFpmlRulePacks_FixAll_NoFieldNameCollision()
+    {
+        string source = AllVerticalStubs + """
+            class Test
+            {
+                void Run(byte[][] payloads)
+                {
+                    foreach (byte[] p in payloads)
+                    {
+                        var pack = System.Text.Xml.Fpml.FpmlRulePack.CreateCore514Pack();
+                        var res = pack.Validate(p);
+                        if (!res.IsValid) return;
+                    }
+
+                    foreach (byte[] p in payloads)
+                    {
+                        var pack2 = System.Text.Xml.Fpml.FpmlRulePack.CreateCore513Pack();
+                        var res2 = pack2.Validate(p);
+                        if (!res2.IsValid) return;
+                    }
+                }
+            }
+            """;
+
+        string expected = AllVerticalStubs + """
+            class Test
+            {
+                private static readonly System.Text.Xml.Fpml.FpmlRulePack s_rulePack = System.Text.Xml.Fpml.FpmlRulePack.CreateCore514Pack();
+                private static readonly System.Text.Xml.Fpml.FpmlRulePack s_rulePack2 = System.Text.Xml.Fpml.FpmlRulePack.CreateCore513Pack();
+                void Run(byte[][] payloads)
+                {
+                    foreach (byte[] p in payloads)
+                    {
+                        var pack = s_rulePack;
+                        var res = pack.Validate(p);
+                        if (!res.IsValid) return;
+                    }
+
+                    foreach (byte[] p in payloads)
+                    {
+                        var pack2 = s_rulePack2;
+                        var res2 = pack2.Validate(p);
+                        if (!res2.IsValid) return;
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyFixAllAsync<IndustryVerticalsAnalyzer, IndustryVerticalsCodeFixProvider>(
+            source,
+            expected,
+            [
+                new ExpectedDiagnostic("STX8203", MessageContains: "CreateCore514Pack"),
+                new ExpectedDiagnostic("STX8203", MessageContains: "CreateCore513Pack"),
+            ],
+            equivalenceKey: "VerticalHoistCompiledAsset",
+            includeSystemTextXml: false);
+    }
+
+    [Theory]
+    [InlineData("""
+        class Test
+        {
+            void Run(byte[][] payloads)
+            {
+                foreach (byte[] _ in payloads)
+                {
+                    var pkg = System.Text.Xml.Niem.NiemIepdReader.ReadFromDirectory(".");
+                    System.GC.KeepAlive(pkg);
+                }
+            }
+        }
+        """, "ReadFromDirectory")]
+    [InlineData("""
+        class Test
+        {
+            void Run(byte[][] payloads)
+            {
+                foreach (byte[] _ in payloads)
+                {
+                    var s = System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler.CompileFromCatalogDirectory(".", "a.xsd");
+                    System.GC.KeepAlive(s);
+                }
+            }
+        }
+        """, "CompileFromCatalogDirectory")]
+    [InlineData("""
+        class Test
+        {
+            void Run(byte[][] payloads)
+            {
+                const string localNs = "http://www.fpml.org/FpML-5/confirmation";
+                foreach (byte[] p in payloads)
+                {
+                    var pack = System.Text.Xml.Fpml.FpmlRulePack.CreateCore514Pack(localNs);
+                    var r = pack.Validate(p);
+                    if (!r.IsValid) return;
+                }
+            }
+        }
+        """, "CreateCore514Pack")]
+    [InlineData("""
+        class Test
+        {
+            void Run(byte[][] payloads)
+            {
+                foreach (byte[] _ in payloads)
+                {
+                    var cva = System.Text.Xml.CodeLists.CvaCompiler.Compile("<cva/>", null!);
+                    System.GC.KeepAlive(cva);
+                }
+            }
+        }
+        """, "CvaCompiler.Compile")]
+    [InlineData("""
+        interface ITest
+        {
+            void Run(byte[][] payloads)
+            {
+                foreach (byte[] p in payloads)
+                {
+                    var pack = System.Text.Xml.Fpml.FpmlRulePack.CreateCore514Pack();
+                    var r = pack.Validate(p);
+                    if (!r.IsValid) return;
+                }
+            }
+        }
+        """, "CreateCore514Pack")]
+    public async Task STX8203_UnsafeHoistCandidates_OfferNoCodeAction(string body, string expectedMessage)
+    {
+        string source = AllVerticalStubs + "\n" + body;
+        await VerifyNoCodeActionsAsync(
+            source,
+            [new ExpectedDiagnostic("STX8203", MessageContains: expectedMessage)]);
+    }
+
+    [Fact]
+    public async Task STX8200_STX8201_DiscardedAsyncEpubValidate_ReportsBothDiagnostics()
+    {
+        string source = AllVerticalStubs + """
+            class Test
+            {
+                async System.Threading.Tasks.Task Run(System.Text.Xml.Epub.EpubPackage pkg)
+                {
+                    await System.Text.Xml.Epub.EpubValidator.ValidateAsync(pkg);
+                    await System.Text.Xml.Epub.EpubValidator.ValidateAsync(pkg).ConfigureAwait(false);
+                    _ = await System.Text.Xml.Epub.EpubValidator.ValidateAsync(pkg).ConfigureAwait(false);
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<IndustryVerticalsAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX8200", MessageContains: "EpubValidationResult"),
+                new ExpectedDiagnostic("STX8201", MessageContains: "RequiresDownstreamHtmlSanitizationAndCsp"),
+                new ExpectedDiagnostic("STX8200", MessageContains: "EpubValidationResult"),
+                new ExpectedDiagnostic("STX8201", MessageContains: "RequiresDownstreamHtmlSanitizationAndCsp"),
+                new ExpectedDiagnostic("STX8200", MessageContains: "EpubValidationResult"),
+                new ExpectedDiagnostic("STX8201", MessageContains: "RequiresDownstreamHtmlSanitizationAndCsp"),
+            ],
+            includeSystemTextXml: false);
+    }
+
+    [Fact]
+    public async Task STX8200_NonZeroCountComparison_IsNotSuppressed()
+    {
+        string source = AllVerticalStubs + """
+            class Test
+            {
+                void Run(byte[] bytes)
+                {
+                    var a = System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);
+                    if (a.Diagnostics.Count == 1) { }
+
+                    var b = System.Text.Xml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);
+                    if (b.Diagnostics.Count > 5) { }
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<IndustryVerticalsAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX8200", MessageContains: "Check 'IsValid' on 'NiemValidationResult'"),
+                new ExpectedDiagnostic("STX8200", MessageContains: "Check 'IsValid' on 'NiemValidationResult'"),
+            ],
+            includeSystemTextXml: false);
+    }
+
+    [Fact]
+    public async Task STX8203_NamedArgUnwrap_RenamesParamToUtf8Xml()
+    {
+        string source = AllVerticalStubs + """
+            class Test
+            {
+                bool Run(byte[] bytes) =>
+                    System.Text.Xml.EInvoicing.En16931Validator.Validate(xml: System.Text.Encoding.UTF8.GetString(bytes)).IsValid;
+            }
+            """;
+
+        string expected = AllVerticalStubs + """
+            class Test
+            {
+                bool Run(byte[] bytes) =>
+                    System.Text.Xml.EInvoicing.En16931Validator.Validate(utf8Xml: bytes).IsValid;
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<IndustryVerticalsAnalyzer, IndustryVerticalsCodeFixProvider>(
+            source,
+            expected,
+            [new ExpectedDiagnostic("STX8203", MessageContains: "Encoding.UTF8.GetString")],
+            equivalenceKey: "VerticalPassUtf8BytesDirectly",
+            includeSystemTextXml: false);
+    }
+
+    [Theory]
+    [InlineData("System.Text.Xml.EInvoicing.En16931Validator.Validate(System.Text.Encoding.UTF8.GetString(nullableBytes)).IsValid")]
+    [InlineData("System.Text.Xml.EInvoicing.En16931Validator.Validate(System.Text.Encoding.UTF8.GetString(nullableBytes!)).IsValid")]
+    public async Task STX8203_NullableByteArray_AndNullForgiving_OfferNoCodeAction(string expr)
+    {
+        string source = AllVerticalStubs + $$"""
+            class Test
+            {
+                bool Run(byte[]? nullableBytes) => {{expr}};
+            }
+            """;
+
+        await VerifyNoCodeActionsAsync(
+            source,
+            [new ExpectedDiagnostic("STX8203", MessageContains: "Encoding.UTF8.GetString")]);
+    }
+
+    private static async Task VerifyNoCodeActionsAsync(string source, ExpectedDiagnostic[] expectedDiagnostics)
+    {
+        using var workspace = new AdhocWorkspace();
+        var projectId = ProjectId.CreateNewId();
+        var projectInfo = ProjectInfo.Create(
+            projectId,
+            VersionStamp.Create(),
+            "VerticalsNoFixProject",
+            "VerticalsNoFixAssembly",
+            LanguageNames.CSharp,
+            compilationOptions: new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable),
+            parseOptions: Microsoft.CodeAnalysis.CSharp.CSharpParseOptions.Default.WithLanguageVersion(Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview),
+            metadataReferences: AnalyzerTestHarness.GetReferences(includeSystemTextXml: false));
+        Document document = workspace.AddProject(projectInfo).AddDocument("Test0.cs", source);
+        Compilation compilation = (await document.Project.GetCompilationAsync().ConfigureAwait(false))!;
+        Assert.DoesNotContain(compilation.GetDiagnostics(), static d => d.Severity == DiagnosticSeverity.Error);
+
+        var analyzer = new IndustryVerticalsAnalyzer();
+        ImmutableArray<Diagnostic> diagnostics = await compilation
+            .WithAnalyzers([analyzer])
+            .GetAnalyzerDiagnosticsAsync()
+            .ConfigureAwait(false);
+        diagnostics = [.. diagnostics.OrderBy(static d => d.Location.SourceSpan.Start).ThenBy(static d => d.Id, StringComparer.Ordinal)];
+        Assert.Equal(expectedDiagnostics.Length, diagnostics.Length);
+        for (int i = 0; i < expectedDiagnostics.Length; i++)
+        {
+            Assert.Equal(expectedDiagnostics[i].Id, diagnostics[i].Id);
+            if (expectedDiagnostics[i].MessageContains is { } fragment)
+            {
+                Assert.Contains(fragment, diagnostics[i].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            }
+        }
+
+        var provider = new IndustryVerticalsCodeFixProvider();
+        var actions = new List<CodeAction>();
+        foreach (Diagnostic diagnostic in diagnostics)
+        {
+            var context = new CodeFixContext(
+                document,
+                diagnostic,
+                (action, _) => actions.Add(action),
+                CancellationToken.None);
+            await provider.RegisterCodeFixesAsync(context).ConfigureAwait(false);
+        }
+
+        Assert.Empty(actions);
     }
 }

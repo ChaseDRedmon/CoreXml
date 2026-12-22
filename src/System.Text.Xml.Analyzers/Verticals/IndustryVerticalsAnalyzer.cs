@@ -20,6 +20,9 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
     public const string FixKindProperty = "FixKind";
     public const string MemberNameProperty = "MemberName";
     public const string ReplacementMethodProperty = "ReplacementMethod";
+    public const string ReplacementParamNameProperty = "ReplacementParamName";
+    public const string CountOnLeftProperty = "CountOnLeft";
+    public const string IsNegatedProperty = "IsNegated";
 
     public const string FixKindReplaceCountWithPassMember = "ReplaceCountWithPassMember";
     public const string FixKindUnwrapUtf8GetString = "UnwrapUtf8GetString";
@@ -248,19 +251,19 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
 
     private static readonly LoopCompileMethodDescriptor[] s_loopCompileMethods =
     [
-        new("System.Text.Xml.CodeLists.CvaCompiler", "Compile", "Cache compiled 'CvaCompiledDocument' outside loops instead of calling 'CvaCompiler.Compile' per iteration"),
-        new("System.Text.Xml.CodeLists.GenericodeReader", "Read", "Cache parsed 'CodeListTable' outside loops instead of calling 'GenericodeReader.Read' per iteration"),
-        new("System.Text.Xml.Fpml.FpmlRulePack", "CreateCore513Pack", "Cache 'FpmlRulePack.CreateCore513Pack()' outside loops"),
-        new("System.Text.Xml.Fpml.FpmlRulePack", "CreateCore514Pack", "Cache 'FpmlRulePack.CreateCore514Pack()' outside loops"),
-        new("System.Text.Xml.Niem.NiemIepdReader", "ReadFromDirectory", "Cache 'NiemIepdPackage' outside loops instead of calling 'NiemIepdReader.ReadFromDirectory' per iteration"),
-        new("System.Text.Xml.Niem.NiemIepdReader", "ReadFromZip", "Cache 'NiemIepdPackage' outside loops instead of calling 'NiemIepdReader.ReadFromZip' per iteration"),
-        new("System.Text.Xml.Niem.NiemIepdPackage", "CompileSchema", "Cache compiled 'XmlCompiledSchema' outside loops instead of calling 'NiemIepdPackage.CompileSchema' per iteration"),
-        new("System.Text.Xml.Xbrl.XbrlDtsLoader", "LoadFromCatalog", "Cache loaded 'XbrlDts' outside loops instead of calling 'XbrlDtsLoader.LoadFromCatalog' per iteration"),
-        new("System.Text.Xml.Xbrl.XbrlDtsLoader", "LoadFromPackage", "Cache loaded 'XbrlDts' outside loops instead of calling 'XbrlDtsLoader.LoadFromPackage' per iteration"),
+        new("System.Text.Xml.CodeLists.CvaCompiler", "Compile", "Cache compiled 'CvaCompiledDocument' outside loops instead of calling 'CvaCompiler.Compile' per iteration", allowStaticHoist: false),
+        new("System.Text.Xml.CodeLists.GenericodeReader", "Read", "Cache parsed 'CodeListTable' outside loops instead of calling 'GenericodeReader.Read' per iteration", allowStaticHoist: true),
+        new("System.Text.Xml.Fpml.FpmlRulePack", "CreateCore513Pack", "Cache 'FpmlRulePack.CreateCore513Pack()' outside loops", allowStaticHoist: true),
+        new("System.Text.Xml.Fpml.FpmlRulePack", "CreateCore514Pack", "Cache 'FpmlRulePack.CreateCore514Pack()' outside loops", allowStaticHoist: true),
+        new("System.Text.Xml.Niem.NiemIepdReader", "ReadFromDirectory", "Cache 'NiemIepdPackage' outside loops instead of calling 'NiemIepdReader.ReadFromDirectory' per iteration", allowStaticHoist: false),
+        new("System.Text.Xml.Niem.NiemIepdReader", "ReadFromZip", "Cache 'NiemIepdPackage' outside loops instead of calling 'NiemIepdReader.ReadFromZip' per iteration", allowStaticHoist: false),
+        new("System.Text.Xml.Niem.NiemIepdPackage", "CompileSchema", "Cache compiled 'XmlCompiledSchema' outside loops instead of calling 'NiemIepdPackage.CompileSchema' per iteration", allowStaticHoist: false),
+        new("System.Text.Xml.Xbrl.XbrlDtsLoader", "LoadFromCatalog", "Cache loaded 'XbrlDts' outside loops instead of calling 'XbrlDtsLoader.LoadFromCatalog' per iteration", allowStaticHoist: false),
+        new("System.Text.Xml.Xbrl.XbrlDtsLoader", "LoadFromPackage", "Cache loaded 'XbrlDts' outside loops instead of calling 'XbrlDtsLoader.LoadFromPackage' per iteration", allowStaticHoist: false),
         // Note: System.Text.Xml.Iso20022 is an additional package outside the 23 listed verticals, included here because its schema compiler is explicitly targeted.
-        new("System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler", "CompileFromCatalog", "Cache compiled 'XmlCompiledSchema' outside loops instead of calling 'Iso20022CatalogSchemaCompiler.CompileFromCatalog' per iteration"),
-        new("System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler", "CompileFromCatalogDirectory", "Cache compiled 'XmlCompiledSchema' outside loops instead of calling 'Iso20022CatalogSchemaCompiler.CompileFromCatalogDirectory' per iteration"),
-        new("System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler", "CompileFromVirtualCatalog", "Cache compiled 'XmlCompiledSchema' outside loops instead of calling 'Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog' per iteration"),
+        new("System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler", "CompileFromCatalog", "Cache compiled 'XmlCompiledSchema' outside loops instead of calling 'Iso20022CatalogSchemaCompiler.CompileFromCatalog' per iteration", allowStaticHoist: false),
+        new("System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler", "CompileFromCatalogDirectory", "Cache compiled 'XmlCompiledSchema' outside loops instead of calling 'Iso20022CatalogSchemaCompiler.CompileFromCatalogDirectory' per iteration", allowStaticHoist: false),
+        new("System.Text.Xml.Iso20022.Iso20022CatalogSchemaCompiler", "CompileFromVirtualCatalog", "Cache compiled 'XmlCompiledSchema' outside loops instead of calling 'Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog' per iteration", allowStaticHoist: false),
     ];
 
     private static readonly Utf8SpanOverloadDescriptor[] s_utf8SpanOverloads =
@@ -573,7 +576,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
 
         string methodName = method.Name;
 
-        // STX8200: Ignored return values (result types + RecordInboundMessage + VerifyLegacySha1BitRotNonCryptographic)
+        // STX8200 / STX8201: Ignored return values (result types, async Task<T>/ValueTask<T>, RecordInboundMessage, VerifyLegacySha1BitRotNonCryptographic)
         if (IsResultDiscarded(invocation))
         {
             if (active.MustUseReturnMethods.TryGetValue(containingType, out Dictionary<string, string>? mustUseMap)
@@ -584,13 +587,20 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
                     invocation.Syntax.GetLocation(),
                     mustUseMessage));
             }
-            else if (method.ReturnType is INamedTypeSymbol retType
+            else if (UnwrapAwaitableReturnType(method.ReturnType) is INamedTypeSymbol retType
                 && active.ResultTypes.TryGetValue(retType, out ResultDescriptor? resDesc))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     s_checkResultRule,
                     invocation.Syntax.GetLocation(),
                     $"Inspect '{resDesc.PassMember}' on the returned '{retType.Name}' instead of discarding it"));
+                if (resDesc.SecurityMember is not null)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_unsafeOptInRule,
+                        invocation.Syntax.GetLocation(),
+                        $"Check '{retType.Name}.{resDesc.SecurityMember}' and apply downstream HTML sanitization and CSP before rendering EPUB content"));
+                }
             }
         }
 
@@ -661,18 +671,18 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
         }
 
         // STX8203: Uncached compilation / loading inside loops
-        if (active.LoopCompileMethods.TryGetValue(containingType, out Dictionary<string, string>? loopMap)
-            && loopMap.TryGetValue(methodName, out string? loopMsg)
+        if (active.LoopCompileMethods.TryGetValue(containingType, out Dictionary<string, LoopCompileMethodDescriptor>? loopMap)
+            && loopMap.TryGetValue(methodName, out LoopCompileMethodDescriptor? loopDesc)
             && IsInsideLoop(invocation))
         {
-            ImmutableDictionary<string, string?> props = CanHoistToStaticField(invocation)
+            ImmutableDictionary<string, string?> props = CanHoistToStaticField(invocation, loopDesc)
                 ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
                 : ImmutableDictionary<string, string?>.Empty;
             context.ReportDiagnostic(Diagnostic.Create(
                 s_performanceRule,
                 invocation.Syntax.GetLocation(),
                 props,
-                loopMsg));
+                loopDesc.Message));
         }
 
         // STX8203: Wsdl11Document/Wsdl20Document.Parse* inside loop with CompileSchemas = true
@@ -693,12 +703,16 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
             && utf8Methods.Contains(methodName)
             && invocation.Arguments.Length >= 1
             && invocation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_String
-            && TryMatchUtf8GetString(invocation.Arguments[0].Value, active.EncodingType, out IInvocationOperation? getStringCall, out ITypeSymbol? rawArgType)
-            && HasMatchingUtf8SpanOverload(containingType, method, active.ReadOnlySpanOfByte))
+            && TryMatchUtf8GetString(invocation.Arguments[0].Value, active.EncodingType, out IInvocationOperation? getStringCall, out IOperation? rawArgOp)
+            && HasMatchingUtf8SpanOverload(containingType, method, active.ReadOnlySpanOfByte, out string? matchedParam0Name))
         {
-            bool canUnwrap = IsByteArrayOrByteSpan(rawArgType, active.SpanOfByte, active.ReadOnlySpanOfByte);
-            ImmutableDictionary<string, string?> props = canUnwrap
-                ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindUnwrapUtf8GetString)
+            bool isNonNullByteInput = rawArgOp is not null
+                && IsByteArrayOrByteSpan(rawArgOp.Type, active.SpanOfByte, active.ReadOnlySpanOfByte)
+                && !IsPotentiallyNullByteInput(rawArgOp, getStringCall!, context.Operation.SemanticModel, context.CancellationToken);
+            ImmutableDictionary<string, string?> props = isNonNullByteInput && matchedParam0Name is not null
+                ? ImmutableDictionary<string, string?>.Empty
+                    .Add(FixKindProperty, FixKindUnwrapUtf8GetString)
+                    .Add(ReplacementParamNameProperty, matchedParam0Name)
                 : ImmutableDictionary<string, string?>.Empty;
             context.ReportDiagnostic(Diagnostic.Create(
                 s_performanceRule,
@@ -733,44 +747,73 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeBinaryComparison(OperationAnalysisContext context, ActiveVerticalSymbols active)
     {
         var bin = (IBinaryOperation)context.Operation;
-        if (bin.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThanOrEqual))
+        if (!TryMatchSupportedZeroCountComparison(
+            bin,
+            active,
+            out bool countOnLeft,
+            out bool meansValid,
+            out IPropertyReferenceOperation? countRef,
+            out ResultDescriptor? desc))
         {
             return;
         }
 
-        IPropertyReferenceOperation? countRef;
-        IOperation? other;
-        bool countOnLeft;
+        var collRef = (IPropertyReferenceOperation)countRef!.Instance!;
+        ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+            .Add(FixKindProperty, FixKindReplaceCountWithPassMember)
+            .Add(MemberNameProperty, desc!.PassMember)
+            .Add(CountOnLeftProperty, countOnLeft ? "true" : "false")
+            .Add(IsNegatedProperty, meansValid ? "false" : "true");
+        string suggested = meansValid ? desc.PassMember : $"!{desc.PassMember}";
+        context.ReportDiagnostic(Diagnostic.Create(
+            s_checkResultRule,
+            bin.Syntax.GetLocation(),
+            props,
+            $"Check '{suggested}' on '{collRef.Property.ContainingType.Name}' instead of comparing '{collRef.Property.Name}.Count' to 0"));
+    }
 
-        if (IsCollectionCountProperty(bin.LeftOperand, active, out countRef, out _))
+    private static bool TryMatchSupportedZeroCountComparison(
+        IBinaryOperation bin,
+        ActiveVerticalSymbols active,
+        out bool countOnLeft,
+        out bool meansValid,
+        out IPropertyReferenceOperation? countRef,
+        out ResultDescriptor? desc)
+    {
+        countOnLeft = false;
+        meansValid = false;
+        countRef = null;
+        desc = null;
+
+        if (bin.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThanOrEqual))
+        {
+            return false;
+        }
+
+        IOperation? other;
+        if (IsCollectionCountProperty(bin.LeftOperand, active, out countRef, out desc))
         {
             other = bin.RightOperand;
             countOnLeft = true;
         }
-        else if (IsCollectionCountProperty(bin.RightOperand, active, out countRef, out _))
+        else if (IsCollectionCountProperty(bin.RightOperand, active, out countRef, out desc))
         {
             other = bin.LeftOperand;
             countOnLeft = false;
         }
         else
         {
-            return;
+            return false;
         }
 
-        if (!TryGetConstantInt32(other, out int value) || value != 0)
-        {
-            return;
-        }
-
-        if (!IsCollectionCountProperty(countOnLeft ? bin.LeftOperand : bin.RightOperand, active, out _, out ResultDescriptor? desc)
+        if (!TryGetConstantInt32(other, out int value) || value != 0
             || desc is null
-            || countRef?.Instance is not IPropertyReferenceOperation collRef
-            || collRef.Instance is null)
+            || countRef?.Instance is not IPropertyReferenceOperation { Instance: not null })
         {
-            return;
+            return false;
         }
 
-        bool? meansValid = bin.OperatorKind switch
+        bool? result = bin.OperatorKind switch
         {
             BinaryOperatorKind.Equals => true,
             BinaryOperatorKind.NotEquals => false,
@@ -781,20 +824,13 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
             _ => null,
         };
 
-        if (!meansValid.HasValue)
+        if (!result.HasValue)
         {
-            return;
+            return false;
         }
 
-        ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
-            .Add(FixKindProperty, FixKindReplaceCountWithPassMember)
-            .Add(MemberNameProperty, desc.PassMember);
-        string suggested = meansValid.Value ? desc.PassMember : $"!{desc.PassMember}";
-        context.ReportDiagnostic(Diagnostic.Create(
-            s_checkResultRule,
-            bin.Syntax.GetLocation(),
-            props,
-            $"Check '{suggested}' on '{collRef.Property.ContainingType.Name}' instead of comparing '{collRef.Property.Name}.Count' to 0"));
+        meansValid = result.Value;
+        return true;
     }
 
     // Block-level checks: STX8200 unchecked locals / Truncated, STX8201 Epub RequiresDownstreamHtmlSanitizationAndCsp & per-request WsRmSequenceManager, STX8202 unvalidated BuildTools reads
@@ -876,8 +912,9 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
                                 else if (state.Descriptor.CollectionMember is not null
                                     && string.Equals(pName, state.Descriptor.CollectionMember, StringComparison.Ordinal))
                                 {
-                                    // Comparing collection.Count to 0 is already reported by AnalyzeBinaryComparison
-                                    if (propRef.Parent is IPropertyReferenceOperation { Property.Name: "Count", Parent: IBinaryOperation })
+                                    // Comparing collection.Count to 0 with a supported operator is already reported by AnalyzeBinaryComparison
+                                    if (propRef.Parent is IPropertyReferenceOperation { Property.Name: "Count", Parent: IBinaryOperation countBin }
+                                        && TryMatchSupportedZeroCountComparison(countBin, active, out _, out _, out _, out _))
                                     {
                                         state.CheckedViaCountComparison = true;
                                     }
@@ -1344,7 +1381,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
         IOperation argExpr,
         INamedTypeSymbol encodingType,
         out IInvocationOperation? getStringCall,
-        out ITypeSymbol? rawArgType)
+        out IOperation? rawArgOp)
     {
         if (UnwrapConversion(argExpr) is IInvocationOperation inv
             && string.Equals(inv.TargetMethod.Name, "GetString", StringComparison.Ordinal)
@@ -1353,20 +1390,22 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
             && inv.Arguments.Length == 1)
         {
             getStringCall = inv;
-            rawArgType = UnwrapConversion(inv.Arguments[0].Value).Type;
+            rawArgOp = UnwrapConversion(inv.Arguments[0].Value);
             return true;
         }
 
         getStringCall = null;
-        rawArgType = null;
+        rawArgOp = null;
         return false;
     }
 
     private static bool HasMatchingUtf8SpanOverload(
         INamedTypeSymbol containingType,
         IMethodSymbol stringMethod,
-        INamedTypeSymbol? readOnlySpanOfByte)
+        INamedTypeSymbol? readOnlySpanOfByte,
+        out string? matchedParam0Name)
     {
+        matchedParam0Name = null;
         if (readOnlySpanOfByte is null)
         {
             return false;
@@ -1376,13 +1415,16 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
         {
             if (member is IMethodSymbol candidate
                 && candidate.IsStatic == stringMethod.IsStatic
+                && candidate.DeclaredAccessibility == stringMethod.DeclaredAccessibility
                 && candidate.Parameters.Length == stringMethod.Parameters.Length
+                && SymbolEqualityComparer.Default.Equals(candidate.ReturnType, stringMethod.ReturnType)
                 && SymbolEqualityComparer.Default.Equals(candidate.Parameters[0].Type, readOnlySpanOfByte))
             {
                 bool restMatch = true;
                 for (int i = 1; i < candidate.Parameters.Length; i++)
                 {
-                    if (!SymbolEqualityComparer.Default.Equals(candidate.Parameters[i].Type, stringMethod.Parameters[i].Type))
+                    if (!SymbolEqualityComparer.Default.Equals(candidate.Parameters[i].Type, stringMethod.Parameters[i].Type)
+                        || !string.Equals(candidate.Parameters[i].Name, stringMethod.Parameters[i].Name, StringComparison.Ordinal))
                     {
                         restMatch = false;
                         break;
@@ -1391,12 +1433,82 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
 
                 if (restMatch)
                 {
+                    matchedParam0Name = candidate.Parameters[0].Name;
                     return true;
                 }
             }
         }
 
         return false;
+    }
+
+    private static bool IsPotentiallyNullByteInput(
+        IOperation rawArgOp,
+        IInvocationOperation getStringCall,
+        SemanticModel? semanticModel,
+        CancellationToken cancellationToken)
+    {
+        if (IsConstantNull(rawArgOp))
+        {
+            return true;
+        }
+
+        if (getStringCall.Arguments.Length > 0
+            && getStringCall.Arguments[0].Syntax is ArgumentSyntax argSyntax
+            && IsSuppressNullableWarningSyntax(argSyntax.Expression))
+        {
+            return true;
+        }
+
+        if (IsSuppressNullableWarningSyntax(rawArgOp.Syntax))
+        {
+            return true;
+        }
+
+        if (rawArgOp.Type?.NullableAnnotation == NullableAnnotation.Annotated)
+        {
+            return true;
+        }
+
+        ITypeSymbol? symbolType = rawArgOp switch
+        {
+            IParameterReferenceOperation p => p.Parameter.Type,
+            ILocalReferenceOperation l => l.Local.Type,
+            IFieldReferenceOperation f => f.Field.Type,
+            IPropertyReferenceOperation prop => prop.Property.Type,
+            IInvocationOperation inv => inv.TargetMethod.ReturnType,
+            _ => null,
+        };
+        if (symbolType?.NullableAnnotation == NullableAnnotation.Annotated)
+        {
+            return true;
+        }
+
+        SemanticModel? model = semanticModel ?? rawArgOp.SemanticModel;
+        if (model is not null)
+        {
+            Microsoft.CodeAnalysis.TypeInfo typeInfo = model.GetTypeInfo(rawArgOp.Syntax, cancellationToken);
+            if (typeInfo.Nullability.FlowState == NullableFlowState.MaybeNull
+                || typeInfo.Nullability.Annotation == NullableAnnotation.Annotated)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsSuppressNullableWarningSyntax(SyntaxNode syntax)
+    {
+        while (syntax is ParenthesizedExpressionSyntax paren)
+        {
+            syntax = paren.Expression;
+        }
+
+        return syntax is PostfixUnaryExpressionSyntax
+        {
+            RawKind: (int)SyntaxKind.SuppressNullableWarningExpression,
+        };
     }
 
     private static bool IsByteArrayOrByteSpan(
@@ -1418,9 +1530,21 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
             || (readOnlySpanOfByte is not null && SymbolEqualityComparer.Default.Equals(type, readOnlySpanOfByte));
     }
 
-    private static bool CanHoistToStaticField(IInvocationOperation invocation)
+    private static bool CanHoistToStaticField(IInvocationOperation invocation, LoopCompileMethodDescriptor desc)
     {
-        if (!invocation.TargetMethod.IsStatic)
+        if (!desc.AllowStaticHoist || !invocation.TargetMethod.IsStatic)
+        {
+            return false;
+        }
+
+        if (invocation.Syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>() is not (ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax))
+        {
+            return false;
+        }
+
+        if (invocation.Syntax.Ancestors().Any(static a =>
+                a is MethodDeclarationSyntax { TypeParameterList: not null }
+                or LocalFunctionStatementSyntax { TypeParameterList: not null }))
         {
             return false;
         }
@@ -1432,27 +1556,65 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (arg.Value.ConstantValue.HasValue)
+            IOperation unwrapped = UnwrapConversion(arg.Value);
+            if (unwrapped.ConstantValue is not { HasValue: true, Value: not null })
             {
-                continue;
+                return false;
             }
 
-            return false;
+            if (unwrapped is ILocalReferenceOperation or IParameterReferenceOperation)
+            {
+                return false;
+            }
+
+            if (unwrapped is not ILiteralOperation
+                and not IFieldReferenceOperation { Field: { IsConst: true, IsStatic: true, DeclaredAccessibility: Accessibility.Public or Accessibility.Internal } })
+            {
+                return false;
+            }
         }
 
         return true;
     }
 
-    private static bool IsResultDiscarded(IInvocationOperation invocation)
+    private static ITypeSymbol UnwrapAwaitableReturnType(ITypeSymbol returnType)
     {
-        if (invocation.Parent is IExpressionStatementOperation)
+        if (returnType is INamedTypeSymbol named
+            && named.IsGenericType
+            && named.TypeArguments.Length == 1
+            && (string.Equals(named.Name, "Task", StringComparison.Ordinal)
+                || string.Equals(named.Name, "ValueTask", StringComparison.Ordinal))
+            && string.Equals(named.ContainingNamespace?.ToDisplayString(), "System.Threading.Tasks", StringComparison.Ordinal))
         {
-            return true;
+            return named.TypeArguments[0];
         }
 
-        if (invocation.Parent is ISimpleAssignmentOperation { Target: IDiscardOperation })
+        return returnType;
+    }
+
+    private static bool IsResultDiscarded(IInvocationOperation invocation)
+    {
+        IOperation current = invocation;
+        while (current.Parent is not null)
         {
-            return true;
+            IOperation parent = current.Parent;
+            if (parent is IConversionOperation or IAwaitOperation)
+            {
+                current = parent;
+                continue;
+            }
+
+            if (parent is IInvocationOperation call
+                && call.Instance is not null
+                && ReferenceEquals(UnwrapConversion(call.Instance), current)
+                && call.TargetMethod.Name is "ConfigureAwait" or "AsTask")
+            {
+                current = parent;
+                continue;
+            }
+
+            return parent is IExpressionStatementOperation
+                || parent is ISimpleAssignmentOperation { Target: IDiscardOperation };
         }
 
         return false;
@@ -1629,6 +1791,12 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
             {
                 op = awaitOp.Operation;
             }
+            else if (op is IInvocationOperation call
+                && call.Instance is not null
+                && call.TargetMethod.Name is "ConfigureAwait" or "AsTask")
+            {
+                op = call.Instance;
+            }
             else
             {
                 return op;
@@ -1715,11 +1883,12 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
         public string SuggestedValidatorText { get; } = suggestedValidatorText;
     }
 
-    private sealed class LoopCompileMethodDescriptor(string typeMetadataName, string methodName, string message)
+    private sealed class LoopCompileMethodDescriptor(string typeMetadataName, string methodName, string message, bool allowStaticHoist = false)
     {
         public string TypeMetadataName { get; } = typeMetadataName;
         public string MethodName { get; } = methodName;
         public string Message { get; } = message;
+        public bool AllowStaticHoist { get; } = allowStaticHoist;
     }
 
     private sealed class Utf8SpanOverloadDescriptor(string typeMetadataName, string methodName)
@@ -1774,7 +1943,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
         public Dictionary<INamedTypeSymbol, ExternalLinkPolicyCtorDescriptor> LinkPolicyCtors { get; } = new(SymbolEqualityComparer.Default);
         public Dictionary<INamedTypeSymbol, Dictionary<string, string>> BuildContainmentParams { get; } = new(SymbolEqualityComparer.Default);
         public Dictionary<INamedTypeSymbol, BuildDocumentValidationDescriptor> BuildDocValidators { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, Dictionary<string, string>> LoopCompileMethods { get; } = new(SymbolEqualityComparer.Default);
+        public Dictionary<INamedTypeSymbol, Dictionary<string, LoopCompileMethodDescriptor>> LoopCompileMethods { get; } = new(SymbolEqualityComparer.Default);
         public Dictionary<INamedTypeSymbol, HashSet<string>> Utf8SpanOverloads { get; } = new(SymbolEqualityComparer.Default);
         public Dictionary<INamedTypeSymbol, Dictionary<string, Utf8WriteReplacementDescriptor>> Utf8WriteReplacements { get; } = new(SymbolEqualityComparer.Default);
         public HashSet<INamedTypeSymbol> WsdlDocumentTypes { get; } = new(SymbolEqualityComparer.Default);
@@ -1925,7 +2094,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
             {
                 if (compilation.GetTypeByMetadataName(desc.TypeMetadataName) is INamedTypeSymbol sym)
                 {
-                    GetOrAddDict(active.LoopCompileMethods, sym)[desc.MethodName] = desc.Message;
+                    GetOrAddDict(active.LoopCompileMethods, sym)[desc.MethodName] = desc;
                     hasAnyVertical = true;
                 }
             }
