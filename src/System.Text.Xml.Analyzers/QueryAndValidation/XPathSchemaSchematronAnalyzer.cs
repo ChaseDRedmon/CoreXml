@@ -244,6 +244,14 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? schemaValOpts = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schema.XmlSchemaValidationOptions");
             INamedTypeSymbol? schemaValResult = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schema.XmlSchemaValidationResult");
             INamedTypeSymbol? schemaResolver = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schema.IXmlSchemaResolver");
+            INamedTypeSymbol? xmlSchemaRegex = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schema.XmlSchemaRegex");
+            INamedTypeSymbol? xdmItem = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath2.XdmItem");
+            INamedTypeSymbol? xdmSequence = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath2.XdmSequence");
+            INamedTypeSymbol? xpath2DocExt = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath2.XmlDocumentXPath2Extensions");
+            INamedTypeSymbol? xpath2Expr = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XPath2.XmlXPath2Expression");
+            INamedTypeSymbol? timeoutType = startContext.Compilation.GetTypeByMetadataName("System.Threading.Timeout");
+            INamedTypeSymbol? regexType = startContext.Compilation.GetTypeByMetadataName("System.Text.RegularExpressions.Regex");
+            INamedTypeSymbol? timeSpanType = startContext.Compilation.GetTypeByMetadataName("System.TimeSpan");
             INamedTypeSymbol? schCompOpts = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schematron.SchematronCompilationOptions");
             INamedTypeSymbol? schValOpts = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schematron.SchematronValidationOptions");
             INamedTypeSymbol? schReport = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Schematron.SchematronReport");
@@ -258,7 +266,10 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
 
             bool hasAnyStx = symbols.StxXmlXPathExpression is not null
                 || symbols.StxXmlCompiledSchema is not null
-                || symbols.StxSchematronSchema is not null;
+                || symbols.StxSchematronSchema is not null
+                || xmlSchemaRegex is not null
+                || xdmItem is not null
+                || xdmSequence is not null;
             bool hasAnyBcl = symbols.BclXPathExpression is not null
                 || symbols.BclXmlSchemaSet is not null
                 || bclNsManager is not null
@@ -296,6 +307,10 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
                     xpathDocExt,
                     stxSchemaSet,
                     schemaValOpts,
+                    xmlSchemaRegex,
+                    timeoutType,
+                    regexType,
+                    timeSpanType,
                     encodingType,
                     streamType),
                 OperationKind.Invocation);
@@ -310,7 +325,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
             if (hasAnyStx)
             {
                 startContext.RegisterOperationBlockAction(
-                    ctx => AnalyzeBlockPatterns(ctx, symbols, xpathDoc, xpathNode, xpathDocExt, schemaResolver, schResolver));
+                    ctx => AnalyzeBlockPatterns(ctx, symbols, xpathDoc, xpathNode, xpathDocExt, xdmItem, xdmSequence, xpath2DocExt, xpath2Expr, schemaResolver, schResolver));
             }
         });
     }
@@ -513,6 +528,10 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? xpathDocExt,
         INamedTypeSymbol? stxSchemaSet,
         INamedTypeSymbol? schemaValOpts,
+        INamedTypeSymbol? xmlSchemaRegex,
+        INamedTypeSymbol? timeoutType,
+        INamedTypeSymbol? regexType,
+        INamedTypeSymbol? timeSpanType,
         INamedTypeSymbol? encodingType,
         INamedTypeSymbol? streamType)
     {
@@ -667,6 +686,49 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
                 invocation.Syntax.GetLocation(),
                 props,
                 "Consider migrating 'System.Xml.XPath.XPathExpression.Compile' to 'System.Text.Xml.XPath.XmlXPathExpression.Compile'"));
+            return;
+        }
+
+        // STX7008 & STX7009: XmlSchemaRegex.Compile(...)
+        if (xmlSchemaRegex is not null
+            && SymbolEqualityComparer.Default.Equals(containing, xmlSchemaRegex)
+            && string.Equals(method.Name, "Compile", StringComparison.Ordinal))
+        {
+            bool hasInvalidTimeout = false;
+            foreach (IArgumentOperation arg in invocation.Arguments)
+            {
+                if (string.Equals(arg.Parameter?.Name, "matchTimeout", StringComparison.Ordinal)
+                    && arg.ArgumentKind != ArgumentKind.DefaultValue)
+                {
+                    string? timeoutIssue = ClassifyUnsafeMatchTimeout(arg.Value, timeoutType, regexType, timeSpanType);
+                    if (timeoutIssue is not null)
+                    {
+                        hasInvalidTimeout = true;
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_unsafeSchemaOrResolverRule,
+                            arg.Syntax.GetLocation(),
+                            timeoutIssue));
+                    }
+                    break;
+                }
+            }
+
+            if (IsInsideLoop(invocation.Syntax))
+            {
+                bool canHoist = !hasInvalidTimeout
+                    && invocation.Arguments.Length >= 1
+                    && IsConstantSchemaInput(invocation.Arguments[0].Value)
+                    && CanHoistExpression(invocation, context.CancellationToken);
+                ImmutableDictionary<string, string?> props = canHoist
+                    ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
+                    : ImmutableDictionary<string, string?>.Empty;
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_uncachedSchemaRule,
+                    invocation.Syntax.GetLocation(),
+                    props,
+                    "Cache compiled 'XmlSchemaRegex' in a static readonly field instead of recompiling inside a loop"));
+            }
+
             return;
         }
 
@@ -847,6 +909,10 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? xpathDoc,
         INamedTypeSymbol? xpathNode,
         INamedTypeSymbol? xpathDocExt,
+        INamedTypeSymbol? xdmItem,
+        INamedTypeSymbol? xdmSequence,
+        INamedTypeSymbol? xpath2DocExt,
+        INamedTypeSymbol? xpath2Expr,
         INamedTypeSymbol? schemaResolver,
         INamedTypeSymbol? schResolver)
     {
@@ -884,10 +950,11 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
 
         foreach (IOperation block in context.OperationBlocks)
         {
-            // STX7003: Track using-scoped Dom.XmlDocument locals and flag escaping XmlXPathDocument/XmlXPathNode
-            if (symbols.StxDomXmlDocument is not null && (xpathDoc is not null || xpathNode is not null))
+            // STX7003: Track using-scoped Dom.XmlDocument locals and flag escaping XmlXPathDocument/XmlXPathNode/XdmItem/XdmSequence
+            if (symbols.StxDomXmlDocument is not null
+                && (xpathDoc is not null || xpathNode is not null || xdmItem is not null || xdmSequence is not null))
             {
-                CheckEscapingXPathViews(context, block, symbols.StxDomXmlDocument, xpathDoc, xpathNode);
+                CheckEscapingXPathViews(context, block, symbols, xpathDoc, xpathNode, xdmItem, xdmSequence, xpath2DocExt, xpath2Expr);
             }
 
             // STX7004: Repeated doc.SelectNodes / SelectSingleNode / EvaluateXPath on same Dom.XmlDocument without XmlXPathDocument.Create
@@ -971,12 +1038,18 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
     private static void CheckEscapingXPathViews(
         OperationBlockAnalysisContext context,
         IOperation block,
-        INamedTypeSymbol domDocType,
+        WellKnownSymbols symbols,
         INamedTypeSymbol? xpathDoc,
-        INamedTypeSymbol? xpathNode)
+        INamedTypeSymbol? xpathNode,
+        INamedTypeSymbol? xdmItem,
+        INamedTypeSymbol? xdmSequence,
+        INamedTypeSymbol? xpath2DocExt,
+        INamedTypeSymbol? xpath2Expr)
     {
+        INamedTypeSymbol domDocType = symbols.StxDomXmlDocument!;
         var usingDocs = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
         var borrowedXPathLocals = new Dictionary<ILocalSymbol, string>(SymbolEqualityComparer.Default);
+        Dictionary<ILocalSymbol, string>? borrowedElementViewLocals = null;
 
         foreach (IOperation op in block.DescendantsAndSelf())
         {
@@ -1013,38 +1086,450 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // Direct return of XmlXPathDocument.Create(usingDoc) or usingDoc.SelectSingleNode(...)
+        // Direct return of XmlXPathDocument.Create(usingDoc), usingDoc.SelectSingleNode(...), or node-bearing XdmItem/XdmSequence
         foreach (IOperation op in block.DescendantsAndSelf())
         {
-            if (op is IVariableDeclaratorOperation decl
-                && decl.Initializer?.Value is { } initVal
-                && IsXPathBorrowedType(decl.Symbol.Type, xpathDoc, xpathNode)
-                && ReferencesAnyDoc(initVal, usingDocs, out string? docName))
+            if (op is IVariableDeclaratorOperation decl && decl.Initializer?.Value is { } initVal)
             {
-                borrowedXPathLocals[decl.Symbol] = docName!;
-            }
-            else if (op is IReturnOperation { ReturnedValue: { } retVal }
-                && IsXPathBorrowedType(retVal.Type, xpathDoc, xpathNode))
-            {
-                if (UnwrapConversion(retVal) is ILocalReferenceOperation lRef
-                    && borrowedXPathLocals.TryGetValue(lRef.Local, out string? borrowedFrom))
+                if (IsXdmType(decl.Symbol.Type, xdmItem, xdmSequence))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        s_escapingXPathViewRule,
-                        retVal.Syntax.GetLocation(),
-                        FormatUnwrappedTypeName(lRef.Local.Type),
-                        borrowedFrom));
+                    string? docName = TryFindBorrowedXdmSource(
+                        initVal,
+                        usingDocs,
+                        borrowedXPathLocals,
+                        borrowedElementViewLocals,
+                        xdmItem,
+                        xdmSequence,
+                        xpath2DocExt,
+                        xpath2Expr,
+                        symbols.StxXmlElementView);
+                    if (docName is not null)
+                    {
+                        borrowedXPathLocals[decl.Symbol] = docName;
+                    }
                 }
-                else if (ReferencesAnyDoc(retVal, usingDocs, out string? directDocName))
+                else if (IsXPathBorrowedType(decl.Symbol.Type, xpathDoc, xpathNode)
+                    && ReferencesAnyDoc(initVal, usingDocs, out string? docName))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        s_escapingXPathViewRule,
-                        retVal.Syntax.GetLocation(),
-                        FormatUnwrappedTypeName(retVal.Type!),
-                        directDocName!));
+                    borrowedXPathLocals[decl.Symbol] = docName!;
+                }
+                else if (xpathNode is not null
+                    && IsCollectionOfXPathNode(decl.Symbol.Type, xpathNode)
+                    && ReferencesAnyDoc(initVal, usingDocs, out string? nodeSeqDocName))
+                {
+                    borrowedXPathLocals[decl.Symbol] = nodeSeqDocName!;
+                }
+                else if (symbols.StxXmlElementView is not null
+                    && SymbolEqualityComparer.Default.Equals(decl.Symbol.Type, symbols.StxXmlElementView)
+                    && ReferencesAnyDoc(initVal, usingDocs, out string? elemDocName))
+                {
+                    borrowedElementViewLocals ??= new Dictionary<ILocalSymbol, string>(SymbolEqualityComparer.Default);
+                    borrowedElementViewLocals[decl.Symbol] = elemDocName!;
+                }
+            }
+            else if (op is IForEachLoopOperation feLoop
+                && feLoop.LoopControlVariable is IVariableDeclaratorOperation loopVar
+                && IsXdmType(loopVar.Symbol.Type, xdmItem, xdmSequence))
+            {
+                string? colDoc = TryFindBorrowedXdmSource(
+                    feLoop.Collection,
+                    usingDocs,
+                    borrowedXPathLocals,
+                    borrowedElementViewLocals,
+                    xdmItem,
+                    xdmSequence,
+                    xpath2DocExt,
+                    xpath2Expr,
+                    symbols.StxXmlElementView);
+                if (colDoc is not null)
+                {
+                    borrowedXPathLocals[loopVar.Symbol] = colDoc;
+                }
+            }
+            else if (op is IReturnOperation { ReturnedValue: { } retVal })
+            {
+                if (IsXdmType(retVal.Type, xdmItem, xdmSequence))
+                {
+                    string? xdmDoc = TryFindBorrowedXdmSource(
+                        retVal,
+                        usingDocs,
+                        borrowedXPathLocals,
+                        borrowedElementViewLocals,
+                        xdmItem,
+                        xdmSequence,
+                        xpath2DocExt,
+                        xpath2Expr,
+                        symbols.StxXmlElementView);
+                    if (xdmDoc is not null)
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_escapingXPathViewRule,
+                            retVal.Syntax.GetLocation(),
+                            FormatUnwrappedTypeName(retVal.Type!),
+                            xdmDoc));
+                    }
+                }
+                else if (IsXPathBorrowedType(retVal.Type, xpathDoc, xpathNode))
+                {
+                    if (UnwrapConversion(retVal) is ILocalReferenceOperation lRef
+                        && borrowedXPathLocals.TryGetValue(lRef.Local, out string? borrowedFrom))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_escapingXPathViewRule,
+                            retVal.Syntax.GetLocation(),
+                            FormatUnwrappedTypeName(lRef.Local.Type),
+                            borrowedFrom));
+                    }
+                    else if (ReferencesAnyDoc(retVal, usingDocs, out string? directDocName))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_escapingXPathViewRule,
+                            retVal.Syntax.GetLocation(),
+                            FormatUnwrappedTypeName(retVal.Type!),
+                            directDocName!));
+                    }
                 }
             }
         }
+    }
+
+    private static bool IsCollectionOfXPathNode(ITypeSymbol? type, INamedTypeSymbol xpathNode)
+    {
+        if (type is IArrayTypeSymbol arr)
+        {
+            return SymbolEqualityComparer.Default.Equals(arr.ElementType, xpathNode);
+        }
+
+        if (type is INamedTypeSymbol { TypeArguments.Length: 1 } named)
+        {
+            return SymbolEqualityComparer.Default.Equals(named.TypeArguments[0], xpathNode);
+        }
+
+        return false;
+    }
+
+    private static bool IsXdmType(ITypeSymbol? type, INamedTypeSymbol? xdmItem, INamedTypeSymbol? xdmSequence)
+    {
+        if (type is null)
+        {
+            return false;
+        }
+
+        ITypeSymbol unwrapped = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable
+            ? nullable.TypeArguments[0]
+            : type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+
+        return (xdmItem is not null && SymbolEqualityComparer.Default.Equals(unwrapped, xdmItem))
+            || (xdmSequence is not null && SymbolEqualityComparer.Default.Equals(unwrapped, xdmSequence));
+    }
+
+    private static string? TryFindBorrowedXdmSource(
+        IOperation op,
+        HashSet<ILocalSymbol> usingDocs,
+        Dictionary<ILocalSymbol, string> borrowedXPathLocals,
+        Dictionary<ILocalSymbol, string>? borrowedElementViewLocals,
+        INamedTypeSymbol? xdmItem,
+        INamedTypeSymbol? xdmSequence,
+        INamedTypeSymbol? xpath2DocExt,
+        INamedTypeSymbol? xpath2Expr,
+        INamedTypeSymbol? xmlElementView)
+    {
+        op = UnwrapConversion(op);
+        switch (op)
+        {
+            case ILocalReferenceOperation localRef:
+                return borrowedXPathLocals.TryGetValue(localRef.Local, out string? docName) ? docName : null;
+
+            case IInvocationOperation inv:
+            {
+                INamedTypeSymbol? owner = inv.TargetMethod.ContainingType;
+                string name = inv.TargetMethod.Name;
+
+                // Atomize() converts every node item into an owned xs:untypedAtomic string value.
+                if (string.Equals(name, "Atomize", StringComparison.Ordinal)
+                    && ((xdmItem is not null && SymbolEqualityComparer.Default.Equals(owner, xdmItem))
+                        || (xdmSequence is not null && SymbolEqualityComparer.Default.Equals(owner, xdmSequence))))
+                {
+                    return null;
+                }
+
+                // XdmItem.FromNode borrows the node; all other XdmItem.From* factories copy owned atomic values.
+                if (xdmItem is not null && SymbolEqualityComparer.Default.Equals(owner, xdmItem))
+                {
+                    if (string.Equals(name, "FromNode", StringComparison.Ordinal) && inv.Arguments.Length >= 1)
+                    {
+                        return TryFindNodeSourceDoc(inv.Arguments[0].Value, usingDocs, borrowedXPathLocals, borrowedElementViewLocals);
+                    }
+
+                    if (name.StartsWith("From", StringComparison.Ordinal))
+                    {
+                        return null;
+                    }
+                }
+
+                if (xdmSequence is not null && SymbolEqualityComparer.Default.Equals(owner, xdmSequence))
+                {
+                    if (string.Equals(name, "FromNodes", StringComparison.Ordinal) && inv.Arguments.Length >= 1)
+                    {
+                        return TryFindNodeSourceDoc(inv.Arguments[0].Value, usingDocs, borrowedXPathLocals, borrowedElementViewLocals);
+                    }
+
+                    if (name is "Singleton" or "Create" && inv.Arguments.Length >= 1)
+                    {
+                        return TryFindBorrowedXdmSource(
+                            inv.Arguments[0].Value,
+                            usingDocs,
+                            borrowedXPathLocals,
+                            borrowedElementViewLocals,
+                            xdmItem,
+                            xdmSequence,
+                            xpath2DocExt,
+                            xpath2Expr,
+                            xmlElementView);
+                    }
+                }
+
+                if (xpath2DocExt is not null
+                    && SymbolEqualityComparer.Default.Equals(owner, xpath2DocExt)
+                    && string.Equals(name, "EvaluateXPath2", StringComparison.Ordinal)
+                    && inv.Arguments.Length >= 2)
+                {
+                    if (inv.Arguments[1].Value.ConstantValue is { HasValue: true, Value: string literalExpr }
+                        && IsTopLevelScalarFunction(literalExpr.Trim(), out _))
+                    {
+                        return null;
+                    }
+
+                    return TryFindNodeSourceDoc(inv.Arguments[0].Value, usingDocs, borrowedXPathLocals, borrowedElementViewLocals);
+                }
+
+                if (xpath2Expr is not null
+                    && SymbolEqualityComparer.Default.Equals(owner, xpath2Expr)
+                    && string.Equals(name, "Evaluate", StringComparison.Ordinal)
+                    && inv.Arguments.Length >= 1)
+                {
+                    return TryFindNodeSourceDoc(inv.Arguments[0].Value, usingDocs, borrowedXPathLocals, borrowedElementViewLocals);
+                }
+
+                return null;
+            }
+
+            case IPropertyReferenceOperation propRef:
+                // XdmSequence.Empty is an owned empty sequence.
+                if (xdmSequence is not null
+                    && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, xdmSequence)
+                    && string.Equals(propRef.Property.Name, "Empty", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                if (propRef.Property.IsIndexer && propRef.Instance is not null)
+                {
+                    return TryFindBorrowedXdmSource(
+                        propRef.Instance,
+                        usingDocs,
+                        borrowedXPathLocals,
+                        borrowedElementViewLocals,
+                        xdmItem,
+                        xdmSequence,
+                        xpath2DocExt,
+                        xpath2Expr,
+                        xmlElementView);
+                }
+
+                return null;
+
+            case IArrayCreationOperation arrayCreation when arrayCreation.Initializer is not null:
+                foreach (IOperation elem in arrayCreation.Initializer.ElementValues)
+                {
+                    string? found = TryFindBorrowedXdmSource(
+                        elem, usingDocs, borrowedXPathLocals, borrowedElementViewLocals, xdmItem, xdmSequence, xpath2DocExt, xpath2Expr, xmlElementView);
+                    if (found is not null)
+                    {
+                        return found;
+                    }
+                }
+
+                return null;
+
+            case ICollectionExpressionOperation collExpr:
+                foreach (IOperation elem in collExpr.Elements)
+                {
+                    string? found = TryFindBorrowedXdmSource(
+                        elem, usingDocs, borrowedXPathLocals, borrowedElementViewLocals, xdmItem, xdmSequence, xpath2DocExt, xpath2Expr, xmlElementView);
+                    if (found is not null)
+                    {
+                        return found;
+                    }
+                }
+
+                return null;
+
+            case IConditionalOperation cond:
+                return TryFindBorrowedXdmSource(cond.WhenTrue, usingDocs, borrowedXPathLocals, borrowedElementViewLocals, xdmItem, xdmSequence, xpath2DocExt, xpath2Expr, xmlElementView)
+                    ?? (cond.WhenFalse is not null
+                        ? TryFindBorrowedXdmSource(cond.WhenFalse, usingDocs, borrowedXPathLocals, borrowedElementViewLocals, xdmItem, xdmSequence, xpath2DocExt, xpath2Expr, xmlElementView)
+                        : null);
+
+            default:
+                return null;
+        }
+    }
+
+    private static string? TryFindNodeSourceDoc(
+        IOperation op,
+        HashSet<ILocalSymbol> usingDocs,
+        Dictionary<ILocalSymbol, string> borrowedXPathLocals,
+        Dictionary<ILocalSymbol, string>? borrowedElementViewLocals)
+    {
+        foreach (IOperation child in op.DescendantsAndSelf())
+        {
+            if (child is ILocalReferenceOperation localRef)
+            {
+                if (usingDocs.Contains(localRef.Local))
+                {
+                    return localRef.Local.Name;
+                }
+
+                if (borrowedXPathLocals.TryGetValue(localRef.Local, out string? xDoc))
+                {
+                    return xDoc;
+                }
+
+                if (borrowedElementViewLocals is not null && borrowedElementViewLocals.TryGetValue(localRef.Local, out string? eDoc))
+                {
+                    return eDoc;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ClassifyUnsafeMatchTimeout(
+        IOperation op,
+        INamedTypeSymbol? timeoutType,
+        INamedTypeSymbol? regexType,
+        INamedTypeSymbol? timeSpanType)
+    {
+        op = UnwrapConversion(op);
+        if (op.ConstantValue is { HasValue: true, Value: null })
+        {
+            return null;
+        }
+
+        if (op is IFieldReferenceOperation fieldRef)
+        {
+            if (timeoutType is not null
+                && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, timeoutType)
+                && string.Equals(fieldRef.Field.Name, "InfiniteTimeSpan", StringComparison.Ordinal))
+            {
+                return "Avoid 'Timeout.InfiniteTimeSpan' in XmlSchemaRegex.Compile; use a bounded positive matchTimeout or null for the 250 ms default";
+            }
+
+            if (regexType is not null
+                && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, regexType)
+                && string.Equals(fieldRef.Field.Name, "InfiniteMatchTimeout", StringComparison.Ordinal))
+            {
+                return "Avoid 'Regex.InfiniteMatchTimeout' in XmlSchemaRegex.Compile; use a bounded positive matchTimeout or null for the 250 ms default";
+            }
+
+            if (timeSpanType is not null
+                && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, timeSpanType)
+                && string.Equals(fieldRef.Field.Name, "Zero", StringComparison.Ordinal))
+            {
+                return "XmlSchemaRegex.Compile matchTimeout must be greater than TimeSpan.Zero";
+            }
+        }
+
+        if (TryGetConstantTimeSpanTicks(op, timeSpanType, out long ticks) && ticks <= 0)
+        {
+            return "XmlSchemaRegex.Compile matchTimeout must be greater than TimeSpan.Zero";
+        }
+
+        return null;
+    }
+
+    private static bool TryGetConstantTimeSpanTicks(IOperation op, INamedTypeSymbol? timeSpanType, out long ticks)
+    {
+        ticks = 0;
+        if (timeSpanType is null)
+        {
+            return false;
+        }
+
+        op = UnwrapConversion(op);
+        if (op is IDefaultValueOperation && SymbolEqualityComparer.Default.Equals(op.Type, timeSpanType))
+        {
+            ticks = 0;
+            return true;
+        }
+
+        if (op is IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus } neg
+            && TryGetConstantTimeSpanTicks(neg.Operand, timeSpanType, out long innerTicks))
+        {
+            ticks = innerTicks == long.MinValue ? long.MinValue : -innerTicks;
+            return true;
+        }
+
+        if (op is IInvocationOperation inv
+            && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, timeSpanType)
+            && inv.Arguments.Length == 1)
+        {
+            object? raw = inv.Arguments[0].Value.ConstantValue is { HasValue: true } cv ? cv.Value : null;
+            double amount;
+            if (raw is double d) amount = d;
+            else if (raw is float f) amount = f;
+            else if (raw is long l) amount = l;
+            else if (raw is int i) amount = i;
+            else return false;
+
+            if (double.IsNaN(amount))
+            {
+                return false;
+            }
+
+            if (inv.TargetMethod.Name is "FromTicks" or "FromMilliseconds" or "FromSeconds" or "FromMinutes" or "FromHours" or "FromDays")
+            {
+                ticks = amount < 0 ? -1 : (amount == 0 ? 0 : 1);
+                return true;
+            }
+        }
+
+        if (op is IObjectCreationOperation ctor
+            && SymbolEqualityComparer.Default.Equals(ctor.Type, timeSpanType))
+        {
+            if (ctor.Arguments.Length == 0)
+            {
+                ticks = 0;
+                return true;
+            }
+
+            if (ctor.Arguments.Length == 1 && TryGetConstantLong(ctor.Arguments[0].Value, out ticks))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsInsideLoop(SyntaxNode node)
+    {
+        for (SyntaxNode? cur = node.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax)
+            {
+                return true;
+            }
+
+            if (cur is BaseMethodDeclarationSyntax or AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsXPathBorrowedType(ITypeSymbol? type, INamedTypeSymbol? xpathDoc, INamedTypeSymbol? xpathNode)

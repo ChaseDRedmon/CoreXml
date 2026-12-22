@@ -30,7 +30,8 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
         context.RegisterCompilationStartAction(static startContext =>
         {
             var symbols = new WellKnownSymbols(startContext.Compilation);
-            if (symbols.StxUtf8XmlReader is null)
+            INamedTypeSymbol? zipPartReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.XmlZipXmlPartReader");
+            if (symbols.StxUtf8XmlReader is null && zipPartReaderType is null)
             {
                 return;
             }
@@ -42,7 +43,7 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
             {
                 foreach (IOperation block in ctx.OperationBlocks)
                 {
-                    AnalyzeBlock(ctx, block, symbols.StxUtf8XmlReader, readOnlySequenceType, memoryExtensionsType);
+                    AnalyzeBlock(ctx, block, symbols.StxUtf8XmlReader, zipPartReaderType, readOnlySequenceType, memoryExtensionsType);
                 }
             });
         });
@@ -51,22 +52,24 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeBlock(
         OperationBlockAnalysisContext context,
         IOperation block,
-        INamedTypeSymbol utf8ReaderType,
+        INamedTypeSymbol? utf8ReaderType,
+        INamedTypeSymbol? zipPartReaderType,
         INamedTypeSymbol? readOnlySequenceType,
         INamedTypeSymbol? memoryExtensionsType)
     {
-        HashSet<ILocalSymbol>? sequenceBackedReaders = null;
-        HashSet<ILocalSymbol>? checkedValueSequence = null;
-        HashSet<ILocalSymbol>? checkedNameSequence = null;
-        HashSet<ILocalSymbol>? checkedValueIsEscaped = null;
-        List<(IInvocationOperation Invocation, IPropertyReferenceOperation SpanProp)>? sequenceEqualCalls = null;
-        List<(IPropertyReferenceOperation PropRef, ILocalSymbol ReaderLocal, bool IsValueSpan)>? spanAccesses = null;
+        HashSet<ISymbol>? sequenceBackedReaders = null;
+        HashSet<ISymbol>? checkedValueSequence = null;
+        HashSet<ISymbol>? checkedNameSequence = null;
+        HashSet<ISymbol>? checkedValueIsEscaped = null;
+        List<(IInvocationOperation Invocation, IPropertyReferenceOperation SpanProp, bool IsZipPartReader)>? sequenceEqualCalls = null;
+        List<(IPropertyReferenceOperation PropRef, ISymbol ReaderSymbol, bool IsValueSpan, bool IsZipPartReader)>? spanAccesses = null;
 
-        // Single pass: collect ReadOnlySequence-constructed Utf8XmlReader locals, guard property reads,
-        // ValueSpan.SequenceEqual(...) calls, and candidate ValueSpan/NameSpan accesses.
+        // Single pass: collect ReadOnlySequence-constructed Utf8XmlReader locals, guard property reads
+        // (on locals or parameters), ValueSpan.SequenceEqual(...) calls, and candidate ValueSpan/NameSpan accesses.
         foreach (IOperation op in block.Descendants())
         {
-            if (op is IVariableDeclaratorOperation decl
+            if (utf8ReaderType is not null
+                && op is IVariableDeclaratorOperation decl
                 && SymbolEqualityComparer.Default.Equals(decl.Symbol.Type, utf8ReaderType)
                 && decl.Initializer?.Value is IObjectCreationOperation creation
                 && readOnlySequenceType is not null
@@ -75,28 +78,39 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
                 && argType.IsGenericType
                 && SymbolEqualityComparer.Default.Equals(argType.OriginalDefinition, readOnlySequenceType))
             {
-                (sequenceBackedReaders ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(decl.Symbol);
+                (sequenceBackedReaders ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(decl.Symbol);
             }
             else if (op is IPropertyReferenceOperation propRef
-                && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, utf8ReaderType)
-                && propRef.Instance is ILocalReferenceOperation localRef)
+                && propRef.Instance is not null
+                && ExtractLocalOrParameter(propRef.Instance) is { } readerSym)
             {
+                INamedTypeSymbol? propOwner = propRef.Property.ContainingType;
+                bool isUtf8Reader = utf8ReaderType is not null && SymbolEqualityComparer.Default.Equals(propOwner, utf8ReaderType);
+                bool isZipReader = zipPartReaderType is not null && SymbolEqualityComparer.Default.Equals(propOwner, zipPartReaderType);
+                if (!isUtf8Reader && !isZipReader)
+                {
+                    continue;
+                }
+
                 switch (propRef.Property.Name)
                 {
-                    case "HasValueSequence":
-                        (checkedValueSequence ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(localRef.Local);
+                    case "HasValueSequence" when isUtf8Reader:
+                        (checkedValueSequence ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(readerSym);
                         break;
-                    case "HasNameSequence":
-                        (checkedNameSequence ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(localRef.Local);
+                    case "HasNameSequence" when isUtf8Reader:
+                        (checkedNameSequence ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(readerSym);
                         break;
                     case "ValueIsEscaped":
-                        (checkedValueIsEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(localRef.Local);
+                        (checkedValueIsEscaped ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(readerSym);
                         break;
-                    case "ValueSpan" when sequenceBackedReaders is not null && sequenceBackedReaders.Contains(localRef.Local):
-                        (spanAccesses ??= []).Add((propRef, localRef.Local, true));
+                    case "ValueSpan" when isUtf8Reader && sequenceBackedReaders is not null && sequenceBackedReaders.Contains(readerSym):
+                        (spanAccesses ??= []).Add((propRef, readerSym, true, false));
                         break;
-                    case "NameSpan" when sequenceBackedReaders is not null && sequenceBackedReaders.Contains(localRef.Local):
-                        (spanAccesses ??= []).Add((propRef, localRef.Local, false));
+                    case "ValueSpan" when isZipReader:
+                        (spanAccesses ??= []).Add((propRef, readerSym, true, true));
+                        break;
+                    case "NameSpan" when isUtf8Reader && sequenceBackedReaders is not null && sequenceBackedReaders.Contains(readerSym):
+                        (spanAccesses ??= []).Add((propRef, readerSym, false, false));
                         break;
                 }
             }
@@ -106,10 +120,17 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
                 && SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, memoryExtensionsType)
                 && invocation.Arguments.Length == 2
                 && UnwrapConversion(invocation.Arguments[0].Value) is IPropertyReferenceOperation spanProp
-                && SymbolEqualityComparer.Default.Equals(spanProp.Property.ContainingType, utf8ReaderType)
                 && string.Equals(spanProp.Property.Name, "ValueSpan", StringComparison.Ordinal))
             {
-                (sequenceEqualCalls ??= []).Add((invocation, spanProp));
+                INamedTypeSymbol? spanOwner = spanProp.Property.ContainingType;
+                if (utf8ReaderType is not null && SymbolEqualityComparer.Default.Equals(spanOwner, utf8ReaderType))
+                {
+                    (sequenceEqualCalls ??= []).Add((invocation, spanProp, false));
+                }
+                else if (zipPartReaderType is not null && SymbolEqualityComparer.Default.Equals(spanOwner, zipPartReaderType))
+                {
+                    (sequenceEqualCalls ??= []).Add((invocation, spanProp, true));
+                }
             }
         }
 
@@ -121,37 +142,59 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
         HashSet<int>? reportedSpans = null;
         if (sequenceEqualCalls is not null)
         {
-            foreach ((IInvocationOperation invocation, IPropertyReferenceOperation spanProp) in sequenceEqualCalls)
+            foreach ((IInvocationOperation invocation, IPropertyReferenceOperation spanProp, bool isZipPartReader) in sequenceEqualCalls)
             {
                 bool hasEscapeGuard = checkedValueIsEscaped is not null
-                    && spanProp.Instance is ILocalReferenceOperation localRef
-                    && checkedValueIsEscaped.Contains(localRef.Local);
+                    && spanProp.Instance is not null
+                    && ExtractLocalOrParameter(spanProp.Instance) is { } readerSym
+                    && checkedValueIsEscaped.Contains(readerSym);
                 if (!hasEscapeGuard)
                 {
                     (reportedSpans ??= []).Add(spanProp.Syntax.SpanStart);
-                    ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
-                        .Add(PatternKindProperty, PatternValueSpanSequenceEqual);
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        s_unsafeReaderSpanRule,
-                        invocation.Syntax.GetLocation(),
-                        props,
-                        "Comparing Utf8XmlReader.ValueSpan with SequenceEqual ignores XML entity escaping and multi-segment sequences; use ValueTextEquals(...) instead"));
+                    if (isZipPartReader)
+                    {
+                        // XmlZipXmlPartReader does not expose ValueTextEquals(...); do not attach the Utf8XmlReader code fix property.
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_unsafeReaderSpanRule,
+                            invocation.Syntax.GetLocation(),
+                            "Comparing XmlZipXmlPartReader.ValueSpan with SequenceEqual ignores XML entity escaping; check ValueIsEscaped or use GetString() instead"));
+                    }
+                    else
+                    {
+                        ImmutableDictionary<string, string?> props = ImmutableDictionary<string, string?>.Empty
+                            .Add(PatternKindProperty, PatternValueSpanSequenceEqual);
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_unsafeReaderSpanRule,
+                            invocation.Syntax.GetLocation(),
+                            props,
+                            "Comparing Utf8XmlReader.ValueSpan with SequenceEqual ignores XML entity escaping and multi-segment sequences; use ValueTextEquals(...) instead"));
+                    }
                 }
             }
         }
 
         if (spanAccesses is not null)
         {
-            foreach ((IPropertyReferenceOperation propRef, ILocalSymbol readerLocal, bool isValueSpan) in spanAccesses)
+            foreach ((IPropertyReferenceOperation propRef, ISymbol readerSym, bool isValueSpan, bool isZipPartReader) in spanAccesses)
             {
                 if (reportedSpans is not null && reportedSpans.Contains(propRef.Syntax.SpanStart))
                 {
                     continue;
                 }
 
-                if (isValueSpan)
+                if (isZipPartReader)
                 {
-                    if (checkedValueSequence is null || !checkedValueSequence.Contains(readerLocal))
+                    if (checkedValueIsEscaped is null || !checkedValueIsEscaped.Contains(readerSym))
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            s_unsafeReaderSpanRule,
+                            propRef.Syntax.GetLocation(),
+                            "XmlZipXmlPartReader.ValueSpan contains raw unescaped XML bytes; check ValueIsEscaped or use GetString() instead"));
+                    }
+                }
+                else if (isValueSpan)
+                {
+                    if (checkedValueSequence is null || !checkedValueSequence.Contains(readerSym))
                     {
                         context.ReportDiagnostic(Diagnostic.Create(
                             s_unsafeReaderSpanRule,
@@ -159,7 +202,7 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
                             "Utf8XmlReader.ValueSpan may truncate multi-segment ReadOnlySequence<byte> input; check HasValueSequence or use ValueTextEquals(...)"));
                     }
                 }
-                else if (checkedNameSequence is null || !checkedNameSequence.Contains(readerLocal))
+                else if (checkedNameSequence is null || !checkedNameSequence.Contains(readerSym))
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         s_unsafeReaderSpanRule,
@@ -169,6 +212,14 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
             }
         }
     }
+
+    private static ISymbol? ExtractLocalOrParameter(IOperation op) =>
+        UnwrapConversion(op) switch
+        {
+            ILocalReferenceOperation localRef => localRef.Local,
+            IParameterReferenceOperation paramRef => paramRef.Parameter,
+            _ => null,
+        };
 
     private static IOperation UnwrapConversion(IOperation op)
     {
