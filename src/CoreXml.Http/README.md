@@ -79,6 +79,46 @@ A later model, encoding, cancellation or I/O failure can leave a prefix on the w
 
 `XmlContent` preserves the caller's `SynchronizationContext` during asynchronous serialization and emits UTF-16 preambles without extra per-call allocations.
 
+## MTOM/XOP and Streaming Multipart
+
+`CoreXml.Http` adds transport helpers on top of `CoreXml.Mtom` without pulling `System.Net.Http` into core `CoreXml`:
+
+- **Typed POCO MTOM (`MtomXmlContent`, `PostAsMtomXmlAsync`, `PutAsMtomXmlAsync`, `GetFromMtomXmlAsync`, `ReadFromMtomXmlAsync`)**: precomputes the matching `multipart/related; type="application/xop+xml"` `Content-Type` header before streaming starts, supports both reflection and AOT-safe `XmlSerializerContext` overloads, and enforces `XmlXopLimits` with `FileOptions.DeleteOnClose` temp-file spill.
+- **Raw SOAP 1.2 / ITI-39 MTOM (`MtomPackageContent`, `GetMtomPackageAsync`, `ReadMtomPackageAsync`, `IsMtomContent`)**: streams custom envelopes and binary attachments directly through `XmlMtomPackageWriter` / `XmlMtomPackageReader`. `PostAsMtomXmlAsync` and `PutAsMtomXmlAsync` send with `HttpCompletionOption.ResponseHeadersRead` so large MTOM responses are never buffered into memory.
+- **Zero-spill streaming multipart (`ReadAsMultipartReaderAsync`)**: wraps any `multipart/*` response (including IHE ITI-39 MTOM or DICOMweb WADO-RS `multipart/related; type="application/dicom"`) in a bounded, SIMD-accelerated `XmlMultipartReader`. Dispose the returned reader when finished (it closes the HTTP content stream) and keep the owning `HttpResponseMessage` alive while iterating sections.
+
+```csharp
+using CoreXml.Http;
+using CoreXml.Mtom;
+
+// Typed MTOM round-trip (AOT-safe XmlSerializerContext overload)
+using HttpResponseMessage response = await client.PostAsMtomXmlAsync("/iti39", request, MyContext.Default, startInfo: "application/soap+xml", cancellationToken: ct);
+response.EnsureSuccessStatusCode();
+if (response.Content.IsMtomContent())
+{
+    using XmlMtomDeserializationResult<RetrieveResponse> result =
+        await response.Content.ReadFromMtomXmlAsync<RetrieveResponse>(MyContext.Default, limits, ct);
+}
+
+// Raw SOAP 1.2 / ITI-39 MTOM package
+using var packageContent = new MtomPackageContent(async (writer, token) =>
+{
+    await using Stream root = await writer.OpenRootXmlStreamAsync(token);
+    await root.WriteAsync(soapEnvelopeUtf8, token);
+    writer.RegisterAttachment(pdfStream, "application/pdf");
+});
+
+// Zero-spill streaming multipart (e.g., large ITI-39 attachments or WADO-RS application/dicom)
+using HttpResponseMessage mpResponse = await client.GetAsync("/studies/1.2.3", HttpCompletionOption.ResponseHeadersRead, ct);
+mpResponse.EnsureSuccessStatusCode();
+await using XmlMultipartReader reader = await mpResponse.Content.ReadAsMultipartReaderAsync(multipartOptions, ct);
+while (await reader.ReadNextSectionAsync(ct) is { } section)
+{
+    await using Stream partBody = section.Body;
+    // Stream partBody directly to disk or downstream sink
+}
+```
+
 ## Documentation
 
 - [Getting Started](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/GETTING-STARTED.md)
