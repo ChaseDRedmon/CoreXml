@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Air-gapped, NativeAOT-compatible S1000D (Issues 4.1-6.0) companion library over System.Text.Xml providing DMC/PMC/ICN parsing, layered XPath 1.0/2.0 BREX validation, PCT/ACT/CCT applicability evaluation, contained CSDB package reading with SVG ICN sanitization and opt-in catalog-jailed DTD unparsed entity support, and ITAR privacy-safe diagnostics on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;s1000d;aerospace;defense;brex;csdb;dmc;pmc;icn;applicability;aot;performance</PackageTags>

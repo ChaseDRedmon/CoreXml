@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Streaming, NativeAOT-compatible GPX 1.1 reader and writer over System.Text.Xml with strict coordinate bounds, finite elevation checks, DTD/XXE rejection, and extensions preservation on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;geospatial;gpx;gps;utf8;streaming;aot;performance</PackageTags>

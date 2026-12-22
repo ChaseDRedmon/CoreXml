@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Bounded, NativeAOT-compatible EPUB 3.3 OCF container reader, validator (OPF 3.x, XHTML5 Nav TOC, SMIL 3.0 Media Overlays, modern XMLDSig signatures, fail-closed legacy DRM rejection, embedded SVG sanitization), Accessibility 1.1 / EU EAA reporter, and strictly non-cryptographic font de-obfuscation helpers on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;epub;ocf;opf;smil;accessibility;eaa;xmldsig;svg;aot;performance</PackageTags>

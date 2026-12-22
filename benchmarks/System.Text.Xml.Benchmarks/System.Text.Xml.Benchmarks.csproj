@@ -3,7 +3,6 @@
     <TargetFramework>net10.0</TargetFramework>
     <!-- The environment opt-in also reaches BenchmarkDotNet's child builds. -->
     <TargetFramework Condition="'$(EnableNet11Benchmarks)' == 'true'">net11.0</TargetFramework>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>

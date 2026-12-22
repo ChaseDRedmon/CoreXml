@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Bounded, NativeAOT-compatible W3C XPath 2.0 (with opt-in XPath 3.1 subset) evaluator and ISO Schematron xpath2/xpath3 query binding over System.Text.Xml.Dom.XmlDocument on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;xpath;xpath2;xpath3;schematron;xdm;dom;aot;performance</PackageTags>

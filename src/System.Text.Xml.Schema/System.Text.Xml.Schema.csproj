@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Streaming, bounded-memory, NativeAOT-compatible W3C XSD 1.0 schema compiler and validator over Utf8XmlReader on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;xsd;schema;validation;streaming;aot;performance</PackageTags>
