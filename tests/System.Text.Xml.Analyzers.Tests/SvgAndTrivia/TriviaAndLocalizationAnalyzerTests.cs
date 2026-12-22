@@ -544,4 +544,79 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             [new ExpectedDiagnostic("STX8021", Line: 8, Severity: DiagnosticSeverity.Warning, MessageContains: "discarded")],
             additionalReferences: s_triviaAndLocRefs);
     }
+
+    [Fact]
+    public async Task STX8021_BranchingInitializationAndConditionalReassignment_HandledAccurately()
+    {
+        const string safeBranchingSource = """
+            using System.Text.Xml.Trivia;
+
+            public static class Demo
+            {
+                public static string IfElseInit(XmlTriviaDocument doc, bool cond)
+                {
+                    XmlSpanPatcher patcher;
+                    if (cond)
+                    {
+                        patcher = new XmlSpanPatcher(doc);
+                        patcher.SetAttribute(doc.Root, "a", "1");
+                    }
+                    else
+                    {
+                        patcher = new XmlSpanPatcher(doc);
+                        patcher.SetAttribute(doc.Root, "b", "2");
+                    }
+
+                    return patcher.ToXmlString();
+                }
+
+                public static string ConditionalReassign(XmlTriviaDocument doc, bool cond)
+                {
+                    var patcher = new XmlSpanPatcher(doc);
+                    patcher.SetAttribute(doc.Root, "a", "1");
+                    if (cond)
+                    {
+                        patcher = new XmlSpanPatcher(doc);
+                        patcher.SetAttribute(doc.Root, "b", "2");
+                    }
+
+                    return patcher.ToXmlString();
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<TriviaAndLocalizationAnalyzer>(
+            safeBranchingSource,
+            [],
+            additionalReferences: s_triviaAndLocRefs);
+
+        const string ifElseDiscardSource = """
+            using System.Text.Xml.Trivia;
+
+            public static class DemoDiscard
+            {
+                public static string IfElseDiscard(XmlTriviaDocument doc, bool cond)
+                {
+                    XmlSpanPatcher patcher;
+                    if (cond)
+                    {
+                        patcher = new XmlSpanPatcher(doc);
+                        patcher.SetAttribute(doc.Root, "a", "1");
+                    }
+                    else
+                    {
+                        patcher = new XmlSpanPatcher(doc);
+                        return patcher.ToXmlString();
+                    }
+
+                    return string.Empty;
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<TriviaAndLocalizationAnalyzer>(
+            ifElseDiscardSource,
+            [new ExpectedDiagnostic("STX8021", Line: 11, Severity: DiagnosticSeverity.Warning, MessageContains: "discarded")],
+            additionalReferences: s_triviaAndLocRefs);
+    }
 }

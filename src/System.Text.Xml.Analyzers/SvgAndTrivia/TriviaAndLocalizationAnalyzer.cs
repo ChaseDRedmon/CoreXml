@@ -273,15 +273,24 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
         public bool Escapes { get; set; }
     }
 
+    private readonly struct PatcherDef(int availableFrom, SyntaxNode defSyntax, BlockSyntax? directOwnerBlock, PatcherState state)
+    {
+        public int AvailableFrom { get; } = availableFrom;
+        public SyntaxNode DefSyntax { get; } = defSyntax;
+        public BlockSyntax? DirectOwnerBlock { get; } = directOwnerBlock;
+        public PatcherState State { get; } = state;
+    }
+
     private static void AnalyzePatcherUsage(
         OperationBlockAnalysisContext context,
         INamedTypeSymbol xmlSpanPatcherType,
         INamedTypeSymbol xmlTriviaDocType)
     {
-        var localPatchers = new Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>>(SymbolEqualityComparer.Default);
+        var localPatchers = new Dictionary<ILocalSymbol, List<PatcherDef>>(SymbolEqualityComparer.Default);
         var inlinePatchers = new Dictionary<IObjectCreationOperation, PatcherState>();
         var docOutputs = new List<IInvocationOperation>();
 
+        // Pass 1: collect all local and inline XmlSpanPatcher definitions across all operation blocks.
         foreach (IOperation block in context.OperationBlocks)
         {
             foreach (IOperation op in block.DescendantsAndSelf())
@@ -295,7 +304,16 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                     {
                         ISymbol? docSym = ExtractDocumentSymbol(creation);
                         var state = new PatcherState(docSym);
-                        AddLocalPatcherState(localPatchers, declarator.Symbol, creation.Syntax.SpanStart, state);
+                        BlockSyntax? ownerBlock = declarator.Syntax.Parent is VariableDeclarationSyntax
+                            {
+                                Parent: LocalDeclarationStatementSyntax { Parent: BlockSyntax declBlock }
+                            }
+                            ? declBlock
+                            : null;
+                        AddLocalPatcherDef(
+                            localPatchers,
+                            declarator.Symbol,
+                            new PatcherDef(declarator.Syntax.Span.End, declarator.Syntax, ownerBlock, state));
                         inlinePatchers[creation] = state;
                         break;
                     }
@@ -309,19 +327,32 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                         {
                             ISymbol? docSym = ExtractDocumentSymbol(creation);
                             var state = new PatcherState(docSym);
-                            AddLocalPatcherState(localPatchers, targetLocal.Local, creation.Syntax.SpanStart, state);
+                            BlockSyntax? ownerBlock = assign.Syntax.Parent is ExpressionStatementSyntax { Parent: BlockSyntax assignBlock }
+                                ? assignBlock
+                                : null;
+                            AddLocalPatcherDef(
+                                localPatchers,
+                                targetLocal.Local,
+                                new PatcherDef(assign.Syntax.Span.End, assign.Syntax, ownerBlock, state));
                             inlinePatchers[creation] = state;
                         }
+
                         break;
                     }
                 }
             }
+        }
 
-            foreach (List<(int CreationSpanStart, PatcherState State)> list in localPatchers.Values)
-            {
-                list.Sort(static (a, b) => a.CreationSpanStart.CompareTo(b.CreationSpanStart));
-            }
+        foreach (List<PatcherDef> list in localPatchers.Values)
+        {
+            list.Sort(static (a, b) => a.AvailableFrom.CompareTo(b.AvailableFrom));
+        }
 
+        var reachableStates = new List<PatcherState>();
+
+        // Pass 2: attribute mutations, outputs, document outputs, and escapes to all reachable states.
+        foreach (IOperation block in context.OperationBlocks)
+        {
             foreach (IOperation op in block.DescendantsAndSelf())
             {
                 switch (op)
@@ -333,8 +364,8 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                         {
                             if (s_patcherMutationMethods.Contains(method.Name))
                             {
-                                PatcherState? state = ResolveOrCreatePatcherState(inv.Instance, inv.Syntax.SpanStart, xmlSpanPatcherType, localPatchers, inlinePatchers);
-                                if (state is not null)
+                                CollectReachablePatcherStates(inv.Instance, inv.Syntax, xmlSpanPatcherType, localPatchers, inlinePatchers, reachableStates);
+                                foreach (PatcherState state in reachableStates)
                                 {
                                     if (state.FirstMutation is null || inv.Syntax.SpanStart < state.FirstMutation.Syntax.SpanStart)
                                     {
@@ -344,8 +375,8 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                             }
                             else if (s_patcherOutputMethods.Contains(method.Name))
                             {
-                                PatcherState? state = ResolveOrCreatePatcherState(inv.Instance, inv.Syntax.SpanStart, xmlSpanPatcherType, localPatchers, inlinePatchers);
-                                if (state is not null)
+                                CollectReachablePatcherStates(inv.Instance, inv.Syntax, xmlSpanPatcherType, localPatchers, inlinePatchers, reachableStates);
+                                foreach (PatcherState state in reachableStates)
                                 {
                                     state.HasOutputCall = true;
                                 }
@@ -360,14 +391,14 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                         // Check if any local patcher escapes as a method argument
                         foreach (IArgumentOperation arg in inv.Arguments)
                         {
-                            MarkIfEscaped(arg.Value, arg.Syntax.SpanStart, localPatchers, inlinePatchers);
+                            MarkIfEscaped(arg.Value, arg.Syntax, localPatchers, inlinePatchers, reachableStates);
                         }
 
                         break;
                     }
 
                     case IReturnOperation ret when ret.ReturnedValue is not null:
-                        MarkIfEscaped(ret.ReturnedValue, ret.ReturnedValue.Syntax.SpanStart, localPatchers, inlinePatchers);
+                        MarkIfEscaped(ret.ReturnedValue, ret.ReturnedValue.Syntax, localPatchers, inlinePatchers, reachableStates);
                         break;
 
                     case ISimpleAssignmentOperation assign:
@@ -381,7 +412,7 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                                     && SymbolEqualityComparer.Default.Equals(rhsCreation.Type, xmlSpanPatcherType)));
                         if (!isLocalPatcherAssignment)
                         {
-                            MarkIfEscaped(assign.Value, assign.Value.Syntax.SpanStart, localPatchers, inlinePatchers);
+                            MarkIfEscaped(assign.Value, assign.Value.Syntax, localPatchers, inlinePatchers, reachableStates);
                         }
 
                         break;
@@ -390,10 +421,13 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
                     case IVariableDeclaratorOperation declarator when declarator.Initializer is not null:
                     {
                         IOperation rhsRoot = UnwrapFluentChain(declarator.Initializer.Value, xmlSpanPatcherType);
-                        if (rhsRoot is ILocalReferenceOperation localRef
-                            && TryGetPatcherStateAt(localPatchers, localRef.Local, rhsRoot.Syntax.SpanStart, out PatcherState? state))
+                        if (rhsRoot is ILocalReferenceOperation localRef)
                         {
-                            state!.Escapes = true;
+                            GetReachablePatcherStates(localPatchers, localRef.Local, rhsRoot.Syntax, reachableStates);
+                            foreach (PatcherState state in reachableStates)
+                            {
+                                state.Escapes = true;
+                            }
                         }
 
                         break;
@@ -405,13 +439,13 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
         // Report STX8021 on local and inline patchers
         var reportedDocs = new HashSet<IInvocationOperation>();
         var reportedStates = new HashSet<PatcherState>();
-        foreach (KeyValuePair<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> entry in localPatchers)
+        foreach (KeyValuePair<ILocalSymbol, List<PatcherDef>> entry in localPatchers)
         {
-            foreach ((int _, PatcherState state) in entry.Value)
+            foreach (PatcherDef def in entry.Value)
             {
-                if (reportedStates.Add(state))
+                if (reportedStates.Add(def.State))
                 {
-                    ReportIfDiscardedOrSavedOriginal(context, entry.Key, state, docOutputs, reportedDocs, xmlSpanPatcherType);
+                    ReportIfDiscardedOrSavedOriginal(context, entry.Key, def.State, docOutputs, reportedDocs, xmlSpanPatcherType);
                 }
             }
         }
@@ -504,90 +538,172 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static void AddLocalPatcherState(
-        Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> localPatchers,
+    private static void AddLocalPatcherDef(
+        Dictionary<ILocalSymbol, List<PatcherDef>> localPatchers,
         ILocalSymbol local,
-        int creationSpanStart,
-        PatcherState state)
+        PatcherDef def)
     {
-        if (!localPatchers.TryGetValue(local, out List<(int CreationSpanStart, PatcherState State)>? list))
+        if (!localPatchers.TryGetValue(local, out List<PatcherDef>? list))
         {
             list = [];
             localPatchers[local] = list;
         }
 
-        list.Add((creationSpanStart, state));
+        list.Add(def);
     }
 
-    private static bool TryGetPatcherStateAt(
-        Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> localPatchers,
+    private static void GetReachablePatcherStates(
+        Dictionary<ILocalSymbol, List<PatcherDef>> localPatchers,
         ILocalSymbol local,
-        int useSpanStart,
-        out PatcherState? state)
+        SyntaxNode useNode,
+        List<PatcherState> results)
     {
-        state = null;
-        if (!localPatchers.TryGetValue(local, out List<(int CreationSpanStart, PatcherState State)>? list))
+        results.Clear();
+        if (!localPatchers.TryGetValue(local, out List<PatcherDef>? list))
         {
-            return false;
+            return;
         }
 
         for (int i = list.Count - 1; i >= 0; i--)
         {
-            if (list[i].CreationSpanStart <= useSpanStart)
+            PatcherDef def = list[i];
+            if (def.AvailableFrom > useNode.SpanStart)
             {
-                state = list[i].State;
+                continue;
+            }
+
+            if (AreInMutuallyExclusiveBranches(def.DefSyntax, useNode))
+            {
+                continue;
+            }
+
+            results.Add(def.State);
+            if (IsDominatingBlock(def.DirectOwnerBlock, useNode))
+            {
+                break;
+            }
+        }
+    }
+
+    private static bool IsDominatingBlock(BlockSyntax? defBlock, SyntaxNode useNode)
+    {
+        if (defBlock is null)
+        {
+            return false;
+        }
+
+        for (SyntaxNode? cur = useNode.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (ReferenceEquals(cur, defBlock))
+            {
                 return true;
+            }
+
+            if (cur is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
+            {
+                return false;
             }
         }
 
         return false;
     }
 
-    private static PatcherState? ResolveOrCreatePatcherState(
-        IOperation? instance,
-        int useSpanStart,
-        INamedTypeSymbol xmlSpanPatcherType,
-        Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> localPatchers,
-        Dictionary<IObjectCreationOperation, PatcherState> inlinePatchers)
+    private static bool AreInMutuallyExclusiveBranches(SyntaxNode first, SyntaxNode second)
     {
+        var firstAncestors = new HashSet<SyntaxNode>();
+        for (SyntaxNode? cur = first.Parent; cur is not null; cur = cur.Parent)
+        {
+            firstAncestors.Add(cur);
+        }
+
+        for (SyntaxNode? cur = second.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur is IfStatementSyntax ifStmt && firstAncestors.Contains(ifStmt))
+            {
+                bool firstInThen = ifStmt.Statement.Span.Contains(first.Span);
+                bool firstInElse = ifStmt.Else is not null && ifStmt.Else.Span.Contains(first.Span);
+                bool secondInThen = ifStmt.Statement.Span.Contains(second.Span);
+                bool secondInElse = ifStmt.Else is not null && ifStmt.Else.Span.Contains(second.Span);
+                if ((firstInThen && secondInElse) || (firstInElse && secondInThen))
+                {
+                    return true;
+                }
+            }
+            else if (cur is SwitchSectionSyntax secondSection
+                && cur.Parent is SwitchStatementSyntax switchStmt
+                && firstAncestors.Contains(switchStmt))
+            {
+                SwitchSectionSyntax? firstSection = switchStmt.Sections.FirstOrDefault(s => s.Span.Contains(first.Span));
+                if (firstSection is not null && !ReferenceEquals(firstSection, secondSection))
+                {
+                    return true;
+                }
+            }
+            else if (cur is CatchClauseSyntax secondCatch
+                && cur.Parent is TryStatementSyntax tryStmt
+                && firstAncestors.Contains(tryStmt))
+            {
+                CatchClauseSyntax? firstCatch = tryStmt.Catches.FirstOrDefault(c => c.Span.Contains(first.Span));
+                if (firstCatch is not null && !ReferenceEquals(firstCatch, secondCatch))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static void CollectReachablePatcherStates(
+        IOperation? instance,
+        SyntaxNode useNode,
+        INamedTypeSymbol xmlSpanPatcherType,
+        Dictionary<ILocalSymbol, List<PatcherDef>> localPatchers,
+        Dictionary<IObjectCreationOperation, PatcherState> inlinePatchers,
+        List<PatcherState> results)
+    {
+        results.Clear();
         if (instance is null)
         {
-            return null;
+            return;
         }
 
         IOperation root = UnwrapFluentChain(instance, xmlSpanPatcherType);
-        if (root is ILocalReferenceOperation localRef
-            && TryGetPatcherStateAt(localPatchers, localRef.Local, useSpanStart, out PatcherState? state))
+        if (root is ILocalReferenceOperation localRef)
         {
-            return state;
+            GetReachablePatcherStates(localPatchers, localRef.Local, useNode, results);
+            return;
         }
 
         if (root is IObjectCreationOperation creation
             && SymbolEqualityComparer.Default.Equals(creation.Type, xmlSpanPatcherType))
         {
-            if (!inlinePatchers.TryGetValue(creation, out state))
+            if (!inlinePatchers.TryGetValue(creation, out PatcherState? state))
             {
                 state = new PatcherState(ExtractDocumentSymbol(creation));
                 inlinePatchers[creation] = state;
             }
 
-            return state;
+            results.Add(state);
         }
-
-        return null;
     }
 
     private static void MarkIfEscaped(
         IOperation value,
-        int useSpanStart,
-        Dictionary<ILocalSymbol, List<(int CreationSpanStart, PatcherState State)>> localPatchers,
-        Dictionary<IObjectCreationOperation, PatcherState> inlinePatchers)
+        SyntaxNode useNode,
+        Dictionary<ILocalSymbol, List<PatcherDef>> localPatchers,
+        Dictionary<IObjectCreationOperation, PatcherState> inlinePatchers,
+        List<PatcherState> reachableStates)
     {
         IOperation unwrapped = UnwrapConversion(value);
-        if (unwrapped is ILocalReferenceOperation localRef
-            && TryGetPatcherStateAt(localPatchers, localRef.Local, useSpanStart, out PatcherState? localState))
+        if (unwrapped is ILocalReferenceOperation localRef)
         {
-            localState!.Escapes = true;
+            GetReachablePatcherStates(localPatchers, localRef.Local, useNode, reachableStates);
+            foreach (PatcherState localState in reachableStates)
+            {
+                localState.Escapes = true;
+            }
+
             return;
         }
 
@@ -604,10 +720,13 @@ public sealed class TriviaAndLocalizationAnalyzer : DiagnosticAnalyzer
             && s_patcherMutationMethods.Contains(inv.TargetMethod.Name))
         {
             IOperation root = UnwrapFluentChain(inv, ct);
-            if (root is ILocalReferenceOperation rootLocal
-                && TryGetPatcherStateAt(localPatchers, rootLocal.Local, useSpanStart, out PatcherState? rootLocalState))
+            if (root is ILocalReferenceOperation rootLocal)
             {
-                rootLocalState!.Escapes = true;
+                GetReachablePatcherStates(localPatchers, rootLocal.Local, useNode, reachableStates);
+                foreach (PatcherState rootLocalState in reachableStates)
+                {
+                    rootLocalState.Escapes = true;
+                }
             }
             else if (root is IObjectCreationOperation rootCreation
                 && inlinePatchers.TryGetValue(rootCreation, out PatcherState? rootInlineState))
