@@ -230,6 +230,13 @@
           "System.Text.Xml.Json": "[0.1.0-preview.1, )"
         }
       },
+      "system.text.xml.localization": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )",
+          "System.Text.Xml.Trivia": "[0.1.0-preview.1, )"
+        }
+      },
       "system.text.xml.packaging.zip": {
         "type": "Project",
         "dependencies": {
@@ -251,6 +258,18 @@
       },
       "system.text.xml.sourcegeneration": {
         "type": "Project"
+      },
+      "system.text.xml.svg.sanitizer": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )"
+        }
+      },
+      "system.text.xml.trivia": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )"
+        }
       },
       "system.text.xml.xpath": {
         "type": "Project",
@@ -504,6 +523,13 @@
           "System.Text.Xml.Json": "[0.1.0-preview.1, )"
         }
       },
+      "system.text.xml.localization": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )",
+          "System.Text.Xml.Trivia": "[0.1.0-preview.1, )"
+        }
+      },
       "system.text.xml.packaging.zip": {
         "type": "Project",
         "dependencies": {
@@ -525,6 +551,18 @@
       },
       "system.text.xml.sourcegeneration": {
         "type": "Project"
+      },
+      "system.text.xml.svg.sanitizer": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )"
+        }
+      },
+      "system.text.xml.trivia": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )"
+        }
       },
       "system.text.xml.xpath": {
         "type": "Project",

@@ -158,6 +158,15 @@ internal static class DiagnosticIds
     public const string PreferStreamingZipPartXml = "STX8004";
     public const string MigrateBclPackagingOrZip = "STX8005";
 
+    // System.Text.Xml.Svg.Sanitizer
+    public const string WeakenedSvgSanitizerOptions = "STX8010";
+    public const string UncachedOrDecodedSvgSanitizer = "STX8011";
+
+    // System.Text.Xml.Trivia & System.Text.Xml.Localization
+    public const string RawXmlInjectionRisk = "STX8020";
+    public const string DiscardedXmlSpanPatcherEdits = "STX8021";
+    public const string TriviaUtf8FastPath = "STX8022";
+
     // Cryptographic lifecycle & deprecation governance
     public const string DeprecatedXmlSecurityProfile = "STX9001";
     public const string ClassicalKeyBelowStrictFloor = "STX9002";

@@ -1,6 +1,6 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **120 Roslyn diagnostics (`STX1001`–`STX8005`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **76 automated IDE / `dotnet format` code fixes** (`71` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
+`System.Text.Xml` ships **125 Roslyn diagnostics (`STX1001`–`STX8022`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **79 automated IDE / `dotnet format` code fixes** (`74` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
 
 ## Installation
 
@@ -251,6 +251,16 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX8003](STX8003.md) | `System.Text.Xml.Usage` | `Warning` | Yes | Call Finish() on ZIP/OPC writer or use await using and CompleteAsync() for async XmlZipXmlPartWriter |
 | [STX8004](STX8004.md) | `System.Text.Xml.Performance` | `Info` | Yes | Prefer streaming OpenPartXmlReader/OpenPartXmlWriter over full-part buffering or UTF-16 decoding |
 | [STX8005](STX8005.md) | `System.Text.Xml.Migration` | `Info` | — | Migrate System.IO.Packaging.Package or ZipArchive with XML APIs to System.Text.Xml.Packaging.Zip |
+
+### SVG Sanitizer, Trivia & Localization (`Svg.Sanitizer`, `Trivia`, `Localization`)
+
+| Rule ID | Category | Default Severity | Code Fix | Summary |
+| --- | --- | --- | :---: | --- |
+| [STX8010](STX8010.md) | `System.Text.Xml.Security` | `Warning` | — | Weakened SvgSanitizerOptions policy or high-risk SVG allowlist entry |
+| [STX8011](STX8011.md) | `System.Text.Xml.Performance` | `Warning` | Yes | Cache SvgSanitizer instance and avoid UTF-8 string decode before Sanitize |
+| [STX8020](STX8020.md) | `System.Text.Xml.Security` | `Warning` | Yes | Avoid raw XML injection or disabled escaping in patcher and localization APIs |
+| [STX8021](STX8021.md) | `System.Text.Xml.Usage` | `Warning` | — | Emit output from XmlSpanPatcher instead of original XmlTriviaDocument or discarding edits |
+| [STX8022](STX8022.md) | `System.Text.Xml.Performance` | `Info` | Yes | Pass UTF-8 bytes directly to XmlTriviaDocument.Parse and use UTF-8 GetAttribute in loops |
 
 ### Cryptographic Lifecycle & Deprecation Governance (`System.Text.Xml.Cryptography`)
 
