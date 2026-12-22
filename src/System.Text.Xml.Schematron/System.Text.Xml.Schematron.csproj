@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>In-process, bounded, NativeAOT-compatible ISO Schematron validation engine over System.Text.Xml.Dom and System.Text.Xml.XPath for C-CDA, TEFCA, Carequality, and FHIR XML conformance.</Description>
     <PackageTags>xml;schematron;validation;xpath;ccda;fhir;tefca;aot;performance</PackageTags>

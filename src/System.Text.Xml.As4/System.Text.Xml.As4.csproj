@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>OASIS ebMS 3.0 Core, AS4 1.0, and EU eDelivery AS4 1.15/2.0 protocol codec, streaming SwA packaging, bounded GZip compression, and NRR receipt builder built on System.Text.Xml and System.Text.Xml.Cryptography.</Description>
     <PackageTags>xml;as4;ebms3;edelivery;soap;ws-security;xmldsig;xmlenc;nrr;aot;performance</PackageTags>

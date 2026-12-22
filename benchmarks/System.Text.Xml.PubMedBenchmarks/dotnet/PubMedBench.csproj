@@ -6,7 +6,6 @@
     <RootNamespace>PubMedBench</RootNamespace>
     <IsPackable>false</IsPackable>
     <IsAotCompatible>true</IsAotCompatible>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IlcInstructionSet Condition="'$(PublishAot)' == 'true' And '$(IlcInstructionSet)' == ''">native</IlcInstructionSet>
   </PropertyGroup>
 

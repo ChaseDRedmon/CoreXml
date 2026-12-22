@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>NativeAOT-compatible Akoma Ntoso 1.0 (akomantoso30) LegalDocML document model, FRBR URI parser/validator/formatter, mixed-content temporal amendment evaluator, and minimal-diff redlining via System.Text.Xml.Trivia on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;legaldocml;akomantoso;akn;frbr;legislation;redlining;trivia;aot</PackageTags>

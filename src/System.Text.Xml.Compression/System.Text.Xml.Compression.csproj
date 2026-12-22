@@ -4,7 +4,6 @@
     <!-- SDK 11.0.101 runtime-async still allocates per suspension with explicit pooling
          builders. Keep the compiler lowering for this package and allow A/B builds. -->
     <UseRuntimeAsync Condition="'$(UseRuntimeAsync)' == ''">false</UseRuntimeAsync>
-    <Features Condition="'$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Streaming Zstandard pipe adapters for UTF-8 XML on .NET 11.</Description>
     <PackageTags>xml;utf8;zstd;zstandard;compression;pipelines;aot;performance</PackageTags>

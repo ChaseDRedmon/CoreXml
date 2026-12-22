@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Streaming, NativeAOT-compatible FpML 5.13/5.14 message envelope reader, exact-decimal trade parser, bounded id/href graph resolver, and XPath 2.0 validation rule packs for System.Text.Xml on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;fpml;derivatives;otc;financial;xpath2;aot;performance</PackageTags>

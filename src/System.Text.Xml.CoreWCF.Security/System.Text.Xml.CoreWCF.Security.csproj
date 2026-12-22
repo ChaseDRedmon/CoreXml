@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <!-- Upstream CoreWCF 1.9.2 and Microsoft.IdentityModel.Tokens.Saml are not NativeAOT-compatible, so IsAotCompatible is intentionally omitted; trim and AOT analyzers remain enabled so our middleware stays warning-free. -->
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>

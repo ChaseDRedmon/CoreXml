@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>Opt-in, catalog-jailed, NativeAOT-compatible DTD Infoset adapter over System.Text.Xml and System.Text.Xml.Catalogs providing OASIS XML Catalogs 1.1 resolution, DITA default/fixed attributes, unparsed ENTITY/NOTATION metadata, and allowlisted MathML/JATS named character entities.</Description>
     <PackageTags>xml;dtd;infoset;catalog;oasis;dita;mathml;jats;aot;security</PackageTags>

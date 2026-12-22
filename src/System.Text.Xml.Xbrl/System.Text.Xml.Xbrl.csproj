@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>NativeAOT-compatible XBRL 2.1, Taxonomy Package 1.0, catalog-only DTS loading, XBRL Dimensions 1.0, Inline XBRL 1.1, OIM 1.0 xBRL-JSON/xBRL-CSV, and XPath 2.0 Formula/Table Linkbase companion for System.Text.Xml on .NET 10 and .NET 11.</Description>
     <PackageTags>xml;xbrl;ixbrl;oim;xdt;taxonomy;financial;reporting;aot;performance</PackageTags>
