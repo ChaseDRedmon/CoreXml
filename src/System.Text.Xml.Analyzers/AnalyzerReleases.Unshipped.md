@@ -108,6 +108,11 @@ STX7013 | System.Text.Xml.Usage | Warning | Check SchematronReport.IsValid, insp
 STX7014 | System.Text.Xml.Security | Warning | Review unvalidated ISchematronIncludeResolver I/O or forward CancellationToken
 STX7015 | System.Text.Xml.Performance | Warning | Cache compiled SchematronSchema and reuse Dom.XmlDocument across validations
 STX7016 | System.Text.Xml.Migration | Info | Migrate XslCompiledTransform-based Schematron to native System.Text.Xml.Schematron
+STX7020 | System.Text.Xml.Performance | Warning | Cache compiled XmlXPath2Expression instead of recompiling or calling extension helpers inside loops
+STX7021 | System.Text.Xml.Performance | Info | Prefer typed EvaluateBoolean/Decimal/Double/String/Nodes over Evaluate(...).EffectiveBooleanValue() or AsNodes()
+STX7022 | System.Text.Xml.Security | Warning | Review unsafe RegexMatchTimeout or unjailed XPath 2.0 / RELAX NG resolver I/O
+STX7023 | System.Text.Xml.Usage | Warning | Check RelaxNgValidationResult.IsValid or NvdlValidationResult.IsValid and inspect Truncated
+STX7024 | System.Text.Xml.Performance | Warning | Cache compiled RelaxNgSchema/NvdlSchema and prefer UTF-8 spans or ValidateAsync in async methods
 STX8001 | System.Text.Xml.Security | Warning | Review dangerous ZIP/OPC security opt-ins and unbounded zip-bomb limits
 STX8002 | System.Text.Xml.Usage | Warning | Invalid stored-first entry ordering or overlapping part stream/writer on ZIP/OPC writer
 STX8003 | System.Text.Xml.Usage | Warning | Call Finish() on ZIP/OPC writer or use await using and CompleteAsync() for async XmlZipXmlPartWriter
