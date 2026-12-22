@@ -540,7 +540,8 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
 
             if (IsInsideLoopOrRequestHandler(invocation.Syntax, context.ContainingSymbol, invocation.SemanticModel, httpContextType, httpRequestType, httpResponseType, controllerBaseType, context.CancellationToken))
             {
-                ImmutableDictionary<string, string?> props = CanHoistExpression(invocation, context.CancellationToken)
+                ImmutableDictionary<string, string?> props = string.Equals(method.Name, "Parse", StringComparison.Ordinal)
+                    && CanHoistExpression(invocation, context.CancellationToken)
                     ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCatalog)
                     : ImmutableDictionary<string, string?>.Empty;
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -871,7 +872,9 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
                     }
                 }
 
-                if (hasNotMapped && !hasMappedNotFound && !hasOther)
+                if (hasNotMapped && !hasMappedNotFound && !hasOther
+                    && parent.Parent is ISwitchOperation notMappedSw
+                    && MatchesStatusSubject(notMappedSw.Value, resolveCall, statusLocal))
                 {
                     return true;
                 }
@@ -888,7 +891,9 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
                 bool isNotMapped = MatchesStatusPattern(arm.Pattern, statusEnum, "NotMapped");
                 bool isMappedNotFound = MatchesStatusPattern(arm.Pattern, statusEnum, "MappedNotFound");
 
-                if (isNotMapped && !isMappedNotFound)
+                if (isNotMapped && !isMappedNotFound
+                    && parent.Parent is ISwitchExpressionOperation notMappedSwExpr
+                    && MatchesStatusSubject(notMappedSwExpr.Value, resolveCall, statusLocal))
                 {
                     return true;
                 }
@@ -910,28 +915,13 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
                         break;
                     }
 
-                    if (stmt is IConditionalOperation earlierCond)
+                    if (stmt is IConditionalOperation earlierCond
+                        && EarlierConditionalExcludesMappedNotFound(earlierCond, resolveCall, statusLocal, statusEnum))
                     {
-                        if (IsPureStatusCheck(earlierCond.Condition, resolveCall, statusLocal, statusEnum, "MappedNotFound", isNegated: false)
-                            && AlwaysExits(earlierCond.WhenTrue))
-                        {
-                            return true;
-                        }
-
-                        if (IsPureStatusCheck(earlierCond.Condition, resolveCall, statusLocal, statusEnum, "NotMapped", isNegated: true)
-                            && AlwaysExits(earlierCond.WhenTrue))
-                        {
-                            return true;
-                        }
-
-                        if (earlierCond.WhenFalse is not null
-                            && IsPureStatusCheck(earlierCond.Condition, resolveCall, statusLocal, statusEnum, "MappedNotFound", isNegated: true)
-                            && AlwaysExits(earlierCond.WhenFalse))
-                        {
-                            return true;
-                        }
+                        return true;
                     }
-                    else if (stmt is ISwitchOperation earlierSwitch
+
+                    if (stmt is ISwitchOperation earlierSwitch
                         && MatchesStatusSubject(earlierSwitch.Value, resolveCall, statusLocal)
                         && SwitchHasExitingMappedNotFoundCase(earlierSwitch, statusEnum))
                     {
@@ -939,6 +929,39 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
                     }
                 }
             }
+        }
+
+        return false;
+    }
+
+    private static bool EarlierConditionalExcludesMappedNotFound(
+        IConditionalOperation cond,
+        IInvocationOperation resolveCall,
+        ILocalSymbol? statusLocal,
+        INamedTypeSymbol statusEnum)
+    {
+        if (IsPureStatusCheck(cond.Condition, resolveCall, statusLocal, statusEnum, "MappedNotFound", isNegated: false)
+            && AlwaysExits(cond.WhenTrue))
+        {
+            return true;
+        }
+
+        if (IsPureStatusCheck(cond.Condition, resolveCall, statusLocal, statusEnum, "NotMapped", isNegated: true)
+            && AlwaysExits(cond.WhenTrue))
+        {
+            return true;
+        }
+
+        if (cond.WhenFalse is not null
+            && IsPureStatusCheck(cond.Condition, resolveCall, statusLocal, statusEnum, "MappedNotFound", isNegated: true)
+            && AlwaysExits(cond.WhenFalse))
+        {
+            return true;
+        }
+
+        if (AlwaysExits(cond.WhenTrue) && cond.WhenFalse is IConditionalOperation elseIf)
+        {
+            return EarlierConditionalExcludesMappedNotFound(elseIf, resolveCall, statusLocal, statusEnum);
         }
 
         return false;
@@ -953,7 +976,7 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (sc.Clauses.Any(c => MatchesStatusClause(c, statusEnum, "MappedNotFound")))
+            if (sc.Clauses.Any(c => c is not IPatternCaseClauseOperation { Guard: not null } && MatchesStatusClause(c, statusEnum, "MappedNotFound")))
             {
                 return true;
             }
@@ -970,7 +993,8 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
             bool hasOther = false;
             foreach (ICaseClauseOperation clause in sc.Clauses)
             {
-                if (MatchesStatusClause(clause, statusEnum, "MappedNotFound"))
+                if (clause is not IPatternCaseClauseOperation { Guard: not null }
+                    && MatchesStatusClause(clause, statusEnum, "MappedNotFound"))
                 {
                     matches = true;
                 }
@@ -980,7 +1004,7 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
                 }
             }
 
-            if (matches && !hasOther && sc.Body.Length > 0 && AlwaysExitsSequence(sc.Body))
+            if (matches && !hasOther && sc.Body.Length > 0 && AlwaysExitsSequence(sc.Body, allowBreak: false))
             {
                 return true;
             }
@@ -993,7 +1017,7 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
     {
         foreach (ISwitchExpressionArmOperation arm in swExpr.Arms)
         {
-            if (ReferenceEquals(arm, currentArm))
+            if (ReferenceEquals(arm, currentArm) || arm.Guard is not null)
             {
                 continue;
             }
@@ -1102,7 +1126,7 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
             && intVal == expectedValue;
     }
 
-    private static bool AlwaysExits(IOperation? op)
+    private static bool AlwaysExits(IOperation? op, bool allowBreak = true)
     {
         if (op is null)
         {
@@ -1113,17 +1137,18 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
         {
             IReturnOperation => true,
             IThrowOperation => true,
-            IBranchOperation { BranchKind: BranchKind.Break or BranchKind.Continue } => true,
-            IBlockOperation block => AlwaysExitsSequence(block.Operations),
+            IBranchOperation { BranchKind: BranchKind.Continue } => true,
+            IBranchOperation { BranchKind: BranchKind.Break } => allowBreak,
+            IBlockOperation block => AlwaysExitsSequence(block.Operations, allowBreak),
             _ => false,
         };
     }
 
-    private static bool AlwaysExitsSequence(ImmutableArray<IOperation> statements)
+    private static bool AlwaysExitsSequence(ImmutableArray<IOperation> statements, bool allowBreak = true)
     {
         for (int i = statements.Length - 1; i >= 0; i--)
         {
-            if (AlwaysExits(statements[i]))
+            if (AlwaysExits(statements[i], allowBreak))
             {
                 return true;
             }
@@ -1529,7 +1554,8 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
                 or IParameterReferenceOperation
                 or IInstanceReferenceOperation
                 or IAwaitOperation
-                or IAnonymousFunctionOperation)
+                or IAnonymousFunctionOperation
+                || child.Syntax is StackAllocArrayCreationExpressionSyntax or ImplicitStackAllocArrayCreationExpressionSyntax)
             {
                 return false;
             }
@@ -1563,22 +1589,31 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
 
             if (child is IFieldReferenceOperation fRef)
             {
-                if (ContainsMethodTypeParameter(fRef.Field.ContainingType)
-                    || (isMultiPartPartial
-                        && fRef.Field.IsStatic
-                        && !fRef.Field.IsConst
-                        && SymbolEqualityComparer.Default.Equals(fRef.Field.ContainingType, enclosingType)))
+                if (ContainsMethodTypeParameter(fRef.Field.ContainingType))
                 {
                     return false;
+                }
+
+                if (!fRef.Field.IsConst)
+                {
+                    if (!fRef.Field.IsStatic || !fRef.Field.IsReadOnly)
+                    {
+                        return false;
+                    }
+
+                    if (SymbolEqualityComparer.Default.Equals(fRef.Field.ContainingType, enclosingType)
+                        && (isMultiPartPartial || !HasInlineFieldInitializer(fRef.Field, cancellationToken)))
+                    {
+                        return false;
+                    }
                 }
             }
 
             if (child is IPropertyReferenceOperation pRef)
             {
                 if (ContainsMethodTypeParameter(pRef.Property.ContainingType)
-                    || (isMultiPartPartial
-                        && pRef.Property.IsStatic
-                        && SymbolEqualityComparer.Default.Equals(pRef.Property.ContainingType, enclosingType)))
+                    || !pRef.Property.IsStatic
+                    || SymbolEqualityComparer.Default.Equals(pRef.Property.ContainingType, enclosingType))
                 {
                     return false;
                 }
@@ -1593,6 +1628,19 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
         }
 
         return true;
+    }
+
+    private static bool HasInlineFieldInitializer(IFieldSymbol field, CancellationToken cancellationToken)
+    {
+        foreach (SyntaxReference syntaxRef in field.DeclaringSyntaxReferences)
+        {
+            if (syntaxRef.GetSyntax(cancellationToken) is VariableDeclaratorSyntax { Initializer: not null })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool ContainsMethodTypeParameter(ITypeSymbol? type)

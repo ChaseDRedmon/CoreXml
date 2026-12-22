@@ -648,4 +648,114 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             [new ExpectedDiagnostic("STX8032", Line: 8, Column: 9)],
             equivalenceKey: "UnwrapXLinkXmlDocumentParse");
     }
+
+    [Fact]
+    public async Task STX8031_SwitchBreak_WhenGuard_UnrelatedSubject_AndElseIfChain()
+    {
+        string source = """
+            using System;
+            using System.IO;
+            using System.Text.Xml.Catalogs;
+
+            public sealed class Sample
+            {
+                public ReadOnlyMemory<byte> BreakFallsThrough(CatalogRestrictedResolver resolver, string id)
+                {
+                    var status = resolver.ResolveSystemBytes(id, out var bytes, out _);
+                    switch (status)
+                    {
+                        case CatalogResolutionStatus.Resolved:
+                            return bytes;
+                        case CatalogResolutionStatus.MappedNotFound:
+                            Console.WriteLine("missing");
+                            break;
+                    }
+                    return File.ReadAllBytes(id);
+                }
+
+                public ReadOnlyMemory<byte> GuardedSwitchExpr(CatalogRestrictedResolver resolver, string id, bool cond)
+                {
+                    var status = resolver.ResolveSystemBytes(id, out var bytes, out _);
+                    return status switch
+                    {
+                        CatalogResolutionStatus.Resolved => bytes,
+                        CatalogResolutionStatus.MappedNotFound when cond => ReadOnlyMemory<byte>.Empty,
+                        _ => File.ReadAllBytes(id),
+                    };
+                }
+
+                public ReadOnlyMemory<byte> UnrelatedSubject(CatalogRestrictedResolver resolver, string id, CatalogResolutionStatus other)
+                {
+                    _ = resolver.ResolveSystemBytes(id, out _, out _);
+                    return other switch
+                    {
+                        CatalogResolutionStatus.NotMapped => File.ReadAllBytes(id),
+                        _ => ReadOnlyMemory<byte>.Empty,
+                    };
+                }
+
+                public ReadOnlyMemory<byte> SafeElseIf(CatalogRestrictedResolver resolver, string id)
+                {
+                    var status = resolver.ResolveSystemBytes(id, out var bytes, out _);
+                    if (status == CatalogResolutionStatus.Resolved)
+                    {
+                        return bytes;
+                    }
+                    else if (status == CatalogResolutionStatus.MappedNotFound)
+                    {
+                        return ReadOnlyMemory<byte>.Empty;
+                    }
+
+                    return File.ReadAllBytes(id);
+                }
+            }
+            """ + "\n" + Stubs;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CatalogsLinkingDtdAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("STX8031", Line: 18, Severity: DiagnosticSeverity.Warning),
+                new ExpectedDiagnostic("STX8031", Line: 28, Severity: DiagnosticSeverity.Warning),
+                new ExpectedDiagnostic("STX8031", Line: 37, Severity: DiagnosticSeverity.Warning),
+            ]);
+    }
+
+    [Fact]
+    public async Task STX8032_HoistFix_SuppressedForLoadFromDirectory_StaticCtorField_AndStackalloc()
+    {
+        string source = """
+            using System;
+            using System.Text.Xml.Catalogs;
+
+            public sealed class Sample
+            {
+                private static readonly byte[] s_ctorBytes;
+                private static byte[] s_mutable = "<catalog/>"u8.ToArray();
+
+                static Sample()
+                {
+                    s_ctorBytes = "<catalog/>"u8.ToArray();
+                }
+
+                public void Run()
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        _ = XmlCatalog.LoadFromDirectory("/etc/xml");
+                        _ = XmlCatalog.Parse(s_ctorBytes);
+                        _ = XmlCatalog.Parse(s_mutable);
+                        _ = XmlCatalog.Parse(stackalloc byte[] { 60, 97, 47, 62 });
+                    }
+                }
+            }
+            """ + "\n" + Stubs;
+
+        System.Collections.Immutable.ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<CatalogsLinkingDtdAnalyzer>(source);
+        Assert.Equal(4, diags.Length);
+        Assert.All(diags, static d =>
+        {
+            Assert.Equal("STX8032", d.Id);
+            Assert.False(d.Properties.ContainsKey(CatalogsLinkingDtdAnalyzer.FixKindProperty));
+        });
+    }
 }
