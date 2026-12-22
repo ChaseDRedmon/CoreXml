@@ -108,6 +108,11 @@ STX7013 | System.Text.Xml.Usage | Warning | Check SchematronReport.IsValid, insp
 STX7014 | System.Text.Xml.Security | Warning | Review unvalidated ISchematronIncludeResolver I/O or forward CancellationToken
 STX7015 | System.Text.Xml.Performance | Warning | Cache compiled SchematronSchema and reuse Dom.XmlDocument across validations
 STX7016 | System.Text.Xml.Migration | Info | Migrate XslCompiledTransform-based Schematron to native System.Text.Xml.Schematron
+STX8001 | System.Text.Xml.Security | Warning | Review dangerous ZIP/OPC security opt-ins and unbounded zip-bomb limits
+STX8002 | System.Text.Xml.Usage | Warning | Invalid stored-first entry ordering or overlapping part stream/writer on ZIP/OPC writer
+STX8003 | System.Text.Xml.Usage | Warning | Call Finish() on ZIP/OPC writer or use await using and CompleteAsync() for async XmlZipXmlPartWriter
+STX8004 | System.Text.Xml.Performance | Info | Prefer streaming OpenPartXmlReader/OpenPartXmlWriter over full-part buffering or UTF-16 decoding
+STX8005 | System.Text.Xml.Migration | Info | Migrate System.IO.Packaging.Package or ZipArchive with XML APIs to System.Text.Xml.Packaging.Zip
 STX9001 | System.Text.Xml.Security | Warning | Deprecated Stage-2 XML security profile preset; migrate to strict classical replacement
 STX9002 | System.Text.Xml.Security | Warning | Classical RSA or elliptic-curve key below strict classical floor (RSA-3072 / P-384)
 STX9003 | System.Text.Xml.Security | Warning | Deprecated or weak classical XML cryptographic algorithm enum usage
