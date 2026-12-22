@@ -6,11 +6,10 @@
     <RootNamespace>SystemTextXml.Cryptography.Benchmarks</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
-    <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
-    <PackageReference Include="Microsoft.IdentityModel.Tokens.Saml" Version="8.25.0" />
-    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
-    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="CoreWCF.Primitives" />
+    <PackageReference Include="CoreWCF.Http" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens.Saml" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />

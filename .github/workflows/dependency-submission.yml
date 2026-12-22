@@ -1,0 +1,42 @@
+name: dependency-submission
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  submit-nuget-graph:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+      - name: Restore locked NuGet solutions and verify lock files
+        run: |
+          dotnet restore System.Text.Xml.slnx
+          dotnet restore System.Text.Xml.CoreWCF.slnx
+          dotnet restore tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj
+      - name: Submit NuGet dependency graph snapshot from packages.lock.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+          TARGET_REF: ${{ github.ref }}
+          TARGET_JOB_ID: ${{ github.run_id }}
+        run: |
+          python3 -I -B tools/stx-workflow/submit_nuget_dependencies.py \
+            --root . \
+            --sha "$TARGET_SHA" \
+            --ref "$TARGET_REF" \
+            --job-id "$TARGET_JOB_ID" \
+            --correlator "nuget-packages-lock" \
+            --submit \
+            --repo "$TARGET_REPO"

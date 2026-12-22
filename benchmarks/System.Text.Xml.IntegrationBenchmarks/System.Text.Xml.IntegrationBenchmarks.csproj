@@ -16,10 +16,10 @@
     <ProjectReference Include="../../src/System.Text.Xml.Compression/System.Text.Xml.Compression.csproj" Condition="'$(TargetFramework)' == 'net11.0'" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
-    <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
-    <PackageReference Include="System.ServiceModel.Primitives" Version="8.1.2" />
-    <PackageReference Include="System.ServiceModel.Http" Version="8.1.2" />
+    <PackageReference Include="CoreWCF.Primitives" />
+    <PackageReference Include="CoreWCF.Http" />
+    <PackageReference Include="System.ServiceModel.Primitives" />
+    <PackageReference Include="System.ServiceModel.Http" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\System.Text.Xml\System.Text.Xml.csproj" />

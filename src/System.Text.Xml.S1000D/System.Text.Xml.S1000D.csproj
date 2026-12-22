@@ -20,7 +20,7 @@
     <ProjectReference Include="../System.Text.Xml.Schematron/System.Text.Xml.Schematron.csproj" />
     <ProjectReference Include="../System.Text.Xml.Svg.Sanitizer/System.Text.Xml.Svg.Sanitizer.csproj" />
     <ProjectReference Include="../System.Text.Xml.DtdInfoset/System.Text.Xml.DtdInfoset.csproj" />
-    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
     <None Include="README.md" Pack="true" PackagePath="/" />
