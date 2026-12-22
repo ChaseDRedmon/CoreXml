@@ -6,7 +6,7 @@
         "type": "Direct",
         "requested": "[11.0.102, )",
         "resolved": "11.0.102",
-        "contentHash": "T0WYRXtirSaDE0tPlU7cH6jNVKNaXSJ95IN7UnM0kgDd18MG8BULZgFSAfxY+se0Dmq+kgY9eTMXQ4OyhbDNHw=="
+        "contentHash": "ID3y/Xrnu9h0Ru9DjpElKngDthlpkRFAosvZIC8nOT7ZSkHwx94PDveovT6ktOKD4VvEEoWnEnamrhRyLANJ2Q=="
       },
       "Microsoft.NET.Test.Sdk": {
         "type": "Direct",
@@ -108,7 +108,7 @@
         "type": "Direct",
         "requested": "[11.0.102, )",
         "resolved": "11.0.102",
-        "contentHash": "T0WYRXtirSaDE0tPlU7cH6jNVKNaXSJ95IN7UnM0kgDd18MG8BULZgFSAfxY+se0Dmq+kgY9eTMXQ4OyhbDNHw=="
+        "contentHash": "ID3y/Xrnu9h0Ru9DjpElKngDthlpkRFAosvZIC8nOT7ZSkHwx94PDveovT6ktOKD4VvEEoWnEnamrhRyLANJ2Q=="
       },
       "Microsoft.NET.Test.Sdk": {
         "type": "Direct",
