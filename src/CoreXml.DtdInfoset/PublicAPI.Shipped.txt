@@ -1,1 +1,87 @@
 #nullable enable
+CoreXml.DtdInfoset.CatalogJailedDtdResolver
+static CoreXml.DtdInfoset.CatalogJailedDtdResolver.FromCatalog(CoreXml.Catalogs.CatalogExternalResourceResolver! resolver) -> CoreXml.DtdInfoset.CatalogJailedDtdResolver!
+static CoreXml.DtdInfoset.CatalogJailedDtdResolver.FromCatalog(CoreXml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, CoreXml.Catalogs.XmlCatalogOptions? options = null) -> CoreXml.DtdInfoset.CatalogJailedDtdResolver!
+static CoreXml.DtdInfoset.CatalogJailedDtdResolver.FromCatalog(CoreXml.Catalogs.XmlCatalog! catalog, string! jailRootDirectory, CoreXml.Catalogs.XmlCatalogOptions? options = null, bool redactFilePaths = true) -> CoreXml.DtdInfoset.CatalogJailedDtdResolver!
+static CoreXml.DtdInfoset.CatalogJailedDtdResolver.FromCatalogFile(string! jailRootDirectory, string! catalogRelativePath = "catalog.xml", CoreXml.Catalogs.XmlCatalogOptions? options = null, bool redactFilePaths = true) -> CoreXml.DtdInfoset.CatalogJailedDtdResolver!
+static CoreXml.DtdInfoset.CatalogJailedDtdResolver.FromDirectory(string! jailRootDirectory, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? systemMappings = null, System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>? publicMappings = null, CoreXml.Catalogs.XmlCatalogOptions? options = null, bool redactFilePaths = true) -> CoreXml.DtdInfoset.CatalogJailedDtdResolver!
+static CoreXml.DtdInfoset.CatalogJailedDtdResolver.FromInMemoryCatalog(System.ReadOnlySpan<byte> catalogUtf8Xml, System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>! resources, CoreXml.Catalogs.XmlCatalogOptions? options = null) -> CoreXml.DtdInfoset.CatalogJailedDtdResolver!
+CoreXml.DtdInfoset.CatalogJailedDtdResolver.Resolve(CoreXml.XmlExternalResourceRequest! request) -> CoreXml.XmlExternalResource?
+CoreXml.DtdInfoset.CatalogJailedDtdResolver.ResolveAsync(CoreXml.XmlExternalResourceRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.XmlExternalResource?>
+CoreXml.DtdInfoset.CatalogJailedDtdResolver.Resolver.get -> CoreXml.Catalogs.CatalogExternalResourceResolver!
+CoreXml.DtdInfoset.DtdDefaultedAttribute
+CoreXml.DtdInfoset.DtdDefaultedAttribute.<Clone>$() -> CoreXml.DtdInfoset.DtdDefaultedAttribute!
+CoreXml.DtdInfoset.DtdDefaultedAttribute.AttributeLocalName.get -> string!
+CoreXml.DtdInfoset.DtdDefaultedAttribute.AttributeLocalName.init -> void
+CoreXml.DtdInfoset.DtdDefaultedAttribute.AttributeNamespaceUri.get -> string!
+CoreXml.DtdInfoset.DtdDefaultedAttribute.AttributeNamespaceUri.init -> void
+CoreXml.DtdInfoset.DtdDefaultedAttribute.Deconstruct(out string! ElementPath, out string! ElementLocalName, out string! ElementNamespaceUri, out string! AttributeLocalName, out string! AttributeNamespaceUri, out string! Value) -> void
+CoreXml.DtdInfoset.DtdDefaultedAttribute.DtdDefaultedAttribute(string! ElementPath, string! ElementLocalName, string! ElementNamespaceUri, string! AttributeLocalName, string! AttributeNamespaceUri, string! Value) -> void
+CoreXml.DtdInfoset.DtdDefaultedAttribute.ElementLocalName.get -> string!
+CoreXml.DtdInfoset.DtdDefaultedAttribute.ElementLocalName.init -> void
+CoreXml.DtdInfoset.DtdDefaultedAttribute.ElementNamespaceUri.get -> string!
+CoreXml.DtdInfoset.DtdDefaultedAttribute.ElementNamespaceUri.init -> void
+CoreXml.DtdInfoset.DtdDefaultedAttribute.ElementPath.get -> string!
+CoreXml.DtdInfoset.DtdDefaultedAttribute.ElementPath.init -> void
+CoreXml.DtdInfoset.DtdDefaultedAttribute.Equals(CoreXml.DtdInfoset.DtdDefaultedAttribute? other) -> bool
+override CoreXml.DtdInfoset.DtdDefaultedAttribute.Equals(object? obj) -> bool
+override CoreXml.DtdInfoset.DtdDefaultedAttribute.GetHashCode() -> int
+override CoreXml.DtdInfoset.DtdDefaultedAttribute.ToString() -> string!
+CoreXml.DtdInfoset.DtdDefaultedAttribute.Value.get -> string!
+CoreXml.DtdInfoset.DtdDefaultedAttribute.Value.init -> void
+static CoreXml.DtdInfoset.DtdDefaultedAttribute.operator !=(CoreXml.DtdInfoset.DtdDefaultedAttribute? left, CoreXml.DtdInfoset.DtdDefaultedAttribute? right) -> bool
+static CoreXml.DtdInfoset.DtdDefaultedAttribute.operator ==(CoreXml.DtdInfoset.DtdDefaultedAttribute? left, CoreXml.DtdInfoset.DtdDefaultedAttribute? right) -> bool
+CoreXml.DtdInfoset.DtdInfosetDocument
+CoreXml.DtdInfoset.DtdInfosetDocument.DefaultedAttributes.get -> System.Collections.Generic.IReadOnlyList<CoreXml.DtdInfoset.DtdDefaultedAttribute!>!
+CoreXml.DtdInfoset.DtdInfosetDocument.Dispose() -> void
+CoreXml.DtdInfoset.DtdInfosetDocument.Document.get -> CoreXml.Dom.XmlDocument!
+CoreXml.DtdInfoset.DtdInfosetDocument.DtdMetadata.get -> CoreXml.XmlDtdMetadata?
+CoreXml.DtdInfoset.DtdInfosetDocument.Notations.get -> System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.XmlDtdNotation!>!
+CoreXml.DtdInfoset.DtdInfosetDocument.TryGetNotation(string! name, out CoreXml.XmlDtdNotation? notation) -> bool
+CoreXml.DtdInfoset.DtdInfosetDocument.TryGetUnparsedEntity(string! name, out CoreXml.XmlDtdUnparsedEntity? entity) -> bool
+CoreXml.DtdInfoset.DtdInfosetDocument.UnparsedEntities.get -> System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.XmlDtdUnparsedEntity!>!
+CoreXml.DtdInfoset.DtdInfosetDocument.Utf8Bytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.DtdInfoset.DtdInfosetOptions
+CoreXml.DtdInfoset.DtdInfosetOptions.AllowInternalSubset.get -> bool
+CoreXml.DtdInfoset.DtdInfosetOptions.AllowInternalSubset.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.AllowLatin1AndWindows1252.get -> bool
+CoreXml.DtdInfoset.DtdInfosetOptions.AllowLatin1AndWindows1252.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.BaseUri.get -> string!
+CoreXml.DtdInfoset.DtdInfosetOptions.BaseUri.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.DtdInfosetOptions() -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.ExternalDtdLimits.get -> CoreXml.XmlExternalDtdLimits!
+CoreXml.DtdInfoset.DtdInfosetOptions.ExternalDtdLimits.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.ExternalDtdResolver.get -> CoreXml.IXmlExternalResourceResolver?
+CoreXml.DtdInfoset.DtdInfosetOptions.ExternalDtdResolver.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.IncludeDefaultAttributes.get -> bool
+CoreXml.DtdInfoset.DtdInfosetOptions.IncludeDefaultAttributes.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxCharactersFromEntities.get -> long
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxCharactersFromEntities.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxCharactersInDocument.get -> long
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxCharactersInDocument.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxDepth.get -> int
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxDepth.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxOutputBytes.get -> int
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxOutputBytes.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxRecordedDefaultAttributes.get -> int
+CoreXml.DtdInfoset.DtdInfosetOptions.MaxRecordedDefaultAttributes.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.NamedEntityTable.get -> CoreXml.DtdInfoset.DtdNamedEntityTable?
+CoreXml.DtdInfoset.DtdInfosetOptions.NamedEntityTable.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.XmlEdition.get -> CoreXml.Xml10Edition
+CoreXml.DtdInfoset.DtdInfosetOptions.XmlEdition.init -> void
+CoreXml.DtdInfoset.DtdInfosetOptions.XmlVersion.get -> CoreXml.XmlVersion
+CoreXml.DtdInfoset.DtdInfosetOptions.XmlVersion.init -> void
+CoreXml.DtdInfoset.DtdInfosetReader
+static CoreXml.DtdInfoset.DtdInfosetReader.CreateReader(System.IO.Stream! stream, CoreXml.DtdInfoset.DtdInfosetOptions! options) -> CoreXml.CoreXmlReader!
+static CoreXml.DtdInfoset.DtdInfosetReader.CreateReader(System.IO.TextReader! reader, CoreXml.DtdInfoset.DtdInfosetOptions! options) -> CoreXml.CoreXmlReader!
+static CoreXml.DtdInfoset.DtdInfosetReader.Parse(System.IO.Stream! stream, CoreXml.DtdInfoset.DtdInfosetOptions! options) -> CoreXml.DtdInfoset.DtdInfosetDocument!
+static CoreXml.DtdInfoset.DtdInfosetReader.Parse(string! xml, CoreXml.DtdInfoset.DtdInfosetOptions! options) -> CoreXml.DtdInfoset.DtdInfosetDocument!
+static CoreXml.DtdInfoset.DtdInfosetReader.Parse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.DtdInfoset.DtdInfosetOptions! options) -> CoreXml.DtdInfoset.DtdInfosetDocument!
+static CoreXml.DtdInfoset.DtdInfosetReader.ParseAsync(System.IO.Stream! stream, CoreXml.DtdInfoset.DtdInfosetOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.DtdInfoset.DtdInfosetDocument!>
+CoreXml.DtdInfoset.DtdNamedEntityTable
+CoreXml.DtdInfoset.DtdNamedEntityTable.Count.get -> int
+static CoreXml.DtdInfoset.DtdNamedEntityTable.Create(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>! entities, int maxEntries = 4096) -> CoreXml.DtdInfoset.DtdNamedEntityTable!
+static CoreXml.DtdInfoset.DtdNamedEntityTable.Empty.get -> CoreXml.DtdInfoset.DtdNamedEntityTable!
+CoreXml.DtdInfoset.DtdNamedEntityTable.Entities.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+static CoreXml.DtdInfoset.DtdNamedEntityTable.MathMlAndJats.get -> CoreXml.DtdInfoset.DtdNamedEntityTable!
+CoreXml.DtdInfoset.DtdNamedEntityTable.TryGetValue(string! name, out string? value) -> bool

@@ -63,22 +63,26 @@ public sealed class DocumentationAndReleaseTrackingTests
         return descriptors;
     }
 
-    private static Dictionary<string, (string Category, string Severity)> ParseAnalyzerReleases(string releasesPath)
+    private static Dictionary<string, (string Category, string Severity)> ParseAnalyzerReleases(params string[] releasePaths)
     {
         var entries = new Dictionary<string, (string Category, string Severity)>(StringComparer.Ordinal);
-        foreach (string line in File.ReadAllLines(releasesPath))
+        foreach (string releasesPath in releasePaths)
         {
-            Match match = Regex.Match(
-                line,
-                @"^(?<id>CXML\d{4})\s*\|\s*(?<category>[^|]+?)\s*\|\s*(?<severity>[^|]+?)\s*\|\s*.+?\s*$",
-                RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
-                TimeSpan.FromSeconds(1));
-            if (match.Success)
+            string fileName = Path.GetFileName(releasesPath);
+            foreach (string line in File.ReadAllLines(releasesPath))
             {
-                string id = match.Groups["id"].Value;
-                string category = match.Groups["category"].Value;
-                string severity = match.Groups["severity"].Value;
-                Assert.True(entries.TryAdd(id, (category, severity)), $"Duplicate rule {id} in AnalyzerReleases.Unshipped.md.");
+                Match match = Regex.Match(
+                    line,
+                    @"^(?<id>CXML\d{4})\s*\|\s*(?<category>[^|]+?)\s*\|\s*(?<severity>[^|]+?)\s*\|\s*.+?\s*$",
+                    RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
+                    TimeSpan.FromSeconds(1));
+                if (match.Success)
+                {
+                    string id = match.Groups["id"].Value;
+                    string category = match.Groups["category"].Value;
+                    string severity = match.Groups["severity"].Value;
+                    Assert.True(entries.TryAdd(id, (category, severity)), $"Duplicate rule {id} in {fileName}.");
+                }
             }
         }
 
@@ -89,16 +93,18 @@ public sealed class DocumentationAndReleaseTrackingTests
     public void AllAnalyzerRules_MatchReleaseTracking_HelpLinkUri_AndMarkdownDocs()
     {
         string repoRoot = FindRepoRoot();
-        string releasesPath = Path.Combine(repoRoot, "src", "CoreXml.Analyzers", "AnalyzerReleases.Unshipped.md");
+        string shippedReleasesPath = Path.Combine(repoRoot, "src", "CoreXml.Analyzers", "AnalyzerReleases.Shipped.md");
+        string unshippedReleasesPath = Path.Combine(repoRoot, "src", "CoreXml.Analyzers", "AnalyzerReleases.Unshipped.md");
         string docsDir = Path.Combine(repoRoot, "docs", "analyzers");
         string indexPath = Path.Combine(docsDir, "README.md");
 
-        Assert.True(File.Exists(releasesPath), $"Missing {releasesPath}");
+        Assert.True(File.Exists(shippedReleasesPath), $"Missing {shippedReleasesPath}");
+        Assert.True(File.Exists(unshippedReleasesPath), $"Missing {unshippedReleasesPath}");
         Assert.True(Directory.Exists(docsDir), $"Missing {docsDir}");
         Assert.True(File.Exists(indexPath), $"Missing {indexPath}");
 
         Dictionary<string, DiagnosticDescriptor> descriptors = LoadAllAnalyzerDescriptors();
-        Dictionary<string, (string Category, string Severity)> tracked = ParseAnalyzerReleases(releasesPath);
+        Dictionary<string, (string Category, string Severity)> tracked = ParseAnalyzerReleases(shippedReleasesPath, unshippedReleasesPath);
         string indexContent = File.ReadAllText(indexPath);
 
         Assert.NotEmpty(descriptors);
@@ -110,7 +116,7 @@ public sealed class DocumentationAndReleaseTrackingTests
             string expectedHelpLink = $"{ExpectedHelpLinkPrefix}{id}.md";
             Assert.Equal(expectedHelpLink, descriptor.HelpLinkUri);
 
-            // 2. Category and DefaultSeverity match AnalyzerReleases.Unshipped.md
+            // 2. Category and DefaultSeverity match AnalyzerReleases.Shipped.md / AnalyzerReleases.Unshipped.md
             (string trackedCategory, string trackedSeverity) = tracked[id];
             Assert.Equal(trackedCategory, descriptor.Category);
             Assert.Equal(trackedSeverity, descriptor.IsEnabledByDefault ? descriptor.DefaultSeverity.ToString() : "Disabled");

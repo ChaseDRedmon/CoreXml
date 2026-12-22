@@ -1,1 +1,319 @@
 #nullable enable
+CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver
+CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver.Add(string! uri, System.ReadOnlyMemory<byte> utf8Xml) -> CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver!
+CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver.Add(string! uri, CoreXml.Dom.XmlDocument! document) -> CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver!
+CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver.Add(string! uri, CoreXml.XPath.XmlXPathDocument! document) -> CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver!
+CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver.Add(string! uri, string! xml) -> CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver!
+CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver.DictionaryXmlXPath2DocumentResolver() -> void
+CoreXml.XPath2.DictionaryXmlXPath2DocumentResolver.ResolveDocument(string! uri, string? baseUri) -> CoreXml.XPath.XmlXPathDocument?
+CoreXml.XPath2.IXmlXPath2DocumentResolver
+CoreXml.XPath2.IXmlXPath2DocumentResolver.ResolveDocument(string! uri, string? baseUri) -> CoreXml.XPath.XmlXPathDocument?
+CoreXml.XPath2.IXmlXPath2FunctionResolver
+CoreXml.XPath2.IXmlXPath2FunctionResolver.TryInvokeFunction(string! namespaceUri, string! localName, System.Collections.Generic.IReadOnlyList<CoreXml.XPath2.XdmSequence>! arguments, CoreXml.XPath.XmlXPathNode contextNode, out CoreXml.XPath2.XdmSequence result) -> bool
+CoreXml.XPath2.IXmlXPath2VariableResolver
+CoreXml.XPath2.IXmlXPath2VariableResolver.TryResolveVariable(string! namespaceUri, string! localName, out CoreXml.XPath2.XdmSequence value) -> bool
+CoreXml.XPath2.SchematronXPath2Extensions
+static CoreXml.XPath2.SchematronXPath2Extensions.UseXPath2(this CoreXml.Schematron.SchematronCompilationOptions! options, CoreXml.XPath2.XmlXPath2Options? xpath2Options = null, CoreXml.XPath2.IXmlXPath2DocumentResolver? documentResolver = null) -> CoreXml.Schematron.SchematronCompilationOptions!
+CoreXml.XPath2.XPath2SchematronQueryBinding
+CoreXml.XPath2.XPath2SchematronQueryBinding.Compile(string! expression, CoreXml.XPath.XmlNamespaceContext! namespaces, CoreXml.XPath.XmlXPathOptions! options, string! site) -> CoreXml.Schematron.ISchematronCompiledExpression!
+CoreXml.XPath2.XPath2SchematronQueryBinding.CompileContextPattern(string! contextPattern, CoreXml.XPath.XmlNamespaceContext! namespaces, CoreXml.XPath.XmlXPathOptions! options) -> CoreXml.Schematron.ISchematronCompiledExpression!
+CoreXml.XPath2.XPath2SchematronQueryBinding.CreateRootScope(CoreXml.XPath.XmlXPathDocument! document, CoreXml.Schematron.SchematronValidationOptions! options, CoreXml.XPath.XmlXPathExecutionBudget! budget) -> CoreXml.Schematron.ISchematronQueryScope!
+CoreXml.XPath2.XPath2SchematronQueryBinding.SupportsQueryBinding(string! queryBinding) -> bool
+CoreXml.XPath2.XPath2SchematronQueryBinding.XPath2SchematronQueryBinding(CoreXml.XPath2.XmlXPath2Options? options = null, CoreXml.XPath2.IXmlXPath2DocumentResolver? documentResolver = null) -> void
+CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.AnyUri = 15 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.Boolean = 3 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.Date = 8 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.DateTime = 9 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.DayTimeDuration = 13 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.Decimal = 4 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.Double = 6 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.Duration = 11 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.Float = 7 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.Integer = 5 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.QName = 14 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.String = 2 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.Time = 10 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.UntypedAtomic = 1 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmAtomicType.YearMonthDuration = 12 -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmDate
+CoreXml.XPath2.XdmDate.Add(CoreXml.XPath2.XdmDuration duration) -> CoreXml.XPath2.XdmDate
+CoreXml.XPath2.XdmDate.AdjustTimezone(System.TimeSpan? timezone) -> CoreXml.XPath2.XdmDate
+CoreXml.XPath2.XdmDate.CompareTo(CoreXml.XPath2.XdmDate other) -> int
+CoreXml.XPath2.XdmDate.CompareTo(CoreXml.XPath2.XdmDate other, System.TimeSpan implicitTimezone) -> int
+CoreXml.XPath2.XdmDate.Day.get -> int
+CoreXml.XPath2.XdmDate.Equals(CoreXml.XPath2.XdmDate other) -> bool
+CoreXml.XPath2.XdmDate.Month.get -> int
+CoreXml.XPath2.XdmDate.Subtract(CoreXml.XPath2.XdmDate other, System.TimeSpan? implicitTimezone = null) -> CoreXml.XPath2.XdmDuration
+CoreXml.XPath2.XdmDate.Subtract(CoreXml.XPath2.XdmDuration duration) -> CoreXml.XPath2.XdmDate
+CoreXml.XPath2.XdmDate.TimezoneOffset.get -> System.TimeSpan?
+CoreXml.XPath2.XdmDate.ValueEquals(CoreXml.XPath2.XdmDate other, System.TimeSpan implicitTimezone) -> bool
+CoreXml.XPath2.XdmDate.XdmDate() -> void
+CoreXml.XPath2.XdmDate.XdmDate(int year, int month, int day, System.TimeSpan? timezoneOffset = null) -> void
+CoreXml.XPath2.XdmDate.Year.get -> int
+override CoreXml.XPath2.XdmDate.Equals(object? obj) -> bool
+override CoreXml.XPath2.XdmDate.GetHashCode() -> int
+override CoreXml.XPath2.XdmDate.ToString() -> string!
+static CoreXml.XPath2.XdmDate.Parse(string! text) -> CoreXml.XPath2.XdmDate
+static CoreXml.XPath2.XdmDate.TryParse(System.ReadOnlySpan<char> text, out CoreXml.XPath2.XdmDate result) -> bool
+static CoreXml.XPath2.XdmDate.operator !=(CoreXml.XPath2.XdmDate left, CoreXml.XPath2.XdmDate right) -> bool
+static CoreXml.XPath2.XdmDate.operator +(CoreXml.XPath2.XdmDate left, CoreXml.XPath2.XdmDuration right) -> CoreXml.XPath2.XdmDate
+static CoreXml.XPath2.XdmDate.operator -(CoreXml.XPath2.XdmDate left, CoreXml.XPath2.XdmDate right) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDate.operator -(CoreXml.XPath2.XdmDate left, CoreXml.XPath2.XdmDuration right) -> CoreXml.XPath2.XdmDate
+static CoreXml.XPath2.XdmDate.operator <(CoreXml.XPath2.XdmDate left, CoreXml.XPath2.XdmDate right) -> bool
+static CoreXml.XPath2.XdmDate.operator <=(CoreXml.XPath2.XdmDate left, CoreXml.XPath2.XdmDate right) -> bool
+static CoreXml.XPath2.XdmDate.operator ==(CoreXml.XPath2.XdmDate left, CoreXml.XPath2.XdmDate right) -> bool
+static CoreXml.XPath2.XdmDate.operator >(CoreXml.XPath2.XdmDate left, CoreXml.XPath2.XdmDate right) -> bool
+static CoreXml.XPath2.XdmDate.operator >=(CoreXml.XPath2.XdmDate left, CoreXml.XPath2.XdmDate right) -> bool
+CoreXml.XPath2.XdmDateTime
+CoreXml.XPath2.XdmDateTime.Add(CoreXml.XPath2.XdmDuration duration) -> CoreXml.XPath2.XdmDateTime
+CoreXml.XPath2.XdmDateTime.AdjustTimezone(System.TimeSpan? timezone) -> CoreXml.XPath2.XdmDateTime
+CoreXml.XPath2.XdmDateTime.CompareTo(CoreXml.XPath2.XdmDateTime other) -> int
+CoreXml.XPath2.XdmDateTime.CompareTo(CoreXml.XPath2.XdmDateTime other, System.TimeSpan implicitTimezone) -> int
+CoreXml.XPath2.XdmDateTime.Date.get -> CoreXml.XPath2.XdmDate
+CoreXml.XPath2.XdmDateTime.Day.get -> int
+CoreXml.XPath2.XdmDateTime.Equals(CoreXml.XPath2.XdmDateTime other) -> bool
+CoreXml.XPath2.XdmDateTime.Hour.get -> int
+CoreXml.XPath2.XdmDateTime.Minute.get -> int
+CoreXml.XPath2.XdmDateTime.Month.get -> int
+CoreXml.XPath2.XdmDateTime.Second.get -> decimal
+CoreXml.XPath2.XdmDateTime.Subtract(CoreXml.XPath2.XdmDateTime other, System.TimeSpan? implicitTimezone = null) -> CoreXml.XPath2.XdmDuration
+CoreXml.XPath2.XdmDateTime.Subtract(CoreXml.XPath2.XdmDuration duration) -> CoreXml.XPath2.XdmDateTime
+CoreXml.XPath2.XdmDateTime.Time.get -> CoreXml.XPath2.XdmTime
+CoreXml.XPath2.XdmDateTime.TimezoneOffset.get -> System.TimeSpan?
+CoreXml.XPath2.XdmDateTime.ValueEquals(CoreXml.XPath2.XdmDateTime other, System.TimeSpan implicitTimezone) -> bool
+CoreXml.XPath2.XdmDateTime.XdmDateTime() -> void
+CoreXml.XPath2.XdmDateTime.XdmDateTime(int year, int month, int day, int hour, int minute, decimal second, System.TimeSpan? timezoneOffset = null) -> void
+CoreXml.XPath2.XdmDateTime.Year.get -> int
+override CoreXml.XPath2.XdmDateTime.Equals(object? obj) -> bool
+override CoreXml.XPath2.XdmDateTime.GetHashCode() -> int
+override CoreXml.XPath2.XdmDateTime.ToString() -> string!
+static CoreXml.XPath2.XdmDateTime.FromDateTimeOffset(System.DateTimeOffset dto) -> CoreXml.XPath2.XdmDateTime
+static CoreXml.XPath2.XdmDateTime.Parse(string! text) -> CoreXml.XPath2.XdmDateTime
+static CoreXml.XPath2.XdmDateTime.TryParse(System.ReadOnlySpan<char> text, out CoreXml.XPath2.XdmDateTime result) -> bool
+static CoreXml.XPath2.XdmDateTime.operator !=(CoreXml.XPath2.XdmDateTime left, CoreXml.XPath2.XdmDateTime right) -> bool
+static CoreXml.XPath2.XdmDateTime.operator +(CoreXml.XPath2.XdmDateTime left, CoreXml.XPath2.XdmDuration right) -> CoreXml.XPath2.XdmDateTime
+static CoreXml.XPath2.XdmDateTime.operator -(CoreXml.XPath2.XdmDateTime left, CoreXml.XPath2.XdmDateTime right) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDateTime.operator -(CoreXml.XPath2.XdmDateTime left, CoreXml.XPath2.XdmDuration right) -> CoreXml.XPath2.XdmDateTime
+static CoreXml.XPath2.XdmDateTime.operator <(CoreXml.XPath2.XdmDateTime left, CoreXml.XPath2.XdmDateTime right) -> bool
+static CoreXml.XPath2.XdmDateTime.operator <=(CoreXml.XPath2.XdmDateTime left, CoreXml.XPath2.XdmDateTime right) -> bool
+static CoreXml.XPath2.XdmDateTime.operator ==(CoreXml.XPath2.XdmDateTime left, CoreXml.XPath2.XdmDateTime right) -> bool
+static CoreXml.XPath2.XdmDateTime.operator >(CoreXml.XPath2.XdmDateTime left, CoreXml.XPath2.XdmDateTime right) -> bool
+static CoreXml.XPath2.XdmDateTime.operator >=(CoreXml.XPath2.XdmDateTime left, CoreXml.XPath2.XdmDateTime right) -> bool
+CoreXml.XPath2.XdmDuration
+CoreXml.XPath2.XdmDuration.CompareTo(CoreXml.XPath2.XdmDuration other) -> int
+CoreXml.XPath2.XdmDuration.Days.get -> long
+CoreXml.XPath2.XdmDuration.Equals(CoreXml.XPath2.XdmDuration other) -> bool
+CoreXml.XPath2.XdmDuration.Hours.get -> int
+CoreXml.XPath2.XdmDuration.Kind.get -> CoreXml.XPath2.XdmAtomicType
+CoreXml.XPath2.XdmDuration.Minutes.get -> int
+CoreXml.XPath2.XdmDuration.Months.get -> int
+CoreXml.XPath2.XdmDuration.Seconds.get -> decimal
+CoreXml.XPath2.XdmDuration.ToDayTimeDuration() -> CoreXml.XPath2.XdmDuration
+CoreXml.XPath2.XdmDuration.ToYearMonthDuration() -> CoreXml.XPath2.XdmDuration
+CoreXml.XPath2.XdmDuration.TotalMonths.get -> long
+CoreXml.XPath2.XdmDuration.TotalSeconds.get -> decimal
+CoreXml.XPath2.XdmDuration.XdmDuration() -> void
+CoreXml.XPath2.XdmDuration.XdmDuration(long totalMonths, decimal totalSeconds, CoreXml.XPath2.XdmAtomicType kind = CoreXml.XPath2.XdmAtomicType.Duration) -> void
+CoreXml.XPath2.XdmDuration.Years.get -> long
+override CoreXml.XPath2.XdmDuration.Equals(object? obj) -> bool
+override CoreXml.XPath2.XdmDuration.GetHashCode() -> int
+override CoreXml.XPath2.XdmDuration.ToString() -> string!
+static CoreXml.XPath2.XdmDuration.FromMonths(long totalMonths) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.FromSeconds(decimal totalSeconds) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.FromTimeSpan(System.TimeSpan span) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.Parse(string! text) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.TryParse(System.ReadOnlySpan<char> text, out CoreXml.XPath2.XdmDuration result) -> bool
+static CoreXml.XPath2.XdmDuration.operator -(CoreXml.XPath2.XdmDuration value) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.operator !=(CoreXml.XPath2.XdmDuration left, CoreXml.XPath2.XdmDuration right) -> bool
+static CoreXml.XPath2.XdmDuration.operator *(CoreXml.XPath2.XdmDuration left, decimal right) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.operator *(CoreXml.XPath2.XdmDuration left, double right) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.operator +(CoreXml.XPath2.XdmDuration left, CoreXml.XPath2.XdmDuration right) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.operator -(CoreXml.XPath2.XdmDuration left, CoreXml.XPath2.XdmDuration right) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.operator /(CoreXml.XPath2.XdmDuration left, decimal right) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmDuration.operator <(CoreXml.XPath2.XdmDuration left, CoreXml.XPath2.XdmDuration right) -> bool
+static CoreXml.XPath2.XdmDuration.operator <=(CoreXml.XPath2.XdmDuration left, CoreXml.XPath2.XdmDuration right) -> bool
+static CoreXml.XPath2.XdmDuration.operator ==(CoreXml.XPath2.XdmDuration left, CoreXml.XPath2.XdmDuration right) -> bool
+static CoreXml.XPath2.XdmDuration.operator >(CoreXml.XPath2.XdmDuration left, CoreXml.XPath2.XdmDuration right) -> bool
+static CoreXml.XPath2.XdmDuration.operator >=(CoreXml.XPath2.XdmDuration left, CoreXml.XPath2.XdmDuration right) -> bool
+CoreXml.XPath2.XdmItem
+CoreXml.XPath2.XdmItem.AsBoolean() -> bool
+CoreXml.XPath2.XdmItem.AsDate() -> CoreXml.XPath2.XdmDate
+CoreXml.XPath2.XdmItem.AsDateTime() -> CoreXml.XPath2.XdmDateTime
+CoreXml.XPath2.XdmItem.AsDecimal() -> decimal
+CoreXml.XPath2.XdmItem.AsDouble() -> double
+CoreXml.XPath2.XdmItem.AsDuration() -> CoreXml.XPath2.XdmDuration
+CoreXml.XPath2.XdmItem.AsFloat() -> float
+CoreXml.XPath2.XdmItem.AsInteger() -> long
+CoreXml.XPath2.XdmItem.AsNode() -> CoreXml.XPath.XmlXPathNode
+CoreXml.XPath2.XdmItem.AsQName() -> CoreXml.XPath2.XdmQName
+CoreXml.XPath2.XdmItem.AsTime() -> CoreXml.XPath2.XdmTime
+CoreXml.XPath2.XdmItem.AtomicType.get -> CoreXml.XPath2.XdmAtomicType?
+CoreXml.XPath2.XdmItem.Atomize() -> CoreXml.XPath2.XdmItem
+CoreXml.XPath2.XdmItem.DeepEquals(CoreXml.XPath2.XdmItem other) -> bool
+CoreXml.XPath2.XdmItem.Equals(CoreXml.XPath2.XdmItem other) -> bool
+CoreXml.XPath2.XdmItem.IsAtomic.get -> bool
+CoreXml.XPath2.XdmItem.IsNode.get -> bool
+CoreXml.XPath2.XdmItem.RawValue.get -> object?
+CoreXml.XPath2.XdmItem.StringValue.get -> string!
+CoreXml.XPath2.XdmItem.XdmItem() -> void
+override CoreXml.XPath2.XdmItem.Equals(object? obj) -> bool
+override CoreXml.XPath2.XdmItem.GetHashCode() -> int
+override CoreXml.XPath2.XdmItem.ToString() -> string!
+static CoreXml.XPath2.XdmItem.FromAnyUri(string! value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromBoolean(bool value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromDate(CoreXml.XPath2.XdmDate value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromDateTime(CoreXml.XPath2.XdmDateTime value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromDecimal(decimal value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromDouble(double value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromDuration(CoreXml.XPath2.XdmDuration value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromFloat(float value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromInteger(long value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromNode(CoreXml.XPath.XmlXPathNode node) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromQName(CoreXml.XPath2.XdmQName value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromString(string! value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromTime(CoreXml.XPath2.XdmTime value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.FromUntypedAtomic(string! value) -> CoreXml.XPath2.XdmItem
+static CoreXml.XPath2.XdmItem.operator !=(CoreXml.XPath2.XdmItem left, CoreXml.XPath2.XdmItem right) -> bool
+static CoreXml.XPath2.XdmItem.operator ==(CoreXml.XPath2.XdmItem left, CoreXml.XPath2.XdmItem right) -> bool
+CoreXml.XPath2.XdmQName
+CoreXml.XPath2.XdmQName.Equals(CoreXml.XPath2.XdmQName other) -> bool
+CoreXml.XPath2.XdmQName.LocalName.get -> string!
+CoreXml.XPath2.XdmQName.NamespaceUri.get -> string!
+CoreXml.XPath2.XdmQName.Prefix.get -> string!
+CoreXml.XPath2.XdmQName.XdmQName() -> void
+CoreXml.XPath2.XdmQName.XdmQName(string! localName, string! namespaceUri = "", string! prefix = "") -> void
+override CoreXml.XPath2.XdmQName.Equals(object? obj) -> bool
+override CoreXml.XPath2.XdmQName.GetHashCode() -> int
+override CoreXml.XPath2.XdmQName.ToString() -> string!
+static CoreXml.XPath2.XdmQName.operator !=(CoreXml.XPath2.XdmQName left, CoreXml.XPath2.XdmQName right) -> bool
+static CoreXml.XPath2.XdmQName.operator ==(CoreXml.XPath2.XdmQName left, CoreXml.XPath2.XdmQName right) -> bool
+CoreXml.XPath2.XdmSequence
+CoreXml.XPath2.XdmSequence.AsNodes() -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+CoreXml.XPath2.XdmSequence.Atomize() -> CoreXml.XPath2.XdmSequence
+CoreXml.XPath2.XdmSequence.Count.get -> int
+CoreXml.XPath2.XdmSequence.EffectiveBooleanValue() -> bool
+static CoreXml.XPath2.XdmSequence.Empty.get -> CoreXml.XPath2.XdmSequence
+CoreXml.XPath2.XdmSequence.Equals(CoreXml.XPath2.XdmSequence other) -> bool
+CoreXml.XPath2.XdmSequence.GetEnumerator() -> CoreXml.XPath2.XdmSequence.Enumerator
+CoreXml.XPath2.XdmSequence.IsEmpty.get -> bool
+CoreXml.XPath2.XdmSequence.XdmSequence() -> void
+CoreXml.XPath2.XdmSequence.this[int index].get -> CoreXml.XPath2.XdmItem
+override CoreXml.XPath2.XdmSequence.Equals(object? obj) -> bool
+override CoreXml.XPath2.XdmSequence.GetHashCode() -> int
+static CoreXml.XPath2.XdmSequence.Create(System.Collections.Generic.IEnumerable<CoreXml.XPath2.XdmItem>! items) -> CoreXml.XPath2.XdmSequence
+static CoreXml.XPath2.XdmSequence.Create(System.ReadOnlySpan<CoreXml.XPath2.XdmItem> items) -> CoreXml.XPath2.XdmSequence
+static CoreXml.XPath2.XdmSequence.FromNodes(System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>! nodes) -> CoreXml.XPath2.XdmSequence
+static CoreXml.XPath2.XdmSequence.Singleton(CoreXml.XPath2.XdmItem item) -> CoreXml.XPath2.XdmSequence
+static CoreXml.XPath2.XdmSequence.operator !=(CoreXml.XPath2.XdmSequence left, CoreXml.XPath2.XdmSequence right) -> bool
+static CoreXml.XPath2.XdmSequence.operator ==(CoreXml.XPath2.XdmSequence left, CoreXml.XPath2.XdmSequence right) -> bool
+CoreXml.XPath2.XdmSequence.Enumerator
+CoreXml.XPath2.XdmSequence.Enumerator.Current.get -> CoreXml.XPath2.XdmItem
+CoreXml.XPath2.XdmSequence.Enumerator.Dispose() -> void
+CoreXml.XPath2.XdmSequence.Enumerator.Enumerator() -> void
+CoreXml.XPath2.XdmSequence.Enumerator.MoveNext() -> bool
+CoreXml.XPath2.XdmSequence.Enumerator.Reset() -> void
+CoreXml.XPath2.XdmTime
+CoreXml.XPath2.XdmTime.Add(CoreXml.XPath2.XdmDuration duration) -> CoreXml.XPath2.XdmTime
+CoreXml.XPath2.XdmTime.AdjustTimezone(System.TimeSpan? timezone) -> CoreXml.XPath2.XdmTime
+CoreXml.XPath2.XdmTime.CompareTo(CoreXml.XPath2.XdmTime other) -> int
+CoreXml.XPath2.XdmTime.CompareTo(CoreXml.XPath2.XdmTime other, System.TimeSpan implicitTimezone) -> int
+CoreXml.XPath2.XdmTime.Equals(CoreXml.XPath2.XdmTime other) -> bool
+CoreXml.XPath2.XdmTime.Hour.get -> int
+CoreXml.XPath2.XdmTime.Minute.get -> int
+CoreXml.XPath2.XdmTime.Second.get -> decimal
+CoreXml.XPath2.XdmTime.Subtract(CoreXml.XPath2.XdmDuration duration) -> CoreXml.XPath2.XdmTime
+CoreXml.XPath2.XdmTime.Subtract(CoreXml.XPath2.XdmTime other, System.TimeSpan? implicitTimezone = null) -> CoreXml.XPath2.XdmDuration
+CoreXml.XPath2.XdmTime.TimezoneOffset.get -> System.TimeSpan?
+CoreXml.XPath2.XdmTime.ValueEquals(CoreXml.XPath2.XdmTime other, System.TimeSpan implicitTimezone) -> bool
+CoreXml.XPath2.XdmTime.XdmTime() -> void
+CoreXml.XPath2.XdmTime.XdmTime(int hour, int minute, decimal second, System.TimeSpan? timezoneOffset = null) -> void
+override CoreXml.XPath2.XdmTime.Equals(object? obj) -> bool
+override CoreXml.XPath2.XdmTime.GetHashCode() -> int
+override CoreXml.XPath2.XdmTime.ToString() -> string!
+static CoreXml.XPath2.XdmTime.Parse(string! text) -> CoreXml.XPath2.XdmTime
+static CoreXml.XPath2.XdmTime.TryParse(System.ReadOnlySpan<char> text, out CoreXml.XPath2.XdmTime result) -> bool
+static CoreXml.XPath2.XdmTime.operator !=(CoreXml.XPath2.XdmTime left, CoreXml.XPath2.XdmTime right) -> bool
+static CoreXml.XPath2.XdmTime.operator +(CoreXml.XPath2.XdmTime left, CoreXml.XPath2.XdmDuration right) -> CoreXml.XPath2.XdmTime
+static CoreXml.XPath2.XdmTime.operator -(CoreXml.XPath2.XdmTime left, CoreXml.XPath2.XdmDuration right) -> CoreXml.XPath2.XdmTime
+static CoreXml.XPath2.XdmTime.operator -(CoreXml.XPath2.XdmTime left, CoreXml.XPath2.XdmTime right) -> CoreXml.XPath2.XdmDuration
+static CoreXml.XPath2.XdmTime.operator <(CoreXml.XPath2.XdmTime left, CoreXml.XPath2.XdmTime right) -> bool
+static CoreXml.XPath2.XdmTime.operator <=(CoreXml.XPath2.XdmTime left, CoreXml.XPath2.XdmTime right) -> bool
+static CoreXml.XPath2.XdmTime.operator ==(CoreXml.XPath2.XdmTime left, CoreXml.XPath2.XdmTime right) -> bool
+static CoreXml.XPath2.XdmTime.operator >(CoreXml.XPath2.XdmTime left, CoreXml.XPath2.XdmTime right) -> bool
+static CoreXml.XPath2.XdmTime.operator >=(CoreXml.XPath2.XdmTime left, CoreXml.XPath2.XdmTime right) -> bool
+CoreXml.XPath2.XmlDocumentXPath2Extensions
+static CoreXml.XPath2.XmlDocumentXPath2Extensions.EvaluateXPath2(this CoreXml.Dom.XmlDocument! document, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath2.XmlXPath2Context? context = null) -> CoreXml.XPath2.XdmSequence
+static CoreXml.XPath2.XmlDocumentXPath2Extensions.EvaluateXPath2(this CoreXml.Dom.XmlElementView element, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath2.XmlXPath2Context? context = null) -> CoreXml.XPath2.XdmSequence
+static CoreXml.XPath2.XmlDocumentXPath2Extensions.SelectNodesXPath2(this CoreXml.Dom.XmlDocument! document, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath2.XmlXPath2Context? context = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+static CoreXml.XPath2.XmlDocumentXPath2Extensions.SelectNodesXPath2(this CoreXml.Dom.XmlElementView element, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath2.XmlXPath2Context? context = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+static CoreXml.XPath2.XmlDocumentXPath2Extensions.SelectSingleNodeXPath2(this CoreXml.Dom.XmlDocument! document, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath2.XmlXPath2Context? context = null) -> CoreXml.XPath.XmlXPathNode?
+static CoreXml.XPath2.XmlDocumentXPath2Extensions.SelectSingleNodeXPath2(this CoreXml.Dom.XmlElementView element, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath2.XmlXPath2Context? context = null) -> CoreXml.XPath.XmlXPathNode?
+CoreXml.XPath2.XmlXPath2Context
+CoreXml.XPath2.XmlXPath2Context.Budget.get -> CoreXml.XPath.XmlXPathExecutionBudget?
+CoreXml.XPath2.XmlXPath2Context.Budget.init -> void
+CoreXml.XPath2.XmlXPath2Context.CancellationToken.get -> System.Threading.CancellationToken
+CoreXml.XPath2.XmlXPath2Context.CancellationToken.init -> void
+CoreXml.XPath2.XmlXPath2Context.CreateChildScope(CoreXml.XPath.XmlXPathNode? currentNode = null) -> CoreXml.XPath2.XmlXPath2Context!
+CoreXml.XPath2.XmlXPath2Context.CurrentNode.get -> CoreXml.XPath.XmlXPathNode?
+CoreXml.XPath2.XmlXPath2Context.CurrentNode.init -> void
+CoreXml.XPath2.XmlXPath2Context.DocumentResolver.get -> CoreXml.XPath2.IXmlXPath2DocumentResolver?
+CoreXml.XPath2.XmlXPath2Context.DocumentResolver.init -> void
+CoreXml.XPath2.XmlXPath2Context.FunctionResolver.get -> CoreXml.XPath2.IXmlXPath2FunctionResolver?
+CoreXml.XPath2.XmlXPath2Context.FunctionResolver.init -> void
+CoreXml.XPath2.XmlXPath2Context.ImplicitTimezone.get -> System.TimeSpan
+CoreXml.XPath2.XmlXPath2Context.ImplicitTimezone.init -> void
+CoreXml.XPath2.XmlXPath2Context.Options.get -> CoreXml.XPath2.XmlXPath2Options!
+CoreXml.XPath2.XmlXPath2Context.Options.init -> void
+CoreXml.XPath2.XmlXPath2Context.SetFunction(string! localName, System.Func<System.Collections.Generic.IReadOnlyList<CoreXml.XPath2.XdmSequence>!, CoreXml.XPath.XmlXPathNode, CoreXml.XPath2.XdmSequence>! handler, string! namespaceUri = "") -> CoreXml.XPath2.XmlXPath2Context!
+CoreXml.XPath2.XmlXPath2Context.SetVariable(string! localName, CoreXml.XPath2.XdmSequence value, string! namespaceUri = "") -> CoreXml.XPath2.XmlXPath2Context!
+CoreXml.XPath2.XmlXPath2Context.VariableResolver.get -> CoreXml.XPath2.IXmlXPath2VariableResolver?
+CoreXml.XPath2.XmlXPath2Context.VariableResolver.init -> void
+CoreXml.XPath2.XmlXPath2Context.XmlXPath2Context() -> void
+static CoreXml.XPath2.XmlXPath2Context.Default.get -> CoreXml.XPath2.XmlXPath2Context!
+CoreXml.XPath2.XmlXPath2Expression
+CoreXml.XPath2.XmlXPath2Expression.Evaluate(CoreXml.Dom.XmlDocument! document, CoreXml.XPath2.XmlXPath2Context? context = null) -> CoreXml.XPath2.XdmSequence
+CoreXml.XPath2.XmlXPath2Expression.Evaluate(CoreXml.Dom.XmlElementView contextElement, CoreXml.XPath2.XmlXPath2Context? context = null) -> CoreXml.XPath2.XdmSequence
+CoreXml.XPath2.XmlXPath2Expression.Evaluate(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath2.XmlXPath2Context? context = null) -> CoreXml.XPath2.XdmSequence
+CoreXml.XPath2.XmlXPath2Expression.EvaluateBoolean(CoreXml.Dom.XmlDocument! document, CoreXml.XPath2.XmlXPath2Context? context = null) -> bool
+CoreXml.XPath2.XmlXPath2Expression.EvaluateBoolean(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath2.XmlXPath2Context? context = null) -> bool
+CoreXml.XPath2.XmlXPath2Expression.EvaluateDecimal(CoreXml.Dom.XmlDocument! document, CoreXml.XPath2.XmlXPath2Context? context = null) -> decimal
+CoreXml.XPath2.XmlXPath2Expression.EvaluateDecimal(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath2.XmlXPath2Context? context = null) -> decimal
+CoreXml.XPath2.XmlXPath2Expression.EvaluateDouble(CoreXml.Dom.XmlDocument! document, CoreXml.XPath2.XmlXPath2Context? context = null) -> double
+CoreXml.XPath2.XmlXPath2Expression.EvaluateDouble(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath2.XmlXPath2Context? context = null) -> double
+CoreXml.XPath2.XmlXPath2Expression.EvaluateNodes(CoreXml.Dom.XmlDocument! document, CoreXml.XPath2.XmlXPath2Context? context = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+CoreXml.XPath2.XmlXPath2Expression.EvaluateNodes(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath2.XmlXPath2Context? context = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+CoreXml.XPath2.XmlXPath2Expression.EvaluateString(CoreXml.Dom.XmlDocument! document, CoreXml.XPath2.XmlXPath2Context? context = null) -> string!
+CoreXml.XPath2.XmlXPath2Expression.EvaluateString(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath2.XmlXPath2Context? context = null) -> string!
+CoreXml.XPath2.XmlXPath2Expression.Expression.get -> string!
+static CoreXml.XPath2.XmlXPath2Expression.Compile(string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath2.XmlXPath2Options? options = null) -> CoreXml.XPath2.XmlXPath2Expression!
+CoreXml.XPath2.XmlXPath2Options
+CoreXml.XPath2.XmlXPath2Options.<Clone>$() -> CoreXml.XPath2.XmlXPath2Options!
+static CoreXml.XPath2.XmlXPath2Options.Default.get -> CoreXml.XPath2.XmlXPath2Options!
+CoreXml.XPath2.XmlXPath2Options.EnableXPath3Subset.get -> bool
+CoreXml.XPath2.XmlXPath2Options.EnableXPath3Subset.init -> void
+CoreXml.XPath2.XmlXPath2Options.Equals(CoreXml.XPath2.XmlXPath2Options? other) -> bool
+override CoreXml.XPath2.XmlXPath2Options.Equals(object? obj) -> bool
+override CoreXml.XPath2.XmlXPath2Options.GetHashCode() -> int
+CoreXml.XPath2.XmlXPath2Options.MaxAstDepth.get -> int
+CoreXml.XPath2.XmlXPath2Options.MaxAstDepth.init -> void
+CoreXml.XPath2.XmlXPath2Options.MaxExpressionLength.get -> int
+CoreXml.XPath2.XmlXPath2Options.MaxExpressionLength.init -> void
+CoreXml.XPath2.XmlXPath2Options.MaxRegexPatternLength.get -> int
+CoreXml.XPath2.XmlXPath2Options.MaxRegexPatternLength.init -> void
+CoreXml.XPath2.XmlXPath2Options.MaxSequenceLength.get -> int
+CoreXml.XPath2.XmlXPath2Options.MaxSequenceLength.init -> void
+CoreXml.XPath2.XmlXPath2Options.MaxStringLength.get -> int
+CoreXml.XPath2.XmlXPath2Options.MaxStringLength.init -> void
+CoreXml.XPath2.XmlXPath2Options.MaxEvaluationDepth.get -> int
+CoreXml.XPath2.XmlXPath2Options.MaxEvaluationDepth.init -> void
+CoreXml.XPath2.XmlXPath2Options.MaxEvaluationSteps.get -> int
+CoreXml.XPath2.XmlXPath2Options.MaxEvaluationSteps.init -> void
+CoreXml.XPath2.XmlXPath2Options.MaxTotalStringChars.get -> long
+CoreXml.XPath2.XmlXPath2Options.MaxTotalStringChars.init -> void
+CoreXml.XPath2.XmlXPath2Options.RegexMatchTimeout.get -> System.TimeSpan
+CoreXml.XPath2.XmlXPath2Options.RegexMatchTimeout.init -> void
+override CoreXml.XPath2.XmlXPath2Options.ToString() -> string!
+CoreXml.XPath2.XmlXPath2Options.XmlXPath2Options() -> void
+static CoreXml.XPath2.XmlXPath2Options.operator !=(CoreXml.XPath2.XmlXPath2Options? left, CoreXml.XPath2.XmlXPath2Options? right) -> bool
+static CoreXml.XPath2.XmlXPath2Options.operator ==(CoreXml.XPath2.XmlXPath2Options? left, CoreXml.XPath2.XmlXPath2Options? right) -> bool

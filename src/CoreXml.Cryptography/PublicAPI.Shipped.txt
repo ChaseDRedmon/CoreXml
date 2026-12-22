@@ -1,1 +1,1001 @@
 #nullable enable
+CoreXml.Cryptography.IXmlSignerTrustPolicy
+CoreXml.Cryptography.IXmlSignerTrustPolicy.EvaluateSigner(System.Security.Cryptography.X509Certificates.X509Certificate2! verifiedCertificate, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm, int minimumRsaKeySizeBits) -> CoreXml.Cryptography.XmlTrustDecision!
+CoreXml.Cryptography.IXmlSignerTrustPolicy.ResolveCandidateCertificates(CoreXml.Cryptography.XmlSignerHint! untrustedHint) -> System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>!
+CoreXml.Cryptography.PinnedCertificateTrustPolicy
+CoreXml.Cryptography.PinnedCertificateTrustPolicy.ClockSkew.get -> System.TimeSpan
+CoreXml.Cryptography.PinnedCertificateTrustPolicy.EvaluateSigner(System.Security.Cryptography.X509Certificates.X509Certificate2! verifiedCertificate, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm, int minimumRsaKeySizeBits) -> CoreXml.Cryptography.XmlTrustDecision!
+CoreXml.Cryptography.PinnedCertificateTrustPolicy.PinnedCertificateTrustPolicy(System.Collections.Generic.IEnumerable<System.Security.Cryptography.X509Certificates.X509Certificate2!>! trustedCertificates, System.TimeProvider? timeProvider = null, System.TimeSpan? clockSkew = null, bool enforceValidityWindow = true, bool requireDigitalSignatureKeyUsage = false) -> void
+CoreXml.Cryptography.PinnedCertificateTrustPolicy.ResolveCandidateCertificates(CoreXml.Cryptography.XmlSignerHint! untrustedHint) -> System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>!
+CoreXml.Cryptography.PinnedCertificateTrustPolicy.TrustedCertificates.get -> System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>!
+CoreXml.Cryptography.VerifiedXmlSelection
+CoreXml.Cryptography.VerifiedXmlSelection.Deserialize<T>(CoreXml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, CoreXml.XmlSerializerOptions? options = null) -> T?
+CoreXml.Cryptography.VerifiedXmlSelection.Deserialize<T>(CoreXml.Serialization.XmlSerializerContext! context) -> T?
+CoreXml.Cryptography.VerifiedXmlSelection.Deserialize<T>(CoreXml.XmlSerializerOptions? options = null) -> T?
+CoreXml.Cryptography.VerifiedXmlSelection.Dispose() -> void
+CoreXml.Cryptography.VerifiedXmlSelection.OpenVerifiedDocument(CoreXml.Utf8XmlReaderOptions options = default(CoreXml.Utf8XmlReaderOptions)) -> CoreXml.Dom.XmlDocument!
+CoreXml.Cryptography.VerifiedXmlSelection.ProfileName.get -> string!
+CoreXml.Cryptography.VerifiedXmlSelection.Signer.get -> CoreXml.Cryptography.XmlVerifiedSigner!
+CoreXml.Cryptography.VerifiedXmlSelection.TargetId.get -> string?
+CoreXml.Cryptography.VerifiedXmlSelection.TargetName.get -> CoreXml.XmlExpandedName!
+CoreXml.Cryptography.VerifiedXmlSelection.ToUtf8Bytes() -> byte[]!
+CoreXml.Cryptography.VerifiedXmlSelection.TryCopyVerifiedUtf8(System.Span<byte> destination, out int bytesWritten) -> bool
+CoreXml.Cryptography.VerifiedXmlSelection.UnsignedMetadataScope.get -> string!
+CoreXml.Cryptography.VerifiedXmlSelection.VerifiedUtf8Length.get -> int
+CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.Cryptography.XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments = 2 -> CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.Cryptography.XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments = 1 -> CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.Cryptography.XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments = 3 -> CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.Cryptography.XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments = 5 -> CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.Cryptography.XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments = 4 -> CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.Cryptography.XmlContentEncryptionAlgorithm
+CoreXml.Cryptography.XmlContentEncryptionAlgorithm.Aes128Gcm = 2 -> CoreXml.Cryptography.XmlContentEncryptionAlgorithm
+CoreXml.Cryptography.XmlContentEncryptionAlgorithm.Aes256Gcm = 1 -> CoreXml.Cryptography.XmlContentEncryptionAlgorithm
+CoreXml.Cryptography.XmlCryptoProviderCapabilities
+CoreXml.Cryptography.XmlDigestAlgorithm
+CoreXml.Cryptography.XmlDigestAlgorithm.Sha256 = 1 -> CoreXml.Cryptography.XmlDigestAlgorithm
+CoreXml.Cryptography.XmlDigestAlgorithm.Sha384 = 2 -> CoreXml.Cryptography.XmlDigestAlgorithm
+CoreXml.Cryptography.XmlDigestAlgorithm.Sha512 = 3 -> CoreXml.Cryptography.XmlDigestAlgorithm
+CoreXml.Cryptography.XmlDsigXPathFilter
+CoreXml.Cryptography.XmlDsigXPathFilter.Expression.get -> CoreXml.XPath.XmlXPathExpression!
+CoreXml.Cryptography.XmlDsigXPathFilter.Operation.get -> CoreXml.Cryptography.XmlDsigXPathFilterOperation
+CoreXml.Cryptography.XmlDsigXPathFilter.XmlDsigXPathFilter(CoreXml.Cryptography.XmlDsigXPathFilterOperation operation, CoreXml.XPath.XmlXPathExpression! expression) -> void
+CoreXml.Cryptography.XmlDsigXPathFilter.XmlDsigXPathFilter(CoreXml.Cryptography.XmlDsigXPathFilterOperation operation, string! xpathExpression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath.XmlXPathOptions? options = null) -> void
+CoreXml.Cryptography.XmlDsigXPathFilter2Transform
+CoreXml.Cryptography.XmlDsigXPathFilterOperation
+CoreXml.Cryptography.XmlDsigXPathFilterOperation.Intersect = 1 -> CoreXml.Cryptography.XmlDsigXPathFilterOperation
+CoreXml.Cryptography.XmlDsigXPathFilterOperation.Subtract = 2 -> CoreXml.Cryptography.XmlDsigXPathFilterOperation
+CoreXml.Cryptography.XmlDsigXPathFilterOperation.Union = 3 -> CoreXml.Cryptography.XmlDsigXPathFilterOperation
+CoreXml.Cryptography.XmlEncryptionProfile
+CoreXml.Cryptography.XmlEncryptionProfile.AllowContentReplacement.get -> bool
+CoreXml.Cryptography.XmlEncryptionProfile.AllowElementReplacement.get -> bool
+CoreXml.Cryptography.XmlEncryptionProfile.AllowedContentEncryptionAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlContentEncryptionAlgorithm>!
+CoreXml.Cryptography.XmlEncryptionProfile.AllowedKeyManagementAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlKeyManagementAlgorithm>!
+CoreXml.Cryptography.XmlEncryptionProfile.IsContentEncryptionAlgorithmAllowed(string? uri, out CoreXml.Cryptography.XmlContentEncryptionAlgorithm algorithm) -> bool
+CoreXml.Cryptography.XmlEncryptionProfile.IsKeyManagementAlgorithmAllowed(string? uri, string? digestMethodUri, string? mgfUri, out CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+CoreXml.Cryptography.XmlEncryptionProfile.MinimumRsaKeySizeBits.get -> int
+CoreXml.Cryptography.XmlEncryptionProfile.Name.get -> string!
+CoreXml.Cryptography.XmlEncryptionProfile.XmlEncryptionProfile(string! name, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlContentEncryptionAlgorithm>! allowedContentEncryptionAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlKeyManagementAlgorithm>! allowedKeyManagementAlgorithms, int minimumRsaKeySizeBits = 2048, bool allowElementReplacement = true, bool allowContentReplacement = true, bool allowDetachedCipherReference = false) -> void
+CoreXml.Cryptography.XmlIdAttributeRule
+CoreXml.Cryptography.XmlIdAttributeRule.Equals(CoreXml.Cryptography.XmlIdAttributeRule? other) -> bool
+CoreXml.Cryptography.XmlIdAttributeRule.LocalName.get -> string!
+CoreXml.Cryptography.XmlIdAttributeRule.Matches(string! localName, string! namespaceUri) -> bool
+CoreXml.Cryptography.XmlIdAttributeRule.NamespaceUri.get -> string!
+CoreXml.Cryptography.XmlIdAttributeRule.XmlIdAttributeRule(string! localName, string! namespaceUri = "") -> void
+CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256 = 1 -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.XmlSecurityAdmissionGate
+CoreXml.Cryptography.XmlSecurityAdmissionGate.AcquireAsync(System.TimeSpan timeout, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.XmlSecurityAdmissionLease!>
+CoreXml.Cryptography.XmlSecurityAdmissionGate.AcquireImmediate() -> CoreXml.Cryptography.XmlSecurityAdmissionLease!
+CoreXml.Cryptography.XmlSecurityAdmissionGate.AvailableSlots.get -> int
+CoreXml.Cryptography.XmlSecurityAdmissionGate.Dispose() -> void
+CoreXml.Cryptography.XmlSecurityAdmissionGate.MaxConcurrency.get -> int
+CoreXml.Cryptography.XmlSecurityAdmissionGate.XmlSecurityAdmissionGate(int maxConcurrency) -> void
+CoreXml.Cryptography.XmlSecurityAdmissionLease
+CoreXml.Cryptography.XmlSecurityAdmissionLease.Dispose() -> void
+CoreXml.Cryptography.XmlSecurityAlgorithmUris
+CoreXml.Cryptography.XmlSecurityException
+CoreXml.Cryptography.XmlSecurityException.FailureCode.get -> string!
+CoreXml.Cryptography.XmlSecurityException.FailureKind.get -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityException.XmlSecurityException(CoreXml.Cryptography.XmlSecurityFailureKind failureKind, string! failureCode, string! message, System.Exception? innerException = null) -> void
+CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.AmbiguousTarget = 4 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.AuthenticationFailed = 9 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.ConcurrencyLimitExceeded = 10 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.InvalidInput = 1 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.LimitExceeded = 2 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.ProfileMismatch = 3 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.TargetNotFound = 5 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.UnsupportedAlgorithm = 6 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.UnsupportedProvider = 7 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityFailureKind.UntrustedSigner = 8 -> CoreXml.Cryptography.XmlSecurityFailureKind
+CoreXml.Cryptography.XmlSecurityLimits
+CoreXml.Cryptography.XmlSecurityLimits.<Clone>$() -> CoreXml.Cryptography.XmlSecurityLimits!
+CoreXml.Cryptography.XmlSecurityLimits.Equals(CoreXml.Cryptography.XmlSecurityLimits? other) -> bool
+CoreXml.Cryptography.XmlSecurityLimits.MaxAggregateWorkUnits.get -> long
+CoreXml.Cryptography.XmlSecurityLimits.MaxAggregateWorkUnits.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxAttributesPerElement.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxAttributesPerElement.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxCertificatesInKeyInfo.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxCertificatesInKeyInfo.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxDecodedBase64Bytes.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxDecodedBase64Bytes.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxDecodedCharacters.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxDecodedCharacters.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxDepth.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxDepth.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxEncryptedNodes.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxEncryptedNodes.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxExpandedCanonicalBytes.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxExpandedCanonicalBytes.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxIdsInDocument.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxIdsInDocument.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxInputBytes.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxInputBytes.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxNamespaceBindings.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxNamespaceBindings.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxReferences.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxReferences.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxTransformsPerReference.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxTransformsPerReference.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.XmlSecurityLimits() -> void
+CoreXml.Cryptography.XmlSecurityPreflight
+CoreXml.Cryptography.XmlSecurityPreflightResult
+CoreXml.Cryptography.XmlSecurityPreflightResult.AggregateWorkUnits.get -> long
+CoreXml.Cryptography.XmlSecurityPreflightResult.CertificateCount.get -> int
+CoreXml.Cryptography.XmlSecurityPreflightResult.DecodedBase64ByteCount.get -> int
+CoreXml.Cryptography.XmlSecurityPreflightResult.DecodedCharacterCount.get -> int
+CoreXml.Cryptography.XmlSecurityPreflightResult.EncryptedNodeCount.get -> int
+CoreXml.Cryptography.XmlSecurityPreflightResult.IdCount.get -> int
+CoreXml.Cryptography.XmlSecurityPreflightResult.ReferenceCount.get -> int
+CoreXml.Cryptography.XmlSecurityPreflightResult.ReferenceUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Cryptography.XmlSecurityPreflightResult.TargetId.get -> string?
+CoreXml.Cryptography.XmlSecurityPreflightResult.TargetLength.get -> int
+CoreXml.Cryptography.XmlSecurityPreflightResult.TargetName.get -> CoreXml.XmlExpandedName!
+CoreXml.Cryptography.XmlSecurityPreflightResult.TargetStartOffset.get -> int
+CoreXml.Cryptography.XmlSecurityPreflightResult.UntrustedSignerHint.get -> CoreXml.Cryptography.XmlSignerHint!
+CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureAlgorithm.EcdsaSha256 = 4 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureAlgorithm.EcdsaSha384 = 5 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureAlgorithm.EcdsaSha512 = 6 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256 = 1 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha384 = 2 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha512 = 3 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureProfile
+CoreXml.Cryptography.XmlSignatureProfile.AllowMultipleReferences.get -> bool
+CoreXml.Cryptography.XmlSignatureProfile.AllowSameDocumentIdReference.get -> bool
+CoreXml.Cryptography.XmlSignatureProfile.AllowWholeDocumentReference.get -> bool
+CoreXml.Cryptography.XmlSignatureProfile.AllowedCanonicalizationAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlCanonicalizationAlgorithm>!
+CoreXml.Cryptography.XmlSignatureProfile.AllowedDigestAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDigestAlgorithm>!
+CoreXml.Cryptography.XmlSignatureProfile.AllowedSignatureAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlSignatureAlgorithm>!
+CoreXml.Cryptography.XmlSignatureProfile.IdAttributeRule.get -> CoreXml.Cryptography.XmlIdAttributeRule!
+CoreXml.Cryptography.XmlSignatureProfile.IsCanonicalizationAlgorithmAllowed(string? uri, out CoreXml.Cryptography.XmlCanonicalizationAlgorithm algorithm) -> bool
+CoreXml.Cryptography.XmlSignatureProfile.IsDigestAlgorithmAllowed(string? uri, out CoreXml.Cryptography.XmlDigestAlgorithm algorithm) -> bool
+CoreXml.Cryptography.XmlSignatureProfile.IsSignatureAlgorithmAllowed(string? uri, out CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+CoreXml.Cryptography.XmlSignatureProfile.MatchesRequiredTransforms(System.Collections.Generic.IReadOnlyList<string!>! transformUris) -> bool
+CoreXml.Cryptography.XmlSignatureProfile.MinimumRsaKeySizeBits.get -> int
+CoreXml.Cryptography.XmlSignatureProfile.Name.get -> string!
+CoreXml.Cryptography.XmlSignatureProfile.RequiredTransforms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlTransformAlgorithm>!
+CoreXml.Cryptography.XmlSignatureProfile.XmlSignatureProfile(string! name, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlSignatureAlgorithm>! allowedSignatureAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlDigestAlgorithm>! allowedDigestAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlCanonicalizationAlgorithm>! allowedCanonicalizationAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlTransformAlgorithm>! requiredTransforms, CoreXml.Cryptography.XmlIdAttributeRule! idAttributeRule, int minimumRsaKeySizeBits = 2048, bool allowWholeDocumentReference = true, bool allowSameDocumentIdReference = true, bool allowMultipleReferences = false, bool allowDetachedReferences = false, bool allowContentIdReferences = false) -> void
+CoreXml.Cryptography.XmlSignerHint
+CoreXml.Cryptography.XmlSignerHint.IsEmpty.get -> bool
+CoreXml.Cryptography.XmlSignerHint.KeyName.get -> string?
+CoreXml.Cryptography.XmlSignerHint.RawCertificateDer.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlSignerHint.XmlSignerHint(System.ReadOnlyMemory<byte> rawCertificateDer, string? keyName = null) -> void
+CoreXml.Cryptography.XmlTargetSelector
+CoreXml.Cryptography.XmlTargetSelector.ElementName.get -> CoreXml.XmlExpandedName?
+CoreXml.Cryptography.XmlTargetSelector.ExpectedAncestorPath.get -> System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>!
+CoreXml.Cryptography.XmlTargetSelector.IdAttributeRule.get -> CoreXml.Cryptography.XmlIdAttributeRule?
+CoreXml.Cryptography.XmlTargetSelector.IsWholeDocument.get -> bool
+CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlTransformAlgorithm.Base64 = 6 -> CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlTransformAlgorithm.EnvelopedSignature = 1 -> CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlTransformAlgorithm.ExclusiveC14n10WithComments = 3 -> CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlTransformAlgorithm.ExclusiveC14n10WithoutComments = 2 -> CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlTransformAlgorithm.InclusiveC14n10WithoutComments = 4 -> CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlTransformAlgorithm.InclusiveC14n11WithComments = 7 -> CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlTransformAlgorithm.InclusiveC14n11WithoutComments = 5 -> CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlTransformAlgorithm.XPathFilter2 = 8 -> CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlTrustDecision
+CoreXml.Cryptography.XmlTrustDecision.DiagnosticCode.get -> string!
+CoreXml.Cryptography.XmlTrustDecision.IsTrusted.get -> bool
+CoreXml.Cryptography.XmlTrustDecision.Signer.get -> CoreXml.Cryptography.XmlVerifiedSigner?
+CoreXml.Cryptography.XmlVerifiedSigner
+CoreXml.Cryptography.XmlVerifiedSigner.KeyId.get -> string?
+CoreXml.Cryptography.XmlVerifiedSigner.NotAfterUtc.get -> System.DateTimeOffset
+CoreXml.Cryptography.XmlVerifiedSigner.NotBeforeUtc.get -> System.DateTimeOffset
+CoreXml.Cryptography.XmlVerifiedSigner.Subject.get -> string!
+CoreXml.Cryptography.XmlVerifiedSigner.ThumbprintSha256.get -> string!
+CoreXml.Cryptography.XmlVerifiedSigner.XmlVerifiedSigner(string! subject, string! thumbprintSha256, System.DateTimeOffset notBeforeUtc, System.DateTimeOffset notAfterUtc, string? keyId = null, System.ReadOnlyMemory<byte> subjectPublicKeyInfo = default(System.ReadOnlyMemory<byte>), System.ReadOnlyMemory<byte> subjectKeyIdentifier = default(System.ReadOnlyMemory<byte>)) -> void
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Aes128Gcm = "http://www.w3.org/2009/xmlenc11#aes128-gcm" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Aes256Gcm = "http://www.w3.org/2009/xmlenc11#aes256-gcm" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Base64Transform = "http://www.w3.org/2000/09/xmldsig#base64" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.EcdsaSha256 = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.EcdsaSha384 = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.EcdsaSha512 = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.EnvelopedSignature = "http://www.w3.org/2000/09/xmldsig#enveloped-signature" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.ExclusiveC14n10WithComments = "http://www.w3.org/2001/10/xml-exc-c14n#WithComments" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.ExclusiveC14n10WithoutComments = "http://www.w3.org/2001/10/xml-exc-c14n#" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.InclusiveC14n10WithoutComments = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.InclusiveC14n11WithComments = "http://www.w3.org/2006/12/xml-c14n11#WithComments" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.InclusiveC14n11WithoutComments = "http://www.w3.org/2006/12/xml-c14n11" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Mgf1Sha256 = "http://www.w3.org/2009/xmlenc11#mgf1sha256" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.RsaOaep11 = "http://www.w3.org/2009/xmlenc11#rsa-oaep" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.RsaSha256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.RsaSha384 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.RsaSha512 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Sha256 = "http://www.w3.org/2001/04/xmlenc#sha256" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Sha384 = "http://www.w3.org/2001/04/xmldsig-more#sha384" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Sha512 = "http://www.w3.org/2001/04/xmlenc#sha512" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.XmlDsigNamespace = "http://www.w3.org/2000/09/xmldsig#" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.XmlEnc11Namespace = "http://www.w3.org/2009/xmlenc11#" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.XmlEncNamespace = "http://www.w3.org/2001/04/xmlenc#" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.XPathFilter2 = "http://www.w3.org/2002/06/xmldsig-filter2" -> string!
+override CoreXml.Cryptography.XmlIdAttributeRule.Equals(object? obj) -> bool
+override CoreXml.Cryptography.XmlIdAttributeRule.GetHashCode() -> int
+override CoreXml.Cryptography.XmlSecurityLimits.Equals(object? obj) -> bool
+override CoreXml.Cryptography.XmlSecurityLimits.GetHashCode() -> int
+override CoreXml.Cryptography.XmlSecurityLimits.ToString() -> string!
+static CoreXml.Cryptography.XmlCryptoProviderCapabilities.EnsureSupported(CoreXml.Cryptography.XmlContentEncryptionAlgorithm algorithm) -> void
+static CoreXml.Cryptography.XmlCryptoProviderCapabilities.EnsureSupported(CoreXml.Cryptography.XmlDigestAlgorithm algorithm) -> void
+static CoreXml.Cryptography.XmlCryptoProviderCapabilities.EnsureSupported(CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> void
+static CoreXml.Cryptography.XmlCryptoProviderCapabilities.EnsureSupported(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> void
+static CoreXml.Cryptography.XmlCryptoProviderCapabilities.IsSupported(CoreXml.Cryptography.XmlContentEncryptionAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlCryptoProviderCapabilities.IsSupported(CoreXml.Cryptography.XmlDigestAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlCryptoProviderCapabilities.IsSupported(CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlCryptoProviderCapabilities.IsSupported(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlDsigXPathFilter2Transform.Apply(System.ReadOnlySpan<byte> utf8Xml, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDsigXPathFilter!>! filters, System.Buffers.IBufferWriter<byte>! destination, CoreXml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, CoreXml.XPath.XmlXPathOptions? xpathOptions = null, System.Func<CoreXml.XPath.XmlXPathDocument!, CoreXml.XPath.XmlXPathNode?>? hereNodeResolver = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> long
+static CoreXml.Cryptography.XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(System.ReadOnlySpan<byte> utf8Xml, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDsigXPathFilter!>! filters, CoreXml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, CoreXml.XPath.XmlXPathOptions? xpathOptions = null, System.Func<CoreXml.XPath.XmlXPathDocument!, CoreXml.XPath.XmlXPathNode?>? hereNodeResolver = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlDsigXPathFilter2Transform.ComputeDigest(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDsigXPathFilter!>! filters, CoreXml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, CoreXml.XPath.XmlXPathOptions? xpathOptions = null, System.Func<CoreXml.XPath.XmlXPathDocument!, CoreXml.XPath.XmlXPathNode?>? hereNodeResolver = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.XmlIdAttributeRule.Id.get -> CoreXml.Cryptography.XmlIdAttributeRule!
+static CoreXml.Cryptography.XmlIdAttributeRule.SamlId.get -> CoreXml.Cryptography.XmlIdAttributeRule!
+static CoreXml.Cryptography.XmlIdAttributeRule.WsuId.get -> CoreXml.Cryptography.XmlIdAttributeRule!
+static CoreXml.Cryptography.XmlIdAttributeRule.XmlId.get -> CoreXml.Cryptography.XmlIdAttributeRule!
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.GetUri(CoreXml.Cryptography.XmlCanonicalizationAlgorithm algorithm) -> string!
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.GetUri(CoreXml.Cryptography.XmlContentEncryptionAlgorithm algorithm) -> string!
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.GetUri(CoreXml.Cryptography.XmlDigestAlgorithm algorithm) -> string!
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.GetUri(CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> string!
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.GetUri(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> string!
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.GetUri(CoreXml.Cryptography.XmlTransformAlgorithm algorithm) -> string!
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.TryParseCanonicalizationAlgorithm(string? uri, out CoreXml.Cryptography.XmlCanonicalizationAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.TryParseContentEncryptionAlgorithm(string? uri, out CoreXml.Cryptography.XmlContentEncryptionAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.TryParseDigestAlgorithm(string? uri, out CoreXml.Cryptography.XmlDigestAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.TryParseKeyManagementAlgorithm(string? uri, string? digestMethodUri, string? mgfUri, out CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(string? uri, out CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(string? uri, out CoreXml.Cryptography.XmlTransformAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSecurityLimits.Default.get -> CoreXml.Cryptography.XmlSecurityLimits!
+static CoreXml.Cryptography.XmlSecurityLimits.operator !=(CoreXml.Cryptography.XmlSecurityLimits? left, CoreXml.Cryptography.XmlSecurityLimits? right) -> bool
+static CoreXml.Cryptography.XmlSecurityLimits.operator ==(CoreXml.Cryptography.XmlSecurityLimits? left, CoreXml.Cryptography.XmlSecurityLimits? right) -> bool
+static CoreXml.Cryptography.XmlSecurityPreflight.Analyze(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSignatureProfile? signatureProfile = null, CoreXml.Cryptography.XmlEncryptionProfile? encryptionProfile = null, CoreXml.Cryptography.XmlSecurityLimits? limits = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.XmlSecurityPreflightResult!
+static CoreXml.Cryptography.XmlSecurityPreflight.AnalyzeAsync(System.IO.Stream! stream, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSignatureProfile? signatureProfile = null, CoreXml.Cryptography.XmlEncryptionProfile? encryptionProfile = null, CoreXml.Cryptography.XmlSecurityLimits? limits = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.XmlSecurityPreflightResult!>
+static CoreXml.Cryptography.XmlSignatureProfile.EnvelopedRsaSha256C14n11V1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.Saml2EnvelopedRsaSha256V1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignerHint.Empty.get -> CoreXml.Cryptography.XmlSignerHint!
+static CoreXml.Cryptography.XmlTargetSelector.ForElement(CoreXml.XmlExpandedName! elementName, System.Collections.Generic.IEnumerable<CoreXml.XmlExpandedName!>? expectedAncestorPath = null) -> CoreXml.Cryptography.XmlTargetSelector!
+static CoreXml.Cryptography.XmlTargetSelector.ForIdentifiedElement(CoreXml.XmlExpandedName! elementName, CoreXml.Cryptography.XmlIdAttributeRule! idAttributeRule, System.Collections.Generic.IEnumerable<CoreXml.XmlExpandedName!>? expectedAncestorPath = null) -> CoreXml.Cryptography.XmlTargetSelector!
+static CoreXml.Cryptography.XmlTargetSelector.ForWholeDocument(CoreXml.XmlExpandedName! expectedRootName) -> CoreXml.Cryptography.XmlTargetSelector!
+static CoreXml.Cryptography.XmlTargetSelector.WholeDocument.get -> CoreXml.Cryptography.XmlTargetSelector!
+static CoreXml.Cryptography.XmlTrustDecision.Trusted(CoreXml.Cryptography.XmlVerifiedSigner! signer, string! diagnosticCode = "CXML_TRUST_OK") -> CoreXml.Cryptography.XmlTrustDecision!
+static CoreXml.Cryptography.XmlTrustDecision.Untrusted(string! diagnosticCode) -> CoreXml.Cryptography.XmlTrustDecision!
+
+CoreXml.Cryptography.XmlEnvelopedSignature
+CoreXml.Cryptography.XmlSigningCredentials
+CoreXml.Cryptography.XmlSigningCredentials.Certificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
+CoreXml.Cryptography.XmlSigningCredentials.RsaPrivateKey.get -> System.Security.Cryptography.RSA?
+CoreXml.Cryptography.XmlSigningOptions
+CoreXml.Cryptography.XmlSigningOptions.AllowedNestedSignatureParent.get -> CoreXml.Cryptography.XmlTargetSelector?
+CoreXml.Cryptography.XmlSigningOptions.AllowedNestedSignatureParent.init -> void
+CoreXml.Cryptography.XmlSigningOptions.CanonicalizationAlgorithm.get -> CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.Cryptography.XmlSigningOptions.CanonicalizationAlgorithm.init -> void
+CoreXml.Cryptography.XmlSigningOptions.DigestAlgorithm.get -> CoreXml.Cryptography.XmlDigestAlgorithm
+CoreXml.Cryptography.XmlSigningOptions.DigestAlgorithm.init -> void
+CoreXml.Cryptography.XmlSigningOptions.IncludeKeyInfoCertificate.get -> bool
+CoreXml.Cryptography.XmlSigningOptions.IncludeKeyInfoCertificate.init -> void
+CoreXml.Cryptography.XmlSigningOptions.InclusiveNamespacePrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Cryptography.XmlSigningOptions.InclusiveNamespacePrefixes.init -> void
+CoreXml.Cryptography.XmlSigningOptions.KeyName.get -> string?
+CoreXml.Cryptography.XmlSigningOptions.KeyName.init -> void
+CoreXml.Cryptography.XmlSigningOptions.Limits.get -> CoreXml.Cryptography.XmlSecurityLimits!
+CoreXml.Cryptography.XmlSigningOptions.Limits.init -> void
+CoreXml.Cryptography.XmlSigningOptions.Profile.get -> CoreXml.Cryptography.XmlSignatureProfile!
+CoreXml.Cryptography.XmlSigningOptions.Profile.init -> void
+CoreXml.Cryptography.XmlSigningOptions.SignatureAlgorithm.get -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSigningOptions.SignatureAlgorithm.init -> void
+CoreXml.Cryptography.XmlSigningOptions.XmlSigningOptions() -> void
+CoreXml.Cryptography.XmlVerificationOptions
+CoreXml.Cryptography.XmlVerificationOptions.AdmissionGate.get -> CoreXml.Cryptography.XmlSecurityAdmissionGate?
+CoreXml.Cryptography.XmlVerificationOptions.AdmissionGate.init -> void
+CoreXml.Cryptography.XmlVerificationOptions.AllowedNestedSignatureParent.get -> CoreXml.Cryptography.XmlTargetSelector?
+CoreXml.Cryptography.XmlVerificationOptions.AllowedNestedSignatureParent.init -> void
+CoreXml.Cryptography.XmlVerificationOptions.Limits.get -> CoreXml.Cryptography.XmlSecurityLimits!
+CoreXml.Cryptography.XmlVerificationOptions.Limits.init -> void
+CoreXml.Cryptography.XmlVerificationOptions.Profile.get -> CoreXml.Cryptography.XmlSignatureProfile!
+CoreXml.Cryptography.XmlVerificationOptions.Profile.init -> void
+CoreXml.Cryptography.XmlVerificationOptions.XmlVerificationOptions() -> void
+static CoreXml.Cryptography.XmlEnvelopedSignature.SerializeAndSign<T>(T value, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Serialization.XmlSerializerContext! context, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlEnvelopedSignature.SerializeAndSign<T>(T value, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.XmlSerializerOptions? serializerOptions = null, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlEnvelopedSignature.Sign(System.IO.Stream! source, System.IO.Stream! destination, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> void
+static CoreXml.Cryptography.XmlEnvelopedSignature.Sign(System.ReadOnlySpan<byte> xmlBytes, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlEnvelopedSignature.Verify(System.IO.Stream! source, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.VerifiedXmlSelection!
+static CoreXml.Cryptography.XmlEnvelopedSignature.Verify(System.ReadOnlySpan<byte> xmlBytes, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.VerifiedXmlSelection!
+static CoreXml.Cryptography.XmlSigningCredentials.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate) -> CoreXml.Cryptography.XmlSigningCredentials!
+static CoreXml.Cryptography.XmlSigningCredentials.FromRsa(System.Security.Cryptography.RSA! privateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.XmlSigningCredentials!
+static CoreXml.Cryptography.XmlSigningOptions.Default.get -> CoreXml.Cryptography.XmlSigningOptions!
+static CoreXml.Cryptography.XmlVerificationOptions.Default.get -> CoreXml.Cryptography.XmlVerificationOptions!
+CoreXml.Cryptography.IncrementalHashBufferWriter
+CoreXml.Cryptography.IncrementalHashBufferWriter.Advance(int count) -> void
+CoreXml.Cryptography.IncrementalHashBufferWriter.Dispose() -> void
+CoreXml.Cryptography.IncrementalHashBufferWriter.GetMemory(int sizeHint = 0) -> System.Memory<byte>
+CoreXml.Cryptography.IncrementalHashBufferWriter.GetSpan(int sizeHint = 0) -> System.Span<byte>
+CoreXml.Cryptography.IncrementalHashBufferWriter.IncrementalHashBufferWriter(System.Security.Cryptography.IncrementalHash! primary) -> void
+CoreXml.Cryptography.IncrementalHashBufferWriter.IncrementalHashBufferWriter(System.Security.Cryptography.IncrementalHash! primary, System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.IncrementalHash!>? teeHashers) -> void
+CoreXml.Cryptography.Utf8Canonicalizer
+CoreXml.Cryptography.XmlCanonicalizationOptions
+CoreXml.Cryptography.XmlCanonicalizationOptions.Algorithm.get -> CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.Cryptography.XmlCanonicalizationOptions.Algorithm.init -> void
+CoreXml.Cryptography.XmlCanonicalizationOptions.ExcludeEnvelopedSignature.get -> bool
+CoreXml.Cryptography.XmlCanonicalizationOptions.ExcludeEnvelopedSignature.init -> void
+CoreXml.Cryptography.XmlCanonicalizationOptions.InclusiveNamespacePrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Cryptography.XmlCanonicalizationOptions.InclusiveNamespacePrefixes.init -> void
+CoreXml.Cryptography.XmlCanonicalizationOptions.Limits.get -> CoreXml.Cryptography.XmlSecurityLimits!
+CoreXml.Cryptography.XmlCanonicalizationOptions.Limits.init -> void
+CoreXml.Cryptography.XmlCanonicalizationOptions.TargetSelector.get -> CoreXml.Cryptography.XmlTargetSelector?
+CoreXml.Cryptography.XmlCanonicalizationOptions.TargetSelector.init -> void
+CoreXml.Cryptography.XmlCanonicalizationOptions.XmlCanonicalizationOptions() -> void
+static CoreXml.Cryptography.Utf8Canonicalizer.Canonicalize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Buffers.IBufferWriter<byte>! destination, CoreXml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> long
+static CoreXml.Cryptography.Utf8Canonicalizer.Canonicalize(System.ReadOnlySpan<byte> utf8Xml, System.Buffers.IBufferWriter<byte>! destination, CoreXml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> long
+static CoreXml.Cryptography.Utf8Canonicalizer.CanonicalizeToUtf8Bytes(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.Utf8Canonicalizer.CanonicalizeToUtf8Bytes(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.Utf8Canonicalizer.ComputeDigest(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Span<byte> digestDestination, CoreXml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> int
+static CoreXml.Cryptography.Utf8Canonicalizer.ComputeDigest(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm, CoreXml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.Utf8Canonicalizer.ComputeDigest(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Span<byte> digestDestination, CoreXml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> int
+static CoreXml.Cryptography.Utf8Canonicalizer.ComputeDigest(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm, CoreXml.Cryptography.XmlCanonicalizationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlCanonicalizationOptions.Default.get -> CoreXml.Cryptography.XmlCanonicalizationOptions!
+CoreXml.Cryptography.VerifiedBinarySelection
+CoreXml.Cryptography.VerifiedBinarySelection.Dispose() -> void
+CoreXml.Cryptography.VerifiedBinarySelection.Length.get -> int
+CoreXml.Cryptography.VerifiedBinarySelection.ReferenceUri.get -> string!
+CoreXml.Cryptography.VerifiedBinarySelection.ToArray() -> byte[]!
+CoreXml.Cryptography.VerifiedBinarySelection.TryCopyTo(System.Span<byte> destination, out int bytesWritten) -> bool
+CoreXml.Cryptography.VerifiedXmlReference
+CoreXml.Cryptography.VerifiedXmlReference.BinarySelection.get -> CoreXml.Cryptography.VerifiedBinarySelection?
+CoreXml.Cryptography.VerifiedXmlReference.ConsumedBytes.get -> long
+CoreXml.Cryptography.VerifiedXmlReference.DigestAlgorithm.get -> CoreXml.Cryptography.XmlDigestAlgorithm
+CoreXml.Cryptography.VerifiedXmlReference.DigestBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.VerifiedXmlReference.Kind.get -> CoreXml.Cryptography.XmlReferenceKind
+CoreXml.Cryptography.VerifiedXmlReference.ReferenceUri.get -> string!
+CoreXml.Cryptography.VerifiedXmlReference.XmlSelection.get -> CoreXml.Cryptography.VerifiedXmlSelection?
+CoreXml.Cryptography.VerifiedXmlSignatureBundle
+CoreXml.Cryptography.VerifiedXmlSignatureBundle.Dispose() -> void
+CoreXml.Cryptography.VerifiedXmlSignatureBundle.GetReference(string! referenceUri) -> CoreXml.Cryptography.VerifiedXmlReference!
+CoreXml.Cryptography.VerifiedXmlSignatureBundle.ProfileName.get -> string!
+CoreXml.Cryptography.VerifiedXmlSignatureBundle.References.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.VerifiedXmlReference!>!
+CoreXml.Cryptography.VerifiedXmlSignatureBundle.Signer.get -> CoreXml.Cryptography.XmlVerifiedSigner!
+CoreXml.Cryptography.XmlDetachedContentKind
+CoreXml.Cryptography.XmlDetachedContentKind.Base64Text = 2 -> CoreXml.Cryptography.XmlDetachedContentKind
+CoreXml.Cryptography.XmlDetachedContentKind.BinaryOctets = 1 -> CoreXml.Cryptography.XmlDetachedContentKind
+CoreXml.Cryptography.XmlDetachedContentKind.CanonicalizedXml = 3 -> CoreXml.Cryptography.XmlDetachedContentKind
+CoreXml.Cryptography.XmlDetachedDigestResult
+CoreXml.Cryptography.XmlDetachedDigestResult.ConsumedBytes.get -> long
+CoreXml.Cryptography.XmlDetachedDigestResult.Digest.get -> byte[]!
+CoreXml.Cryptography.XmlDetachedDigestResult.XmlDetachedDigestResult(byte[]! digest, long consumedBytes) -> void
+CoreXml.Cryptography.XmlDetachedResource
+CoreXml.Cryptography.XmlDetachedResource.ComputeDigest(CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm, CoreXml.Cryptography.XmlSecurityLimits? limits = null, System.Collections.Generic.IReadOnlyList<string!>? overrideInclusivePrefixes = null, CoreXml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm = CoreXml.Cryptography.XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments, System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.IncrementalHash!>? teeHashers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.XmlDetachedDigestResult!
+CoreXml.Cryptography.XmlDetachedResource.ComputeDigestAsync(CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm, CoreXml.Cryptography.XmlSecurityLimits? limits = null, System.Collections.Generic.IReadOnlyList<string!>? overrideInclusivePrefixes = null, CoreXml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm = CoreXml.Cryptography.XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments, System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.IncrementalHash!>? teeHashers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.XmlDetachedDigestResult!>
+CoreXml.Cryptography.XmlDetachedResource.ContentKind.get -> CoreXml.Cryptography.XmlDetachedContentKind
+CoreXml.Cryptography.XmlDetachedResource.InclusiveNamespacePrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Cryptography.XmlDetachedResource.IsStreamingSource.get -> bool
+CoreXml.Cryptography.XmlDetachedResource.ReferenceUri.get -> string!
+CoreXml.Cryptography.XmlEnvelopingObjectKind
+CoreXml.Cryptography.XmlEnvelopingObjectKind.Base64Binary = 2 -> CoreXml.Cryptography.XmlEnvelopingObjectKind
+CoreXml.Cryptography.XmlEnvelopingObjectKind.CanonicalizedXml = 1 -> CoreXml.Cryptography.XmlEnvelopingObjectKind
+CoreXml.Cryptography.XmlExpectedReference
+CoreXml.Cryptography.XmlExpectedReference.DetachedResource.get -> CoreXml.Cryptography.XmlDetachedResource?
+CoreXml.Cryptography.XmlExpectedReference.Kind.get -> CoreXml.Cryptography.XmlReferenceKind
+CoreXml.Cryptography.XmlExpectedReference.ObjectId.get -> string?
+CoreXml.Cryptography.XmlExpectedReference.TargetSelector.get -> CoreXml.Cryptography.XmlTargetSelector?
+CoreXml.Cryptography.XmlReferenceKind
+CoreXml.Cryptography.XmlReferenceKind.DetachedBase64 = 5 -> CoreXml.Cryptography.XmlReferenceKind
+CoreXml.Cryptography.XmlReferenceKind.DetachedBinary = 4 -> CoreXml.Cryptography.XmlReferenceKind
+CoreXml.Cryptography.XmlReferenceKind.DetachedXml = 6 -> CoreXml.Cryptography.XmlReferenceKind
+CoreXml.Cryptography.XmlReferenceKind.EnvelopingBase64Object = 3 -> CoreXml.Cryptography.XmlReferenceKind
+CoreXml.Cryptography.XmlReferenceKind.EnvelopingXmlObject = 2 -> CoreXml.Cryptography.XmlReferenceKind
+CoreXml.Cryptography.XmlReferenceKind.SameDocumentXml = 1 -> CoreXml.Cryptography.XmlReferenceKind
+CoreXml.Cryptography.XmlSignatureProfile.AllowContentIdReferences.get -> bool
+CoreXml.Cryptography.XmlSignatureProfile.AllowDetachedReferences.get -> bool
+CoreXml.Cryptography.XmlStreamingSignature
+static CoreXml.Cryptography.XmlDetachedResource.ForAttachmentContentId(string! contentIdUri, System.IO.Stream! stream) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.ForAttachmentContentId(string! contentIdUri, System.ReadOnlyMemory<byte> octets) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromBase64(string! referenceUri, System.IO.Pipelines.PipeReader! base64PipeReader) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromBase64(string! referenceUri, System.IO.Stream! base64Stream) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromBase64(string! referenceUri, System.ReadOnlyMemory<byte> base64Utf8) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromBinary(string! referenceUri, System.IO.Pipelines.PipeReader! pipeReader) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromBinary(string! referenceUri, System.IO.Stream! stream) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromBinary(string! referenceUri, System.ReadOnlyMemory<byte> octets) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromXml(string! referenceUri, System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Collections.Generic.IEnumerable<string!>? inclusiveNamespacePrefixes = null) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromXml(string! referenceUri, System.IO.Pipelines.PipeReader! utf8XmlPipeReader, System.Collections.Generic.IEnumerable<string!>? inclusiveNamespacePrefixes = null) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromXml(string! referenceUri, System.IO.Stream! utf8XmlStream, System.Collections.Generic.IEnumerable<string!>? inclusiveNamespacePrefixes = null) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlDetachedResource.FromXml(string! referenceUri, System.ReadOnlyMemory<byte> utf8Xml, System.Collections.Generic.IEnumerable<string!>? inclusiveNamespacePrefixes = null) -> CoreXml.Cryptography.XmlDetachedResource!
+static CoreXml.Cryptography.XmlExpectedReference.ForDetachedResource(CoreXml.Cryptography.XmlDetachedResource! resource) -> CoreXml.Cryptography.XmlExpectedReference!
+static CoreXml.Cryptography.XmlExpectedReference.ForEnvelopingBase64Object(string! objectId) -> CoreXml.Cryptography.XmlExpectedReference!
+static CoreXml.Cryptography.XmlExpectedReference.ForEnvelopingXmlObject(string! objectId) -> CoreXml.Cryptography.XmlExpectedReference!
+static CoreXml.Cryptography.XmlExpectedReference.ForIdentifiedElement(CoreXml.Cryptography.XmlTargetSelector! selector) -> CoreXml.Cryptography.XmlExpectedReference!
+static CoreXml.Cryptography.XmlSignatureProfile.DetachedRsaSha256V1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.EnvelopingBase64RsaSha256V1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.EnvelopingRsaSha256ExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlStreamingSignature.SerializeAndSignEnvelopedAsync<T>(T value, System.IO.Pipelines.PipeWriter! destination, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Serialization.XmlSerializerContext! context, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static CoreXml.Cryptography.XmlStreamingSignature.SerializeAndSignEnvelopedAsync<T>(T value, System.IO.Pipelines.PipeWriter! destination, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.XmlSerializerOptions? serializerOptions = null, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static CoreXml.Cryptography.XmlStreamingSignature.SerializeAndSignEnvelopingXml<T>(T value, string! objectId, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Serialization.XmlSerializerContext! context, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlStreamingSignature.SerializeAndSignEnvelopingXml<T>(T value, string! objectId, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.XmlSerializerOptions? serializerOptions = null, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlStreamingSignature.SignDetachedAsync(System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDetachedResource!>! resources, System.IO.Pipelines.PipeWriter! destination, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static CoreXml.Cryptography.XmlStreamingSignature.SignDetachedAsync(System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDetachedResource!>! resources, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
+static CoreXml.Cryptography.XmlStreamingSignature.SignEnvelopedAsync(System.IO.Pipelines.PipeReader! source, System.IO.Pipelines.PipeWriter! destination, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static CoreXml.Cryptography.XmlStreamingSignature.SignEnvelopedAsync(System.IO.Stream! source, System.IO.Stream! destination, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static CoreXml.Cryptography.XmlStreamingSignature.SignEnvelopingBase64(System.ReadOnlySpan<byte> binaryPayload, string! objectId, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlStreamingSignature.SignEnvelopingBase64Async(System.IO.Stream! binarySource, System.IO.Stream! destination, string! objectId, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static CoreXml.Cryptography.XmlStreamingSignature.SignEnvelopingXml(System.ReadOnlySpan<byte> utf8XmlPayload, string! objectId, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlStreamingSignature.SignMultiReferenceAsync(System.ReadOnlyMemory<byte> utf8XmlDocument, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlTargetSelector!>! xmlTargets, CoreXml.Cryptography.XmlTargetSelector! signaturePlacementParent, CoreXml.Cryptography.XmlSigningCredentials! credentials, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDetachedResource!>? detachedResources = null, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
+static CoreXml.Cryptography.XmlStreamingSignature.VerifyDetached(System.ReadOnlySpan<byte> detachedSignatureXml, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDetachedResource!>! boundResources, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.VerifiedXmlSignatureBundle!
+static CoreXml.Cryptography.XmlStreamingSignature.VerifyDetachedAsync(System.ReadOnlyMemory<byte> detachedSignatureXml, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDetachedResource!>! boundResources, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSignatureBundle!>
+static CoreXml.Cryptography.XmlStreamingSignature.VerifyEnvelopedAsync(System.IO.Pipelines.PipeReader! source, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSelection!>
+static CoreXml.Cryptography.XmlStreamingSignature.VerifyEnvelopedAsync(System.IO.Stream! source, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSelection!>
+static CoreXml.Cryptography.XmlStreamingSignature.VerifyEnvelopingAsync(System.ReadOnlyMemory<byte> signatureXml, string! expectedObjectId, CoreXml.Cryptography.XmlEnvelopingObjectKind expectedKind, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSignatureBundle!>
+static CoreXml.Cryptography.XmlStreamingSignature.VerifyMultiReference(System.ReadOnlySpan<byte> xmlInput, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlExpectedReference!>! expectedReferences, CoreXml.Cryptography.XmlTargetSelector? expectedSignatureParent, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.VerifiedXmlSignatureBundle!
+static CoreXml.Cryptography.XmlStreamingSignature.VerifyMultiReferenceAsync(System.IO.Pipelines.PipeReader! xmlPipeReader, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlExpectedReference!>! expectedReferences, CoreXml.Cryptography.XmlTargetSelector? expectedSignatureParent, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSignatureBundle!>
+static CoreXml.Cryptography.XmlStreamingSignature.VerifyMultiReferenceAsync(System.IO.Stream! xmlStream, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlExpectedReference!>! expectedReferences, CoreXml.Cryptography.XmlTargetSelector? expectedSignatureParent, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSignatureBundle!>
+static CoreXml.Cryptography.XmlStreamingSignature.VerifyMultiReferenceAsync(System.ReadOnlyMemory<byte> xmlInput, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlExpectedReference!>! expectedReferences, CoreXml.Cryptography.XmlTargetSelector? expectedSignatureParent, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSignatureBundle!>
+
+CoreXml.Cryptography.DecryptedXmlResult
+CoreXml.Cryptography.DecryptedXmlResult.ContentEncryptionAlgorithm.get -> CoreXml.Cryptography.XmlContentEncryptionAlgorithm
+CoreXml.Cryptography.DecryptedXmlResult.DecryptedUtf8Length.get -> int
+CoreXml.Cryptography.DecryptedXmlResult.DeserializeDecrypted<T>(CoreXml.Serialization.XmlSerializerContext! context) -> T?
+CoreXml.Cryptography.DecryptedXmlResult.DeserializeDecrypted<T>(CoreXml.XmlSerializerOptions? options = null) -> T?
+CoreXml.Cryptography.DecryptedXmlResult.Dispose() -> void
+CoreXml.Cryptography.DecryptedXmlResult.KeyManagementAlgorithm.get -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.DecryptedXmlResult.Mode.get -> CoreXml.Cryptography.XmlEncryptionMode
+CoreXml.Cryptography.DecryptedXmlResult.OpenDecryptedDocument() -> CoreXml.Dom.XmlDocument!
+CoreXml.Cryptography.DecryptedXmlResult.ProfileName.get -> string!
+CoreXml.Cryptography.DecryptedXmlResult.RecipientKeyId.get -> string!
+CoreXml.Cryptography.DecryptedXmlResult.ToDecryptedUtf8Bytes() -> byte[]!
+CoreXml.Cryptography.DecryptedXmlResult.ToReconstructedDocumentUtf8Bytes() -> byte[]!
+CoreXml.Cryptography.DecryptedXmlResult.UnauthenticatedScope.get -> string!
+CoreXml.Cryptography.IXmlDecryptionKeyResolver
+CoreXml.Cryptography.IXmlDecryptionKeyResolver.TryResolveKey(CoreXml.Cryptography.XmlEncryptedKeyHint hint, out CoreXml.Cryptography.XmlResolvedDecryptionKey resolvedKey) -> bool
+CoreXml.Cryptography.StaticRsaDecryptionKeyResolver
+CoreXml.Cryptography.StaticRsaDecryptionKeyResolver.TryResolveKey(CoreXml.Cryptography.XmlEncryptedKeyHint hint, out CoreXml.Cryptography.XmlResolvedDecryptionKey resolvedKey) -> bool
+static CoreXml.Cryptography.StaticRsaDecryptionKeyResolver.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyId = null) -> CoreXml.Cryptography.StaticRsaDecryptionKeyResolver!
+static CoreXml.Cryptography.StaticRsaDecryptionKeyResolver.FromKeyRing(System.Collections.Generic.IEnumerable<(string! KeyId, System.Security.Cryptography.RSA! PrivateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? Certificate)>! keys, bool allowFallbackToFirstKey = false) -> CoreXml.Cryptography.StaticRsaDecryptionKeyResolver!
+static CoreXml.Cryptography.StaticRsaDecryptionKeyResolver.FromRsa(System.Security.Cryptography.RSA! privateKey, string! keyId = "default", System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.StaticRsaDecryptionKeyResolver!
+CoreXml.Cryptography.XmlDecryptionOptions
+CoreXml.Cryptography.XmlDecryptionOptions.AdmissionGate.get -> CoreXml.Cryptography.XmlSecurityAdmissionGate?
+CoreXml.Cryptography.XmlDecryptionOptions.AdmissionGate.init -> void
+CoreXml.Cryptography.XmlDecryptionOptions.Limits.get -> CoreXml.Cryptography.XmlSecurityLimits!
+CoreXml.Cryptography.XmlDecryptionOptions.Limits.init -> void
+CoreXml.Cryptography.XmlDecryptionOptions.Profile.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+CoreXml.Cryptography.XmlDecryptionOptions.Profile.init -> void
+CoreXml.Cryptography.XmlDecryptionOptions.XmlDecryptionOptions() -> void
+static CoreXml.Cryptography.XmlDecryptionOptions.Default.get -> CoreXml.Cryptography.XmlDecryptionOptions!
+CoreXml.Cryptography.XmlEncryptedKeyHint
+CoreXml.Cryptography.XmlEncryptedKeyHint.CertificateDer.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlEncryptedKeyHint.CertificateThumbprintSha256.get -> string?
+CoreXml.Cryptography.XmlEncryptedKeyHint.Equals(CoreXml.Cryptography.XmlEncryptedKeyHint other) -> bool
+override CoreXml.Cryptography.XmlEncryptedKeyHint.Equals(object? obj) -> bool
+override CoreXml.Cryptography.XmlEncryptedKeyHint.GetHashCode() -> int
+CoreXml.Cryptography.XmlEncryptedKeyHint.KeyName.get -> string?
+CoreXml.Cryptography.XmlEncryptedKeyHint.XmlEncryptedKeyHint() -> void
+CoreXml.Cryptography.XmlEncryptedKeyHint.XmlEncryptedKeyHint(string? keyName, System.ReadOnlyMemory<byte> certificateDer) -> void
+static CoreXml.Cryptography.XmlEncryptedKeyHint.Empty.get -> CoreXml.Cryptography.XmlEncryptedKeyHint
+static CoreXml.Cryptography.XmlEncryptedKeyHint.operator !=(CoreXml.Cryptography.XmlEncryptedKeyHint left, CoreXml.Cryptography.XmlEncryptedKeyHint right) -> bool
+static CoreXml.Cryptography.XmlEncryptedKeyHint.operator ==(CoreXml.Cryptography.XmlEncryptedKeyHint left, CoreXml.Cryptography.XmlEncryptedKeyHint right) -> bool
+CoreXml.Cryptography.XmlEncryption
+static CoreXml.Cryptography.XmlEncryption.Decrypt(System.ReadOnlySpan<byte> xmlBytes, CoreXml.Cryptography.XmlTargetSelector! encryptedDataSelector, CoreXml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, CoreXml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.DecryptedXmlResult!
+static CoreXml.Cryptography.XmlEncryption.DecryptAsync(System.IO.Pipelines.PipeReader! source, CoreXml.Cryptography.XmlTargetSelector! encryptedDataSelector, CoreXml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, CoreXml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.DecryptedXmlResult!>
+static CoreXml.Cryptography.XmlEncryption.DecryptAsync(System.IO.Stream! source, CoreXml.Cryptography.XmlTargetSelector! encryptedDataSelector, CoreXml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, CoreXml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.DecryptedXmlResult!>
+static CoreXml.Cryptography.XmlEncryption.Encrypt(System.ReadOnlySpan<byte> xmlBytes, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlEncryptionMode mode, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlEncryption.EncryptAsync(System.IO.Pipelines.PipeReader! source, System.IO.Pipelines.PipeWriter! destination, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlEncryptionMode mode, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static CoreXml.Cryptography.XmlEncryption.EncryptAsync(System.IO.Stream! source, System.IO.Stream! destination, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.XmlEncryptionMode mode, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+static CoreXml.Cryptography.XmlEncryption.SerializeAndEncrypt<T>(T value, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.Serialization.XmlSerializerContext! context, CoreXml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlEncryption.SerializeAndEncrypt<T>(T value, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.XmlSerializerOptions? serializerOptions = null, CoreXml.Cryptography.XmlEncryptionOptions? options = null, string? encryptedDataId = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+CoreXml.Cryptography.XmlEncryptionMode
+CoreXml.Cryptography.XmlEncryptionMode.Content = 2 -> CoreXml.Cryptography.XmlEncryptionMode
+CoreXml.Cryptography.XmlEncryptionMode.Element = 1 -> CoreXml.Cryptography.XmlEncryptionMode
+CoreXml.Cryptography.XmlEncryptionOptions
+CoreXml.Cryptography.XmlEncryptionOptions.AdmissionGate.get -> CoreXml.Cryptography.XmlSecurityAdmissionGate?
+CoreXml.Cryptography.XmlEncryptionOptions.AdmissionGate.init -> void
+CoreXml.Cryptography.XmlEncryptionOptions.ContentEncryptionAlgorithm.get -> CoreXml.Cryptography.XmlContentEncryptionAlgorithm
+CoreXml.Cryptography.XmlEncryptionOptions.ContentEncryptionAlgorithm.init -> void
+CoreXml.Cryptography.XmlEncryptionOptions.IncludeRecipientCertificate.get -> bool
+CoreXml.Cryptography.XmlEncryptionOptions.IncludeRecipientCertificate.init -> void
+CoreXml.Cryptography.XmlEncryptionOptions.KeyManagementAlgorithm.get -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.XmlEncryptionOptions.KeyManagementAlgorithm.init -> void
+CoreXml.Cryptography.XmlEncryptionOptions.Limits.get -> CoreXml.Cryptography.XmlSecurityLimits!
+CoreXml.Cryptography.XmlEncryptionOptions.Limits.init -> void
+CoreXml.Cryptography.XmlEncryptionOptions.Profile.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+CoreXml.Cryptography.XmlEncryptionOptions.Profile.init -> void
+CoreXml.Cryptography.XmlEncryptionOptions.XmlEncryptionOptions() -> void
+static CoreXml.Cryptography.XmlEncryptionOptions.Default.get -> CoreXml.Cryptography.XmlEncryptionOptions!
+CoreXml.Cryptography.XmlEncryptionRecipient
+CoreXml.Cryptography.XmlEncryptionRecipient.Certificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2?
+CoreXml.Cryptography.XmlEncryptionRecipient.KeyName.get -> string?
+CoreXml.Cryptography.XmlEncryptionRecipient.RsaPublicKey.get -> System.Security.Cryptography.RSA?
+static CoreXml.Cryptography.XmlEncryptionRecipient.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyName = null) -> CoreXml.Cryptography.XmlEncryptionRecipient!
+static CoreXml.Cryptography.XmlEncryptionRecipient.FromRsaPublicKey(System.Security.Cryptography.RSA! publicKey, string? keyName = null, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.XmlEncryptionRecipient!
+CoreXml.Cryptography.XmlResolvedDecryptionKey
+override CoreXml.Cryptography.XmlResolvedDecryptionKey.Equals(object? obj) -> bool
+CoreXml.Cryptography.XmlResolvedDecryptionKey.Equals(CoreXml.Cryptography.XmlResolvedDecryptionKey other) -> bool
+override CoreXml.Cryptography.XmlResolvedDecryptionKey.GetHashCode() -> int
+CoreXml.Cryptography.XmlResolvedDecryptionKey.KeyId.get -> string!
+CoreXml.Cryptography.XmlResolvedDecryptionKey.OwnsKey.get -> bool
+CoreXml.Cryptography.XmlResolvedDecryptionKey.PrivateKey.get -> System.Security.Cryptography.RSA!
+CoreXml.Cryptography.XmlResolvedDecryptionKey.XmlResolvedDecryptionKey() -> void
+CoreXml.Cryptography.XmlResolvedDecryptionKey.XmlResolvedDecryptionKey(string! keyId, System.Security.Cryptography.RSA! privateKey, bool ownsKey = false) -> void
+static CoreXml.Cryptography.XmlResolvedDecryptionKey.operator !=(CoreXml.Cryptography.XmlResolvedDecryptionKey left, CoreXml.Cryptography.XmlResolvedDecryptionKey right) -> bool
+static CoreXml.Cryptography.XmlResolvedDecryptionKey.operator ==(CoreXml.Cryptography.XmlResolvedDecryptionKey left, CoreXml.Cryptography.XmlResolvedDecryptionKey right) -> bool
+
+CoreXml.Cryptography.DetachedDecryptedBinaryResult
+CoreXml.Cryptography.DetachedDecryptedBinaryResult.Dispose() -> void
+CoreXml.Cryptography.DetachedDecryptedBinaryResult.Length.get -> int
+CoreXml.Cryptography.DetachedDecryptedBinaryResult.Plaintext.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.DetachedDecryptedBinaryResult.ToArray() -> byte[]!
+CoreXml.Cryptography.DetachedEncryptedBinaryResult
+CoreXml.Cryptography.DetachedEncryptedBinaryResult.CipherPayload.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.DetachedEncryptedBinaryResult.Dispose() -> void
+CoreXml.Cryptography.DetachedEncryptedBinaryResult.EncryptedDataXmlUtf8.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.DetachedEncryptedBinaryResult.ToCipherPayloadBytes() -> byte[]!
+CoreXml.Cryptography.DetachedEncryptedBinaryResult.ToEncryptedDataXmlUtf8Bytes() -> byte[]!
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.CertificateDer.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.CipherReferenceUri.get -> string!
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.ContentEncryptionAlgorithm.get -> CoreXml.Cryptography.XmlContentEncryptionAlgorithm
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.EndOffset.get -> int
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.KeyName.get -> string?
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.StartOffset.get -> int
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.TypeUri.get -> string?
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.WrappedKey.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlEncryptionProfile.AllowDetachedCipherReference.get -> bool
+static CoreXml.Cryptography.XmlEncryption.DecryptDetachedBinary(System.ReadOnlySpan<byte> cipherPayload, CoreXml.Cryptography.DetachedEncryptedDataDescriptor! descriptor, CoreXml.Cryptography.IXmlDecryptionKeyResolver! keyResolver, CoreXml.Cryptography.XmlDecryptionOptions? options = null) -> CoreXml.Cryptography.DetachedDecryptedBinaryResult!
+static CoreXml.Cryptography.XmlEncryption.EncryptDetachedBinary(System.ReadOnlySpan<byte> plaintext, string! cipherReferenceUri, string! typeUri, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.Cryptography.XmlEncryptionOptions? options = null) -> CoreXml.Cryptography.DetachedEncryptedBinaryResult!
+static CoreXml.Cryptography.XmlEncryption.ParseDetachedEncryptedDataDescriptors(System.ReadOnlySpan<byte> xmlUtf8, System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>? parentElementPath = null, CoreXml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.DetachedEncryptedDataDescriptor!>!
+static CoreXml.Cryptography.XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+
+CoreXml.Cryptography.XmlKeyInfoMatchMode
+CoreXml.Cryptography.XmlKeyInfoMatchMode.CertificateThumbprint = 0 -> CoreXml.Cryptography.XmlKeyInfoMatchMode
+CoreXml.Cryptography.XmlKeyInfoMatchMode.PublicKey = 1 -> CoreXml.Cryptography.XmlKeyInfoMatchMode
+CoreXml.Cryptography.XmlKeyInfoMatcher
+static CoreXml.Cryptography.XmlKeyInfoMatcher.MatchesCertificate(CoreXml.Cryptography.XmlParsedKeyInfo! keyInfo, System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, CoreXml.Cryptography.XmlKeyInfoMatchMode mode = CoreXml.Cryptography.XmlKeyInfoMatchMode.PublicKey) -> bool
+static CoreXml.Cryptography.XmlKeyInfoMatcher.MatchesSigner(CoreXml.Cryptography.XmlParsedKeyInfo! keyInfo, CoreXml.Cryptography.XmlVerifiedSigner! signer, CoreXml.Cryptography.XmlKeyInfoMatchMode mode = CoreXml.Cryptography.XmlKeyInfoMatchMode.PublicKey) -> bool
+static CoreXml.Cryptography.XmlKeyInfoMatcher.ParseKeyInfo(System.ReadOnlySpan<byte> keyInfoElementUtf8, CoreXml.Cryptography.XmlSecurityLimits? limits = null) -> CoreXml.Cryptography.XmlParsedKeyInfo!
+CoreXml.Cryptography.XmlParsedKeyInfo
+CoreXml.Cryptography.XmlParsedKeyInfo.CertificateThumbprintSha256.get -> string?
+CoreXml.Cryptography.XmlParsedKeyInfo.HasKeyMaterial.get -> bool
+CoreXml.Cryptography.XmlParsedKeyInfo.KeyName.get -> string?
+CoreXml.Cryptography.XmlParsedKeyInfo.RawCertificateDer.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlParsedKeyInfo.SubjectKeyIdentifier.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlParsedKeyInfo.SubjectPublicKeyInfo.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlSignatureProfile.AdditionalIdAttributeRules.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlIdAttributeRule!>!
+CoreXml.Cryptography.XmlSignatureProfile.IsIdAttributeRuleAllowed(CoreXml.Cryptography.XmlIdAttributeRule! rule) -> bool
+CoreXml.Cryptography.XmlSignatureProfile.WithAdditionalIdAttributeRules(System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlIdAttributeRule!>! additionalIdAttributeRules) -> CoreXml.Cryptography.XmlSignatureProfile!
+CoreXml.Cryptography.XmlVerifiedSigner.SubjectKeyIdentifier.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlVerifiedSigner.SubjectPublicKeyInfo.get -> System.ReadOnlyMemory<byte>
+
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.KeyManagementAlgorithm.get -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.OriginatorCurveOid.get -> string?
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.OriginatorPublicKey.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.IXmlCustomSignatureProvider
+CoreXml.Cryptography.IXmlCustomSignatureProvider.Sign(System.ReadOnlySpan<byte> canonicalSignedInfo, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm, CoreXml.Cryptography.XmlSigningCredentials! credentials) -> byte[]!
+CoreXml.Cryptography.IXmlCustomSignatureProvider.Supports(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+CoreXml.Cryptography.IXmlCustomSignatureProvider.Verify(System.ReadOnlySpan<byte> canonicalSignedInfo, System.ReadOnlySpan<byte> signatureBytes, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm, System.Security.Cryptography.X509Certificates.X509Certificate2! signerCertificate) -> bool
+CoreXml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver
+CoreXml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver.TryResolveKey(CoreXml.Cryptography.XmlEncryptedKeyHint hint, out CoreXml.Cryptography.XmlResolvedKeyAgreementKey resolvedKey) -> bool
+CoreXml.Cryptography.IXmlKeyAgreementProvider
+CoreXml.Cryptography.IXmlKeyAgreementProvider.DeriveRecipientSecret(CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm, System.ReadOnlySpan<byte> originatorPublicKey, string? originatorCurveOid, CoreXml.Cryptography.XmlEncryptedKeyHint recipientHint) -> byte[]!
+CoreXml.Cryptography.IXmlKeyAgreementProvider.DeriveSenderSecret(CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm, CoreXml.Cryptography.XmlEncryptionRecipient! recipient) -> (byte[]! SharedSecret, byte[]! OriginatorPublicKey, string! NamedCurveOid)
+CoreXml.Cryptography.IXmlKeyAgreementProvider.Supports(CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+CoreXml.Cryptography.StaticEcdhDecryptionKeyResolver
+CoreXml.Cryptography.StaticEcdhDecryptionKeyResolver.TryResolveKey(CoreXml.Cryptography.XmlEncryptedKeyHint hint, out CoreXml.Cryptography.XmlResolvedKeyAgreementKey resolvedKey) -> bool
+CoreXml.Cryptography.VerifiedXmlReference.ReferenceType.get -> string?
+CoreXml.Cryptography.XmlAdditionalReference
+CoreXml.Cryptography.XmlAdditionalReference.DigestBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlAdditionalReference.InclusivePrefixes.get -> string?
+CoreXml.Cryptography.XmlAdditionalReference.ReferenceType.get -> string?
+CoreXml.Cryptography.XmlAdditionalReference.Transforms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlTransformAlgorithm>!
+CoreXml.Cryptography.XmlAdditionalReference.Uri.get -> string!
+CoreXml.Cryptography.XmlAdditionalReference.XmlAdditionalReference(string! uri, System.ReadOnlyMemory<byte> digestBytes, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlTransformAlgorithm>! transforms, string? referenceType = null, string? inclusivePrefixes = null) -> void
+CoreXml.Cryptography.XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments = 6 -> CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.Cryptography.XmlDecryptionOptions.KeyAgreementProvider.get -> CoreXml.Cryptography.IXmlKeyAgreementProvider?
+CoreXml.Cryptography.XmlDecryptionOptions.KeyAgreementProvider.init -> void
+CoreXml.Cryptography.XmlEncryptionOptions.KeyAgreementProvider.get -> CoreXml.Cryptography.IXmlKeyAgreementProvider?
+CoreXml.Cryptography.XmlEncryptionOptions.KeyAgreementProvider.init -> void
+CoreXml.Cryptography.XmlEncryptionProfile.IsKeyAgreementAlgorithmAllowed(string? agreementUri, string? keyDerivationUri, string? digestMethodUri, string? keyWrapUri, out CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+CoreXml.Cryptography.XmlEncryptionRecipient.EcdhPublicKey.get -> System.Security.Cryptography.ECDiffieHellman?
+CoreXml.Cryptography.XmlExpectedReference.ReferenceType.get -> string?
+CoreXml.Cryptography.XmlExpectedReference.WithReferenceType(string! referenceType) -> CoreXml.Cryptography.XmlExpectedReference!
+CoreXml.Cryptography.XmlHmacAlgorithm
+CoreXml.Cryptography.XmlHmacAlgorithm.HmacSha256 = 1 -> CoreXml.Cryptography.XmlHmacAlgorithm
+CoreXml.Cryptography.XmlHmacAlgorithm.HmacSha384 = 2 -> CoreXml.Cryptography.XmlHmacAlgorithm
+CoreXml.Cryptography.XmlHmacAlgorithm.HmacSha512 = 3 -> CoreXml.Cryptography.XmlHmacAlgorithm
+CoreXml.Cryptography.XmlHmacLauAuthenticator
+CoreXml.Cryptography.XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap = 2 -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap = 3 -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap = 4 -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.XmlResolvedKeyAgreementKey
+CoreXml.Cryptography.XmlResolvedKeyAgreementKey.Equals(CoreXml.Cryptography.XmlResolvedKeyAgreementKey other) -> bool
+CoreXml.Cryptography.XmlResolvedKeyAgreementKey.KeyId.get -> string!
+CoreXml.Cryptography.XmlResolvedKeyAgreementKey.OwnsKey.get -> bool
+CoreXml.Cryptography.XmlResolvedKeyAgreementKey.PrivateKey.get -> System.Security.Cryptography.ECDiffieHellman!
+CoreXml.Cryptography.XmlResolvedKeyAgreementKey.XmlResolvedKeyAgreementKey() -> void
+CoreXml.Cryptography.XmlResolvedKeyAgreementKey.XmlResolvedKeyAgreementKey(string! keyId, System.Security.Cryptography.ECDiffieHellman! privateKey, bool ownsKey = false) -> void
+CoreXml.Cryptography.XmlSignatureAlgorithm.Ed25519 = 10 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureAlgorithm.RsaPssSha256 = 7 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureAlgorithm.RsaPssSha384 = 8 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureAlgorithm.RsaPssSha512 = 9 -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.Cryptography.XmlSignatureObjectSpec
+CoreXml.Cryptography.XmlSignatureObjectSpec.Id.get -> string?
+CoreXml.Cryptography.XmlSignatureObjectSpec.InnerXmlUtf8.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlSignatureObjectSpec.XmlSignatureObjectSpec(System.ReadOnlyMemory<byte> innerXmlUtf8, string? id = null) -> void
+CoreXml.Cryptography.XmlSigningCredentials.CustomSignatureProvider.get -> CoreXml.Cryptography.IXmlCustomSignatureProvider?
+CoreXml.Cryptography.XmlSigningCredentials.EcdsaPrivateKey.get -> System.Security.Cryptography.ECDsa?
+CoreXml.Cryptography.XmlSigningOptions.CustomSignatureProvider.get -> CoreXml.Cryptography.IXmlCustomSignatureProvider?
+CoreXml.Cryptography.XmlSigningOptions.CustomSignatureProvider.init -> void
+CoreXml.Cryptography.XmlSigningOptions.SignatureId.get -> string?
+CoreXml.Cryptography.XmlSigningOptions.SignatureId.init -> void
+CoreXml.Cryptography.XmlSigningOptions.SignatureValueId.get -> string?
+CoreXml.Cryptography.XmlSigningOptions.SignatureValueId.init -> void
+CoreXml.Cryptography.XmlTransformAlgorithm.InclusiveC14n10WithComments = 9 -> CoreXml.Cryptography.XmlTransformAlgorithm
+CoreXml.Cryptography.XmlVerificationOptions.CustomSignatureProvider.get -> CoreXml.Cryptography.IXmlCustomSignatureProvider?
+CoreXml.Cryptography.XmlVerificationOptions.CustomSignatureProvider.init -> void
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Aes128KeyWrap = "http://www.w3.org/2001/04/xmlenc#kw-aes128" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Aes256KeyWrap = "http://www.w3.org/2001/04/xmlenc#kw-aes256" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.EcdhEs = "http://www.w3.org/2009/xmlenc11#ECDH-ES" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Ed25519 = "http://www.w3.org/2021/04/xmldsig-more#eddsa-ed25519" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.Hkdf = "http://www.w3.org/2021/04/xmldsig-more#hkdf" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.HmacSha256 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.HmacSha384 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha384" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.HmacSha512 = "http://www.w3.org/2001/04/xmldsig-more#hmac-sha512" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.InclusiveC14n10WithComments = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315#WithComments" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.RsaPssSha256 = "http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.RsaPssSha384 = "http://www.w3.org/2007/05/xmldsig-more#sha384-rsa-MGF1" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.RsaPssSha512 = "http://www.w3.org/2007/05/xmldsig-more#sha512-rsa-MGF1" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.X25519 = "http://www.w3.org/2021/04/xmldsig-more#x25519" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.XmlDsig11Namespace = "http://www.w3.org/2009/xmldsig11#" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.XmlDsigMore2021Namespace = "http://www.w3.org/2021/04/xmldsig-more#" -> string!
+const CoreXml.Cryptography.XmlSecurityAlgorithmUris.XmlDsigMoreNamespace = "http://www.w3.org/2007/05/xmldsig-more#" -> string!
+override CoreXml.Cryptography.XmlResolvedKeyAgreementKey.Equals(object? obj) -> bool
+override CoreXml.Cryptography.XmlResolvedKeyAgreementKey.GetHashCode() -> int
+static CoreXml.Cryptography.StaticEcdhDecryptionKeyResolver.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyId = null) -> CoreXml.Cryptography.StaticEcdhDecryptionKeyResolver!
+static CoreXml.Cryptography.StaticEcdhDecryptionKeyResolver.FromEcdh(System.Security.Cryptography.ECDiffieHellman! privateKey, string! keyId = "default", System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.StaticEcdhDecryptionKeyResolver!
+static CoreXml.Cryptography.StaticEcdhDecryptionKeyResolver.FromKeyRing(System.Collections.Generic.IEnumerable<(string! KeyId, System.Security.Cryptography.ECDiffieHellman! PrivateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? Certificate)>! keys, bool allowFallbackToFirstKey = false) -> CoreXml.Cryptography.StaticEcdhDecryptionKeyResolver!
+static CoreXml.Cryptography.XmlEncryption.Decrypt(System.ReadOnlySpan<byte> xmlBytes, CoreXml.Cryptography.XmlTargetSelector! encryptedDataSelector, CoreXml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver! keyAgreementKeyResolver, CoreXml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.DecryptedXmlResult!
+static CoreXml.Cryptography.XmlEncryption.DecryptDetachedBinary(System.ReadOnlySpan<byte> cipherPayload, CoreXml.Cryptography.DetachedEncryptedDataDescriptor! descriptor, CoreXml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver! keyAgreementKeyResolver, CoreXml.Cryptography.XmlDecryptionOptions? options = null) -> CoreXml.Cryptography.DetachedDecryptedBinaryResult!
+static CoreXml.Cryptography.XmlEncryptionProfile.Aes128GcmEcdhEsHkdfV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.XmlEncryptionProfile.Aes256GcmEcdhEsHkdfV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.XmlEncryptionRecipient.FromEcdhCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyName = null) -> CoreXml.Cryptography.XmlEncryptionRecipient!
+static CoreXml.Cryptography.XmlEncryptionRecipient.FromEcdhPublicKey(System.Security.Cryptography.ECDiffieHellman! publicKey, string? keyName = null, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.XmlEncryptionRecipient!
+static CoreXml.Cryptography.XmlHmacLauAuthenticator.ComputeCanonicalMac(System.ReadOnlySpan<byte> utf8Xml, System.ReadOnlySpan<byte> key, CoreXml.Cryptography.XmlHmacAlgorithm algorithm = CoreXml.Cryptography.XmlHmacAlgorithm.HmacSha256, CoreXml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Cryptography.XmlHmacLauAuthenticator.ComputeMac(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> key, CoreXml.Cryptography.XmlHmacAlgorithm algorithm = CoreXml.Cryptography.XmlHmacAlgorithm.HmacSha256) -> byte[]!
+static CoreXml.Cryptography.XmlHmacLauAuthenticator.GetTagByteLength(CoreXml.Cryptography.XmlHmacAlgorithm algorithm) -> int
+static CoreXml.Cryptography.XmlHmacLauAuthenticator.TryComputeMac(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> key, System.Span<byte> destination, out int bytesWritten, CoreXml.Cryptography.XmlHmacAlgorithm algorithm = CoreXml.Cryptography.XmlHmacAlgorithm.HmacSha256) -> bool
+static CoreXml.Cryptography.XmlHmacLauAuthenticator.VerifyCanonicalMac(System.ReadOnlySpan<byte> utf8Xml, System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> expectedMac, CoreXml.Cryptography.XmlHmacAlgorithm algorithm = CoreXml.Cryptography.XmlHmacAlgorithm.HmacSha256, CoreXml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> bool
+static CoreXml.Cryptography.XmlHmacLauAuthenticator.VerifyCanonicalMac(System.ReadOnlySpan<byte> utf8Xml, System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> expectedMac, string! algorithmUri, CoreXml.Cryptography.XmlCanonicalizationOptions? canonicalizationOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> bool
+static CoreXml.Cryptography.XmlHmacLauAuthenticator.VerifyMac(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> expectedMac, CoreXml.Cryptography.XmlHmacAlgorithm algorithm = CoreXml.Cryptography.XmlHmacAlgorithm.HmacSha256) -> bool
+static CoreXml.Cryptography.XmlHmacLauAuthenticator.VerifyMac(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> key, System.ReadOnlySpan<byte> expectedMac, string! algorithmUri) -> bool
+static CoreXml.Cryptography.XmlResolvedKeyAgreementKey.operator !=(CoreXml.Cryptography.XmlResolvedKeyAgreementKey left, CoreXml.Cryptography.XmlResolvedKeyAgreementKey right) -> bool
+static CoreXml.Cryptography.XmlResolvedKeyAgreementKey.operator ==(CoreXml.Cryptography.XmlResolvedKeyAgreementKey left, CoreXml.Cryptography.XmlResolvedKeyAgreementKey right) -> bool
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.GetUri(CoreXml.Cryptography.XmlHmacAlgorithm algorithm) -> string!
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.TryParseHmacAlgorithm(string? uri, out CoreXml.Cryptography.XmlHmacAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.TryParseKeyAgreementAlgorithm(string? agreementUri, string? keyDerivationUri, string? digestMethodUri, string? keyWrapUri, out CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSignatureProfile.EnvelopedEcdsaSha256ExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.EnvelopedRsaPssSha256ExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.MultiReferenceModernExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSigningCredentials.FromCustomProvider(CoreXml.Cryptography.IXmlCustomSignatureProvider! provider, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.XmlSigningCredentials!
+static CoreXml.Cryptography.XmlSigningCredentials.FromEcdsa(System.Security.Cryptography.ECDsa! privateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.XmlSigningCredentials!
+static CoreXml.Cryptography.XmlStreamingSignature.SignMultiReferenceAsync(System.ReadOnlyMemory<byte> utf8XmlDocument, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlTargetSelector!>! xmlTargets, CoreXml.Cryptography.XmlTargetSelector! signaturePlacementParent, CoreXml.Cryptography.XmlSigningCredentials! credentials, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDetachedResource!>? detachedResources, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlSignatureObjectSpec!>? additionalObjects, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAdditionalReference!>? additionalReferences, CoreXml.Cryptography.XmlSigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
+CoreXml.Cryptography.DecryptedXmlResult.ContentEncryptionAlgorithmUri.get -> string!
+CoreXml.Cryptography.DecryptedXmlResult.KeyManagementAlgorithmUri.get -> string!
+CoreXml.Cryptography.DecryptedXmlResult.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.DetachedDecryptedBinaryResult.ContentEncryptionAlgorithmUri.get -> string!
+CoreXml.Cryptography.DetachedDecryptedBinaryResult.KeyManagementAlgorithmUri.get -> string!
+CoreXml.Cryptography.DetachedDecryptedBinaryResult.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.ContentEncryptionAlgorithmUri.get -> string!
+CoreXml.Cryptography.DetachedEncryptedDataDescriptor.KeyManagementAlgorithmUri.get -> string!
+CoreXml.Cryptography.IXmlContentEncryptionProvider
+CoreXml.Cryptography.IXmlContentEncryptionProvider.Decrypt(System.ReadOnlySpan<byte> ciphertext, System.ReadOnlySpan<byte> key, string! algorithmUri, System.Span<byte> plaintextDestination) -> int
+CoreXml.Cryptography.IXmlContentEncryptionProvider.Encrypt(System.ReadOnlySpan<byte> plaintext, System.ReadOnlySpan<byte> key, string! algorithmUri) -> byte[]!
+CoreXml.Cryptography.IXmlContentEncryptionProvider.GetKeyByteLength(string! algorithmUri) -> int
+CoreXml.Cryptography.IXmlContentEncryptionProvider.IsAuthenticatedEncryption(string! algorithmUri) -> bool
+CoreXml.Cryptography.IXmlContentEncryptionProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+CoreXml.Cryptography.IXmlContentEncryptionProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.IXmlContentEncryptionProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.IXmlDigestAlgorithmProvider
+CoreXml.Cryptography.IXmlDigestAlgorithmProvider.CreateIncrementalHash(string! algorithmUri) -> System.Security.Cryptography.IncrementalHash!
+CoreXml.Cryptography.IXmlDigestAlgorithmProvider.GetDigestByteLength(string! algorithmUri) -> int
+CoreXml.Cryptography.IXmlDigestAlgorithmProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.IXmlDigestAlgorithmProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.IXmlDigestAlgorithmProvider.TryComputeHash(string! algorithmUri, System.ReadOnlySpan<byte> data, System.Span<byte> destination, out int bytesWritten) -> bool
+CoreXml.Cryptography.IXmlKeyInfoParser
+CoreXml.Cryptography.IXmlKeyInfoParser.CanParse(System.ReadOnlySpan<byte> namespaceUriUtf8, System.ReadOnlySpan<byte> localNameUtf8) -> bool
+CoreXml.Cryptography.IXmlKeyInfoParser.TryParsePublicKeySpki(System.ReadOnlySpan<byte> elementXmlUtf8, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints, out byte[]! subjectPublicKeyInfoDer) -> bool
+CoreXml.Cryptography.IXmlKeyManagementProvider
+CoreXml.Cryptography.IXmlKeyManagementProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+CoreXml.Cryptography.IXmlKeyManagementProvider.Mode.get -> CoreXml.Cryptography.XmlKeyManagementMode
+CoreXml.Cryptography.IXmlKeyManagementProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.IXmlKeyManagementProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.IXmlKeyManagementProvider.UnwrapKey(CoreXml.Cryptography.XmlEncryptedKeyWireData! wireData, CoreXml.Cryptography.XmlEncryptedKeyHint hint, CoreXml.Cryptography.IXmlKeyMaterialResolver! keyResolver, System.Span<byte> cekDestination, CoreXml.Cryptography.XmlKeyManagementContext! context) -> string!
+CoreXml.Cryptography.IXmlKeyManagementProvider.WrapKey(System.ReadOnlySpan<byte> cek, string! algorithmUri, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.Cryptography.XmlKeyManagementContext! context) -> CoreXml.Cryptography.XmlWrappedKeyResult!
+CoreXml.Cryptography.IXmlKeyMaterialResolver
+CoreXml.Cryptography.IXmlKeyMaterialResolver.TryResolveKey(CoreXml.Cryptography.XmlEncryptedKeyHint hint, string! algorithmUri, out CoreXml.Cryptography.XmlResolvedKeyMaterial resolvedKey) -> bool
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider.AllowsSignatureMethodParameters(string! algorithmUri) -> bool
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider.IsSignatureLengthValid(string! algorithmUri, int signatureByteLength, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> bool
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider.Sign(System.ReadOnlySpan<byte> canonicalSignedInfo, string! algorithmUri, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> byte[]!
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider.ValidateSigningKey(string! algorithmUri, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> void
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider.ValidateVerificationKey(string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> CoreXml.Cryptography.XmlTrustDecision!
+CoreXml.Cryptography.IXmlSignatureAlgorithmProvider.Verify(System.ReadOnlySpan<byte> canonicalSignedInfo, System.ReadOnlySpan<byte> signatureBytes, string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! signerCertificate, CoreXml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> bool
+CoreXml.Cryptography.IXmlSignerTrustPolicy.EvaluateSigner(CoreXml.Cryptography.XmlSignerEvaluationContext! context) -> CoreXml.Cryptography.XmlTrustDecision!
+CoreXml.Cryptography.PinnedCertificateTrustPolicy.EvaluateSigner(CoreXml.Cryptography.XmlSignerEvaluationContext! context) -> CoreXml.Cryptography.XmlTrustDecision!
+CoreXml.Cryptography.StaticKeyMaterialResolver
+CoreXml.Cryptography.StaticKeyMaterialResolver.TryResolveKey(CoreXml.Cryptography.XmlEncryptedKeyHint hint, string! algorithmUri, out CoreXml.Cryptography.XmlResolvedKeyMaterial resolvedKey) -> bool
+CoreXml.Cryptography.VerifiedXmlReference.DigestAlgorithmUri.get -> string!
+CoreXml.Cryptography.VerifiedXmlSelection.AlgorithmUri.get -> string!
+CoreXml.Cryptography.VerifiedXmlSelection.DigestAlgorithmUri.get -> string!
+CoreXml.Cryptography.VerifiedXmlSelection.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.VerifiedXmlSignatureBundle.AlgorithmUri.get -> string!
+CoreXml.Cryptography.VerifiedXmlSignatureBundle.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.LegacyMirror.get -> string?
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.LegacyMirror.set -> void
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.Reason.get -> string?
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.Reason.set -> void
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.Replacement.get -> string?
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.Replacement.set -> void
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.Stage.get -> CoreXml.Cryptography.XmlCryptoLifecycleStage
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.TargetEvictionVersion.get -> string?
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.TargetEvictionVersion.set -> void
+CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute.XmlAlgorithmLifecycleAttribute(CoreXml.Cryptography.XmlCryptoLifecycleStage stage, CoreXml.Cryptography.XmlAlgorithmSecurityTier securityTier) -> void
+CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlAlgorithmSecurityTier.ClassicalStrong = 2 -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlAlgorithmSecurityTier.Hybrid = 1 -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlAlgorithmSecurityTier.LegacyCompat = 3 -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlAlgorithmSecurityTier.PostQuantum = 0 -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlAlgorithmUri
+CoreXml.Cryptography.XmlAlgorithmUri.Equals(CoreXml.Cryptography.XmlAlgorithmUri other) -> bool
+CoreXml.Cryptography.XmlAlgorithmUri.LifecycleStage.get -> CoreXml.Cryptography.XmlCryptoLifecycleStage
+CoreXml.Cryptography.XmlAlgorithmUri.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlAlgorithmUri.Value.get -> string!
+CoreXml.Cryptography.XmlAlgorithmUri.XmlAlgorithmUri() -> void
+CoreXml.Cryptography.XmlAlgorithmUri.XmlAlgorithmUri(string! value, CoreXml.Cryptography.XmlAlgorithmSecurityTier securityTier = CoreXml.Cryptography.XmlAlgorithmSecurityTier.ClassicalStrong, CoreXml.Cryptography.XmlCryptoLifecycleStage lifecycleStage = CoreXml.Cryptography.XmlCryptoLifecycleStage.Active) -> void
+CoreXml.Cryptography.XmlCryptoLifecycleStage
+CoreXml.Cryptography.XmlCryptoLifecycleStage.Active = 1 -> CoreXml.Cryptography.XmlCryptoLifecycleStage
+CoreXml.Cryptography.XmlCryptoLifecycleStage.Deprecated = 2 -> CoreXml.Cryptography.XmlCryptoLifecycleStage
+CoreXml.Cryptography.XmlCryptoLifecycleStage.Evicted = 3 -> CoreXml.Cryptography.XmlCryptoLifecycleStage
+CoreXml.Cryptography.XmlCryptoLifecycleStage.Preview = 0 -> CoreXml.Cryptography.XmlCryptoLifecycleStage
+CoreXml.Cryptography.XmlCryptoProviderSet
+CoreXml.Cryptography.XmlCryptoProviderSet.ContentEncryptionProviders.get -> System.Collections.Generic.IEnumerable<CoreXml.Cryptography.IXmlContentEncryptionProvider!>!
+CoreXml.Cryptography.XmlCryptoProviderSet.DigestProviders.get -> System.Collections.Generic.IEnumerable<CoreXml.Cryptography.IXmlDigestAlgorithmProvider!>!
+CoreXml.Cryptography.XmlCryptoProviderSet.IsEmpty.get -> bool
+CoreXml.Cryptography.XmlCryptoProviderSet.KeyInfoParsers.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.IXmlKeyInfoParser!>!
+CoreXml.Cryptography.XmlCryptoProviderSet.KeyManagementProviders.get -> System.Collections.Generic.IEnumerable<CoreXml.Cryptography.IXmlKeyManagementProvider!>!
+CoreXml.Cryptography.XmlCryptoProviderSet.Merge(CoreXml.Cryptography.XmlCryptoProviderSet! other) -> CoreXml.Cryptography.XmlCryptoProviderSet!
+CoreXml.Cryptography.XmlCryptoProviderSet.SignatureProviders.get -> System.Collections.Generic.IEnumerable<CoreXml.Cryptography.IXmlSignatureAlgorithmProvider!>!
+CoreXml.Cryptography.XmlCryptoProviderSet.TryGetContentEncryptionProvider(string? algorithmUri, out CoreXml.Cryptography.IXmlContentEncryptionProvider? provider) -> bool
+CoreXml.Cryptography.XmlCryptoProviderSet.TryGetDescriptor(string? algorithmUri, out CoreXml.Cryptography.XmlAlgorithmUri descriptor) -> bool
+CoreXml.Cryptography.XmlCryptoProviderSet.TryGetDigestProvider(string? algorithmUri, out CoreXml.Cryptography.IXmlDigestAlgorithmProvider? provider) -> bool
+CoreXml.Cryptography.XmlCryptoProviderSet.TryGetKeyManagementProvider(string? algorithmUri, out CoreXml.Cryptography.IXmlKeyManagementProvider? provider) -> bool
+CoreXml.Cryptography.XmlCryptoProviderSet.TryGetSignatureProvider(string? algorithmUri, out CoreXml.Cryptography.IXmlSignatureAlgorithmProvider? provider) -> bool
+CoreXml.Cryptography.XmlCryptoProviderSet.WithContentEncryptionProvider(CoreXml.Cryptography.IXmlContentEncryptionProvider! provider) -> CoreXml.Cryptography.XmlCryptoProviderSet!
+CoreXml.Cryptography.XmlCryptoProviderSet.WithDigestProvider(CoreXml.Cryptography.IXmlDigestAlgorithmProvider! provider) -> CoreXml.Cryptography.XmlCryptoProviderSet!
+CoreXml.Cryptography.XmlCryptoProviderSet.WithKeyInfoParser(CoreXml.Cryptography.IXmlKeyInfoParser! parser) -> CoreXml.Cryptography.XmlCryptoProviderSet!
+CoreXml.Cryptography.XmlCryptoProviderSet.WithKeyManagementProvider(CoreXml.Cryptography.IXmlKeyManagementProvider! provider) -> CoreXml.Cryptography.XmlCryptoProviderSet!
+CoreXml.Cryptography.XmlCryptoProviderSet.WithSignatureProvider(CoreXml.Cryptography.IXmlSignatureAlgorithmProvider! provider) -> CoreXml.Cryptography.XmlCryptoProviderSet!
+CoreXml.Cryptography.XmlDetachedResource.ComputeDigestByUri(string! digestAlgorithmUri, CoreXml.Cryptography.XmlCryptoProviderSet? providers = null, CoreXml.Cryptography.XmlSecurityLimits? limits = null, System.Collections.Generic.IReadOnlyList<string!>? overrideInclusivePrefixes = null, CoreXml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm = CoreXml.Cryptography.XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments, System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.IncrementalHash!>? teeHashers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.XmlDetachedDigestResult!
+CoreXml.Cryptography.XmlDetachedResource.ComputeDigestByUriAsync(string! digestAlgorithmUri, CoreXml.Cryptography.XmlCryptoProviderSet? providers = null, CoreXml.Cryptography.XmlSecurityLimits? limits = null, System.Collections.Generic.IReadOnlyList<string!>? overrideInclusivePrefixes = null, CoreXml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm = CoreXml.Cryptography.XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments, System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.IncrementalHash!>? teeHashers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.XmlDetachedDigestResult!>
+CoreXml.Cryptography.XmlEcCurve
+CoreXml.Cryptography.XmlEcCurve.NistP256 = 256 -> CoreXml.Cryptography.XmlEcCurve
+CoreXml.Cryptography.XmlEcCurve.NistP384 = 384 -> CoreXml.Cryptography.XmlEcCurve
+CoreXml.Cryptography.XmlEcCurve.NistP521 = 521 -> CoreXml.Cryptography.XmlEcCurve
+CoreXml.Cryptography.XmlEncryptedKeyWireData
+CoreXml.Cryptography.XmlEncryptedKeyWireData.AgreementMethodUri.get -> string?
+CoreXml.Cryptography.XmlEncryptedKeyWireData.AgreementMethodUri.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.EncryptionMethodUri.get -> string!
+CoreXml.Cryptography.XmlEncryptedKeyWireData.KdfDigestMethodUri.get -> string?
+CoreXml.Cryptography.XmlEncryptedKeyWireData.KdfDigestMethodUri.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.KemCiphertextBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlEncryptedKeyWireData.KemCiphertextBytes.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.KeyDerivationMethodUri.get -> string?
+CoreXml.Cryptography.XmlEncryptedKeyWireData.KeyDerivationMethodUri.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.KeyWrapAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlEncryptedKeyWireData.KeyWrapAlgorithmUri.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.MgfAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlEncryptedKeyWireData.MgfAlgorithmUri.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.OaepDigestMethodUri.get -> string?
+CoreXml.Cryptography.XmlEncryptedKeyWireData.OaepDigestMethodUri.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.OriginatorCurveOid.get -> string?
+CoreXml.Cryptography.XmlEncryptedKeyWireData.OriginatorCurveOid.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.OriginatorPublicKeyBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlEncryptedKeyWireData.OriginatorPublicKeyBytes.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.RawAgreementParams.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlEncryptedKeyWireData.RawAgreementParams.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.WrappedKeyBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlEncryptedKeyWireData.WrappedKeyBytes.init -> void
+CoreXml.Cryptography.XmlEncryptedKeyWireData.XmlEncryptedKeyWireData(string! encryptionMethodUri) -> void
+CoreXml.Cryptography.XmlEncryptionOptions.ContentEncryptionAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlEncryptionOptions.ContentEncryptionAlgorithmUri.init -> void
+CoreXml.Cryptography.XmlEncryptionOptions.KeyManagementAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlEncryptionOptions.KeyManagementAlgorithmUri.init -> void
+CoreXml.Cryptography.XmlEncryptionProfile.AllowedContentEncryptionAlgorithmUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Cryptography.XmlEncryptionProfile.AllowedEcCurves.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlEcCurve>!
+CoreXml.Cryptography.XmlEncryptionProfile.AllowedKeyManagementAlgorithmUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Cryptography.XmlEncryptionProfile.CryptoProviders.get -> CoreXml.Cryptography.XmlCryptoProviderSet!
+CoreXml.Cryptography.XmlEncryptionProfile.IsContentEncryptionAlgorithmUriAllowed(string? uri) -> bool
+CoreXml.Cryptography.XmlEncryptionProfile.IsKeyManagementAlgorithmUriAllowed(string? uri) -> bool
+CoreXml.Cryptography.XmlEncryptionProfile.KeyConstraints.get -> CoreXml.Cryptography.XmlKeyConstraintPolicy!
+CoreXml.Cryptography.XmlEncryptionProfile.LifecycleStage.get -> CoreXml.Cryptography.XmlCryptoLifecycleStage
+CoreXml.Cryptography.XmlEncryptionProfile.MinimumEcCurveBits.get -> int
+CoreXml.Cryptography.XmlEncryptionProfile.OutboundContentEncryptionAlgorithmUri.get -> string!
+CoreXml.Cryptography.XmlEncryptionProfile.OutboundKeyManagementAlgorithmUri.get -> string!
+CoreXml.Cryptography.XmlEncryptionProfile.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlEncryptionProfile.WithCryptoProviders(CoreXml.Cryptography.XmlCryptoProviderSet! providers, System.Collections.Generic.IEnumerable<string!>? allowedContentEncryptionAlgorithmUris = null, System.Collections.Generic.IEnumerable<string!>? allowedKeyManagementAlgorithmUris = null, string? outboundContentEncryptionAlgorithmUri = null, string? outboundKeyManagementAlgorithmUri = null) -> CoreXml.Cryptography.XmlEncryptionProfile!
+CoreXml.Cryptography.XmlEncryptionProfile.WithKeyConstraints(CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> CoreXml.Cryptography.XmlEncryptionProfile!
+CoreXml.Cryptography.XmlEncryptionProfile.WithOutboundAlgorithms(string! contentEncryptionAlgorithmUri, string! keyManagementAlgorithmUri) -> CoreXml.Cryptography.XmlEncryptionProfile!
+CoreXml.Cryptography.XmlEncryptionRecipient.KeyAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlEncryptionRecipient.KeyHandle.get -> object?
+CoreXml.Cryptography.XmlKeyConstraintPolicy
+CoreXml.Cryptography.XmlKeyConstraintPolicy.AllowedEcCurves.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlEcCurve>!
+CoreXml.Cryptography.XmlKeyConstraintPolicy.IsEcCurveAllowed(CoreXml.Cryptography.XmlEcCurve curve) -> bool
+CoreXml.Cryptography.XmlKeyConstraintPolicy.IsEcCurveAllowed(string? curveOid) -> bool
+CoreXml.Cryptography.XmlKeyConstraintPolicy.MinimumEcCurveBits.get -> int
+CoreXml.Cryptography.XmlKeyConstraintPolicy.MinimumRsaKeySizeBits.get -> int
+CoreXml.Cryptography.XmlKeyConstraintPolicy.XmlKeyConstraintPolicy(int minimumRsaKeySizeBits = 2048, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlEcCurve>? allowedEcCurves = null) -> void
+CoreXml.Cryptography.XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap = 5 -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.XmlKeyManagementAlgorithm.EcdhEsHkdfSha512Aes256KeyWrap = 6 -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.Cryptography.XmlKeyManagementContext
+CoreXml.Cryptography.XmlKeyManagementContext.ContentEncryptionAlgorithmUri.get -> string!
+CoreXml.Cryptography.XmlKeyManagementContext.ContentKeyByteLength.get -> int
+CoreXml.Cryptography.XmlKeyManagementContext.KeyConstraints.get -> CoreXml.Cryptography.XmlKeyConstraintPolicy!
+CoreXml.Cryptography.XmlKeyManagementContext.XmlKeyManagementContext(CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints, int contentKeyByteLength, string! contentEncryptionAlgorithmUri) -> void
+CoreXml.Cryptography.XmlKeyManagementMode
+CoreXml.Cryptography.XmlKeyManagementMode.KeyAgreement = 2 -> CoreXml.Cryptography.XmlKeyManagementMode
+CoreXml.Cryptography.XmlKeyManagementMode.KeyEncapsulation = 3 -> CoreXml.Cryptography.XmlKeyManagementMode
+CoreXml.Cryptography.XmlKeyManagementMode.KeyTransport = 1 -> CoreXml.Cryptography.XmlKeyManagementMode
+CoreXml.Cryptography.XmlResolvedKeyMaterial
+CoreXml.Cryptography.XmlResolvedKeyMaterial.AlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlResolvedKeyMaterial.Equals(CoreXml.Cryptography.XmlResolvedKeyMaterial other) -> bool
+CoreXml.Cryptography.XmlResolvedKeyMaterial.KeyId.get -> string!
+CoreXml.Cryptography.XmlResolvedKeyMaterial.OwnsKey.get -> bool
+CoreXml.Cryptography.XmlResolvedKeyMaterial.PrivateKeyHandle.get -> object!
+CoreXml.Cryptography.XmlResolvedKeyMaterial.XmlResolvedKeyMaterial() -> void
+CoreXml.Cryptography.XmlResolvedKeyMaterial.XmlResolvedKeyMaterial(string! keyId, object! privateKeyHandle, string? algorithmUri = null, bool ownsKey = false) -> void
+CoreXml.Cryptography.XmlSignatureMethodParameters
+CoreXml.Cryptography.XmlSignatureMethodParameters.ContextBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlSignatureMethodParameters.XmlSignatureMethodParameters(System.ReadOnlyMemory<byte> contextBytes) -> void
+CoreXml.Cryptography.XmlSignatureProfile.AllowedDigestAlgorithmUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Cryptography.XmlSignatureProfile.AllowedEcCurves.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlEcCurve>!
+CoreXml.Cryptography.XmlSignatureProfile.AllowedSignatureAlgorithmUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Cryptography.XmlSignatureProfile.CryptoProviders.get -> CoreXml.Cryptography.XmlCryptoProviderSet!
+CoreXml.Cryptography.XmlSignatureProfile.IsDigestAlgorithmUriAllowed(string? uri) -> bool
+CoreXml.Cryptography.XmlSignatureProfile.IsSignatureAlgorithmUriAllowed(string? uri) -> bool
+CoreXml.Cryptography.XmlSignatureProfile.KeyConstraints.get -> CoreXml.Cryptography.XmlKeyConstraintPolicy!
+CoreXml.Cryptography.XmlSignatureProfile.LifecycleStage.get -> CoreXml.Cryptography.XmlCryptoLifecycleStage
+CoreXml.Cryptography.XmlSignatureProfile.MinimumEcCurveBits.get -> int
+CoreXml.Cryptography.XmlSignatureProfile.OutboundDigestAlgorithmUri.get -> string!
+CoreXml.Cryptography.XmlSignatureProfile.OutboundSignatureAlgorithmUri.get -> string!
+CoreXml.Cryptography.XmlSignatureProfile.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+CoreXml.Cryptography.XmlSignatureProfile.WithCryptoProviders(CoreXml.Cryptography.XmlCryptoProviderSet! providers, System.Collections.Generic.IEnumerable<string!>? allowedSignatureAlgorithmUris = null, System.Collections.Generic.IEnumerable<string!>? allowedDigestAlgorithmUris = null, string? outboundSignatureAlgorithmUri = null, string? outboundDigestAlgorithmUri = null) -> CoreXml.Cryptography.XmlSignatureProfile!
+CoreXml.Cryptography.XmlSignatureProfile.WithKeyConstraints(CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> CoreXml.Cryptography.XmlSignatureProfile!
+CoreXml.Cryptography.XmlSignatureProfile.WithOutboundAlgorithms(string! signatureAlgorithmUri, string! digestAlgorithmUri) -> CoreXml.Cryptography.XmlSignatureProfile!
+CoreXml.Cryptography.XmlSignerEvaluationContext
+CoreXml.Cryptography.XmlSignerEvaluationContext.AlgorithmUri.get -> string!
+CoreXml.Cryptography.XmlSignerEvaluationContext.BuiltInAlgorithm.get -> CoreXml.Cryptography.XmlSignatureAlgorithm?
+CoreXml.Cryptography.XmlSignerEvaluationContext.KeyConstraints.get -> CoreXml.Cryptography.XmlKeyConstraintPolicy!
+CoreXml.Cryptography.XmlSignerEvaluationContext.Providers.get -> CoreXml.Cryptography.XmlCryptoProviderSet!
+CoreXml.Cryptography.XmlSignerEvaluationContext.VerifiedCertificate.get -> System.Security.Cryptography.X509Certificates.X509Certificate2!
+CoreXml.Cryptography.XmlSignerEvaluationContext.XmlSignerEvaluationContext(System.Security.Cryptography.X509Certificates.X509Certificate2! verifiedCertificate, string! algorithmUri, CoreXml.Cryptography.XmlSignatureAlgorithm? builtInAlgorithm, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints, CoreXml.Cryptography.XmlCryptoProviderSet? providers = null) -> void
+CoreXml.Cryptography.XmlSigningCredentials.KeyAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlSigningCredentials.KeyHandle.get -> object?
+CoreXml.Cryptography.XmlSigningOptions.DigestAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlSigningOptions.DigestAlgorithmUri.init -> void
+CoreXml.Cryptography.XmlSigningOptions.SignatureAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlSigningOptions.SignatureAlgorithmUri.init -> void
+CoreXml.Cryptography.XmlSigningOptions.SignatureMethodParameters.get -> CoreXml.Cryptography.XmlSignatureMethodParameters?
+CoreXml.Cryptography.XmlSigningOptions.SignatureMethodParameters.init -> void
+CoreXml.Cryptography.XmlVerificationOptions.SignatureMethodParameters.get -> CoreXml.Cryptography.XmlSignatureMethodParameters?
+CoreXml.Cryptography.XmlVerificationOptions.SignatureMethodParameters.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult
+CoreXml.Cryptography.XmlWrappedKeyResult.AgreementMethodUri.get -> string?
+CoreXml.Cryptography.XmlWrappedKeyResult.AgreementMethodUri.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult.EncryptionMethodUri.get -> string!
+CoreXml.Cryptography.XmlWrappedKeyResult.KdfDigestMethodUri.get -> string?
+CoreXml.Cryptography.XmlWrappedKeyResult.KdfDigestMethodUri.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult.KemCiphertextBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlWrappedKeyResult.KemCiphertextBytes.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult.KeyDerivationMethodUri.get -> string?
+CoreXml.Cryptography.XmlWrappedKeyResult.KeyDerivationMethodUri.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult.KeyManagementMode.get -> CoreXml.Cryptography.XmlKeyManagementMode
+CoreXml.Cryptography.XmlWrappedKeyResult.KeyWrapAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlWrappedKeyResult.KeyWrapAlgorithmUri.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult.MgfAlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlWrappedKeyResult.MgfAlgorithmUri.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult.OaepDigestMethodUri.get -> string?
+CoreXml.Cryptography.XmlWrappedKeyResult.OaepDigestMethodUri.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult.OriginatorCurveOid.get -> string?
+CoreXml.Cryptography.XmlWrappedKeyResult.OriginatorCurveOid.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult.OriginatorPublicKeyBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlWrappedKeyResult.OriginatorPublicKeyBytes.init -> void
+CoreXml.Cryptography.XmlWrappedKeyResult.WrappedKeyBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlWrappedKeyResult.XmlWrappedKeyResult(System.ReadOnlyMemory<byte> wrappedKeyBytes, string! encryptionMethodUri, CoreXml.Cryptography.XmlKeyManagementMode keyManagementMode) -> void
+override CoreXml.Cryptography.XmlAlgorithmUri.Equals(object? obj) -> bool
+override CoreXml.Cryptography.XmlAlgorithmUri.GetHashCode() -> int
+override CoreXml.Cryptography.XmlAlgorithmUri.ToString() -> string!
+override CoreXml.Cryptography.XmlResolvedKeyMaterial.Equals(object? obj) -> bool
+override CoreXml.Cryptography.XmlResolvedKeyMaterial.GetHashCode() -> int
+static CoreXml.Cryptography.StaticKeyMaterialResolver.FromCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, string? keyId = null, string? algorithmUri = null) -> CoreXml.Cryptography.StaticKeyMaterialResolver!
+static CoreXml.Cryptography.StaticKeyMaterialResolver.FromEcdh(System.Security.Cryptography.ECDiffieHellman! privateKey, string! keyId = "default", System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.StaticKeyMaterialResolver!
+static CoreXml.Cryptography.StaticKeyMaterialResolver.FromKeyHandle(object! privateKeyHandle, string! keyId = "default", string? algorithmUri = null, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.StaticKeyMaterialResolver!
+static CoreXml.Cryptography.StaticKeyMaterialResolver.FromKeyRing(System.Collections.Generic.IEnumerable<(string! KeyId, object! PrivateKeyHandle, string? AlgorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2? Certificate)>! keys, bool allowFallbackToFirstKey = false) -> CoreXml.Cryptography.StaticKeyMaterialResolver!
+static CoreXml.Cryptography.StaticKeyMaterialResolver.FromLegacyKeyAgreementResolver(CoreXml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver! resolver) -> CoreXml.Cryptography.StaticKeyMaterialResolver!
+static CoreXml.Cryptography.StaticKeyMaterialResolver.FromLegacyRsaResolver(CoreXml.Cryptography.IXmlDecryptionKeyResolver! resolver) -> CoreXml.Cryptography.StaticKeyMaterialResolver!
+static CoreXml.Cryptography.StaticKeyMaterialResolver.FromRsa(System.Security.Cryptography.RSA! privateKey, string! keyId = "default", System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.StaticKeyMaterialResolver!
+static CoreXml.Cryptography.XmlAlgorithmUri.operator !=(CoreXml.Cryptography.XmlAlgorithmUri left, CoreXml.Cryptography.XmlAlgorithmUri right) -> bool
+static CoreXml.Cryptography.XmlAlgorithmUri.operator ==(CoreXml.Cryptography.XmlAlgorithmUri left, CoreXml.Cryptography.XmlAlgorithmUri right) -> bool
+static CoreXml.Cryptography.XmlCryptoProviderSet.Empty.get -> CoreXml.Cryptography.XmlCryptoProviderSet!
+static CoreXml.Cryptography.XmlEncryption.Decrypt(System.ReadOnlySpan<byte> xmlBytes, CoreXml.Cryptography.XmlTargetSelector! encryptedDataSelector, CoreXml.Cryptography.IXmlKeyMaterialResolver! keyMaterialResolver, CoreXml.Cryptography.XmlDecryptionOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Cryptography.DecryptedXmlResult!
+static CoreXml.Cryptography.XmlEncryption.DecryptDetachedBinary(System.ReadOnlySpan<byte> cipherPayload, CoreXml.Cryptography.DetachedEncryptedDataDescriptor! descriptor, CoreXml.Cryptography.IXmlKeyMaterialResolver! keyMaterialResolver, CoreXml.Cryptography.XmlDecryptionOptions? options = null) -> CoreXml.Cryptography.DetachedDecryptedBinaryResult!
+static CoreXml.Cryptography.XmlEncryptionProfile.Aes256GcmEcdhEsHkdfSha384V1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfSha384V1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256StrictClassicalV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.XmlEncryptionRecipient.FromKeyHandle(object! publicKeyHandle, string! algorithmUri, string? keyName = null, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.XmlEncryptionRecipient!
+static CoreXml.Cryptography.XmlKeyConstraintPolicy.Default.get -> CoreXml.Cryptography.XmlKeyConstraintPolicy!
+static CoreXml.Cryptography.XmlKeyConstraintPolicy.GetCurveOid(CoreXml.Cryptography.XmlEcCurve curve) -> string!
+static CoreXml.Cryptography.XmlKeyConstraintPolicy.StrictClassical.get -> CoreXml.Cryptography.XmlKeyConstraintPolicy!
+static CoreXml.Cryptography.XmlKeyConstraintPolicy.TryGetEcCurveFromOid(string? curveOid, out CoreXml.Cryptography.XmlEcCurve curve) -> bool
+static CoreXml.Cryptography.XmlKeyInfoMatcher.ParseKeyInfo(System.ReadOnlySpan<byte> keyInfoElementUtf8, CoreXml.Cryptography.XmlSecurityLimits? limits, CoreXml.Cryptography.XmlKeyConstraintPolicy? keyConstraints, CoreXml.Cryptography.XmlCryptoProviderSet? providers = null) -> CoreXml.Cryptography.XmlParsedKeyInfo!
+static CoreXml.Cryptography.XmlResolvedKeyMaterial.operator !=(CoreXml.Cryptography.XmlResolvedKeyMaterial left, CoreXml.Cryptography.XmlResolvedKeyMaterial right) -> bool
+static CoreXml.Cryptography.XmlResolvedKeyMaterial.operator ==(CoreXml.Cryptography.XmlResolvedKeyMaterial left, CoreXml.Cryptography.XmlResolvedKeyMaterial right) -> bool
+static CoreXml.Cryptography.XmlSecurityAlgorithmUris.GetSecurityTier(string? algorithmUri, int? rsaKeySizeBits = null) -> CoreXml.Cryptography.XmlAlgorithmSecurityTier
+static CoreXml.Cryptography.XmlSignatureMethodParameters.Empty.get -> CoreXml.Cryptography.XmlSignatureMethodParameters!
+static CoreXml.Cryptography.XmlSignatureProfile.EnvelopedEcdsaSha384ExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.EnvelopedRsaPssSha384ExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.MultiReferenceStrictClassicalExcC14nV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.XmlSigningCredentials.FromKeyHandle(object! privateKeyHandle, string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.XmlSigningCredentials!
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.AllowsSignatureMethodParameters(string! algorithmUri) -> bool
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.IsSignatureLengthValid(string! algorithmUri, int signatureByteLength, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> bool
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.Sign(System.ReadOnlySpan<byte> canonicalSignedInfo, string! algorithmUri, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> byte[]!
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.Supports(string! algorithmUri) -> bool
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.ValidateSigningKey(string! algorithmUri, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> void
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.ValidateVerificationKey(string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> CoreXml.Cryptography.XmlTrustDecision!
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.Verify(System.ReadOnlySpan<byte> canonicalSignedInfo, System.ReadOnlySpan<byte> signatureBytes, string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! signerCertificate, CoreXml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> bool
+[CXMLPQC001]CoreXml.Cryptography.XmlMlDsaSignatureProvider.XmlMlDsaSignatureProvider(System.Collections.Generic.IEnumerable<string!>! allowedAlgorithmUris) -> void
+[CXMLPQC001]CoreXml.Cryptography.XmlMlKemKeyManagementProvider
+[CXMLPQC001]CoreXml.Cryptography.XmlMlKemKeyManagementProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+[CXMLPQC001]CoreXml.Cryptography.XmlMlKemKeyManagementProvider.Mode.get -> CoreXml.Cryptography.XmlKeyManagementMode
+[CXMLPQC001]CoreXml.Cryptography.XmlMlKemKeyManagementProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+[CXMLPQC001]CoreXml.Cryptography.XmlMlKemKeyManagementProvider.Supports(string! algorithmUri) -> bool
+[CXMLPQC001]CoreXml.Cryptography.XmlMlKemKeyManagementProvider.UnwrapKey(CoreXml.Cryptography.XmlEncryptedKeyWireData! wireData, CoreXml.Cryptography.XmlEncryptedKeyHint hint, CoreXml.Cryptography.IXmlKeyMaterialResolver! keyResolver, System.Span<byte> cekDestination, CoreXml.Cryptography.XmlKeyManagementContext! context) -> string!
+[CXMLPQC001]CoreXml.Cryptography.XmlMlKemKeyManagementProvider.WrapKey(System.ReadOnlySpan<byte> cek, string! algorithmUri, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.Cryptography.XmlKeyManagementContext! context) -> CoreXml.Cryptography.XmlWrappedKeyResult!
+[CXMLPQC001]CoreXml.Cryptography.XmlMlKemKeyManagementProvider.XmlMlKemKeyManagementProvider(System.Collections.Generic.IEnumerable<string!>! allowedAlgorithmUris, System.Security.Cryptography.HashAlgorithmName hkdfHash = default(System.Security.Cryptography.HashAlgorithmName)) -> void
+[CXMLPQC001]const CoreXml.Cryptography.XmlMlDsaSignatureProvider.MaxContextBytes = 255 -> int
+[CXMLPQC001]const CoreXml.Cryptography.XmlSecurityAlgorithmUris.MlDsa44 = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44" -> string!
+[CXMLPQC001]const CoreXml.Cryptography.XmlSecurityAlgorithmUris.MlDsa65 = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65" -> string!
+[CXMLPQC001]const CoreXml.Cryptography.XmlSecurityAlgorithmUris.MlDsa87 = "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87" -> string!
+[CXMLPQC001]const CoreXml.Cryptography.XmlSecurityAlgorithmUris.MlKem1024 = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024" -> string!
+[CXMLPQC001]const CoreXml.Cryptography.XmlSecurityAlgorithmUris.MlKem512 = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-512" -> string!
+[CXMLPQC001]const CoreXml.Cryptography.XmlSecurityAlgorithmUris.MlKem768 = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768" -> string!
+[CXMLPQC001]const CoreXml.Cryptography.XmlSecurityAlgorithmUris.XmlDsigMore2026Namespace = "http://www.w3.org/2026/08/xmldsig-more#" -> string!
+[CXMLPQC001]static CoreXml.Cryptography.StaticKeyMaterialResolver.FromMlKem(System.Security.Cryptography.MLKem! privateKey, string! keyId = "default", System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.StaticKeyMaterialResolver!
+[CXMLPQC001]static CoreXml.Cryptography.XmlCryptoProviderCapabilities.EnsureMlDsaSupported() -> void
+[CXMLPQC001]static CoreXml.Cryptography.XmlCryptoProviderCapabilities.EnsureMlKemSupported() -> void
+[CXMLPQC001]static CoreXml.Cryptography.XmlCryptoProviderCapabilities.IsMlDsaSupported.get -> bool
+[CXMLPQC001]static CoreXml.Cryptography.XmlCryptoProviderCapabilities.IsMlKemSupported.get -> bool
+[CXMLPQC001]static CoreXml.Cryptography.XmlEncryptionProfile.Cnsa20V1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlEncryptionProfile.DetachedCnsa20V1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlEncryptionProfile.DetachedPostQuantumV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlEncryptionProfile.PostQuantumV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlEncryptionProfile.TransitionPostQuantumStrictClassicalV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlEncryptionRecipient.FromMlKem(System.Security.Cryptography.MLKem! publicKey, string? keyName = null, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.XmlEncryptionRecipient!
+[CXMLPQC001]static CoreXml.Cryptography.XmlMlDsaSignatureProvider.Cnsa20.get -> CoreXml.Cryptography.XmlMlDsaSignatureProvider!
+[CXMLPQC001]static CoreXml.Cryptography.XmlMlDsaSignatureProvider.Default.get -> CoreXml.Cryptography.XmlMlDsaSignatureProvider!
+[CXMLPQC001]static CoreXml.Cryptography.XmlMlDsaSignatureProvider.PostQuantumDefault.get -> CoreXml.Cryptography.XmlMlDsaSignatureProvider!
+[CXMLPQC001]static CoreXml.Cryptography.XmlMlKemKeyManagementProvider.Cnsa20.get -> CoreXml.Cryptography.XmlMlKemKeyManagementProvider!
+[CXMLPQC001]static CoreXml.Cryptography.XmlMlKemKeyManagementProvider.Default.get -> CoreXml.Cryptography.XmlMlKemKeyManagementProvider!
+[CXMLPQC001]static CoreXml.Cryptography.XmlMlKemKeyManagementProvider.PostQuantumDefault.get -> CoreXml.Cryptography.XmlMlKemKeyManagementProvider!
+[CXMLPQC001]static CoreXml.Cryptography.XmlSignatureProfile.Cnsa20V1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlSignatureProfile.MultiReferenceCnsa20V1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlSignatureProfile.MultiReferencePostQuantumV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlSignatureProfile.PostQuantumV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlSignatureProfile.TransitionPostQuantumStrictClassicalV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+[CXMLPQC001]static CoreXml.Cryptography.XmlSigningCredentials.FromMlDsa(System.Security.Cryptography.MLDsa! privateKey, System.Security.Cryptography.X509Certificates.X509Certificate2? certificate = null) -> CoreXml.Cryptography.XmlSigningCredentials!
+CoreXml.Cryptography.XmlSigningOptions.WithLimits(CoreXml.Cryptography.XmlSecurityLimits! limits) -> CoreXml.Cryptography.XmlSigningOptions!
