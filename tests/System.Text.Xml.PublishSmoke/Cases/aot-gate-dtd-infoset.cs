@@ -58,7 +58,9 @@ internal static partial class AotGateProgram
         // Also exercise direct CatalogExternalResourceResolver fast path under AOT.
         var directOptions = new DtdInfosetOptions
         {
+#pragma warning disable STX8030 // Intentionally exercises direct CatalogExternalResourceResolver fast path
             ExternalDtdResolver = resolver.Resolver,
+#pragma warning restore STX8030
             NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
             ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalResources = 1, MaxExternalEntityDepth = 1 },
         };

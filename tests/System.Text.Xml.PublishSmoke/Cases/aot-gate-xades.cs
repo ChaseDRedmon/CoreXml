@@ -181,12 +181,14 @@ internal static class AotGateXades
     {
         public ValueTask<ReadOnlyMemory<byte>> RequestTimestampAsync(XadesTimestampRequest request, CancellationToken cancellationToken = default)
         {
+#pragma warning disable STX8100 // Offline AOT smoke harness uses synthetic TSA token
             byte[] token = XadesTimestampCodec.CreateSyntheticTimestampToken(
                 request.MessageImprint.Span,
                 request.DigestAlgorithm,
                 creds,
                 genTimeUtc,
                 [1]);
+#pragma warning restore STX8100
             return ValueTask.FromResult<ReadOnlyMemory<byte>>(token);
         }
     }

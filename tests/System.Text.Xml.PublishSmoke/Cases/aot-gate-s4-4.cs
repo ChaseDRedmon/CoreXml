@@ -55,12 +55,13 @@ internal static partial class AotGateProgram
                     """
                     <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ch 1</title></head><body><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>x()</script><circle r="3"/></svg></body></html>
                     """u8);
+                writer.Finish();
             }
 
             epubStream.Position = 0;
             using EpubPackage pkg = EpubPackage.Open(epubStream);
             EpubValidationResult val = EpubValidator.Validate(pkg, new EpubValidationOptions { RequireAccessibilityMetadata = true });
-            Require(val.IsValid && val.AccessibilityReport.IsConformant && val.SanitizedSvgs.Count == 1, "EPUB 3.3 AOT validation failed");
+            Require(val.IsValid && val.RequiresDownstreamHtmlSanitizationAndCsp && val.AccessibilityReport.IsConformant && val.SanitizedSvgs.Count == 1, "EPUB 3.3 AOT validation failed");
         }
 
         byte[] sampleFont = new byte[1200];
@@ -90,9 +91,11 @@ internal static partial class AotGateProgram
             ["m.ditamap"] = "<!DOCTYPE map PUBLIC \"-//STX//DTD DITA Map//EN\" \"http://example.invalid/map.dtd\"><map title=\"AOT\"><topicref href=\"t.dita\"/></map>"u8.ToArray(),
             ["t.dita"] = "<topic id=\"t\"><title>T</title></topic>"u8.ToArray(),
         };
+#pragma warning disable STX8201 // In-memory dictionary lookup in AOT smoke harness
         var ditaResolver = new DitaMapResolver(
             u => ditaFiles.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { DtdResolver = CatalogJailedDtdResolver.FromInMemoryCatalog(ditaCat, ditaDtdRes) });
+#pragma warning restore STX8201
         DitaResolvedMap ditaMap = ditaResolver.Resolve("m.ditamap");
         Require(string.Equals(ditaMap.RootClass, "- map/map ", StringComparison.Ordinal) && ditaMap.Topics.Count == 1, "DITA AOT resolve failed");
 

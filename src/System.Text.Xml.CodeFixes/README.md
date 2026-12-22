@@ -1,6 +1,6 @@
 # System.Text.Xml.Analyzers
 
-Roslyn `DiagnosticAnalyzer` and `CodeFixProvider` suite (`PackageId`: `System.Text.Xml.Analyzers`, `netstandard2.0`, `DevelopmentDependency=true`, zero runtime dependencies) providing **106** `STX*` diagnostics (`STX1001`–`STX7016`) and **69** automated code fixes (covering `STX*` rules plus `STXG001`–`STXG011` source-generator diagnostics) across all **13** target packages (`System.Text.Xml` and the 12 companion packages: `System.Text.Xml.SourceGeneration`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.Json`, `System.Text.Xml.Json.AspNetCore`, `System.Text.Xml.Compression`, `System.Text.Xml.CoreWCF`, `System.Text.Xml.CoreWCF.Security`, `System.Text.Xml.Cryptography`, `System.Text.Xml.XPath`, `System.Text.Xml.Schema`, and `System.Text.Xml.Schematron` — **14** packable packages total including this standalone package).
+Roslyn `DiagnosticAnalyzer` and `CodeFixProvider` suite (`PackageId`: `System.Text.Xml.Analyzers`, `netstandard2.0`, `DevelopmentDependency=true`, zero runtime dependencies) providing **143** `STX*` diagnostics (`STX1001`–`STX8203`, `STX9001`–`STX9009`) and **86** automated code fixes (`81` `STX*` rules + `5` for `STXG001`–`STXG011` source-generator diagnostics) across all **51** packable packages (`System.Text.Xml`, `System.Text.Xml.SourceGeneration`, the 48 companion runtime packages, and this standalone package).
 
 ## Packaging
 
@@ -16,12 +16,12 @@ Configure severities in `.editorconfig` by rule ID or category:
 dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = warning
 ```
 
-- `System.Text.Xml.Usage` (`STX1xxx`, `STX4xxx`–`STX7xxx`) — correctness, options invariants, lifetimes
-- `System.Text.Xml.Security` — DTD/XXE, decompression bounds, XML signature wrapping, WS-Security ordering
-- `System.Text.Xml.Performance` (`STX2xxx`, `STX4xxx`–`STX7xxx`) — UTF-8/pipe fast paths, option/schema/transcoder caching
+- `System.Text.Xml.Usage` (`STX1xxx`, `STX4xxx`–`STX8xxx`) — correctness, options invariants, lifetimes, and validation result checks
+- `System.Text.Xml.Security` (`STX1xxx`, `STX4xxx`–`STX9xxx`) — DTD/XXE, decompression bounds, XML signature wrapping, WS-Security ordering, SVG/catalog/vertical opt-ins, and cryptographic lifecycle governance
+- `System.Text.Xml.Performance` (`STX2xxx`, `STX4xxx`–`STX8xxx`) — UTF-8/pipe fast paths, option/schema/transcoder caching, and loop hoisting
 - `System.Text.Xml.AOT` — `XmlSerializerContext` and trim/NativeAOT-safe overloads
-- `System.Text.Xml.Migration` (`STX3xxx`, companion migration rules) — guided & automated migration from `System.Xml.*`
+- `System.Text.Xml.Migration` (`STX3xxx`, `STX8005`, `STX8105`, companion migration rules) — guided & automated migration from `System.Xml.*`, `System.IO.Packaging`, and legacy SAML/XAdES code
 
 ## Full Rule Reference
 
-See the complete [106-rule index, `.editorconfig` presets, and per-rule documentation](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/analyzers/README.md).
+See the complete [143-rule index, `.editorconfig` presets, and per-rule documentation](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/analyzers/README.md).

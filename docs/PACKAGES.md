@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [System.Text.Xml](../src/System.Text.Xml/README.md) | `net10.0`, `net11.0` | Core reflection & async XML serializer, `Utf8XmlReader`/`Utf8XmlWriter`, `XmlDocument` DOM, `XmlElementNode`, `DataContract`, MTOM/XOP, XML 1.0/1.1 & XInclude (auto-bundles `System.Text.Xml.Analyzers`) |
 | [System.Text.Xml.SourceGeneration](../src/System.Text.Xml.SourceGeneration/README.md) | `net10.0` analyzer | Roslyn compile-time serializer & AOT-ready metadata generator (`STXG001`–`STXG011`) |
-| [System.Text.Xml.Analyzers](../src/System.Text.Xml.CodeFixes/README.md) | `netstandard2.0` analyzer | 112 Roslyn diagnostics (`STX1001`–`STX7016`, `STX9001`–`STX9006`) & 73 code fixes (`68` `STX*`, `5` `STXG*`) for correctness, security, AOT fast paths & `System.Xml` migration (auto-bundled + standalone) |
+| [System.Text.Xml.Analyzers](../src/System.Text.Xml.CodeFixes/README.md) | `netstandard2.0` analyzer | 143 Roslyn diagnostics (`STX1001`–`STX8203`, `STX9001`–`STX9009`) & 86 code fixes (`81` `STX*`, `5` `STXG*`) for correctness, security, AOT fast paths & `System.Xml` migration (auto-bundled + standalone) |
 
 ## Web, HTTP, SOAP & Messaging
 
