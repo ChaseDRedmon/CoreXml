@@ -74,12 +74,44 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? nsResolverType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Utf8XmlNamespaceResolver");
             INamedTypeSymbol? baseScopeType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlBaseScope");
             INamedTypeSymbol? base64DecoderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Utf8XmlBase64Decoder");
+            INamedTypeSymbol? pooledBufferWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlPooledBufferWriter");
+            INamedTypeSymbol? streamBufferWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlStreamBufferWriter");
+            INamedTypeSymbol? utf8StreamBufferType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Utf8XmlStreamBuffer");
+            INamedTypeSymbol? utf8StartTagType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Utf8XmlStartTag");
+            INamedTypeSymbol? coreXmlReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.CoreXmlReader");
+            INamedTypeSymbol? coreXmlWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.CoreXmlWriter");
+            INamedTypeSymbol? multipartReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Mtom.XmlMultipartReader");
             INamedTypeSymbol? mtomReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Mtom.XmlMtomPackageReader");
             INamedTypeSymbol? mtomWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Mtom.XmlMtomPackageWriter");
             INamedTypeSymbol? mtomResultType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Mtom.XmlMtomDeserializationResult`1");
             INamedTypeSymbol? externalResourceType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlExternalResource");
             INamedTypeSymbol? includeResourceType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XInclude.XmlIncludeResource");
             INamedTypeSymbol? transcodingStreamType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.XmlTranscodingWriteStream");
+            INamedTypeSymbol? opcPackageReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.OpcPackageReader");
+            INamedTypeSymbol? opcPackageWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.OpcPackageWriter");
+            INamedTypeSymbol? zipPackageReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.XmlZipPackageReader");
+            INamedTypeSymbol? zipPackageWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.XmlZipPackageWriter");
+            INamedTypeSymbol? zipXmlPartReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.XmlZipXmlPartReader");
+            INamedTypeSymbol? zipXmlPartWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.XmlZipXmlPartWriter");
+            INamedTypeSymbol? dtdInfosetDocType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.DtdInfoset.DtdInfosetDocument");
+            INamedTypeSymbol? allowlistedLinkPolicyType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Linking.AllowlistedLinkResolverPolicy");
+            INamedTypeSymbol? xmlLinkResourceType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Linking.XmlLinkResource");
+            INamedTypeSymbol? xmlFragmentResolverType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Linking.XmlFragmentResolver");
+            INamedTypeSymbol? epubPackageType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Epub.EpubPackage");
+            INamedTypeSymbol? onixFeedReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Publishing.OnixFeedReader");
+            INamedTypeSymbol? csdbPackageReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.S1000D.CsdbPackageReader");
+            INamedTypeSymbol? csdbDtdDocResultType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.S1000D.CsdbDtdDocumentResult");
+            INamedTypeSymbol? stepXmlIndexType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Manufacturing.StepXmlIndex");
+            INamedTypeSymbol? gpxReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Geospatial.Gpx.GpxReader");
+            INamedTypeSymbol? gpxWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Geospatial.Gpx.GpxWriter");
+            INamedTypeSymbol? kmlReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Geospatial.Kml.KmlReader");
+            INamedTypeSymbol? kmlWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Geospatial.Kml.KmlWriter");
+            INamedTypeSymbol? kmzPackageReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Geospatial.Kml.KmzPackageReader");
+            INamedTypeSymbol? kmzPackageWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Geospatial.Kml.KmzPackageWriter");
+            INamedTypeSymbol? gmlCoordStreamReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Geospatial.Gml.GmlCoordinateStreamReader");
+            INamedTypeSymbol? gmlIdIndexType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Geospatial.Gml.GmlIdIndex");
+            INamedTypeSymbol? xbrlTaxonomyPackageReaderType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Xbrl.XbrlTaxonomyPackageReader");
+            INamedTypeSymbol? iso20022EnvelopeWriterType = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Iso20022.Iso20022EnvelopeWriter");
             INamedTypeSymbol? iAsyncDisposableType = startContext.Compilation.GetTypeByMetadataName("System.IAsyncDisposable");
 
             var trackedDisposableTypes = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
@@ -89,12 +121,42 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
             AddIfNotNull(trackedDisposableTypes, nsResolverType);
             AddIfNotNull(trackedDisposableTypes, baseScopeType);
             AddIfNotNull(trackedDisposableTypes, base64DecoderType);
+            AddIfNotNull(trackedDisposableTypes, pooledBufferWriterType);
+            AddIfNotNull(trackedDisposableTypes, streamBufferWriterType);
+            AddIfNotNull(trackedDisposableTypes, utf8StreamBufferType);
+            AddIfNotNull(trackedDisposableTypes, utf8StartTagType);
+            AddIfNotNull(trackedDisposableTypes, coreXmlReaderType);
+            AddIfNotNull(trackedDisposableTypes, coreXmlWriterType);
+            AddIfNotNull(trackedDisposableTypes, multipartReaderType);
             AddIfNotNull(trackedDisposableTypes, mtomReaderType);
             AddIfNotNull(trackedDisposableTypes, mtomWriterType);
             AddIfNotNull(trackedDisposableTypes, mtomResultType);
             AddIfNotNull(trackedDisposableTypes, externalResourceType);
             AddIfNotNull(trackedDisposableTypes, includeResourceType);
             AddIfNotNull(trackedDisposableTypes, transcodingStreamType);
+            AddIfNotNull(trackedDisposableTypes, opcPackageReaderType);
+            AddIfNotNull(trackedDisposableTypes, opcPackageWriterType);
+            AddIfNotNull(trackedDisposableTypes, zipPackageReaderType);
+            AddIfNotNull(trackedDisposableTypes, zipPackageWriterType);
+            AddIfNotNull(trackedDisposableTypes, zipXmlPartReaderType);
+            AddIfNotNull(trackedDisposableTypes, zipXmlPartWriterType);
+            AddIfNotNull(trackedDisposableTypes, dtdInfosetDocType);
+            AddIfNotNull(trackedDisposableTypes, allowlistedLinkPolicyType);
+            AddIfNotNull(trackedDisposableTypes, xmlLinkResourceType);
+            AddIfNotNull(trackedDisposableTypes, epubPackageType);
+            AddIfNotNull(trackedDisposableTypes, onixFeedReaderType);
+            AddIfNotNull(trackedDisposableTypes, csdbPackageReaderType);
+            AddIfNotNull(trackedDisposableTypes, csdbDtdDocResultType);
+            AddIfNotNull(trackedDisposableTypes, stepXmlIndexType);
+            AddIfNotNull(trackedDisposableTypes, gpxReaderType);
+            AddIfNotNull(trackedDisposableTypes, gpxWriterType);
+            AddIfNotNull(trackedDisposableTypes, kmlReaderType);
+            AddIfNotNull(trackedDisposableTypes, kmlWriterType);
+            AddIfNotNull(trackedDisposableTypes, kmzPackageReaderType);
+            AddIfNotNull(trackedDisposableTypes, kmzPackageWriterType);
+            AddIfNotNull(trackedDisposableTypes, gmlCoordStreamReaderType);
+            AddIfNotNull(trackedDisposableTypes, xbrlTaxonomyPackageReaderType);
+            AddIfNotNull(trackedDisposableTypes, iso20022EnvelopeWriterType);
 
             var completionMethodsByType = new Dictionary<INamedTypeSymbol, (string? SyncMethod, string? AsyncMethod)>(SymbolEqualityComparer.Default);
             if (symbols.StxUtf8XmlWriter is not null)
@@ -118,11 +180,33 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                 completionMethodsByType[transcodingStreamType] = ("Finish", "FinishAsync");
             }
 
+            if (iso20022EnvelopeWriterType is not null)
+            {
+                completionMethodsByType[iso20022EnvelopeWriterType] = ("WriteEnvelopeEnd", null);
+            }
+
+            var borrowedViewTypes = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            AddIfNotNull(borrowedViewTypes, symbols.StxXmlElementView);
+            AddIfNotNull(borrowedViewTypes, symbols.StxXmlAttributeView);
+            AddIfNotNull(borrowedViewTypes, symbols.StxXmlNodeView);
+            AddIfNotNull(borrowedViewTypes, xmlFragmentResolverType);
+            AddIfNotNull(borrowedViewTypes, gmlIdIndexType);
+
             startContext.RegisterOperationBlockAction(ctx =>
             {
                 foreach (IOperation block in ctx.OperationBlocks)
                 {
-                    AnalyzeBlock(ctx, block, symbols, trackedDisposableTypes, completionMethodsByType, iAsyncDisposableType);
+                    AnalyzeBlock(
+                        ctx,
+                        block,
+                        symbols,
+                        trackedDisposableTypes,
+                        completionMethodsByType,
+                        borrowedViewTypes,
+                        dtdInfosetDocType,
+                        xmlFragmentResolverType,
+                        gmlIdIndexType,
+                        iAsyncDisposableType);
                 }
             });
         });
@@ -134,6 +218,10 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
         WellKnownSymbols symbols,
         HashSet<INamedTypeSymbol> trackedDisposableTypes,
         Dictionary<INamedTypeSymbol, (string? SyncMethod, string? AsyncMethod)> completionMethodsByType,
+        HashSet<INamedTypeSymbol> borrowedViewTypes,
+        INamedTypeSymbol? dtdInfosetDocType,
+        INamedTypeSymbol? xmlFragmentResolverType,
+        INamedTypeSymbol? gmlIdIndexType,
         INamedTypeSymbol? iAsyncDisposableType)
     {
         Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type, bool IsUsing)>? ownedLocals = null;
@@ -161,7 +249,9 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                             bool isUsing = IsDeclaredInUsing(decl);
                             ownedLocals ??= new Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type, bool IsUsing)>(SymbolEqualityComparer.Default);
                             ownedLocals[decl.Symbol] = (decl, localType, isUsing);
-                            if (isUsing && SymbolEqualityComparer.Default.Equals(localType, symbols.StxDomXmlDocument))
+                            if (isUsing
+                                && (SymbolEqualityComparer.Default.Equals(localType, symbols.StxDomXmlDocument)
+                                    || (dtdInfosetDocType is not null && SymbolEqualityComparer.Default.Equals(localType, dtdInfosetDocType))))
                             {
                                 usingDomDocs ??= new Dictionary<ILocalSymbol, SyntaxNode>(SymbolEqualityComparer.Default);
                                 usingDomDocs[decl.Symbol] = GetUsingScope(decl);
@@ -169,8 +259,17 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         }
 
                         if (usingDomDocs is not null
-                            && IsDomViewType(localType, symbols)
-                            && TryFindSourceDomDoc(decl.Initializer.Value, usingDomDocs, viewDerivedFromDoc, out ILocalSymbol? sourceDoc))
+                            && IsBorrowedDomViewOrDtdDocument(
+                                decl.Initializer.Value,
+                                localType,
+                                symbols,
+                                borrowedViewTypes,
+                                dtdInfosetDocType,
+                                xmlFragmentResolverType,
+                                gmlIdIndexType,
+                                usingDomDocs,
+                                viewDerivedFromDoc,
+                                out ILocalSymbol? sourceDoc))
                         {
                             viewDerivedFromDoc ??= new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
                             viewDerivedFromDoc[decl.Symbol] = sourceDoc!;
@@ -214,11 +313,11 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                     }
                     break;
 
-                case IInvocationOperation invocation when ownedLocals is not null || asyncSeqLocals is not null:
+                case IInvocationOperation invocation when ownedLocals is not null || asyncSeqLocals is not null || usingDomDocs is not null:
                     if (invocation.Instance is ILocalReferenceOperation instLocal)
                     {
                         string name = invocation.TargetMethod.Name;
-                        if (ownedLocals is not null && ownedLocals.ContainsKey(instLocal.Local))
+                        if (ownedLocals is not null && ownedLocals.TryGetValue(instLocal.Local, out (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type, bool IsUsing) localInfo))
                         {
                             if (string.Equals(name, "Dispose", StringComparison.Ordinal)
                                 || string.Equals(name, "DisposeAsync", StringComparison.Ordinal))
@@ -226,10 +325,10 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                                 (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(instLocal.Local);
                             }
 
-                            if (string.Equals(name, "Complete", StringComparison.Ordinal)
-                                || string.Equals(name, "CompleteAsync", StringComparison.Ordinal)
-                                || string.Equals(name, "Finish", StringComparison.Ordinal)
-                                || string.Equals(name, "FinishAsync", StringComparison.Ordinal))
+                            INamedTypeSymbol instLookup = localInfo.Type.IsGenericType ? localInfo.Type.OriginalDefinition : localInfo.Type;
+                            if (completionMethodsByType.TryGetValue(instLookup, out (string? SyncMethod, string? AsyncMethod) expectedCompletion)
+                                && ((expectedCompletion.SyncMethod is not null && string.Equals(name, expectedCompletion.SyncMethod, StringComparison.Ordinal))
+                                    || (expectedCompletion.AsyncMethod is not null && string.Equals(name, expectedCompletion.AsyncMethod, StringComparison.Ordinal))))
                             {
                                 (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(instLocal.Local);
                             }
@@ -241,6 +340,51 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         {
                             asyncSeqEnumerations ??= new Dictionary<ILocalSymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default);
                             RecordEnumeration(asyncSeqEnumerations, instLocal.Local, invocation.Syntax);
+                        }
+                    }
+
+                    // Track borrowed XmlElementView written via out parameter on XmlFragmentResolver / GmlIdIndex
+                    if (usingDomDocs is not null
+                        && invocation.Instance is not null
+                        && ((xmlFragmentResolverType is not null && SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, xmlFragmentResolverType))
+                            || (gmlIdIndexType is not null && SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, gmlIdIndexType)))
+                        && TryFindSourceDomDoc(invocation.Instance, usingDomDocs, viewDerivedFromDoc, xmlFragmentResolverType, gmlIdIndexType, out ILocalSymbol? outSourceDoc))
+                    {
+                        foreach (IArgumentOperation arg in invocation.Arguments)
+                        {
+                            if (arg.Parameter?.RefKind != RefKind.Out)
+                            {
+                                continue;
+                            }
+
+                            IOperation outTarget = UnwrapConversion(arg.Value);
+                            if (outTarget is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation outDeclLocal }
+                                && outDeclLocal.Local.Type is INamedTypeSymbol outDeclType
+                                && borrowedViewTypes.Contains(outDeclType))
+                            {
+                                viewDerivedFromDoc ??= new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+                                viewDerivedFromDoc[outDeclLocal.Local] = outSourceDoc!;
+                            }
+                            else if (outTarget is ILocalReferenceOperation outLocal
+                                && outLocal.Local.Type is INamedTypeSymbol outType
+                                && borrowedViewTypes.Contains(outType))
+                            {
+                                viewDerivedFromDoc ??= new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+                                viewDerivedFromDoc[outLocal.Local] = outSourceDoc!;
+                                if (outLocal.Local.DeclaringSyntaxReferences.Length > 0
+                                    && usingDomDocs.TryGetValue(outSourceDoc!, out SyntaxNode? docScope))
+                                {
+                                    SyntaxNode targetDecl = outLocal.Local.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken);
+                                    if (!docScope.Span.Contains(targetDecl.Span))
+                                    {
+                                        context.ReportDiagnostic(Diagnostic.Create(
+                                            s_escapingDomViewRule,
+                                            arg.Syntax.GetLocation(),
+                                            outType.Name,
+                                            outSourceDoc!.Name));
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -270,11 +414,20 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(retLocal.Local);
                     }
 
-                    // STX1008: Returning a DOM view derived from a using XmlDocument
+                    // STX1008: Returning a DOM view, fragment/GML index, or DtdInfosetDocument.Document derived from a using document
                     if (usingDomDocs is not null
                         && retVal.Type is INamedTypeSymbol retType
-                        && IsDomViewType(retType, symbols)
-                        && TryFindSourceDomDoc(retVal, usingDomDocs, viewDerivedFromDoc, out ILocalSymbol? escapedDoc))
+                        && IsBorrowedDomViewOrDtdDocument(
+                            retVal,
+                            retType,
+                            symbols,
+                            borrowedViewTypes,
+                            dtdInfosetDocType,
+                            xmlFragmentResolverType,
+                            gmlIdIndexType,
+                            usingDomDocs,
+                            viewDerivedFromDoc,
+                            out ILocalSymbol? escapedDoc))
                     {
                         context.ReportDiagnostic(Diagnostic.Create(
                             s_escapingDomViewRule,
@@ -313,11 +466,20 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         }
                     }
 
-                    // STX1008: Storing a DOM view into a field/property/out parameter or outer local outside the using scope
+                    // STX1008: Storing a DOM view, fragment/GML index, or DtdInfosetDocument.Document into a field/property/out parameter or outer local outside the using scope
                     if (usingDomDocs is not null
                         && assignVal.Type is INamedTypeSymbol assignType
-                        && IsDomViewType(assignType, symbols)
-                        && TryFindSourceDomDoc(assignVal, usingDomDocs, viewDerivedFromDoc, out ILocalSymbol? escapedAssignDoc))
+                        && IsBorrowedDomViewOrDtdDocument(
+                            assignVal,
+                            assignType,
+                            symbols,
+                            borrowedViewTypes,
+                            dtdInfosetDocType,
+                            xmlFragmentResolverType,
+                            gmlIdIndexType,
+                            usingDomDocs,
+                            viewDerivedFromDoc,
+                            out ILocalSymbol? escapedAssignDoc))
                     {
                         bool escapesScope = assign.Target is IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation;
                         if (!escapesScope
@@ -537,6 +699,9 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
             return name.StartsWith("Parse", StringComparison.Ordinal)
                 || name.StartsWith("From", StringComparison.Ordinal)
                 || name.StartsWith("Create", StringComparison.Ordinal)
+                || name.StartsWith("Open", StringComparison.Ordinal)
+                || name.StartsWith("Read", StringComparison.Ordinal)
+                || name.StartsWith("Resolve", StringComparison.Ordinal)
                 || name.StartsWith("Deserialize", StringComparison.Ordinal)
                 || name.StartsWith("ProcessToDocument", StringComparison.Ordinal)
                 || SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, expectedType);
@@ -587,15 +752,47 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
         return decl.Syntax;
     }
 
-    private static bool IsDomViewType(INamedTypeSymbol type, WellKnownSymbols symbols) =>
-        SymbolEqualityComparer.Default.Equals(type, symbols.StxXmlElementView)
-        || SymbolEqualityComparer.Default.Equals(type, symbols.StxXmlAttributeView)
-        || SymbolEqualityComparer.Default.Equals(type, symbols.StxXmlNodeView);
+    private static bool IsBorrowedDomViewOrDtdDocument(
+        IOperation operation,
+        INamedTypeSymbol type,
+        WellKnownSymbols symbols,
+        HashSet<INamedTypeSymbol> borrowedViewTypes,
+        INamedTypeSymbol? dtdInfosetDocType,
+        INamedTypeSymbol? xmlFragmentResolverType,
+        INamedTypeSymbol? gmlIdIndexType,
+        Dictionary<ILocalSymbol, SyntaxNode> usingDomDocs,
+        Dictionary<ILocalSymbol, ILocalSymbol>? viewDerivedFromDoc,
+        out ILocalSymbol? sourceDoc)
+    {
+        bool isDirectBorrowedType = borrowedViewTypes.Contains(type);
+        bool isDomDoc = SymbolEqualityComparer.Default.Equals(type, symbols.StxDomXmlDocument);
+        if (!isDirectBorrowedType && !isDomDoc)
+        {
+            sourceDoc = null;
+            return false;
+        }
+
+        if (!TryFindSourceDomDoc(operation, usingDomDocs, viewDerivedFromDoc, xmlFragmentResolverType, gmlIdIndexType, out sourceDoc))
+        {
+            return false;
+        }
+
+        if (isDirectBorrowedType)
+        {
+            return true;
+        }
+
+        // Only treat Dom.XmlDocument as a borrowed view when it was projected from a using-scoped DtdInfosetDocument.Document
+        return dtdInfosetDocType is not null
+            && SymbolEqualityComparer.Default.Equals(sourceDoc!.Type, dtdInfosetDocType);
+    }
 
     private static bool TryFindSourceDomDoc(
         IOperation operation,
         Dictionary<ILocalSymbol, SyntaxNode> usingDomDocs,
         Dictionary<ILocalSymbol, ILocalSymbol>? viewDerivedFromDoc,
+        INamedTypeSymbol? xmlFragmentResolverType,
+        INamedTypeSymbol? gmlIdIndexType,
         out ILocalSymbol? sourceDoc)
     {
         IOperation? current = UnwrapConversion(operation);
@@ -623,7 +820,24 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                     break;
 
                 case IInvocationOperation inv:
-                    current = inv.Instance is not null ? UnwrapConversion(inv.Instance) : null;
+                    if (inv.Instance is not null)
+                    {
+                        current = UnwrapConversion(inv.Instance);
+                    }
+                    else if (inv.Arguments.Length >= 1
+                        && ((xmlFragmentResolverType is not null
+                                && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, xmlFragmentResolverType)
+                                && string.Equals(inv.TargetMethod.Name, "BuildIdIndex", StringComparison.Ordinal))
+                            || (gmlIdIndexType is not null
+                                && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, gmlIdIndexType)
+                                && string.Equals(inv.TargetMethod.Name, "Build", StringComparison.Ordinal))))
+                    {
+                        current = UnwrapConversion(inv.Arguments[0].Value);
+                    }
+                    else
+                    {
+                        current = null;
+                    }
                     break;
 
                 case IConditionalAccessOperation condAccess:

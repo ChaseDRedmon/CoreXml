@@ -21,8 +21,8 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
     public const string FixKindAsyncStreamingSig = "AsyncStreamingSig";
     public const string FixKindAlgorithmUri = "AlgorithmUri";
 
-    private static readonly ImmutableHashSet<string> s_disposableCryptoTypes = ImmutableHashSet.Create(
-        StringComparer.Ordinal,
+    private static readonly string[] s_disposableCryptoTypeNames =
+    [
         "System.Text.Xml.Cryptography.VerifiedXmlSelection",
         "System.Text.Xml.Cryptography.VerifiedBinarySelection",
         "System.Text.Xml.Cryptography.VerifiedXmlSignatureBundle",
@@ -30,7 +30,15 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
         "System.Text.Xml.Cryptography.DetachedEncryptedBinaryResult",
         "System.Text.Xml.Cryptography.DetachedDecryptedBinaryResult",
         "System.Text.Xml.Cryptography.XmlSecurityAdmissionGate",
-        "System.Text.Xml.Cryptography.XmlSecurityAdmissionLease");
+        "System.Text.Xml.Cryptography.XmlSecurityAdmissionLease",
+        "System.Text.Xml.Packaging.Asic.AsicContainerReader",
+        "System.Text.Xml.Iso20022.Iso20022VerifiedEnvelope",
+        "System.Text.Xml.As4.As4ProtectedMessage",
+        "System.Text.Xml.As4.As4ValidatedMessage",
+        "System.Text.Xml.As4.As4VerifiedAttachment",
+        "System.Text.Xml.Saml2.Saml2TrustedEntity",
+        "System.Text.Xml.Media.Imf.ImfVerifiedDocument`1",
+    ];
 
     private static readonly ImmutableDictionary<string, string> s_signedXmlUriMap =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -61,7 +69,7 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor s_untrustedXmlAfterVerifyRule = new(
         DiagnosticIds.ReadUntrustedXmlAfterVerifyOrDecrypt,
         "Consume VerifiedXmlSelection or DecryptedXmlResult instead of original untrusted XML bytes",
-        "Do not parse or deserialize original untrusted XML '{0}' after Verify/Decrypt; consume the verified or decrypted result to prevent XML Signature Wrapping (XSW)",
+        "{0}",
         DiagnosticCategories.Security,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -164,6 +172,11 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? resolvedKey = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Cryptography.XmlResolvedDecryptionKey");
             INamedTypeSymbol? verifiedSelection = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Cryptography.VerifiedXmlSelection");
             INamedTypeSymbol? decryptedResult = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Cryptography.DecryptedXmlResult");
+            INamedTypeSymbol? iso20022Verifier = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Iso20022.Iso20022Verifier");
+            INamedTypeSymbol? asicContainerReader = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Asic.AsicContainerReader");
+            INamedTypeSymbol? xmlZipPackageReader = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.XmlZipPackageReader");
+            INamedTypeSymbol? opcPackageReader = startContext.Compilation.GetTypeByMetadataName("System.Text.Xml.Packaging.Zip.OpcPackageReader");
+            INamedTypeSymbol? zipArchive = startContext.Compilation.GetTypeByMetadataName("System.IO.Compression.ZipArchive");
             INamedTypeSymbol? bclExcC14n = startContext.Compilation.GetTypeByMetadataName("System.Security.Cryptography.Xml.XmlDsigExcC14NTransform");
             INamedTypeSymbol? bclC14n = startContext.Compilation.GetTypeByMetadataName("System.Security.Cryptography.Xml.XmlDsigC14NTransform");
             INamedTypeSymbol? bclXPathTransform = startContext.Compilation.GetTypeByMetadataName("System.Security.Cryptography.Xml.XmlDsigXPathTransform");
@@ -263,8 +276,26 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
 
             if (hasStxCrypto)
             {
+                var disposableCryptoTypes = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+                foreach (string metadataName in s_disposableCryptoTypeNames)
+                {
+                    if (startContext.Compilation.GetTypeByMetadataName(metadataName) is { } typeSym)
+                    {
+                        disposableCryptoTypes.Add(typeSym);
+                    }
+                }
+
                 startContext.RegisterOperationBlockAction(
-                    ctx => AnalyzeBlockSecurityAndLifetimes(ctx, symbols, streamingSig));
+                    ctx => AnalyzeBlockSecurityAndLifetimes(
+                        ctx,
+                        symbols,
+                        disposableCryptoTypes,
+                        streamingSig,
+                        iso20022Verifier,
+                        asicContainerReader,
+                        xmlZipPackageReader,
+                        opcPackageReader,
+                        zipArchive));
             }
         });
     }
@@ -660,12 +691,20 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeBlockSecurityAndLifetimes(
         OperationBlockAnalysisContext context,
         WellKnownSymbols symbols,
-        INamedTypeSymbol? streamingSig)
+        HashSet<INamedTypeSymbol> disposableCryptoTypes,
+        INamedTypeSymbol? streamingSig,
+        INamedTypeSymbol? iso20022Verifier,
+        INamedTypeSymbol? asicContainerReader,
+        INamedTypeSymbol? xmlZipPackageReader,
+        INamedTypeSymbol? opcPackageReader,
+        INamedTypeSymbol? zipArchive)
     {
         foreach (IOperation block in context.OperationBlocks)
         {
-            // STX6002: Track untrusted XML locals/params passed to Verify/Decrypt and later parsed/deserialized
+            // STX6002: Track untrusted XML locals/params passed to Verify/Decrypt and later parsed/deserialized,
+            // plus ASiC streams reopened directly as raw ZIP archives instead of OpenVerifiedEntryStream/ReadVerifiedEntryBytes.
             var verifiedInputs = new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
+            Dictionary<ISymbol, int>? asicInputs = null;
 
             foreach (IOperation op in block.DescendantsAndSelf())
             {
@@ -678,15 +717,14 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
                     {
                         foreach (IVariableDeclaratorOperation declarator in decl.Declarators)
                         {
-                            if (declarator.Initializer?.Value is null)
+                            if (declarator.Initializer?.Value is null
+                                || declarator.Symbol.Type is not INamedTypeSymbol namedType)
                             {
                                 continue;
                             }
 
-                            string fullName = declarator.Symbol.Type
-                                .WithNullableAnnotation(NullableAnnotation.NotAnnotated)
-                                .ToDisplayString();
-                            if (s_disposableCryptoTypes.Contains(fullName)
+                            INamedTypeSymbol lookupType = namedType.IsGenericType ? namedType.OriginalDefinition : namedType;
+                            if (disposableCryptoTypes.Contains(lookupType)
                                 && !IsLocalDisposedOrEscapes(declarator.Symbol, block))
                             {
                                 context.ReportDiagnostic(Diagnostic.Create(
@@ -697,17 +735,34 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
                         }
                     }
                 }
-                else if (op is IInvocationOperation inv && IsVerifyOrDecryptCall(inv, symbols, streamingSig) && inv.Arguments.Length >= 1)
+                else if (op is IInvocationOperation inv && inv.Arguments.Length >= 1)
                 {
-                    ISymbol? inputSym = ExtractReferencedSymbol(inv.Arguments[0].Value);
-                    if (inputSym is not null && !verifiedInputs.ContainsKey(inputSym))
+                    if (asicContainerReader is not null
+                        && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, asicContainerReader)
+                        && inv.TargetMethod.Name is "Open" or "Verify")
                     {
-                        verifiedInputs[inputSym] = inv.Syntax.Span.End;
+                        ISymbol? streamSym = ExtractReferencedSymbol(inv.Arguments[0].Value);
+                        if (streamSym is not null)
+                        {
+                            asicInputs ??= new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
+                            if (!asicInputs.ContainsKey(streamSym))
+                            {
+                                asicInputs[streamSym] = inv.Syntax.Span.End;
+                            }
+                        }
+                    }
+                    else if (IsVerifyOrDecryptCall(inv, symbols, streamingSig, iso20022Verifier))
+                    {
+                        ISymbol? inputSym = ExtractReferencedSymbol(inv.Arguments[0].Value);
+                        if (inputSym is not null && !verifiedInputs.ContainsKey(inputSym))
+                        {
+                            verifiedInputs[inputSym] = inv.Syntax.Span.End;
+                        }
                     }
                 }
             }
 
-            if (verifiedInputs.Count == 0)
+            if (verifiedInputs.Count == 0 && asicInputs is null)
             {
                 continue;
             }
@@ -715,17 +770,49 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
             foreach (IOperation op in block.Descendants())
             {
                 ImmutableArray<IArgumentOperation> args;
-                if (op is IInvocationOperation parseCall && IsXmlParseOrDeserializeCall(parseCall, symbols))
+                bool isRawZipOpen = false;
+                if (op is IInvocationOperation parseCall)
                 {
-                    args = parseCall.Arguments;
+                    if (IsXmlParseOrDeserializeCall(parseCall, symbols))
+                    {
+                        args = parseCall.Arguments;
+                    }
+                    else if (asicInputs is not null && IsRawZipOpenCall(parseCall, xmlZipPackageReader, opcPackageReader))
+                    {
+                        args = parseCall.Arguments;
+                        isRawZipOpen = true;
+                    }
+                    else
+                    {
+                        continue;
+                    }
                 }
-                else if (op is IObjectCreationOperation readerCtor
-                    && symbols.StxUtf8XmlReader is not null
-                    && SymbolEqualityComparer.Default.Equals(readerCtor.Type, symbols.StxUtf8XmlReader))
+                else if (op is IObjectCreationOperation ctor)
                 {
-                    args = readerCtor.Arguments;
+                    if (symbols.StxUtf8XmlReader is not null
+                        && SymbolEqualityComparer.Default.Equals(ctor.Type, symbols.StxUtf8XmlReader))
+                    {
+                        args = ctor.Arguments;
+                    }
+                    else if (asicInputs is not null
+                        && zipArchive is not null
+                        && SymbolEqualityComparer.Default.Equals(ctor.Type, zipArchive))
+                    {
+                        args = ctor.Arguments;
+                        isRawZipOpen = true;
+                    }
+                    else
+                    {
+                        continue;
+                    }
                 }
                 else
+                {
+                    continue;
+                }
+
+                Dictionary<ISymbol, int>? lookup = isRawZipOpen ? asicInputs : verifiedInputs;
+                if (lookup is null || lookup.Count == 0)
                 {
                     continue;
                 }
@@ -734,13 +821,16 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
                 {
                     ISymbol? sym = ExtractReferencedSymbol(arg.Value);
                     if (sym is not null
-                        && verifiedInputs.TryGetValue(sym, out int verifyEnd)
+                        && lookup.TryGetValue(sym, out int verifyEnd)
                         && op.Syntax.SpanStart > verifyEnd)
                     {
+                        string message = isRawZipOpen
+                            ? $"Do not read raw ZIP stream '{sym.Name}' directly after AsicContainerReader.Open/Verify; consume entries via OpenVerifiedEntryStream(...) or ReadVerifiedEntryBytes(...) to prevent TOCTOU bypass"
+                            : $"Do not parse or deserialize original untrusted XML '{sym.Name}' after Verify/Decrypt; consume the verified or decrypted result to prevent XML Signature Wrapping (XSW)";
                         context.ReportDiagnostic(Diagnostic.Create(
                             s_untrustedXmlAfterVerifyRule,
                             op.Syntax.GetLocation(),
-                            sym.Name));
+                            message));
                         break;
                     }
                 }
@@ -748,10 +838,22 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
         }
     }
 
+    private static bool IsRawZipOpenCall(
+        IInvocationOperation inv,
+        INamedTypeSymbol? xmlZipPackageReader,
+        INamedTypeSymbol? opcPackageReader)
+    {
+        INamedTypeSymbol? containing = inv.TargetMethod.ContainingType;
+        return string.Equals(inv.TargetMethod.Name, "Open", StringComparison.Ordinal)
+            && ((xmlZipPackageReader is not null && SymbolEqualityComparer.Default.Equals(containing, xmlZipPackageReader))
+                || (opcPackageReader is not null && SymbolEqualityComparer.Default.Equals(containing, opcPackageReader)));
+    }
+
     private static bool IsVerifyOrDecryptCall(
         IInvocationOperation inv,
         WellKnownSymbols symbols,
-        INamedTypeSymbol? streamingSig)
+        INamedTypeSymbol? streamingSig,
+        INamedTypeSymbol? iso20022Verifier)
     {
         INamedTypeSymbol? containing = inv.TargetMethod.ContainingType;
         string name = inv.TargetMethod.Name;
@@ -772,6 +874,13 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
         if (symbols.StxXmlEncryption is not null
             && SymbolEqualityComparer.Default.Equals(containing, symbols.StxXmlEncryption)
             && name is "Decrypt" or "DecryptAsync")
+        {
+            return true;
+        }
+
+        if (iso20022Verifier is not null
+            && SymbolEqualityComparer.Default.Equals(containing, iso20022Verifier)
+            && string.Equals(name, "VerifyEnvelopeAsync", StringComparison.Ordinal))
         {
             return true;
         }

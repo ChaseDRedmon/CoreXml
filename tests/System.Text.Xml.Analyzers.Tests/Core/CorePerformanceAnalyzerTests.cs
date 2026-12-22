@@ -510,4 +510,120 @@ public sealed class CorePerformanceAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CorePerformanceAnalyzer, CorePerformanceCodeFixProvider>(
             NamedXmlSrc, NamedXmlFixed, [new(DiagnosticIds.AvoidUtf8StringDecodeBeforeParse, Line: 6, Column: 49)]);
     }
+
+    [Fact]
+    public async Task STX2007_DetectsXmlZipXmlPartWriterTagsAndUncachedXmlScalarElementInLoop()
+    {
+        const string Source = """
+            using System;
+            using System.Text.Xml;
+            using System.Text.Xml.Packaging.Zip;
+
+            namespace System.Text.Xml.Packaging.Zip
+            {
+                public sealed class XmlZipXmlPartWriter : IDisposable
+                {
+                    public void StartElement(string name) { }
+                    public void StartElementUtf8(ReadOnlySpan<byte> utf8Name) { }
+                    public void Attribute(string name, string value) { }
+                    public void EndElement() { }
+                    public void Dispose() { }
+                }
+            }
+
+            public sealed class Demo
+            {
+                private static readonly XmlScalarElement s_cached = new XmlScalarElement("Cached");
+
+                public static void WriteLoop(XmlZipXmlPartWriter writer, int count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        writer.StartElement("Item");
+                        writer.Attribute("id", "1");
+                        _ = new XmlScalarElement("Dynamic");
+                        writer.EndElement();
+                    }
+                    _ = s_cached;
+                }
+
+                public static void OutsideLoop(XmlZipXmlPartWriter writer)
+                {
+                    writer.StartElement("Root");
+                    _ = new XmlScalarElement("Header");
+                    writer.EndElement();
+                }
+            }
+            """;
+
+        ExpectedDiagnostic[] expected =
+        [
+            new(DiagnosticIds.AvoidUtf16TagInWriterLoop, Line: 25, MessageContains: "Item"),
+            new(DiagnosticIds.AvoidUtf16TagInWriterLoop, Line: 26, MessageContains: "id"),
+            new(DiagnosticIds.AvoidUtf16TagInWriterLoop, Line: 27, MessageContains: "XmlScalarElement"),
+        ];
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CorePerformanceAnalyzer>(Source, expected);
+
+        const string FixSource = """
+            using System;
+            using System.Text.Xml.Packaging.Zip;
+
+            namespace System.Text.Xml.Packaging.Zip
+            {
+                public sealed class XmlZipXmlPartWriter : IDisposable
+                {
+                    public void StartElement(string name) { }
+                    public void StartElementUtf8(ReadOnlySpan<byte> utf8Name) { }
+                    public void EndElement() { }
+                    public void Dispose() { }
+                }
+            }
+
+            public static class Demo
+            {
+                public static void WriteLoop(XmlZipXmlPartWriter writer, int count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        writer.StartElement("Item");
+                        writer.EndElement();
+                    }
+                }
+            }
+            """;
+
+        const string FixExpected = """
+            using System;
+            using System.Text.Xml.Packaging.Zip;
+
+            namespace System.Text.Xml.Packaging.Zip
+            {
+                public sealed class XmlZipXmlPartWriter : IDisposable
+                {
+                    public void StartElement(string name) { }
+                    public void StartElementUtf8(ReadOnlySpan<byte> utf8Name) { }
+                    public void EndElement() { }
+                    public void Dispose() { }
+                }
+            }
+
+            public static class Demo
+            {
+                public static void WriteLoop(XmlZipXmlPartWriter writer, int count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        writer.StartElementUtf8("Item"u8);
+                        writer.EndElement();
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<CorePerformanceAnalyzer, CorePerformanceCodeFixProvider>(
+            FixSource,
+            FixExpected,
+            [new(DiagnosticIds.AvoidUtf16TagInWriterLoop, Line: 21, MessageContains: "Item")]);
+    }
 }

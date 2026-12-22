@@ -352,4 +352,107 @@ public sealed class CoreOptionsAnalyzerTests
 
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
+
+    [Fact]
+    public async Task STX1004_DetectsWeakenedXmlPathConfinementOptions_AndAllowsDisabled()
+    {
+        const string Source = """
+            using System.Text.Xml;
+
+            public static class Demo
+            {
+                public static (XmlPathConfinementOptions, XmlPathConfinementOptions, XmlPathConfinementOptions) Create()
+                {
+                    var a = new XmlPathConfinementOptions
+                    {
+                        AllowDescendantSymlinks = true,
+                        AllowAbsolutePathsWithinRoot = true,
+                        AllowParentTraversalWithinRoot = true
+                    };
+                    var b = a with { AllowDescendantSymlinks = true };
+                    var safe = new XmlPathConfinementOptions
+                    {
+                        AllowDescendantSymlinks = false,
+                        AllowAbsolutePathsWithinRoot = false,
+                        AllowParentTraversalWithinRoot = false
+                    };
+                    return (a, b, safe);
+                }
+            }
+            """;
+
+        ExpectedDiagnostic[] expected =
+        [
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 9, MessageContains: "AllowDescendantSymlinks"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 10, MessageContains: "AllowAbsolutePathsWithinRoot"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 11, MessageContains: "AllowParentTraversalWithinRoot"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 13, MessageContains: "AllowDescendantSymlinks"),
+        ];
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
+    }
+
+    [Fact]
+    public async Task STX1004_DetectsUncheckedPathConfinementAndVirtualPathResults_AndAllowsGuardedReads()
+    {
+        const string Source = """
+            using System.Text.Xml;
+
+            public static class Demo
+            {
+                public static string? BadLocal(string root, string rel)
+                {
+                    XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(root, rel);
+                    return res.CanonicalPath;
+                }
+
+                public static string? BadDirect(string root, string rel) =>
+                    XmlPathConfinement.ResolvePath(root, rel).CanonicalPath;
+
+                public static string? BadVirtual(string rel)
+                {
+                    XmlVirtualPathResult res = XmlVirtualPath.Normalize(rel);
+                    return res.NormalizedPath;
+                }
+
+                public static string? BadAfterReassign(string root, string rel)
+                {
+                    XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(root, rel);
+                    if (!res.IsValid) return null;
+                    res = XmlPathConfinement.ResolvePath(root, rel);
+                    return res.CanonicalPath;
+                }
+
+                public static string? GoodIsValid(string root, string rel)
+                {
+                    XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(root, rel);
+                    return res.IsValid ? res.CanonicalPath : null;
+                }
+
+                public static string? GoodStatus(string rel)
+                {
+                    XmlVirtualPathResult res = XmlVirtualPath.Normalize(rel);
+                    if (res.Status != XmlVirtualPathStatus.Ok) return null;
+                    return res.NormalizedPath;
+                }
+
+                public static string? GoodPattern(string root, string rel)
+                {
+                    XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(root, rel);
+                    if (res is { IsValid: true, CanonicalPath: { } path }) return path;
+                    return null;
+                }
+            }
+            """;
+
+        ExpectedDiagnostic[] expected =
+        [
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 8, MessageContains: "CanonicalPath"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 12, MessageContains: "CanonicalPath"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 17, MessageContains: "NormalizedPath"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 25, MessageContains: "CanonicalPath"),
+        ];
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
+    }
 }
