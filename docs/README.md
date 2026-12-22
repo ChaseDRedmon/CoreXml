@@ -7,6 +7,7 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, SDK
 ## Core Guides
 
 - [Getting Started](GETTING-STARTED.md) — referencing the packages, defining contracts, options, and source generation.
+- [Package Catalog](PACKAGES.md) — all 51 packable NuGet packages grouped by domain with targets and links.
 - [Feature Guide](FEATURE-GUIDE.md) — reading/writing, `XmlElementNode` editable trees, wildcards, collections, dictionaries, scalars, choices, `DataContract`, `IXmlSerializable`, async streaming, and XML editions.
 - [Feature Map](FEATURES.md) — capability matrix comparing `System.Text.Json` / `System.Xml` areas to `System.Text.Xml` support and tracking issues.
 - [UTF-8 Token APIs](UTF8-TOKENS.md) — low-level `Utf8XmlReader`, `Utf8XmlWriter`, `Utf8XmlStreamWriter`, and `XmlWriterOptions`.
@@ -101,6 +102,7 @@ Welcome to the documentation index for `System.Text.Xml` (`0.1.0-preview.1`, SDK
 
 ## Performance & Engineering
 
+- [Benchmarks Overview](BENCHMARKS.md) — headline PubMed cross-language, E2E HTTP/MVC/CoreWCF, serializer/DOM, cryptography, and SIMD comparisons.
 - [Performance & Benchmarks](PERFORMANCE.md) — full BenchmarkDotNet, E2E Kestrel/CoreWCF, SIMD, Runtime Async, cryptography stage/SIMD measurements, and transport reproduction scripts.
 - [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, zero-`#if` multi-targeting, PublicApiAnalyzers, NativeAOT/trim checks, and audit profiles.
 - [Backlog & Next Steps](BACKLOG-AND-NEXT-STEPS.md) · [Provenance](PROVENANCE.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) · [Third-Party Notices](../THIRD-PARTY-NOTICES.md)
