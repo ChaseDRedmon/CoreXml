@@ -5,8 +5,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography.Xml;
 using System.Text;
 using System.Text.Json;
-using System.Text.Xml.Healthcare.Contracts.Carequality;
-using System.Text.Xml.Healthcare.Contracts.Tefca;
+using CoreXml.Healthcare.Contracts.Carequality;
+using CoreXml.Healthcare.Contracts.Tefca;
 using System.Xml;
 using System.Xml.Linq;
 using CoreWCF;
@@ -100,7 +100,7 @@ try
     Console.WriteLine($"Runtime {Environment.Version}, CoreWCF {typeof(BasicHttpBinding).Assembly.GetName().Version}, " +
         $"IdentityModel {typeof(Saml2SecurityTokenHandler).Assembly.GetName().Version}, SignedXml {typeof(SignedXml).Assembly.GetName().Version}");
     Console.WriteLine($"Trusted test certificate SHA-256 {certificate.GetCertHashString(HashAlgorithmName.SHA256)}");
-    string body = System.Text.Xml.XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
+    string body = CoreXml.XmlSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), CarequalityXmlContext.Default);
     XNamespace soap = Receiver.Soap;
     XNamespace address = "http://www.w3.org/2005/08/addressing";
     foreach (string mode in new[] { "stock", "reflection", "generated" })

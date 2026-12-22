@@ -1,6 +1,6 @@
-# Contributing to System.Text.Xml
+# Contributing to CoreXml
 
-Thank you for your interest in contributing to `System.Text.Xml`!
+Thank you for your interest in contributing to `CoreXml`!
 
 ## Prerequisites
 
@@ -21,38 +21,38 @@ We follow **GitHub Flow**:
 
 ```sh
 # Build all three solutions (Release & Debug must pass with 0 warnings)
-dotnet build System.Text.Xml.slnx -c Release
-dotnet build System.Text.Xml.CoreWCF.slnx -c Release
-dotnet build System.Text.Xml.Benchmarks.slnx -c Release
+dotnet build CoreXml.slnx -c Release
+dotnet build CoreXml.CoreWCF.slnx -c Release
+dotnet build CoreXml.Benchmarks.slnx -c Release
 
 # Core unit, spec conformance, HTTP, integration, and analyzer suites
-dotnet test tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj -c Release
-dotnet test tests/System.Net.Http.Xml.Tests/System.Net.Http.Xml.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.Analyzers.Tests/System.Text.Xml.Analyzers.Tests.csproj -c Release
+dotnet test tests/CoreXml.Conformance.Tests/CoreXml.Conformance.Tests.csproj -c Release
+dotnet test tests/CoreXml.Http.Tests/CoreXml.Http.Tests.csproj -c Release
+dotnet test tests/CoreXml.Integration.Tests/CoreXml.Integration.Tests.csproj -c Release
+dotnet test tests/CoreXml.Analyzers.Tests/CoreXml.Analyzers.Tests.csproj -c Release
 
 # Remaining companion suites (55 active test suites total: 54 dual-TFM + Compression.Tests net11.0-only, 0 warnings)
-dotnet test tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.CoreWCF.Security.Tests/System.Text.Xml.CoreWCF.Security.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.Json.AspNetCore.Tests/System.Text.Xml.Json.AspNetCore.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.XPath.Tests/System.Text.Xml.XPath.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj -c Release
-dotnet test tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj -c Release
+dotnet test tests/CoreXml.AspNetCore.Tests/CoreXml.AspNetCore.Tests.csproj -c Release
+dotnet test tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release
+dotnet test tests/CoreXml.CoreWCF.Security.Tests/CoreXml.CoreWCF.Security.Tests.csproj -c Release
+dotnet test tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj -c Release
+dotnet test tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release
+dotnet test tests/CoreXml.Json.Tests/CoreXml.Json.Tests.csproj -c Release
+dotnet test tests/CoreXml.Json.AspNetCore.Tests/CoreXml.Json.AspNetCore.Tests.csproj -c Release
+dotnet test tests/CoreXml.XPath.Tests/CoreXml.XPath.Tests.csproj -c Release
+dotnet test tests/CoreXml.Schema.Tests/CoreXml.Schema.Tests.csproj -c Release
+dotnet test tests/CoreXml.Schematron.Tests/CoreXml.Schematron.Tests.csproj -c Release
+dotnet test tests/CoreXml.FSharp.Tests/CoreXml.FSharp.Tests.fsproj -c Release
 
 # Permanent fuzz regressions & isolated BCL parity harness
-dotnet test tests/System.Text.Xml.FuzzRegressions/System.Text.Xml.FuzzRegressions.csproj -c Release
-dotnet test tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release
+dotnet test tests/CoreXml.FuzzRegressions/CoreXml.FuzzRegressions.csproj -c Release
+dotnet test tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release
 
 # Unit tests (excluding W3C corpus tests if the local W3C archive is not staged)
-dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --filter "Category!=Corpus"
+dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release --filter "Category!=Corpus"
 ```
 
-See [docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook) for running the 7-target fuzzing harness (`tools/System.Text.Xml.Fuzzing`) and [docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for the BCL parity triage ledger.
+See [docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook) for running the 7-target fuzzing harness (`tools/CoreXml.Fuzzing`) and [docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for the BCL parity triage ledger.
 
 ### Running the Full W3C 20130923 Corpus Locally
 Because the W3C XML Conformance Test Suite archive is not redistributed in Git, stage it once in gitignored `corpus/w3c-20130923/original.zip` (extracted read-only at `corpus/w3c-20130923/xmlconf`, pointed to by `STX_XML5_CORPUS_ROOT`) or `artifacts/w3c-20130923.zip` for the embedded test assembly fixture:
@@ -65,7 +65,7 @@ cargo run --locked --release --manifest-path tools/stx-workflow/Cargo.toml -- \
 
 ## Coding Standards
 
-- **Owned XML engines (no `System.Xml.XmlReader`/`XmlWriter` in core engines or generated C#):** Core parsing, writing, and Roslyn-generated code must use `System.Text.Xml`'s owned UTF-8/UTF-16 engines (isolated opt-in BCL contract/interop adapters such as `IXmlSerializable`, `XElement` extension data, `XmlQualifiedName`, and `XmlSerializerNamespaces` live in dedicated adapter files only).
-- **Zero runtime NuGet dependencies** in packed `System.Text.Xml` and `System.Text.Xml.SourceGeneration` packages.
+- **Owned XML engines (no `System.Xml.XmlReader`/`XmlWriter` in core engines or generated C#):** Core parsing, writing, and Roslyn-generated code must use `CoreXml`'s owned UTF-8/UTF-16 engines (isolated opt-in BCL contract/interop adapters such as `IXmlSerializable`, `XElement` extension data, `XmlQualifiedName`, and `XmlSerializerNamespaces` live in dedicated adapter files only).
+- **Zero runtime NuGet dependencies** in packed `CoreXml` and `CoreXml.SourceGeneration` packages.
 - **No `#if NET*` in `src/`:** Use `.net10.cs` / `.net11.cs` file-suffixed partials per [docs/ENGINEERING.md](docs/ENGINEERING.md).
 - **No warnings:** Follow `.editorconfig` and `Meziantou.Analyzer` rules without disabling warnings unless justified.

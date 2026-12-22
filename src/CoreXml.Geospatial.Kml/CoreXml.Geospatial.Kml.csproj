@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Hardened, NativeAOT-compatible KML 2.2/2.3 (+ gx: extensions) and KMZ reader/writer over CoreXml, CoreXml.Packaging.Zip, and CoreXml.Linking with deny-by-default NetworkLink SSRF protection on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;geospatial;kml;kmz;gx;ssrf;zip;utf8;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj" />
+    <ProjectReference Include="../CoreXml.Linking/CoreXml.Linking.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

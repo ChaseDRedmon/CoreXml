@@ -1,0 +1,1549 @@
+using System.Buffers;
+using System.IO.Pipelines;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using CoreXml.Http;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using CoreXml;
+using CoreXml.AspNetCore;
+using CoreXml.Catalogs;
+#if NET11_0_OR_GREATER
+using CoreXml.Compression;
+#endif
+using CoreXml.Cryptography;
+using CoreXml.Dom;
+using CoreXml.Json;
+using CoreXml.Json.AspNetCore;
+using CoreXml.Linking;
+using CoreXml.Packaging.Zip;
+using CoreXml.Schema;
+using CoreXml.Schematron;
+using CoreXml.Serialization;
+using CoreXml.Serialization.Metadata;
+using CoreXml.Svg.Sanitizer;
+using CoreXml.Trivia;
+using CoreXml.XPath;
+using System.Xml.Linq;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.Mvc.Formatters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Serializer = CoreXml.XmlSerializer;
+
+namespace CoreXml.PublishSmoke;
+
+internal static partial class AotGateProgram
+{
+    private const string CatalogXsd = """
+        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:cat" xmlns:d="urn:stx:cat" elementFormDefault="qualified">
+          <xs:element name="catalog">
+            <xs:complexType>
+              <xs:sequence>
+                <xs:element name="item" maxOccurs="unbounded">
+                  <xs:complexType>
+                    <xs:simpleContent>
+                      <xs:extension base="xs:string">
+                        <xs:attribute name="price" type="xs:int" use="required"/>
+                      </xs:extension>
+                    </xs:simpleContent>
+                  </xs:complexType>
+                </xs:element>
+              </xs:sequence>
+            </xs:complexType>
+          </xs:element>
+        </xs:schema>
+        """;
+
+    private const string CatalogSchematron = """
+        <schema xmlns="http://purl.oclc.org/dsdl/schematron">
+          <ns prefix="d" uri="urn:stx:cat"/>
+          <pattern id="p-price">
+            <rule context="d:item">
+              <assert id="a-positive" test="number(@price) > 0">Price must be positive.</assert>
+            </rule>
+          </pattern>
+        </schema>
+        """;
+
+    private static readonly PrefixTagConverter s_prefixTagConverter = new();
+    private static readonly XmlSerializerOptions s_converterOptions = new() { Converters = { s_prefixTagConverter } };
+    private static readonly XmlNamespaceContext s_catalogNs = new XmlNamespaceContext().AddNamespace("d", "urn:stx:cat");
+    private static readonly XmlXPathExpression s_xpathFilterExpr = XmlXPathExpression.Compile("//d:item[@price > 5]", s_catalogNs);
+    private static readonly XmlXPathExpression s_xpathSumExpr = XmlXPathExpression.Compile("sum(//d:item/@price)", s_catalogNs);
+    private static readonly XmlCompiledSchema s_compiledSchema = XmlCompiledSchema.Compile(CatalogXsd);
+    private static readonly SchematronSchema s_compiledSchematron = SchematronSchema.Compile(CatalogSchematron);
+    private static readonly XmlJsonTranscoder s_lineTranscoder = XmlJsonTranscoder.FromContext<GateLine>(GateContext.Default);
+    private static readonly FhirDirectoryBridge s_fhirBridge = new();
+
+    private static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            Require(args.Length == 1 && args[0] is "jit" or "aot", "Expected: jit|aot");
+#if NET11_0_OR_GREATER
+            Require(Environment.Version == new Version(11, 0, 1), "Expected runtime 11.0.1");
+#else
+            Require(Environment.Version == new Version(10, 0, 16), "Expected runtime 10.0.16");
+#endif
+            Require(RuntimeFeature.IsDynamicCodeSupported == string.Equals(args[0], "jit", StringComparison.Ordinal), "Unexpected dynamic-code runtime mode");
+            Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
+
+            await VerifySourceGeneratedCoreRoundTripsAsync();
+            await VerifyPolymorphismAndConverterAsync();
+            await VerifyUnionContractsAsync();
+            await VerifyHttpXmlContextOverloadsAsync();
+            await VerifyAspNetCoreContextFormattersAsync();
+            VerifyXPathSchemaAndSchematron();
+            VerifyDataContractCollectionsAot();
+            VerifyXPath2AndSchematron();
+            VerifyRelaxNgAndNvdl();
+            VerifyLinkingAndXPointer();
+            VerifyCatalogsOfflineSchema();
+            VerifySvgSanitizer();
+            VerifyTriviaRoundTripAndPatch();
+            VerifyS4_8BuildToolsAndLocalization();
+            VerifyDtdInfoset();
+            VerifyCryptographyRoundTrips();
+            AotGatePq.VerifyPostQuantum();
+            AotGateLegacy.VerifyLegacy();
+            VerifyPackagingZipRoundTrips();
+            await AotGateXades.VerifyXadesRoundTripsAsync();
+            Saml2AotGate.Run();
+            await AotGateAs4.VerifyAs4Async();
+            await VerifyJsonAndAspNetCoreBridgeAsync();
+            await VerifyIso20022Async();
+            VerifyS4_1XbrlAndFpml();
+            VerifyS4_2GovLegalTax();
+            VerifyS4_3EnterpriseB2B();
+            VerifyS4_4PublishingAndEpub();
+            VerifyS4_5AerospaceAndManufacturing();
+            VerifyS4_6Geospatial();
+            VerifyS4_7MediaBroadcast();
+#if NET11_0_OR_GREATER
+            await VerifyCompressionNet11Async();
+#endif
+
+            Console.WriteLine("PASS aot-gate");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+    }
+
+    private static GateOrder CreateSampleOrder()
+    {
+        byte[] payload = new byte[4096];
+        for (int i = 0; i < payload.Length; i++)
+            payload[i] = (byte)((i * 31 + 7) & 0xFF);
+
+        return new GateOrder
+        {
+            Id = "ORD-42",
+            Revision = 3,
+            Status = GateOrderStatus.Approved,
+            Flags = GateOrderFlags.Express | GateOrderFlags.Insured,
+            Codes = [10, 20, 30],
+            Tags = new HashSet<string>(StringComparer.Ordinal) { "urgent", "xml" },
+            Lines =
+            [
+                new GateLine { Sku = "SKU-1", Quantity = 2, Price = 19.95m },
+                new GateLine { Sku = "SKU-2", Quantity = 5, Price = 4.50m },
+            ],
+            UnwrappedEntries =
+            [
+                new GateLine { Sku = "UW-1", Quantity = 1, Price = 99.00m },
+                new GateLine { Sku = "UW-2", Quantity = 3, Price = 12.25m },
+            ],
+            Lookup = new Dictionary<string, GateLine>(StringComparer.Ordinal)
+            {
+                ["primary"] = new GateLine { Sku = "MAP-1", Quantity = 4, Price = 7.75m },
+            },
+            Attachment = payload,
+        };
+    }
+
+    private static void AssertOrderEqual(GateOrder expected, GateOrder? actual, string stage)
+    {
+        Require(actual is not null, $"{stage}: null deserialized order");
+        Require(string.Equals(actual!.Id, expected.Id, StringComparison.Ordinal), $"{stage}: Id mismatch");
+        Require(actual.Revision == expected.Revision, $"{stage}: Revision mismatch");
+        Require(actual.Status == expected.Status, $"{stage}: Status mismatch");
+        Require(actual.Flags == expected.Flags, $"{stage}: Flags mismatch");
+        Require(actual.Codes.SequenceEqual(expected.Codes), $"{stage}: int[] Codes mismatch");
+        Require(actual.Tags.SetEquals(expected.Tags), $"{stage}: HashSet Tags mismatch");
+        Require(actual.Lines.Count == expected.Lines.Count && string.Equals(actual.Lines[1].Sku, "SKU-2", StringComparison.Ordinal) && actual.Lines[1].Price == 4.50m, $"{stage}: Lines mismatch");
+        Require(actual.UnwrappedEntries.Count == 2 && string.Equals(actual.UnwrappedEntries[0].Sku, "UW-1", StringComparison.Ordinal) && actual.UnwrappedEntries[1].Quantity == 3, $"{stage}: UnwrappedEntries mismatch");
+        Require(actual.Lookup.Count == 1 && string.Equals(actual.Lookup["primary"].Sku, "MAP-1", StringComparison.Ordinal), $"{stage}: Dictionary Lookup mismatch");
+        Require(actual.Attachment.AsSpan().SequenceEqual(expected.Attachment), $"{stage}: Base64 Attachment mismatch");
+    }
+
+    private static async Task VerifySourceGeneratedCoreRoundTripsAsync()
+    {
+        GateContext context = GateContext.Default;
+        GateOrder sample = CreateSampleOrder();
+
+        // 1. Sync string + ReadOnlySpan<char>
+        string xml = Serializer.Serialize(sample, context);
+        Require(xml.Contains("xmlns=\"urn:stx:aot-gate\"", StringComparison.Ordinal), "Expected namespace in serialized XML");
+        AssertOrderEqual(sample, Serializer.Deserialize<GateOrder>(xml, context), "sync-string");
+        AssertOrderEqual(sample, Serializer.Deserialize<GateOrder>(xml.AsSpan(), context), "sync-char-span");
+
+        // 2. Sync UTF-8 bytes + ReadOnlySpan<byte>
+        byte[] utf8 = Serializer.SerializeToUtf8Bytes(sample, context);
+        AssertOrderEqual(sample, Serializer.Deserialize<GateOrder>(utf8.AsSpan(), context), "sync-utf8-span");
+
+        // 3. Sync Stream
+        using (var ms = new MemoryStream())
+        {
+            Serializer.Serialize(ms, sample, context);
+            ms.Position = 0;
+            AssertOrderEqual(sample, Serializer.Deserialize<GateOrder>(ms, context), "sync-stream");
+        }
+
+        // 4. Async PipeWriter + PipeReader (exercises generated chunked PipeWriter + streaming PipeReader)
+        var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1024, resumeWriterThreshold: 512));
+        Task writeTask = Task.Run(async () =>
+        {
+            await Serializer.SerializeAsync(pipe.Writer, sample, context);
+            await pipe.Writer.CompleteAsync();
+        });
+        GateOrder? fromPipe = await Serializer.DeserializeAsync<GateOrder>(pipe.Reader, context);
+        await pipe.Reader.CompleteAsync();
+        await writeTask;
+        AssertOrderEqual(sample, fromPipe, "async-pipe");
+
+        // 5. Async Stream
+        using (var ms = new MemoryStream())
+        {
+            await Serializer.SerializeAsync(ms, sample, context);
+            ms.Position = 0;
+            GateOrder? fromStream = await Serializer.DeserializeAsync<GateOrder>(ms, context);
+            AssertOrderEqual(sample, fromStream, "async-stream");
+        }
+
+        // 6. Unreferenced enum values deserialized from raw XML (verifies enum field preservation under trimming/AOT)
+        const string unrefEnumXml = "<Order id=\"E-1\" rev=\"1\" xmlns=\"urn:stx:aot-gate\"><Status>Archived</Status><Flags>SignatureRequired</Flags></Order>";
+        GateOrder? enumOrder = Serializer.Deserialize<GateOrder>(unrefEnumXml, context);
+        Require(enumOrder is not null && enumOrder.Status == GateOrderStatus.Archived && enumOrder.Flags == GateOrderFlags.SignatureRequired,
+            "Unreferenced enum deserialization mismatch");
+
+        Console.WriteLine("  OK core sync + async PipeReader/PipeWriter round-trips");
+    }
+
+    private static async Task VerifyPolymorphismAndConverterAsync()
+    {
+        // Polymorphic base/derived round-trip using generated derived XmlTypeInfo + WithDerivedTypes (zero reflection).
+        var polyContext = new PolymorphicGateContext();
+        GateShipment baseValue = new PriorityGateShipment { Tracking = "TRK-99", PriorityLevel = 1 };
+        string polyXml = Serializer.Serialize<GateShipment>(baseValue, polyContext);
+        GateShipment? polyCopy = Serializer.Deserialize<GateShipment>(polyXml, polyContext);
+        Require(polyCopy is PriorityGateShipment { Tracking: "TRK-99", PriorityLevel: 1 }, "Polymorphic sync round-trip mismatch: " + polyXml);
+
+        var pipe = new Pipe();
+        await Serializer.SerializeAsync<GateShipment>(pipe.Writer, baseValue, polyContext);
+        await pipe.Writer.CompleteAsync();
+        GateShipment? polyAsync = await Serializer.DeserializeAsync<GateShipment>(pipe.Reader, polyContext);
+        await pipe.Reader.CompleteAsync();
+        Require(polyAsync is PriorityGateShipment { Tracking: "TRK-99", PriorityLevel: 1 }, "Polymorphic async pipe round-trip mismatch");
+
+        // Custom XmlConverter<T> round-trip using context constructor with custom options.
+        var converterContext = new ConverterGateContext(s_converterOptions);
+        var tagged = new TaggedRecord { Label = new GateTag { Text = "alpha" }, Count = 7 };
+        string tagXml = Serializer.Serialize(tagged, converterContext);
+        Require(tagXml.Contains("<Label>tag:alpha</Label>", StringComparison.Ordinal), "Custom converter wire mismatch: " + tagXml);
+        TaggedRecord? tagCopy = Serializer.Deserialize<TaggedRecord>(tagXml, converterContext);
+        Require(tagCopy is not null && string.Equals(tagCopy.Label.Text, "alpha", StringComparison.Ordinal) && tagCopy.Count == 7, "Custom converter readback mismatch");
+        Require(s_prefixTagConverter.Writes == 1 && s_prefixTagConverter.Reads == 1, "Custom converter invocation count mismatch");
+
+        Console.WriteLine("  OK polymorphism + custom XmlConverter<T>");
+    }
+
+    private static async Task VerifyHttpXmlContextOverloadsAsync()
+    {
+        GateContext context = GateContext.Default;
+        GateOrder sample = CreateSampleOrder();
+
+        // Direct XmlContent.Create + ReadFromXmlAsync
+        using (XmlContent direct = XmlContent.Create(sample, context))
+        {
+            GateOrder? directCopy = await direct.ReadFromXmlAsync<GateOrder>(context);
+            AssertOrderEqual(sample, directCopy, "http-direct-content");
+        }
+
+        // HttpClient Get/Post/Put/Patch/Delete context overloads over an in-memory echo handler
+        using var handler = new EchoXmlHandler();
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://aot.local/") };
+
+        using HttpResponseMessage postResp = await client.PostAsXmlAsync("orders", sample, context);
+        postResp.EnsureSuccessStatusCode();
+        AssertOrderEqual(sample, await postResp.Content.ReadFromXmlAsync<GateOrder>(context), "http-post");
+
+        GateOrder? got = await client.GetFromXmlAsync<GateOrder>("orders/42", context);
+        AssertOrderEqual(sample, got, "http-get");
+
+        using HttpResponseMessage putResp = await client.PutAsXmlAsync("orders/42", sample, context);
+        putResp.EnsureSuccessStatusCode();
+        AssertOrderEqual(sample, await putResp.Content.ReadFromXmlAsync<GateOrder>(context), "http-put");
+
+        using HttpResponseMessage patchResp = await client.PatchAsXmlAsync("orders/42", sample, context);
+        patchResp.EnsureSuccessStatusCode();
+        AssertOrderEqual(sample, await patchResp.Content.ReadFromXmlAsync<GateOrder>(context), "http-patch");
+
+        GateOrder? deleted = await client.DeleteFromXmlAsync<GateOrder>("orders/42", context);
+        AssertOrderEqual(sample, deleted, "http-delete");
+
+        // Context-backed ReadFromXmlAsAsyncEnumerable and GetFromXmlAsAsyncEnumerable (AOT-safe overloads)
+        string listXml = "<List>"
+            + Serializer.Serialize(sample, new XmlRootOverride("Item", string.Empty), context)
+            + "</List>";
+        using (var listContent = new ByteArrayContent(Encoding.UTF8.GetBytes(listXml)))
+        {
+            listContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            int count = 0;
+            await foreach (GateOrder? item in listContent.ReadFromXmlAsAsyncEnumerable<GateOrder>(context))
+            {
+                AssertOrderEqual(sample, item, "http-async-enumerable-content");
+                count++;
+            }
+            Require(count == 1, $"Expected 1 item from ReadFromXmlAsAsyncEnumerable, got {count}");
+        }
+
+        using (var listPost = new ByteArrayContent(Encoding.UTF8.GetBytes(listXml)))
+        {
+            listPost.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            using HttpResponseMessage seed = await client.PostAsync("orders/list", listPost);
+            seed.EnsureSuccessStatusCode();
+        }
+        int clientCount = 0;
+        await foreach (GateOrder? item in client.GetFromXmlAsAsyncEnumerable<GateOrder>("orders/list", context))
+        {
+            AssertOrderEqual(sample, item, "http-async-enumerable-client");
+            clientCount++;
+        }
+        Require(clientCount == 1, $"Expected 1 item from GetFromXmlAsAsyncEnumerable, got {clientCount}");
+
+        Console.WriteLine("  OK CoreXml.Http context overloads");
+    }
+
+    private static async Task VerifyAspNetCoreContextFormattersAsync()
+    {
+        GateContext context = GateContext.Default;
+        GateOrder sample = CreateSampleOrder();
+
+        // Verify DI registration extension (warning-free XmlSerializerContext overload)
+        var services = new ServiceCollection();
+        var stubBuilder = new StubMvcCoreBuilder(services);
+        stubBuilder.AddCoreXmlFormatters(context);
+        using ServiceProvider sp = services.BuildServiceProvider();
+        MvcOptions mvcOptions = sp.GetRequiredService<IOptions<MvcOptions>>().Value;
+        Require(mvcOptions.InputFormatters.OfType<CoreXmlInputFormatter>().Any(), "Missing registered CoreXmlInputFormatter");
+        Require(mvcOptions.OutputFormatters.OfType<CoreXmlOutputFormatter>().Any(), "Missing registered CoreXmlOutputFormatter");
+
+        // Exercise OutputFormatter -> PipeWriter and InputFormatter <- PipeReader directly
+        var outputFormatter = new CoreXmlOutputFormatter(context);
+        var inputFormatter = new CoreXmlInputFormatter(context);
+
+        var pipe = new Pipe();
+        var writeHttp = new DefaultHttpContext();
+        writeHttp.Response.Body = pipe.Writer.AsStream();
+        writeHttp.Features.Set<IHttpResponseBodyFeature>(new PipeResponseBodyFeature(pipe.Writer));
+
+        var writeContext = new OutputFormatterWriteContext(
+            writeHttp,
+            static (stream, encoding) => new StreamWriter(stream, encoding, leaveOpen: true),
+            typeof(GateOrder),
+            sample);
+        Require(outputFormatter.CanWriteResult(writeContext), "OutputFormatter declined GateOrder");
+        await outputFormatter.WriteResponseBodyAsync(writeContext, Encoding.UTF8);
+        await pipe.Writer.CompleteAsync();
+
+        var readHttp = new DefaultHttpContext();
+        readHttp.Request.ContentType = "application/xml; charset=utf-8";
+        readHttp.Request.Body = pipe.Reader.AsStream();
+        readHttp.Features.Set<IRequestBodyPipeFeature>(new PipeRequestBodyFeature(pipe.Reader));
+
+        var readContext = new InputFormatterContext(
+            readHttp,
+            modelName: string.Empty,
+            new ModelStateDictionary(),
+            new StubModelMetadata(typeof(GateOrder)),
+            static (stream, encoding) => new StreamReader(stream, encoding, leaveOpen: true),
+            treatEmptyInputAsDefaultValue: false);
+        Require(inputFormatter.CanRead(readContext), "InputFormatter declined GateOrder");
+        InputFormatterResult result = await inputFormatter.ReadRequestBodyAsync(readContext, Encoding.UTF8);
+        await pipe.Reader.CompleteAsync();
+
+        Require(!result.HasError && result.IsModelSet, "InputFormatter failed to bind GateOrder");
+        AssertOrderEqual(sample, result.Model as GateOrder, "aspnetcore-formatters");
+
+        string xml = "<?xml version=\"1.0\" encoding=\"utf-16\"?>" + Serializer.Serialize(sample, context);
+        using var bigEndian = new MemoryStream([.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(xml)]);
+        var bigHttp = new DefaultHttpContext();
+        bigHttp.Request.ContentType = "application/xml; charset=utf-16";
+        bigHttp.Request.Body = bigEndian;
+        var input = new InputFormatterContext(bigHttp, string.Empty, new ModelStateDictionary(),
+            new StubModelMetadata(typeof(GateOrder)), static (s, e) => new StreamReader(s, e, leaveOpen: true));
+        var decoded = await inputFormatter.ReadRequestBodyAsync(input);
+        AssertOrderEqual(sample, decoded.Model as GateOrder, "aspnetcore-formatters-utf16be");
+        Require(bigEndian.CanRead, "The MVC formatter closed the request stream");
+
+        foreach (ProblemDetails problem in new ProblemDetails[]
+        {
+            new ProblemDetails { Title = "a & b", Status = 409 },
+            new ValidationProblemDetails(new Dictionary<string, string[]>(StringComparer.Ordinal) { ["id[0]"] = ["a & b"] }) { Status = 400 }
+        })
+        {
+            problem.Extensions["trace"] = "t42";
+            var response = new DefaultHttpContext();
+            using var bytes = new MemoryStream();
+            response.Response.Body = bytes;
+            var ctx = new OutputFormatterWriteContext(response, static (_, _) => throw new InvalidOperationException(),
+                typeof(ProblemDetails), problem) { ContentType = "application/problem+xml" };
+            Require(outputFormatter.CanWriteResult(ctx), "Declined MVC problem");
+            Encoding target = problem is ValidationProblemDetails ? Encoding.Unicode : Encoding.UTF8;
+            await outputFormatter.WriteResponseBodyAsync(ctx, target);
+            byte[] wire = bytes.ToArray();
+            int skip = target.Equals(Encoding.Unicode) ? 2 : 0;
+            Require(wire.AsSpan().StartsWith(Encoding.Unicode.GetPreamble()) == (skip == 2), "Unexpected MVC problem BOM");
+            string text = target.GetString(wire.AsSpan(skip));
+            Require(text.StartsWith("<problem xmlns=\"urn:ietf:rfc:7807\">", StringComparison.Ordinal)
+                && text.Contains("a &amp; b", StringComparison.Ordinal) && text.Contains("<trace>t42</trace>", StringComparison.Ordinal)
+                && (skip == 0 || text.Contains("<field>id[0]</field>", StringComparison.Ordinal)), "Invalid MVC problem output");
+        }
+
+        Console.WriteLine("  OK CoreXml.AspNetCore context formatters");
+    }
+
+    private static void VerifyDataContractCollectionsAot()
+    {
+        const string xml =
+            "<GateDataContractCollections xmlns=\"urn:stx:aot-dc\" xmlns:a=\"http://schemas.microsoft.com/2003/10/Serialization/Arrays\">" +
+            "<Tags><a:string>one</a:string><a:string>two</a:string></Tags>" +
+            "<Jobs><a:int>5</a:int><a:int>9</a:int></Jobs>" +
+            "<Trail><a:string>bottom</a:string><a:string>top</a:string></Trail>" +
+            "</GateDataContractCollections>";
+        GateDataContractCollections? parsed = Serializer.Deserialize<GateDataContractCollections>(xml, GateDataContractCollectionsContext.Default);
+        Require(parsed is not null &&
+                parsed.Tags is { Count: 2 } && parsed.Tags.Contains("one") && parsed.Tags.Contains("two") &&
+                parsed.Jobs is { Count: 2 } && parsed.Jobs.Peek() == 5 &&
+                parsed.Trail is { Count: 2 } && string.Equals(parsed.Trail.Peek(), "top", StringComparison.Ordinal),
+            "L-11 AOT DataContract HashSet/Queue/Stack deserialization mismatch");
+        Console.WriteLine("  OK DataContract HashSet/Queue/Stack AOT deserialization");
+    }
+
+    private static void VerifyXPathSchemaAndSchematron()
+    {
+        // 1. CoreXml.XPath
+        const string catalogXml = "<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"3\">pen</d:item><d:item price=\"12\">book</d:item><d:item price=\"25\">lamp</d:item></d:catalog>";
+        using XmlDocument doc = XmlDocument.Parse(catalogXml);
+        XmlXPathDocument xdoc = XmlXPathDocument.Create(doc);
+        IReadOnlyList<XmlXPathNode> matched = s_xpathFilterExpr.EvaluateNodeSet(xdoc.RootNode);
+        Require(matched.Count == 2, $"XPath expected 2 matched items, got {matched.Count}");
+        double sum = s_xpathSumExpr.EvaluateNumber(xdoc.RootNode);
+        Require(Math.Abs(sum - 40.0) < 0.0001, $"XPath sum mismatch: {sum}");
+
+        // 2. CoreXml.Schema
+        Require(s_compiledSchema.Validate(catalogXml).IsValid, "XSD valid document rejected");
+        Require(!s_compiledSchema.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"not-an-int\">x</d:item></d:catalog>").IsValid, "XSD invalid document accepted");
+
+        // 3. CoreXml.Schematron (XPath 1.0)
+        Require(s_compiledSchematron.Validate(doc).IsValid, "Schematron valid document rejected");
+        SchematronReport badSch = s_compiledSchematron.Validate("<d:catalog xmlns:d=\"urn:stx:cat\"><d:item price=\"0\">free</d:item></d:catalog>");
+        Require(!badSch.IsValid && badSch.Findings.Count == 1 && string.Equals(badSch.Findings[0].AssertionId, "a-positive", StringComparison.Ordinal), "Schematron failed assert mismatch");
+
+        Console.WriteLine("  OK CoreXml.XPath + Schema + Schematron");
+    }
+
+    private static void VerifyLinkingAndXPointer()
+    {
+        const string gmlNs = "http://www.opengis.net/gml/3.2";
+        const string linkXml = """
+            <features xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:gml="http://www.opengis.net/gml/3.2">
+              <feature gml:id="f-1">
+                <meta>ok</meta>
+                <geom><pt>P1</pt><pt>P2</pt></geom>
+              </feature>
+              <ref xlink:type="simple" xlink:href="#f-1" xlink:show="embed" xlink:actuate="onLoad"/>
+              <graph xlink:type="extended">
+                <arc xlink:type="arc" xlink:from="A" xlink:to="B" priority="1"/>
+                <arc xlink:type="arc" xlink:from="A" xlink:to="B" priority="2" use="prohibited"/>
+                <arc xlink:type="arc" xlink:from="A" xlink:to="C" priority="1"/>
+              </graph>
+            </features>
+            """;
+
+        using XmlDocument doc = XmlDocument.Parse(linkXml);
+        var linkOptions = new XmlLinkOptions { CustomIdAttributes = [XmlExpandedName.Get("id", gmlNs)] };
+        XLinkGraph graph = XLinkGraph.Parse(doc, linkOptions);
+        Require(graph.SimpleLinks.Count == 1 && graph.ExtendedLinks.Count == 1, "Linking graph counts mismatch");
+        XLinkTraversalResult traversal = graph.Traverse("A", linkOptions, applyArcOverrides: true);
+        Require(traversal.Steps.Count == 1 && string.Equals(traversal.Steps[0].ToLabel, "C", StringComparison.Ordinal), "Linking arc override mismatch");
+
+        XmlFragmentResolver resolver = XmlFragmentResolver.BuildIdIndex(doc, linkOptions);
+        Require(string.Equals(resolver.Resolve("#f-1").LocalName, "feature", StringComparison.Ordinal), "Linking gml:id shorthand mismatch");
+        Require(string.Equals(resolver.Resolve("element(f-1/2/2)").GetInnerText(), "P2", StringComparison.Ordinal), "Linking XPointer element() mismatch");
+
+        using var policy = new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"]);
+        Require(policy.EvaluateUri(new Uri("https://docs.example.com/a.xml")).IsAllowed, "SSRF policy rejected allowed host");
+        Require(!policy.EvaluateUri(new Uri("https://169.254.169.254/latest/meta-data/")).IsAllowed, "SSRF policy allowed link-local metadata IP");
+        Require(!policy.EvaluateUri(new Uri("https://[::ffff:127.0.0.1]/a.xml")).IsAllowed, "SSRF policy allowed IPv4-mapped loopback IP");
+
+        Console.WriteLine("  OK CoreXml.Linking (XLink + XPointer element() + gml:id + SSRF policy)");
+    }
+
+    private static void VerifyCatalogsOfflineSchema()
+    {
+        const string oasisCatalog = """
+            <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+              <uri name="http://example.invalid/aot/types.xsd" uri="schemas/types.xsd"/>
+              <public publicId="-//STX//AOT Catalog//EN" uri="schemas/types.xsd"/>
+            </catalog>
+            """;
+
+        const string typesXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:stx:aot:types" elementFormDefault="qualified">
+              <xs:simpleType name="NonEmptyToken">
+                <xs:restriction base="xs:string">
+                  <xs:minLength value="1"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:schema>
+            """;
+
+        const string rootXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:stx:aot:types" targetNamespace="urn:stx:aot:root" elementFormDefault="qualified">
+              <xs:import namespace="urn:stx:aot:types" schemaLocation="http://example.invalid/aot/types.xsd"/>
+              <xs:element name="doc" type="t:NonEmptyToken"/>
+            </xs:schema>
+            """;
+
+        XmlCatalog catalog = XmlCatalog.Parse(oasisCatalog);
+        Require(catalog.TryResolveUri("http://example.invalid/aot/types.xsd", out string? mapped) && string.Equals(mapped, "schemas/types.xsd", StringComparison.Ordinal),
+            "Catalog URI lookup failed");
+        Require(catalog.TryResolvePublic("  -//STX//AOT\tCatalog//EN  ", out string? pubMapped) && string.Equals(pubMapped, "schemas/types.xsd", StringComparison.Ordinal),
+            "Catalog public ID normalized lookup failed");
+
+        byte[] typesBytes = Encoding.UTF8.GetBytes(typesXsd);
+        var resolver = new CatalogSchemaResolver(catalog, key => string.Equals(key, "schemas/types.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)typesBytes : null);
+        var schemaSet = new XmlSchemaSet();
+        schemaSet.Add("urn:stx:aot:root", rootXsd);
+        XmlCompiledSchema compiled = schemaSet.Compile(new XmlSchemaCompilationOptions { Resolver = resolver });
+        Require(compiled.Validate("<doc xmlns=\"urn:stx:aot:root\">ok</doc>").IsValid, "Catalog-backed offline XSD rejected valid doc");
+        Require(!compiled.Validate("<doc xmlns=\"urn:stx:aot:root\"></doc>").IsValid, "Catalog-backed offline XSD accepted invalid doc");
+
+        Console.WriteLine("  OK CoreXml.Catalogs (offline OASIS lookup + XSD 1.0 compile)");
+    }
+
+    private static void VerifySvgSanitizer()
+    {
+        var sanitizer = new SvgSanitizer();
+        const string input = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 10 10\"><defs><circle id=\"c\" r=\"2\"/></defs><script>alert(1)</script><use xlink:href=\"#c\" onclick=\"evil()\"/></svg>";
+        string clean = sanitizer.Sanitize(input, out SvgSanitizationReport report);
+        Require(!clean.Contains("script", StringComparison.OrdinalIgnoreCase) && !clean.Contains("onclick", StringComparison.OrdinalIgnoreCase)
+            && clean.Contains("xlink:href=\"#c\"", StringComparison.Ordinal) && report.StrippedElementCount == 1 && report.StrippedAttributeCount == 1,
+            "SvgSanitizer AOT round-trip mismatch: " + clean);
+        Console.WriteLine("  OK CoreXml.Svg.Sanitizer");
+    }
+
+    private static void VerifyTriviaRoundTripAndPatch()
+    {
+        const string input = "<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep &amp; --><Project><ItemGroup><PackageReference Include=\"Foo\" Version='1.0.0'/></ItemGroup></Project>\r\n";
+        byte[] utf8 = Encoding.UTF8.GetBytes(input);
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(utf8);
+        Require(doc.ToUtf8Bytes().AsSpan().SequenceEqual(utf8), "Trivia round-trip byte mismatch");
+
+        XmlTriviaElement pkg = doc.Root.Descendants("PackageReference").First();
+        XmlTriviaAttribute version = pkg.GetAttribute("Version")!;
+        byte[] patched = new XmlSpanPatcher(doc)
+            .ReplaceAttributeValue(version, "2.0.0")
+            .ToUtf8Bytes();
+        string patchedText = Encoding.UTF8.GetString(patched);
+        Require(patchedText.Contains("Version='2.0.0'", StringComparison.Ordinal)
+            && patchedText.Contains("<!-- keep &amp; -->", StringComparison.Ordinal),
+            "Trivia minimal-diff patch mismatch");
+
+        Console.WriteLine("  OK CoreXml.Trivia (round-trip + minimal-diff patch)");
+    }
+
+    private static void VerifyCryptographyRoundTrips()
+    {
+        Require(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha384), "Expected RSA-PSS-SHA384 supported");
+        Require(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha384), "Expected ECDSA-SHA384 supported");
+        Require(!XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.Ed25519), "Expected Ed25519 unsupported by default");
+        Require(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap), "Expected ECDH-ES HKDF-SHA384 AES-256-KW supported");
+        Require(!XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap), "Expected X25519 unsupported by default");
+
+        GateOrder sample = CreateSampleOrder();
+        byte[] rawUtf8 = Serializer.SerializeToUtf8Bytes(sample, GateContext.Default);
+        byte[] c14n = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(rawUtf8);
+        byte[] digest = Utf8Canonicalizer.ComputeDigest(rawUtf8, XmlDigestAlgorithm.Sha384);
+        Require(c14n.Length > 0 && digest.Length == 48, "C14N/SHA-384 digest failed");
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using RSA rsa = RSA.Create(3072);
+        var certReq = new CertificateRequest("CN=aot-gate.example.invalid", rsa, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
+        certReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, critical: true));
+        using X509Certificate2 cert = certReq.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+
+        // 1. Strict classical enveloped XMLDSig (RSA-PSS-SHA384 >= 3072) sign -> preflight -> verify -> AOT context deserialize
+        XmlTargetSelector target = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("Order", "urn:stx:aot-gate"));
+        XmlSigningCredentials creds = XmlSigningCredentials.FromCertificate(cert);
+        var strictSignOpts = new XmlSigningOptions { Profile = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1 };
+        var strictVerifyOpts = new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1 };
+        byte[] signed = XmlEnvelopedSignature.SerializeAndSign(sample, target, creds, GateContext.Default, strictSignOpts);
+
+        XmlSecurityPreflightResult preflight = XmlSecurityPreflight.Analyze(
+            signed, target, signatureProfile: XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1);
+        Require(preflight.TargetLength > 0 && preflight.ReferenceCount == 1
+            && preflight.TargetName == new XmlExpandedName("Order", "urn:stx:aot-gate"),
+            "XmlSecurityPreflight returned unexpected summary");
+
+        var trustPolicy = new PinnedCertificateTrustPolicy([cert]);
+        using (VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(signed, target, trustPolicy, strictVerifyOpts))
+        {
+            GateOrder? verifiedOrder = verified.Deserialize<GateOrder>(GateContext.Default);
+            AssertOrderEqual(sample, verifiedOrder, "crypto-xmldsig");
+        }
+
+        // 2. Strict classical XML Encryption 1.1 AES-256-GCM + RSA-OAEP-SHA256 (>= 3072) encrypt -> decrypt -> AOT context deserialize
+        XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(cert, keyName: "aot-key");
+        var strictEncOpts = new XmlEncryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1 };
+        var strictDecOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1 };
+        byte[] encrypted = XmlEncryption.SerializeAndEncrypt(sample, recipient, GateContext.Default, strictEncOpts);
+        var decryptResolver = StaticRsaDecryptionKeyResolver.FromCertificate(cert, keyId: "aot-key");
+        XmlTargetSelector encSelector = XmlTargetSelector.ForElement(new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace));
+        using (DecryptedXmlResult decrypted = XmlEncryption.Decrypt(encrypted, encSelector, decryptResolver, strictDecOpts))
+        {
+            GateOrder? decryptedOrder = decrypted.DeserializeDecrypted<GateOrder>(GateContext.Default);
+            AssertOrderEqual(sample, decryptedOrder, "crypto-xmlenc");
+        }
+
+        // 3. Strict classical ECDSA-SHA384 (P-384) enveloped round-trip (IEEE P1363)
+        using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384))
+        {
+            var ecReq = new CertificateRequest("CN=aot-ec.example.invalid", ecdsa, HashAlgorithmName.SHA384);
+            ecReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+            using X509Certificate2 ecCert = ecReq.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+            var ecSignOpts = new XmlSigningOptions
+            {
+                Profile = XmlSignatureProfile.EnvelopedEcdsaSha384ExcC14nV1,
+                SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha384,
+                DigestAlgorithm = XmlDigestAlgorithm.Sha384,
+            };
+            byte[] ecSigned = XmlEnvelopedSignature.SerializeAndSign(sample, target, XmlSigningCredentials.FromEcdsa(ecdsa, ecCert), GateContext.Default, ecSignOpts);
+            using VerifiedXmlSelection ecVerified = XmlEnvelopedSignature.Verify(
+                ecSigned,
+                target,
+                new PinnedCertificateTrustPolicy([ecCert]),
+                new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedEcdsaSha384ExcC14nV1 });
+            AssertOrderEqual(sample, ecVerified.Deserialize<GateOrder>(GateContext.Default), "crypto-ecdsa-p384");
+        }
+
+        // 4. Strict classical RSA-PSS-SHA384 enveloped round-trip
+        var pssSignOpts = new XmlSigningOptions
+        {
+            Profile = XmlSignatureProfile.EnvelopedRsaPssSha384ExcC14nV1,
+            SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha384,
+            DigestAlgorithm = XmlDigestAlgorithm.Sha384,
+        };
+        byte[] pssSigned = XmlEnvelopedSignature.SerializeAndSign(sample, target, creds, GateContext.Default, pssSignOpts);
+        using (VerifiedXmlSelection pssVerified = XmlEnvelopedSignature.Verify(
+            pssSigned,
+            target,
+            trustPolicy,
+            new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedRsaPssSha384ExcC14nV1 }))
+        {
+            AssertOrderEqual(sample, pssVerified.Deserialize<GateOrder>(GateContext.Default), "crypto-rsa-pss");
+        }
+
+        // 5. HMAC-SHA256 LAU over canonicalized XML + Inclusive C14N 1.0 with comments
+        byte[] lauKey = RandomNumberGenerator.GetBytes(32);
+        var c14nCommentsOpts = new XmlCanonicalizationOptions { Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments };
+        byte[] withCommentUtf8 = Encoding.UTF8.GetBytes("<!--header-->" + Encoding.UTF8.GetString(rawUtf8));
+        byte[] c14nWithComments = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(withCommentUtf8, c14nCommentsOpts);
+        Require(Encoding.UTF8.GetString(c14nWithComments).StartsWith("<!--header-->\n", StringComparison.Ordinal), "InclusiveC14n10WithComments mismatch");
+        byte[] mac = XmlHmacLauAuthenticator.ComputeCanonicalMac(withCommentUtf8, lauKey, XmlHmacAlgorithm.HmacSha256, c14nCommentsOpts);
+        Require(XmlHmacLauAuthenticator.VerifyCanonicalMac(withCommentUtf8, lauKey, mac, XmlHmacAlgorithm.HmacSha256, c14nCommentsOpts), "HMAC-SHA256 LAU verify failed");
+
+        // 6. Strict classical ECDH-ES (P-384) + HKDF-SHA384 + AES-256-KW + AES-256-GCM round-trip
+        using (ECDiffieHellman recEcdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP384))
+        {
+            var ecdhEncOpts = new XmlEncryptionOptions
+            {
+                Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfSha384V1,
+                ContentEncryptionAlgorithm = XmlContentEncryptionAlgorithm.Aes256Gcm,
+                KeyManagementAlgorithm = XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap,
+            };
+            var ecdhDecOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfSha384V1 };
+            byte[] ecdhEnc = XmlEncryption.SerializeAndEncrypt(
+                sample,
+                XmlEncryptionRecipient.FromEcdhPublicKey(recEcdh, keyName: "ecdh-aot"),
+                GateContext.Default,
+                ecdhEncOpts);
+            var ecdhResolver = StaticEcdhDecryptionKeyResolver.FromEcdh(recEcdh, keyId: "ecdh-aot");
+            using DecryptedXmlResult ecdhDec = XmlEncryption.Decrypt(ecdhEnc, encSelector, ecdhResolver, ecdhDecOpts);
+            AssertOrderEqual(sample, ecdhDec.DeserializeDecrypted<GateOrder>(GateContext.Default), "crypto-ecdh-es-hkdf");
+        }
+
+        Console.WriteLine("  OK CoreXml.Cryptography (C14N/1.0+Comments + Preflight + RSA/PSS/ECDSA + HMAC-LAU + RSA-OAEP/ECDH-ES)");
+    }
+
+    private static void VerifyPackagingZipRoundTrips()
+    {
+        // 1. OCF stored-first mimetype + streaming XML entry round-trip
+        using (var ocfStream = new MemoryStream())
+        {
+            using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ocfStream, leaveOpen: true))
+            {
+                writer.WriteStoredFirstEntry("application/epub+zip");
+                using XmlZipXmlPartWriter xmlWriter = writer.OpenXmlWriter("META-INF/container.xml");
+                xmlWriter.XmlDeclaration();
+                xmlWriter.StartElement("container");
+                xmlWriter.Attribute("version", "1.0");
+                xmlWriter.StartElement("rootfiles");
+                xmlWriter.StartElement("rootfile");
+                xmlWriter.Attribute("full-path", "content.opf");
+                xmlWriter.EndElement();
+                xmlWriter.EndElement();
+                xmlWriter.EndElement();
+                xmlWriter.Complete();
+                writer.Finish();
+            }
+
+            ocfStream.Position = 0;
+            using XmlZipPackageReader reader = XmlZipPackageReader.Open(ocfStream, leaveOpen: true);
+            reader.ValidateStoredFirstEntry("application/epub+zip");
+            using XmlDocument container = reader.ReadXmlDocument("META-INF/container.xml");
+            Require(container.RootElement.LocalNameEquals("container"u8), "OCF container root mismatch");
+        }
+
+        // 2. OPC [Content_Types].xml + _rels/.rels + per-part .rels + streaming part write/read
+        using (var opcStream = new MemoryStream())
+        {
+            using (OpcPackageWriter writer = OpcPackageWriter.Create(opcStream, leaveOpen: true))
+            {
+                writer.AddPackageRelationship("rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument", "xl/workbook.xml");
+                writer.AddPartRelationship("xl/workbook.xml", "rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet", "worksheets/sheet1.xml");
+                using (XmlZipXmlPartWriter wb = writer.OpenPartXmlWriter("xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"))
+                {
+                    wb.XmlDeclaration();
+                    wb.StartElement("workbook");
+                    wb.EndElement();
+                }
+                using (XmlZipXmlPartWriter ws = writer.OpenPartXmlWriter("xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))
+                {
+                    ws.XmlDeclaration();
+                    ws.StartElement("worksheet");
+                    ws.StartElement("t");
+                    ws.Attribute("xml:space", "preserve");
+                    ws.Text("  hello  ");
+                    ws.EndElement();
+                    ws.EndElement();
+                }
+                writer.Finish();
+            }
+
+            opcStream.Position = 0;
+            using OpcPackageReader reader = OpcPackageReader.Open(opcStream, leaveOpen: true);
+            Require(reader.PackageRelationships.Count == 1
+                && string.Equals(reader.PackageRelationships[0].ResolvedTarget, "xl/workbook.xml", StringComparison.Ordinal),
+                "OPC package relationship mismatch");
+            Require(reader.GetPartRelationships("xl/workbook.xml").Count == 1, "OPC part relationship mismatch");
+            using XmlZipXmlPartReader partReader = reader.OpenPartXmlReader("xl/worksheets/sheet1.xml");
+            bool sawText = false;
+            while (partReader.Read())
+            {
+                if (partReader.TokenType == XmlTokenType.Text && string.Equals(partReader.GetString(), "  hello  ", StringComparison.Ordinal))
+                    sawText = true;
+            }
+            Require(sawText, "OPC streaming xml:space=preserve text mismatch");
+        }
+
+        Console.WriteLine("  OK CoreXml.Packaging.Zip (OCF mimetype-first + OPC + streaming XML)");
+    }
+
+    private static async Task VerifyJsonAndAspNetCoreBridgeAsync()
+    {
+        // 1. CoreXml.Json schema/context-guided XML <-> JSON round-trip
+        var sampleLine = new GateLine { Sku = "SKU-42", Quantity = 3, Price = 19.95m };
+        byte[] sampleXml = Serializer.SerializeToUtf8Bytes(sampleLine, GateContext.Default);
+        var jsonBuf = new ArrayBufferWriter<byte>();
+        s_lineTranscoder.XmlToJson(sampleXml, jsonBuf);
+        Require(jsonBuf.WrittenCount > 0 && Encoding.UTF8.GetString(jsonBuf.WrittenSpan).Contains("SKU-42", StringComparison.Ordinal),
+            "XmlJsonTranscoder FromContext XmlToJson mismatch");
+        var xmlBackBuf = new ArrayBufferWriter<byte>();
+        s_lineTranscoder.JsonToXml(jsonBuf.WrittenSpan, xmlBackBuf);
+        GateLine? roundTripped = Serializer.Deserialize<GateLine>(xmlBackBuf.WrittenSpan, GateContext.Default);
+        Require(roundTripped is { Sku: "SKU-42", Quantity: 3, Price: 19.95m }, "json-from-context round-trip mismatch");
+
+        // 2. CoreXml.Json FHIR R4 directory profile + CoreXml.Json.AspNetCore FhirDirectoryBridge
+        byte[] fhirXml = "<Organization xmlns=\"http://hl7.org/fhir\"><id value=\"org-1\"/><active value=\"true\"/><name value=\"Synthetic Clinic\"/></Organization>"u8.ToArray();
+
+        var toJsonPipeIn = new Pipe();
+        await toJsonPipeIn.Writer.WriteAsync(fhirXml);
+        await toJsonPipeIn.Writer.CompleteAsync();
+        var toJsonPipeOut = new Pipe();
+        var httpToJson = new DefaultHttpContext();
+        httpToJson.Request.ContentType = "application/fhir+xml; charset=utf-8";
+        httpToJson.Request.Headers.Accept = "application/fhir+json";
+        httpToJson.Request.Body = toJsonPipeIn.Reader.AsStream();
+        httpToJson.Request.ContentLength = fhirXml.Length;
+        httpToJson.Features.Set<IRequestBodyPipeFeature>(new PipeRequestBodyFeature(toJsonPipeIn.Reader));
+        httpToJson.Response.Body = toJsonPipeOut.Writer.AsStream();
+        httpToJson.Features.Set<IHttpResponseBodyFeature>(new PipeResponseBodyFeature(toJsonPipeOut.Writer));
+        await s_fhirBridge.TranscodeAsync(httpToJson);
+        await toJsonPipeOut.Writer.CompleteAsync();
+        await toJsonPipeIn.Reader.CompleteAsync();
+
+        byte[] fhirJson;
+        using (var ms = new MemoryStream())
+        {
+            await toJsonPipeOut.Reader.CopyToAsync(ms);
+            await toJsonPipeOut.Reader.CompleteAsync();
+            fhirJson = ms.ToArray();
+        }
+        string fhirJsonText = Encoding.UTF8.GetString(fhirJson);
+        Require(httpToJson.Response.StatusCode == 200
+            && fhirJsonText.Contains("\"resourceType\":\"Organization\"", StringComparison.Ordinal)
+            && fhirJsonText.Contains("\"Synthetic Clinic\"", StringComparison.Ordinal),
+            "FhirDirectoryBridge XML->JSON mismatch: " + fhirJsonText);
+
+        var toXmlPipeIn = new Pipe();
+        await toXmlPipeIn.Writer.WriteAsync(fhirJson);
+        await toXmlPipeIn.Writer.CompleteAsync();
+        var toXmlPipeOut = new Pipe();
+        var httpToXml = new DefaultHttpContext();
+        httpToXml.Request.ContentType = "application/fhir+json; charset=utf-8";
+        httpToXml.Request.Headers.Accept = "application/fhir+xml";
+        httpToXml.Request.Body = toXmlPipeIn.Reader.AsStream();
+        httpToXml.Request.ContentLength = fhirJson.Length;
+        httpToXml.Features.Set<IRequestBodyPipeFeature>(new PipeRequestBodyFeature(toXmlPipeIn.Reader));
+        httpToXml.Response.Body = toXmlPipeOut.Writer.AsStream();
+        httpToXml.Features.Set<IHttpResponseBodyFeature>(new PipeResponseBodyFeature(toXmlPipeOut.Writer));
+        await s_fhirBridge.TranscodeAsync(httpToXml);
+        await toXmlPipeOut.Writer.CompleteAsync();
+        await toXmlPipeIn.Reader.CompleteAsync();
+
+        string fhirXmlBack;
+        using (var ms = new MemoryStream())
+        {
+            await toXmlPipeOut.Reader.CopyToAsync(ms);
+            await toXmlPipeOut.Reader.CompleteAsync();
+            fhirXmlBack = Encoding.UTF8.GetString(ms.ToArray());
+        }
+        Require(httpToXml.Response.StatusCode == 200
+            && fhirXmlBack.Contains("Synthetic Clinic", StringComparison.Ordinal)
+            && fhirXmlBack.Contains("http://hl7.org/fhir", StringComparison.Ordinal),
+            "FhirDirectoryBridge JSON->XML mismatch: " + fhirXmlBack);
+
+        Console.WriteLine("  OK CoreXml.Json + CoreXml.Json.AspNetCore");
+    }
+
+#if NET11_0_OR_GREATER
+    private static async Task VerifyCompressionNet11Async()
+    {
+        GateOrder sample = CreateSampleOrder();
+
+        // 1. ZstandardPipeWriter + ZstandardPipeReader streaming round-trip
+        var wire = new Pipe();
+        await using (var zstdWriter = new ZstandardPipeWriter(wire.Writer, leaveOpen: true))
+        {
+            await zstdWriter.SerializeAsync(sample, GateContext.Default);
+        }
+        await wire.Writer.CompleteAsync();
+
+        using (var zstdReader = new ZstandardPipeReader(wire.Reader, leaveOpen: true, maxDecompressedBytes: 1_048_576))
+        {
+            GateOrder? restored = await Serializer.DeserializeAsync<GateOrder>(zstdReader, GateContext.Default);
+            AssertOrderEqual(sample, restored, "compression-zstd-pipe");
+        }
+        await wire.Reader.CompleteAsync();
+
+        // 2. ZstdXmlDirectoryBuilder + ZstdXmlDirectoryStore precompressed frames
+        using var builder = new ZstdXmlDirectoryBuilder<string>("<Directory>"u8, "</Directory>"u8);
+        builder.Add("ord-42", sample, GateContext.Default);
+        using ZstdXmlDirectoryStore<string> store = builder.Build(version: 1);
+        Require(store.Count == 1 && store.CompressedBytes > 0, "ZstdXmlDirectoryStore empty");
+
+        var outPipe = new Pipe();
+        await store.WriteDecompressedAsync(outPipe.Writer);
+        await outPipe.Writer.CompleteAsync();
+        using var outMs = new MemoryStream();
+        await outPipe.Reader.CopyToAsync(outMs);
+        await outPipe.Reader.CompleteAsync();
+        string dirXml = Encoding.UTF8.GetString(outMs.ToArray());
+        Require(dirXml.StartsWith("<Directory>", StringComparison.Ordinal)
+            && dirXml.Contains("ORD-42", StringComparison.Ordinal)
+            && dirXml.EndsWith("</Directory>", StringComparison.Ordinal),
+            "ZstdXmlDirectoryStore decompressed output mismatch");
+
+        Console.WriteLine("  OK CoreXml.Compression (Zstandard Pipe + DirectoryStore)");
+    }
+#endif
+
+    private static async Task VerifyUnionContractsAsync()
+    {
+        // Manual AOT union contract on both net10.0 and net11.0 via XmlSerializerContext (zero IL2026/IL3050)
+        var manualContext = new ManualGateUnionContext();
+        var manualVal = new ManualGateUnion(new GateCat { Name = "AotCat", Lives = 9 });
+        string manualXml = Serializer.Serialize(manualVal, manualContext);
+        var manualBack = Serializer.Deserialize<ManualGateUnion>(manualXml, manualContext);
+        Require(manualBack.Value is GateCat { Name: "AotCat", Lives: 9 }, "Manual AOT union round-trip failed");
+
+        // Open-generic derived type polymorphism under NativeAOT/trimming on both net10.0 and net11.0
+        var openGenContext = OpenGenGateContext.Default;
+        GateOpenGenBase<int> genPoly = new GateOpenGenDerived<int> { Label = "aot-gen", Payload = 777 };
+        string genPolyXml = Serializer.Serialize(genPoly, openGenContext);
+        var genPolyBack = Serializer.Deserialize<GateOpenGenBase<int>>(genPolyXml, openGenContext);
+        Require(genPolyBack is GateOpenGenDerived<int> { Label: "aot-gen", Payload: 777 }, "AOT open-generic polymorphism round-trip failed");
+
+        // P7E (#135): [UnsafeAccessor] private members/ctor, byref in/out ctor params, and PreserveInitOnlyPropertyDefaults under NativeAOT/trimming
+        var p7eContext = P7EGateContext.Default;
+        GateP7ESecret? secretBack = Serializer.Deserialize<GateP7ESecret>(
+            "<GateP7ESecret><Id>19</Id><Secret>aot-secret</Secret><_count>42</_count></GateP7ESecret>",
+            p7eContext);
+        Require(secretBack is not null && secretBack.Id == 19 && string.Equals(secretBack.ReadSecret(), "aot-secret", StringComparison.Ordinal) && secretBack.ReadCount() == 42,
+            "AOT P7E UnsafeAccessor + byref ctor failed");
+        string secretXml = Serializer.Serialize(secretBack!, p7eContext);
+        Require(secretXml.Contains("<Secret>aot-secret</Secret>", StringComparison.Ordinal) && secretXml.Contains("<_count>42</_count>", StringComparison.Ordinal),
+            "AOT P7E UnsafeAccessor serialize failed");
+
+        GateP7EInitSeed? seedBack = Serializer.Deserialize<GateP7EInitSeed>(
+            "<GateP7EInitSeed><Port>9090</Port></GateP7EInitSeed>",
+            p7eContext);
+        Require(seedBack is not null && string.Equals(seedBack.Host, "aot-host", StringComparison.Ordinal) && seedBack.Port == 9090,
+            "AOT P7E PreserveInitOnlyPropertyDefaults failed");
+
+        // P7F (#136): naming policies, type-level ignore, open generic [XmlConverter], IReadOnlySet<T>, and [XmlExtensionData] under NativeAOT/trimming
+        var p7fContext = P7FGateContext.Default;
+        var p7fVal = new GateP7FModel
+        {
+            ReleaseVersion = "11.0",
+            OptionalNote = null,
+            Tags = new HashSet<string>(StringComparer.Ordinal) { "aot", "p7f" },
+            Wrapped = new GateP7FBox<int>(55),
+            Token = new GateP7FFactoryToken("tok"),
+            Overflow = new XElement("Overflow", new XAttribute("x", "1"), new XElement("Extra", "v"))
+        };
+        string p7fXml = Serializer.Serialize(p7fVal, p7fContext);
+        Require(p7fXml.Contains("<release_version>11.0</release_version>", StringComparison.Ordinal) &&
+            !p7fXml.Contains("optional_note", StringComparison.Ordinal) &&
+            p7fXml.Contains("<wrapped>box:55</wrapped>", StringComparison.Ordinal) &&
+            p7fXml.Contains("<token>fac:tok</token>", StringComparison.Ordinal) &&
+            p7fXml.Contains("<Extra>v</Extra>", StringComparison.Ordinal),
+            "AOT P7F serialize failed");
+        GateP7FModel? p7fBack = Serializer.Deserialize<GateP7FModel>(p7fXml, p7fContext);
+        Require(p7fBack is not null && string.Equals(p7fBack.ReleaseVersion, "11.0", StringComparison.Ordinal) && p7fBack.Tags is { Count: 2 } &&
+            p7fBack.Wrapped is { Value: 55 } && p7fBack.Token is { Text: "tok" } &&
+            string.Equals(p7fBack.Overflow?.Attribute("x")?.Value, "1", StringComparison.Ordinal) &&
+            string.Equals(p7fBack.Overflow?.Element("Extra")?.Value, "v", StringComparison.Ordinal),
+            "AOT P7F deserialize failed");
+
+        // P7G: SerializeAsyncEnumerable (WrappedDocument + FramedDocuments), nested IAsyncEnumerable<T>, and reusable writer Reset/XmlWriterOptions under NativeAOT
+        var p7gCtx = P7GGateContext.Default;
+        static async IAsyncEnumerable<GateP7GItem> YieldGateP7GItems()
+        {
+            await Task.Yield();
+            yield return new GateP7GItem { Id = 1, Name = "alpha" };
+            await Task.Yield();
+            yield return new GateP7GItem { Id = 2, Name = "beta" };
+        }
+
+        using (var p7gWrappedMs = new MemoryStream())
+        {
+            await Serializer.SerializeAsyncEnumerable(p7gWrappedMs, YieldGateP7GItems(), p7gCtx);
+            string wrappedXml = Encoding.UTF8.GetString(p7gWrappedMs.ToArray());
+            Require(string.Equals(wrappedXml, "<List><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></List>", StringComparison.Ordinal),
+                $"AOT P7G WrappedDocument mismatch: {wrappedXml}");
+        }
+
+        var p7gPipe = new Pipe();
+        await Serializer.SerializeAsyncEnumerable(p7gPipe.Writer, YieldGateP7GItems(), p7gCtx, XmlAsyncSequenceMode.FramedDocuments);
+        await p7gPipe.Writer.CompleteAsync();
+        using (var p7gFramedMs = new MemoryStream())
+        {
+            await p7gPipe.Reader.CopyToAsync(p7gFramedMs);
+            await p7gPipe.Reader.CompleteAsync();
+            string framedXml = Encoding.UTF8.GetString(p7gFramedMs.ToArray());
+            Require(string.Equals(framedXml, "\u001E<GateP7GItem><Id>1</Id><Name>alpha</Name></GateP7GItem>\u001E<GateP7GItem><Id>2</Id><Name>beta</Name></GateP7GItem>", StringComparison.Ordinal),
+                $"AOT P7G FramedDocuments mismatch: {framedXml}");
+        }
+
+        using (var p7gNestedMs = new MemoryStream())
+        {
+            var envelope = new GateP7GEnvelope { BatchId = "b-1", Items = YieldGateP7GItems() };
+            await Serializer.SerializeAsync(p7gNestedMs, envelope, p7gCtx);
+            string nestedXml = Encoding.UTF8.GetString(p7gNestedMs.ToArray());
+            Require(string.Equals(nestedXml, "<GateP7GEnvelope><BatchId>b-1</BatchId><Items><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></Items></GateP7GEnvelope>", StringComparison.Ordinal),
+                $"AOT P7G nested IAsyncEnumerable mismatch: {nestedXml}");
+        }
+
+        var p7gBuf1 = new ArrayBufferWriter<byte>();
+        var p7gBuf2 = new ArrayBufferWriter<byte>();
+        using (var reusableWriter = new Utf8XmlWriter(p7gBuf1, new XmlWriterOptions { XmlEdition = Xml10Edition.Fifth }))
+        {
+            reusableWriter.StartElement("A");
+            reusableWriter.Text("one");
+            reusableWriter.EndElement();
+            reusableWriter.Complete();
+            reusableWriter.Reset(p7gBuf2, new XmlWriterOptions { XmlEdition = Xml10Edition.Fourth, MaxDepth = 8 });
+            reusableWriter.StartElement("B");
+            reusableWriter.Text("two");
+            reusableWriter.EndElement();
+            reusableWriter.Complete();
+        }
+        Require(string.Equals(Encoding.UTF8.GetString(p7gBuf1.WrittenSpan), "<A>one</A>", StringComparison.Ordinal) &&
+            string.Equals(Encoding.UTF8.GetString(p7gBuf2.WrittenSpan), "<B>two</B>", StringComparison.Ordinal),
+            "AOT P7G Utf8XmlWriter.Reset mismatch");
+
+#if NET11_0_OR_GREATER
+        var p7fNumCtx = P7FNet11GateContext.Default;
+        var numVal = new GateP7FNet11Numeric
+        {
+            Bf = (BFloat16)2.5f,
+            D128 = Decimal128.PositiveInfinity,
+            Scores = new Dictionary<BFloat16, int> { [(BFloat16)1.0f] = 10, [BFloat16.NegativeInfinity] = -1 }
+        };
+        string numXml = Serializer.Serialize(numVal, p7fNumCtx);
+        Require(numXml.Contains("<D128>INF</D128>", StringComparison.Ordinal) && numXml.Contains("key=\"-INF\"", StringComparison.Ordinal),
+            "AOT P7F net11 numeric serialize failed");
+        var numBack = Serializer.Deserialize<GateP7FNet11Numeric>(numXml, p7fNumCtx);
+        Require(numBack is not null && Decimal128.IsPositiveInfinity(numBack.D128) && numBack.Scores![BFloat16.NegativeInfinity] == -1,
+            "AOT P7F net11 numeric deserialize failed");
+        // Source-generated C# 15 unions + boxing-free custom [Union] with reflection disabled under NativeAOT/trimming
+        var unionContext = UnionGateContext.Default;
+
+        var env = new GateUnionEnvelope
+        {
+            Primary = new GateCat { Name = "NativeCat", Lives = 7 },
+            Secondary = new GateDog { Breed = "Shiba" },
+        };
+        string envXml = Serializer.Serialize(env, unionContext);
+        var envBack = Serializer.Deserialize<GateUnionEnvelope>(envXml, unionContext);
+        Require(envBack is not null, "AOT C# 15 union envelope null");
+        Require(envBack!.Primary.Value is GateCat { Name: "NativeCat", Lives: 7 }, "AOT C# 15 Primary union mismatch");
+        Require(envBack.Secondary.HasValue && envBack.Secondary.Value.Value is GateDog { Breed: "Shiba" }, "AOT C# 15 Secondary union mismatch");
+
+        // Async PipeWriter / PipeReader C# 15 union round-trip under NativeAOT
+        var pipe = new Pipe();
+        await Serializer.SerializeAsync(pipe.Writer, env, unionContext);
+        await pipe.Writer.CompleteAsync();
+        var pipeBack = await Serializer.DeserializeAsync<GateUnionEnvelope>(pipe.Reader, unionContext);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeBack is not null && pipeBack.Primary.Value is GateCat { Name: "NativeCat" }, "AOT C# 15 async pipe union mismatch");
+
+        // Boxing-free custom [Union] struct without IUnion
+        var bf = new BoxingFreeGateUnion(42);
+        string bfXml = Serializer.Serialize(bf, unionContext);
+        var bfBack = Serializer.Deserialize<BoxingFreeGateUnion>(bfXml, unionContext);
+        Require(bfBack.HasValue && bfBack.TryGetValue(out int iv) && iv == 42, "AOT boxing-free union mismatch");
+
+        // C# 15 closed hierarchy polymorphism under NativeAOT/trimming
+        var closedContext = ClosedHierarchyGateContext.Default;
+        GateClosedShape closedTri = new GateClosedTriangle { Color = "indigo", Sides = 3 };
+        string closedXml = Serializer.Serialize(closedTri, closedContext);
+        var closedBack = Serializer.Deserialize<GateClosedShape>(closedXml, closedContext);
+        Require(closedBack is GateClosedTriangle { Color: "indigo", Sides: 3 }, "AOT C# 15 closed hierarchy round-trip failed");
+#else
+        await Task.CompletedTask;
+#endif
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed class EchoXmlHandler : HttpMessageHandler
+    {
+        private byte[] _lastPayload = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Content is not null)
+            {
+                _lastPayload = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(_lastPayload)
+            };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            return response;
+        }
+    }
+
+    private sealed class StubMvcCoreBuilder(IServiceCollection services) : IMvcCoreBuilder
+    {
+        public IServiceCollection Services { get; } = services;
+        public ApplicationPartManager PartManager { get; } = new();
+    }
+
+    private sealed class StubModelMetadata(Type modelType) : ModelMetadata(ModelMetadataIdentity.ForType(modelType))
+    {
+        public override IReadOnlyDictionary<object, object> AdditionalValues { get; } = new Dictionary<object, object>();
+        public override ModelPropertyCollection Properties { get; } = new([]);
+        public override string? BinderModelName => null;
+        public override Type? BinderType => null;
+        public override BindingSource? BindingSource => null;
+        public override bool ConvertEmptyStringToNull => true;
+        public override string? DataTypeName => null;
+        public override string? Description => null;
+        public override string? DisplayFormatString => null;
+        public override string? DisplayName => null;
+        public override string? EditFormatString => null;
+        public override ModelMetadata? ElementMetadata => null;
+        public override IEnumerable<KeyValuePair<EnumGroupAndName, string>>? EnumGroupedDisplayNamesAndValues => null;
+        public override IReadOnlyDictionary<string, string>? EnumNamesAndValues => null;
+        public override bool HasNonDefaultEditFormat => false;
+        public override bool HtmlEncode => true;
+        public override bool HideSurroundingHtml => false;
+        public override bool IsBindingAllowed => true;
+        public override bool IsBindingRequired => false;
+        public override bool IsEnum => false;
+        public override bool IsFlagsEnum => false;
+        public override bool IsReadOnly => false;
+        public override bool IsRequired => false;
+        public override ModelBindingMessageProvider ModelBindingMessageProvider { get; } = new DefaultModelBindingMessageProvider();
+        public override int Order => 0;
+        public override string? Placeholder => null;
+        public override string? NullDisplayText => null;
+        public override IPropertyFilterProvider? PropertyFilterProvider => null;
+        public override bool ShowForDisplay => true;
+        public override bool ShowForEdit => true;
+        public override string? SimpleDisplayProperty => null;
+        public override string? TemplateHint => null;
+        public override bool ValidateChildren => false;
+        public override IReadOnlyList<object> ValidatorMetadata { get; } = [];
+        public override Func<object, object?>? PropertyGetter => null;
+        public override Action<object, object?>? PropertySetter => null;
+    }
+
+    private sealed class PipeResponseBodyFeature(PipeWriter writer) : IHttpResponseBodyFeature
+    {
+        public Stream Stream { get; } = writer.AsStream();
+        public PipeWriter Writer => writer;
+        public void DisableBuffering() { }
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SendFileAsync(string path, long offset, long? count, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task CompleteAsync() => writer.CompleteAsync().AsTask();
+    }
+
+    private sealed class PipeRequestBodyFeature(PipeReader reader) : IRequestBodyPipeFeature
+    {
+        public PipeReader Reader => reader;
+    }
+
+    private sealed class PolymorphicGateContext : XmlSerializerContext
+    {
+        private readonly XmlTypeInfo<GateShipment> _shipment =
+            PolymorphicSourceContext.Default.GateShipment.WithDerivedTypes(
+            [
+                new KeyValuePair<string, XmlTypeInfo>("priority", PolymorphicSourceContext.Default.PriorityGateShipment),
+            ]);
+
+        public override XmlTypeInfo? GetTypeInfo(Type type)
+        {
+            if (type == typeof(GateShipment)) return _shipment;
+            return PolymorphicSourceContext.Default.GetTypeInfo(type);
+        }
+    }
+
+    private sealed class PrefixTagConverter : XmlConverter<GateTag>
+    {
+        public int Reads;
+        public int Writes;
+
+        public override GateTag Read(CoreXmlReader reader, XmlSerializerOptions options)
+        {
+            Reads++;
+            string raw = reader.ReadElementContentAsString();
+            if (!raw.StartsWith("tag:", StringComparison.Ordinal))
+                throw new InvalidOperationException("Unexpected tag prefix: " + raw);
+            return new GateTag { Text = raw["tag:".Length..] };
+        }
+
+        public override void Write(CoreXmlWriter writer, GateTag value, XmlSerializerOptions options)
+        {
+            Writes++;
+            writer.WriteString("tag:" + value.Text);
+        }
+    }
+}
+
+public enum GateOrderStatus
+{
+    Draft = 0,
+    Submitted = 1,
+    Approved = 2,
+    Archived = 3,
+}
+
+[Flags]
+public enum GateOrderFlags
+{
+    None = 0,
+    Express = 1,
+    Insured = 2,
+    SignatureRequired = 4,
+}
+
+[XmlRoot("Order", Namespace = "urn:stx:aot-gate")]
+public sealed class GateOrder
+{
+    [XmlAttribute("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [XmlAttribute("rev")]
+    public int Revision { get; set; }
+
+    [XmlElement("Status", Namespace = "urn:stx:aot-gate")]
+    public GateOrderStatus Status { get; set; }
+
+    [XmlElement("Flags", Namespace = "urn:stx:aot-gate")]
+    public GateOrderFlags Flags { get; set; }
+
+    [XmlElement("Codes", Namespace = "urn:stx:aot-gate")]
+    public int[] Codes { get; set; } = [];
+
+    [XmlElement("Tags", Namespace = "urn:stx:aot-gate")]
+    public HashSet<string> Tags { get; set; } = new(StringComparer.Ordinal);
+
+    [XmlElement("Lines", Namespace = "urn:stx:aot-gate")]
+    public List<GateLine> Lines { get; set; } = [];
+
+    [XmlElement("Entry", Namespace = "urn:stx:aot-gate", IsUnwrapped = true)]
+    public List<GateLine> UnwrappedEntries { get; set; } = [];
+
+    [XmlElement("Lookup", Namespace = "urn:stx:aot-gate")]
+    public Dictionary<string, GateLine> Lookup { get; set; } = new(StringComparer.Ordinal);
+
+    [XmlElement("Attachment", Namespace = "urn:stx:aot-gate")]
+    public byte[] Attachment { get; set; } = [];
+}
+
+[XmlRoot("Line", Namespace = "urn:stx:aot-gate")]
+public sealed class GateLine
+{
+    [XmlAttribute("sku")]
+    public string Sku { get; set; } = string.Empty;
+
+    [XmlElement("Quantity", Namespace = "urn:stx:aot-gate")]
+    public int Quantity { get; set; }
+
+    [XmlElement("Price", Namespace = "urn:stx:aot-gate")]
+    public decimal Price { get; set; }
+}
+
+[XmlSerializable(typeof(GateOrder))]
+[XmlSerializable(typeof(GateLine))]
+public partial class GateContext : XmlSerializerContext;
+
+[XmlRoot("Shipment")]
+public class GateShipment
+{
+    public string Tracking { get; set; } = string.Empty;
+}
+
+[XmlRoot("PriorityShipment")]
+public sealed class PriorityGateShipment : GateShipment
+{
+    public int PriorityLevel { get; set; }
+}
+
+[XmlSerializable(typeof(GateShipment))]
+[XmlSerializable(typeof(PriorityGateShipment))]
+public partial class PolymorphicSourceContext : XmlSerializerContext;
+
+public sealed class GateTag
+{
+    public string Text { get; set; } = string.Empty;
+}
+
+[XmlRoot("TaggedRecord")]
+public sealed class TaggedRecord
+{
+    public GateTag Label { get; set; } = new GateTag();
+    public int Count { get; set; }
+}
+
+[XmlSerializable(typeof(TaggedRecord))]
+public partial class ConverterGateContext : XmlSerializerContext;
+
+public sealed class GateCat
+{
+    public string Name { get; set; } = string.Empty;
+    public int Lives { get; set; }
+}
+
+public sealed class GateDog
+{
+    public string Breed { get; set; } = string.Empty;
+}
+
+public readonly struct ManualGateUnion
+{
+    public ManualGateUnion(GateCat cat) { CaseType = typeof(GateCat); Value = cat; }
+    public ManualGateUnion(GateDog dog) { CaseType = typeof(GateDog); Value = dog; }
+    public Type? CaseType { get; }
+    public object? Value { get; }
+}
+
+internal sealed class ManualGateUnionContext : XmlSerializerContext
+{
+    private readonly XmlTypeInfo<GateCat> _cat = new(
+        "GateCat",
+        static () => new GateCat(),
+        [
+            new XmlPropertyInfo("Name", typeof(string), static o => ((GateCat)o).Name, static (o, v) => ((GateCat)o).Name = (string)v!),
+            new XmlPropertyInfo("Lives", typeof(int), static o => ((GateCat)o).Lives, static (o, v) => ((GateCat)o).Lives = (int)v!),
+        ]);
+
+    private readonly XmlTypeInfo<GateDog> _dog = new(
+        "GateDog",
+        static () => new GateDog(),
+        [
+            new XmlPropertyInfo("Breed", typeof(string), static o => ((GateDog)o).Breed, static (o, v) => ((GateDog)o).Breed = (string)v!),
+        ]);
+
+    private readonly XmlTypeInfo<ManualGateUnion> _union = XmlTypeInfo.CreateUnion(
+        "ManualGateUnion",
+        [
+            new XmlUnionCaseInfo(typeof(GateCat), "GateCat"),
+            new XmlUnionCaseInfo(typeof(GateDog), "GateDog"),
+        ],
+        static (t, v) => t == typeof(GateCat) ? new ManualGateUnion((GateCat)v!) : new ManualGateUnion((GateDog)v!),
+        static u => (u.CaseType, u.Value));
+
+    public override XmlTypeInfo? GetTypeInfo(Type type)
+    {
+        if (type == typeof(ManualGateUnion)) return _union;
+        if (type == typeof(GateCat)) return _cat;
+        if (type == typeof(GateDog)) return _dog;
+        return null;
+    }
+}
+
+#if NET11_0_OR_GREATER
+public union GatePet(GateCat, GateDog);
+
+public sealed class GateUnionEnvelope
+{
+    public GatePet Primary { get; set; }
+    public GatePet? Secondary { get; set; }
+}
+
+[Union]
+public readonly struct BoxingFreeGateUnion
+{
+    private readonly byte _tag;
+    private readonly int _intVal;
+    private readonly string? _strVal;
+
+    public BoxingFreeGateUnion(int value) { _tag = 1; _intVal = value; _strVal = null; }
+    public BoxingFreeGateUnion(string value) { _tag = 2; _intVal = 0; _strVal = value; }
+
+    public bool HasValue => _tag != 0;
+
+    public object? Value => _tag switch { 1 => _intVal, 2 => _strVal, _ => null };
+
+    public bool TryGetValue(out int value)
+    {
+        if (_tag == 1) { value = _intVal; return true; }
+        value = default;
+        return false;
+    }
+
+    public bool TryGetValue(out string value)
+    {
+        if (_tag == 2) { value = _strVal!; return true; }
+        value = default!;
+        return false;
+    }
+}
+
+[XmlSerializable(typeof(GateUnionEnvelope))]
+[XmlSerializable(typeof(BoxingFreeGateUnion))]
+public partial class UnionGateContext : XmlSerializerContext;
+
+public closed class GateClosedShape
+{
+    public string Color { get; set; } = string.Empty;
+}
+
+public sealed class GateClosedCircle : GateClosedShape
+{
+    public double Radius { get; set; }
+}
+
+public closed class GateClosedPolygon : GateClosedShape
+{
+    public int Sides { get; set; }
+}
+
+public sealed class GateClosedTriangle : GateClosedPolygon;
+
+[XmlSourceGenerationOptions(InferClosedTypePolymorphism = true)]
+[XmlSerializable(typeof(GateClosedShape))]
+public partial class ClosedHierarchyGateContext : XmlSerializerContext;
+#endif
+
+[XmlDerivedType(typeof(GateOpenGenDerived<>), "derived")]
+public abstract class GateOpenGenBase<T>
+{
+    public string Label { get; set; } = string.Empty;
+}
+
+public sealed class GateOpenGenDerived<T> : GateOpenGenBase<T>
+{
+    public T? Payload { get; set; }
+}
+
+[XmlSerializable(typeof(GateOpenGenBase<int>), TypeInfoPropertyName = "GateOpenGenInt")]
+public partial class OpenGenGateContext : XmlSerializerContext;
+
+public sealed class GateP7ESecret
+{
+    [XmlConstructor]
+    private GateP7ESecret(in int id, out int token)
+    {
+        Id = id;
+        token = id * 2;
+    }
+
+    public int Id { get; }
+
+    [XmlIncludeMember]
+    private string Secret { get; set; } = string.Empty;
+
+    [XmlIncludeMember]
+    private int _count = -1;
+
+    public string ReadSecret() => Secret;
+    public int ReadCount() => _count;
+}
+
+public sealed class GateP7EInitSeed
+{
+    public string Host { get; init; } = "aot-host";
+    public int Port { get; init; } = 8080;
+}
+
+[XmlSourceGenerationOptions(PreserveInitOnlyPropertyDefaults = true)]
+[XmlSerializable(typeof(GateP7ESecret))]
+[XmlSerializable(typeof(GateP7EInitSeed))]
+public partial class P7EGateContext : XmlSerializerContext;
+
+public sealed class GateP7FBoxConverter<T> : XmlConverter<GateP7FBox<T>>
+{
+    public override GateP7FBox<T> Read(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        string text = reader.ReadElementContentAsString();
+        object parsed = typeof(T) == typeof(int) ? int.Parse(text[4..], System.Globalization.CultureInfo.InvariantCulture) : text[4..];
+        return new GateP7FBox<T>((T)parsed);
+    }
+
+    public override void Write(CoreXmlWriter writer, GateP7FBox<T> value, XmlSerializerOptions options) =>
+        writer.WriteString("box:" + value.Value);
+}
+
+[XmlConverter(typeof(GateP7FBoxConverter<>))]
+public sealed class GateP7FBox<T>(T value)
+{
+    public T Value { get; } = value;
+}
+
+public sealed class GateP7FTokenConverter : XmlConverter<GateP7FFactoryToken>
+{
+    public override GateP7FFactoryToken Read(CoreXmlReader reader, XmlSerializerOptions options)
+        => new(reader.ReadElementContentAsString().Replace("fac:", "", StringComparison.Ordinal));
+    public override void Write(CoreXmlWriter writer, GateP7FFactoryToken value, XmlSerializerOptions options)
+        => writer.WriteString("fac:" + value.Text);
+}
+
+public sealed class GateP7FTokenFactory : XmlConverterFactory
+{
+    public override bool CanConvert(Type typeToConvert) => typeToConvert == typeof(GateP7FFactoryToken);
+    public override XmlConverter CreateConverter(Type typeToConvert, XmlSerializerOptions options) => new GateP7FTokenConverter();
+}
+
+[XmlConverter(typeof(GateP7FTokenFactory))]
+public sealed class GateP7FFactoryToken(string text)
+{
+    public string Text { get; } = text;
+}
+
+[XmlNamingPolicy(XmlKnownNamingPolicy.SnakeCaseLower)]
+[XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+public sealed class GateP7FModel
+{
+    public string ReleaseVersion { get; set; } = string.Empty;
+    public string? OptionalNote { get; set; }
+    public IReadOnlySet<string>? Tags { get; set; }
+    public GateP7FBox<int>? Wrapped { get; set; }
+    public GateP7FFactoryToken? Token { get; set; }
+    [XmlExtensionData]
+    public XElement? Overflow { get; set; }
+}
+
+[XmlSerializable(typeof(GateP7FModel))]
+public partial class P7FGateContext : XmlSerializerContext;
+
+public sealed class GateP7GItem
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+public sealed class GateP7GEnvelope
+{
+    public string BatchId { get; set; } = string.Empty;
+    public IAsyncEnumerable<GateP7GItem>? Items { get; set; }
+}
+
+[XmlSerializable(typeof(GateP7GItem))]
+[XmlSerializable(typeof(GateP7GEnvelope))]
+public partial class P7GGateContext : XmlSerializerContext;
+
+[DataContract(Namespace = "urn:stx:aot-dc")]
+public sealed class GateDataContractCollections
+{
+    [DataMember(Order = 0)]
+    public HashSet<string>? Tags { get; set; }
+
+    [DataMember(Order = 1)]
+    public Queue<int>? Jobs { get; set; }
+
+    [DataMember(Order = 2)]
+    public Stack<string>? Trail { get; set; }
+}
+
+[XmlSourceGenerationOptions(UseDataContractAttributes = true)]
+[XmlSerializable(typeof(GateDataContractCollections))]
+public partial class GateDataContractCollectionsContext : XmlSerializerContext;
+
+#if NET11_0_OR_GREATER
+public sealed class GateP7FNet11Numeric
+{
+    public BFloat16 Bf { get; set; }
+    public Decimal128 D128 { get; set; }
+    public Dictionary<BFloat16, int>? Scores { get; set; }
+}
+
+[XmlSerializable(typeof(GateP7FNet11Numeric))]
+public partial class P7FNet11GateContext : XmlSerializerContext;
+#endif

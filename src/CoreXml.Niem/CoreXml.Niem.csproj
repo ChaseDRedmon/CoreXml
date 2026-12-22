@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Offline, NativeAOT-compatible NIEM 5.2 and 6.0 (NDR 6.0) IEPD ZIP/directory reader backed by CoreXml.Catalogs with full symlink/traversal/prefix/bomb guards and Conformance Target Attribute Specification (CTAS) validator for CoreXml on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;niem;iepd;ndr;ctas;catalogs;schema;zip;aot</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj" />
+    <ProjectReference Include="../CoreXml.Catalogs/CoreXml.Catalogs.csproj" />
+    <ProjectReference Include="../CoreXml.Schema/CoreXml.Schema.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

@@ -1,6 +1,6 @@
-# System.Text.Xml
+# CoreXml
 
-`System.Text.Xml` is a high-performance, secure-by-default XML stack for modern .NET (`net10.0` and `net11.0`). It combines reflection and Roslyn source-generated serialization, SIMD-accelerated UTF-8 token APIs, streaming `PipeReader`/`PipeWriter` I/O, and modular companion packages for query, validation, SOAP/HTTP, XML cryptography, and industry standards.
+`CoreXml` is a high-performance, secure-by-default XML stack for modern .NET (`net10.0` and `net11.0`). It combines reflection and Roslyn source-generated serialization, SIMD-accelerated UTF-8 token APIs, streaming `PipeReader`/`PipeWriter` I/O, and modular companion packages for query, validation, SOAP/HTTP, XML cryptography, and industry standards.
 
 **Pre-release** · `0.1.0-preview.1` · [Getting Started](docs/GETTING-STARTED.md) · [Packages](docs/PACKAGES.md) · [Benchmarks](docs/BENCHMARKS.md) · [Docs Hub](docs/README.md) · [MIT](LICENSE)
 
@@ -11,13 +11,13 @@
 - **Secure by default:** `AllowDtd = false`, bounded depth/size/entity quotas, XML 1.0 (4e/5e) & XML 1.1, and fail-closed profiles ([Conformance](docs/CONFORMANCE.md), [Security](SECURITY.md)).
 - **DOM, query & validation:** Read-only `XmlDocument`, mutable `XmlElementNode`, lossless `Trivia`, plus XPath 1.0/2.0, XSD 1.0, ISO Schematron, and RELAX NG/NVDL.
 - **Modular ecosystem:** 51 NuGet packages covering HTTP, ASP.NET Core, CoreWCF SOAP, XML Cryptography (classical & post-quantum ML-DSA/ML-KEM), SAML 2.0, AS4, Zstandard, JSON/FHIR, and industry formats ([Package Catalog](docs/PACKAGES.md)).
-- **Migration tooling:** 143 Roslyn diagnostics (`STX*`), 11 generator rules (`STXG*`), and 86 automated code fixes for `System.Xml` migration and AOT fast paths ([Analyzer Guide](docs/analyzers/README.md)).
+- **Migration tooling:** 143 Roslyn diagnostics (`CXML*`), 11 generator rules (`CXMLG*`), and 86 automated code fixes for `System.Xml` migration and AOT fast paths ([Analyzer Guide](docs/analyzers/README.md)).
 
 ## Quick Start
 
 ```csharp
-using System.Text.Xml.Serialization;
-using Serializer = System.Text.Xml.XmlSerializer;
+using CoreXml.Serialization;
+using Serializer = CoreXml.XmlSerializer;
 
 var order = new Order { Id = 42, Product = "Tea & coffee" };
 string xml = Serializer.Serialize(order, OrderContext.Default);
@@ -45,22 +45,22 @@ See [Getting Started](docs/GETTING-STARTED.md) for reflection usage, `PipeReader
 | **Isolated serializer & DOM** | **5.3×–10.0× faster** with **98%–100%** fewer bytes; read-only `XmlDocument` **1.4×–2.6× faster** |
 | **Streaming Exc-C14N & XMLDSig** | **3.8×–5.5× faster**, **>99.9%** fewer GC allocations on large clinical XML |
 
-See [Benchmarks Overview](docs/BENCHMARKS.md), [PubMed Cross-Language Report](benchmarks/System.Text.Xml.PubMedBenchmarks/results/summary.md), and [TechEmpower Benchmark](benchmarks/System.Text.Xml.TechEmpowerBenchmarks/README.md).
+See [Benchmarks Overview](docs/BENCHMARKS.md), [PubMed Cross-Language Report](benchmarks/CoreXml.PubMedBenchmarks/results/summary.md), and [TechEmpower Benchmark](benchmarks/CoreXml.TechEmpowerBenchmarks/README.md).
 
 ## Packages
 
-52 `src/*` projects produce **51 packable NuGet packages** (`50` on `net10.0`, all `51` including `net11.0`-only `System.Text.Xml.Compression` on `net11.0`). The core `System.Text.Xml` package auto-bundles `System.Text.Xml.Analyzers`.
+52 `src/*` projects produce **51 packable NuGet packages** (`50` on `net10.0`, all `51` including `net11.0`-only `CoreXml.Compression` on `net11.0`). The core `CoreXml` package auto-bundles `CoreXml.Analyzers`.
 
 Browse the full list by domain in the **[Package Catalog (`docs/PACKAGES.md`)](docs/PACKAGES.md)**.
 
 ## Build & Test
 
-`global.json` pins SDK `11.0.101` (`net10.0` + `net11.0`, **55 active test suites** across `System.Text.Xml.slnx` and `System.Text.Xml.CoreWCF.slnx`):
+`global.json` pins SDK `11.0.101` (`net10.0` + `net11.0`, **55 active test suites** across `CoreXml.slnx` and `CoreXml.CoreWCF.slnx`):
 
 ```sh
-dotnet build System.Text.Xml.slnx -c Release
-dotnet build System.Text.Xml.CoreWCF.slnx -c Release
-dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --filter "Category!=Corpus"
+dotnet build CoreXml.slnx -c Release
+dotnet build CoreXml.CoreWCF.slnx -c Release
+dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release --filter "Category!=Corpus"
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for W3C 20130923 corpus setup and full test suite commands.

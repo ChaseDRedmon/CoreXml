@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Round-trip interop tests for the standalone CoreXml.CoreWCF adapter.
+
+    The CoreWCF server (official CoreWCF 1.9.2 + this adapter, opt-in via
+    [UseCoreXml]) routes body/header serialization through CoreXml.
+    The standard System.ServiceModel NuGet client is the client of record, so this
+    proves wire compatibility between the STX-serialized server and the stock WCF
+    client. The standard client -> adapter (STX) server direction is the primary
+    result; the reverse (adapter client -> stock server) is not exercised here.
+
+    Intentionally outside the main CoreXml.slnx so the repository's 10.0.405
+    CI pin stays green (net11.0 requires the .NET 11 SDK). Built and run with the
+    .NET 11 SDK via CoreXml.CoreWCF.slnx.
+
+    Run: dotnet test tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -f net11.0
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>CoreXml.CoreWCF.Tests</RootNamespace>
+    <AssemblyName>CoreXml.CoreWCF.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- CoreWCF's hosting API uses the WebHostBuilder/IWebHost pattern, which is deprecated
+         in .NET 11 in favor of HostBuilder/WebApplicationBuilder. The deprecation is a host
+         concern, not the adapter under test; suppress it so the net11.0 test build stays
+         warning-free under TreatWarningsAsErrors. -->
+    <NoWarn>$(NoWarn);ASPDEPR004;ASPDEPR008</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="System.ServiceModel.Primitives" />
+    <PackageReference Include="System.ServiceModel.Http" />
+    <PackageReference Include="CoreWCF.Primitives" />
+    <PackageReference Include="CoreWCF.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <EmbeddedResource Include="Fixtures/Iti38/*.xml" LogicalName="Iti38.%(Filename).xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CoreXml.CoreWCF\CoreXml.CoreWCF.csproj" />
+    <ProjectReference Include="..\..\benchmarks\CoreXml.Healthcare.Contracts\CoreXml.Healthcare.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.SourceGeneration\CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,277 @@
+#nullable enable
+const CoreXml.Media.Dash.DashMpd.MpdNamespace = "urn:mpeg:dash:schema:mpd:2011" -> string!
+const CoreXml.Media.Dash.DashMpd.PatchNamespace = "urn:mpeg:dash:schema:mpd-patch:2020" -> string!
+CoreXml.Media.Dash.DashAdaptationSet
+CoreXml.Media.Dash.DashAdaptationSet.Codecs.get -> string?
+CoreXml.Media.Dash.DashAdaptationSet.Codecs.set -> void
+CoreXml.Media.Dash.DashAdaptationSet.ContentType.get -> string?
+CoreXml.Media.Dash.DashAdaptationSet.ContentType.set -> void
+CoreXml.Media.Dash.DashAdaptationSet.DashAdaptationSet() -> void
+CoreXml.Media.Dash.DashAdaptationSet.ExtraAttributes.get -> System.Collections.Generic.IDictionary<string!, string!>!
+CoreXml.Media.Dash.DashAdaptationSet.ExtraAttributes.set -> void
+CoreXml.Media.Dash.DashAdaptationSet.Id.get -> string?
+CoreXml.Media.Dash.DashAdaptationSet.Id.set -> void
+CoreXml.Media.Dash.DashAdaptationSet.Lang.get -> string?
+CoreXml.Media.Dash.DashAdaptationSet.Lang.set -> void
+CoreXml.Media.Dash.DashAdaptationSet.MimeType.get -> string?
+CoreXml.Media.Dash.DashAdaptationSet.MimeType.set -> void
+CoreXml.Media.Dash.DashAdaptationSet.Representations.get -> System.Collections.Generic.IList<CoreXml.Media.Dash.DashRepresentation!>!
+CoreXml.Media.Dash.DashAdaptationSet.Representations.set -> void
+CoreXml.Media.Dash.DashAdaptationSet.SegmentAlignment.get -> bool?
+CoreXml.Media.Dash.DashAdaptationSet.SegmentAlignment.set -> void
+CoreXml.Media.Dash.DashAdaptationSet.SegmentTemplate.get -> CoreXml.Media.Dash.DashSegmentTemplate?
+CoreXml.Media.Dash.DashAdaptationSet.SegmentTemplate.set -> void
+CoreXml.Media.Dash.DashDuration
+CoreXml.Media.Dash.DashDuration.CompareTo(CoreXml.Media.Dash.DashDuration other) -> int
+CoreXml.Media.Dash.DashDuration.DashDuration() -> void
+CoreXml.Media.Dash.DashDuration.Equals(CoreXml.Media.Dash.DashDuration other) -> bool
+override CoreXml.Media.Dash.DashDuration.Equals(object? obj) -> bool
+override CoreXml.Media.Dash.DashDuration.GetHashCode() -> int
+CoreXml.Media.Dash.DashDuration.IsNegative.get -> bool
+CoreXml.Media.Dash.DashDuration.IsZero.get -> bool
+CoreXml.Media.Dash.DashDuration.SecondsDenominator.get -> System.Int128
+CoreXml.Media.Dash.DashDuration.SecondsNumerator.get -> System.Int128
+CoreXml.Media.Dash.DashDuration.ToIso8601String(int maxFractionDigits = 28) -> string!
+override CoreXml.Media.Dash.DashDuration.ToString() -> string!
+CoreXml.Media.Dash.DashDuration.ToTimeSpanTruncated() -> System.TimeSpan
+CoreXml.Media.Dash.DashDuration.TryToExactNanoseconds(out System.Int128 nanoseconds) -> bool
+static CoreXml.Media.Dash.DashDuration.FromNanoseconds(System.Int128 nanoseconds) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.FromPicoseconds(System.Int128 picoseconds) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.FromRational(System.Int128 secondsNumerator, System.Int128 secondsDenominator) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.FromSeconds(long seconds) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.operator *(CoreXml.Media.Dash.DashDuration left, long right) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.operator +(CoreXml.Media.Dash.DashDuration left, CoreXml.Media.Dash.DashDuration right) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.operator -(CoreXml.Media.Dash.DashDuration left, CoreXml.Media.Dash.DashDuration right) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.operator -(CoreXml.Media.Dash.DashDuration value) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.operator /(CoreXml.Media.Dash.DashDuration left, long right) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.operator ==(CoreXml.Media.Dash.DashDuration left, CoreXml.Media.Dash.DashDuration right) -> bool
+static CoreXml.Media.Dash.DashDuration.operator !=(CoreXml.Media.Dash.DashDuration left, CoreXml.Media.Dash.DashDuration right) -> bool
+static CoreXml.Media.Dash.DashDuration.operator <(CoreXml.Media.Dash.DashDuration left, CoreXml.Media.Dash.DashDuration right) -> bool
+static CoreXml.Media.Dash.DashDuration.operator <=(CoreXml.Media.Dash.DashDuration left, CoreXml.Media.Dash.DashDuration right) -> bool
+static CoreXml.Media.Dash.DashDuration.operator >(CoreXml.Media.Dash.DashDuration left, CoreXml.Media.Dash.DashDuration right) -> bool
+static CoreXml.Media.Dash.DashDuration.operator >=(CoreXml.Media.Dash.DashDuration left, CoreXml.Media.Dash.DashDuration right) -> bool
+static CoreXml.Media.Dash.DashDuration.Parse(System.ReadOnlySpan<char> value) -> CoreXml.Media.Dash.DashDuration
+static CoreXml.Media.Dash.DashDuration.TryParse(System.ReadOnlySpan<char> value, out CoreXml.Media.Dash.DashDuration duration) -> bool
+static CoreXml.Media.Dash.DashDuration.Zero.get -> CoreXml.Media.Dash.DashDuration
+CoreXml.Media.Dash.DashException
+CoreXml.Media.Dash.DashException.DashException(string! errorCode, string! message, System.Exception? innerException = null) -> void
+CoreXml.Media.Dash.DashException.ErrorCode.get -> string!
+CoreXml.Media.Dash.DashExpandedSegment
+CoreXml.Media.Dash.DashExpandedSegment.DashExpandedSegment() -> void
+CoreXml.Media.Dash.DashExpandedSegment.DashExpandedSegment(long Number, long StartTime, long Duration, long Timescale) -> void
+CoreXml.Media.Dash.DashExpandedSegment.Deconstruct(out long Number, out long StartTime, out long Duration, out long Timescale) -> void
+CoreXml.Media.Dash.DashExpandedSegment.Duration.get -> long
+CoreXml.Media.Dash.DashExpandedSegment.Duration.init -> void
+CoreXml.Media.Dash.DashExpandedSegment.EndTime.get -> long
+CoreXml.Media.Dash.DashExpandedSegment.Equals(CoreXml.Media.Dash.DashExpandedSegment other) -> bool
+~override CoreXml.Media.Dash.DashExpandedSegment.Equals(object obj) -> bool
+override CoreXml.Media.Dash.DashExpandedSegment.GetHashCode() -> int
+CoreXml.Media.Dash.DashExpandedSegment.Number.get -> long
+CoreXml.Media.Dash.DashExpandedSegment.Number.init -> void
+CoreXml.Media.Dash.DashExpandedSegment.StartTime.get -> long
+CoreXml.Media.Dash.DashExpandedSegment.StartTime.init -> void
+CoreXml.Media.Dash.DashExpandedSegment.Timescale.get -> long
+CoreXml.Media.Dash.DashExpandedSegment.Timescale.init -> void
+CoreXml.Media.Dash.DashExpandedSegment.ToDuration() -> CoreXml.Media.Dash.DashDuration
+CoreXml.Media.Dash.DashExpandedSegment.ToStartDuration() -> CoreXml.Media.Dash.DashDuration
+~override CoreXml.Media.Dash.DashExpandedSegment.ToString() -> string
+static CoreXml.Media.Dash.DashExpandedSegment.operator !=(CoreXml.Media.Dash.DashExpandedSegment left, CoreXml.Media.Dash.DashExpandedSegment right) -> bool
+static CoreXml.Media.Dash.DashExpandedSegment.operator ==(CoreXml.Media.Dash.DashExpandedSegment left, CoreXml.Media.Dash.DashExpandedSegment right) -> bool
+CoreXml.Media.Dash.DashLimits
+CoreXml.Media.Dash.DashLimits.<Clone>$() -> CoreXml.Media.Dash.DashLimits!
+CoreXml.Media.Dash.DashLimits.DashLimits() -> void
+CoreXml.Media.Dash.DashLimits.Equals(CoreXml.Media.Dash.DashLimits? other) -> bool
+override CoreXml.Media.Dash.DashLimits.Equals(object? obj) -> bool
+override CoreXml.Media.Dash.DashLimits.GetHashCode() -> int
+CoreXml.Media.Dash.DashLimits.MaxAdaptationSetsPerPeriod.get -> int
+CoreXml.Media.Dash.DashLimits.MaxAdaptationSetsPerPeriod.init -> void
+CoreXml.Media.Dash.DashLimits.MaxAttributesPerElement.get -> int
+CoreXml.Media.Dash.DashLimits.MaxAttributesPerElement.init -> void
+CoreXml.Media.Dash.DashLimits.MaxDepth.get -> int
+CoreXml.Media.Dash.DashLimits.MaxDepth.init -> void
+CoreXml.Media.Dash.DashLimits.MaxDocumentBytes.get -> int
+CoreXml.Media.Dash.DashLimits.MaxDocumentBytes.init -> void
+CoreXml.Media.Dash.DashLimits.MaxExpandedSegments.get -> int
+CoreXml.Media.Dash.DashLimits.MaxExpandedSegments.init -> void
+CoreXml.Media.Dash.DashLimits.MaxPatchOperations.get -> int
+CoreXml.Media.Dash.DashLimits.MaxPatchOperations.init -> void
+CoreXml.Media.Dash.DashLimits.MaxPeriods.get -> int
+CoreXml.Media.Dash.DashLimits.MaxPeriods.init -> void
+CoreXml.Media.Dash.DashLimits.MaxRepeatCountPerEntry.get -> int
+CoreXml.Media.Dash.DashLimits.MaxRepeatCountPerEntry.init -> void
+CoreXml.Media.Dash.DashLimits.MaxRepresentationsPerSet.get -> int
+CoreXml.Media.Dash.DashLimits.MaxRepresentationsPerSet.init -> void
+CoreXml.Media.Dash.DashLimits.MaxSegmentTimelineEntries.get -> int
+CoreXml.Media.Dash.DashLimits.MaxSegmentTimelineEntries.init -> void
+CoreXml.Media.Dash.DashLimits.MaxXLinkDepth.get -> int
+CoreXml.Media.Dash.DashLimits.MaxXLinkDepth.init -> void
+CoreXml.Media.Dash.DashLimits.MaxXLinkExpansions.get -> int
+CoreXml.Media.Dash.DashLimits.MaxXLinkExpansions.init -> void
+override CoreXml.Media.Dash.DashLimits.ToString() -> string!
+static CoreXml.Media.Dash.DashLimits.Default.get -> CoreXml.Media.Dash.DashLimits!
+static CoreXml.Media.Dash.DashLimits.operator !=(CoreXml.Media.Dash.DashLimits? left, CoreXml.Media.Dash.DashLimits? right) -> bool
+static CoreXml.Media.Dash.DashLimits.operator ==(CoreXml.Media.Dash.DashLimits? left, CoreXml.Media.Dash.DashLimits? right) -> bool
+CoreXml.Media.Dash.DashMpd
+CoreXml.Media.Dash.DashMpd.AvailabilityStartTime.get -> System.DateTimeOffset?
+CoreXml.Media.Dash.DashMpd.AvailabilityStartTime.set -> void
+CoreXml.Media.Dash.DashMpd.BaseUrls.get -> System.Collections.Generic.IList<string!>!
+CoreXml.Media.Dash.DashMpd.BaseUrls.set -> void
+CoreXml.Media.Dash.DashMpd.DashMpd() -> void
+CoreXml.Media.Dash.DashMpd.ExtraAttributes.get -> System.Collections.Generic.IDictionary<string!, string!>!
+CoreXml.Media.Dash.DashMpd.ExtraAttributes.set -> void
+CoreXml.Media.Dash.DashMpd.MediaPresentationDuration.get -> CoreXml.Media.Dash.DashDuration?
+CoreXml.Media.Dash.DashMpd.MediaPresentationDuration.set -> void
+CoreXml.Media.Dash.DashMpd.MinBufferTime.get -> CoreXml.Media.Dash.DashDuration?
+CoreXml.Media.Dash.DashMpd.MinBufferTime.set -> void
+CoreXml.Media.Dash.DashMpd.MinimumUpdatePeriod.get -> CoreXml.Media.Dash.DashDuration?
+CoreXml.Media.Dash.DashMpd.MinimumUpdatePeriod.set -> void
+CoreXml.Media.Dash.DashMpd.NamespaceUri.get -> string!
+CoreXml.Media.Dash.DashMpd.NamespaceUri.set -> void
+CoreXml.Media.Dash.DashMpd.Periods.get -> System.Collections.Generic.IList<CoreXml.Media.Dash.DashPeriod!>!
+CoreXml.Media.Dash.DashMpd.Periods.set -> void
+CoreXml.Media.Dash.DashMpd.Profiles.get -> string?
+CoreXml.Media.Dash.DashMpd.Profiles.set -> void
+CoreXml.Media.Dash.DashMpd.PublishTime.get -> System.DateTimeOffset?
+CoreXml.Media.Dash.DashMpd.PublishTime.set -> void
+CoreXml.Media.Dash.DashMpd.SuggestedPresentationDelay.get -> CoreXml.Media.Dash.DashDuration?
+CoreXml.Media.Dash.DashMpd.SuggestedPresentationDelay.set -> void
+CoreXml.Media.Dash.DashMpd.TimeShiftBufferDepth.get -> CoreXml.Media.Dash.DashDuration?
+CoreXml.Media.Dash.DashMpd.TimeShiftBufferDepth.set -> void
+CoreXml.Media.Dash.DashMpd.Type.get -> string!
+CoreXml.Media.Dash.DashMpd.Type.set -> void
+CoreXml.Media.Dash.DashMpdPatcher
+static CoreXml.Media.Dash.DashMpdPatcher.ApplyPatch(System.ReadOnlySpan<byte> mpdUtf8, System.ReadOnlySpan<byte> patchUtf8, CoreXml.Media.Dash.DashLimits? limits = null) -> byte[]!
+static CoreXml.Media.Dash.DashMpdPatcher.ApplyPatch(CoreXml.Media.Dash.DashMpd! mpd, CoreXml.Media.Dash.DashPatchDocument! patch, CoreXml.Media.Dash.DashLimits? limits = null) -> CoreXml.Media.Dash.DashMpd!
+static CoreXml.Media.Dash.DashMpdPatcher.ParsePatch(System.ReadOnlySpan<byte> patchUtf8, CoreXml.Media.Dash.DashLimits? limits = null) -> CoreXml.Media.Dash.DashPatchDocument!
+CoreXml.Media.Dash.DashMpdReader
+static CoreXml.Media.Dash.DashMpdReader.Read(System.IO.Stream! utf8Xml, CoreXml.Media.Dash.DashLimits? limits = null) -> CoreXml.Media.Dash.DashMpd!
+static CoreXml.Media.Dash.DashMpdReader.Read(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Media.Dash.DashLimits? limits = null) -> CoreXml.Media.Dash.DashMpd!
+static CoreXml.Media.Dash.DashMpdReader.Read(string! xml, CoreXml.Media.Dash.DashLimits? limits = null) -> CoreXml.Media.Dash.DashMpd!
+CoreXml.Media.Dash.DashMpdWriter
+static CoreXml.Media.Dash.DashMpdWriter.Write(CoreXml.Media.Dash.DashMpd! mpd, System.Buffers.IBufferWriter<byte>! destination, CoreXml.Media.Dash.DashLimits? limits = null) -> void
+static CoreXml.Media.Dash.DashMpdWriter.WriteToString(CoreXml.Media.Dash.DashMpd! mpd, CoreXml.Media.Dash.DashLimits? limits = null) -> string!
+static CoreXml.Media.Dash.DashMpdWriter.WriteToUtf8Bytes(CoreXml.Media.Dash.DashMpd! mpd, CoreXml.Media.Dash.DashLimits? limits = null) -> byte[]!
+CoreXml.Media.Dash.DashPatchDocument
+CoreXml.Media.Dash.DashPatchDocument.DashPatchDocument(string? mpdId, System.DateTimeOffset? originalPublishTime, System.Collections.Generic.IReadOnlyList<CoreXml.Media.Dash.DashPatchOperation!>! operations) -> void
+CoreXml.Media.Dash.DashPatchDocument.MpdId.get -> string?
+CoreXml.Media.Dash.DashPatchDocument.Operations.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Media.Dash.DashPatchOperation!>!
+CoreXml.Media.Dash.DashPatchDocument.OriginalPublishTime.get -> System.DateTimeOffset?
+CoreXml.Media.Dash.DashPatchOperation
+CoreXml.Media.Dash.DashPatchOperation.<Clone>$() -> CoreXml.Media.Dash.DashPatchOperation!
+CoreXml.Media.Dash.DashPatchOperation.DashPatchOperation(CoreXml.Media.Dash.DashPatchOperationKind Kind, string! Selector, string? Position = null, string? Type = null, string? Value = null, CoreXml.Media.Dash.DashSegmentTimelineEntry? SegmentEntry = null) -> void
+CoreXml.Media.Dash.DashPatchOperation.Deconstruct(out CoreXml.Media.Dash.DashPatchOperationKind Kind, out string! Selector, out string? Position, out string? Type, out string? Value, out CoreXml.Media.Dash.DashSegmentTimelineEntry? SegmentEntry) -> void
+CoreXml.Media.Dash.DashPatchOperation.Equals(CoreXml.Media.Dash.DashPatchOperation? other) -> bool
+override CoreXml.Media.Dash.DashPatchOperation.Equals(object? obj) -> bool
+override CoreXml.Media.Dash.DashPatchOperation.GetHashCode() -> int
+CoreXml.Media.Dash.DashPatchOperation.Kind.get -> CoreXml.Media.Dash.DashPatchOperationKind
+CoreXml.Media.Dash.DashPatchOperation.Kind.init -> void
+CoreXml.Media.Dash.DashPatchOperation.Position.get -> string?
+CoreXml.Media.Dash.DashPatchOperation.Position.init -> void
+CoreXml.Media.Dash.DashPatchOperation.SegmentEntry.get -> CoreXml.Media.Dash.DashSegmentTimelineEntry?
+CoreXml.Media.Dash.DashPatchOperation.SegmentEntry.init -> void
+CoreXml.Media.Dash.DashPatchOperation.Selector.get -> string!
+CoreXml.Media.Dash.DashPatchOperation.Selector.init -> void
+override CoreXml.Media.Dash.DashPatchOperation.ToString() -> string!
+CoreXml.Media.Dash.DashPatchOperation.Type.get -> string?
+CoreXml.Media.Dash.DashPatchOperation.Type.init -> void
+CoreXml.Media.Dash.DashPatchOperation.Value.get -> string?
+CoreXml.Media.Dash.DashPatchOperation.Value.init -> void
+static CoreXml.Media.Dash.DashPatchOperation.operator !=(CoreXml.Media.Dash.DashPatchOperation? left, CoreXml.Media.Dash.DashPatchOperation? right) -> bool
+static CoreXml.Media.Dash.DashPatchOperation.operator ==(CoreXml.Media.Dash.DashPatchOperation? left, CoreXml.Media.Dash.DashPatchOperation? right) -> bool
+CoreXml.Media.Dash.DashPatchOperationKind
+CoreXml.Media.Dash.DashPatchOperationKind.Add = 0 -> CoreXml.Media.Dash.DashPatchOperationKind
+CoreXml.Media.Dash.DashPatchOperationKind.Remove = 2 -> CoreXml.Media.Dash.DashPatchOperationKind
+CoreXml.Media.Dash.DashPatchOperationKind.Replace = 1 -> CoreXml.Media.Dash.DashPatchOperationKind
+CoreXml.Media.Dash.DashPeriod
+CoreXml.Media.Dash.DashPeriod.AdaptationSets.get -> System.Collections.Generic.IList<CoreXml.Media.Dash.DashAdaptationSet!>!
+CoreXml.Media.Dash.DashPeriod.AdaptationSets.set -> void
+CoreXml.Media.Dash.DashPeriod.BaseUrls.get -> System.Collections.Generic.IList<string!>!
+CoreXml.Media.Dash.DashPeriod.BaseUrls.set -> void
+CoreXml.Media.Dash.DashPeriod.DashPeriod() -> void
+CoreXml.Media.Dash.DashPeriod.Duration.get -> CoreXml.Media.Dash.DashDuration?
+CoreXml.Media.Dash.DashPeriod.Duration.set -> void
+CoreXml.Media.Dash.DashPeriod.ExtraAttributes.get -> System.Collections.Generic.IDictionary<string!, string!>!
+CoreXml.Media.Dash.DashPeriod.ExtraAttributes.set -> void
+CoreXml.Media.Dash.DashPeriod.Id.get -> string?
+CoreXml.Media.Dash.DashPeriod.Id.set -> void
+CoreXml.Media.Dash.DashPeriod.Start.get -> CoreXml.Media.Dash.DashDuration?
+CoreXml.Media.Dash.DashPeriod.Start.set -> void
+CoreXml.Media.Dash.DashPeriod.XLinkActuate.get -> string?
+CoreXml.Media.Dash.DashPeriod.XLinkActuate.set -> void
+CoreXml.Media.Dash.DashPeriod.XLinkHref.get -> string?
+CoreXml.Media.Dash.DashPeriod.XLinkHref.set -> void
+CoreXml.Media.Dash.DashRepresentation
+CoreXml.Media.Dash.DashRepresentation.Bandwidth.get -> long?
+CoreXml.Media.Dash.DashRepresentation.Bandwidth.set -> void
+CoreXml.Media.Dash.DashRepresentation.BaseUrls.get -> System.Collections.Generic.IList<string!>!
+CoreXml.Media.Dash.DashRepresentation.BaseUrls.set -> void
+CoreXml.Media.Dash.DashRepresentation.Codecs.get -> string?
+CoreXml.Media.Dash.DashRepresentation.Codecs.set -> void
+CoreXml.Media.Dash.DashRepresentation.DashRepresentation() -> void
+CoreXml.Media.Dash.DashRepresentation.ExtraAttributes.get -> System.Collections.Generic.IDictionary<string!, string!>!
+CoreXml.Media.Dash.DashRepresentation.ExtraAttributes.set -> void
+CoreXml.Media.Dash.DashRepresentation.FrameRate.get -> string?
+CoreXml.Media.Dash.DashRepresentation.FrameRate.set -> void
+CoreXml.Media.Dash.DashRepresentation.Height.get -> int?
+CoreXml.Media.Dash.DashRepresentation.Height.set -> void
+CoreXml.Media.Dash.DashRepresentation.Id.get -> string?
+CoreXml.Media.Dash.DashRepresentation.Id.set -> void
+CoreXml.Media.Dash.DashRepresentation.MimeType.get -> string?
+CoreXml.Media.Dash.DashRepresentation.MimeType.set -> void
+CoreXml.Media.Dash.DashRepresentation.SegmentTemplate.get -> CoreXml.Media.Dash.DashSegmentTemplate?
+CoreXml.Media.Dash.DashRepresentation.SegmentTemplate.set -> void
+CoreXml.Media.Dash.DashRepresentation.Width.get -> int?
+CoreXml.Media.Dash.DashRepresentation.Width.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate
+CoreXml.Media.Dash.DashSegmentTemplate.AvailabilityTimeComplete.get -> bool?
+CoreXml.Media.Dash.DashSegmentTemplate.AvailabilityTimeComplete.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.AvailabilityTimeOffset.get -> decimal?
+CoreXml.Media.Dash.DashSegmentTemplate.AvailabilityTimeOffset.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.Duration.get -> long?
+CoreXml.Media.Dash.DashSegmentTemplate.Duration.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.ExtraAttributes.get -> System.Collections.Generic.IDictionary<string!, string!>!
+CoreXml.Media.Dash.DashSegmentTemplate.ExtraAttributes.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.Initialization.get -> string?
+CoreXml.Media.Dash.DashSegmentTemplate.Initialization.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.Media.get -> string?
+CoreXml.Media.Dash.DashSegmentTemplate.Media.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.PresentationTimeOffset.get -> long
+CoreXml.Media.Dash.DashSegmentTemplate.PresentationTimeOffset.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.SegmentTimeline.get -> System.Collections.Generic.IList<CoreXml.Media.Dash.DashSegmentTimelineEntry!>!
+CoreXml.Media.Dash.DashSegmentTemplate.SegmentTimeline.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.StartNumber.get -> long
+CoreXml.Media.Dash.DashSegmentTemplate.StartNumber.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.Timescale.get -> long
+CoreXml.Media.Dash.DashSegmentTemplate.Timescale.set -> void
+CoreXml.Media.Dash.DashSegmentTemplate.DashSegmentTemplate() -> void
+CoreXml.Media.Dash.DashSegmentTimelineEntry
+CoreXml.Media.Dash.DashSegmentTimelineEntry.<Clone>$() -> CoreXml.Media.Dash.DashSegmentTimelineEntry!
+CoreXml.Media.Dash.DashSegmentTimelineEntry.DashSegmentTimelineEntry(long? StartTime, long Duration, long RepeatCount = 0, long? K = null) -> void
+CoreXml.Media.Dash.DashSegmentTimelineEntry.Deconstruct(out long? StartTime, out long Duration, out long RepeatCount, out long? K) -> void
+CoreXml.Media.Dash.DashSegmentTimelineEntry.Duration.get -> long
+CoreXml.Media.Dash.DashSegmentTimelineEntry.Duration.init -> void
+CoreXml.Media.Dash.DashSegmentTimelineEntry.Equals(CoreXml.Media.Dash.DashSegmentTimelineEntry? other) -> bool
+override CoreXml.Media.Dash.DashSegmentTimelineEntry.Equals(object? obj) -> bool
+override CoreXml.Media.Dash.DashSegmentTimelineEntry.GetHashCode() -> int
+CoreXml.Media.Dash.DashSegmentTimelineEntry.K.get -> long?
+CoreXml.Media.Dash.DashSegmentTimelineEntry.K.init -> void
+CoreXml.Media.Dash.DashSegmentTimelineEntry.RepeatCount.get -> long
+CoreXml.Media.Dash.DashSegmentTimelineEntry.RepeatCount.init -> void
+CoreXml.Media.Dash.DashSegmentTimelineEntry.StartTime.get -> long?
+CoreXml.Media.Dash.DashSegmentTimelineEntry.StartTime.init -> void
+override CoreXml.Media.Dash.DashSegmentTimelineEntry.ToString() -> string!
+static CoreXml.Media.Dash.DashSegmentTimelineEntry.operator !=(CoreXml.Media.Dash.DashSegmentTimelineEntry? left, CoreXml.Media.Dash.DashSegmentTimelineEntry? right) -> bool
+static CoreXml.Media.Dash.DashSegmentTimelineEntry.operator ==(CoreXml.Media.Dash.DashSegmentTimelineEntry? left, CoreXml.Media.Dash.DashSegmentTimelineEntry? right) -> bool
+CoreXml.Media.Dash.DashXLinkPolicy
+CoreXml.Media.Dash.DashXLinkPolicy.AllowExternalLinks.get -> bool
+CoreXml.Media.Dash.DashXLinkPolicy.DashXLinkPolicy(CoreXml.Linking.IXmlLinkResolver? innerResolver = null, bool allowExternalLinks = false, int maxDepth = 4, int maxExpansions = 16) -> void
+CoreXml.Media.Dash.DashXLinkPolicy.MaxDepth.get -> int
+CoreXml.Media.Dash.DashXLinkPolicy.MaxExpansions.get -> int
+CoreXml.Media.Dash.DashXLinkPolicy.ResolveAsync(CoreXml.Linking.XmlLinkRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Linking.XmlLinkResource?>
+CoreXml.Media.Dash.DashXLinkPolicy.ResolvePeriodXLinks(CoreXml.Media.Dash.DashMpd! mpd, System.Uri? baseUri = null, CoreXml.Media.Dash.DashLimits? limits = null) -> CoreXml.Media.Dash.DashMpd!
+CoreXml.Media.Dash.DashXLinkPolicy.ResolvePeriodXLinksAsync(CoreXml.Media.Dash.DashMpd! mpd, System.Uri? baseUri = null, CoreXml.Media.Dash.DashLimits? limits = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Media.Dash.DashMpd!>
+CoreXml.Media.Dash.DashXLinkPolicy.TryResolve(CoreXml.Linking.XmlLinkRequest! request, out CoreXml.Linking.XmlLinkResource? resource) -> bool
+static CoreXml.Media.Dash.DashXLinkPolicy.DenyAll.get -> CoreXml.Media.Dash.DashXLinkPolicy!
+CoreXml.Media.Dash.SegmentTimelineExpander
+static CoreXml.Media.Dash.SegmentTimelineExpander.Expand(CoreXml.Media.Dash.DashSegmentTemplate! template, CoreXml.Media.Dash.DashDuration? periodDuration = null, CoreXml.Media.Dash.DashLimits? limits = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.Media.Dash.DashExpandedSegment>!
+static CoreXml.Media.Dash.SegmentTimelineExpander.Expand(System.Collections.Generic.IList<CoreXml.Media.Dash.DashSegmentTimelineEntry!>! entries, long timescale = 1, long startNumber = 1, CoreXml.Media.Dash.DashDuration? periodDuration = null, CoreXml.Media.Dash.DashLimits? limits = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.Media.Dash.DashExpandedSegment>!

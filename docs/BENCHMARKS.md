@@ -1,18 +1,18 @@
 # Benchmarks Overview
 
-Measured on `.NET 11.0.1` and `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2). For full reproduction steps and BenchmarkDotNet harnesses, see [`benchmarks/System.Text.Xml.Benchmarks/README.md`](../benchmarks/System.Text.Xml.Benchmarks/README.md), the [PubMed Cross-Language Report](../benchmarks/System.Text.Xml.PubMedBenchmarks/results/summary.md), and the [TechEmpower Serialization Benchmark](../benchmarks/System.Text.Xml.TechEmpowerBenchmarks/README.md).
+Measured on `.NET 11.0.1` and `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2). For full reproduction steps and BenchmarkDotNet harnesses, see [`benchmarks/CoreXml.Benchmarks/README.md`](../benchmarks/CoreXml.Benchmarks/README.md), the [PubMed Cross-Language Report](../benchmarks/CoreXml.PubMedBenchmarks/results/summary.md), and the [TechEmpower Serialization Benchmark](../benchmarks/CoreXml.TechEmpowerBenchmarks/README.md).
 
 ## Cross-Language PubMed XML Benchmark (`198.79 MB`, `.NET 10.0.16` / `.NET 11.0.1`)
 
-Evaluated on an authentic `198.79 MB` NIH PubMed/MEDLINE 2026 baseline file (`pubmed26n0653.xml`, 30,000 articles, 3,662,800 elements, 1,454,880 attributes) with 100% verified count/FNV-1a parity across C#, Rust, C++, and C ([full report](../benchmarks/System.Text.Xml.PubMedBenchmarks/results/summary.md)):
+Evaluated on an authentic `198.79 MB` NIH PubMed/MEDLINE 2026 baseline file (`pubmed26n0653.xml`, 30,000 articles, 3,662,800 elements, 1,454,880 attributes) with 100% verified count/FNV-1a parity across C#, Rust, C++, and C ([full report](../benchmarks/CoreXml.PubMedBenchmarks/results/summary.md)):
 
-| Tier / Workload | `System.Text.Xml` (`Utf8XmlReader`) | Comparisons |
+| Tier / Workload | `CoreXml` (`Utf8XmlReader`) | Comparisons |
 | --- | --- | --- |
 | **Tier 1: Full streaming scan (1T)** | `net11.0` JIT: **347.19 ms** (`0.533 GiB/s` / `0.573 GB/s`, `0 B` alloc)<br>`net11.0-aot`: **482.46 ms** (`0.384 GiB/s`, `0 B` alloc, `201.6 MiB` RSS) | **1.72×** faster than `System.Xml.XmlReader` (`597.74 ms`, `340.8 MiB` alloc); **1.21×** faster than Rust `quick-xml` (`420.51 ms`); **3.31×** faster than C `libxml2` (`1,150.66 ms`) |
 | **Tier 2: Selective queries Q1–Q3 (1T)** | `net10.0` / `net11.0` JIT: **327.95–343.25 ms** (`0 B` alloc, `226.4–228.5 MiB` RSS) | Beats `System.Xml` (`418.48–467.45 ms`), C++ `pugixml` DOM (`503.82–550.93 ms`, `1,111.4 MiB` RSS), and `libxml2` (`1,020.76–1,306.99 ms`); matches/beats `quick-xml` (`335.46–342.26 ms`); ~**3.1× less RAM** than Rust `simdxml` (`696.3 MiB` RSS; `simdxml` leads 1T total wall time at `150.77–171.66 ms` via structural-only indexing without end-tag or UTF-8 validation) |
 | **Tier 3: Multi-threaded scan (12C / 24T)** | `net11.0` JIT: **3.676 GiB/s** (12C) · **5.082 GiB/s / 5.457 GB/s** (24T)<br>`net11.0-aot`: **4.046 GiB/s** (24T) | Matches Rust `quick-xml` (`5.078 GiB/s` at 24T) and outpaces `simdxml::parallel` (`1.266 GiB/s` at 24T) |
 
-See also the [Attribute-Dense 10 MB Stress Report](../benchmarks/System.Text.Xml.PubMedBenchmarks/results/summary.md#secondary-stress-corpus-10-mb-attribute-dense-xml-attr-heavy-10mbxml-1t-taskset--c-0).
+See also the [Attribute-Dense 10 MB Stress Report](../benchmarks/CoreXml.PubMedBenchmarks/results/summary.md#secondary-stress-corpus-10-mb-attribute-dense-xml-attr-heavy-10mbxml-1t-taskset--c-0).
 
 ## End-to-End HTTP, ASP.NET Core & CoreWCF Pipelines (38 Workloads)
 
@@ -75,8 +75,8 @@ Following single-pass cryptography scans, zero-alloc preflight/C14N primitives, 
 
 ## Reproducing Benchmarks
 
-- **Core serializer, SIMD (`--simd-bdn`), node-edit (`--node-edit-bdn`), cold & retention probes:** [`benchmarks/System.Text.Xml.Benchmarks/README.md`](../benchmarks/System.Text.Xml.Benchmarks/README.md) (defaults to `net10.0`; set `EnableNet11Benchmarks=true` for `net11.0`).
-- **Cross-language PubMed & attribute-dense 10 MB suite:** [`benchmarks/System.Text.Xml.PubMedBenchmarks/results/summary.md`](../benchmarks/System.Text.Xml.PubMedBenchmarks/results/summary.md).
-- **CCD-isolated HTTP/Kestrel TechEmpower serialization suite:** [`benchmarks/System.Text.Xml.TechEmpowerBenchmarks/README.md`](../benchmarks/System.Text.Xml.TechEmpowerBenchmarks/README.md).
-- **E2E ASP.NET Core / CoreWCF / Healthcare suite:** [`benchmarks/System.Text.Xml.IntegrationBenchmarks/`](../benchmarks/System.Text.Xml.IntegrationBenchmarks/).
-- **Cryptography & post-quantum benchmarks:** [CRYPTOGRAPHY.md](CRYPTOGRAPHY.md#measured-pq-vs-strict-classical-micro-benchmarks) and [`benchmarks/System.Text.Xml.Cryptography.Benchmarks/`](../benchmarks/System.Text.Xml.Cryptography.Benchmarks/).
+- **Core serializer, SIMD (`--simd-bdn`), node-edit (`--node-edit-bdn`), cold & retention probes:** [`benchmarks/CoreXml.Benchmarks/README.md`](../benchmarks/CoreXml.Benchmarks/README.md) (defaults to `net10.0`; set `EnableNet11Benchmarks=true` for `net11.0`).
+- **Cross-language PubMed & attribute-dense 10 MB suite:** [`benchmarks/CoreXml.PubMedBenchmarks/results/summary.md`](../benchmarks/CoreXml.PubMedBenchmarks/results/summary.md).
+- **CCD-isolated HTTP/Kestrel TechEmpower serialization suite:** [`benchmarks/CoreXml.TechEmpowerBenchmarks/README.md`](../benchmarks/CoreXml.TechEmpowerBenchmarks/README.md).
+- **E2E ASP.NET Core / CoreWCF / Healthcare suite:** [`benchmarks/CoreXml.IntegrationBenchmarks/`](../benchmarks/CoreXml.IntegrationBenchmarks/).
+- **Cryptography & post-quantum benchmarks:** [CRYPTOGRAPHY.md](CRYPTOGRAPHY.md#measured-pq-vs-strict-classical-micro-benchmarks) and [`benchmarks/CoreXml.Cryptography.Benchmarks/`](../benchmarks/CoreXml.Cryptography.Benchmarks/).

@@ -3,23 +3,23 @@ use std::{fs, path::Path};
 
 // Exact linked-source and notice closure required by packages.rs; source bytes only.
 pub const LINKED_PACKAGE_INPUTS: &[(&str, &[u8])] = &[
-    ("src/System.Text.Xml/DOTNET-LICENSE.txt", include_bytes!("../../../../src/System.Text.Xml/DOTNET-LICENSE.txt")),
-    ("src/System.Text.Xml/Internal/Reader/StandardXmlReader.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/StandardXmlReader.cs")),
-    ("src/System.Text.Xml/Internal/Reader/StandardXmlReader.Navigation.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/StandardXmlReader.Navigation.cs")),
-    ("src/System.Text.Xml/Internal/Reader/ReaderNamespaceContext.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/ReaderNamespaceContext.cs")),
-    ("src/System.Text.Xml/Dtd/DtdModel.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/DtdModel.cs")),
-    ("src/System.Text.Xml/Dtd/InternalSubsetReader.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.cs")),
-    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Attributes.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Attributes.cs")),
-    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Elements.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Elements.cs")),
-    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Entities.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Entities.cs")),
-    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Markup.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Markup.cs")),
-    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Notations.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Notations.cs")),
-    ("src/System.Text.Xml/Internal/Reader/ParserContracts.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/ParserContracts.cs")),
-    ("src/System.Text.Xml/Internal/Reader/ParserInput.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/ParserInput.cs")),
-    ("src/System.Text.Xml/Internal/Reader/XmlStreamTextReader.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/XmlStreamTextReader.cs")),
-    ("src/System.Text.Xml/Internal/Reader/PROVENANCE.md", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/PROVENANCE.md")),
-    ("src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt")),
-    ("src/System.Text.Xml/Internal/Writer/CoreUtf8XmlWriter.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Writer/CoreUtf8XmlWriter.cs")),
+    ("src/CoreXml/DOTNET-LICENSE.txt", include_bytes!("../../../../src/CoreXml/DOTNET-LICENSE.txt")),
+    ("src/CoreXml/Internal/Reader/StandardXmlReader.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/StandardXmlReader.cs")),
+    ("src/CoreXml/Internal/Reader/StandardXmlReader.Navigation.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/StandardXmlReader.Navigation.cs")),
+    ("src/CoreXml/Internal/Reader/ReaderNamespaceContext.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/ReaderNamespaceContext.cs")),
+    ("src/CoreXml/Dtd/DtdModel.cs", include_bytes!("../../../../src/CoreXml/Dtd/DtdModel.cs")),
+    ("src/CoreXml/Dtd/InternalSubsetReader.cs", include_bytes!("../../../../src/CoreXml/Dtd/InternalSubsetReader.cs")),
+    ("src/CoreXml/Dtd/InternalSubsetReader.Attributes.cs", include_bytes!("../../../../src/CoreXml/Dtd/InternalSubsetReader.Attributes.cs")),
+    ("src/CoreXml/Dtd/InternalSubsetReader.Elements.cs", include_bytes!("../../../../src/CoreXml/Dtd/InternalSubsetReader.Elements.cs")),
+    ("src/CoreXml/Dtd/InternalSubsetReader.Entities.cs", include_bytes!("../../../../src/CoreXml/Dtd/InternalSubsetReader.Entities.cs")),
+    ("src/CoreXml/Dtd/InternalSubsetReader.Markup.cs", include_bytes!("../../../../src/CoreXml/Dtd/InternalSubsetReader.Markup.cs")),
+    ("src/CoreXml/Dtd/InternalSubsetReader.Notations.cs", include_bytes!("../../../../src/CoreXml/Dtd/InternalSubsetReader.Notations.cs")),
+    ("src/CoreXml/Internal/Reader/ParserContracts.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/ParserContracts.cs")),
+    ("src/CoreXml/Internal/Reader/ParserInput.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/ParserInput.cs")),
+    ("src/CoreXml/Internal/Reader/XmlStreamTextReader.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/XmlStreamTextReader.cs")),
+    ("src/CoreXml/Internal/Reader/PROVENANCE.md", include_bytes!("../../../../src/CoreXml/Internal/Reader/PROVENANCE.md")),
+    ("src/CoreXml/Internal/Reader/DOTNET-LICENSE.txt", include_bytes!("../../../../src/CoreXml/Internal/Reader/DOTNET-LICENSE.txt")),
+    ("src/CoreXml/Internal/Writer/CoreUtf8XmlWriter.cs", include_bytes!("../../../../src/CoreXml/Internal/Writer/CoreUtf8XmlWriter.cs")),
 ];
 
 pub fn package_inputs(root: &Path, configuration: &str) {
@@ -34,21 +34,21 @@ pub fn package_inputs(root: &Path, configuration: &str) {
         ("tools/stx-workflow/src/process.rs", include_bytes!("../../src/process.rs").as_slice()),
         ("tools/stx-workflow/fixtures/consumer.cs", include_bytes!("../../fixtures/consumer.cs").as_slice()),
         ("tools/stx-workflow/fixtures/invalid.cs", include_bytes!("../../fixtures/invalid.cs").as_slice()),
-        ("src/System.Text.Xml/System.Text.Xml.csproj", include_bytes!("../../../../src/System.Text.Xml/System.Text.Xml.csproj").as_slice()),
-        ("src/System.Text.Xml/README.md", b"fixture readme".as_slice()),
-        ("src/System.Text.Xml/XmlSerializer.cs", include_bytes!("../../../../src/System.Text.Xml/XmlSerializer.cs").as_slice()),
-        ("src/System.Text.Xml/Serialization/Attributes.cs", include_bytes!("../../../../src/System.Text.Xml/Serialization/Attributes.cs").as_slice()),
-        ("src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs", include_bytes!("../../../../src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs").as_slice()),
-        ("src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj", include_bytes!("../../../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj").as_slice()),
-        ("src/System.Text.Xml.SourceGeneration/README.md", b"fixture readme".as_slice()),
-        ("src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs", include_bytes!("../../../../src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs").as_slice()),
+        ("src/CoreXml/CoreXml.csproj", include_bytes!("../../../../src/CoreXml/CoreXml.csproj").as_slice()),
+        ("src/CoreXml/README.md", b"fixture readme".as_slice()),
+        ("src/CoreXml/XmlSerializer.cs", include_bytes!("../../../../src/CoreXml/XmlSerializer.cs").as_slice()),
+        ("src/CoreXml/Serialization/Attributes.cs", include_bytes!("../../../../src/CoreXml/Serialization/Attributes.cs").as_slice()),
+        ("src/CoreXml/Serialization/Metadata/XmlTypeInfo.cs", include_bytes!("../../../../src/CoreXml/Serialization/Metadata/XmlTypeInfo.cs").as_slice()),
+        ("src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj", include_bytes!("../../../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj").as_slice()),
+        ("src/CoreXml.SourceGeneration/README.md", b"fixture readme".as_slice()),
+        ("src/CoreXml.SourceGeneration/XmlSerializerGenerator.cs", include_bytes!("../../../../src/CoreXml.SourceGeneration/XmlSerializerGenerator.cs").as_slice()),
     ].into_iter().chain(LINKED_PACKAGE_INPUTS.iter().copied()) {
         let path = root.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
     }
-    for name in ["System.Text.Xml", "System.Text.Xml.SourceGeneration"] {
-        let tfms: &[&str] = if name == "System.Text.Xml" {
+    for name in ["CoreXml", "CoreXml.SourceGeneration"] {
+        let tfms: &[&str] = if name == "CoreXml" {
             &["net10.0", "net11.0"]
         } else {
             &["net10.0"]
@@ -61,9 +61,9 @@ pub fn package_inputs(root: &Path, configuration: &str) {
             fs::write(selected.join(format!("{name}.pdb")), format!("mock-PDB-{configuration}-{name}")).unwrap();
         }
     }
-    let bundled = root.join("src/System.Text.Xml.CodeFixes/bin").join(configuration).join("netstandard2.0");
+    let bundled = root.join("src/CoreXml.CodeFixes/bin").join(configuration).join("netstandard2.0");
     fs::create_dir_all(&bundled).unwrap();
-    for dll in ["System.Text.Xml.Analyzers.dll", "System.Text.Xml.CodeFixes.dll"] {
-        fs::write(bundled.join(dll), format!("{configuration}-System.Text.Xml")).unwrap();
+    for dll in ["CoreXml.Analyzers.dll", "CoreXml.CodeFixes.dll"] {
+        fs::write(bundled.join(dll), format!("{configuration}-CoreXml")).unwrap();
     }
 }

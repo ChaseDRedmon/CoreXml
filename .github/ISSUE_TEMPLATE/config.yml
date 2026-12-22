@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security Vulnerability
-    url: https://github.com/ChaseDRedmon/System.Text.Xml/security/advisories/new
+    url: https://github.com/ChaseDRedmon/CoreXml/security/advisories/new
     about: Please report security vulnerabilities privately via GitHub Security Advisories.

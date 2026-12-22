@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CoreXml.Cryptography.Legacy.Tests</RootNamespace>
+    <!-- Test assembly exercises quarantined Legacy providers explicitly; suppress CXML9004 only here. -->
+    <NoWarn>$(NoWarn);CXML9004</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreXml.Cryptography.Legacy/CoreXml.Cryptography.Legacy.csproj" />
+    <ProjectReference Include="../../src/CoreXml.CoreWCF.Security/CoreXml.CoreWCF.Security.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Saml2/CoreXml.Saml2.csproj" />
+    <!-- Test-only BCL interop oracle; NEVER referenced from shipping src/ assemblies. -->
+    <PackageReference Include="System.Security.Cryptography.Xml" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -1,8 +1,8 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text.Xml;
-using System.Text.Xml.Internal.Reader;
+using CoreXml;
+using CoreXml.Internal.Reader;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
 

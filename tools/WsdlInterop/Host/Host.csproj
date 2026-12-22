@@ -5,8 +5,8 @@
     <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj" />
-    <ProjectReference Include="../../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../../src/CoreXml.CoreWCF/CoreXml.CoreWCF.csproj" />
+    <ProjectReference Include="../../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <PackageReference Include="CoreWCF.Primitives" />
     <PackageReference Include="CoreWCF.Http" />
   </ItemGroup>

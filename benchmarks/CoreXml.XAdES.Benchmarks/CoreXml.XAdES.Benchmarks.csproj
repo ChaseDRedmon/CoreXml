@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>CoreXml.XAdES.Benchmarks</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreXml.Cryptography.XAdES/CoreXml.Cryptography.XAdES.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Packaging.Asic/CoreXml.Packaging.Asic.csproj" />
+    <PackageReference Include="System.Security.Cryptography.Xml" />
+  </ItemGroup>
+</Project>

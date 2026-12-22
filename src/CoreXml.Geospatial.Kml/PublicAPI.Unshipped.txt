@@ -1,0 +1,176 @@
+#nullable enable
+CoreXml.Geospatial.Kml.KmlConstants
+const CoreXml.Geospatial.Kml.KmlConstants.GxNamespaceUri = "http://www.google.com/kml/ext/2.2" -> string!
+const CoreXml.Geospatial.Kml.KmlConstants.Kml22NamespaceUri = "http://www.opengis.net/kml/2.2" -> string!
+const CoreXml.Geospatial.Kml.KmlConstants.MainKmlEntryPath = "doc.kml" -> string!
+const CoreXml.Geospatial.Kml.KmlConstants.MaxLatitude = 90 -> double
+const CoreXml.Geospatial.Kml.KmlConstants.MaxLongitude = 180 -> double
+const CoreXml.Geospatial.Kml.KmlConstants.MinLatitude = -90 -> double
+const CoreXml.Geospatial.Kml.KmlConstants.MinLongitude = -180 -> double
+~override CoreXml.Geospatial.Kml.KmlCoordinate.Equals(object obj) -> bool
+override CoreXml.Geospatial.Kml.KmlCoordinate.GetHashCode() -> int
+~override CoreXml.Geospatial.Kml.KmlCoordinate.ToString() -> string
+static CoreXml.Geospatial.Kml.KmlCoordinate.operator !=(CoreXml.Geospatial.Kml.KmlCoordinate left, CoreXml.Geospatial.Kml.KmlCoordinate right) -> bool
+static CoreXml.Geospatial.Kml.KmlCoordinate.operator ==(CoreXml.Geospatial.Kml.KmlCoordinate left, CoreXml.Geospatial.Kml.KmlCoordinate right) -> bool
+CoreXml.Geospatial.Kml.KmlContainer
+CoreXml.Geospatial.Kml.KmlContainer.Features.get -> System.Collections.Generic.IList<CoreXml.Geospatial.Kml.KmlFeature!>!
+CoreXml.Geospatial.Kml.KmlContainer.IsDocument.get -> bool
+CoreXml.Geospatial.Kml.KmlContainer.KmlContainer(bool isDocument) -> void
+CoreXml.Geospatial.Kml.KmlCoordinate
+CoreXml.Geospatial.Kml.KmlCoordinate.Altitude.get -> double?
+CoreXml.Geospatial.Kml.KmlCoordinate.Altitude.init -> void
+CoreXml.Geospatial.Kml.KmlCoordinate.Deconstruct(out double Longitude, out double Latitude, out double? Altitude) -> void
+CoreXml.Geospatial.Kml.KmlCoordinate.Equals(CoreXml.Geospatial.Kml.KmlCoordinate other) -> bool
+CoreXml.Geospatial.Kml.KmlCoordinate.KmlCoordinate() -> void
+CoreXml.Geospatial.Kml.KmlCoordinate.KmlCoordinate(double Longitude, double Latitude, double? Altitude = null) -> void
+CoreXml.Geospatial.Kml.KmlCoordinate.Latitude.get -> double
+CoreXml.Geospatial.Kml.KmlCoordinate.Latitude.init -> void
+CoreXml.Geospatial.Kml.KmlCoordinate.Longitude.get -> double
+CoreXml.Geospatial.Kml.KmlCoordinate.Longitude.init -> void
+CoreXml.Geospatial.Kml.KmlCoordinate.Validate() -> void
+CoreXml.Geospatial.Kml.KmlDataItem
+CoreXml.Geospatial.Kml.KmlDataItem.DisplayName.get -> string?
+CoreXml.Geospatial.Kml.KmlDataItem.DisplayName.set -> void
+CoreXml.Geospatial.Kml.KmlDataItem.KmlDataItem() -> void
+CoreXml.Geospatial.Kml.KmlDataItem.Name.get -> string!
+CoreXml.Geospatial.Kml.KmlDataItem.Name.set -> void
+CoreXml.Geospatial.Kml.KmlDataItem.Value.get -> string?
+CoreXml.Geospatial.Kml.KmlDataItem.Value.set -> void
+CoreXml.Geospatial.Kml.KmlDocument
+CoreXml.Geospatial.Kml.KmlDocument.Feature.get -> CoreXml.Geospatial.Kml.KmlFeature?
+CoreXml.Geospatial.Kml.KmlDocument.Feature.set -> void
+CoreXml.Geospatial.Kml.KmlDocument.Hint.get -> string?
+CoreXml.Geospatial.Kml.KmlDocument.Hint.set -> void
+CoreXml.Geospatial.Kml.KmlDocument.KmlDocument() -> void
+CoreXml.Geospatial.Kml.KmlException
+CoreXml.Geospatial.Kml.KmlException.FailureKind.get -> CoreXml.Geospatial.Kml.KmlFailureKind
+CoreXml.Geospatial.Kml.KmlException.KmlException(CoreXml.Geospatial.Kml.KmlFailureKind failureKind, string! message, string? uri = null, System.Exception? innerException = null) -> void
+CoreXml.Geospatial.Kml.KmlException.Uri.get -> string?
+CoreXml.Geospatial.Kml.KmlFailureKind
+CoreXml.Geospatial.Kml.KmlFailureKind.InvalidArchive = 5 -> CoreXml.Geospatial.Kml.KmlFailureKind
+CoreXml.Geospatial.Kml.KmlFailureKind.InvalidCoordinate = 3 -> CoreXml.Geospatial.Kml.KmlFailureKind
+CoreXml.Geospatial.Kml.KmlFailureKind.InvalidStructure = 2 -> CoreXml.Geospatial.Kml.KmlFailureKind
+CoreXml.Geospatial.Kml.KmlFailureKind.InvalidXml = 1 -> CoreXml.Geospatial.Kml.KmlFailureKind
+CoreXml.Geospatial.Kml.KmlFailureKind.LimitExceeded = 6 -> CoreXml.Geospatial.Kml.KmlFailureKind
+CoreXml.Geospatial.Kml.KmlFailureKind.NetworkLinkDenied = 4 -> CoreXml.Geospatial.Kml.KmlFailureKind
+CoreXml.Geospatial.Kml.KmlFeature
+CoreXml.Geospatial.Kml.KmlFeature.Description.get -> string?
+CoreXml.Geospatial.Kml.KmlFeature.Description.set -> void
+CoreXml.Geospatial.Kml.KmlFeature.ExtendedData.get -> System.Collections.Generic.IList<CoreXml.Geospatial.Kml.KmlDataItem!>!
+CoreXml.Geospatial.Kml.KmlFeature.Id.get -> string?
+CoreXml.Geospatial.Kml.KmlFeature.Id.set -> void
+CoreXml.Geospatial.Kml.KmlFeature.KmlFeature() -> void
+CoreXml.Geospatial.Kml.KmlFeature.Name.get -> string?
+CoreXml.Geospatial.Kml.KmlFeature.Name.set -> void
+CoreXml.Geospatial.Kml.KmlFeature.StyleUrl.get -> string?
+CoreXml.Geospatial.Kml.KmlFeature.StyleUrl.set -> void
+CoreXml.Geospatial.Kml.KmlFeature.Visibility.get -> bool?
+CoreXml.Geospatial.Kml.KmlFeature.Visibility.set -> void
+CoreXml.Geospatial.Kml.KmlGeometry
+CoreXml.Geospatial.Kml.KmlGeometry.AltitudeMode.get -> string?
+CoreXml.Geospatial.Kml.KmlGeometry.AltitudeMode.set -> void
+CoreXml.Geospatial.Kml.KmlGeometry.IsGxAltitudeMode.get -> bool
+CoreXml.Geospatial.Kml.KmlGeometry.IsGxAltitudeMode.set -> void
+CoreXml.Geospatial.Kml.KmlGeometry.KmlGeometry() -> void
+CoreXml.Geospatial.Kml.KmlGxTrack
+CoreXml.Geospatial.Kml.KmlGxTrack.Coordinates.get -> System.Collections.Generic.IList<CoreXml.Geospatial.Kml.KmlCoordinate>!
+CoreXml.Geospatial.Kml.KmlGxTrack.KmlGxTrack() -> void
+CoreXml.Geospatial.Kml.KmlGxTrack.When.get -> System.Collections.Generic.IList<string!>!
+CoreXml.Geospatial.Kml.KmlLinearRing
+CoreXml.Geospatial.Kml.KmlLinearRing.Coordinates.get -> System.Collections.Generic.IList<CoreXml.Geospatial.Kml.KmlCoordinate>!
+CoreXml.Geospatial.Kml.KmlLinearRing.KmlLinearRing() -> void
+CoreXml.Geospatial.Kml.KmlLineString
+CoreXml.Geospatial.Kml.KmlLineString.Coordinates.get -> System.Collections.Generic.IList<CoreXml.Geospatial.Kml.KmlCoordinate>!
+CoreXml.Geospatial.Kml.KmlLineString.KmlLineString() -> void
+CoreXml.Geospatial.Kml.KmlLineString.Tessellate.get -> bool?
+CoreXml.Geospatial.Kml.KmlLineString.Tessellate.set -> void
+CoreXml.Geospatial.Kml.KmlLinkPolicy
+CoreXml.Geospatial.Kml.KmlLinkPolicy.AllowExternalNetworkLinks.get -> bool
+static CoreXml.Geospatial.Kml.KmlLinkPolicy.DenyAll.get -> CoreXml.Geospatial.Kml.KmlLinkPolicy!
+CoreXml.Geospatial.Kml.KmlLinkPolicy.Evaluate(string? href, string? baseUri = null) -> CoreXml.Linking.XmlLinkUriDecision!
+CoreXml.Geospatial.Kml.KmlLinkPolicy.KmlLinkPolicy() -> void
+CoreXml.Geospatial.Kml.KmlLinkPolicy.KmlLinkPolicy(CoreXml.Linking.IXmlLinkResolver? resolver, bool allowExternalNetworkLinks = true, bool throwOnDenied = true) -> void
+CoreXml.Geospatial.Kml.KmlLinkPolicy.Resolver.get -> CoreXml.Linking.IXmlLinkResolver!
+CoreXml.Geospatial.Kml.KmlLinkPolicy.ThrowOnDenied.get -> bool
+CoreXml.Geospatial.Kml.KmlLinkPolicy.TryResolve(string! href, out CoreXml.Linking.XmlLinkResource? resource, string? baseUri = null) -> bool
+CoreXml.Geospatial.Kml.KmlMultiGeometry
+CoreXml.Geospatial.Kml.KmlMultiGeometry.Geometries.get -> System.Collections.Generic.IList<CoreXml.Geospatial.Kml.KmlGeometry!>!
+CoreXml.Geospatial.Kml.KmlMultiGeometry.KmlMultiGeometry() -> void
+CoreXml.Geospatial.Kml.KmlNetworkLink
+CoreXml.Geospatial.Kml.KmlNetworkLink.Href.get -> string?
+CoreXml.Geospatial.Kml.KmlNetworkLink.Href.set -> void
+CoreXml.Geospatial.Kml.KmlNetworkLink.KmlNetworkLink() -> void
+CoreXml.Geospatial.Kml.KmlNetworkLink.RefreshInterval.get -> double?
+CoreXml.Geospatial.Kml.KmlNetworkLink.RefreshInterval.set -> void
+CoreXml.Geospatial.Kml.KmlNetworkLink.RefreshMode.get -> string?
+CoreXml.Geospatial.Kml.KmlNetworkLink.RefreshMode.set -> void
+CoreXml.Geospatial.Kml.KmlOptions
+CoreXml.Geospatial.Kml.KmlOptions.BaseUri.get -> string?
+CoreXml.Geospatial.Kml.KmlOptions.BaseUri.set -> void
+static CoreXml.Geospatial.Kml.KmlOptions.Default.get -> CoreXml.Geospatial.Kml.KmlOptions!
+CoreXml.Geospatial.Kml.KmlOptions.KmlOptions() -> void
+CoreXml.Geospatial.Kml.KmlOptions.LinkPolicy.get -> CoreXml.Geospatial.Kml.KmlLinkPolicy!
+CoreXml.Geospatial.Kml.KmlOptions.LinkPolicy.set -> void
+CoreXml.Geospatial.Kml.KmlOptions.MaxAttributes.get -> int
+CoreXml.Geospatial.Kml.KmlOptions.MaxAttributes.set -> void
+CoreXml.Geospatial.Kml.KmlOptions.MaxCoordinates.get -> long
+CoreXml.Geospatial.Kml.KmlOptions.MaxCoordinates.set -> void
+CoreXml.Geospatial.Kml.KmlOptions.MaxDepth.get -> int
+CoreXml.Geospatial.Kml.KmlOptions.MaxDepth.set -> void
+CoreXml.Geospatial.Kml.KmlOptions.MaxDocumentBytes.get -> long
+CoreXml.Geospatial.Kml.KmlOptions.MaxDocumentBytes.set -> void
+CoreXml.Geospatial.Kml.KmlOptions.MaxFeatures.get -> long
+CoreXml.Geospatial.Kml.KmlOptions.MaxFeatures.set -> void
+CoreXml.Geospatial.Kml.KmlOptions.RequireKmlNamespace.get -> bool
+CoreXml.Geospatial.Kml.KmlOptions.RequireKmlNamespace.set -> void
+CoreXml.Geospatial.Kml.KmlPlacemark
+CoreXml.Geospatial.Kml.KmlPlacemark.Geometry.get -> CoreXml.Geospatial.Kml.KmlGeometry?
+CoreXml.Geospatial.Kml.KmlPlacemark.Geometry.set -> void
+CoreXml.Geospatial.Kml.KmlPlacemark.KmlPlacemark() -> void
+CoreXml.Geospatial.Kml.KmlPoint
+CoreXml.Geospatial.Kml.KmlPoint.Coordinate.get -> CoreXml.Geospatial.Kml.KmlCoordinate
+CoreXml.Geospatial.Kml.KmlPoint.Coordinate.set -> void
+CoreXml.Geospatial.Kml.KmlPoint.KmlPoint() -> void
+CoreXml.Geospatial.Kml.KmlPolygon
+CoreXml.Geospatial.Kml.KmlPolygon.InnerBoundaries.get -> System.Collections.Generic.IList<CoreXml.Geospatial.Kml.KmlLinearRing!>!
+CoreXml.Geospatial.Kml.KmlPolygon.KmlPolygon() -> void
+CoreXml.Geospatial.Kml.KmlPolygon.OuterBoundary.get -> CoreXml.Geospatial.Kml.KmlLinearRing?
+CoreXml.Geospatial.Kml.KmlPolygon.OuterBoundary.set -> void
+CoreXml.Geospatial.Kml.KmlReader
+CoreXml.Geospatial.Kml.KmlReader.Dispose() -> void
+CoreXml.Geospatial.Kml.KmlReader.KmlReader(System.IO.Stream! utf8Xml, CoreXml.Geospatial.Kml.KmlOptions? options = null, bool leaveOpen = false) -> void
+static CoreXml.Geospatial.Kml.KmlReader.Read(System.IO.Stream! utf8Xml, CoreXml.Geospatial.Kml.KmlOptions? options = null, bool leaveOpen = false) -> CoreXml.Geospatial.Kml.KmlDocument!
+static CoreXml.Geospatial.Kml.KmlReader.Read(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Geospatial.Kml.KmlOptions? options = null) -> CoreXml.Geospatial.Kml.KmlDocument!
+static CoreXml.Geospatial.Kml.KmlReader.Read(string! xml, CoreXml.Geospatial.Kml.KmlOptions? options = null) -> CoreXml.Geospatial.Kml.KmlDocument!
+CoreXml.Geospatial.Kml.KmlReader.ReadDocument() -> CoreXml.Geospatial.Kml.KmlDocument!
+CoreXml.Geospatial.Kml.KmlWriter
+CoreXml.Geospatial.Kml.KmlWriter.Dispose() -> void
+CoreXml.Geospatial.Kml.KmlWriter.WriteDocument(CoreXml.Geospatial.Kml.KmlDocument! document) -> void
+CoreXml.Geospatial.Kml.KmlWriter.KmlWriter(System.Buffers.IBufferWriter<byte>! destination, CoreXml.Geospatial.Kml.KmlOptions? options = null) -> void
+CoreXml.Geospatial.Kml.KmlWriter.KmlWriter(System.IO.Stream! destination, CoreXml.Geospatial.Kml.KmlOptions? options = null, bool leaveOpen = false) -> void
+static CoreXml.Geospatial.Kml.KmlWriter.Write(System.IO.Stream! destination, CoreXml.Geospatial.Kml.KmlDocument! document, CoreXml.Geospatial.Kml.KmlOptions? options = null, bool leaveOpen = false) -> void
+static CoreXml.Geospatial.Kml.KmlWriter.WriteToUtf8Bytes(CoreXml.Geospatial.Kml.KmlDocument! document, CoreXml.Geospatial.Kml.KmlOptions? options = null) -> byte[]!
+CoreXml.Geospatial.Kml.KmzPackageOptions
+CoreXml.Geospatial.Kml.KmzPackageOptions.AllowFallbackRootKml.get -> bool
+CoreXml.Geospatial.Kml.KmzPackageOptions.AllowFallbackRootKml.set -> void
+static CoreXml.Geospatial.Kml.KmzPackageOptions.Default.get -> CoreXml.Geospatial.Kml.KmzPackageOptions!
+CoreXml.Geospatial.Kml.KmzPackageOptions.KmlOptions.get -> CoreXml.Geospatial.Kml.KmlOptions!
+CoreXml.Geospatial.Kml.KmzPackageOptions.KmlOptions.set -> void
+CoreXml.Geospatial.Kml.KmzPackageOptions.KmzPackageOptions() -> void
+CoreXml.Geospatial.Kml.KmzPackageOptions.ZipLimits.get -> CoreXml.Packaging.Zip.XmlZipPackageLimits!
+CoreXml.Geospatial.Kml.KmzPackageOptions.ZipLimits.set -> void
+CoreXml.Geospatial.Kml.KmzPackageReader
+CoreXml.Geospatial.Kml.KmzPackageReader.Dispose() -> void
+CoreXml.Geospatial.Kml.KmzPackageReader.MainKmlEntryPath.get -> string!
+static CoreXml.Geospatial.Kml.KmzPackageReader.Open(System.IO.Stream! stream, CoreXml.Geospatial.Kml.KmzPackageOptions? options = null, bool leaveOpen = false) -> CoreXml.Geospatial.Kml.KmzPackageReader!
+CoreXml.Geospatial.Kml.KmzPackageReader.OpenMainKmlReader() -> CoreXml.Geospatial.Kml.KmlReader!
+CoreXml.Geospatial.Kml.KmzPackageReader.PackageReader.get -> CoreXml.Packaging.Zip.XmlZipPackageReader!
+CoreXml.Geospatial.Kml.KmzPackageReader.ReadMainKml() -> CoreXml.Geospatial.Kml.KmlDocument!
+CoreXml.Geospatial.Kml.KmzPackageReader.TryReadResourceBytes(string! normalizedPath) -> byte[]?
+CoreXml.Geospatial.Kml.KmzPackageWriter
+static CoreXml.Geospatial.Kml.KmzPackageWriter.Create(System.IO.Stream! stream, CoreXml.Geospatial.Kml.KmzPackageOptions? options = null, bool leaveOpen = false) -> CoreXml.Geospatial.Kml.KmzPackageWriter!
+CoreXml.Geospatial.Kml.KmzPackageWriter.Dispose() -> void
+CoreXml.Geospatial.Kml.KmzPackageWriter.Finish() -> void
+CoreXml.Geospatial.Kml.KmzPackageWriter.AddResource(string! entryPath, System.ReadOnlySpan<byte> content, System.IO.Compression.CompressionLevel compressionLevel = System.IO.Compression.CompressionLevel.Fastest) -> void
+CoreXml.Geospatial.Kml.KmzPackageWriter.WriteMainKml(CoreXml.Geospatial.Kml.KmlDocument! document, System.IO.Compression.CompressionLevel compressionLevel = System.IO.Compression.CompressionLevel.Fastest) -> void
+CoreXml.Geospatial.Kml.KmzPackageWriter.WriteMainKmlBytes(System.ReadOnlySpan<byte> utf8Kml, System.IO.Compression.CompressionLevel compressionLevel = System.IO.Compression.CompressionLevel.Fastest) -> void

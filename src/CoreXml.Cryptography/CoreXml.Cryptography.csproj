@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Optional bounded XML cryptography profiles, trust policy, resource limits, and verified-content contracts for CoreXml on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;cryptography;xmldsig;xmlenc;c14n;exc-c14n;aes-gcm;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.XPath/CoreXml.XPath.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CoreXml.Cryptography.Tests" />
+    <InternalsVisibleTo Include="CoreXml.Benchmarks" />
+  </ItemGroup>
+</Project>

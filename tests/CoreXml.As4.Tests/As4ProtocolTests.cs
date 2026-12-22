@@ -1,0 +1,421 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using CoreXml.As4;
+using CoreXml.Cryptography;
+using Xunit;
+
+namespace CoreXml.As4.Tests;
+
+public sealed class As4ProtocolTests
+{
+    [Fact]
+    public async Task EDelivery115_OneWayPush_RsaSha256_RoundTrip_With_SignedNrrReceipt()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using RSA senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = As4TestFixtures.CreateRsaCert("CN=sender.example.invalid", senderRsa, now);
+        using RSA receiverRsa = RSA.Create(2048);
+        using X509Certificate2 receiverCert = As4TestFixtures.CreateRsaCert("CN=receiver.example.invalid", receiverRsa, now);
+
+        As4PMode pMode = As4PMode.CreateEDelivery115(compressionEnabled: false);
+        byte[] payload = Encoding.UTF8.GetBytes("<Order xmlns=\"urn:example:order\"><Id>ORD-100</Id></Order>");
+        byte[] body = "<Meta xmlns=\"urn:example:meta\"><Note>hi</Note></Meta>"u8.ToArray();
+
+        using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = As4TestFixtures.CreateUserMessaging("push-1@tx.example.invalid", timestamp: now),
+            PMode = pMode,
+            BodyInnerXmlUtf8 = body,
+            Attachments = [new As4AttachmentInput("doc-1@tx.example.invalid", "application/xml", payload)],
+            SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+            EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(receiverCert, "rx-rsa"),
+            TimeProvider = clock,
+        });
+
+        byte[] wire = await sent.ToWireBytesAsync();
+        Assert.DoesNotContain("ORD-100", Encoding.UTF8.GetString(wire), StringComparison.Ordinal);
+
+        var replay = new BoundedAs4ReplayCache();
+        using var wireStream = new NonSeekableStream(wire);
+        using As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
+            wireStream,
+            sent.ContentTypeHeader,
+            new As4ValidationOptions
+            {
+                PMode = pMode,
+                TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+                RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-rsa"),
+                ReplayCache = replay,
+                TimeProvider = clock,
+            });
+
+        Assert.True(received.WasSigned);
+        Assert.True(received.WasEncrypted);
+        Assert.Single(received.Attachments);
+        Assert.Equal(payload, received.Attachments[0].ToArray());
+        Assert.Equal(4, received.VerifiedReferences.Count); // Messaging + Body + Timestamp + cid:
+
+        // Pre-canceled token cancels immediately before signing receipt.
+        using var canceledCts = new CancellationTokenSource();
+        await canceledCts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await As4ReceiptBuilder.BuildReceiptSoapAsync(
+                received,
+                "rcpt-cancel@rx.example.invalid",
+                pMode,
+                signingCredentials: XmlSigningCredentials.FromCertificate(receiverCert),
+                timeProvider: clock,
+                cancellationToken: canceledCts.Token));
+
+        // Build and verify signed NRR receipt.
+        byte[] receiptSoap = await As4ReceiptBuilder.BuildReceiptSoapAsync(
+            received,
+            "rcpt-1@rx.example.invalid",
+            pMode,
+            signingCredentials: XmlSigningCredentials.FromCertificate(receiverCert),
+            timeProvider: clock);
+
+        using As4ValidatedMessage validatedReceipt = await As4MessageValidator.ValidateEnvelopeAsync(
+            receiptSoap,
+            new As4ValidationOptions
+            {
+                PMode = pMode,
+                TrustPolicy = new PinnedCertificateTrustPolicy([receiverCert], timeProvider: clock),
+                TimeProvider = clock,
+            });
+
+        As4ReceiptBuilder.VerifyReceiptMatchesReferences(
+            validatedReceipt.Messaging.SignalMessage!,
+            "push-1@tx.example.invalid",
+            received.VerifiedReferences);
+    }
+
+    [Fact]
+    public async Task EDelivery115_RsaPss_Aes128Gcm_GzipCompressed_EnforcesAs4Section31Order()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using RSA senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = As4TestFixtures.CreateRsaCert("CN=pss-sender.example.invalid", senderRsa, now);
+        using RSA receiverRsa = RSA.Create(2048);
+        using X509Certificate2 receiverCert = As4TestFixtures.CreateRsaCert("CN=pss-rx.example.invalid", receiverRsa, now);
+
+        var pMode = new As4PMode(
+            "edelivery-1.15-pss",
+            As4Mep.OneWayPush,
+            As4SecurityProfile.EDelivery115,
+            XmlSignatureAlgorithm.RsaPssSha256,
+            XmlDigestAlgorithm.Sha256,
+            XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+            XmlContentEncryptionAlgorithm.Aes128Gcm,
+            XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256)
+        {
+            CompressionEnabled = true,
+        };
+
+        byte[] payload = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("<Item>compressible-as4-payload</Item>", 1000)));
+        byte[] expectedUncompressedDigest = SHA256.HashData(payload);
+
+        using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = As4TestFixtures.CreateUserMessaging("pss-gz-1@tx.example.invalid", timestamp: now),
+            PMode = pMode,
+            Attachments = [new As4AttachmentInput("gz-1@tx.example.invalid", "application/xml", payload, compress: true)],
+            SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+            EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(receiverCert, "rx-pss"),
+            TimeProvider = clock,
+        });
+
+        byte[] wire = await sent.ToWireBytesAsync();
+        Assert.True(wire.Length < payload.Length); // Proves compression occurred before encryption.
+
+        using var wireStream = new MemoryStream(wire);
+        using As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
+            wireStream,
+            sent.ContentTypeHeader,
+            new As4ValidationOptions
+            {
+                PMode = pMode,
+                TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+                RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-pss"),
+                TimeProvider = clock,
+            });
+
+        As4VerifiedAttachment att = Assert.Single(received.Attachments);
+        Assert.True(att.WasCompressed);
+        Assert.True(att.WasEncrypted);
+        Assert.Equal("application/xml", att.ContentType);
+        Assert.Equal(payload, att.ToArray());
+
+        // Digest inside ds:Reference MUST match UNCOMPRESSED payload bytes (AS4 §3.1)!
+        EbMs3NonRepudiationReference cidRef = Assert.Single(received.VerifiedReferences, r => string.Equals(r.Uri, "cid:gz-1@tx.example.invalid", StringComparison.Ordinal));
+        Assert.Equal(expectedUncompressedDigest, Convert.FromBase64String(cidRef.DigestValueBase64));
+    }
+
+    [Fact]
+    public async Task EDelivery20_EcdsaP256_EcdhEsHkdf_Aes128And256Gcm_RoundTrip()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using ECDsa senderEc = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using X509Certificate2 senderCert = As4TestFixtures.CreateEcCert("CN=ec-sender.example.invalid", senderEc, now);
+        using ECDiffieHellman rxEcdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+
+        foreach (var (encAlg, kmAlg) in new[]
+        {
+            (XmlContentEncryptionAlgorithm.Aes256Gcm, XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap),
+            (XmlContentEncryptionAlgorithm.Aes128Gcm, XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap),
+        })
+        {
+            var pMode = new As4PMode(
+                $"v2-{encAlg}",
+                As4Mep.OneWayPush,
+                As4SecurityProfile.EDelivery20,
+                XmlSignatureAlgorithm.EcdsaSha256,
+                XmlDigestAlgorithm.Sha256,
+                XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+                encAlg,
+                kmAlg)
+            {
+                CompressionEnabled = true,
+            };
+
+            byte[] payload = Encoding.UTF8.GetBytes($"<V2Payload alg=\"{encAlg}\">{new string('Z', 2048)}</V2Payload>");
+            using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+            {
+                Messaging = As4TestFixtures.CreateUserMessaging($"v2-{encAlg}@tx.example.invalid", timestamp: now),
+                PMode = pMode,
+                Attachments = [new As4AttachmentInput("v2-att@tx.example.invalid", "application/xml", payload)],
+                SigningCredentials = XmlSigningCredentials.FromEcdsa(senderEc, senderCert),
+                EncryptionRecipient = XmlEncryptionRecipient.FromEcdhPublicKey(rxEcdh, "rx-ecdh"),
+                TimeProvider = clock,
+            });
+
+            byte[] wire = await sent.ToWireBytesAsync();
+            using var ms = new MemoryStream(wire);
+            using As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
+                ms,
+                sent.ContentTypeHeader,
+                new As4ValidationOptions
+                {
+                    PMode = pMode,
+                    TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+                    KeyAgreementDecryptionKeyResolver = StaticEcdhDecryptionKeyResolver.FromEcdh(rxEcdh, "rx-ecdh"),
+                    TimeProvider = clock,
+                });
+
+            Assert.Equal(payload, received.Attachments[0].ToArray());
+        }
+    }
+
+    [Fact]
+    public async Task OneWayPull_And_TwoWayMeps_RoundTrip()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using RSA senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = As4TestFixtures.CreateRsaCert("CN=mep-a.example.invalid", senderRsa, now);
+        using RSA receiverRsa = RSA.Create(2048);
+        using X509Certificate2 receiverCert = As4TestFixtures.CreateRsaCert("CN=mep-b.example.invalid", receiverRsa, now);
+
+        // One-Way Pull: PullRequest signal + pulled UserMessage.
+        As4PMode pullMode = As4PMode.CreateEDelivery115("pull-mode", As4Mep.OneWayPull);
+        var pullSignal = new EbMs3Messaging(SignalMessage: new EbMs3SignalMessage(
+            new EbMs3MessageInfo(now, "pull-req-1@b.example.invalid"),
+            PullRequest: new EbMs3PullRequest(As4Namespaces.DefaultMpc)));
+        using As4ProtectedMessage sentPull = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = pullSignal,
+            PMode = pullMode,
+            SigningCredentials = XmlSigningCredentials.FromCertificate(receiverCert),
+            TimeProvider = clock,
+        });
+        using As4ValidatedMessage valPull = await As4MessageValidator.ValidateEnvelopeAsync(
+            sentPull.SoapEnvelopeUtf8,
+            new As4ValidationOptions { PMode = pullMode, TrustPolicy = new PinnedCertificateTrustPolicy([receiverCert], timeProvider: clock), TimeProvider = clock });
+        Assert.Equal(As4Namespaces.DefaultMpc, valPull.Messaging.SignalMessage!.PullRequest!.Mpc);
+
+        // Two-Way Sync & Async.
+        foreach (As4Mep mep in new[] { As4Mep.TwoWaySync, As4Mep.TwoWayAsync })
+        {
+            As4PMode mode = As4PMode.CreateEDelivery115($"mep-{mep}", mep);
+            using As4ProtectedMessage req = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+            {
+                Messaging = As4TestFixtures.CreateUserMessaging($"req-{mep}@a.example.invalid", timestamp: now),
+                PMode = mode,
+                BodyInnerXmlUtf8 = "<Query/>"u8.ToArray(),
+                SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                TimeProvider = clock,
+            });
+            using As4ValidatedMessage valReq = await As4MessageValidator.ValidateEnvelopeAsync(
+                req.SoapEnvelopeUtf8,
+                new As4ValidationOptions { PMode = mode, TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock), TimeProvider = clock });
+
+            using As4ProtectedMessage resp = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+            {
+                Messaging = As4TestFixtures.CreateUserMessaging($"resp-{mep}@b.example.invalid", refToMessageId: $"req-{mep}@a.example.invalid", timestamp: now),
+                PMode = mode,
+                BodyInnerXmlUtf8 = "<Answer/>"u8.ToArray(),
+                SigningCredentials = XmlSigningCredentials.FromCertificate(receiverCert),
+                TimeProvider = clock,
+            });
+            using As4ValidatedMessage valResp = await As4MessageValidator.ValidateEnvelopeAsync(
+                resp.SoapEnvelopeUtf8,
+                new As4ValidationOptions { PMode = mode, TrustPolicy = new PinnedCertificateTrustPolicy([receiverCert], timeProvider: clock), TimeProvider = clock });
+
+            Assert.Equal($"req-{mep}@a.example.invalid", valResp.Messaging.UserMessage!.MessageInfo.RefToMessageId);
+        }
+    }
+
+    [Fact]
+    public async Task OutOfOrder_NonSeekable_SwA_Streaming_And_BoundedDiskSpill_CleansUp()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using RSA senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = As4TestFixtures.CreateRsaCert("CN=ooo-tx.example.invalid", senderRsa, now);
+        using RSA receiverRsa = RSA.Create(2048);
+        using X509Certificate2 receiverCert = As4TestFixtures.CreateRsaCert("CN=ooo-rx.example.invalid", receiverRsa, now);
+
+        var limits = new As4Limits { InMemoryThresholdBytes = 1024 }; // Force spill for 64 KiB payload
+        As4PMode pMode = As4PMode.CreateEDelivery115("spill-mode", compressionEnabled: false, limits: limits);
+        byte[] payload = RandomNumberGenerator.GetBytes(64 * 1024);
+
+        using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = As4TestFixtures.CreateUserMessaging("ooo-1@tx.example.invalid", timestamp: now),
+            PMode = pMode,
+            Attachments = [new As4AttachmentInput("att-ooo@tx.example.invalid", "application/octet-stream", payload)],
+            SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+            EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(receiverCert, "rx-ooo"),
+            TimeProvider = clock,
+        });
+        Assert.True(sent.HasDiskSpilledAttachment);
+
+        // Manually assemble an OUT-OF-ORDER SwA package where the attachment part arrives BEFORE the SOAP root part!
+        byte[] wire = await sent.ToWireBytesAsync();
+        string boundary = sent.Boundary;
+        string sep = $"--{boundary}\r\n";
+        byte[] sepBytes = Encoding.ASCII.GetBytes(sep);
+        int firstPartStart = wire.AsSpan().IndexOf(sepBytes);
+        int secondPartStart = firstPartStart + sepBytes.Length + wire.AsSpan(firstPartStart + sepBytes.Length).IndexOf(sepBytes);
+        int closingIdx = wire.AsSpan().IndexOf(Encoding.ASCII.GetBytes($"\r\n--{boundary}--"));
+        byte[] soapPart = wire[firstPartStart..secondPartStart];
+        byte[] attPart = wire[secondPartStart..closingIdx];
+
+        using var reorderedMs = new MemoryStream();
+        reorderedMs.Write(attPart);
+        reorderedMs.Write("\r\n"u8);
+        reorderedMs.Write(soapPart);
+        reorderedMs.Write(Encoding.ASCII.GetBytes($"--{boundary}--\r\n"));
+        byte[] reorderedWire = reorderedMs.ToArray();
+
+        string? spillPath;
+        using (var nonSeekable = new NonSeekableStream(reorderedWire, maxReadChunk: 1024))
+        using (As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
+            nonSeekable,
+            sent.ContentTypeHeader,
+            new As4ValidationOptions
+            {
+                PMode = pMode,
+                TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+                RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-ooo"),
+                TimeProvider = clock,
+            }))
+        {
+            As4VerifiedAttachment att = Assert.Single(received.Attachments);
+            Assert.True(att.IsSpilledToDisk);
+            spillPath = att.SpillFilePath;
+            Assert.NotNull(spillPath);
+            Assert.True(File.Exists(spillPath));
+            Assert.Equal(payload, att.ToArray());
+        }
+
+        // Spill file MUST be deleted deterministically on Dispose()!
+        Assert.False(File.Exists(spillPath));
+    }
+
+    [Fact]
+    public async Task EDelivery20_Ed25519_X25519_FailClosedByDefault_And_WorkWithCustomProviders()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using ECDsa certKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using X509Certificate2 cert = As4TestFixtures.CreateEcCert("CN=curve25519.example.invalid", certKey, now);
+        using ECDiffieHellman dummyEcdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+
+        var pMode = new As4PMode(
+            "curve25519-mode",
+            As4Mep.OneWayPush,
+            As4SecurityProfile.EDelivery20Curve25519);
+        byte[] payload = Encoding.UTF8.GetBytes("<Curve25519Test/>");
+
+        var edProvider = new TestEd25519SignatureProvider(RandomNumberGenerator.GetBytes(32));
+        var xProvider = new TestX25519KeyAgreementProvider();
+
+        // 1. Without custom providers -> MUST fail closed with UnsupportedProvider!
+        As4Exception sendEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+            await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+            {
+                Messaging = As4TestFixtures.CreateUserMessaging("c25519-fail@tx.example.invalid", timestamp: now),
+                PMode = pMode,
+                Attachments = [new As4AttachmentInput("c-att@tx.example.invalid", "application/xml", payload)],
+                SigningCredentials = XmlSigningCredentials.FromEcdsa(certKey, cert),
+                EncryptionRecipient = XmlEncryptionRecipient.FromEcdhPublicKey(dummyEcdh, "rx-x25519"),
+                TimeProvider = clock,
+            }));
+        Assert.Equal(As4FailureKind.UnsupportedProvider, sendEx.FailureKind);
+
+        // 2. With pluggable custom providers -> succeeds end-to-end!
+        using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = As4TestFixtures.CreateUserMessaging("c25519-ok@tx.example.invalid", timestamp: now),
+            PMode = pMode,
+            Attachments = [new As4AttachmentInput("c-att@tx.example.invalid", "application/xml", payload)],
+            SigningCredentials = XmlSigningCredentials.FromCustomProvider(edProvider, cert),
+            EncryptionRecipient = XmlEncryptionRecipient.FromEcdhPublicKey(dummyEcdh, "rx-x25519"),
+            CustomSignatureProvider = edProvider,
+            KeyAgreementProvider = xProvider,
+            TimeProvider = clock,
+        });
+
+        byte[] wire = await sent.ToWireBytesAsync();
+
+        // 3. Receive without custom providers -> MUST fail closed with UnsupportedProvider!
+        using (var noProviderStream = new MemoryStream(wire))
+        {
+            As4Exception recvEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+                await As4MessageValidator.ValidateAsync(
+                    noProviderStream,
+                    sent.ContentTypeHeader,
+                    new As4ValidationOptions
+                    {
+                        PMode = pMode,
+                        TrustPolicy = new PinnedCertificateTrustPolicy([cert], timeProvider: clock),
+                        KeyAgreementDecryptionKeyResolver = new DummyKeyAgreementResolver(dummyEcdh),
+                        TimeProvider = clock,
+                    }));
+            Assert.Equal(As4FailureKind.UnsupportedProvider, recvEx.FailureKind);
+        }
+
+        // 4. Receive WITH custom providers -> verifies cleanly!
+        using (var okStream = new MemoryStream(wire))
+        using (As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
+            okStream,
+            sent.ContentTypeHeader,
+            new As4ValidationOptions
+            {
+                PMode = pMode,
+                TrustPolicy = new TestEd25519TrustPolicy(cert),
+                KeyAgreementDecryptionKeyResolver = new DummyKeyAgreementResolver(dummyEcdh),
+                CustomSignatureProvider = edProvider,
+                KeyAgreementProvider = xProvider,
+                TimeProvider = clock,
+            }))
+        {
+            Assert.Equal(payload, received.Attachments[0].ToArray());
+        }
+    }
+}

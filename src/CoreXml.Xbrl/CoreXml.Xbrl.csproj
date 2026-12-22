@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>NativeAOT-compatible XBRL 2.1, Taxonomy Package 1.0, catalog-only DTS loading, XBRL Dimensions 1.0, Inline XBRL 1.1, OIM 1.0 xBRL-JSON/xBRL-CSV, and XPath 2.0 Formula/Table Linkbase companion for CoreXml on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;xbrl;ixbrl;oim;xdt;taxonomy;financial;reporting;aot;performance</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj" />
+    <ProjectReference Include="../CoreXml.Catalogs/CoreXml.Catalogs.csproj" />
+    <ProjectReference Include="../CoreXml.Linking/CoreXml.Linking.csproj" />
+    <ProjectReference Include="../CoreXml.Json/CoreXml.Json.csproj" />
+    <ProjectReference Include="../CoreXml.Schema/CoreXml.Schema.csproj" />
+    <ProjectReference Include="../CoreXml.XPath2/CoreXml.XPath2.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

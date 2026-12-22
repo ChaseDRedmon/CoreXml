@@ -1,0 +1,283 @@
+using System.Text;
+using CoreXml;
+using Xunit;
+using static CoreXml.Tests.P3InternalDtdValidationTests;
+
+namespace CoreXml.Tests;
+
+public sealed class PositiveNCNameDeliveryTests
+{
+    // Literal intervals extracted from the dated W3C productions, not the library classifier.
+    // Fourth [4], [5], [84]–[89] (2006-08-16, edited 2006-09-29):
+    // a520bc8c34a6ae9a6b9f80440f0edc5d017c8562f6ec259d3888f2a2a3520021
+    // Fifth [4], [4a] (2008-11-26):
+    // f58a4b9e1e5b8bac13fb55c4e5c7c8c5e2c176aa45ee68e2f1ab2498511927ec
+    // Namespaces Third (2009-12-08): NCName excludes colon from the selected XML Name grammar.
+    // b4a649e5fdab9852d68eca21442481599164949bcdee5549f2ec7e38fb3cd3a8
+    // Exact retained normative RHS extraction SHA-256:
+    // 8a806da7270b461cb42229d147ba31d2abd401e6f67cf0d49381c9dd8641c54b
+    private static readonly (int First, int Last)[] BaseChar =
+    [
+        (0x41, 0x5A), (0x61, 0x7A), (0xC0, 0xD6), (0xD8, 0xF6),
+        (0xF8, 0xFF), (0x100, 0x131), (0x134, 0x13E), (0x141, 0x148),
+        (0x14A, 0x17E), (0x180, 0x1C3), (0x1CD, 0x1F0), (0x1F4, 0x1F5),
+        (0x1FA, 0x217), (0x250, 0x2A8), (0x2BB, 0x2C1), (0x386, 0x386),
+        (0x388, 0x38A), (0x38C, 0x38C), (0x38E, 0x3A1), (0x3A3, 0x3CE),
+        (0x3D0, 0x3D6), (0x3DA, 0x3DA), (0x3DC, 0x3DC), (0x3DE, 0x3DE),
+        (0x3E0, 0x3E0), (0x3E2, 0x3F3), (0x401, 0x40C), (0x40E, 0x44F),
+        (0x451, 0x45C), (0x45E, 0x481), (0x490, 0x4C4), (0x4C7, 0x4C8),
+        (0x4CB, 0x4CC), (0x4D0, 0x4EB), (0x4EE, 0x4F5), (0x4F8, 0x4F9),
+        (0x531, 0x556), (0x559, 0x559), (0x561, 0x586), (0x5D0, 0x5EA),
+        (0x5F0, 0x5F2), (0x621, 0x63A), (0x641, 0x64A), (0x671, 0x6B7),
+        (0x6BA, 0x6BE), (0x6C0, 0x6CE), (0x6D0, 0x6D3), (0x6D5, 0x6D5),
+        (0x6E5, 0x6E6), (0x905, 0x939), (0x93D, 0x93D), (0x958, 0x961),
+        (0x985, 0x98C), (0x98F, 0x990), (0x993, 0x9A8), (0x9AA, 0x9B0),
+        (0x9B2, 0x9B2), (0x9B6, 0x9B9), (0x9DC, 0x9DD), (0x9DF, 0x9E1),
+        (0x9F0, 0x9F1), (0xA05, 0xA0A), (0xA0F, 0xA10), (0xA13, 0xA28),
+        (0xA2A, 0xA30), (0xA32, 0xA33), (0xA35, 0xA36), (0xA38, 0xA39),
+        (0xA59, 0xA5C), (0xA5E, 0xA5E), (0xA72, 0xA74), (0xA85, 0xA8B),
+        (0xA8D, 0xA8D), (0xA8F, 0xA91), (0xA93, 0xAA8), (0xAAA, 0xAB0),
+        (0xAB2, 0xAB3), (0xAB5, 0xAB9), (0xABD, 0xABD), (0xAE0, 0xAE0),
+        (0xB05, 0xB0C), (0xB0F, 0xB10), (0xB13, 0xB28), (0xB2A, 0xB30),
+        (0xB32, 0xB33), (0xB36, 0xB39), (0xB3D, 0xB3D), (0xB5C, 0xB5D),
+        (0xB5F, 0xB61), (0xB85, 0xB8A), (0xB8E, 0xB90), (0xB92, 0xB95),
+        (0xB99, 0xB9A), (0xB9C, 0xB9C), (0xB9E, 0xB9F), (0xBA3, 0xBA4),
+        (0xBA8, 0xBAA), (0xBAE, 0xBB5), (0xBB7, 0xBB9), (0xC05, 0xC0C),
+        (0xC0E, 0xC10), (0xC12, 0xC28), (0xC2A, 0xC33), (0xC35, 0xC39),
+        (0xC60, 0xC61), (0xC85, 0xC8C), (0xC8E, 0xC90), (0xC92, 0xCA8),
+        (0xCAA, 0xCB3), (0xCB5, 0xCB9), (0xCDE, 0xCDE), (0xCE0, 0xCE1),
+        (0xD05, 0xD0C), (0xD0E, 0xD10), (0xD12, 0xD28), (0xD2A, 0xD39),
+        (0xD60, 0xD61), (0xE01, 0xE2E), (0xE30, 0xE30), (0xE32, 0xE33),
+        (0xE40, 0xE45), (0xE81, 0xE82), (0xE84, 0xE84), (0xE87, 0xE88),
+        (0xE8A, 0xE8A), (0xE8D, 0xE8D), (0xE94, 0xE97), (0xE99, 0xE9F),
+        (0xEA1, 0xEA3), (0xEA5, 0xEA5), (0xEA7, 0xEA7), (0xEAA, 0xEAB),
+        (0xEAD, 0xEAE), (0xEB0, 0xEB0), (0xEB2, 0xEB3), (0xEBD, 0xEBD),
+        (0xEC0, 0xEC4), (0xF40, 0xF47), (0xF49, 0xF69), (0x10A0, 0x10C5),
+        (0x10D0, 0x10F6), (0x1100, 0x1100), (0x1102, 0x1103), (0x1105, 0x1107),
+        (0x1109, 0x1109), (0x110B, 0x110C), (0x110E, 0x1112), (0x113C, 0x113C),
+        (0x113E, 0x113E), (0x1140, 0x1140), (0x114C, 0x114C), (0x114E, 0x114E),
+        (0x1150, 0x1150), (0x1154, 0x1155), (0x1159, 0x1159), (0x115F, 0x1161),
+        (0x1163, 0x1163), (0x1165, 0x1165), (0x1167, 0x1167), (0x1169, 0x1169),
+        (0x116D, 0x116E), (0x1172, 0x1173), (0x1175, 0x1175), (0x119E, 0x119E),
+        (0x11A8, 0x11A8), (0x11AB, 0x11AB), (0x11AE, 0x11AF), (0x11B7, 0x11B8),
+        (0x11BA, 0x11BA), (0x11BC, 0x11C2), (0x11EB, 0x11EB), (0x11F0, 0x11F0),
+        (0x11F9, 0x11F9), (0x1E00, 0x1E9B), (0x1EA0, 0x1EF9), (0x1F00, 0x1F15),
+        (0x1F18, 0x1F1D), (0x1F20, 0x1F45), (0x1F48, 0x1F4D), (0x1F50, 0x1F57),
+        (0x1F59, 0x1F59), (0x1F5B, 0x1F5B), (0x1F5D, 0x1F5D), (0x1F5F, 0x1F7D),
+        (0x1F80, 0x1FB4), (0x1FB6, 0x1FBC), (0x1FBE, 0x1FBE), (0x1FC2, 0x1FC4),
+        (0x1FC6, 0x1FCC), (0x1FD0, 0x1FD3), (0x1FD6, 0x1FDB), (0x1FE0, 0x1FEC),
+        (0x1FF2, 0x1FF4), (0x1FF6, 0x1FFC), (0x2126, 0x2126), (0x212A, 0x212B),
+        (0x212E, 0x212E), (0x2180, 0x2182), (0x3041, 0x3094), (0x30A1, 0x30FA),
+        (0x3105, 0x312C), (0xAC00, 0xD7A3)
+    ];
+
+    private static readonly (int First, int Last)[] Ideographic =
+    [
+        (0x4E00, 0x9FA5), (0x3007, 0x3007), (0x3021, 0x3029)
+    ];
+
+    private static readonly (int First, int Last)[] CombiningChar =
+    [
+        (0x300, 0x345), (0x360, 0x361), (0x483, 0x486), (0x591, 0x5A1),
+        (0x5A3, 0x5B9), (0x5BB, 0x5BD), (0x5BF, 0x5BF), (0x5C1, 0x5C2),
+        (0x5C4, 0x5C4), (0x64B, 0x652), (0x670, 0x670), (0x6D6, 0x6DC),
+        (0x6DD, 0x6DF), (0x6E0, 0x6E4), (0x6E7, 0x6E8), (0x6EA, 0x6ED),
+        (0x901, 0x903), (0x93C, 0x93C), (0x93E, 0x94C), (0x94D, 0x94D),
+        (0x951, 0x954), (0x962, 0x963), (0x981, 0x983), (0x9BC, 0x9BC),
+        (0x9BE, 0x9BE), (0x9BF, 0x9BF), (0x9C0, 0x9C4), (0x9C7, 0x9C8),
+        (0x9CB, 0x9CD), (0x9D7, 0x9D7), (0x9E2, 0x9E3), (0xA02, 0xA02),
+        (0xA3C, 0xA3C), (0xA3E, 0xA3E), (0xA3F, 0xA3F), (0xA40, 0xA42),
+        (0xA47, 0xA48), (0xA4B, 0xA4D), (0xA70, 0xA71), (0xA81, 0xA83),
+        (0xABC, 0xABC), (0xABE, 0xAC5), (0xAC7, 0xAC9), (0xACB, 0xACD),
+        (0xB01, 0xB03), (0xB3C, 0xB3C), (0xB3E, 0xB43), (0xB47, 0xB48),
+        (0xB4B, 0xB4D), (0xB56, 0xB57), (0xB82, 0xB83), (0xBBE, 0xBC2),
+        (0xBC6, 0xBC8), (0xBCA, 0xBCD), (0xBD7, 0xBD7), (0xC01, 0xC03),
+        (0xC3E, 0xC44), (0xC46, 0xC48), (0xC4A, 0xC4D), (0xC55, 0xC56),
+        (0xC82, 0xC83), (0xCBE, 0xCC4), (0xCC6, 0xCC8), (0xCCA, 0xCCD),
+        (0xCD5, 0xCD6), (0xD02, 0xD03), (0xD3E, 0xD43), (0xD46, 0xD48),
+        (0xD4A, 0xD4D), (0xD57, 0xD57), (0xE31, 0xE31), (0xE34, 0xE3A),
+        (0xE47, 0xE4E), (0xEB1, 0xEB1), (0xEB4, 0xEB9), (0xEBB, 0xEBC),
+        (0xEC8, 0xECD), (0xF18, 0xF19), (0xF35, 0xF35), (0xF37, 0xF37),
+        (0xF39, 0xF39), (0xF3E, 0xF3E), (0xF3F, 0xF3F), (0xF71, 0xF84),
+        (0xF86, 0xF8B), (0xF90, 0xF95), (0xF97, 0xF97), (0xF99, 0xFAD),
+        (0xFB1, 0xFB7), (0xFB9, 0xFB9), (0x20D0, 0x20DC), (0x20E1, 0x20E1),
+        (0x302A, 0x302F), (0x3099, 0x3099), (0x309A, 0x309A)
+    ];
+
+    private static readonly (int First, int Last)[] Digit =
+    [
+        (0x30, 0x39), (0x660, 0x669), (0x6F0, 0x6F9), (0x966, 0x96F),
+        (0x9E6, 0x9EF), (0xA66, 0xA6F), (0xAE6, 0xAEF), (0xB66, 0xB6F),
+        (0xBE7, 0xBEF), (0xC66, 0xC6F), (0xCE6, 0xCEF), (0xD66, 0xD6F),
+        (0xE50, 0xE59), (0xED0, 0xED9), (0xF20, 0xF29)
+    ];
+
+    private static readonly (int First, int Last)[] Extender =
+    [
+        (0xB7, 0xB7), (0x2D0, 0x2D0), (0x2D1, 0x2D1), (0x387, 0x387),
+        (0x640, 0x640), (0xE46, 0xE46), (0xEC6, 0xEC6), (0x3005, 0x3005),
+        (0x3031, 0x3035), (0x309D, 0x309E), (0x30FC, 0x30FE)
+    ];
+
+    private static readonly (int First, int Last)[] FifthStart =
+    [
+        (0x3A, 0x3A), (0x41, 0x5A), (0x5F, 0x5F), (0x61, 0x7A),
+        (0xC0, 0xD6), (0xD8, 0xF6), (0xF8, 0x2FF), (0x370, 0x37D),
+        (0x37F, 0x1FFF), (0x200C, 0x200D), (0x2070, 0x218F), (0x2C00, 0x2FEF),
+        (0x3001, 0xD7FF), (0xF900, 0xFDCF), (0xFDF0, 0xFFFD), (0x10000, 0xEFFFF)
+    ];
+
+    private static readonly (int First, int Last)[] FifthAdditional =
+    [
+        (0x2D, 0x2D), (0x2E, 0x2E), (0x30, 0x39), (0xB7, 0xB7),
+        (0x300, 0x36F), (0x203F, 0x2040)
+    ];
+
+    public static IEnumerable<object[]> Routes()
+    {
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool eventReader in new[] { false, true })
+        foreach (bool decoded in new[] { false, true })
+            yield return [edition, eventReader, decoded];
+    }
+
+    internal static IEnumerable<string[]> NameBlocks(Xml10Edition edition)
+    {
+        // Use sets, not summed interval lengths; the oracle is independent of the parser.
+        bool fourth = edition == Xml10Edition.Fourth;
+        bool[] starts = new bool[0x110000];
+        bool[] characters = new bool[starts.Length];
+        if (fourth)
+        {
+            Add(starts, BaseChar);
+            Add(starts, Ideographic);
+            starts['_'] = true;
+            starts.CopyTo(characters, 0);
+            Add(characters, Digit);
+            Add(characters, CombiningChar);
+            Add(characters, Extender);
+            characters['.'] = characters['-'] = true;
+        }
+        else
+        {
+            Add(starts, FifthStart);
+            starts[':'] = false;
+            starts.CopyTo(characters, 0);
+            Add(characters, FifthAdditional);
+        }
+        Assert.False(starts[':']);
+        Assert.False(characters[':']);
+
+        const int maxNames = 4096;
+        var names = new List<string>(maxNames);
+        int startCount = 0, continuationOnlyCount = 0;
+        for (int scalar = 0; scalar < characters.Length; scalar++)
+        {
+            if (starts[scalar]) Assert.True(characters[scalar]);
+            if (!characters[scalar]) continue;
+            string symbol = char.ConvertFromUtf32(scalar);
+            // Each admitted start is also exercised in the continuation position.
+            // Continuation-only characters follow an ordinary legal start.
+            if (starts[scalar])
+            {
+                startCount++;
+                names.Add(symbol + symbol);
+            }
+            else
+            {
+                continuationOnlyCount++;
+                names.Add("n" + symbol);
+            }
+            if (names.Count == maxNames)
+            {
+                yield return names.ToArray();
+                names.Clear();
+            }
+        }
+        if (names.Count != 0) yield return names.ToArray();
+        Assert.Equal(fourth ? 34515 : 971505, startCount);
+        Assert.Equal(fourth ? 606 : 127, continuationOnlyCount);
+    }
+
+    [Theory]
+    [MemberData(nameof(Routes))]
+    public void Every_admitted_NCName_scalar_is_delivered_in_positive_name_positions(
+        Xml10Edition edition, bool eventReader, bool decoded)
+    {
+        bool fourth = edition == Xml10Edition.Fourth;
+        int documents = 0, children = 0;
+        var options = new XmlSerializerOptions { XmlEdition = edition, MaxDepth = 2, MaxCharactersInDocument = 32768 };
+        foreach (string[] names in NameBlocks(edition))
+        {
+            var xml = new StringBuilder(32768).Append("<r>");
+            foreach (string name in names) xml.Append('<').Append(name).Append("/>");
+            xml.Append("</r>");
+            Assert.InRange(names.Length, 1, 4096);
+            Assert.True(xml.Length <= 28679);
+            string document = xml.ToString();
+            byte[] bytes = new UTF8Encoding(false, true).GetBytes(document);
+            Assert.True(bytes.Length <= 45063);
+            using var input = new BorrowedStream(bytes);
+            using var text = new BorrowedText(document);
+            using (var reader = decoded
+                ? (eventReader ? options.CreateEventReader(text) : options.CreateReader(text))
+                : (eventReader ? options.CreateEventReader(input) : options.CreateReader(input)))
+            {
+                Assert.True(options.IsReadOnly);
+                var settings = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
+                Assert.Equal(edition, settings.XmlEdition);
+                Assert.Equal(eventReader, settings.EventObservation);
+                Assert.False(settings.AllowDtd);
+                Assert.False(settings.CloseInput);
+                CheckNode(reader, CoreXmlNodeType.Element, 0, "r", false);
+                foreach (string name in names)
+                    CheckNode(reader, CoreXmlNodeType.Element, 1, name, true);
+                CheckNode(reader, CoreXmlNodeType.EndElement, 0, "r", false);
+                Assert.False(reader.Read());
+                Assert.True(reader.EOF);
+                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+                Assert.False(reader.Read());
+            }
+            Assert.Equal(0, input.Disposals);
+            Assert.Equal(0, text.Disposals);
+            if (decoded)
+            {
+                Assert.True(text.Reads > 0);
+                Assert.Equal(0, input.Reads);
+                Assert.Equal(-1, text.Peek());
+            }
+            else
+            {
+                Assert.True(input.CanRead);
+                Assert.True(input.Reads > 0);
+                Assert.Equal(0, text.Reads);
+                Assert.Equal(-1, input.ReadByte());
+            }
+            children += names.Length;
+            documents++;
+        }
+        Assert.Equal(fourth ? 35121 : 971632, children);
+        Assert.Equal(fourth ? 9 : 238, documents);
+    }
+
+    private static void Add(bool[] set, (int First, int Last)[] ranges)
+    {
+        foreach (var (first, last) in ranges)
+            for (int scalar = first; scalar <= last; scalar++)
+                set[scalar] = true;
+    }
+
+    private static void CheckNode(CoreXmlReader reader, CoreXmlNodeType type, int depth, string name, bool empty)
+    {
+        Assert.True(reader.Read());
+        Assert.Equal(type, reader.NodeType);
+        Assert.Equal(depth, reader.Depth);
+        Assert.Equal(name, reader.Name);
+        Assert.Equal(name, reader.LocalName);
+        Assert.Equal("", reader.Prefix);
+        Assert.Equal("", reader.NamespaceURI);
+        Assert.Equal("", reader.Value);
+        Assert.Equal(empty, reader.IsEmptyElement);
+        Assert.Equal(0, reader.AttributeCount);
+    }
+}

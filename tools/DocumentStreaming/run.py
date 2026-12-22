@@ -118,7 +118,7 @@ def check(rows, n, test, direction, expected):
             "Unexpected binding")
     if test != "quota":
         formatter = "CoreWCF.Dispatcher.XmlSerializerOperationFormatter" if server["Mode"] == "stock" else \
-            "System.Text.Xml.CoreWCF.StxOperationFormatter"
+            "CoreXml.CoreWCF.CoreXmlOperationFormatter"
         require(server["Formatter"] == formatter, "Unexpected formatter")
         if not typed:
             stream = "CoreWCF.Dispatcher.MessageBodyStream" if direction == "upload" else \

@@ -3,8 +3,8 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
-using System.Text.Xml;
-using System.Text.Xml.Internal.Reader;
+using CoreXml;
+using CoreXml.Internal.Reader;
 using System.Xml;
 using System.Xml.Schema;
 
@@ -306,7 +306,7 @@ internal static class DtdValidationComparison
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
                 RoutingContract = MatrixEngineIdentity.RoutingContract,
                 EngineIdentity = MatrixEngineIdentity.Capture("production"),
-                Route = "System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(Stream)",
+                Route = "CoreXml.XmlSerializerOptions.ValidateInternalDtd(Stream)",
                 Policy = new { AllowDtd = true, ReaderBackend = MatrixEngineIdentity.OwnedBackend, ExternalResolution = "denied",
                     SuppliedDependencies = 0, SuppliedResolver = false,
                     OrdinaryTransport = "original-byte-readonly-MemoryStream",
@@ -379,7 +379,7 @@ internal static class DtdValidationComparison
         try
         {
             using Stream input = capped ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
-            var options = new System.Text.Xml.XmlSerializerOptions
+            var options = new CoreXml.XmlSerializerOptions
             {
                 AllowDtd = true, MaxDepth = DepthLimit,
                 MaxCharactersInDocument = DocumentLimit, MaxCharactersFromEntities = EntityLimit
@@ -405,7 +405,7 @@ internal static class DtdValidationComparison
 
     private static bool ProductionDenial(ProductionObservation observation)
         => observation is { Status: "threw", Validation: null,
-            Exception: { Type: "System.Text.Xml.XmlProcessingException", Inner.ParserCode: "ExternalResource" } };
+            Exception: { Type: "CoreXml.XmlProcessingException", Inner.ParserCode: "ExternalResource" } };
 
     private static bool QualifiedProductionVerdict(ProductionObservation observation, bool e13)
     {

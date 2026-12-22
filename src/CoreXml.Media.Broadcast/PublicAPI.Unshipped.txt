@@ -1,0 +1,329 @@
+#nullable enable
+const CoreXml.Media.Broadcast.BxfMessage.DefaultNamespace = "http://smpte-ra.org/schemas/2021/2008/BXF" -> string!
+const CoreXml.Media.Broadcast.EbuCoreDocument.DefaultNamespace = "urn:ebu:metadata-schema:ebucore" -> string!
+const CoreXml.Media.Broadcast.Scte224Media.DefaultNamespace = "https://www.scte.org/schemas/224" -> string!
+CoreXml.Media.Broadcast.BroadcastException
+CoreXml.Media.Broadcast.BroadcastException.BroadcastException(string! errorCode, string! message, System.Exception? innerException = null) -> void
+CoreXml.Media.Broadcast.BroadcastException.ErrorCode.get -> string!
+CoreXml.Media.Broadcast.BroadcastOptions
+CoreXml.Media.Broadcast.BroadcastOptions.BroadcastOptions() -> void
+CoreXml.Media.Broadcast.BroadcastOptions.<Clone>$() -> CoreXml.Media.Broadcast.BroadcastOptions!
+CoreXml.Media.Broadcast.BroadcastOptions.Equals(CoreXml.Media.Broadcast.BroadcastOptions? other) -> bool
+override CoreXml.Media.Broadcast.BroadcastOptions.Equals(object? obj) -> bool
+override CoreXml.Media.Broadcast.BroadcastOptions.GetHashCode() -> int
+CoreXml.Media.Broadcast.BroadcastOptions.MaxAttributesPerElement.get -> int
+CoreXml.Media.Broadcast.BroadcastOptions.MaxAttributesPerElement.init -> void
+CoreXml.Media.Broadcast.BroadcastOptions.MaxDepth.get -> int
+CoreXml.Media.Broadcast.BroadcastOptions.MaxDepth.init -> void
+CoreXml.Media.Broadcast.BroadcastOptions.MaxDocumentBytes.get -> int
+CoreXml.Media.Broadcast.BroadcastOptions.MaxDocumentBytes.init -> void
+CoreXml.Media.Broadcast.BroadcastOptions.MaxItems.get -> int
+CoreXml.Media.Broadcast.BroadcastOptions.MaxItems.init -> void
+override CoreXml.Media.Broadcast.BroadcastOptions.ToString() -> string!
+static CoreXml.Media.Broadcast.BroadcastOptions.Default.get -> CoreXml.Media.Broadcast.BroadcastOptions!
+static CoreXml.Media.Broadcast.BroadcastOptions.operator !=(CoreXml.Media.Broadcast.BroadcastOptions? left, CoreXml.Media.Broadcast.BroadcastOptions? right) -> bool
+static CoreXml.Media.Broadcast.BroadcastOptions.operator ==(CoreXml.Media.Broadcast.BroadcastOptions? left, CoreXml.Media.Broadcast.BroadcastOptions? right) -> bool
+CoreXml.Media.Broadcast.BxfAsRunEvent
+CoreXml.Media.Broadcast.BxfAsRunEvent.ActualDuration.get -> string?
+CoreXml.Media.Broadcast.BxfAsRunEvent.ActualDuration.init -> void
+CoreXml.Media.Broadcast.BxfAsRunEvent.ActualStartTime.get -> string?
+CoreXml.Media.Broadcast.BxfAsRunEvent.ActualStartTime.init -> void
+CoreXml.Media.Broadcast.BxfAsRunEvent.BxfAsRunEvent(string! EventId, string! Title, string! Status, string? HouseNumber = null, string? ActualStartTime = null, string? ActualDuration = null, string? ChannelName = null) -> void
+CoreXml.Media.Broadcast.BxfAsRunEvent.ChannelName.get -> string?
+CoreXml.Media.Broadcast.BxfAsRunEvent.ChannelName.init -> void
+CoreXml.Media.Broadcast.BxfAsRunEvent.<Clone>$() -> CoreXml.Media.Broadcast.BxfAsRunEvent!
+CoreXml.Media.Broadcast.BxfAsRunEvent.Deconstruct(out string! EventId, out string! Title, out string! Status, out string? HouseNumber, out string? ActualStartTime, out string? ActualDuration, out string? ChannelName) -> void
+CoreXml.Media.Broadcast.BxfAsRunEvent.Equals(CoreXml.Media.Broadcast.BxfAsRunEvent? other) -> bool
+override CoreXml.Media.Broadcast.BxfAsRunEvent.Equals(object? obj) -> bool
+CoreXml.Media.Broadcast.BxfAsRunEvent.EventId.get -> string!
+CoreXml.Media.Broadcast.BxfAsRunEvent.EventId.init -> void
+override CoreXml.Media.Broadcast.BxfAsRunEvent.GetHashCode() -> int
+CoreXml.Media.Broadcast.BxfAsRunEvent.HouseNumber.get -> string?
+CoreXml.Media.Broadcast.BxfAsRunEvent.HouseNumber.init -> void
+CoreXml.Media.Broadcast.BxfAsRunEvent.Status.get -> string!
+CoreXml.Media.Broadcast.BxfAsRunEvent.Status.init -> void
+CoreXml.Media.Broadcast.BxfAsRunEvent.Title.get -> string!
+CoreXml.Media.Broadcast.BxfAsRunEvent.Title.init -> void
+override CoreXml.Media.Broadcast.BxfAsRunEvent.ToString() -> string!
+static CoreXml.Media.Broadcast.BxfAsRunEvent.operator !=(CoreXml.Media.Broadcast.BxfAsRunEvent? left, CoreXml.Media.Broadcast.BxfAsRunEvent? right) -> bool
+static CoreXml.Media.Broadcast.BxfAsRunEvent.operator ==(CoreXml.Media.Broadcast.BxfAsRunEvent? left, CoreXml.Media.Broadcast.BxfAsRunEvent? right) -> bool
+CoreXml.Media.Broadcast.BxfCodec
+static CoreXml.Media.Broadcast.BxfCodec.Read(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Media.Broadcast.BroadcastOptions? options = null) -> CoreXml.Media.Broadcast.BxfMessage!
+static CoreXml.Media.Broadcast.BxfCodec.Read(string! xml, CoreXml.Media.Broadcast.BroadcastOptions? options = null) -> CoreXml.Media.Broadcast.BxfMessage!
+static CoreXml.Media.Broadcast.BxfCodec.Write(CoreXml.Media.Broadcast.BxfMessage! message, System.Buffers.IBufferWriter<byte>! destination) -> void
+static CoreXml.Media.Broadcast.BxfCodec.WriteToString(CoreXml.Media.Broadcast.BxfMessage! message) -> string!
+static CoreXml.Media.Broadcast.BxfCodec.WriteToUtf8Bytes(CoreXml.Media.Broadcast.BxfMessage! message) -> byte[]!
+CoreXml.Media.Broadcast.BxfMessage
+CoreXml.Media.Broadcast.BxfMessage.AsRunEvents.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.BxfAsRunEvent!>!
+CoreXml.Media.Broadcast.BxfMessage.AsRunEvents.set -> void
+CoreXml.Media.Broadcast.BxfMessage.BxfMessage() -> void
+CoreXml.Media.Broadcast.BxfMessage.DateTime.get -> System.DateTimeOffset?
+CoreXml.Media.Broadcast.BxfMessage.DateTime.set -> void
+CoreXml.Media.Broadcast.BxfMessage.Destination.get -> string?
+CoreXml.Media.Broadcast.BxfMessage.Destination.set -> void
+CoreXml.Media.Broadcast.BxfMessage.Id.get -> string?
+CoreXml.Media.Broadcast.BxfMessage.Id.set -> void
+CoreXml.Media.Broadcast.BxfMessage.MessageType.get -> string!
+CoreXml.Media.Broadcast.BxfMessage.MessageType.set -> void
+CoreXml.Media.Broadcast.BxfMessage.NamespaceUri.get -> string!
+CoreXml.Media.Broadcast.BxfMessage.NamespaceUri.set -> void
+CoreXml.Media.Broadcast.BxfMessage.Origin.get -> string?
+CoreXml.Media.Broadcast.BxfMessage.Origin.set -> void
+CoreXml.Media.Broadcast.BxfMessage.Schedule.get -> CoreXml.Media.Broadcast.BxfSchedule?
+CoreXml.Media.Broadcast.BxfMessage.Schedule.set -> void
+CoreXml.Media.Broadcast.BxfMessage.UserName.get -> string?
+CoreXml.Media.Broadcast.BxfMessage.UserName.set -> void
+CoreXml.Media.Broadcast.BxfSchedule
+CoreXml.Media.Broadcast.BxfSchedule.BxfSchedule() -> void
+CoreXml.Media.Broadcast.BxfSchedule.ChannelName.get -> string?
+CoreXml.Media.Broadcast.BxfSchedule.ChannelName.set -> void
+CoreXml.Media.Broadcast.BxfSchedule.EndDate.get -> string?
+CoreXml.Media.Broadcast.BxfSchedule.EndDate.set -> void
+CoreXml.Media.Broadcast.BxfSchedule.Events.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.BxfScheduledEvent!>!
+CoreXml.Media.Broadcast.BxfSchedule.Events.set -> void
+CoreXml.Media.Broadcast.BxfSchedule.ScheduleId.get -> string?
+CoreXml.Media.Broadcast.BxfSchedule.ScheduleId.set -> void
+CoreXml.Media.Broadcast.BxfSchedule.StartDate.get -> string?
+CoreXml.Media.Broadcast.BxfSchedule.StartDate.set -> void
+CoreXml.Media.Broadcast.BxfScheduledEvent
+CoreXml.Media.Broadcast.BxfScheduledEvent.BxfScheduledEvent(string! EventId, string! EventType, string! Title, string? HouseNumber = null, string? StartMode = null, string? StartTime = null, string? Duration = null) -> void
+CoreXml.Media.Broadcast.BxfScheduledEvent.<Clone>$() -> CoreXml.Media.Broadcast.BxfScheduledEvent!
+CoreXml.Media.Broadcast.BxfScheduledEvent.Deconstruct(out string! EventId, out string! EventType, out string! Title, out string? HouseNumber, out string? StartMode, out string? StartTime, out string? Duration) -> void
+CoreXml.Media.Broadcast.BxfScheduledEvent.Duration.get -> string?
+CoreXml.Media.Broadcast.BxfScheduledEvent.Duration.init -> void
+CoreXml.Media.Broadcast.BxfScheduledEvent.Equals(CoreXml.Media.Broadcast.BxfScheduledEvent? other) -> bool
+override CoreXml.Media.Broadcast.BxfScheduledEvent.Equals(object? obj) -> bool
+CoreXml.Media.Broadcast.BxfScheduledEvent.EventId.get -> string!
+CoreXml.Media.Broadcast.BxfScheduledEvent.EventId.init -> void
+CoreXml.Media.Broadcast.BxfScheduledEvent.EventType.get -> string!
+CoreXml.Media.Broadcast.BxfScheduledEvent.EventType.init -> void
+override CoreXml.Media.Broadcast.BxfScheduledEvent.GetHashCode() -> int
+CoreXml.Media.Broadcast.BxfScheduledEvent.HouseNumber.get -> string?
+CoreXml.Media.Broadcast.BxfScheduledEvent.HouseNumber.init -> void
+CoreXml.Media.Broadcast.BxfScheduledEvent.StartMode.get -> string?
+CoreXml.Media.Broadcast.BxfScheduledEvent.StartMode.init -> void
+CoreXml.Media.Broadcast.BxfScheduledEvent.StartTime.get -> string?
+CoreXml.Media.Broadcast.BxfScheduledEvent.StartTime.init -> void
+CoreXml.Media.Broadcast.BxfScheduledEvent.Title.get -> string!
+CoreXml.Media.Broadcast.BxfScheduledEvent.Title.init -> void
+override CoreXml.Media.Broadcast.BxfScheduledEvent.ToString() -> string!
+static CoreXml.Media.Broadcast.BxfScheduledEvent.operator !=(CoreXml.Media.Broadcast.BxfScheduledEvent? left, CoreXml.Media.Broadcast.BxfScheduledEvent? right) -> bool
+static CoreXml.Media.Broadcast.BxfScheduledEvent.operator ==(CoreXml.Media.Broadcast.BxfScheduledEvent? left, CoreXml.Media.Broadcast.BxfScheduledEvent? right) -> bool
+CoreXml.Media.Broadcast.EbuCoreCodec
+static CoreXml.Media.Broadcast.EbuCoreCodec.Read(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Media.Broadcast.BroadcastOptions? options = null) -> CoreXml.Media.Broadcast.EbuCoreDocument!
+static CoreXml.Media.Broadcast.EbuCoreCodec.Read(string! xml, CoreXml.Media.Broadcast.BroadcastOptions? options = null) -> CoreXml.Media.Broadcast.EbuCoreDocument!
+static CoreXml.Media.Broadcast.EbuCoreCodec.Write(CoreXml.Media.Broadcast.EbuCoreDocument! document, System.Buffers.IBufferWriter<byte>! destination) -> void
+static CoreXml.Media.Broadcast.EbuCoreCodec.WriteToString(CoreXml.Media.Broadcast.EbuCoreDocument! document) -> string!
+static CoreXml.Media.Broadcast.EbuCoreCodec.WriteToUtf8Bytes(CoreXml.Media.Broadcast.EbuCoreDocument! document) -> byte[]!
+CoreXml.Media.Broadcast.EbuCoreDocument
+CoreXml.Media.Broadcast.EbuCoreDocument.CoreMetadata.get -> CoreXml.Media.Broadcast.EbuCoreMetadata!
+CoreXml.Media.Broadcast.EbuCoreDocument.CoreMetadata.set -> void
+CoreXml.Media.Broadcast.EbuCoreDocument.EbuCoreDocument() -> void
+CoreXml.Media.Broadcast.EbuCoreDocument.Language.get -> string?
+CoreXml.Media.Broadcast.EbuCoreDocument.Language.set -> void
+CoreXml.Media.Broadcast.EbuCoreDocument.NamespaceUri.get -> string!
+CoreXml.Media.Broadcast.EbuCoreDocument.NamespaceUri.set -> void
+CoreXml.Media.Broadcast.EbuCoreDocument.Version.get -> string?
+CoreXml.Media.Broadcast.EbuCoreDocument.Version.set -> void
+CoreXml.Media.Broadcast.EbuCoreEntity
+CoreXml.Media.Broadcast.EbuCoreEntity.<Clone>$() -> CoreXml.Media.Broadcast.EbuCoreEntity!
+CoreXml.Media.Broadcast.EbuCoreEntity.Deconstruct(out string! Name, out string? Role, out string? Organisation) -> void
+CoreXml.Media.Broadcast.EbuCoreEntity.EbuCoreEntity(string! Name, string? Role = null, string? Organisation = null) -> void
+CoreXml.Media.Broadcast.EbuCoreEntity.Equals(CoreXml.Media.Broadcast.EbuCoreEntity? other) -> bool
+override CoreXml.Media.Broadcast.EbuCoreEntity.Equals(object? obj) -> bool
+override CoreXml.Media.Broadcast.EbuCoreEntity.GetHashCode() -> int
+CoreXml.Media.Broadcast.EbuCoreEntity.Name.get -> string!
+CoreXml.Media.Broadcast.EbuCoreEntity.Name.init -> void
+CoreXml.Media.Broadcast.EbuCoreEntity.Organisation.get -> string?
+CoreXml.Media.Broadcast.EbuCoreEntity.Organisation.init -> void
+CoreXml.Media.Broadcast.EbuCoreEntity.Role.get -> string?
+CoreXml.Media.Broadcast.EbuCoreEntity.Role.init -> void
+override CoreXml.Media.Broadcast.EbuCoreEntity.ToString() -> string!
+static CoreXml.Media.Broadcast.EbuCoreEntity.operator !=(CoreXml.Media.Broadcast.EbuCoreEntity? left, CoreXml.Media.Broadcast.EbuCoreEntity? right) -> bool
+static CoreXml.Media.Broadcast.EbuCoreEntity.operator ==(CoreXml.Media.Broadcast.EbuCoreEntity? left, CoreXml.Media.Broadcast.EbuCoreEntity? right) -> bool
+CoreXml.Media.Broadcast.EbuCoreFormat
+CoreXml.Media.Broadcast.EbuCoreFormat.AudioChannels.get -> int?
+CoreXml.Media.Broadcast.EbuCoreFormat.AudioChannels.init -> void
+CoreXml.Media.Broadcast.EbuCoreFormat.AudioCodec.get -> string?
+CoreXml.Media.Broadcast.EbuCoreFormat.AudioCodec.init -> void
+CoreXml.Media.Broadcast.EbuCoreFormat.AudioSampleRate.get -> int?
+CoreXml.Media.Broadcast.EbuCoreFormat.AudioSampleRate.init -> void
+CoreXml.Media.Broadcast.EbuCoreFormat.<Clone>$() -> CoreXml.Media.Broadcast.EbuCoreFormat!
+CoreXml.Media.Broadcast.EbuCoreFormat.Deconstruct(out string? FormatId, out string? Duration, out string? MimeType, out int? VideoWidth, out int? VideoHeight, out string? VideoFrameRate, out string? VideoCodec, out int? AudioChannels, out int? AudioSampleRate, out string? AudioCodec) -> void
+CoreXml.Media.Broadcast.EbuCoreFormat.Duration.get -> string?
+CoreXml.Media.Broadcast.EbuCoreFormat.Duration.init -> void
+CoreXml.Media.Broadcast.EbuCoreFormat.EbuCoreFormat(string? FormatId = null, string? Duration = null, string? MimeType = null, int? VideoWidth = null, int? VideoHeight = null, string? VideoFrameRate = null, string? VideoCodec = null, int? AudioChannels = null, int? AudioSampleRate = null, string? AudioCodec = null) -> void
+CoreXml.Media.Broadcast.EbuCoreFormat.Equals(CoreXml.Media.Broadcast.EbuCoreFormat? other) -> bool
+override CoreXml.Media.Broadcast.EbuCoreFormat.Equals(object? obj) -> bool
+CoreXml.Media.Broadcast.EbuCoreFormat.FormatId.get -> string?
+CoreXml.Media.Broadcast.EbuCoreFormat.FormatId.init -> void
+override CoreXml.Media.Broadcast.EbuCoreFormat.GetHashCode() -> int
+CoreXml.Media.Broadcast.EbuCoreFormat.MimeType.get -> string?
+CoreXml.Media.Broadcast.EbuCoreFormat.MimeType.init -> void
+override CoreXml.Media.Broadcast.EbuCoreFormat.ToString() -> string!
+CoreXml.Media.Broadcast.EbuCoreFormat.VideoCodec.get -> string?
+CoreXml.Media.Broadcast.EbuCoreFormat.VideoCodec.init -> void
+CoreXml.Media.Broadcast.EbuCoreFormat.VideoFrameRate.get -> string?
+CoreXml.Media.Broadcast.EbuCoreFormat.VideoFrameRate.init -> void
+CoreXml.Media.Broadcast.EbuCoreFormat.VideoHeight.get -> int?
+CoreXml.Media.Broadcast.EbuCoreFormat.VideoHeight.init -> void
+CoreXml.Media.Broadcast.EbuCoreFormat.VideoWidth.get -> int?
+CoreXml.Media.Broadcast.EbuCoreFormat.VideoWidth.init -> void
+static CoreXml.Media.Broadcast.EbuCoreFormat.operator !=(CoreXml.Media.Broadcast.EbuCoreFormat? left, CoreXml.Media.Broadcast.EbuCoreFormat? right) -> bool
+static CoreXml.Media.Broadcast.EbuCoreFormat.operator ==(CoreXml.Media.Broadcast.EbuCoreFormat? left, CoreXml.Media.Broadcast.EbuCoreFormat? right) -> bool
+CoreXml.Media.Broadcast.EbuCoreIdentifier
+CoreXml.Media.Broadcast.EbuCoreIdentifier.<Clone>$() -> CoreXml.Media.Broadcast.EbuCoreIdentifier!
+CoreXml.Media.Broadcast.EbuCoreIdentifier.Deconstruct(out string! Value, out string? TypeLabel, out string? FormatLabel) -> void
+CoreXml.Media.Broadcast.EbuCoreIdentifier.EbuCoreIdentifier(string! Value, string? TypeLabel = null, string? FormatLabel = null) -> void
+CoreXml.Media.Broadcast.EbuCoreIdentifier.Equals(CoreXml.Media.Broadcast.EbuCoreIdentifier? other) -> bool
+override CoreXml.Media.Broadcast.EbuCoreIdentifier.Equals(object? obj) -> bool
+CoreXml.Media.Broadcast.EbuCoreIdentifier.FormatLabel.get -> string?
+CoreXml.Media.Broadcast.EbuCoreIdentifier.FormatLabel.init -> void
+override CoreXml.Media.Broadcast.EbuCoreIdentifier.GetHashCode() -> int
+override CoreXml.Media.Broadcast.EbuCoreIdentifier.ToString() -> string!
+CoreXml.Media.Broadcast.EbuCoreIdentifier.TypeLabel.get -> string?
+CoreXml.Media.Broadcast.EbuCoreIdentifier.TypeLabel.init -> void
+CoreXml.Media.Broadcast.EbuCoreIdentifier.Value.get -> string!
+CoreXml.Media.Broadcast.EbuCoreIdentifier.Value.init -> void
+static CoreXml.Media.Broadcast.EbuCoreIdentifier.operator !=(CoreXml.Media.Broadcast.EbuCoreIdentifier? left, CoreXml.Media.Broadcast.EbuCoreIdentifier? right) -> bool
+static CoreXml.Media.Broadcast.EbuCoreIdentifier.operator ==(CoreXml.Media.Broadcast.EbuCoreIdentifier? left, CoreXml.Media.Broadcast.EbuCoreIdentifier? right) -> bool
+CoreXml.Media.Broadcast.EbuCoreMetadata
+CoreXml.Media.Broadcast.EbuCoreMetadata.Creators.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.EbuCoreEntity!>!
+CoreXml.Media.Broadcast.EbuCoreMetadata.Creators.set -> void
+CoreXml.Media.Broadcast.EbuCoreMetadata.DateCreated.get -> string?
+CoreXml.Media.Broadcast.EbuCoreMetadata.DateCreated.set -> void
+CoreXml.Media.Broadcast.EbuCoreMetadata.Descriptions.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.EbuCoreText!>!
+CoreXml.Media.Broadcast.EbuCoreMetadata.Descriptions.set -> void
+CoreXml.Media.Broadcast.EbuCoreMetadata.EbuCoreMetadata() -> void
+CoreXml.Media.Broadcast.EbuCoreMetadata.Formats.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.EbuCoreFormat!>!
+CoreXml.Media.Broadcast.EbuCoreMetadata.Formats.set -> void
+CoreXml.Media.Broadcast.EbuCoreMetadata.Identifiers.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.EbuCoreIdentifier!>!
+CoreXml.Media.Broadcast.EbuCoreMetadata.Identifiers.set -> void
+CoreXml.Media.Broadcast.EbuCoreMetadata.Languages.get -> System.Collections.Generic.IList<string!>!
+CoreXml.Media.Broadcast.EbuCoreMetadata.Languages.set -> void
+CoreXml.Media.Broadcast.EbuCoreMetadata.Rights.get -> System.Collections.Generic.IList<string!>!
+CoreXml.Media.Broadcast.EbuCoreMetadata.Rights.set -> void
+CoreXml.Media.Broadcast.EbuCoreMetadata.Titles.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.EbuCoreText!>!
+CoreXml.Media.Broadcast.EbuCoreMetadata.Titles.set -> void
+CoreXml.Media.Broadcast.EbuCoreText
+CoreXml.Media.Broadcast.EbuCoreText.<Clone>$() -> CoreXml.Media.Broadcast.EbuCoreText!
+CoreXml.Media.Broadcast.EbuCoreText.Deconstruct(out string! Value, out string? Language, out string? TypeLabel) -> void
+CoreXml.Media.Broadcast.EbuCoreText.EbuCoreText(string! Value, string? Language = null, string? TypeLabel = null) -> void
+CoreXml.Media.Broadcast.EbuCoreText.Equals(CoreXml.Media.Broadcast.EbuCoreText? other) -> bool
+override CoreXml.Media.Broadcast.EbuCoreText.Equals(object? obj) -> bool
+override CoreXml.Media.Broadcast.EbuCoreText.GetHashCode() -> int
+CoreXml.Media.Broadcast.EbuCoreText.Language.get -> string?
+CoreXml.Media.Broadcast.EbuCoreText.Language.init -> void
+override CoreXml.Media.Broadcast.EbuCoreText.ToString() -> string!
+CoreXml.Media.Broadcast.EbuCoreText.TypeLabel.get -> string?
+CoreXml.Media.Broadcast.EbuCoreText.TypeLabel.init -> void
+CoreXml.Media.Broadcast.EbuCoreText.Value.get -> string!
+CoreXml.Media.Broadcast.EbuCoreText.Value.init -> void
+static CoreXml.Media.Broadcast.EbuCoreText.operator !=(CoreXml.Media.Broadcast.EbuCoreText? left, CoreXml.Media.Broadcast.EbuCoreText? right) -> bool
+static CoreXml.Media.Broadcast.EbuCoreText.operator ==(CoreXml.Media.Broadcast.EbuCoreText? left, CoreXml.Media.Broadcast.EbuCoreText? right) -> bool
+CoreXml.Media.Broadcast.Scte224Audience
+CoreXml.Media.Broadcast.Scte224Audience.Description.get -> string?
+CoreXml.Media.Broadcast.Scte224Audience.Description.set -> void
+CoreXml.Media.Broadcast.Scte224Audience.Entries.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.Scte224AudienceEntry!>!
+CoreXml.Media.Broadcast.Scte224Audience.Entries.set -> void
+CoreXml.Media.Broadcast.Scte224Audience.Id.get -> string!
+CoreXml.Media.Broadcast.Scte224Audience.Id.set -> void
+CoreXml.Media.Broadcast.Scte224Audience.Scte224Audience() -> void
+CoreXml.Media.Broadcast.Scte224AudienceEntry
+CoreXml.Media.Broadcast.Scte224AudienceEntry.<Clone>$() -> CoreXml.Media.Broadcast.Scte224AudienceEntry!
+CoreXml.Media.Broadcast.Scte224AudienceEntry.Deconstruct(out string! Type, out string! Value) -> void
+CoreXml.Media.Broadcast.Scte224AudienceEntry.Equals(CoreXml.Media.Broadcast.Scte224AudienceEntry? other) -> bool
+override CoreXml.Media.Broadcast.Scte224AudienceEntry.Equals(object? obj) -> bool
+override CoreXml.Media.Broadcast.Scte224AudienceEntry.GetHashCode() -> int
+CoreXml.Media.Broadcast.Scte224AudienceEntry.Scte224AudienceEntry(string! Type, string! Value) -> void
+override CoreXml.Media.Broadcast.Scte224AudienceEntry.ToString() -> string!
+CoreXml.Media.Broadcast.Scte224AudienceEntry.Type.get -> string!
+CoreXml.Media.Broadcast.Scte224AudienceEntry.Type.init -> void
+CoreXml.Media.Broadcast.Scte224AudienceEntry.Value.get -> string!
+CoreXml.Media.Broadcast.Scte224AudienceEntry.Value.init -> void
+static CoreXml.Media.Broadcast.Scte224AudienceEntry.operator !=(CoreXml.Media.Broadcast.Scte224AudienceEntry? left, CoreXml.Media.Broadcast.Scte224AudienceEntry? right) -> bool
+static CoreXml.Media.Broadcast.Scte224AudienceEntry.operator ==(CoreXml.Media.Broadcast.Scte224AudienceEntry? left, CoreXml.Media.Broadcast.Scte224AudienceEntry? right) -> bool
+CoreXml.Media.Broadcast.Scte224Codec
+static CoreXml.Media.Broadcast.Scte224Codec.Read(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Media.Broadcast.BroadcastOptions? options = null) -> CoreXml.Media.Broadcast.Scte224Media!
+static CoreXml.Media.Broadcast.Scte224Codec.Read(string! xml, CoreXml.Media.Broadcast.BroadcastOptions? options = null) -> CoreXml.Media.Broadcast.Scte224Media!
+static CoreXml.Media.Broadcast.Scte224Codec.Write(CoreXml.Media.Broadcast.Scte224Media! media, System.Buffers.IBufferWriter<byte>! destination) -> void
+static CoreXml.Media.Broadcast.Scte224Codec.WriteToString(CoreXml.Media.Broadcast.Scte224Media! media) -> string!
+static CoreXml.Media.Broadcast.Scte224Codec.WriteToUtf8Bytes(CoreXml.Media.Broadcast.Scte224Media! media) -> byte[]!
+CoreXml.Media.Broadcast.Scte224MatchSignal
+CoreXml.Media.Broadcast.Scte224MatchSignal.Assertions.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Media.Broadcast.Scte224MatchSignal.Assertions.init -> void
+CoreXml.Media.Broadcast.Scte224MatchSignal.<Clone>$() -> CoreXml.Media.Broadcast.Scte224MatchSignal!
+CoreXml.Media.Broadcast.Scte224MatchSignal.Deconstruct(out string! Match, out System.Collections.Generic.IReadOnlyList<string!>! Assertions, out string? Schema) -> void
+CoreXml.Media.Broadcast.Scte224MatchSignal.Equals(CoreXml.Media.Broadcast.Scte224MatchSignal? other) -> bool
+override CoreXml.Media.Broadcast.Scte224MatchSignal.Equals(object? obj) -> bool
+override CoreXml.Media.Broadcast.Scte224MatchSignal.GetHashCode() -> int
+CoreXml.Media.Broadcast.Scte224MatchSignal.Match.get -> string!
+CoreXml.Media.Broadcast.Scte224MatchSignal.Match.init -> void
+CoreXml.Media.Broadcast.Scte224MatchSignal.Schema.get -> string?
+CoreXml.Media.Broadcast.Scte224MatchSignal.Schema.init -> void
+CoreXml.Media.Broadcast.Scte224MatchSignal.Scte224MatchSignal(string! Match, System.Collections.Generic.IReadOnlyList<string!>! Assertions, string? Schema = null) -> void
+override CoreXml.Media.Broadcast.Scte224MatchSignal.ToString() -> string!
+static CoreXml.Media.Broadcast.Scte224MatchSignal.operator !=(CoreXml.Media.Broadcast.Scte224MatchSignal? left, CoreXml.Media.Broadcast.Scte224MatchSignal? right) -> bool
+static CoreXml.Media.Broadcast.Scte224MatchSignal.operator ==(CoreXml.Media.Broadcast.Scte224MatchSignal? left, CoreXml.Media.Broadcast.Scte224MatchSignal? right) -> bool
+CoreXml.Media.Broadcast.Scte224Media
+CoreXml.Media.Broadcast.Scte224Media.Audiences.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.Scte224Audience!>!
+CoreXml.Media.Broadcast.Scte224Media.Audiences.set -> void
+CoreXml.Media.Broadcast.Scte224Media.Description.get -> string?
+CoreXml.Media.Broadcast.Scte224Media.Description.set -> void
+CoreXml.Media.Broadcast.Scte224Media.Id.get -> string!
+CoreXml.Media.Broadcast.Scte224Media.Id.set -> void
+CoreXml.Media.Broadcast.Scte224Media.LastUpdated.get -> System.DateTimeOffset?
+CoreXml.Media.Broadcast.Scte224Media.LastUpdated.set -> void
+CoreXml.Media.Broadcast.Scte224Media.MediaPoints.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.Scte224MediaPoint!>!
+CoreXml.Media.Broadcast.Scte224Media.MediaPoints.set -> void
+CoreXml.Media.Broadcast.Scte224Media.NamespaceUri.get -> string!
+CoreXml.Media.Broadcast.Scte224Media.NamespaceUri.set -> void
+CoreXml.Media.Broadcast.Scte224Media.Policies.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.Scte224Policy!>!
+CoreXml.Media.Broadcast.Scte224Media.Policies.set -> void
+CoreXml.Media.Broadcast.Scte224Media.Scte224Media() -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint
+CoreXml.Media.Broadcast.Scte224MediaPoint.AltIds.get -> System.Collections.Generic.IList<string!>!
+CoreXml.Media.Broadcast.Scte224MediaPoint.AltIds.set -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.ApplyPolicies.get -> System.Collections.Generic.IList<string!>!
+CoreXml.Media.Broadcast.Scte224MediaPoint.ApplyPolicies.set -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.Description.get -> string?
+CoreXml.Media.Broadcast.Scte224MediaPoint.Description.set -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.Effective.get -> System.DateTimeOffset?
+CoreXml.Media.Broadcast.Scte224MediaPoint.Effective.set -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.Expires.get -> System.DateTimeOffset?
+CoreXml.Media.Broadcast.Scte224MediaPoint.Expires.set -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.Id.get -> string!
+CoreXml.Media.Broadcast.Scte224MediaPoint.Id.set -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.MatchSignal.get -> CoreXml.Media.Broadcast.Scte224MatchSignal?
+CoreXml.Media.Broadcast.Scte224MediaPoint.MatchSignal.set -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.MatchTime.get -> System.DateTimeOffset?
+CoreXml.Media.Broadcast.Scte224MediaPoint.MatchTime.set -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.Order.get -> int?
+CoreXml.Media.Broadcast.Scte224MediaPoint.Order.set -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.Scte224MediaPoint() -> void
+CoreXml.Media.Broadcast.Scte224MediaPoint.Source.get -> string?
+CoreXml.Media.Broadcast.Scte224MediaPoint.Source.set -> void
+CoreXml.Media.Broadcast.Scte224Policy
+CoreXml.Media.Broadcast.Scte224Policy.Description.get -> string?
+CoreXml.Media.Broadcast.Scte224Policy.Description.set -> void
+CoreXml.Media.Broadcast.Scte224Policy.Id.get -> string!
+CoreXml.Media.Broadcast.Scte224Policy.Id.set -> void
+CoreXml.Media.Broadcast.Scte224Policy.Scte224Policy() -> void
+CoreXml.Media.Broadcast.Scte224Policy.ViewingPolicies.get -> System.Collections.Generic.IList<CoreXml.Media.Broadcast.Scte224ViewingPolicy!>!
+CoreXml.Media.Broadcast.Scte224Policy.ViewingPolicies.set -> void
+CoreXml.Media.Broadcast.Scte224ViewingPolicy
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.Action.get -> string!
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.Action.init -> void
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.AudienceRef.get -> string!
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.AudienceRef.init -> void
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.<Clone>$() -> CoreXml.Media.Broadcast.Scte224ViewingPolicy!
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.Content.get -> string?
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.Content.init -> void
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.Deconstruct(out string! AudienceRef, out string! Action, out string? Content) -> void
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.Equals(CoreXml.Media.Broadcast.Scte224ViewingPolicy? other) -> bool
+override CoreXml.Media.Broadcast.Scte224ViewingPolicy.Equals(object? obj) -> bool
+override CoreXml.Media.Broadcast.Scte224ViewingPolicy.GetHashCode() -> int
+CoreXml.Media.Broadcast.Scte224ViewingPolicy.Scte224ViewingPolicy(string! AudienceRef, string! Action, string? Content = null) -> void
+override CoreXml.Media.Broadcast.Scte224ViewingPolicy.ToString() -> string!
+static CoreXml.Media.Broadcast.Scte224ViewingPolicy.operator !=(CoreXml.Media.Broadcast.Scte224ViewingPolicy? left, CoreXml.Media.Broadcast.Scte224ViewingPolicy? right) -> bool
+static CoreXml.Media.Broadcast.Scte224ViewingPolicy.operator ==(CoreXml.Media.Broadcast.Scte224ViewingPolicy? left, CoreXml.Media.Broadcast.Scte224ViewingPolicy? right) -> bool

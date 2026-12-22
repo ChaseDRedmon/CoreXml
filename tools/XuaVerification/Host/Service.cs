@@ -1,7 +1,7 @@
 using System.Security.Claims;
-using System.Text.Xml.CoreWCF;
-using System.Text.Xml.Healthcare.Contracts.Carequality;
-using System.Text.Xml.Healthcare.Contracts.Tefca;
+using CoreXml.CoreWCF;
+using CoreXml.Healthcare.Contracts.Carequality;
+using CoreXml.Healthcare.Contracts.Tefca;
 using System.Xml.Linq;
 using CoreWCF;
 
@@ -44,7 +44,7 @@ public interface IStock
 [ServiceContract(Namespace = Names.Application), XmlSerializerFormat]
 public interface IReflection
 {
-    [UseSystemTextXml]
+    [UseCoreXml]
     [OperationContract(Action = Names.Read, ReplyAction = Names.Reply)]
     Acknowledgement Read(Query message);
 }
@@ -52,7 +52,7 @@ public interface IReflection
 [ServiceContract(Namespace = Names.Application), XmlSerializerFormat]
 public interface IGenerated
 {
-    [UseSystemTextXml(typeof(CarequalityXmlContext))]
+    [UseCoreXml(typeof(CarequalityXmlContext))]
     [OperationContract(Action = Names.Read, ReplyAction = Names.Reply)]
     Acknowledgement Read(Query message);
 }

@@ -1,0 +1,852 @@
+using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using Microsoft.Win32.SafeHandles;
+using System.Text;
+
+namespace CoreXml.Mtom;
+
+/// <summary>
+/// Zero-dependency streaming MIME <c>multipart/related</c> (<c>application/xop+xml</c>) reader
+/// with SIMD boundary scanning, strict RFC 2392 <c>Content-ID</c> validation, resource quotas,
+/// and automatic <see cref="FileOptions.DeleteOnClose"/> temp-file spill for large binary attachments.
+/// </summary>
+public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
+{
+    private const int ScanBufferSize = 64 * 1024;
+
+    private readonly byte[] _rootXmlBytes;
+    private readonly PackageXopResolver _resolver;
+    private bool _disposed;
+
+    private XmlMtomPackageReader(
+        byte[] rootXmlBytes,
+        string startContentId,
+        string? startInfo,
+        string boundary,
+        PackageXopResolver resolver)
+    {
+        _rootXmlBytes = rootXmlBytes;
+        StartContentId = startContentId;
+        StartInfo = startInfo;
+        Boundary = boundary;
+        _resolver = resolver;
+    }
+
+    /// <summary>Gets the MIME multipart boundary extracted from the <c>Content-Type</c> header.</summary>
+    public string Boundary { get; }
+
+    /// <summary>Gets the normalized Content-ID of the root XOP XML Infoset part.</summary>
+    public string StartContentId { get; }
+
+    /// <summary>Gets the optional <c>start-info</c> media type from the <c>Content-Type</c> header.</summary>
+    public string? StartInfo { get; }
+
+    /// <summary>Gets the <see cref="XmlXopResolver"/> resolving binary attachment parts from this package.</summary>
+    public XmlXopResolver Resolver => _resolver;
+
+    /// <summary>Gets the Content-IDs of all binary attachment parts in this package.</summary>
+    public IReadOnlyCollection<string> AttachmentContentIds => _resolver.ContentIds;
+
+    /// <summary>Creates a fresh readable <see cref="Stream"/> over the root XOP XML Infoset part.</summary>
+    public Stream CreateRootXmlStream()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new MemoryStream(_rootXmlBytes, writable: false);
+    }
+
+    /// <summary>Gets the raw UTF-8 bytes of the root XOP XML Infoset part.</summary>
+    public ReadOnlyMemory<byte> RootXmlBytes
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _rootXmlBytes;
+        }
+    }
+
+    /// <summary>Parses a MIME <c>multipart/related</c> MTOM/XOP package synchronously.</summary>
+    public static XmlMtomPackageReader Read(Stream input, string contentTypeHeader, XmlXopLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (!input.CanRead)
+            throw new ArgumentException("MTOM input stream must be readable.", nameof(input));
+        XmlXopLimits effectiveLimits = limits?.Clone() ?? new XmlXopLimits();
+        ParsedContentType parsedCt = ParseContentTypeHeader(contentTypeHeader);
+        return ParseParts(input, parsedCt, effectiveLimits);
+    }
+
+    /// <summary>Parses a MIME <c>multipart/related</c> MTOM/XOP package asynchronously.</summary>
+    public static async ValueTask<XmlMtomPackageReader> ReadAsync(
+        Stream input,
+        string contentTypeHeader,
+        XmlXopLimits? limits = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (!input.CanRead)
+            throw new ArgumentException("MTOM input stream must be readable.", nameof(input));
+        XmlXopLimits effectiveLimits = limits?.Clone() ?? new XmlXopLimits();
+        ParsedContentType parsedCt = ParseContentTypeHeader(contentTypeHeader);
+        return await ParsePartsAsync(input, parsedCt, effectiveLimits, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Determines whether a <c>Content-Type</c> header identifies an MTOM/XOP <c>multipart/related</c> package.</summary>
+    public static bool IsMtomContentType(string? contentTypeHeader)
+    {
+        if (string.IsNullOrWhiteSpace(contentTypeHeader))
+            return false;
+        ReadOnlySpan<char> span = contentTypeHeader.AsSpan().Trim();
+        int semi = span.IndexOf(';');
+        ReadOnlySpan<char> media = (semi >= 0 ? span[..semi] : span).Trim();
+        return media.Equals(XmlXopConstants.MultipartRelatedMediaType, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _resolver.Dispose();
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    internal readonly struct ParsedContentType(string boundary, string? startContentId, string? startInfo)
+    {
+        public readonly string Boundary = boundary;
+        public readonly string? StartContentId = startContentId;
+        public readonly string? StartInfo = startInfo;
+    }
+
+    internal static ParsedContentType ParseContentTypeHeader(string contentTypeHeader)
+    {
+        if (string.IsNullOrWhiteSpace(contentTypeHeader))
+            throw new XmlProcessingException("MTOM Content-Type header cannot be empty.");
+
+        ReadOnlySpan<char> span = contentTypeHeader.AsSpan().Trim();
+        int semi = span.IndexOf(';');
+        ReadOnlySpan<char> mediaType = (semi >= 0 ? span[..semi] : span).Trim();
+        if (!mediaType.Equals(XmlXopConstants.MultipartRelatedMediaType, StringComparison.OrdinalIgnoreCase))
+            throw new XmlProcessingException($"Expected 'multipart/related' MTOM Content-Type; found '{mediaType.ToString()}'.");
+
+        string? boundary = null;
+        string? start = null;
+        string? startInfo = null;
+        string? typeParam = null;
+
+        int pos = semi >= 0 ? semi + 1 : span.Length;
+        while (pos < span.Length)
+        {
+            while (pos < span.Length && (char.IsWhiteSpace(span[pos]) || span[pos] == ';')) pos++;
+            if (pos >= span.Length) break;
+
+            int eq = span[pos..].IndexOf('=');
+            if (eq < 0) break;
+            ReadOnlySpan<char> key = span.Slice(pos, eq).Trim();
+            pos += eq + 1;
+            while (pos < span.Length && char.IsWhiteSpace(span[pos])) pos++;
+            if (pos >= span.Length) break;
+
+            string val;
+            if (span[pos] == '"')
+            {
+                pos++;
+                var sb = new StringBuilder();
+                bool closed = false;
+                while (pos < span.Length)
+                {
+                    char c = span[pos++];
+                    if (c == '\\' && pos < span.Length)
+                    {
+                        sb.Append(span[pos++]);
+                    }
+                    else if (c == '"')
+                    {
+                        closed = true;
+                        break;
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+                }
+                if (!closed)
+                    throw new XmlProcessingException("Unterminated quoted parameter in MTOM Content-Type header.");
+                val = sb.ToString();
+            }
+            else
+            {
+                int nextSemi = span[pos..].IndexOf(';');
+                ReadOnlySpan<char> rawVal = nextSemi >= 0 ? span.Slice(pos, nextSemi) : span[pos..];
+                val = rawVal.Trim().ToString();
+                pos += nextSemi >= 0 ? nextSemi + 1 : span.Length - pos;
+            }
+
+            if (key.Equals("boundary", StringComparison.OrdinalIgnoreCase)) boundary = val;
+            else if (key.Equals("start", StringComparison.OrdinalIgnoreCase)) start = val;
+            else if (key.Equals("start-info", StringComparison.OrdinalIgnoreCase)) startInfo = val;
+            else if (key.Equals("type", StringComparison.OrdinalIgnoreCase)) typeParam = val;
+        }
+
+        if (!XmlMultipartReader.IsValidBoundary(boundary))
+            throw new XmlProcessingException("MTOM Content-Type header requires a valid 'boundary' parameter.");
+
+        if (typeParam is not null && !string.Equals(typeParam, XmlXopConstants.XopMediaType, StringComparison.OrdinalIgnoreCase))
+            throw new XmlProcessingException($"MTOM Content-Type 'type' parameter must be '{XmlXopConstants.XopMediaType}'; found '{typeParam}'.");
+
+        string? normalizedStart = start is not null ? XmlXopCid.NormalizeHeaderContentId(start) : null;
+        return new ParsedContentType(boundary, normalizedStart, startInfo);
+    }
+
+    private static XmlMultipartReaderOptions CreateMultipartOptions(XmlXopLimits limits)
+    {
+        long maxDecoded = Math.Max(limits.MaxRootXmlBytes, limits.MaxPartBytes);
+        long maxWireBody = maxDecoded > (long.MaxValue - 4096) / 2
+            ? long.MaxValue
+            : (maxDecoded * 2) + 4096;
+        int maxPreamble = limits.MaxHeaderBytes > int.MaxValue / 4
+            ? int.MaxValue
+            : limits.MaxHeaderBytes * 4;
+        return new XmlMultipartReaderOptions
+        {
+            MaxParts = limits.MaxParts,
+            MaxHeaderBytes = limits.MaxHeaderBytes,
+            MaxHeadersPerPart = 64,
+            MaxPartBodyBytes = maxWireBody,
+            MaxPreambleBytes = maxPreamble,
+            RejectDuplicateHeaders = true,
+            ZeroBuffersOnDispose = false,
+        };
+    }
+
+    private static PartHeaders ExtractMtomPartHeaders(XmlMultipartSection section)
+    {
+        string? contentId = section.ContentId is { } rawCid
+            ? XmlXopCid.NormalizeHeaderContentId(rawCid)
+            : null;
+        string? transferEncoding = section.ContentTransferEncoding;
+        if (transferEncoding is not null &&
+            !string.Equals(transferEncoding, "binary", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(transferEncoding, "8bit", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(transferEncoding, "7bit", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(transferEncoding, "base64", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new XmlProcessingException($"Unsupported MIME Content-Transfer-Encoding '{transferEncoding}'.");
+        }
+
+        return new PartHeaders(contentId, transferEncoding);
+    }
+
+    private static XmlMtomPackageReader ParseParts(Stream input, ParsedContentType ct, XmlXopLimits limits)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
+        var resolver = new PackageXopResolver(limits);
+        try
+        {
+            using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
+            byte[]? rootXml = null;
+            string? rootCid = null;
+            long totalAttachmentBytes = 0;
+
+            XmlMultipartSection? section;
+            while ((section = multipart.ReadNextSection()) is not null)
+            {
+                PartHeaders headers = ExtractMtomPartHeaders(section);
+
+                bool isRootPart = rootXml is null &&
+                    (ct.StartContentId is null || string.Equals(headers.ContentId, ct.StartContentId, StringComparison.Ordinal));
+
+                PartAccumulator acc = isRootPart
+                    ? PartAccumulator.ForRoot(limits.MaxRootXmlBytes)
+                    : PartAccumulator.ForAttachment(limits.MaxPartBytes, limits.MaxInMemoryPartBytes);
+
+                bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
+                long maxDecodedForPart = isRootPart ? limits.MaxRootXmlBytes : limits.MaxPartBytes;
+                long maxTotalForPart = isRootPart ? long.MaxValue : limits.MaxTotalAttachmentBytes;
+                long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
+                    ? long.MaxValue
+                    : (maxDecodedForPart * 2) + 4096;
+                long rawEncodedBytes = 0;
+                using Utf8XmlBase64Decoder? b64Decoder = isBase64
+                    ? new Utf8XmlBase64Decoder(maxDecodedForPart)
+                    : null;
+                Utf8XmlBase64DecodedHandler? b64Sink = b64Decoder is not null
+                    ? decoded => acc.Write(decoded, ref totalAttachmentBytes, maxTotalForPart)
+                    : null;
+
+                try
+                {
+                    int read;
+                    while ((read = section.Body.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        ReadOnlySpan<byte> slice = buffer.AsSpan(0, read);
+                        if (b64Decoder is not null)
+                        {
+                            rawEncodedBytes += slice.Length;
+                            if (rawEncodedBytes > maxEncodedForPart)
+                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
+                            b64Decoder.Decode(slice, b64Sink);
+                        }
+                        else
+                        {
+                            acc.Write(slice, ref totalAttachmentBytes, maxTotalForPart);
+                        }
+                    }
+
+                    b64Decoder?.Complete();
+
+                    if (isRootPart)
+                    {
+                        rootXml = acc.ToMemoryBytes();
+                        rootCid = headers.ContentId ?? ct.StartContentId ?? "root";
+                        acc.Dispose();
+                    }
+                    else
+                    {
+                        string attCid = headers.ContentId
+                            ?? throw new XmlProcessingException("MTOM attachment MIME part is missing required Content-ID header.");
+                        if (acc.IsSpilled)
+                        {
+                            FileStream spilled = acc.DetachSpilledFile(out long len);
+                            resolver.AddSpilledPart(attCid, spilled, len);
+                        }
+                        else
+                        {
+                            byte[] bytes = acc.ToMemoryBytes();
+                            acc.Dispose();
+                            resolver.AddMemoryPart(attCid, bytes);
+                        }
+                    }
+                }
+                catch
+                {
+                    acc.Dispose();
+                    throw;
+                }
+            }
+
+            if (rootXml is null)
+                throw new XmlProcessingException("MTOM package is missing its root XOP XML Infoset part.");
+
+            return new XmlMtomPackageReader(rootXml, rootCid!, ct.StartInfo, ct.Boundary, resolver);
+        }
+        catch
+        {
+            resolver.Dispose();
+            throw;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static async ValueTask<XmlMtomPackageReader> ParsePartsAsync(
+        Stream input,
+        ParsedContentType ct,
+        XmlXopLimits limits,
+        CancellationToken cancellationToken)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
+        var resolver = new PackageXopResolver(limits);
+        try
+        {
+            using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
+            byte[]? rootXml = null;
+            string? rootCid = null;
+            long totalAttachmentBytes = 0;
+
+            XmlMultipartSection? section;
+            while ((section = await multipart.ReadNextSectionAsync(cancellationToken).ConfigureAwait(false)) is not null)
+            {
+                PartHeaders headers = ExtractMtomPartHeaders(section);
+
+                bool isRootPart = rootXml is null &&
+                    (ct.StartContentId is null || string.Equals(headers.ContentId, ct.StartContentId, StringComparison.Ordinal));
+
+                PartAccumulator acc = isRootPart
+                    ? PartAccumulator.ForRoot(limits.MaxRootXmlBytes)
+                    : PartAccumulator.ForAttachment(limits.MaxPartBytes, limits.MaxInMemoryPartBytes);
+
+                bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
+                long maxDecodedForPart = isRootPart ? limits.MaxRootXmlBytes : limits.MaxPartBytes;
+                long maxTotalForPart = isRootPart ? long.MaxValue : limits.MaxTotalAttachmentBytes;
+                long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
+                    ? long.MaxValue
+                    : (maxDecodedForPart * 2) + 4096;
+                long rawEncodedBytes = 0;
+                using Utf8XmlBase64Decoder? b64Decoder = isBase64
+                    ? new Utf8XmlBase64Decoder(maxDecodedForPart)
+                    : null;
+                if (b64Decoder is not null)
+                {
+                    acc.TotalAttachmentBytes = totalAttachmentBytes;
+                    acc.MaxTotalAttachmentBytes = maxTotalForPart;
+                    acc.CancellationToken = cancellationToken;
+                }
+
+                try
+                {
+                    int read;
+                    while ((read = await section.Body.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
+                    {
+                        ReadOnlyMemory<byte> slice = buffer.AsMemory(0, read);
+                        if (b64Decoder is not null)
+                        {
+                            rawEncodedBytes += slice.Length;
+                            if (rawEncodedBytes > maxEncodedForPart)
+                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
+                            await b64Decoder.DecodeAsync(slice, acc, PartAccumulator.WriteDecodedChunkDelegate, cancellationToken).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            totalAttachmentBytes = await acc.WriteAsync(slice, totalAttachmentBytes, maxTotalForPart, cancellationToken).ConfigureAwait(false);
+                        }
+                    }
+                    if (b64Decoder is not null)
+                        totalAttachmentBytes = acc.TotalAttachmentBytes;
+
+                    b64Decoder?.Complete();
+
+                    if (isRootPart)
+                    {
+                        rootXml = acc.ToMemoryBytes();
+                        rootCid = headers.ContentId ?? ct.StartContentId ?? "root";
+                        acc.Dispose();
+                    }
+                    else
+                    {
+                        string attCid = headers.ContentId
+                            ?? throw new XmlProcessingException("MTOM attachment MIME part is missing required Content-ID header.");
+                        if (acc.IsSpilled)
+                        {
+                            await acc.FlushSpilledAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
+                            FileStream spilled = acc.DetachSpilledFile(out long len, flushSync: false);
+                            resolver.AddSpilledPart(attCid, spilled, len);
+                        }
+                        else
+                        {
+                            byte[] bytes = acc.ToMemoryBytes();
+                            acc.Dispose();
+                            resolver.AddMemoryPart(attCid, bytes);
+                        }
+                    }
+                }
+                catch
+                {
+                    acc.Dispose();
+                    throw;
+                }
+            }
+
+            if (rootXml is null)
+                throw new XmlProcessingException("MTOM package is missing its root XOP XML Infoset part.");
+
+            return new XmlMtomPackageReader(rootXml, rootCid!, ct.StartInfo, ct.Boundary, resolver);
+        }
+        catch
+        {
+            resolver.Dispose();
+            throw;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    private readonly struct PartHeaders(string? contentId, string? transferEncoding)
+    {
+        public readonly string? ContentId = contentId;
+        public readonly string? TransferEncoding = transferEncoding;
+    }
+
+    private sealed class PartAccumulator : IDisposable
+    {
+        private readonly long _maxPartBytes;
+        private readonly int _spillThreshold;
+        private readonly bool _allowSpill;
+        private XmlPooledBufferWriter? _mem;
+        private FileStream? _file;
+        private long _length;
+
+        private PartAccumulator(long maxPartBytes, int spillThreshold, bool allowSpill)
+        {
+            _maxPartBytes = maxPartBytes;
+            _spillThreshold = spillThreshold;
+            _allowSpill = allowSpill;
+            _mem = new XmlPooledBufferWriter(Math.Clamp(spillThreshold, 256, 4096));
+        }
+
+        public static PartAccumulator ForRoot(int maxRootBytes) => new(maxRootBytes, maxRootBytes, allowSpill: false);
+        public static PartAccumulator ForAttachment(long maxPartBytes, int spillThreshold) => new(maxPartBytes, spillThreshold, allowSpill: true);
+
+        public bool IsSpilled => _file is not null;
+
+        public long TotalAttachmentBytes;
+        public long MaxTotalAttachmentBytes;
+        public CancellationToken CancellationToken;
+        public static readonly Func<PartAccumulator, ReadOnlyMemory<byte>, ValueTask> WriteDecodedChunkDelegate =
+            static (acc, data) => acc.WriteDecodedChunkAsync(data);
+
+        public ValueTask WriteDecodedChunkAsync(ReadOnlyMemory<byte> data)
+        {
+            long newLen = _length + data.Length;
+            if (newLen > _maxPartBytes)
+                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
+            long nextTotal = TotalAttachmentBytes;
+            if (_allowSpill)
+            {
+                nextTotal += data.Length;
+                if (nextTotal > MaxTotalAttachmentBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({MaxTotalAttachmentBytes})."));
+            }
+            if (_file is null && !(_allowSpill && newLen > _spillThreshold))
+            {
+                _length = newLen;
+                TotalAttachmentBytes = nextTotal;
+                WriteToPooledMem(_mem!, data.Span);
+                return ValueTask.CompletedTask;
+            }
+            return WriteDecodedChunkSlowAsync(data);
+        }
+
+        private async ValueTask WriteDecodedChunkSlowAsync(ReadOnlyMemory<byte> data)
+        {
+            TotalAttachmentBytes = await WriteAsync(data, TotalAttachmentBytes, MaxTotalAttachmentBytes, CancellationToken).ConfigureAwait(false);
+        }
+
+        public void Write(ReadOnlySpan<byte> data, ref long totalAttachmentBytes, long maxTotalAttachmentBytes)
+        {
+            _length += data.Length;
+            if (_length > _maxPartBytes)
+                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
+            if (_allowSpill)
+            {
+                totalAttachmentBytes += data.Length;
+                if (totalAttachmentBytes > maxTotalAttachmentBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalAttachmentBytes})."));
+            }
+
+            if (_file is null && _allowSpill && _length > _spillThreshold)
+            {
+                _file = CreateSpillFile();
+                if (_mem is not null && _mem.WrittenSpan.Length > 0)
+                    _file.Write(_mem.WrittenSpan);
+                _mem?.Dispose();
+                _mem = null;
+            }
+
+            if (_file is not null)
+                _file.Write(data);
+            else
+                WriteToPooledMem(_mem!, data);
+        }
+
+        private static void WriteToPooledMem(XmlPooledBufferWriter mem, ReadOnlySpan<byte> data)
+        {
+            if (data.IsEmpty) return;
+            Span<byte> dst = mem.GetSpan(data.Length);
+            data.CopyTo(dst);
+            mem.Advance(data.Length);
+        }
+
+        public async ValueTask<long> WriteAsync(ReadOnlyMemory<byte> data, long totalAttachmentBytes, long maxTotalAttachmentBytes, CancellationToken cancellationToken)
+        {
+            _length += data.Length;
+            if (_length > _maxPartBytes)
+                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
+            if (_allowSpill)
+            {
+                totalAttachmentBytes += data.Length;
+                if (totalAttachmentBytes > maxTotalAttachmentBytes)
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalAttachmentBytes})."));
+            }
+
+            if (_file is null && _allowSpill && _length > _spillThreshold)
+            {
+                _file = CreateSpillFile();
+                if (_mem is not null && _mem.WrittenMemory.Length > 0)
+                    await _file.WriteAsync(_mem.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                _mem?.Dispose();
+                _mem = null;
+            }
+
+            if (_file is not null)
+                await _file.WriteAsync(data, cancellationToken).ConfigureAwait(false);
+            else
+                WriteToPooledMem(_mem!, data.Span);
+
+            return totalAttachmentBytes;
+        }
+
+        private static FileStream CreateSpillFile()
+        {
+            string tempPath = Path.Combine(Path.GetTempPath(), string.Create(CultureInfo.InvariantCulture, $"stx-mtom-{Guid.NewGuid():N}.tmp"));
+            const FileOptions options = FileOptions.DeleteOnClose | FileOptions.SequentialScan | FileOptions.Asynchronous;
+            if (!OperatingSystem.IsWindows())
+            {
+                return new FileStream(tempPath, new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.ReadWrite,
+                    Share = FileShare.None,
+                    BufferSize = 64 * 1024,
+                    Options = options,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                });
+            }
+
+            return new FileStream(
+                tempPath,
+                FileMode.CreateNew,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                bufferSize: 64 * 1024,
+                options);
+        }
+
+        public byte[] ToMemoryBytes() => _mem!.ToArray();
+
+        public Task FlushSpilledAsync(CancellationToken cancellationToken) =>
+            _file is not null ? _file.FlushAsync(cancellationToken) : Task.CompletedTask;
+
+        public FileStream DetachSpilledFile(out long length, bool flushSync = true)
+        {
+            if (flushSync)
+                _file!.Flush();
+            FileStream fs = _file!;
+            length = _length;
+            _file = null;
+            return fs;
+        }
+
+        public void Dispose()
+        {
+            _mem?.Dispose();
+            _mem = null;
+            _file?.Dispose();
+            _file = null;
+        }
+    }
+
+    private sealed class PackageXopResolver(XmlXopLimits limits) : XmlXopResolver, IDisposable
+    {
+        private readonly Dictionary<string, AttachmentEntry> _entries = new(StringComparer.Ordinal);
+        private readonly XmlXopLimits _limits = limits;
+        private long _resolvedBytes;
+        private long _resolvedReferences;
+        private bool _disposed;
+
+        public sealed class AttachmentEntry(byte[]? memory, FileStream? spilledFile, long length) : IDisposable
+        {
+            private int _refCount = 1;
+            public byte[]? Memory { get; } = memory;
+            public FileStream? SpilledFile { get; } = spilledFile;
+            public long Length { get; } = length;
+
+            public bool TryAddRef()
+            {
+                while (true)
+                {
+                    int current = Volatile.Read(ref _refCount);
+                    if (current <= 0) return false;
+                    if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
+                        return true;
+                }
+            }
+
+            public void Release()
+            {
+                if (Interlocked.Decrement(ref _refCount) == 0)
+                    SpilledFile?.Dispose();
+            }
+
+            public void Dispose() => Release();
+        }
+
+        public Dictionary<string, AttachmentEntry>.KeyCollection ContentIds => _entries.Keys;
+
+        public void AddMemoryPart(string contentId, byte[] bytes)
+        {
+            if (!_entries.TryAdd(contentId, new AttachmentEntry(bytes, spilledFile: null, bytes.Length)))
+                throw new XmlProcessingException($"Duplicate MTOM attachment Content-ID '{contentId}'.");
+        }
+
+        public void AddSpilledPart(string contentId, FileStream spilledFile, long length)
+        {
+            if (!_entries.TryAdd(contentId, new AttachmentEntry(memory: null, spilledFile, length)))
+            {
+                spilledFile.Dispose();
+                throw new XmlProcessingException($"Duplicate MTOM attachment Content-ID '{contentId}'.");
+            }
+        }
+
+        public override string RegisterAttachment(ReadOnlyMemory<byte> data, string? contentType = null) =>
+            throw new NotSupportedException("An incoming MTOM package reader resolver is read-only.");
+
+        public override bool TryOpenAttachment(string contentId, [NotNullWhen(true)] out Stream? stream)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_entries.TryGetValue(contentId, out AttachmentEntry? entry))
+            {
+                if (entry.Memory is not null)
+                {
+                    ChargeResolved(entry.Length);
+                    stream = new MemoryStream(entry.Memory, writable: false);
+                    return true;
+                }
+                if (entry.TryAddRef())
+                {
+                    try
+                    {
+                        ChargeResolved(entry.Length);
+                    }
+                    catch
+                    {
+                        entry.Release();
+                        throw;
+                    }
+                    stream = new SpilledAttachmentReadStream(entry);
+                    return true;
+                }
+            }
+            stream = null;
+            return false;
+        }
+
+        public override bool TryReadAttachmentBytes(string contentId, out ReadOnlyMemory<byte> bytes)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_entries.TryGetValue(contentId, out AttachmentEntry? entry) && entry.Memory is not null)
+            {
+                ChargeResolved(entry.Length);
+                bytes = entry.Memory;
+                return true;
+            }
+            bytes = default;
+            return false;
+        }
+
+        private void ChargeResolved(long entryLength)
+        {
+            long maxReferences = Math.Max(65_536L, (long)_limits.MaxParts * 64L);
+            long refs = Interlocked.Increment(ref _resolvedReferences);
+            if (refs > maxReferences)
+            {
+                Interlocked.Decrement(ref _resolvedReferences);
+                throw new XmlProcessingException(
+                    string.Create(CultureInfo.InvariantCulture, $"XOP attachment reference count exceeds limit ({maxReferences})."),
+                    XmlProcessingFailureKind.MaxSizeExceeded);
+            }
+
+            long maxBytes = _limits.MaxTotalResolvedBytes;
+            while (true)
+            {
+                long current = Volatile.Read(ref _resolvedBytes);
+                if (entryLength > maxBytes - current)
+                {
+                    Interlocked.Decrement(ref _resolvedReferences);
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"Total resolved XOP attachment bytes exceed MaxTotalResolvedBytes limit ({maxBytes})."),
+                        XmlProcessingFailureKind.MaxSizeExceeded);
+                }
+                long next = current + entryLength;
+                if (Interlocked.CompareExchange(ref _resolvedBytes, next, current) == current)
+                    return;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            foreach (AttachmentEntry entry in _entries.Values)
+                entry.Release();
+            _entries.Clear();
+        }
+    }
+
+    private sealed class SpilledAttachmentReadStream(PackageXopResolver.AttachmentEntry entry) : Stream
+    {
+        private readonly SafeFileHandle _handle = entry.SpilledFile!.SafeFileHandle;
+        private readonly long _length = entry.Length;
+        private long _position;
+        private int _disposed;
+
+        public override bool CanRead => Volatile.Read(ref _disposed) == 0;
+        public override bool CanSeek => Volatile.Read(ref _disposed) == 0;
+        public override bool CanWrite => false;
+        public override long Length => _length;
+        public override long Position
+        {
+            get => _position;
+            set
+            {
+                if (value < 0 || value > _length) throw new ArgumentOutOfRangeException(nameof(value));
+                _position = value;
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            long remaining = _length - _position;
+            if (remaining <= 0 || buffer.IsEmpty) return 0;
+            int toRead = (int)Math.Min(buffer.Length, remaining);
+            int n = RandomAccess.Read(_handle, buffer[..toRead], _position);
+            _position += n;
+            return n;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            long remaining = _length - _position;
+            if (remaining <= 0 || buffer.IsEmpty) return 0;
+            int toRead = (int)Math.Min(buffer.Length, remaining);
+            int n = await RandomAccess.ReadAsync(_handle, buffer[..toRead], _position, cancellationToken).ConfigureAwait(false);
+            _position += n;
+            return n;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            long target = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                SeekOrigin.End => _length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin))
+            };
+            if (target < 0 || target > _length)
+                throw new ArgumentOutOfRangeException(nameof(offset));
+            _position = target;
+            return _position;
+        }
+
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                entry.Release();
+            }
+            base.Dispose(disposing);
+        }
+    }
+}

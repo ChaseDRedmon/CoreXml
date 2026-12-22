@@ -1,0 +1,502 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Xml;
+using CoreWCF;
+using CoreWCF.Channels;
+using CoreXml.Serialization;
+
+namespace CoreXml.CoreWCF
+{
+    // Adapter that bridges the CoreWCF XML serializer pipeline to CoreXml.
+    // It serializes the body and header of the XMLSerializer message format with the
+    // STX serializer, while stock CoreWCF keeps WSDL export, message layout, faults,
+    // bindings and security.
+    //
+    // Body: the root element is the operation name in the contract namespace; each
+    // body part is serialized as a child and inherits that namespace.
+    // Header: the caller writes the <root> element; each header is serialized as a
+    // child carrying its own namespace.
+    //
+    // Per-part root element QNames, inherited contract namespaces, and contents-only
+    // headers delegate directly to CoreXml's XmlRootOverride API across scalars,
+    // collections, and complex contracts, including upstream XmlSerializerContext
+    // TrySerialize/TryDeserialize fast paths.
+    internal sealed partial class CoreXmlWcfSerializer
+    {
+        internal const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
+        private const int MaxPooledHelpers = 32;
+        private static readonly ConcurrentQueue<XmlDictionaryCoreXmlWriter> s_coreWriterPool = new();
+        private static int s_coreWriterPoolCount;
+        private static readonly ConcurrentQueue<XmlDictionaryCoreXmlReader> s_coreReaderPool = new();
+        private static int s_coreReaderPoolCount;
+
+        private static readonly XmlSerializerOptions s_partOptions = CreatePartOptions();
+        private static readonly ConditionalWeakTable<XmlSerializerContext, XmlSerializerOptions> _contextPartOptionsCache = new();
+
+        internal static XmlSerializerOptions DefaultPartOptions => s_partOptions;
+
+        private readonly string? _rootName;
+        private readonly string? _rootNamespace;
+        private readonly bool _hasReturnValue;
+        private readonly PartInfo[] _bodyParts;
+        private readonly PartInfo[] _headerParts;
+        private readonly bool _isTypedMessage;
+        private readonly XmlSerializerContext? _serializerContext;
+        private readonly bool _isDataContract;
+        private readonly XmlSerializerOptions? _dataContractOptions;
+
+        internal sealed class PartInfo
+        {
+            public string Name { get; }
+            public Type Type { get; }
+            public int Index { get; }
+            public string SerializeNamespace { get; }
+            public string DeserializeNamespace { get; }
+
+            private static readonly string[] s_default = [string.Empty];
+            private const string UltimateReceiver = "http://www.w3.org/2003/05/soap-envelope/role/ultimateReceiver";
+            private static readonly string[] s_ultimate = [string.Empty, UltimateReceiver];
+            private static readonly string[] s_soap11Next = [EnvelopeVersion.Soap11.NextDestinationActorValue];
+            private static readonly string[] s_soap12Next = [EnvelopeVersion.Soap12.NextDestinationActorValue];
+            private readonly string[]? _explicitActor;
+
+            public string Actor => _explicitActor?[0] ?? string.Empty;
+            public bool MustUnderstand { get; }
+            public bool Relay { get; }
+
+            public PartInfo(string name, Type type, int index, string serializeNamespace, string deserializeNamespace,
+                string? actor = null, bool mustUnderstand = false, bool relay = false)
+            {
+                Name = name;
+                Type = type;
+                Index = index;
+                SerializeNamespace = serializeNamespace;
+                DeserializeNamespace = deserializeNamespace;
+                if (!string.IsNullOrEmpty(actor)) _explicitActor = [actor];
+                MustUnderstand = mustUnderstand;
+                Relay = relay;
+            }
+
+            internal int FindHeader(MessageHeaders headers)
+            {
+                // CoreWCF resolves a single slot per QName and actor, including duplicate
+                // detection. An omitted SOAP 1.2 role means ultimateReceiver. A default
+                // declaration can also receive next when no ultimate header is present.
+                EnvelopeVersion version = headers.MessageVersion.Envelope;
+                bool soap12 = version == EnvelopeVersion.Soap12;
+                if (_explicitActor != null)
+                {
+                    return headers.FindHeader(Name, DeserializeNamespace,
+                        soap12 && string.Equals(Actor, UltimateReceiver, StringComparison.Ordinal) ? s_ultimate : _explicitActor);
+                }
+                int index = headers.FindHeader(Name, DeserializeNamespace, soap12 ? s_ultimate : s_default);
+                if (index >= 0 || version == EnvelopeVersion.None) return index;
+                return headers.FindHeader(Name, DeserializeNamespace, soap12 ? s_soap12Next : s_soap11Next);
+            }
+        }
+
+        public CoreXmlWcfSerializer(
+            string? rootName,
+            string? rootNamespace,
+            bool hasReturnValue,
+            PartInfo[]? bodyParts,
+            PartInfo[]? headerParts,
+            bool isTypedMessage,
+            XmlSerializerContext? serializerContext = null,
+            bool isDataContract = false,
+            XmlSerializerOptions? dataContractOptions = null)
+        {
+            _rootName = rootName;
+            _rootNamespace = rootNamespace;
+            _hasReturnValue = hasReturnValue;
+            _bodyParts = bodyParts ?? [];
+            _headerParts = headerParts ?? [];
+            _isTypedMessage = isTypedMessage;
+            _serializerContext = serializerContext;
+            _isDataContract = isDataContract;
+            _dataContractOptions = dataContractOptions;
+        }
+
+        public void SerializeBody(XmlDictionaryWriter writer, object? returnValue, object?[] parameters)
+        {
+            ArgumentNullException.ThrowIfNull(writer);
+            ArgumentNullException.ThrowIfNull(parameters);
+
+            // The wrapper is written only when the message declares one (WrapperName).
+            if (_rootName != null)
+            {
+                writer.WriteStartElement(_rootName, _rootNamespace);
+            }
+            // For a typed message (message contract) the return value is the container and
+            // the body parts are its members; CoreWCF passes the member values in
+            // parameters, so the return value is not written as a part.
+            bool hasReturnValue = _hasReturnValue && !_isTypedMessage;
+            int index = hasReturnValue ? 1 : 0;
+            if (hasReturnValue)
+            {
+                WritePart(writer, returnValue, _bodyParts[0], _serializerContext, contentsOnly: false, _isDataContract, _dataContractOptions);
+            }
+            for (int i = index; i < _bodyParts.Length; i++)
+            {
+                WritePart(writer, parameters[_bodyParts[i].Index], _bodyParts[i], _serializerContext, contentsOnly: false, _isDataContract, _dataContractOptions);
+            }
+            if (_rootName != null)
+            {
+                writer.WriteEndElement();
+            }
+        }
+
+        public object? DeserializeBody(XmlDictionaryReader reader, object?[] parameters, bool isRequest = false)
+        {
+            ArgumentNullException.ThrowIfNull(reader);
+            ArgumentNullException.ThrowIfNull(parameters);
+
+            // The reader is positioned on the body root element (the wrapper) when the
+            // message declares one. Verify the wrapper and advance into it.
+            if (_rootName != null)
+            {
+                if (!reader.IsStartElement(_rootName, _rootNamespace ?? string.Empty))
+                {
+                    CoreWcfThrowHelper.ThrowXmlException($"Expected body root element '{_rootName}' in namespace '{_rootNamespace}' but found element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                }
+                if (reader.IsEmptyElement)
+                {
+                    // An empty wrapper still consumes its element so the caller is
+                    // positioned past it, and initializes omitted value-type parts to default(T).
+                    reader.Read();
+                    return InitializeOmittedBodyResults(parameters);
+                }
+                reader.Read();
+            }
+
+            object?[] results = _bodyParts.Length == 0 ? [] : new object?[_bodyParts.Length];
+            for (int i = 0; i < _bodyParts.Length; i++)
+            {
+                PartInfo part = _bodyParts[i];
+                // Omitted optional/null parts leave the reader at a later part's element
+                // or the wrapper's end element; keep the reader untouched and assign default(T).
+                if (!reader.IsStartElement(part.Name, part.DeserializeNamespace))
+                {
+                    results[i] = DefaultValue(part.Type);
+                    continue;
+                }
+                results[i] = DeserializePart(reader, part, _serializerContext, isRequest, _isDataContract, _dataContractOptions);
+            }
+
+            if (_rootName != null)
+            {
+                if (reader.MoveToContent() != XmlNodeType.EndElement)
+                {
+                    CoreWcfThrowHelper.ThrowXmlException($"Expected body root end element '{_rootName}' in namespace '{_rootNamespace}' but found {reader.NodeType} '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                }
+                reader.ReadEndElement();
+            }
+            else if (_bodyParts.Length > 0 && reader.IsStartElement())
+            {
+                CoreWcfThrowHelper.ThrowXmlException($"Unexpected body element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+            }
+
+            object? returnValue = null;
+            bool hasReturnValue = _hasReturnValue && !_isTypedMessage;
+            int index = hasReturnValue ? 1 : 0;
+            if (hasReturnValue)
+            {
+                returnValue = results[0];
+            }
+            for (int i = index; i < _bodyParts.Length; i++)
+            {
+                parameters[_bodyParts[i].Index] = results[i];
+            }
+            return returnValue;
+        }
+
+        private object? InitializeOmittedBodyResults(object?[] parameters)
+        {
+            bool hasReturnValue = _hasReturnValue && !_isTypedMessage;
+            int index = hasReturnValue ? 1 : 0;
+            for (int i = index; i < _bodyParts.Length; i++)
+            {
+                parameters[_bodyParts[i].Index] = DefaultValue(_bodyParts[i].Type);
+            }
+            return hasReturnValue ? DefaultValue(_bodyParts[0].Type) : null;
+        }
+
+        public void SerializeHeaders(XmlDictionaryWriter writer, object?[] headerValues)
+        {
+            ArgumentNullException.ThrowIfNull(writer);
+            ArgumentNullException.ThrowIfNull(headerValues);
+
+            for (int i = 0; i < _headerParts.Length; i++)
+            {
+                WritePart(writer, headerValues[i], _headerParts[i], _serializerContext, contentsOnly: false, _isDataContract, _dataContractOptions);
+            }
+        }
+
+        internal ReadOnlySpan<PartInfo> HeaderParts => _headerParts;
+
+        internal void AddMessageHeaders(MessageHeaders destination, object?[] parameters)
+        {
+            foreach (PartInfo part in _headerParts)
+            {
+                destination.Add(new CoreXmlPartMessageHeader(part, parameters[part.Index], _serializerContext, _isDataContract, _dataContractOptions));
+            }
+        }
+
+        internal MessageHeader[] CreateMessageHeaders(object?[] headerValues)
+        {
+            ArgumentNullException.ThrowIfNull(headerValues);
+
+            var headers = _headerParts.Length == 0 ? [] : new MessageHeader[_headerParts.Length];
+            for (int i = 0; i < _headerParts.Length; i++)
+            {
+                headers[i] = new CoreXmlPartMessageHeader(_headerParts[i], headerValues[i], _serializerContext, _isDataContract, _dataContractOptions);
+            }
+            return headers;
+        }
+
+        public object?[] DeserializeHeaders(XmlDictionaryReader reader)
+        {
+            ArgumentNullException.ThrowIfNull(reader);
+
+            object?[] results = _headerParts.Length == 0 ? [] : new object?[_headerParts.Length];
+            if (reader.IsEmptyElement)
+            {
+                for (int i = 0; i < _headerParts.Length; i++)
+                {
+                    results[i] = DefaultValue(_headerParts[i].Type);
+                }
+                reader.Read();
+                return results;
+            }
+
+            reader.Read();
+            for (int i = 0; i < _headerParts.Length; i++)
+            {
+                PartInfo part = _headerParts[i];
+                if (!reader.IsStartElement(part.Name, part.DeserializeNamespace))
+                {
+                    results[i] = DefaultValue(part.Type);
+                    continue;
+                }
+                results[i] = DeserializePart(reader, part, _serializerContext, isRequest: false, _isDataContract, _dataContractOptions);
+            }
+            if (reader.MoveToContent() == XmlNodeType.EndElement)
+            {
+                reader.ReadEndElement();
+            }
+            return results;
+        }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Value types always have an implicit default value; CoreWCF operations are reflection-based.")]
+        internal static object? DefaultValue(Type type)
+        {
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
+            {
+                return Activator.CreateInstance(type);
+            }
+            return null;
+        }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
+        internal static void WritePart(XmlDictionaryWriter writer, object? value, PartInfo part, XmlSerializerContext? serializerContext, bool contentsOnly, bool isDataContract = false, XmlSerializerOptions? dataContractOptions = null)
+        {
+            if (value == null)
+            {
+                if (part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
+                {
+                    CoreWcfThrowHelper.ThrowNullCannotRepresent(part.Type);
+                }
+                if (!contentsOnly)
+                {
+                    writer.WriteStartElement(part.Name, part.SerializeNamespace);
+                }
+                // Explicit nil is the adapter contract. Stock can omit reference parts.
+                writer.WriteAttributeString("nil", XsiNamespace, "true");
+                if (!contentsOnly)
+                {
+                    writer.WriteEndElement();
+                }
+                return;
+            }
+
+            string targetNs = part.SerializeNamespace ?? string.Empty;
+            var rootOverride = new XmlRootOverride(
+                rootName: part.Name,
+                rootNamespace: targetNs,
+                defaultElementNamespace: isDataContract ? null : targetNs,
+                omitRootElement: contentsOnly);
+            XmlSerializerOptions options = dataContractOptions
+                ?? (serializerContext is not null ? GetContextPartOptions(serializerContext) : s_partOptions);
+            XmlDictionaryCoreXmlWriter coreWriter = RentCoreWriter(writer);
+            try
+            {
+                XmlSerializer.Serialize(coreWriter, value, part.Type, rootOverride, options);
+            }
+            finally
+            {
+                ReturnCoreWriter(coreWriter);
+            }
+        }
+
+        private static XmlDictionaryCoreXmlWriter RentCoreWriter(XmlDictionaryWriter inner)
+        {
+            if (s_coreWriterPool.TryDequeue(out XmlDictionaryCoreXmlWriter? coreWriter))
+            {
+                Interlocked.Decrement(ref s_coreWriterPoolCount);
+            }
+            else
+            {
+                coreWriter = new XmlDictionaryCoreXmlWriter();
+            }
+            coreWriter.Reset(inner);
+            return coreWriter;
+        }
+
+        private static void ReturnCoreWriter(XmlDictionaryCoreXmlWriter coreWriter)
+        {
+            coreWriter.Detach();
+            if (Interlocked.Increment(ref s_coreWriterPoolCount) <= MaxPooledHelpers)
+            {
+                s_coreWriterPool.Enqueue(coreWriter);
+                return;
+            }
+            Interlocked.Decrement(ref s_coreWriterPoolCount);
+        }
+
+        private static XmlDictionaryCoreXmlReader RentCoreReader(
+            XmlDictionaryReader inner,
+            XmlSerializerOptions? options)
+        {
+            if (s_coreReaderPool.TryDequeue(out XmlDictionaryCoreXmlReader? coreReader))
+            {
+                Interlocked.Decrement(ref s_coreReaderPoolCount);
+            }
+            else
+            {
+                coreReader = new XmlDictionaryCoreXmlReader();
+            }
+            try
+            {
+                coreReader.Reset(inner, options);
+                return coreReader;
+            }
+            catch
+            {
+                ReturnCoreReader(coreReader);
+                throw;
+            }
+        }
+
+        private static void ReturnCoreReader(XmlDictionaryCoreXmlReader coreReader)
+        {
+            coreReader.Detach();
+            if (Interlocked.Increment(ref s_coreReaderPoolCount) <= MaxPooledHelpers)
+            {
+                s_coreReaderPool.Enqueue(coreReader);
+                return;
+            }
+            Interlocked.Decrement(ref s_coreReaderPoolCount);
+        }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF reflection part options; this package intentionally does not declare IsAotCompatible.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF reflection part options; this package intentionally does not declare IsAotCompatible.")]
+        private static XmlSerializerOptions CreatePartOptions()
+        {
+            var options = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
+            options.MakeReadOnly(populateMissingResolver: true);
+            return options;
+        }
+
+        internal static XmlSerializerOptions CreateContextPartOptionsWithReferenceHandler(
+            XmlSerializerContext context,
+            XmlReferenceHandler referenceHandler)
+        {
+            var options = new XmlSerializerOptions(context.Options)
+            {
+                TypeInfoResolver = context,
+                TypeDiscriminatorAttribute = null,
+                UseXsiTypeDiscriminator = true,
+                WriteIndented = false,
+                AllowDtd = false,
+                ExternalDtdResolver = null,
+            };
+            if (referenceHandler is not null)
+            {
+                options.IgnoreReferenceCycles = false;
+            }
+            options.ReferenceHandler = referenceHandler;
+            options.MakeReadOnly();
+            return options;
+        }
+
+        internal static XmlSerializerOptions GetContextPartOptions(XmlSerializerContext context)
+        {
+            XmlSerializerOptions existing = context.Options;
+            if (existing.IsReadOnly &&
+                ReferenceEquals(existing.TypeInfoResolver, context) &&
+                existing.TypeDiscriminatorAttribute is null &&
+                existing.UseXsiTypeDiscriminator &&
+                !existing.WriteIndented &&
+                !existing.AllowDtd &&
+                existing.ExternalDtdResolver is null)
+            {
+                return existing;
+            }
+
+            return _contextPartOptionsCache.GetValue(context, static ctx =>
+            {
+                var options = new XmlSerializerOptions(ctx.Options)
+                {
+                    TypeInfoResolver = ctx,
+                    TypeDiscriminatorAttribute = null,
+                    UseXsiTypeDiscriminator = true,
+                    WriteIndented = false,
+                    AllowDtd = false,
+                    ExternalDtdResolver = null,
+                };
+                options.MakeReadOnly();
+                return options;
+            });
+        }
+
+        private sealed class CoreXmlPartMessageHeader : MessageHeader
+        {
+            private readonly PartInfo _part;
+            private readonly object? _value;
+            private readonly XmlSerializerContext? _serializerContext;
+            private readonly bool _isDataContract;
+            private readonly XmlSerializerOptions? _dataContractOptions;
+
+            public CoreXmlPartMessageHeader(PartInfo part, object? value, XmlSerializerContext? serializerContext, bool isDataContract = false, XmlSerializerOptions? dataContractOptions = null)
+            {
+                _part = part;
+                _value = value;
+                _serializerContext = serializerContext;
+                _isDataContract = isDataContract;
+                _dataContractOptions = dataContractOptions;
+                if (value == null && part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
+                {
+                    CoreWcfThrowHelper.ThrowNullCannotRepresent(part.Type);
+                }
+            }
+
+            public override string Name => _part.Name;
+            public override string Namespace => _part.SerializeNamespace;
+            public override string Actor => _part.Actor;
+            public override bool MustUnderstand => _part.MustUnderstand;
+            public override bool Relay => _part.Relay;
+
+            protected override void OnWriteHeaderContents(XmlDictionaryWriter writer, MessageVersion messageVersion)
+            {
+                WritePart(writer, _value, _part, _serializerContext, contentsOnly: true, _isDataContract, _dataContractOptions);
+            }
+        }
+    }
+}

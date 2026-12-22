@@ -1,8 +1,8 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Xml.Internal.Reader;
-using System.Text.Xml;
+using CoreXml.Internal.Reader;
+using CoreXml;
 using System.Xml;
 using System.Xml.Linq;
 

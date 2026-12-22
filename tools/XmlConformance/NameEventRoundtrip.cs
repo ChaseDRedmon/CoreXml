@@ -2,10 +2,10 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.Xml;
-using System.Text.Xml.Serialization.Metadata;
-using System.Text.Xml.Internal.Reader;
-using System.Text.Xml.Internal.Writer;
+using CoreXml;
+using CoreXml.Serialization.Metadata;
+using CoreXml.Internal.Reader;
+using CoreXml.Internal.Writer;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
 
@@ -281,7 +281,7 @@ internal static class NameEventRoundtrip
         return new(root.LocalName, root.Namespace, localName, namespaceUri, classification, exceptionType, detail);
     }
 
-    private static System.Text.Xml.XmlSerializerOptions ScalarOptions() => new()
+    private static CoreXml.XmlSerializerOptions ScalarOptions() => new()
     {
         AllowDtd = false, MaxDepth = 128, MaxCharactersInDocument = 4 * FileLimit,
         MaxCharactersFromEntities = FileLimit
@@ -332,7 +332,7 @@ internal static class NameEventRoundtrip
             stage = "serialize";
             try
             {
-                System.Text.Xml.XmlSerializer.Serialize(output, (object)ScalarSentinel, options, info);
+                CoreXml.XmlSerializer.Serialize(output, (object)ScalarSentinel, options, info);
             }
             finally
             {
@@ -378,7 +378,7 @@ internal static class NameEventRoundtrip
         {
             stage = "deserialize";
             output.Position = 0;
-            object? value = System.Text.Xml.XmlSerializer.Deserialize(output, options, info);
+            object? value = CoreXml.XmlSerializer.Deserialize(output, options, info);
             valueMatched = value is string text && string.Equals(text, ScalarSentinel, StringComparison.Ordinal);
             Require(valueMatched, "Scalar deserialized value mismatch.");
             deserialize = "matched";
@@ -473,7 +473,7 @@ internal static class NameEventRoundtrip
                 && info.Type == typeof(MemberProbe) && string.Equals(info.RootName.Name, "probe", StringComparison.Ordinal) && info.RootName.Namespace == "",
                 "Member metadata identity mismatch.");
             stage = "serialize";
-            try { System.Text.Xml.XmlSerializer.Serialize(output, new MemberProbe { Value = ScalarSentinel }, options, info); }
+            try { CoreXml.XmlSerializer.Serialize(output, new MemberProbe { Value = ScalarSentinel }, options, info); }
             finally
             {
                 length = output.Length;
@@ -500,7 +500,7 @@ internal static class NameEventRoundtrip
         {
             stage = "deserialize";
             output.Position = 0;
-            object? value = System.Text.Xml.XmlSerializer.Deserialize(output, options, info);
+            object? value = CoreXml.XmlSerializer.Deserialize(output, options, info);
             matched = value is MemberProbe probe && string.Equals(probe.Value, ScalarSentinel, StringComparison.Ordinal);
             Require(matched, "Member deserialized value mismatch.");
             deserialize = "matched";
@@ -587,7 +587,7 @@ internal static class NameEventRoundtrip
             using var text = textReader
                 ? new StringReader(new System.Text.UTF8Encoding(false, true).GetString(bytes)) : null;
             stage = "create-reader";
-            var options = new System.Text.Xml.XmlSerializerOptions
+            var options = new CoreXml.XmlSerializerOptions
             {
                 AllowDtd = false, MaxDepth = 128, MaxCharactersInDocument = 4 * FileLimit,
                 MaxCharactersFromEntities = FileLimit
@@ -626,7 +626,7 @@ internal static class NameEventRoundtrip
     {
         completedOutput = null;
         var sink = new ArrayBufferWriter<byte>();
-        var writer = new System.Text.Xml.Utf8XmlWriter(sink, maxDepth: 128, maxNameLength: 4096,
+        var writer = new CoreXml.Utf8XmlWriter(sink, maxDepth: 128, maxNameLength: 4096,
             maxAttributes: 256, maxDocumentBytes: 4 * FileLimit, namespaceMode: true, lexicalMode: true);
         var events = new List<Event>();
         string stage = "write", classification;
@@ -692,7 +692,7 @@ internal static class NameEventRoundtrip
         // Fixed backing storage cannot grow beyond the document budget.
         using var sink = new MemoryStream(new byte[4 * FileLimit], 0, 4 * FileLimit, true, true);
         sink.SetLength(0);
-        var writer = new System.Text.Xml.Utf8XmlStreamWriter(sink, maxDepth: 128,
+        var writer = new CoreXml.Utf8XmlStreamWriter(sink, maxDepth: 128,
             maxNameLength: 4096, maxAttributes: 256, maxDocumentBytes: 4 * FileLimit,
             stagingBudget: FileLimit, namespaceMode: true, lexicalMode: true);
         string stage = "write", classification;

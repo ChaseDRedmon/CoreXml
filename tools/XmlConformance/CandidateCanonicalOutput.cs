@@ -1,6 +1,6 @@
 using System.Text;
-using System.Text.Xml.Internal.Reader;
-using System.Text.Xml;
+using CoreXml.Internal.Reader;
+using CoreXml;
 using Token = XmlConformance.CanonicalToken;
 using TokenKind = XmlConformance.CanonicalTokenKind;
 

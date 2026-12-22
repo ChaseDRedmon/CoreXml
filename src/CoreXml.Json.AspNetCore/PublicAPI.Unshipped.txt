@@ -1,0 +1,4 @@
+#nullable enable
+CoreXml.Json.AspNetCore.FhirDirectoryBridge
+CoreXml.Json.AspNetCore.FhirDirectoryBridge.FhirDirectoryBridge(CoreXml.Json.XmlJsonTranscodeOptions? options = null) -> void
+CoreXml.Json.AspNetCore.FhirDirectoryBridge.TranscodeAsync(Microsoft.AspNetCore.Http.HttpContext! context) -> System.Threading.Tasks.Task!

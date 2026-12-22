@@ -1,0 +1,48 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path=".gitattributes" />
+    <File Path=".gitignore" />
+    <File Path="AGENTS.md" />
+    <File Path="CHANGELOG.md" />
+    <File Path="CODE_OF_CONDUCT.md" />
+    <File Path="CONTRIBUTING.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="LICENSE" />
+    <File Path="nuget.config" />
+    <File Path="README.md" />
+    <File Path="SECURITY.md" />
+    <File Path="THIRD-PARTY-NOTICES.md" />
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/CoreXml.AerospaceManufacturing.Benchmarks/CoreXml.AerospaceManufacturing.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.As4.Benchmarks/CoreXml.As4.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Benchmarks/CoreXml.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Benchmarks.WriteCostGenerator/CoreXml.Benchmarks.WriteCostGenerator.csproj" />
+    <Project Path="benchmarks/CoreXml.BuildTools.Benchmarks/CoreXml.BuildTools.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Catalogs.Benchmarks/CoreXml.Catalogs.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Cryptography.Benchmarks/CoreXml.Cryptography.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.DtdInfoset.Benchmarks/CoreXml.DtdInfoset.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.EnterpriseB2B.Benchmarks/CoreXml.EnterpriseB2B.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Geospatial.Benchmarks/CoreXml.Geospatial.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.GovLegalTax.Benchmarks/CoreXml.GovLegalTax.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Healthcare.Contracts/CoreXml.Healthcare.Contracts.csproj" />
+    <Project Path="benchmarks/CoreXml.IntegrationBenchmarks/CoreXml.IntegrationBenchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Iso20022.Benchmarks/CoreXml.Iso20022.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Linking.Benchmarks/CoreXml.Linking.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Media.Benchmarks/CoreXml.Media.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Packaging.Zip.Benchmarks/CoreXml.Packaging.Zip.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Publishing.Benchmarks/CoreXml.Publishing.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.RelaxNg.Benchmarks/CoreXml.RelaxNg.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Saml2.Benchmarks/CoreXml.Saml2.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Svg.Sanitizer.Benchmarks/CoreXml.Svg.Sanitizer.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.TechEmpowerBenchmarks/CoreXml.TechEmpowerBenchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Trivia.Benchmarks/CoreXml.Trivia.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.XAdES.Benchmarks/CoreXml.XAdES.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Xbrl.Benchmarks/CoreXml.Xbrl.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.XPath2.Benchmarks/CoreXml.XPath2.Benchmarks.csproj" />
+  </Folder>
+</Solution>
