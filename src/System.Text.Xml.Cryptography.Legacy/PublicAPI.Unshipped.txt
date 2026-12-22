@@ -21,8 +21,13 @@ static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.CarequalityWsSecuri
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.CreateLegacyEncryptionProviderSet() -> System.Text.Xml.Cryptography.XmlCryptoProviderSet!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.CreateRsaSha1ProviderSet(int minimumRsaKeySizeBits = 2048) -> System.Text.Xml.Cryptography.XmlCryptoProviderSet!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorDetachedEncryption.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorEcdhP256Encryption.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorEncryption.get -> System.Text.Xml.Cryptography.XmlEncryptionProfile!
+static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorMultiReferenceSignature.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSaml2Signature.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorWsSecuritySignature.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.TefcaSamlInbound.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.TefcaSamlOutbound.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.TefcaWsSecurityBasic256Sha256.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!

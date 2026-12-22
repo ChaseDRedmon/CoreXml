@@ -455,6 +455,13 @@
           "System.Text.Xml.Cryptography": "[0.1.0-preview.1, )"
         }
       },
+      "system.text.xml.saml2": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )",
+          "System.Text.Xml.Cryptography": "[0.1.0-preview.1, )"
+        }
+      },
       "system.text.xml.xpath": {
         "type": "Project",
         "dependencies": {
@@ -901,6 +908,13 @@
       "system.text.xml.cryptography.legacy": {
         "type": "Project",
         "dependencies": {
+          "System.Text.Xml.Cryptography": "[0.1.0-preview.1, )"
+        }
+      },
+      "system.text.xml.saml2": {
+        "type": "Project",
+        "dependencies": {
+          "System.Text.Xml": "[0.1.0-preview.1, )",
           "System.Text.Xml.Cryptography": "[0.1.0-preview.1, )"
         }
       },

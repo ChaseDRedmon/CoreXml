@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/System.Text.Xml.Cryptography.Legacy/System.Text.Xml.Cryptography.Legacy.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.CoreWCF.Security/System.Text.Xml.CoreWCF.Security.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Saml2/System.Text.Xml.Saml2.csproj" />
     <!-- Test-only BCL interop oracle; NEVER referenced from shipping src/ assemblies. -->
     <PackageReference Include="System.Security.Cryptography.Xml" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
