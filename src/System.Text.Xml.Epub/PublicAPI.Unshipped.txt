@@ -210,5 +210,6 @@ System.Text.Xml.Epub.EpubValidationResult.VerifiedSignatureCount.get -> int
 System.Text.Xml.Epub.EpubValidationResult.EpubValidationResult(System.Collections.Generic.IReadOnlyList<System.Text.Xml.Epub.EpubDiagnostic!>! diagnostics, System.Text.Xml.Epub.EpubAccessibilityReport! accessibilityReport, System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Svg.Sanitizer.SvgSanitizationReport!>! sanitizedSvgs, int verifiedSignatureCount, bool requiresDownstreamHtmlSanitizationAndCsp) -> void
 System.Text.Xml.Epub.EpubValidator
 static System.Text.Xml.Epub.EpubValidator.DefaultSignatureProfile.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
+static System.Text.Xml.Epub.EpubValidator.StrictClassicalSignatureProfile.get -> System.Text.Xml.Cryptography.XmlSignatureProfile!
 static System.Text.Xml.Epub.EpubValidator.Validate(System.Text.Xml.Epub.EpubPackage! package, System.Text.Xml.Epub.EpubValidationOptions? options = null) -> System.Text.Xml.Epub.EpubValidationResult!
 static System.Text.Xml.Epub.EpubValidator.ValidateAsync(System.Text.Xml.Epub.EpubPackage! package, System.Text.Xml.Epub.EpubValidationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Epub.EpubValidationResult!>

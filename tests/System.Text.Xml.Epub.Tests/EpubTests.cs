@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -196,6 +197,110 @@ public sealed class EpubTests
             });
             Assert.False(tampered.IsValid);
             Assert.Contains(tampered.Diagnostics, d => string.Equals(d.Code, "EPUB_SIG_VERIFICATION_FAILED", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task StrictClassicalSignatureProfile_MetadataAndEnforcement()
+    {
+        PropertyInfo defaultProp = typeof(EpubValidator).GetProperty(nameof(EpubValidator.DefaultSignatureProfile), BindingFlags.Public | BindingFlags.Static)!;
+        XmlAlgorithmLifecycleAttribute? attr = defaultProp.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
+        Assert.NotNull(attr);
+        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr!.Stage);
+        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+        Assert.Equal(nameof(EpubValidator.StrictClassicalSignatureProfile), attr.Replacement);
+        Assert.Equal("2.0", attr.TargetEvictionVersion);
+
+        XmlSignatureProfile strict = EpubValidator.StrictClassicalSignatureProfile;
+        Assert.Equal(3072, strict.MinimumRsaKeySizeBits);
+        Assert.False(strict.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256));
+        Assert.True(strict.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP384));
+        Assert.DoesNotContain(XmlDigestAlgorithm.Sha256, strict.AllowedDigestAlgorithms);
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        byte[] opfBytes = Encoding.UTF8.GetBytes(DefaultOpf);
+        byte[] navBytes = Encoding.UTF8.GetBytes(DefaultNav);
+
+        async Task<MemoryStream> BuildSignedAsync(XmlSigningCredentials creds, XmlSigningOptions signOpts)
+        {
+            byte[] dsSig = await XmlStreamingSignature.SignDetachedAsync(
+                [
+                    XmlDetachedResource.FromBinary("EPUB/package.opf", opfBytes),
+                    XmlDetachedResource.FromBinary("EPUB/nav.xhtml", navBytes),
+                ],
+                creds,
+                signOpts);
+            string sigContainer =
+                "<signatures xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">"
+                + Encoding.UTF8.GetString(dsSig)
+                + "</signatures>";
+            return BuildEpub(entries =>
+            {
+                entries["META-INF/container.xml"] = Encoding.UTF8.GetBytes(DefaultContainerXml);
+                entries["META-INF/signatures.xml"] = Encoding.UTF8.GetBytes(sigContainer);
+                entries["EPUB/package.opf"] = opfBytes;
+                entries["EPUB/nav.xhtml"] = navBytes;
+                entries["EPUB/ch1.xhtml"] = Encoding.UTF8.GetBytes(DefaultChapter);
+                entries["EPUB/ch1.smil"] = Encoding.UTF8.GetBytes(DefaultSmil);
+                entries["EPUB/audio/ch1.mp3"] = [0x49, 0x44, 0x33, 0x03];
+            });
+        }
+
+        using RSA rsa3072 = RSA.Create(3072);
+        var req3072 = new CertificateRequest("CN=epub-rsa3072", rsa3072, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
+        req3072.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 cert3072 = req3072.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+
+        using (MemoryStream stream3072 = await BuildSignedAsync(
+            XmlSigningCredentials.FromCertificate(cert3072),
+            new XmlSigningOptions { Profile = strict, SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha384, DigestAlgorithm = XmlDigestAlgorithm.Sha384 }))
+        using (EpubPackage pkg = EpubPackage.Open(stream3072))
+        {
+            EpubValidationResult ok = EpubValidator.Validate(pkg, new EpubValidationOptions
+            {
+                SignatureProfile = strict,
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert3072]),
+            });
+            Assert.True(ok.IsValid, string.Join("; ", ok.Diagnostics));
+            Assert.Equal(1, ok.VerifiedSignatureCount);
+        }
+
+        // RSA-2048 rejected by StrictClassicalSignatureProfile.
+        using RSA rsa2048 = RSA.Create(2048);
+        var req2048 = new CertificateRequest("CN=epub-rsa2048", rsa2048, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        req2048.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 cert2048 = req2048.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+
+        using (MemoryStream stream2048 = await BuildSignedAsync(
+            XmlSigningCredentials.FromCertificate(cert2048),
+            new XmlSigningOptions { Profile = EpubValidator.DefaultSignatureProfile }))
+        using (EpubPackage pkg = EpubPackage.Open(stream2048))
+        {
+            EpubValidationResult bad = EpubValidator.Validate(pkg, new EpubValidationOptions
+            {
+                SignatureProfile = strict,
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert2048]),
+            });
+            Assert.False(bad.IsValid);
+        }
+
+        // P-256 rejected by StrictClassicalSignatureProfile.
+        using ECDsa ec256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var req256 = new CertificateRequest("CN=epub-p256", ec256, HashAlgorithmName.SHA256);
+        req256.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 cert256 = req256.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+
+        using (MemoryStream stream256 = await BuildSignedAsync(
+            XmlSigningCredentials.FromCertificate(cert256),
+            new XmlSigningOptions { Profile = EpubValidator.DefaultSignatureProfile, SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256 }))
+        using (EpubPackage pkg = EpubPackage.Open(stream256))
+        {
+            EpubValidationResult bad = EpubValidator.Validate(pkg, new EpubValidationOptions
+            {
+                SignatureProfile = strict,
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert256]),
+            });
+            Assert.False(bad.IsValid);
         }
     }
 

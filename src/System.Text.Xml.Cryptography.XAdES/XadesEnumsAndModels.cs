@@ -588,6 +588,7 @@ public sealed class XadesVerificationOptions
     private readonly int _minimumRsaKeySizeBits = 2048;
 
     /// <summary>Gets default <see cref="XadesVerificationOptions"/> (minimum level <see cref="XadesLevel.BaselineB"/>).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(StrictClassical), TargetEvictionVersion = "2.0", Reason = "Allows RSA-2048, P-256, and SHA-256; migrate to StrictClassical.")]
     public static XadesVerificationOptions Default { get; } = new();
 
     /// <summary>Gets strict classical <see cref="XadesVerificationOptions"/> (RSA >= 3072, P-384/P-521 only, SHA-384/512 digests).</summary>

@@ -109,6 +109,8 @@ public static class AsicContainerWriter
             Level = effective.XadesLevel,
             Packaging = XadesPackaging.Detached,
             SignatureAlgorithm = effective.SignatureAlgorithm,
+            SignatureAlgorithmUri = effective.SignatureAlgorithmUri,
+            CryptoProviders = effective.CryptoProviders,
             DigestAlgorithm = effective.DigestAlgorithm,
             CanonicalizationAlgorithm = effective.CanonicalizationAlgorithm,
             SigningTimeUtc = effective.SigningTimeUtc,
@@ -118,6 +120,7 @@ public static class AsicContainerWriter
             ArchiveTimestampDigestAlgorithm = effective.ArchiveTimestampDigestAlgorithm,
             RevocationProvider = effective.RevocationProvider,
             MinimumRsaKeySizeBits = effective.MinimumRsaKeySizeBits,
+            AllowedEcCurves = effective.AllowedEcCurves,
             Limits = limits.ToXadesLimits() with { MaxDetachedPayloadBytes = limits.MaxEntryBytes },
         };
 

@@ -1,5 +1,6 @@
 #pragma warning disable STXPQC001, SYSLIB5006 // Exercises experimental post-quantum AS4 profiles.
 
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -111,5 +112,31 @@ public sealed class As4PostQuantumTests
                 TimeProvider = clock,
             });
         Assert.Equal(payload, receivedTransition.Attachments[0].ToArray());
+    }
+
+    [Fact]
+    public void As4_DeprecatedFactories_And_Curve25519MinimumRsaKeySize()
+    {
+        MethodInfo m115 = typeof(As4PMode).GetMethod(nameof(As4PMode.CreateEDelivery115), BindingFlags.Public | BindingFlags.Static)!;
+        XmlAlgorithmLifecycleAttribute? attr115 = m115.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
+        Assert.NotNull(attr115);
+        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr115!.Stage);
+        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr115.SecurityTier);
+        Assert.Equal(nameof(As4PMode.CreateEDelivery115StrictClassical), attr115.Replacement);
+        Assert.Equal("2.0", attr115.TargetEvictionVersion);
+
+        MethodInfo m20 = typeof(As4PMode).GetMethod(nameof(As4PMode.CreateEDelivery20), BindingFlags.Public | BindingFlags.Static)!;
+        XmlAlgorithmLifecycleAttribute? attr20 = m20.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
+        Assert.NotNull(attr20);
+        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr20!.Stage);
+        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr20.SecurityTier);
+        Assert.Equal(nameof(As4PMode.CreateEDelivery20StrictClassical), attr20.Replacement);
+        Assert.Equal("2.0", attr20.TargetEvictionVersion);
+
+        Assert.Equal(3072, As4SecurityProfile.EDelivery20Curve25519.MinimumRsaKeySizeBits);
+        Assert.Equal(3072, As4SecurityProfile.EDelivery20Curve25519.KeyConstraints.MinimumRsaKeySizeBits);
+
+        Assert.Equal(3072, As4SecurityProfile.EDelivery20StrictClassical.MinimumRsaKeySizeBits);
+        Assert.False(As4SecurityProfile.EDelivery20StrictClassical.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256));
     }
 }
