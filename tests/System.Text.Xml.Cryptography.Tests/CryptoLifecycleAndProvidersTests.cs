@@ -67,6 +67,44 @@ public sealed class CryptoLifecycleAndProvidersTests
     }
 
     [Fact]
+    public void LifecycleAttribute_supports_LegacyMirror_and_annotates_core_crypto_enums()
+    {
+        var sample = new XmlAlgorithmLifecycleAttribute(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat)
+        {
+            Replacement = "Strict",
+            LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature",
+            TargetEvictionVersion = "2.0",
+        };
+        Assert.Equal("System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature", sample.LegacyMirror);
+
+        (Type EnumType, string Name, XmlCryptoLifecycleStage Stage, XmlAlgorithmSecurityTier Tier, string Replacement)[] expected =
+        [
+            (typeof(XmlEcCurve), nameof(XmlEcCurve.NistP256), XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, nameof(XmlEcCurve.NistP384)),
+            (typeof(XmlSignatureAlgorithm), nameof(XmlSignatureAlgorithm.EcdsaSha256), XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, nameof(XmlSignatureAlgorithm.EcdsaSha384)),
+            (typeof(XmlContentEncryptionAlgorithm), nameof(XmlContentEncryptionAlgorithm.Aes128Gcm), XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, nameof(XmlContentEncryptionAlgorithm.Aes256Gcm)),
+            (typeof(XmlKeyManagementAlgorithm), nameof(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap), XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, nameof(XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap)),
+            (typeof(XmlKeyManagementAlgorithm), nameof(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap), XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, nameof(XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap)),
+            (typeof(XmlSignatureAlgorithm), nameof(XmlSignatureAlgorithm.RsaSha256), XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.ClassicalStrong, nameof(XmlSignatureAlgorithm.RsaPssSha384)),
+            (typeof(XmlSignatureAlgorithm), nameof(XmlSignatureAlgorithm.RsaSha384), XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.ClassicalStrong, nameof(XmlSignatureAlgorithm.RsaPssSha384)),
+            (typeof(XmlSignatureAlgorithm), nameof(XmlSignatureAlgorithm.RsaSha512), XmlCryptoLifecycleStage.Active, XmlAlgorithmSecurityTier.ClassicalStrong, nameof(XmlSignatureAlgorithm.RsaPssSha512)),
+        ];
+
+        foreach ((Type enumType, string name, XmlCryptoLifecycleStage stage, XmlAlgorithmSecurityTier tier, string replacement) in expected)
+        {
+            var field = enumType.GetField(name);
+            Assert.NotNull(field);
+            var attr = field!.GetCustomAttributes(typeof(XmlAlgorithmLifecycleAttribute), inherit: false)
+                .Cast<XmlAlgorithmLifecycleAttribute>()
+                .SingleOrDefault();
+            Assert.NotNull(attr);
+            Assert.Equal(stage, attr!.Stage);
+            Assert.Equal(tier, attr.SecurityTier);
+            Assert.Equal(replacement, attr.Replacement);
+            Assert.Equal("2.0", attr.TargetEvictionVersion);
+        }
+    }
+
+    [Fact]
     public void StrictClassical_enveloped_accepts_Rsa3072_and_P384_and_rejects_Rsa2048_and_P256()
     {
         byte[] xml = Encoding.UTF8.GetBytes("<Doc xmlns=\"urn:strict\" Id=\"d1\"><Body>hello</Body></Doc>");

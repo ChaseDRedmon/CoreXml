@@ -545,4 +545,80 @@ public sealed class LegacyCryptographyTests
     {
         public override DateTimeOffset GetUtcNow() => now;
     }
+
+    [Fact]
+    public void Legacy_evicted_and_stage2_mirror_apis_carry_lifecycle_metadata()
+    {
+        string[] evictedProps =
+        [
+            nameof(XmlLegacyProfiles.CarequalitySamlOutbound),
+            nameof(XmlLegacyProfiles.CarequalitySamlInbound),
+            nameof(XmlLegacyProfiles.CarequalityWsSecurityBasic256),
+            nameof(XmlLegacyProfiles.TefcaSamlOutbound),
+            nameof(XmlLegacyProfiles.TefcaSamlInbound),
+            nameof(XmlLegacyProfiles.TefcaWsSecurityBasic256Sha256),
+            nameof(XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption),
+            nameof(XmlLegacyProfiles.CarequalityAes256CbcRsa15Encryption),
+        ];
+
+        foreach (string name in evictedProps)
+        {
+            PropertyInfo? prop = typeof(XmlLegacyProfiles).GetProperty(name);
+            Assert.NotNull(prop);
+            var attr = prop!.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
+            Assert.NotNull(attr);
+            Assert.Equal(XmlCryptoLifecycleStage.Evicted, attr!.Stage);
+            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+        }
+
+        string[] evictedMethods =
+        [
+            nameof(XmlLegacyProfiles.CreateRsaSha1ProviderSet),
+            nameof(XmlLegacyProfiles.CreateLegacyEncryptionProviderSet),
+            nameof(XmlLegacyProfiles.WithLegacyRsaSha1),
+            nameof(XmlLegacyProfiles.WithLegacyAesCbcRsa15),
+        ];
+
+        foreach (string name in evictedMethods)
+        {
+            MethodInfo? method = typeof(XmlLegacyProfiles).GetMethod(name);
+            Assert.NotNull(method);
+            var attr = method!.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
+            Assert.NotNull(attr);
+            Assert.Equal(XmlCryptoLifecycleStage.Evicted, attr!.Stage);
+            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+        }
+
+        Type[] evictedTypes =
+        [
+            typeof(XmlLegacyRsaSha1SignatureProvider),
+            typeof(XmlLegacySha1DigestProvider),
+            typeof(XmlLegacyCbcEncryptionProvider),
+            typeof(XmlLegacyKeyManagementProvider),
+        ];
+
+        foreach (Type type in evictedTypes)
+        {
+            var attr = type.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
+            Assert.NotNull(attr);
+            Assert.Equal(XmlCryptoLifecycleStage.Evicted, attr!.Stage);
+            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+        }
+
+        foreach (string name in new[] { nameof(XmlLegacyProfiles.Stage2ClassicalMirrorSignature), nameof(XmlLegacyProfiles.Stage2ClassicalMirrorEncryption) })
+        {
+            var attr = typeof(XmlLegacyProfiles).GetProperty(name)!.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
+            Assert.NotNull(attr);
+            Assert.Equal(XmlCryptoLifecycleStage.Active, attr!.Stage);
+            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+        }
+
+        foreach (Type type in new[] { typeof(XmlStage2ClassicalSignatureProvider), typeof(XmlStage2Aes128GcmEncryptionProvider) })
+        {
+            var attr = type.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
+            Assert.NotNull(attr);
+            Assert.Equal(XmlCryptoLifecycleStage.Active, attr!.Stage);
+            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+        }
+    }
 }

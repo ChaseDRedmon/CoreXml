@@ -10,6 +10,7 @@ namespace System.Text.Xml.Cryptography.Legacy;
 /// All unwrap failures return uniform <c>STX_SEC_DECRYPTION_FAILED</c> with <see cref="CryptographicOperations.ZeroMemory"/> cleanup
 /// to mitigate Bleichenbacher/MMA adaptive oracle leaks.
 /// </summary>
+[XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Evicted, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Evicted legacy RSA-1.5/RSA-OAEP-MGF1P key transport provider quarantined for explicit partner interoperability.")]
 public sealed class XmlLegacyKeyManagementProvider : IXmlKeyManagementProvider
 {
     private readonly ImmutableArray<XmlAlgorithmUri> _supported;
