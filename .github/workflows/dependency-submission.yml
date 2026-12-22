@@ -23,6 +23,7 @@ jobs:
         run: |
           dotnet restore System.Text.Xml.slnx
           dotnet restore System.Text.Xml.CoreWCF.slnx
+          dotnet restore System.Text.Xml.Benchmarks.slnx
           dotnet restore tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj
       - name: Submit NuGet dependency graph snapshot from packages.lock.json
         env:
