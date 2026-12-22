@@ -1,6 +1,6 @@
 # System.Text.Xml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`System.Text.Xml` ships **115 Roslyn diagnostics (`STX1001`–`STX7016`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **74 automated IDE / `dotnet format` code fixes** (`69` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, and stock CoreWCF.
+`System.Text.Xml` ships **120 Roslyn diagnostics (`STX1001`–`STX8005`, `STX9001`–`STX9009`)**, **11 source generator diagnostics (`STXG001`–`STXG011`)**, and **76 automated IDE / `dotnet format` code fixes** (`71` for `STX*` rules + `5` for `STXG001`–`STXG011`) covering the core and companion packages (**51 total packable packages** including standalone `System.Text.Xml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
 
 ## Installation
 
@@ -36,7 +36,7 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = suggest
 
 ### Preset B: Strict `System.Xml` Migration Mode
 
-Promote all `System.Text.Xml.Migration` rules (`STX3xxx`, `STX4008`, `STX4027`, `STX4045`, `STX5007`, `STX5016`, `STX6008`, `STX6009`, `STX7006`, `STX7011`, `STX7016`) to `warning` or `error` to systematically eliminate legacy `System.Xml` usage and prevent regressions in CI:
+Promote all `System.Text.Xml.Migration` rules (`STX3xxx`, `STX4008`, `STX4027`, `STX4045`, `STX5007`, `STX5016`, `STX6008`, `STX6009`, `STX7006`, `STX7011`, `STX7016`, `STX8005`) to `warning` or `error` to systematically eliminate legacy `System.Xml` usage and prevent regressions in CI:
 
 ```ini
 [*.cs]
@@ -241,6 +241,16 @@ dotnet_analyzer_diagnostic.category-System.Text.Xml.Migration.severity = none
 | [STX7014](STX7014.md) | `System.Text.Xml.Security` | `Warning` | Yes | Review unvalidated ISchematronIncludeResolver I/O or forward CancellationToken |
 | [STX7015](STX7015.md) | `System.Text.Xml.Performance` | `Warning` | Yes | Cache compiled SchematronSchema and reuse Dom.XmlDocument across validations |
 | [STX7016](STX7016.md) | `System.Text.Xml.Migration` | `Info` | — | Migrate XslCompiledTransform-based Schematron to native System.Text.Xml.Schematron |
+
+### ZIP & ECMA-376 OPC Packaging (`System.Text.Xml.Packaging.Zip`)
+
+| Rule ID | Category | Default Severity | Code Fix | Summary |
+| --- | --- | --- | :---: | --- |
+| [STX8001](STX8001.md) | `System.Text.Xml.Security` | `Warning` | — | Review dangerous ZIP/OPC security opt-ins and unbounded zip-bomb limits |
+| [STX8002](STX8002.md) | `System.Text.Xml.Usage` | `Warning` | — | Invalid stored-first entry ordering or overlapping part stream/writer on ZIP/OPC writer |
+| [STX8003](STX8003.md) | `System.Text.Xml.Usage` | `Warning` | Yes | Call Finish() on ZIP/OPC writer or use await using and CompleteAsync() for async XmlZipXmlPartWriter |
+| [STX8004](STX8004.md) | `System.Text.Xml.Performance` | `Info` | Yes | Prefer streaming OpenPartXmlReader/OpenPartXmlWriter over full-part buffering or UTF-16 decoding |
+| [STX8005](STX8005.md) | `System.Text.Xml.Migration` | `Info` | — | Migrate System.IO.Packaging.Package or ZipArchive with XML APIs to System.Text.Xml.Packaging.Zip |
 
 ### Cryptographic Lifecycle & Deprecation Governance (`System.Text.Xml.Cryptography`)
 

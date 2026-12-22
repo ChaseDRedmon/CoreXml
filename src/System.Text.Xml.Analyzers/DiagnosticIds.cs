@@ -151,6 +151,13 @@ internal static class DiagnosticIds
     public const string UncachedSchematronCompilationOrDocument = "STX7015";
     public const string MigrateXsltSchematronToNative = "STX7016";
 
+    // System.Text.Xml.Packaging.Zip
+    public const string UnsafeZipOrOpcOptIn = "STX8001";
+    public const string InvalidZipEntryOrderingOrOverlap = "STX8002";
+    public const string MissingZipWriterCompletion = "STX8003";
+    public const string PreferStreamingZipPartXml = "STX8004";
+    public const string MigrateBclPackagingOrZip = "STX8005";
+
     // Cryptographic lifecycle & deprecation governance
     public const string DeprecatedXmlSecurityProfile = "STX9001";
     public const string ClassicalKeyBelowStrictFloor = "STX9002";
