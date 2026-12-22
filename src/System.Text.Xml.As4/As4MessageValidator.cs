@@ -427,7 +427,8 @@ public static class As4MessageValidator
                     envInfo,
                     pMode,
                     options.TrustPolicy!,
-                    options.CustomSignatureProvider);
+                    options.CustomSignatureProvider,
+                    cancellationToken);
                 verifiedRefs.AddRange(receiptVerifiedRefs);
             }
             else if (envInfo.HasSignature)

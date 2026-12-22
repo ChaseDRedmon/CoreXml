@@ -23,8 +23,10 @@ internal static class As4ReceiptSignatureHelper
         string? timestampWsuId,
         As4PMode pMode,
         XmlSigningCredentials credentials,
-        IXmlCustomSignatureProvider? customProvider)
+        IXmlCustomSignatureProvider? customProvider,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         As4Limits limits = pMode.Limits;
         XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
         XmlSignatureProfile profile = pMode.SecurityProfile.SignatureProfile;
@@ -74,6 +76,7 @@ internal static class As4ReceiptSignatureHelper
             var refs = new List<(string Uri, string DigestB64)>(targets.Count);
             for (int i = 0; i < targets.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 byte[] digest = Utf8Canonicalizer.ComputeDigest(
                     soapEnvelopeUtf8,
                     pMode.DigestAlgorithm,
@@ -82,7 +85,8 @@ internal static class As4ReceiptSignatureHelper
                         Algorithm = pMode.CanonicalizationAlgorithm,
                         TargetSelector = targets[i].Selector,
                         Limits = xmlLimits,
-                    });
+                    },
+                    cancellationToken);
                 refs.Add(("#" + targets[i].WsuId, Convert.ToBase64String(digest)));
             }
 
@@ -93,7 +97,8 @@ internal static class As4ReceiptSignatureHelper
                 {
                     Algorithm = pMode.CanonicalizationAlgorithm,
                     Limits = xmlLimits,
-                });
+                },
+                cancellationToken);
         }
         catch (XmlSecurityException ex)
         {
@@ -130,8 +135,10 @@ internal static class As4ReceiptSignatureHelper
         As4SoapEnvelopeInfo envInfo,
         As4PMode pMode,
         IXmlSignerTrustPolicy trustPolicy,
-        IXmlCustomSignatureProvider? customProvider)
+        IXmlCustomSignatureProvider? customProvider,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         As4Limits limits = pMode.Limits;
         XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
         XmlSignatureProfile profile = pMode.SecurityProfile.SignatureProfile;
@@ -222,7 +229,8 @@ internal static class As4ReceiptSignatureHelper
                 {
                     Algorithm = c14nAlg,
                     Limits = xmlLimits,
-                });
+                },
+                cancellationToken);
         }
         catch (XmlSecurityException ex)
         {
@@ -256,6 +264,7 @@ internal static class As4ReceiptSignatureHelper
         var seen = new Dictionary<string, bool>(declaredRefs.Count, StringComparer.Ordinal);
         for (int i = 0; i < declaredRefs.Count; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             EbMs3NonRepudiationReference r = declaredRefs[i];
             if (!seen.TryAdd(r.Uri, true) || !expectedSelectors.TryGetValue(r.Uri, out XmlTargetSelector? selector))
                 throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_REFERENCE_URI");
@@ -295,7 +304,8 @@ internal static class As4ReceiptSignatureHelper
                         InclusiveNamespacePrefixes = inclusivePrefixes,
                         TargetSelector = selector,
                         Limits = xmlLimits,
-                    });
+                    },
+                    cancellationToken);
             }
             catch (XmlSecurityException ex)
             {

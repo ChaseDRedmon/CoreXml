@@ -27,7 +27,9 @@ internal abstract class JsonSource : TranscodeSession
     }
 
     protected bool IsWriterValidationException(Exception ex) =>
-        ex is (ArgumentException and not ArgumentNullException) or (InvalidOperationException and not ObjectDisposedException) &&
+        ex is (ArgumentException and not ArgumentNullException)
+            or (InvalidOperationException and not ObjectDisposedException)
+            or XmlProcessingException &&
         !ReferenceEquals(ex, BoundedSink?.SinkException);
 
     protected static InvalidDataException TranslateWriterException(Exception ex) =>

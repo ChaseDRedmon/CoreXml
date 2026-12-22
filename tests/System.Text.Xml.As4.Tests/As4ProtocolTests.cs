@@ -57,6 +57,18 @@ public sealed class As4ProtocolTests
         Assert.Equal(payload, received.Attachments[0].ToArray());
         Assert.Equal(4, received.VerifiedReferences.Count); // Messaging + Body + Timestamp + cid:
 
+        // Pre-canceled token cancels immediately before signing receipt.
+        using var canceledCts = new CancellationTokenSource();
+        await canceledCts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await As4ReceiptBuilder.BuildReceiptSoapAsync(
+                received,
+                "rcpt-cancel@rx.example.invalid",
+                pMode,
+                signingCredentials: XmlSigningCredentials.FromCertificate(receiverCert),
+                timeProvider: clock,
+                cancellationToken: canceledCts.Token));
+
         // Build and verify signed NRR receipt.
         byte[] receiptSoap = await As4ReceiptBuilder.BuildReceiptSoapAsync(
             received,

@@ -92,7 +92,7 @@ System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.WasEncrypted.get
 System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext.XuaContext.get -> System.Text.Xml.CoreWCF.Security.AuthenticatedXuaContext?
 System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope
 System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.Context.get -> System.Text.Xml.CoreWCF.Security.AuthenticatedWsSecurityContext!
-System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true) -> byte[]!
+System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
 System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.Dispose() -> void
 System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.VerifiedBodyUtf8.get -> System.ReadOnlyMemory<byte>
 System.Text.Xml.CoreWCF.Security.ValidatedSoapEnvelope.VerifiedEnvelopeUtf8.get -> System.ReadOnlyMemory<byte>
@@ -307,7 +307,7 @@ System.Text.Xml.CoreWCF.Security.SoapAttachmentValidationOptions.TimeProvider.in
 System.Text.Xml.CoreWCF.Security.ValidatedSoapAttachmentPackage
 System.Text.Xml.CoreWCF.Security.ValidatedSoapAttachmentPackage.AttachmentProfileName.get -> string!
 System.Text.Xml.CoreWCF.Security.ValidatedSoapAttachmentPackage.Attachments.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.CoreWCF.Security.VerifiedSoapAttachment!>!
-System.Text.Xml.CoreWCF.Security.ValidatedSoapAttachmentPackage.CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true) -> byte[]!
+System.Text.Xml.CoreWCF.Security.ValidatedSoapAttachmentPackage.CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
 System.Text.Xml.CoreWCF.Security.ValidatedSoapAttachmentPackage.DiskStagingBytes.get -> long
 System.Text.Xml.CoreWCF.Security.ValidatedSoapAttachmentPackage.Dispose() -> void
 System.Text.Xml.CoreWCF.Security.ValidatedSoapAttachmentPackage.Model.get -> System.Text.Xml.CoreWCF.Security.SoapAttachmentSecurityModel

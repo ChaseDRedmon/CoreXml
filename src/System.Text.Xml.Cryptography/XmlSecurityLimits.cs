@@ -170,7 +170,9 @@ public sealed class XmlSecurityAdmissionGate : IDisposable
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+#pragma warning disable MA0040 // Non-blocking 0 ms try-acquire under _sync lock immediately after ObjectDisposedException.ThrowIf(_disposed, this).
             if (!_semaphore.Wait(0))
+#pragma warning restore MA0040
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "STX_SEC_CONCURRENCY_LIMIT");
             _activeHolders++;
             return new XmlSecurityAdmissionLease(this);

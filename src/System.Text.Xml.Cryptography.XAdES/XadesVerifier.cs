@@ -385,6 +385,7 @@ public static class XadesVerifier
                     prep.C14nAlg,
                     options,
                     limits,
+                    cancellationToken,
                     out targetC14nAlg,
                     out envelopingObjectId);
             }
@@ -753,7 +754,8 @@ public static class XadesVerifier
             spC14nAlg,
             XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
             excludeEnvelopedSignature: false,
-            limits);
+            limits,
+            cancellationToken);
         if (!CryptographicOperations.FixedTimeEquals(actualSpDigest, spRef.DigestBytes))
             throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_SP_DIGEST_MISMATCH", "xades:SignedProperties digest mismatch.");
 
@@ -916,7 +918,8 @@ public static class XadesVerifier
                             tsC14n,
                             XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignatureValueName, sigPath),
                             excludeEnvelopedSignature: false,
-                            limits);
+                            limits,
+                            cancellationToken);
 
                         XadesTimestampInfo verified = XadesTimestampCodec.ParseAndValidateTimestampToken(
                             tokenDer,
@@ -1036,7 +1039,8 @@ public static class XadesVerifier
                                 atsC14n,
                                 usp,
                                 exclusiveArchiveTimestampIndex: childIndex,
-                                limits)
+                                limits,
+                                cancellationToken)
                             : XadesXmlHelpers.ComputeArchiveTimestampImprint(
                                 signedXmlUtf8,
                                 sigElem,
@@ -1049,7 +1053,8 @@ public static class XadesVerifier
                                 detachedPayload: null,
                                 usp,
                                 exclusiveArchiveTimestampIndex: childIndex,
-                                limits);
+                                limits,
+                                cancellationToken);
 
                         XadesTimestampInfo verifiedAts = XadesTimestampCodec.ParseAndValidateTimestampToken(
                             atsTokenDer,
@@ -1277,9 +1282,11 @@ public static class XadesVerifier
         XmlCanonicalizationAlgorithm defaultC14n,
         XadesVerificationOptions options,
         XadesLimits limits,
+        CancellationToken cancellationToken,
         out XmlCanonicalizationAlgorithm targetC14nAlg,
         out string? envelopingObjectId)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         envelopingObjectId = null;
         switch (packaging)
         {
@@ -1305,7 +1312,8 @@ public static class XadesVerifier
                     targetC14nAlg,
                     XmlTargetSelector.ForWholeDocument(rootName),
                     excludeEnvelopedSignature: true,
-                    limits);
+                    limits,
+                    cancellationToken);
                 if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
                     throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TARGET_DIGEST_MISMATCH", "Enveloped target document digest mismatch.");
                 break;
@@ -1338,7 +1346,8 @@ public static class XadesVerifier
                     targetC14nAlg,
                     XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.DsObjectName, XmlIdAttributeRule.Id, sigPath),
                     excludeEnvelopedSignature: false,
-                    limits);
+                    limits,
+                    cancellationToken);
                 if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
                     throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "STX_XADES_TARGET_DIGEST_MISMATCH", "Enveloping target ds:Object digest mismatch.");
                 break;

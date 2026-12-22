@@ -72,9 +72,10 @@ public sealed class ValidatedSoapEnvelope : IDisposable
     /// canonicalized <c>wsse:Security</c> header, and the canonical verified <c>s:Body</c>.
     /// Callers should zero the returned buffer once dispatch completes.
     /// </summary>
-    public byte[] CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true)
+    public byte[] CreateDispatchEnvelopeUtf8(bool stripVerifiedSecurityHeader = true, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
         byte[] src = _envelopeUtf8!;
         byte[] body = _verifiedBodyUtf8!;
         byte[][] headers = _verifiedHeaderElementsUtf8!;
@@ -99,7 +100,8 @@ public sealed class ValidatedSoapEnvelope : IDisposable
                         Algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
                         TargetSelector = WsSecuritySoapProtector.GetSecurityParentSelector(Context.DetectedSoapVersion),
                         Limits = _limits,
-                    });
+                    },
+                    cancellationToken);
             }
 
             bool emitHeader = headers.Length > 0 || canonicalSecurity is not null;

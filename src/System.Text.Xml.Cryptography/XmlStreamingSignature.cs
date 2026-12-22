@@ -132,7 +132,7 @@ public static class XmlStreamingSignature
         using (XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedStreamAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            signed = XmlEnvelopedSignature.Sign(staged.WrittenSpan, targetSelector, credentials, effective);
+            signed = XmlEnvelopedSignature.Sign(staged.WrittenSpan, targetSelector, credentials, effective, cancellationToken);
         }
 
         try
@@ -167,7 +167,7 @@ public static class XmlStreamingSignature
         using (XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedPipeAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            signed = XmlEnvelopedSignature.Sign(staged.WrittenSpan, targetSelector, credentials, effective);
+            signed = XmlEnvelopedSignature.Sign(staged.WrittenSpan, targetSelector, credentials, effective, cancellationToken);
         }
 
         try
@@ -199,7 +199,7 @@ public static class XmlStreamingSignature
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        byte[] signed = XmlEnvelopedSignature.SerializeAndSign(value, targetSelector, credentials, context, options);
+        byte[] signed = XmlEnvelopedSignature.SerializeAndSign(value, targetSelector, credentials, context, options, cancellationToken);
         try
         {
             await WriteToPipeChunkedAsync(destination, signed, cancellationToken).ConfigureAwait(false);
@@ -230,7 +230,7 @@ public static class XmlStreamingSignature
         ArgumentNullException.ThrowIfNull(credentials);
         cancellationToken.ThrowIfCancellationRequested();
 
-        byte[] signed = XmlEnvelopedSignature.SerializeAndSign(value, targetSelector, credentials, serializerOptions, options);
+        byte[] signed = XmlEnvelopedSignature.SerializeAndSign(value, targetSelector, credentials, serializerOptions, options, cancellationToken);
         try
         {
             await WriteToPipeChunkedAsync(destination, signed, cancellationToken).ConfigureAwait(false);
@@ -258,7 +258,7 @@ public static class XmlStreamingSignature
         XmlVerificationOptions effective = options ?? XmlVerificationOptions.Default;
         using XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedStreamAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return XmlEnvelopedSignature.Verify(staged.WrittenSpan, targetSelector, trustPolicy, effective);
+        return XmlEnvelopedSignature.Verify(staged.WrittenSpan, targetSelector, trustPolicy, effective, cancellationToken);
     }
 
     /// <summary>Reads a bounded XML <see cref="PipeReader"/> asynchronously and verifies its enveloped XMLDSig signature with full holdback.</summary>
@@ -276,7 +276,7 @@ public static class XmlStreamingSignature
         XmlVerificationOptions effective = options ?? XmlVerificationOptions.Default;
         using XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedPipeAsync(source, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return XmlEnvelopedSignature.Verify(staged.WrittenSpan, targetSelector, trustPolicy, effective);
+        return XmlEnvelopedSignature.Verify(staged.WrittenSpan, targetSelector, trustPolicy, effective, cancellationToken);
     }
 
     // -------------------------------------------------------------------------
@@ -288,10 +288,12 @@ public static class XmlStreamingSignature
         ReadOnlySpan<byte> utf8XmlPayload,
         string objectId,
         XmlSigningCredentials credentials,
-        XmlSigningOptions? options = null)
+        XmlSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
         XmlExpectedReference.ValidateNcNameId(objectId, nameof(objectId));
+        cancellationToken.ThrowIfCancellationRequested();
 
         XmlSigningOptions effective = options ?? new XmlSigningOptions { Profile = XmlSignatureProfile.EnvelopingRsaSha256ExcC14nV1 };
         ValidateMultiSigningOptions(effective);
@@ -308,7 +310,7 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "STX_SEC_LIMIT_INPUT_BYTES");
 
         // Preflight the payload XML before wrapping (prohibits DTDs, malformed XML, excessive depth/attributes).
-        _ = XmlSecurityPreflight.Analyze(utf8XmlPayload, XmlTargetSelector.WholeDocument, signatureProfile: null, encryptionProfile: null, effective.Limits);
+        _ = XmlSecurityPreflight.Analyze(utf8XmlPayload, XmlTargetSelector.WholeDocument, signatureProfile: null, encryptionProfile: null, effective.Limits, cancellationToken);
 
         ReadOnlySpan<byte> bodyWithoutDecl = StripLeadingBomAndXmlDeclaration(utf8XmlPayload);
         byte[]? isolatedPayload = EnsureDefaultNamespaceUndeclaredIfAbsent(bodyWithoutDecl, effective.Limits);
@@ -320,7 +322,7 @@ public static class XmlStreamingSignature
         {
             // Preflight the wrapped <Object> to confirm no duplicate ID matching objectId exists inside payload.
             var objSelector = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("Object", XmlSecurityAlgorithmUris.XmlDsigNamespace));
-            _ = XmlSecurityPreflight.Analyze(objectElementXml, objSelector, signatureProfile: effective.Profile, encryptionProfile: null, effective.Limits);
+            _ = XmlSecurityPreflight.Analyze(objectElementXml, objSelector, signatureProfile: effective.Profile, encryptionProfile: null, effective.Limits, cancellationToken);
 
             var c14nOpts = new XmlCanonicalizationOptions
             {
@@ -330,7 +332,7 @@ public static class XmlStreamingSignature
             };
 
             Span<byte> digestBuf = stackalloc byte[64];
-            int digestLen = Utf8Canonicalizer.ComputeDigestByUri(objectElementXml, effective.ResolveDigestAlgorithmUri(), effective.Profile.CryptoProviders, digestBuf, c14nOpts);
+            int digestLen = Utf8Canonicalizer.ComputeDigestByUri(objectElementXml, effective.ResolveDigestAlgorithmUri(), effective.Profile.CryptoProviders, digestBuf, c14nOpts, cancellationToken);
 
             var refSpec = new BuiltReference(
                 Uri: "#" + objectId,
@@ -339,7 +341,7 @@ public static class XmlStreamingSignature
                 InclusivePrefixes: effective.InclusiveNamespacePrefixes.Count > 0 ? string.Join(' ', effective.InclusiveNamespacePrefixes) : null);
 
             objectInnerWithoutNs = WrapInDsObjectElementNoXmlns(objectId, effectiveBody);
-            return BuildStandaloneSignatureUtf8(effective, credentials, [refSpec], objectInnerWithoutNs);
+            return BuildStandaloneSignatureUtf8(effective, credentials, [refSpec], objectInnerWithoutNs, cancellationToken: cancellationToken);
         }
         finally
         {
@@ -357,13 +359,15 @@ public static class XmlStreamingSignature
         string objectId,
         XmlSigningCredentials credentials,
         XmlSerializerContext context,
-        XmlSigningOptions? options = null)
+        XmlSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
         byte[] serialized = XmlSerializer.SerializeToUtf8Bytes(value, context);
         try
         {
-            return SignEnvelopingXml(serialized, objectId, credentials, options);
+            return SignEnvelopingXml(serialized, objectId, credentials, options, cancellationToken);
         }
         finally
         {
@@ -379,12 +383,14 @@ public static class XmlStreamingSignature
         string objectId,
         XmlSigningCredentials credentials,
         XmlSerializerOptions? serializerOptions = null,
-        XmlSigningOptions? options = null)
+        XmlSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         byte[] serialized = XmlSerializer.SerializeToUtf8Bytes(value, serializerOptions);
         try
         {
-            return SignEnvelopingXml(serialized, objectId, credentials, options);
+            return SignEnvelopingXml(serialized, objectId, credentials, options, cancellationToken);
         }
         finally
         {
@@ -397,10 +403,12 @@ public static class XmlStreamingSignature
         ReadOnlySpan<byte> binaryPayload,
         string objectId,
         XmlSigningCredentials credentials,
-        XmlSigningOptions? options = null)
+        XmlSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
         XmlExpectedReference.ValidateNcNameId(objectId, nameof(objectId));
+        cancellationToken.ThrowIfCancellationRequested();
 
         XmlSigningOptions effective = options ?? new XmlSigningOptions { Profile = XmlSignatureProfile.EnvelopingBase64RsaSha256V1 };
         ValidateMultiSigningOptions(effective);
@@ -445,7 +453,7 @@ public static class XmlStreamingSignature
                 Transforms: [XmlTransformAlgorithm.Base64],
                 InclusivePrefixes: null);
 
-            return BuildStandaloneSignatureUtf8(effective, credentials, [refSpec], objectElement.AsSpan(0, pos));
+            return BuildStandaloneSignatureUtf8(effective, credentials, [refSpec], objectElement.AsSpan(0, pos), cancellationToken: cancellationToken);
         }
         finally
         {
@@ -483,7 +491,7 @@ public static class XmlStreamingSignature
         using (XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedStreamAsync(binarySource, effective.Limits.MaxDecodedBase64Bytes, cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            signed = SignEnvelopingBase64(staged.WrittenSpan, objectId, credentials, effective);
+            signed = SignEnvelopingBase64(staged.WrittenSpan, objectId, credentials, effective, cancellationToken);
         }
 
         try
@@ -580,7 +588,7 @@ public static class XmlStreamingSignature
             builtRefs.Add(new BuiltReference(res.ReferenceUri, digest, transforms, prefixList));
         }
 
-        return BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, appendedObjectUtf8: null);
+        return BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, appendedObjectUtf8: null, cancellationToken: cancellationToken);
     }
 
     /// <summary>Computes a detached XMLDSig signature and writes it atomically to <paramref name="destination"/> with backpressure.</summary>
@@ -608,18 +616,20 @@ public static class XmlStreamingSignature
         ReadOnlySpan<byte> detachedSignatureXml,
         IReadOnlyList<XmlDetachedResource> boundResources,
         IXmlSignerTrustPolicy trustPolicy,
-        XmlVerificationOptions? options = null)
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(boundResources);
         if (boundResources.Count == 0)
             throw new ArgumentException("At least one caller-bound detached resource is required.", nameof(boundResources));
+        cancellationToken.ThrowIfCancellationRequested();
 
         var expected = new XmlExpectedReference[boundResources.Count];
         for (int i = 0; i < boundResources.Count; i++)
             expected[i] = XmlExpectedReference.ForDetachedResource(boundResources[i]);
 
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1 };
-        return VerifyMultiReference(detachedSignatureXml, expected, expectedSignatureParent: null, trustPolicy, effective);
+        return VerifyMultiReference(detachedSignatureXml, expected, expectedSignatureParent: null, trustPolicy, effective, cancellationToken);
     }
 
     /// <summary>Verifies a detached XMLDSig <c>ds:Signature</c> against the exact set of explicitly caller-bound detached resources.</summary>
@@ -763,7 +773,7 @@ public static class XmlStreamingSignature
             }
         }
 
-        byte[] sigUtf8 = BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, appendedObjectUtf8: default, hostDocumentUtf8: utf8XmlDocument.Span, hostPlacement: placement);
+        byte[] sigUtf8 = BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, appendedObjectUtf8: default, hostDocumentUtf8: utf8XmlDocument.Span, hostPlacement: placement, cancellationToken: cancellationToken);
         return SpliceUtf8(utf8XmlDocument.Span, placement, sigUtf8);
     }
 
@@ -943,7 +953,7 @@ public static class XmlStreamingSignature
             }
         }
 
-        byte[] sigUtf8 = BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, objectsWriter.WrittenSpan, hostDocumentUtf8: utf8XmlDocument.Span, hostPlacement: placement);
+        byte[] sigUtf8 = BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, objectsWriter.WrittenSpan, hostDocumentUtf8: utf8XmlDocument.Span, hostPlacement: placement, cancellationToken: cancellationToken);
         return SpliceUtf8(utf8XmlDocument.Span, placement, sigUtf8);
     }
 
@@ -1015,10 +1025,12 @@ public static class XmlStreamingSignature
         IReadOnlyList<XmlExpectedReference> expectedReferences,
         XmlTargetSelector? expectedSignatureParent,
         IXmlSignerTrustPolicy trustPolicy,
-        XmlVerificationOptions? options = null)
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(expectedReferences);
         ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
 
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
         XmlSignatureProfile profile = effective.Profile;
@@ -1042,7 +1054,7 @@ public static class XmlStreamingSignature
             profile,
             limits,
             effective.CustomSignatureProvider,
-            CancellationToken.None,
+            cancellationToken,
             out XmlVerifiedSigner verifiedSigner,
             out string sigAlgUri,
             out XmlAlgorithmSecurityTier securityTier,
@@ -1055,17 +1067,18 @@ public static class XmlStreamingSignature
         {
             for (int i = 0; i < matchedPairs.Length; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 (MultiInspectedRef actual, XmlExpectedReference expected, XmlTargetSelector? selector, string? objId) = matchedPairs[i];
                 string refDigestUri = actual.DigestAlgorithmUri ?? XmlSecurityAlgorithmUris.GetUri(actual.DigestAlgorithm);
 
                 switch (expected.Kind)
                 {
                     case XmlReferenceKind.SameDocumentXml:
-                        verifiedRefs.Add(VerifySameDocumentXmlReference(xmlInput, actual, selector!, profile, limits, verifiedSigner, sigAlgUri, securityTier, CancellationToken.None));
+                        verifiedRefs.Add(VerifySameDocumentXmlReference(xmlInput, actual, selector!, profile, limits, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
                         break;
 
                     case XmlReferenceKind.EnvelopingXmlObject:
-                        verifiedRefs.Add(VerifyEnvelopingXmlObjectReference(xmlInput, objectOrdinalsById, actual, objId!, profile, limits, verifiedSigner, sigAlgUri, securityTier, CancellationToken.None));
+                        verifiedRefs.Add(VerifyEnvelopingXmlObjectReference(xmlInput, objectOrdinalsById, actual, objId!, profile, limits, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
                         break;
 
                     case XmlReferenceKind.EnvelopingBase64Object:
@@ -1117,7 +1130,8 @@ public static class XmlStreamingSignature
                             limits,
                             actual.PrefixList ?? [],
                             detachedC14nAlg,
-                            teeHashers: null);
+                            teeHashers: null,
+                            cancellationToken: cancellationToken);
                         byte[] computedDigest = digestResult.Digest;
                         long consumedBytes = digestResult.ConsumedBytes;
 
@@ -1769,7 +1783,8 @@ public static class XmlStreamingSignature
         IReadOnlyList<BuiltReference> references,
         ReadOnlySpan<byte> appendedObjectUtf8 = default,
         ReadOnlySpan<byte> hostDocumentUtf8 = default,
-        SpliceTarget? hostPlacement = null)
+        SpliceTarget? hostPlacement = null,
+        CancellationToken cancellationToken = default)
     {
         string c14nUri = XmlSecurityAlgorithmUris.GetUri(options.CanonicalizationAlgorithm);
         string sigUri = options.ResolveSignatureAlgorithmUri();
@@ -1802,7 +1817,8 @@ public static class XmlStreamingSignature
                     {
                         Algorithm = options.CanonicalizationAlgorithm,
                         Limits = options.Limits,
-                    });
+                    },
+                    cancellationToken);
             }
             finally
             {
@@ -1824,8 +1840,11 @@ public static class XmlStreamingSignature
                 {
                     Algorithm = options.CanonicalizationAlgorithm,
                     Limits = options.Limits,
-                });
+                },
+                cancellationToken);
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         byte[]? sigBytes = null;
         try

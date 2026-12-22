@@ -148,14 +148,14 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         var serializableResults = context.SyntaxProvider.ForAttributeWithMetadataName(
             Serializable,
             predicate: static (node, _) => node is ClassDeclarationSyntax,
-            transform: static (ctx, _) => TransformSerializable(ctx))
+            transform: static (ctx, ct) => TransformSerializable(ctx, ct))
             .Where(static r => r is not null)
             .Select(static (r, _) => r!);
 
         var optionsOnlyResults = context.SyntaxProvider.ForAttributeWithMetadataName(
             GenerationOptions,
             predicate: static (node, _) => node is ClassDeclarationSyntax,
-            transform: static (ctx, _) => TransformOptionsOnly(ctx))
+            transform: static (ctx, ct) => TransformOptionsOnly(ctx, ct))
             .Where(static r => r is not null)
             .Select(static (r, _) => r!);
 
@@ -232,7 +232,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         CompilationSymbolCache.Get(compilation).TryGetCoreContracts(
             out coreAssembly, out contextContract, out registrationContract, out settingsContract);
 
-    private static ClassDeclarationSyntax? FirstAttributeDeclaration(INamedTypeSymbol type, INamedTypeSymbol contract)
+    private static ClassDeclarationSyntax? FirstAttributeDeclaration(INamedTypeSymbol type, INamedTypeSymbol contract, CancellationToken cancellationToken)
     {
         var attrs = type.GetAttributes();
         var matchingRefs = new List<SyntaxReference>(attrs.Length);
@@ -261,7 +261,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             }
             if (!treeHasAttr)
                 continue;
-            if (syntaxRef.GetSyntax() is ClassDeclarationSyntax decl)
+            if (syntaxRef.GetSyntax(cancellationToken) is ClassDeclarationSyntax decl)
             {
                 for (int i = 0; i < matchingRefs.Count; i++)
                 {
@@ -274,7 +274,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         return null;
     }
 
-    private static ContextResult? TransformOptionsOnly(GeneratorAttributeSyntaxContext ctx)
+    private static ContextResult? TransformOptionsOnly(GeneratorAttributeSyntaxContext ctx, CancellationToken cancellationToken)
     {
         if (ctx.TargetSymbol is not INamedTypeSymbol type) return null;
         var compilation = ctx.SemanticModel.Compilation;
@@ -285,30 +285,30 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             return null;
         var settings = attributes.Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, settingsContract)).ToArray();
         if (settings.Length == 0) return null;
-        var firstDecl = FirstAttributeDeclaration(type, settingsContract);
+        var firstDecl = FirstAttributeDeclaration(type, settingsContract, cancellationToken);
         if (firstDecl is null || firstDecl != ctx.TargetNode) return null;
 
         var diagnostics = new DiagnosticBag(compilation);
-        var declaration = type.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()).OfType<ClassDeclarationSyntax>().First();
+        var declaration = type.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(cancellationToken)).OfType<ClassDeclarationSyntax>().First();
         var binding = (Model: compilation.GetSemanticModel(declaration.SyntaxTree), Position: declaration.Identifier.SpanStart);
-        _ = GenerationModes(settings, Array.Empty<AttributeData>(), diagnostics);
+        _ = GenerationModes(settings, Array.Empty<AttributeData>(), diagnostics, cancellationToken);
         if (!CanEmitFormattingSettings(coreAssembly, binding, settings))
         {
             diagnostics.Report(InvalidContext, type.Locations.FirstOrDefault(),
                 $"Context '{type}' cannot emit formatting settings with the expected globally bound Core properties.");
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         }
-        if (!CanEmitEditionSettings(coreAssembly, binding, settings))
+        if (!CanEmitEditionSettings(coreAssembly, binding, settings, cancellationToken))
         {
             diagnostics.Report(InvalidContext, type.Locations.FirstOrDefault(),
                 $"Context '{type}' cannot emit XmlEdition with the expected globally bound Core enum and properties.");
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         }
-        _ = RuntimeSettings(settings, diagnostics);
+        _ = RuntimeSettings(settings, diagnostics, cancellationToken);
         return diagnostics.Items.Count == 0 ? null : new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
     }
 
-    private static ContextResult? TransformSerializable(GeneratorAttributeSyntaxContext ctx)
+    private static ContextResult? TransformSerializable(GeneratorAttributeSyntaxContext ctx, CancellationToken cancellationToken)
     {
         if (ctx.TargetSymbol is not INamedTypeSymbol type) return null;
         var compilation = ctx.SemanticModel.Compilation;
@@ -317,14 +317,14 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         var attributes = type.GetAttributes();
         var registrations = attributes.Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, registrationContract)).ToArray();
         if (registrations.Length == 0) return null;
-        var firstDecl = FirstAttributeDeclaration(type, registrationContract);
+        var firstDecl = FirstAttributeDeclaration(type, registrationContract, cancellationToken);
         if (firstDecl is null || firstDecl != ctx.TargetNode) return null;
 
         var module = compilation.SourceModule;
         var diagnostics = new DiagnosticBag(compilation);
         var settings = attributes.Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, settingsContract)).ToArray();
-        var modes = GenerationModes(settings, registrations, diagnostics);
-        var declaration = type.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()).OfType<ClassDeclarationSyntax>().First();
+        var modes = GenerationModes(settings, registrations, diagnostics, cancellationToken);
+        var declaration = type.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(cancellationToken)).OfType<ClassDeclarationSyntax>().First();
         var binding = (Model: compilation.GetSemanticModel(declaration.SyntaxTree), Position: declaration.Identifier.SpanStart);
         if (!CanEmitFormattingSettings(coreAssembly, binding, settings))
         {
@@ -332,17 +332,17 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 $"Context '{type}' cannot emit formatting settings with the expected globally bound Core properties.");
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         }
-        if (!CanEmitEditionSettings(coreAssembly, binding, settings))
+        if (!CanEmitEditionSettings(coreAssembly, binding, settings, cancellationToken))
         {
             diagnostics.Report(InvalidContext, type.Locations.FirstOrDefault(),
                 $"Context '{type}' cannot emit XmlEdition with the expected globally bound Core enum and properties.");
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         }
-        var defaults = RuntimeSettings(settings, diagnostics);
+        var defaults = RuntimeSettings(settings, diagnostics, cancellationToken);
         if (modes is null || defaults is null)
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         if (type.ContainingType is not null || type.TypeParameters.Length != 0 || type.DeclaredAccessibility != Accessibility.Public ||
-            type.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is not ClassDeclarationSyntax { Modifiers: var mods } || !mods.Any(SyntaxKind.PartialKeyword)) ||
+            type.DeclaringSyntaxReferences.Any(r => r.GetSyntax(cancellationToken) is not ClassDeclarationSyntax { Modifiers: var mods } || !mods.Any(SyntaxKind.PartialKeyword)) ||
             !SymbolEqualityComparer.Default.Equals(type.BaseType, contextContract) || type.IsAbstract ||
             type.InstanceConstructors.Where(c => c.Parameters.Length == 0).Take(2).Count() != 1)
         {
@@ -367,18 +367,18 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             {
                 if (requests.TryGetValue(model, out int previous) && previous != modes[i])
                 {
-                    ReportModeError(registrations[i], diagnostics, $"Type '{model}' has conflicting effective generation modes. Use the same mode for duplicate registrations.");
+                    ReportModeError(registrations[i], diagnostics, $"Type '{model}' has conflicting effective generation modes. Use the same mode for duplicate registrations.", cancellationToken);
                     invalid = true;
                 }
                 var structuralArguments = registrations[i].NamedArguments.Where(a => string.Equals(a.Key, "StructuralStruct", StringComparison.Ordinal)).ToArray();
-                var structuralSyntax = registrations[i].ApplicationSyntaxReference?.GetSyntax() as AttributeSyntax;
+                var structuralSyntax = registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
                 int structuralSyntaxCount = structuralSyntax?.ArgumentList?.Arguments.Count(a => string.Equals(a.NameEquals?.Name.Identifier.ValueText, "StructuralStruct", StringComparison.Ordinal)) ?? 0;
                 if (structuralArguments.Length > 1 || structuralSyntaxCount > 1 ||
                     structuralSyntaxCount > structuralArguments.Length ||
                     structuralArguments.Any(a => a.Value.Kind != TypedConstantKind.Primitive ||
                         a.Value.Type?.SpecialType != SpecialType.System_Boolean || a.Value.Value is not bool))
                 {
-                    diagnostics.Report(UnsupportedModel, registrations[i].ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                    diagnostics.Report(UnsupportedModel, registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation(),
                         model.ToDisplayString(), "StructuralStruct requires exactly one Boolean constant when specified");
                     invalid = true;
                     continue;
@@ -386,7 +386,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 bool structural = structuralArguments.Length == 1 && (bool)structuralArguments[0].Value.Value!;
                 if (structuralRequests.TryGetValue(model, out bool previousStructural) && previousStructural != structural)
                 {
-                    diagnostics.Report(UnsupportedModel, registrations[i].ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                    diagnostics.Report(UnsupportedModel, registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation(),
                         model.ToDisplayString(), "duplicate registrations must use the same StructuralStruct value");
                     invalid = true;
                 }
@@ -401,7 +401,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             }
         if (invalid) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         if (ContextUsesDataContractAttributes(settings))
-            return TransformDataContractContext(compilation, coreAssembly, module, type, roots, registrations, settings, defaults, diagnostics);
+            return TransformDataContractContext(compilation, coreAssembly, module, type, roots, registrations, settings, defaults, diagnostics, cancellationToken);
         bool contextInferClosed = ContextInfersClosedPolymorphism(settings);
         bool contextPreserveInitOnly = ContextPreservesInitOnlyDefaults(settings);
         int contextPropertyNamingPolicy = settings.SelectMany(setting => setting.NamedArguments)
@@ -420,7 +420,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 unmapped.ConstructorArguments[0] is { Kind: TypedConstantKind.Enum, Value: int policy } && policy is 0 or 1 &&
                 model.TypeKind == TypeKind.Class && !IsScalar(coreAssembly, model) && !TryCollection(module, model, out _, out var unsupported) && !unsupported) continue;
             diagnostics.Report(UnsupportedModel,
-                unmapped.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? model.Locations.FirstOrDefault(),
+                unmapped.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ?? model.Locations.FirstOrDefault(),
                 model.ToDisplayString(), "XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class.", model);
             invalid = true;
         }
@@ -436,7 +436,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         if (invalid) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         int dictionaryKeyPolicy = settings.SelectMany(setting => setting.NamedArguments)
             .FirstOrDefault(argument => string.Equals(argument.Key, "DictionaryKeyPolicy", StringComparison.Ordinal)).Value.Value is int selectedPolicy ? selectedPolicy : 0;
-        if ((defaults.Length != 0 || GeneratesOptionsConstructor(type)) &&
+        if ((defaults.Length != 0 || GeneratesOptionsConstructor(type, cancellationToken)) &&
             !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlSerializerOptions") ||
             settings.Any(setting => setting.NamedArguments.Any(argument => string.Equals(argument.Key, "UnmappedMemberHandling", StringComparison.Ordinal))) &&
             !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling") ||
@@ -450,7 +450,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 $"Context '{type}' cannot emit generated options with the expected globally bound Core identities.");
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         }
-        var names = PropertyNames(type, coreAssembly, module, contextInferClosed, contextPreserveInitOnly, structuralRequests, models, registrations, defaults.Length != 0, collections, diagnostics);
+        var names = PropertyNames(type, coreAssembly, module, contextInferClosed, contextPreserveInitOnly, structuralRequests, models, registrations, defaults.Length != 0, collections, diagnostics, cancellationToken);
         if (names is null) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         var handlers = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
         foreach (var model in models)
@@ -479,7 +479,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 ? "Options.XmlEdition == global::System.Text.Xml.Xml10Edition.Fourth || "
                 : "Options.XmlEdition != global::System.Text.Xml.Xml10Edition.Fifth || ";
         }
-        var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, names, defaults, collections, structuralRequests, handlers, readModels, writeModels, supportsUtf8Literals, editionGuard);
+        var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, names, defaults, collections, structuralRequests, handlers, readModels, writeModels, supportsUtf8Literals, editionGuard, cancellationToken);
         return new ContextResult(SafeHint(type), source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
     }
 
@@ -504,7 +504,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static int[]? GenerationModes(AttributeData[] settings, AttributeData[] registrations, DiagnosticBag diagnostics)
+    private static int[]? GenerationModes(AttributeData[] settings, AttributeData[] registrations, DiagnosticBag diagnostics, CancellationToken cancellationToken)
     {
         bool invalid = false;
         int inherited = 0;
@@ -532,13 +532,13 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         }
         void Error(AttributeData attribute, string message)
         {
-            ReportModeError(attribute, diagnostics, message);
+            ReportModeError(attribute, diagnostics, message, cancellationToken);
             invalid = true;
         }
     }
 
-    private static void ReportModeError(AttributeData attribute, DiagnosticBag diagnostics, string message) =>
-        diagnostics.Report(InvalidGenerationMode, attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(), message);
+    private static void ReportModeError(AttributeData attribute, DiagnosticBag diagnostics, string message, CancellationToken cancellationToken) =>
+        diagnostics.Report(InvalidGenerationMode, attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation(), message);
 
     private static readonly string[] s_runtimeSettingNames =
     [
@@ -552,7 +552,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
     private static readonly string[] s_knownNamingPolicyNames =
         ["", "CamelCase", "SnakeCaseLower", "SnakeCaseUpper", "KebabCaseLower", "KebabCaseUpper", "PascalCase"];
 
-    private static string? RuntimeSettings(AttributeData[] settings, DiagnosticBag diagnostics)
+    private static string? RuntimeSettings(AttributeData[] settings, DiagnosticBag diagnostics, CancellationToken cancellationToken)
     {
         var assignments = new List<string>();
         bool invalid = false;
@@ -563,7 +563,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, name, StringComparison.Ordinal));
                 if (argument.Key is null && !((string.Equals(name, "XmlEdition", StringComparison.Ordinal) || string.Equals(name, "XmlVersion", StringComparison.Ordinal)) &&
-                    attribute.ApplicationSyntaxReference?.GetSyntax() is AttributeSyntax editionSyntax &&
+                    attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken) is AttributeSyntax editionSyntax &&
                     editionSyntax.ArgumentList?.Arguments.Any(a => string.Equals(a.NameEquals?.Name.Identifier.ValueText, name, StringComparison.Ordinal)) == true)) continue;
                 object? value = argument.Value.Kind is TypedConstantKind.Primitive or TypedConstantKind.Enum ? argument.Value.Value : null;
                 string? literal = name switch
@@ -609,7 +609,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                     "DictionaryKeyPolicy" or "PropertyNamingPolicy" => "Unspecified (0), CamelCase (1), SnakeCaseLower (2), SnakeCaseUpper (3), KebabCaseLower (4), KebabCaseUpper (5) or PascalCase (6)",
                     _ => "an integer constant from 1 through 9223372036854775807"
                 };
-                var syntax = attribute.ApplicationSyntaxReference?.GetSyntax() as AttributeSyntax;
+                var syntax = attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
                 var location = syntax?.ArgumentList?.Arguments.FirstOrDefault(a => string.Equals(a.NameEquals?.Name.Identifier.ValueText, name, StringComparison.Ordinal))?.GetLocation() ?? syntax?.GetLocation();
                 diagnostics.Report(InvalidRuntimeSetting, location, $"'{name}' must be {expected}.");
                 invalid = true;
@@ -620,14 +620,14 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             if (attribute.NamedArguments.Any(a => string.Equals(a.Key, "IgnoreNullValues", StringComparison.Ordinal) && a.Value.Value is true) &&
                 attribute.NamedArguments.Any(a => string.Equals(a.Key, "DefaultIgnoreCondition", StringComparison.Ordinal) && a.Value.Value is int condition && condition is 2 or 3))
             {
-                diagnostics.Report(InvalidRuntimeSetting, attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                diagnostics.Report(InvalidRuntimeSetting, attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation(),
                     "IgnoreNullValues=true cannot be combined with a non-Never DefaultIgnoreCondition.");
                 invalid = true;
             }
             if (attribute.NamedArguments.Any(a => string.Equals(a.Key, "XmlVersion", StringComparison.Ordinal) && a.Value.Value is 1) &&
                 attribute.NamedArguments.Any(a => string.Equals(a.Key, "XmlEdition", StringComparison.Ordinal) && a.Value.Value is 4))
             {
-                diagnostics.Report(InvalidRuntimeSetting, attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(),
+                diagnostics.Report(InvalidRuntimeSetting, attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation(),
                     "XmlVersion=Xml11 cannot be combined with XmlEdition=Fourth.");
                 invalid = true;
             }
@@ -635,7 +635,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         return invalid ? null : string.Join(", ", assignments);
     }
 
-    private static string[]? PropertyNames(INamedTypeSymbol type, IAssemblySymbol coreAssembly, IModuleSymbol module, bool contextInferClosed, bool contextPreserveInitOnly, Dictionary<INamedTypeSymbol, bool> structuralRequests, List<INamedTypeSymbol> models, AttributeData[] registrations, bool emitsDefaults, Dictionary<INamedTypeSymbol, SortedSet<string>> collections, DiagnosticBag diagnostics)
+    private static string[]? PropertyNames(INamedTypeSymbol type, IAssemblySymbol coreAssembly, IModuleSymbol module, bool contextInferClosed, bool contextPreserveInitOnly, Dictionary<INamedTypeSymbol, bool> structuralRequests, List<INamedTypeSymbol> models, AttributeData[] registrations, bool emitsDefaults, Dictionary<INamedTypeSymbol, SortedSet<string>> collections, DiagnosticBag diagnostics, CancellationToken cancellationToken)
     {
         var explicitNames = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
         bool invalid = false;
@@ -698,7 +698,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         void Error(string message, AttributeData? registration = null)
         {
             diagnostics.Report(InvalidPropertyName,
-                registration?.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? type.Locations.FirstOrDefault(), message);
+                registration?.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ?? type.Locations.FirstOrDefault(), message);
             invalid = true;
         }
     }

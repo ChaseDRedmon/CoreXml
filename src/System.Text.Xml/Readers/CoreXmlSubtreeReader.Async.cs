@@ -11,8 +11,11 @@ internal sealed partial class CoreXmlSubtreeReader
     public override Task<string> GetValueAsync() => _useCurNode
         ? Task.FromResult(_curNode.Value) : _reader.GetValueAsync();
 
-    public override async Task<bool> ReadAsync()
+    public override Task<bool> ReadAsync() => ReadAsync(CancellationToken.None).AsTask();
+
+    public override async ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (_state == State.Initial)
         {
             _useCurNode = false;
@@ -21,7 +24,7 @@ internal sealed partial class CoreXmlSubtreeReader
             return true;
         }
         if (!PrepareRead()) return false;
-        if (await _reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None))
+        if (await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             ProcessNamespaces();
             return true;
@@ -30,9 +33,12 @@ internal sealed partial class CoreXmlSubtreeReader
         return false;
     }
 
-    public override async Task SkipAsync()
+    public override Task SkipAsync() => SkipAsync(CancellationToken.None);
+
+    public override async Task SkipAsync(CancellationToken cancellationToken)
     {
-        if (_state == State.Initial) { await ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None); return; }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_state == State.Initial) { await ReadAsync(cancellationToken).ConfigureAwait(false); return; }
         if (!Active) return;
         ClearPendingNamespaces();
         _curNsAttr = -1;
@@ -41,24 +47,41 @@ internal sealed partial class CoreXmlSubtreeReader
         if (_reader.Depth == _initialDepth)
         {
             if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement &&
-                await _reader.ReadAsync().ConfigureAwait(ConfigureAwaitOptions.None))
+                await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 while (_reader.Depth > _initialDepth && _reader.ReadState == CoreXmlReadState.Interactive)
-                    await _reader.SkipAsync().ConfigureAwait(ConfigureAwaitOptions.None);
+#pragma warning disable CA2016, MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
+                    await (cancellationToken.CanBeCanceled ? _reader.SkipAsync(cancellationToken) : _reader.SkipAsync()).ConfigureAwait(ConfigureAwaitOptions.None);
+#pragma warning restore CA2016, MA0040
             SetEndOfFile();
             return;
         }
         if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement) _namespaces.PopScope();
-        await _reader.SkipAsync().ConfigureAwait(ConfigureAwaitOptions.None);
+#pragma warning disable CA2016, MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
+        await (cancellationToken.CanBeCanceled ? _reader.SkipAsync(cancellationToken) : _reader.SkipAsync()).ConfigureAwait(ConfigureAwaitOptions.None);
+#pragma warning restore CA2016, MA0040
         ProcessNamespaces();
     }
 
-    public override Task<object> ReadContentAsObjectAsync() => ReadContentAsync(static reader => reader.ReadContentAsObjectAsync());
-    public override Task<string> ReadContentAsStringAsync() => ReadContentAsync(static reader => reader.ReadContentAsStringAsync());
+    public override Task<object> ReadContentAsObjectAsync() => ReadContentAsObjectAsync(CancellationToken.None);
+    public override Task<object> ReadContentAsObjectAsync(CancellationToken cancellationToken) =>
+#pragma warning disable CA2016, MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
+        ReadContentAsync(reader => cancellationToken.CanBeCanceled ? reader.ReadContentAsObjectAsync(cancellationToken) : reader.ReadContentAsObjectAsync(), cancellationToken);
+#pragma warning restore CA2016, MA0040
+    public override Task<string> ReadContentAsStringAsync() => ReadContentAsStringAsync(CancellationToken.None);
+    public override Task<string> ReadContentAsStringAsync(CancellationToken cancellationToken) =>
+#pragma warning disable MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
+        ReadContentAsync(reader => cancellationToken.CanBeCanceled ? reader.ReadContentAsStringAsync(cancellationToken) : reader.ReadContentAsStringAsync(), cancellationToken);
+#pragma warning restore MA0040
     public override Task<object> ReadContentAsAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver) =>
-        ReadContentAsync(reader => reader.ReadContentAsAsync(returnType, namespaceResolver));
+        ReadContentAsAsync(returnType, namespaceResolver, CancellationToken.None);
+    public override Task<object> ReadContentAsAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver, CancellationToken cancellationToken) =>
+#pragma warning disable CA2016, MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
+        ReadContentAsync(reader => cancellationToken.CanBeCanceled ? reader.ReadContentAsAsync(returnType, namespaceResolver, cancellationToken) : reader.ReadContentAsAsync(returnType, namespaceResolver), cancellationToken);
+#pragma warning restore CA2016, MA0040
 
-    private async Task<T> ReadContentAsync<T>(Func<CoreXmlReader, Task<T>> read)
+    private async Task<T> ReadContentAsync<T>(Func<CoreXmlReader, Task<T>> read, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             InitReadContent();

@@ -1077,4 +1077,26 @@ public sealed class XadesBaselineTests : IDisposable
             return false;
         }
     }
+
+    [Fact]
+    public async Task SignAsync_And_Verify_ThrowImmediately_WhenPreCanceled()
+    {
+        (XmlSigningCredentials creds, X509Certificate2 signerCert) = GetSigner(XmlSignatureAlgorithm.RsaSha256);
+        var signOpts = new XadesSigningOptions
+        {
+            Level = XadesLevel.BaselineB,
+            Packaging = XadesPackaging.Enveloped,
+            SignatureAlgorithm = XmlSignatureAlgorithm.RsaSha256,
+            DigestAlgorithm = XmlDigestAlgorithm.Sha256,
+            CanonicalizationAlgorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
+            SigningTimeUtc = _pki.BaseTimeUtc,
+        };
+        byte[] signed = await XadesSigner.SignAsync(SampleXml, creds, signOpts);
+        var signerTrust = new PinnedCertificateTrustPolicy([signerCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await XadesSigner.SignAsync(SampleXml, creds, signOpts, cts.Token));
+        Assert.ThrowsAny<OperationCanceledException>(() => XadesVerifier.Verify(signed, signerTrust, new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc }, cts.Token));
+    }
 }

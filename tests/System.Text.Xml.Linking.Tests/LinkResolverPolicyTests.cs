@@ -18,6 +18,11 @@ public sealed class LinkResolverPolicyTests
 
         XmlLinkResource? asyncRes = await DenyAllLinkResolver.Instance.ResolveAsync(req);
         Assert.Null(asyncRes);
+
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            async () => await DenyAllLinkResolver.Instance.ResolveAsync(req, cts.Token));
     }
 
     [Theory]

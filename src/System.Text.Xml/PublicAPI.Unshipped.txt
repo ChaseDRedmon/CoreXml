@@ -1403,8 +1403,11 @@ virtual System.Text.Xml.CoreXmlReader.LineNumber.get -> int
 virtual System.Text.Xml.CoreXmlReader.LinePosition.get -> int
 virtual System.Text.Xml.CoreXmlReader.MoveToContent() -> System.Text.Xml.CoreXmlNodeType
 virtual System.Text.Xml.CoreXmlReader.MoveToContentAsync() -> System.Threading.Tasks.Task<System.Text.Xml.CoreXmlNodeType>!
+virtual System.Text.Xml.CoreXmlReader.MoveToContentAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Text.Xml.CoreXmlNodeType>!
+virtual System.Text.Xml.CoreXmlReader.ReadAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
 virtual System.Text.Xml.CoreXmlReader.ReadContentAs(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver? namespaceResolver) -> object!
 virtual System.Text.Xml.CoreXmlReader.ReadContentAsAsync(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver? namespaceResolver) -> System.Threading.Tasks.Task<object!>!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsAsync(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver? namespaceResolver, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<object!>!
 virtual System.Text.Xml.CoreXmlReader.ReadContentAsBase64(byte[]! buffer, int index, int count) -> int
 virtual System.Text.Xml.CoreXmlReader.ReadContentAsBase64Async(byte[]! buffer, int index, int count) -> System.Threading.Tasks.Task<int>!
 virtual System.Text.Xml.CoreXmlReader.ReadContentAsBinHex(byte[]! buffer, int index, int count) -> int
@@ -1419,11 +1422,14 @@ virtual System.Text.Xml.CoreXmlReader.ReadContentAsInt() -> int
 virtual System.Text.Xml.CoreXmlReader.ReadContentAsLong() -> long
 virtual System.Text.Xml.CoreXmlReader.ReadContentAsObject() -> object!
 virtual System.Text.Xml.CoreXmlReader.ReadContentAsObjectAsync() -> System.Threading.Tasks.Task<object!>!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsObjectAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<object!>!
 virtual System.Text.Xml.CoreXmlReader.ReadContentAsString() -> string!
 virtual System.Text.Xml.CoreXmlReader.ReadContentAsStringAsync() -> System.Threading.Tasks.Task<string!>!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsStringAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string!>!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAs(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver! namespaceResolver) -> object!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAs(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver! namespaceResolver, string! localName, string! namespaceURI) -> object!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsAsync(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver! namespaceResolver) -> System.Threading.Tasks.Task<object!>!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsAsync(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver! namespaceResolver, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<object!>!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsBase64(byte[]! buffer, int index, int count) -> int
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsBase64Async(byte[]! buffer, int index, int count) -> System.Threading.Tasks.Task<int>!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsBinHex(byte[]! buffer, int index, int count) -> int
@@ -1445,17 +1451,21 @@ virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsLong(string! localName
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsObject() -> object!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsObject(string! localName, string! namespaceURI) -> object!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsObjectAsync() -> System.Threading.Tasks.Task<object!>!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsObjectAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<object!>!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsString() -> string!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsString(string! localName, string! namespaceURI) -> string!
 virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsStringAsync() -> System.Threading.Tasks.Task<string!>!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsStringAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string!>!
 virtual System.Text.Xml.CoreXmlReader.ReadElementString() -> string!
 virtual System.Text.Xml.CoreXmlReader.ReadElementString(string! localname, string! ns) -> string!
 virtual System.Text.Xml.CoreXmlReader.ReadElementString(string! name) -> string!
 virtual System.Text.Xml.CoreXmlReader.ReadEndElement() -> void
 virtual System.Text.Xml.CoreXmlReader.ReadInnerXml() -> string!
 virtual System.Text.Xml.CoreXmlReader.ReadInnerXmlAsync() -> System.Threading.Tasks.Task<string!>!
+virtual System.Text.Xml.CoreXmlReader.ReadInnerXmlAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string!>!
 virtual System.Text.Xml.CoreXmlReader.ReadOuterXml() -> string!
 virtual System.Text.Xml.CoreXmlReader.ReadOuterXmlAsync() -> System.Threading.Tasks.Task<string!>!
+virtual System.Text.Xml.CoreXmlReader.ReadOuterXmlAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string!>!
 virtual System.Text.Xml.CoreXmlReader.ReadStartElement() -> void
 virtual System.Text.Xml.CoreXmlReader.ReadStartElement(string! localname, string! ns) -> void
 virtual System.Text.Xml.CoreXmlReader.ReadStartElement(string! name) -> void
@@ -1473,6 +1483,7 @@ virtual System.Text.Xml.CoreXmlReader.ResolveEntity() -> void
 virtual System.Text.Xml.CoreXmlReader.Settings.get -> System.Text.Xml.CoreXmlReaderSettings?
 virtual System.Text.Xml.CoreXmlReader.Skip() -> void
 virtual System.Text.Xml.CoreXmlReader.SkipAsync() -> System.Threading.Tasks.Task!
+virtual System.Text.Xml.CoreXmlReader.SkipAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 virtual System.Text.Xml.CoreXmlReader.ThrowIfReaderFailed() -> void
 virtual System.Text.Xml.CoreXmlReader.ValueType.get -> System.Type!
 virtual System.Text.Xml.CoreXmlReader.this[int i].get -> string!

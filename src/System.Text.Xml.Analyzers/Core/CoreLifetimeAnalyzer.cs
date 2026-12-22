@@ -325,7 +325,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                             && targetLocal.Local.DeclaringSyntaxReferences.Length > 0
                             && usingDomDocs.TryGetValue(escapedAssignDoc!, out SyntaxNode? docScope))
                         {
-                            SyntaxNode targetDecl = targetLocal.Local.DeclaringSyntaxReferences[0].GetSyntax();
+                            SyntaxNode targetDecl = targetLocal.Local.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken);
                             escapesScope = !docScope.Span.Contains(targetDecl.Span);
                         }
 
