@@ -133,18 +133,25 @@ internal static class AnalyzerTestHarness
         string source,
         bool includeSystemTextXml = true,
         IEnumerable<MetadataReference>? additionalReferences = null,
-        string assemblyName = "AnalyzerTestAssembly")
+        string assemblyName = "AnalyzerTestAssembly",
+        IReadOnlyDictionary<string, ReportDiagnostic>? specificDiagnosticOptions = null)
     {
         var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview);
         SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(source, parseOptions, path: "Test0.cs");
+
+        CSharpCompilationOptions compilationOptions = new(
+            OutputKind.DynamicallyLinkedLibrary,
+            nullableContextOptions: NullableContextOptions.Enable);
+        if (specificDiagnosticOptions is not null)
+        {
+            compilationOptions = compilationOptions.WithSpecificDiagnosticOptions(specificDiagnosticOptions);
+        }
 
         return CSharpCompilation.Create(
             assemblyName,
             [syntaxTree],
             GetReferences(includeSystemTextXml, additionalReferences),
-            new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                nullableContextOptions: NullableContextOptions.Enable));
+            compilationOptions);
     }
 
     public static async Task<ImmutableArray<Diagnostic>> GetAnalyzerDiagnosticsAsync<TAnalyzer>(
@@ -152,10 +159,15 @@ internal static class AnalyzerTestHarness
         bool includeSystemTextXml = true,
         IEnumerable<MetadataReference>? additionalReferences = null,
         IReadOnlyDictionary<string, string>? globalOptions = null,
-        bool assertNoCompilerErrors = true)
+        bool assertNoCompilerErrors = true,
+        IReadOnlyDictionary<string, ReportDiagnostic>? specificDiagnosticOptions = null)
         where TAnalyzer : DiagnosticAnalyzer, new()
     {
-        CSharpCompilation compilation = CreateCompilation(source, includeSystemTextXml, additionalReferences);
+        CSharpCompilation compilation = CreateCompilation(
+            source,
+            includeSystemTextXml,
+            additionalReferences,
+            specificDiagnosticOptions: specificDiagnosticOptions);
 
         if (assertNoCompilerErrors)
         {
@@ -178,7 +190,8 @@ internal static class AnalyzerTestHarness
         bool includeSystemTextXml = true,
         IEnumerable<MetadataReference>? additionalReferences = null,
         IReadOnlyDictionary<string, string>? globalOptions = null,
-        bool assertNoCompilerErrors = true)
+        bool assertNoCompilerErrors = true,
+        IReadOnlyDictionary<string, ReportDiagnostic>? specificDiagnosticOptions = null)
         where TAnalyzer : DiagnosticAnalyzer, new()
     {
         ImmutableArray<Diagnostic> actual = await GetAnalyzerDiagnosticsAsync<TAnalyzer>(
@@ -186,7 +199,8 @@ internal static class AnalyzerTestHarness
             includeSystemTextXml,
             additionalReferences,
             globalOptions,
-            assertNoCompilerErrors).ConfigureAwait(false);
+            assertNoCompilerErrors,
+            specificDiagnosticOptions).ConfigureAwait(false);
 
         AssertDiagnosticsMatch(expected, actual);
     }
@@ -199,12 +213,13 @@ internal static class AnalyzerTestHarness
         bool includeSystemTextXml = true,
         IEnumerable<MetadataReference>? additionalReferences = null,
         IReadOnlyDictionary<string, string>? globalOptions = null,
-        bool assertNoCompilerErrors = true)
+        bool assertNoCompilerErrors = true,
+        IReadOnlyDictionary<string, ReportDiagnostic>? specificDiagnosticOptions = null)
         where TAnalyzer : DiagnosticAnalyzer, new()
         where TCodeFix : CodeFixProvider, new()
     {
         using var workspace = new AdhocWorkspace();
-        Document document = CreateDocument(workspace, source, includeSystemTextXml, additionalReferences);
+        Document document = CreateDocument(workspace, source, includeSystemTextXml, additionalReferences, specificDiagnosticOptions);
         Compilation compilation = (await document.Project.GetCompilationAsync().ConfigureAwait(false))!;
 
         if (assertNoCompilerErrors)
@@ -226,7 +241,7 @@ internal static class AnalyzerTestHarness
 
         var codeFixProvider = new TCodeFix();
         Assert.NotEmpty(diagnostics);
-        Diagnostic targetDiagnostic = diagnostics[0];
+        Diagnostic targetDiagnostic = diagnostics.FirstOrDefault(d => codeFixProvider.FixableDiagnosticIds.Contains(d.Id, StringComparer.Ordinal)) ?? diagnostics[0];
         var actions = new List<CodeAction>();
         var context = new CodeFixContext(
             document,
@@ -262,12 +277,13 @@ internal static class AnalyzerTestHarness
         bool includeSystemTextXml = true,
         IEnumerable<MetadataReference>? additionalReferences = null,
         IReadOnlyDictionary<string, string>? globalOptions = null,
-        bool assertNoCompilerErrors = true)
+        bool assertNoCompilerErrors = true,
+        IReadOnlyDictionary<string, ReportDiagnostic>? specificDiagnosticOptions = null)
         where TAnalyzer : DiagnosticAnalyzer, new()
         where TCodeFix : CodeFixProvider, new()
     {
         using var workspace = new AdhocWorkspace();
-        Document document = CreateDocument(workspace, source, includeSystemTextXml, additionalReferences);
+        Document document = CreateDocument(workspace, source, includeSystemTextXml, additionalReferences, specificDiagnosticOptions);
         Compilation compilation = (await document.Project.GetCompilationAsync().ConfigureAwait(false))!;
 
         if (assertNoCompilerErrors)
@@ -380,8 +396,17 @@ internal static class AnalyzerTestHarness
         AdhocWorkspace workspace,
         string source,
         bool includeSystemTextXml,
-        IEnumerable<MetadataReference>? additionalReferences)
+        IEnumerable<MetadataReference>? additionalReferences,
+        IReadOnlyDictionary<string, ReportDiagnostic>? specificDiagnosticOptions = null)
     {
+        CSharpCompilationOptions compilationOptions = new(
+            OutputKind.DynamicallyLinkedLibrary,
+            nullableContextOptions: NullableContextOptions.Enable);
+        if (specificDiagnosticOptions is not null)
+        {
+            compilationOptions = compilationOptions.WithSpecificDiagnosticOptions(specificDiagnosticOptions);
+        }
+
         var projectId = ProjectId.CreateNewId();
         var projectInfo = ProjectInfo.Create(
             projectId,
@@ -389,9 +414,7 @@ internal static class AnalyzerTestHarness
             "AnalyzerTestProject",
             "AnalyzerTestAssembly",
             LanguageNames.CSharp,
-            compilationOptions: new CSharpCompilationOptions(
-                OutputKind.DynamicallyLinkedLibrary,
-                nullableContextOptions: NullableContextOptions.Enable),
+            compilationOptions: compilationOptions,
             parseOptions: CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview),
             metadataReferences: GetReferences(includeSystemTextXml, additionalReferences));
 
