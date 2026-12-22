@@ -6,6 +6,7 @@ BenchmarkDotNet.Artifacts/
 .vs/
 .idea/
 .serena/
+.agents/
 artifacts/
 corpus/
 /tools/stx-workflow/target/

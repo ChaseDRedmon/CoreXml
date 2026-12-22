@@ -46,10 +46,12 @@ jobs:
         run: |
           dotnet restore System.Text.Xml.slnx
           dotnet restore System.Text.Xml.CoreWCF.slnx
+          dotnet restore System.Text.Xml.Benchmarks.slnx
       - name: Build solutions (Release)
         run: |
           dotnet build System.Text.Xml.slnx -c Release --no-restore
           dotnet build System.Text.Xml.CoreWCF.slnx -c Release --no-restore
+          dotnet build System.Text.Xml.Benchmarks.slnx -c Release --no-restore
       - name: Test all companion, analyzer, F#, fuzz, query/validation, JSON, compression, and BCL parity suites
         shell: bash
         run: |
@@ -304,6 +306,8 @@ jobs:
       - run: dotnet build System.Text.Xml.slnx -c ${{ matrix.configuration }} --no-restore
       - name: Run process-isolated SIMD width-forcing test matrix
         run: bash tools/stx-workflow/run-simd-matrix.sh -c ${{ matrix.configuration }}
+      - name: Build serializer benchmark harness for fixture checks
+        run: dotnet build benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj -c ${{ matrix.configuration }}
       - name: Verify serializer fixtures before benchmark-specific checks
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --verify-only
       - name: Verify generated UTF-8 writes against literal bytes and model values
