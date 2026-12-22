@@ -72,7 +72,7 @@ public sealed class XmlSignatureProfile
     /// Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
     /// minimum 2048-bit RSA key, single reference.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedStrictClassicalExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to RSA >= 3072 or P-384+ strict classical presets.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedStrictClassicalExcC14nV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to RSA >= 3072 or P-384+ strict classical presets.")]
     public static XmlSignatureProfile EnvelopedRsaSha256ExcC14nV1 { get; } = new(
         name: "stx-xmldsig-enveloped-rsa-sha256-exc-c14n/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
@@ -90,7 +90,7 @@ public sealed class XmlSignatureProfile
     /// Canonical XML 1.1 without comments, exact transform sequence [EnvelopedSignature, InclusiveC14n11WithoutComments],
     /// minimum 2048-bit RSA key, single reference.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedStrictClassicalExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedStrictClassicalExcC14nV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignatureC14n11", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static XmlSignatureProfile EnvelopedRsaSha256C14n11V1 { get; } = new(
         name: "stx-xmldsig-enveloped-rsa-sha256-c14n11/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
@@ -108,7 +108,7 @@ public sealed class XmlSignatureProfile
     /// Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
     /// exact <c>ID</c> attribute matching, same-document <c>#ID</c> reference only.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Saml2EnvelopedStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Saml2EnvelopedStrictClassicalV1.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Saml2EnvelopedStrictClassicalV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSaml2Signature", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Saml2EnvelopedStrictClassicalV1.")]
     public static XmlSignatureProfile Saml2EnvelopedRsaSha256V1 { get; } = new(
         name: "stx-xmldsig-saml2-enveloped-rsa-sha256/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
@@ -194,7 +194,7 @@ public sealed class XmlSignatureProfile
     /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
     /// single reference.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedEcdsaSha384ExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses NIST P-256; migrate to P-384/P-521.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedEcdsaSha384ExcC14nV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature", TargetEvictionVersion = "2.0", Reason = "Uses NIST P-256; migrate to P-384/P-521.")]
     public static XmlSignatureProfile EnvelopedEcdsaSha256ExcC14nV1 { get; } = new(
         name: "stx-xmldsig-enveloped-ecdsa-sha256-exc-c14n/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.EcdsaSha256],
@@ -212,7 +212,7 @@ public sealed class XmlSignatureProfile
     /// SHA-256 digest, Exclusive C14N 1.0 without comments, exact transform sequence [EnvelopedSignature, Exc-C14N],
     /// minimum 2048-bit RSA key, single reference.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedRsaPssSha384ExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to EnvelopedRsaPssSha384ExcC14nV1.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EnvelopedRsaPssSha384ExcC14nV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to EnvelopedRsaPssSha384ExcC14nV1.")]
     public static XmlSignatureProfile EnvelopedRsaPssSha256ExcC14nV1 { get; } = new(
         name: "stx-xmldsig-enveloped-rsa-pss-sha256-exc-c14n/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaPssSha256],
@@ -230,7 +230,7 @@ public sealed class XmlSignatureProfile
     /// (RSA-SHA256/384/512, RSASSA-PSS-SHA256/384/512, ECDSA-SHA256/384/512), SHA-256/384/512 digests,
     /// and Exclusive C14N 1.0 without comments.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(MultiReferenceStrictClassicalExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Allows RSA-2048 and P-256; migrate to MultiReferenceStrictClassicalExcC14nV1.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(MultiReferenceStrictClassicalExcC14nV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorMultiReferenceSignature", TargetEvictionVersion = "2.0", Reason = "Allows RSA-2048 and P-256; migrate to MultiReferenceStrictClassicalExcC14nV1.")]
     public static XmlSignatureProfile MultiReferenceModernExcC14nV1 { get; } = new(
         name: "stx-xmldsig-multiref-modern-exc-c14n/v1",
         allowedSignatureAlgorithms:
@@ -1014,7 +1014,7 @@ public sealed class XmlEncryptionProfile
     /// RSA-OAEP (SHA-256 digest and MGF1-SHA256) key transport; element and content modes permitted;
     /// detached <c>&lt;xenc:CipherReference&gt;</c> explicitly disabled.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256GcmRsaOaepSha256StrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Aes256GcmRsaOaepSha256StrictClassicalV1.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256GcmRsaOaepSha256StrictClassicalV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorEncryption", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to Aes256GcmRsaOaepSha256StrictClassicalV1.")]
     public static XmlEncryptionProfile Aes256GcmRsaOaepSha256V1 { get; } = new(
         name: "stx-xmlenc11-aes256-gcm-rsa-oaep-sha256/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
@@ -1028,7 +1028,7 @@ public sealed class XmlEncryptionProfile
     /// with RSA-OAEP (SHA-256 + MGF1-SHA256) key transport and explicit <c>&lt;xenc:CipherReference&gt;</c> descriptors
     /// (for SOAP SwA/MTOM attachment encryption). Disabled in <see cref="Aes256GcmRsaOaepSha256V1"/>.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(DetachedAes256GcmRsaOaepSha256StrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(DetachedAes256GcmRsaOaepSha256StrictClassicalV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorDetachedEncryption", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor.")]
     public static XmlEncryptionProfile DetachedAes256GcmRsaOaepSha256V1 { get; } = new(
         name: "stx-xmlenc11-detached-aes256-gcm-rsa-oaep-sha256/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
@@ -1042,7 +1042,7 @@ public sealed class XmlEncryptionProfile
     /// Opt-in XML Encryption 1.1 profile: AES-256-GCM content encryption with ECDH-ES (NIST P-256/P-384/P-521),
     /// HKDF-SHA256 key derivation, and RFC 3394 AES-256 Key Wrap; element and content modes permitted.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256GcmEcdhEsHkdfSha384V1), TargetEvictionVersion = "2.0", Reason = "Permits NIST P-256; migrate to Aes256GcmEcdhEsHkdfSha384V1.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256GcmEcdhEsHkdfSha384V1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorEcdhP256Encryption", TargetEvictionVersion = "2.0", Reason = "Permits NIST P-256; migrate to Aes256GcmEcdhEsHkdfSha384V1.")]
     public static XmlEncryptionProfile Aes256GcmEcdhEsHkdfV1 { get; } = new(
         name: "stx-xmlenc11-aes256-gcm-ecdh-es-hkdf/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],
@@ -1055,7 +1055,7 @@ public sealed class XmlEncryptionProfile
     /// Opt-in XML Encryption 1.1 profile: AES-128-GCM content encryption with ECDH-ES (NIST P-256/P-384/P-521),
     /// HKDF-SHA256 key derivation, and RFC 3394 AES-128 Key Wrap; element and content modes permitted.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256GcmEcdhEsHkdfSha384V1), TargetEvictionVersion = "2.0", Reason = "Uses AES-128-GCM and permits NIST P-256; migrate to Aes256GcmEcdhEsHkdfSha384V1.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(Aes256GcmEcdhEsHkdfSha384V1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorEcdhP256Encryption", TargetEvictionVersion = "2.0", Reason = "Uses AES-128-GCM and permits NIST P-256; migrate to Aes256GcmEcdhEsHkdfSha384V1.")]
     public static XmlEncryptionProfile Aes128GcmEcdhEsHkdfV1 { get; } = new(
         name: "stx-xmlenc11-aes128-gcm-ecdh-es-hkdf/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes128Gcm],
@@ -1068,7 +1068,7 @@ public sealed class XmlEncryptionProfile
     /// Opt-in detached binary XML Encryption 1.1 profile: raw binary AES-256-GCM (<c>IV[12] || CT || TAG[16]</c>)
     /// with ECDH-ES, HKDF-SHA256, RFC 3394 AES-256 Key Wrap, and explicit <c>&lt;xenc:CipherReference&gt;</c> descriptors.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(DetachedAes256GcmEcdhEsHkdfSha384V1), TargetEvictionVersion = "2.0", Reason = "Permits NIST P-256; migrate to DetachedAes256GcmEcdhEsHkdfSha384V1.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(DetachedAes256GcmEcdhEsHkdfSha384V1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorDetachedEncryption", TargetEvictionVersion = "2.0", Reason = "Permits NIST P-256; migrate to DetachedAes256GcmEcdhEsHkdfSha384V1.")]
     public static XmlEncryptionProfile DetachedAes256GcmEcdhEsHkdfV1 { get; } = new(
         name: "stx-xmlenc11-detached-aes256-gcm-ecdh-es-hkdf/v1",
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes256Gcm],

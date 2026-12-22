@@ -97,7 +97,7 @@ public sealed class WsSecuritySoapProfile
     /// Multi-reference WS-Security XMLDSig profile using <c>wsu:Id</c>, RSA-SHA256 (>= 2048-bit),
     /// SHA-256 digests, and Exclusive C14N 1.0 without comments.
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(WsSecuritySignatureStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to WsSecuritySignatureStrictClassicalV1.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(WsSecuritySignatureStrictClassicalV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorWsSecuritySignature", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to WsSecuritySignatureStrictClassicalV1.")]
     public static XmlSignatureProfile WsSecuritySignatureRsaSha256V1 { get; } = new(
         name: "stx-wssec-multiref-rsa-sha256-exc-c14n/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],

@@ -605,9 +605,22 @@ public sealed class LegacyCryptographyTests
             Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
         }
 
-        foreach (string name in new[] { nameof(XmlLegacyProfiles.Stage2ClassicalMirrorSignature), nameof(XmlLegacyProfiles.Stage2ClassicalMirrorEncryption) })
+        string[] stage2Mirrors =
+        [
+            nameof(XmlLegacyProfiles.Stage2ClassicalMirrorSignature),
+            nameof(XmlLegacyProfiles.Stage2ClassicalMirrorEncryption),
+            nameof(XmlLegacyProfiles.Stage2ClassicalMirrorSaml2Signature),
+            nameof(XmlLegacyProfiles.Stage2ClassicalMirrorWsSecuritySignature),
+            nameof(XmlLegacyProfiles.Stage2ClassicalMirrorMultiReferenceSignature),
+            nameof(XmlLegacyProfiles.Stage2ClassicalMirrorEcdhP256Encryption),
+            nameof(XmlLegacyProfiles.Stage2ClassicalMirrorDetachedEncryption),
+        ];
+
+        foreach (string name in stage2Mirrors)
         {
-            var attr = typeof(XmlLegacyProfiles).GetProperty(name)!.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
+            PropertyInfo? prop = typeof(XmlLegacyProfiles).GetProperty(name);
+            Assert.NotNull(prop);
+            var attr = prop!.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
             Assert.NotNull(attr);
             Assert.Equal(XmlCryptoLifecycleStage.Active, attr!.Stage);
             Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
