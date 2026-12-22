@@ -729,6 +729,8 @@ System.Text.Xml.Cryptography.VerifiedXmlSelection.SecurityTier.get -> System.Tex
 System.Text.Xml.Cryptography.VerifiedXmlSignatureBundle.AlgorithmUri.get -> string!
 System.Text.Xml.Cryptography.VerifiedXmlSignatureBundle.SecurityTier.get -> System.Text.Xml.Cryptography.XmlAlgorithmSecurityTier
 System.Text.Xml.Cryptography.XmlAlgorithmLifecycleAttribute
+System.Text.Xml.Cryptography.XmlAlgorithmLifecycleAttribute.LegacyMirror.get -> string?
+System.Text.Xml.Cryptography.XmlAlgorithmLifecycleAttribute.LegacyMirror.set -> void
 System.Text.Xml.Cryptography.XmlAlgorithmLifecycleAttribute.Reason.get -> string?
 System.Text.Xml.Cryptography.XmlAlgorithmLifecycleAttribute.Reason.set -> void
 System.Text.Xml.Cryptography.XmlAlgorithmLifecycleAttribute.Replacement.get -> string?

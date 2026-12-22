@@ -40,6 +40,7 @@ public enum XmlCryptoLifecycleStage
 public enum XmlEcCurve
 {
     /// <summary>NIST P-256 (<c>secp256r1</c>, OID <c>1.2.840.10045.3.1.7</c>).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(NistP384), TargetEvictionVersion = "2.0", Reason = "NIST P-256 is below the strict classical P-384 floor; migrate to NistP384.")]
     NistP256 = 256,
 
     /// <summary>NIST P-384 (<c>secp384r1</c>, OID <c>1.3.132.0.34</c>).</summary>
@@ -77,6 +78,9 @@ public sealed class XmlAlgorithmLifecycleAttribute : Attribute
 
     /// <summary>Gets or sets the recommended replacement symbol or algorithm name.</summary>
     public string? Replacement { get; set; }
+
+    /// <summary>Gets or sets the pre-eviction <c>System.Text.Xml.Cryptography.Legacy</c> mirror symbol name for partner-locked routes.</summary>
+    public string? LegacyMirror { get; set; }
 
     /// <summary>Gets or sets the target major version for eviction from core (for example, <c>"2.0"</c> or <c>"3.0"</c>).</summary>
     public string? TargetEvictionVersion { get; set; }
