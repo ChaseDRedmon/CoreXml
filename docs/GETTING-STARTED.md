@@ -99,4 +99,4 @@ For options-based calls, set `XmlSerializerOptions.TypeInfoResolver` to `OrderCo
 - [Conformance & BCL Parity](CONFORMANCE.md) — XML 1.0/1.1 profiles, W3C 20130923 setup, test coverage, and intentional `System.Xml` divergences (`DIV-01`–`DIV-10`).
 - [Benchmarks Overview](BENCHMARKS.md) — cross-language PubMed, E2E HTTP/MVC/CoreWCF, companion, cryptography, and SIMD highlights.
 - [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, PublicApiAnalyzers, fuzzing runbook, and signed release provenance.
-- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `112 STX*` + `11 STXG*` diagnostics and `73` code fixes.
+- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `143 STX*` + `11 STXG*` diagnostics and `86` code fixes.
