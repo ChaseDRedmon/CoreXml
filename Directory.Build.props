@@ -18,8 +18,9 @@
     <PackageTags>xml;serializer;utf8;performance;source-generator;aot;aspnetcore;corewcf</PackageTags>
     <AnalysisLevel Condition="'$(MSBuildProjectExtension)' == '.csproj'">latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild Condition="'$(MSBuildProjectExtension)' == '.csproj'">true</EnforceCodeStyleInBuild>
+    <NuGetAudit Condition="'$(NuGetAudit)' == ''">true</NuGetAudit>
+    <NuGetAuditMode Condition="'$(NuGetAuditMode)' == ''">all</NuGetAuditMode>
+    <NuGetAuditLevel Condition="'$(NuGetAuditLevel)' == ''">low</NuGetAuditLevel>
+    <RestorePackagesWithLockFile Condition="'$(RestorePackagesWithLockFile)' == '' And '$(EnableNet11Benchmarks)' != 'true' And '$(STX_BENCHMARK_PACKAGE_VERSION)' == '' And '$(IncludeEpplusBenchmark)' != 'true' And !$(MSBuildProjectDirectory.Contains('.bdn')) And !$(MSBuildProjectDirectory.Contains('BenchmarkDotNet.Artifacts'))">true</RestorePackagesWithLockFile>
   </PropertyGroup>
-  <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
-    <PackageReference Include="Meziantou.Analyzer" Version="3.0.346" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
-  </ItemGroup>
 </Project>

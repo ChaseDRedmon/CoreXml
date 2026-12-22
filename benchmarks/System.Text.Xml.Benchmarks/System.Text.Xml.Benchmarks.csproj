@@ -13,8 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The 0.15.8 SDK validator cannot start a net11.0 job. Keep published net10.0 controls on their original engine. -->
-    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" Condition="'$(TargetFramework)' != 'net11.0'" />
-    <PackageReference Include="BenchmarkDotNet" Version="0.16.0-preview.2" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="BenchmarkDotNet" />
     <Compile Include="../../tools/Shared/CoreXmlFrameworkReader.cs" Link="Shared/CoreXmlFrameworkReader.cs" />
     <!-- Process-environment opt-in reaches BenchmarkDotNet's rebuilt child projects. -->
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" Condition="'$(STX_BENCHMARK_PACKAGE_VERSION)' == ''" />
@@ -26,7 +25,7 @@
     <DefineConstants>$(DefineConstants);STX_PACKAGE_BENCH</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(STX_BENCHMARK_PACKAGE_VERSION)' != ''">
-    <PackageReference Include="System.Text.Xml" Version="[$(STX_BENCHMARK_PACKAGE_VERSION)]" />
-    <PackageReference Include="System.Text.Xml.SourceGeneration" Version="[$(STX_BENCHMARK_PACKAGE_VERSION)]" PrivateAssets="all" />
+    <PackageReference Include="System.Text.Xml" VersionOverride="[$(STX_BENCHMARK_PACKAGE_VERSION)]" />
+    <PackageReference Include="System.Text.Xml.SourceGeneration" VersionOverride="[$(STX_BENCHMARK_PACKAGE_VERSION)]" PrivateAssets="all" />
   </ItemGroup>
 </Project>

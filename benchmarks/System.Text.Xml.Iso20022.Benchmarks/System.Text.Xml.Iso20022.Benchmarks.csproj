@@ -6,8 +6,7 @@
     <RootNamespace>SystemTextXml.Iso20022.Benchmarks</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="System.Security.Cryptography.Xml" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />

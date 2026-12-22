@@ -8,6 +8,14 @@
     <_StxIsNet11OrGreater>$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))</_StxIsNet11OrGreater>
   </PropertyGroup>
 
+  <!-- Evaluated after project-level PropertyGroups so opt-outs (e.g. *Deployment.csproj and standalone tools) take effect. -->
+  <PropertyGroup>
+    <RestoreLockedMode Condition="'$(RestoreLockedMode)' == '' And '$(ContinuousIntegrationBuild)' == 'true' And '$(RestorePackagesWithLockFile)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' And '$(ManagePackageVersionsCentrally)' == 'true'">
+    <PackageReference Include="Meziantou.Analyzer" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+
   <!-- Central .NET 11+ runtime-async lowering for C# projects:
        Evaluated after TargetFramework and any per-project UseRuntimeAsync opt-out
        (e.g., System.Text.Xml.Compression). Pass -p:UseRuntimeAsync=false to disable globally
