@@ -12,11 +12,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-    <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
-    <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
-    <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="CoreWCF.Primitives" />
+    <PackageReference Include="CoreWCF.Http" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/System.Text.Xml.CoreWCF.Security/System.Text.Xml.CoreWCF.Security.csproj" />

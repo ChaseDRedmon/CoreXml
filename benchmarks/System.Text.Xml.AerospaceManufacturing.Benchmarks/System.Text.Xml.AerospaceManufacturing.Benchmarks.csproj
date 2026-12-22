@@ -9,7 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/System.Text.Xml.S1000D/System.Text.Xml.S1000D.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.Manufacturing/System.Text.Xml.Manufacturing.csproj" />
-    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" Condition="'$(TargetFramework)' != 'net11.0'" />
-    <PackageReference Include="BenchmarkDotNet" Version="0.16.0-preview.2" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="BenchmarkDotNet" />
   </ItemGroup>
 </Project>

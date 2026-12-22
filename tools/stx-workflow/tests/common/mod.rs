@@ -35,10 +35,12 @@ pub fn package_inputs(root: &Path, configuration: &str) {
         ("tools/stx-workflow/fixtures/consumer.cs", include_bytes!("../../fixtures/consumer.cs").as_slice()),
         ("tools/stx-workflow/fixtures/invalid.cs", include_bytes!("../../fixtures/invalid.cs").as_slice()),
         ("src/System.Text.Xml/System.Text.Xml.csproj", include_bytes!("../../../../src/System.Text.Xml/System.Text.Xml.csproj").as_slice()),
+        ("src/System.Text.Xml/README.md", b"fixture readme".as_slice()),
         ("src/System.Text.Xml/XmlSerializer.cs", include_bytes!("../../../../src/System.Text.Xml/XmlSerializer.cs").as_slice()),
         ("src/System.Text.Xml/Serialization/Attributes.cs", include_bytes!("../../../../src/System.Text.Xml/Serialization/Attributes.cs").as_slice()),
         ("src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs", include_bytes!("../../../../src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs").as_slice()),
         ("src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj", include_bytes!("../../../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj").as_slice()),
+        ("src/System.Text.Xml.SourceGeneration/README.md", b"fixture readme".as_slice()),
         ("src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs", include_bytes!("../../../../src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs").as_slice()),
     ].into_iter().chain(LINKED_PACKAGE_INPUTS.iter().copied()) {
         let path = root.join(relative);

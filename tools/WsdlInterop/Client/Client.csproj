@@ -4,11 +4,12 @@
     <TargetFramework>net11.0</TargetFramework>
     <IsPackable>false</IsPackable>
     <Nullable>annotations</Nullable>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(Proxy)" Link="Reference.cs" Condition="'$(Proxy)' != ''" />
-    <PackageReference Include="System.ServiceModel.Http" Version="8.1.2" />
-    <PackageReference Include="System.ServiceModel.Primitives" Version="8.1.2" />
+    <PackageReference Include="System.ServiceModel.Http" />
+    <PackageReference Include="System.ServiceModel.Primitives" />
   </ItemGroup>
   <Target Name="CheckProxy" BeforeTargets="CoreCompile">
     <Error Condition="!Exists('$(Proxy)')" Text="Generate the WSDL client and pass an absolute -p:Proxy path. See tools/WsdlInterop/README.md." />

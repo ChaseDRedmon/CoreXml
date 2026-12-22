@@ -6,20 +6,20 @@ on:
     branches: [main]
   workflow_dispatch:
 concurrency:
-  # Allow only one active verify workflow run across the repository; newer PRs or pushes cancel superseded runs.
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
+  # Cancel superseded runs on PR/topic branches without cancelling active main verification runs.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
 jobs:
   corewcf-adapter:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
             10.0.405
@@ -31,13 +31,13 @@ jobs:
       - name: Verify E2E ASP.NET Core and CoreWCF integration benchmark harness (no timings)
         run: dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
   companion-suites:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
             10.0.405
@@ -147,14 +147,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-2025, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
             10.0.405
@@ -209,17 +209,17 @@ jobs:
         shell: bash
         run: bash tools/stx-workflow/run-simd-matrix.sh -c Release
   aspnetcore-adapter:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         configuration: [Release, Debug]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
             10.0.405
@@ -230,7 +230,7 @@ jobs:
         if: matrix.configuration == 'Release'
         run: dotnet pack src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj -c Release -o "$RUNNER_TEMP/aspnetcore-pack"
   test-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       STX_XML_AUDIT_REFERENCE_PROFILE: official-sdk-10.0.405-linux-x64
@@ -239,10 +239,10 @@ jobs:
       matrix:
         configuration: [Release, Debug]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/stx-dotnet
         with:
@@ -272,6 +272,9 @@ jobs:
           dotnet exec "$roslyn/csc.dll" -version
           sha256sum "$roslyn/csc.dll" "$roslyn/Microsoft.CodeAnalysis.dll" "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
       - run: cargo test --locked --release --manifest-path tools/stx-workflow/Cargo.toml
+      - name: Run workflow Python tool unit tests
+        if: matrix.configuration == 'Release'
+        run: python3 -I -B -m unittest discover -s tools/stx-workflow -p 'test_*.py' -v
       - run: dotnet restore System.Text.Xml.slnx
       - name: Fetch pinned corpus into private runner temporary storage
         shell: bash

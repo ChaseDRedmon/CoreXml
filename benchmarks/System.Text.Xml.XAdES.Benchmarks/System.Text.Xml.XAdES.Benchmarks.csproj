@@ -8,6 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/System.Text.Xml.Cryptography.XAdES/System.Text.Xml.Cryptography.XAdES.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.Packaging.Asic/System.Text.Xml.Packaging.Asic.csproj" />
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.0.1" />
+    <PackageReference Include="System.Security.Cryptography.Xml" />
   </ItemGroup>
 </Project>

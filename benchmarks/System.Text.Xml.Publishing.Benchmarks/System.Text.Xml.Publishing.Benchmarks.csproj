@@ -9,7 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/System.Text.Xml.Epub/System.Text.Xml.Epub.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.Publishing/System.Text.Xml.Publishing.csproj" />
-    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" Condition="'$(TargetFramework)' != 'net11.0'" />
-    <PackageReference Include="BenchmarkDotNet" Version="0.16.0-preview.2" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="BenchmarkDotNet" />
   </ItemGroup>
 </Project>

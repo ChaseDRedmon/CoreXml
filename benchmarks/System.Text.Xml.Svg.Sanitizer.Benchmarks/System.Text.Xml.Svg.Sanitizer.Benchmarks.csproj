@@ -8,8 +8,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);.bdn/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" Condition="'$(TargetFramework)' != 'net11.0'" />
-    <PackageReference Include="BenchmarkDotNet" Version="0.16.0-preview.2" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="BenchmarkDotNet" />
     <ProjectReference Include="../../src/System.Text.Xml.Svg.Sanitizer/System.Text.Xml.Svg.Sanitizer.csproj" />
   </ItemGroup>
 </Project>

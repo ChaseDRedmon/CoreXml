@@ -775,6 +775,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "tools/stx-workflow/src/main.rs", "tools/stx-workflow/src/packages.rs",
         "tools/stx-workflow/src/process.rs", "tools/stx-workflow/fixtures/consumer.cs",
         "tools/stx-workflow/fixtures/invalid.cs", "src/System.Text.Xml/System.Text.Xml.csproj",
+        "src/System.Text.Xml/README.md",
         "src/System.Text.Xml/DOTNET-LICENSE.txt",
         "src/System.Text.Xml/Internal/Reader/StandardXmlReader.cs",
         "src/System.Text.Xml/Internal/Reader/StandardXmlReader.Navigation.cs",
@@ -795,6 +796,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "src/System.Text.Xml/XmlSerializer.cs", "src/System.Text.Xml/Serialization/Attributes.cs",
         "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
         "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
+        "src/System.Text.Xml.SourceGeneration/README.md",
         "src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs",
     ] {
         required_package_input(&root.join(relative), false)?;
@@ -934,8 +936,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         let mut readme = Vec::new();
         zip.by_name("README.md")?.read_to_end(&mut readme)?;
         require(
-            readme == fs::read(root.join("README.md"))?,
-            format!("Package readme differs from repository README.md: {name}"),
+            readme == fs::read(root.join("src").join(name).join("README.md"))?,
+            format!("Package readme differs from src/{name}/README.md"),
         )?;
         if name == RUNTIME {
             require(
@@ -980,7 +982,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     fs::write(
         &config_path,
         format!(
-            "<?xml version=\"1.0\" encoding=\"utf-8\"?><configuration><packageSources><clear/><add key=\"local\" value=\"{}\"/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><configuration><packageSources><clear/><add key=\"local\" value=\"{}\"/></packageSources><packageSourceMapping><clear/></packageSourceMapping><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>",
             xml_escape(&feed.display().to_string())
         ),
     )?;
@@ -999,6 +1001,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "-p:DisableImplicitNuGetFallbackFolder=true",
         "-p:ImportDirectoryBuildProps=false",
         "-p:ImportDirectoryBuildTargets=false",
+        "-p:ImportDirectoryPackagesProps=false",
     ];
     for (name, source, analyzer, diag) in [
         ("consumer", CONSUMER, true, None),
@@ -1018,6 +1021,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             ("ImplicitUsings", "enable"),
             ("LangVersion", "14"),
             ("TreatWarningsAsErrors", "true"),
+            ("NoWarn", "$(NoWarn);STX1004;STX2001;STX2051"),
             ("RuntimeFrameworkVersion", "10.0.16"),
             ("RollForward", "Disable"),
             ("EmitCompilerGeneratedFiles", "true"),

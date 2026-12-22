@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="SharpFuzz" Version="2.3.0" />
+    <PackageReference Include="SharpFuzz" />
   </ItemGroup>
 
   <ItemGroup>

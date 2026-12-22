@@ -13,12 +13,17 @@ permissions:
   contents: read
 jobs:
   pack-and-verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
             10.0.405
@@ -209,12 +214,18 @@ jobs:
               sys.exit(1)
           print(f"Verified {len(nupkgs)} .nupkg files ({len(expected_snupkgs)} runtime with .snupkg + XML docs, {len(analyzer_ids)} Roslyn analyzers) and README.md link hygiene.")
           PY
-      - uses: actions/upload-artifact@v7
+      - name: Attest build provenance for packages and symbol packages
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/nupkgs/*.nupkg
+            ${{ runner.temp }}/nupkgs/*.snupkg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: system-text-xml-packages
           path: ${{ runner.temp }}/nupkgs/*.nupkg
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: system-text-xml-symbols
           path: ${{ runner.temp }}/nupkgs/*.snupkg

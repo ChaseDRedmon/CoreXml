@@ -12,7 +12,6 @@
     <ProjectReference Include="../../src/System.Text.Xml.Wsdl/System.Text.Xml.Wsdl.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.ReliableMessaging/System.Text.Xml.ReliableMessaging.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" Condition="'$(TargetFramework)' != 'net11.0'" />
-    <PackageReference Include="BenchmarkDotNet" Version="0.16.0-preview.2" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="BenchmarkDotNet" />
   </ItemGroup>
 </Project>

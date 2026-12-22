@@ -16,7 +16,7 @@
     <ProjectReference Include="../System.Text.Xml.Linking/System.Text.Xml.Linking.csproj" />
     <ProjectReference Include="../System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
     <ProjectReference Include="../System.Text.Xml.XPath2/System.Text.Xml.XPath2.csproj" />
-    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="PublicAPI.Shipped.txt" />
     <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
     <None Include="README.md" Pack="true" PackagePath="/" />
