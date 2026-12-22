@@ -124,7 +124,7 @@ public sealed class SoapAttachmentSecurityProfile
     /// Dedicated multi-reference XMLDSig profile unlocking message-local <c>cid:</c> attachment references
     /// alongside <c>wsu:Id</c> SOAP 1.2 targets (RSA-SHA256 >= 2048-bit, SHA-256, Exc-C14N).
     /// </summary>
-    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(AttachmentSignatureStrictClassicalV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to AttachmentSignatureStrictClassicalV1.")]
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(AttachmentSignatureStrictClassicalV1), LegacyMirror = "System.Text.Xml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorMultiReferenceSignature", TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor; migrate to AttachmentSignatureStrictClassicalV1.")]
     public static XmlSignatureProfile AttachmentSignatureRsaSha256V1 { get; } = new(
         name: "stx-wssec-attachment-multiref-rsa-sha256/v1",
         allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaSha256],
