@@ -79,6 +79,24 @@ public sealed class CorpusRepositoryTests
     }
 
     // Test setup only: discovery itself must not fall back to a baked compiler/source path.
-    private static string SourceRoot([CallerFilePath] string file = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "../.."));
+    // Under ContinuousIntegrationBuild=true (DeterministicSourcePaths), [CallerFilePath] maps to "/_/...",
+    // so prefer an explicit checkout root from the environment or the test binary's real directory tree.
+    private static string SourceRoot([CallerFilePath] string file = "")
+    {
+        if (Environment.GetEnvironmentVariable(CorpusRepository.SourceRootVariable) is { Length: > 0 } configured &&
+            Directory.Exists(configured))
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured));
+        }
+
+        string? fileDir = Path.GetDirectoryName(file);
+        if (!string.IsNullOrEmpty(fileDir))
+        {
+            string candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(fileDir, "../..")));
+            if (Directory.Exists(candidate))
+                return candidate;
+        }
+
+        return CorpusRepository.Find(null, AppContext.BaseDirectory);
+    }
 }

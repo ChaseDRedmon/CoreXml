@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using CoreXml;
 using XmlConformance;
 using Xunit;
 
@@ -104,8 +105,10 @@ public sealed class CanonicalSubsetPiTests
 
     private static JsonElement RunCli(string input, byte[] expected, int exit)
     {
-        string root = Path.Combine(Path.GetTempPath(), "stx-subset-pi-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
+        string rawRoot = Path.Combine(Path.GetTempPath(), "stx-subset-pi-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(rawRoot);
+        XmlPathConfinementResult canonical = XmlPathConfinement.CanonicalizeRoot(rawRoot, XmlSymlinkRootPolicy.ResolveCanonical);
+        string root = canonical.IsValid && canonical.CanonicalPath is not null ? canonical.CanonicalPath : rawRoot;
         string manifest = Path.Combine(root, "catalog.xml");
         string report = Path.Combine(root, "report.json");
         try

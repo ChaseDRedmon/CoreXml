@@ -505,6 +505,7 @@ public sealed partial class XmlSerializerGenerator
             b.Append("if (type == typeof(").Append(models[i].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(")) return __xmlInfo").Append(i).AppendLine(".Value;");
         b.AppendLine("return null; } }");
         if (ns is not null) b.AppendLine("}");
+        b.Replace("\r\n", "\n");
         return b.ToString();
     }
 

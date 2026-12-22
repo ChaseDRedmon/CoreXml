@@ -432,7 +432,7 @@ public sealed class XmlByteReaderDifferentialTests
         Assert.True(fellBackOrRejected > 0, "Expected DTD-bearing or malformed W3C corpus documents to fall back or reject.");
     }
 
-    [Theory]
+    [Theory, Trait("Category", "Corpus")]
     [InlineData(Xml10Edition.Fourth)]
     [InlineData(Xml10Edition.Fifth)]
     public void Byte_reader_and_span_deserialize_match_candidate_on_w3c_corpus_fourth_and_fifth_editions(Xml10Edition edition)

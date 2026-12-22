@@ -138,7 +138,7 @@ internal sealed class SourceWriter
         _sb.Append('}');
         if (!string.IsNullOrEmpty(suffix))
             _sb.Append(suffix);
-        _sb.AppendLine();
+        _sb.Append('\n');
     }
 
     // -------------------------------------------------------------------------
@@ -147,7 +147,7 @@ internal sealed class SourceWriter
 
     public SourceWriter WriteLine()
     {
-        _sb.AppendLine();
+        _sb.Append('\n');
         return this;
     }
 
@@ -158,7 +158,7 @@ internal sealed class SourceWriter
             WriteIndent();
             _sb.Append(line);
         }
-        _sb.AppendLine();
+        _sb.Append('\n');
         return this;
     }
 
@@ -176,7 +176,7 @@ internal sealed class SourceWriter
     public SourceWriter WriteThrow(string exceptionType, string messageExpression)
     {
         WriteIndent();
-        _sb.Append("throw new ").Append(exceptionType).Append('(').Append(messageExpression).AppendLine(");");
+        _sb.Append("throw new ").Append(exceptionType).Append('(').Append(messageExpression).Append(");\n");
         return this;
     }
 
@@ -193,7 +193,7 @@ internal sealed class SourceWriter
                 _sb.Append(", ");
             _sb.Append(arguments[i]);
         }
-        _sb.AppendLine(");");
+        _sb.Append(");\n");
         return this;
     }
 
@@ -230,13 +230,13 @@ internal sealed class SourceWriter
 
     public SourceWriter AppendLine()
     {
-        _sb.AppendLine();
+        _sb.Append('\n');
         return this;
     }
 
     public SourceWriter AppendLine(string text)
     {
-        _sb.AppendLine(text);
+        _sb.Append(text).Append('\n');
         return this;
     }
 

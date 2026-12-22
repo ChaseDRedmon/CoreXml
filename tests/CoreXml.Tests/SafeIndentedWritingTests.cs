@@ -148,7 +148,8 @@ public sealed class SafeIndentedWritingTests
         string wire = S.Serialize(new SafeLayoutEmpty(), options, root); Assert.Equal(expected, wire);
         var parsed = XElement.Parse(wire, LoadOptions.PreserveWhitespace);
         Assert.All(parsed.Nodes(), n => Assert.IsType<XElement>(n));
-        Assert.Equal(new[] { "T:" + N + "    ", "E:A", "T:1", "T:" + N + "  " }, Nodes(parsed.Element("d")!));
+        // XML 1.0 §2.11 normalizes wire CRLF to LF during XElement.Parse.
+        Assert.Equal(new[] { "T:\n    ", "E:A", "T:1", "T:\n  " }, Nodes(parsed.Element("d")!));
         Assert.Equal(new[] { "E:d", "E:e", "E:f" }, Nodes(parsed.Element("o")!));
         var preserveChild = new XmlTypeInfo<SafeLayoutChild>("unused", null, [Space(_ => "preserve"), new XmlPropertyInfo("A", typeof(int), _ => 1, null)]);
         var siblings = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [new XmlPropertyInfo("p", typeof(SafeLayoutChild), _ => new SafeLayoutChild(), null), new XmlPropertyInfo("z", typeof(int), _ => 2, null)]);

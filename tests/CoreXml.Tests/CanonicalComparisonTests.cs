@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
+using CoreXml;
 using XmlConformance;
 using Xunit;
 
@@ -186,7 +187,7 @@ public sealed class CanonicalComparisonTests
 
     private sealed class LocalCatalog : IDisposable
     {
-        public string Root { get; } = Path.Combine(Path.GetTempPath(), "stx-synthetic-canonical-" + Guid.NewGuid().ToString("N"));
+        public string Root { get; }
         public string Manifest => Path.Combine(Root, "catalog.xml");
         public string Report => Path.Combine(Root, "report.json");
         public XDocument Document { get; }
@@ -194,7 +195,10 @@ public sealed class CanonicalComparisonTests
 
         public LocalCatalog(string input, string expected)
         {
-            Directory.CreateDirectory(Root);
+            string rawRoot = Path.Combine(Path.GetTempPath(), "stx-synthetic-canonical-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(rawRoot);
+            XmlPathConfinementResult canonical = XmlPathConfinement.CanonicalizeRoot(rawRoot, XmlSymlinkRootPolicy.ResolveCanonical);
+            Root = canonical.IsValid && canonical.CanonicalPath is not null ? canonical.CanonicalPath : rawRoot;
             File.WriteAllBytes(Path.Combine(Root, "input.xml"), Encoding.UTF8.GetBytes(input));
             File.WriteAllBytes(Path.Combine(Root, "expected.bin"), Encoding.UTF8.GetBytes(expected));
             Document = XDocument.Parse("<TESTSUITE><TEST ID='synthetic' TYPE='valid' URI='input.xml' OUTPUT='expected.bin'/></TESTSUITE>");
