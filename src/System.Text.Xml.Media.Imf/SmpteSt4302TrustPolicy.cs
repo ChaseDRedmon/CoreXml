@@ -16,6 +16,7 @@ public sealed class SmpteSt4302TrustPolicy : IXmlSignerTrustPolicy
     private const string Sha1Uri = "http://www.w3.org/2000/09/xmldsig#sha1";
 
     private readonly IXmlSignerTrustPolicy _innerPolicy;
+    private readonly XmlKeyConstraintPolicy _keyConstraints;
 
     /// <summary>Gets the minimum required RSA key size in bits (at least 2048).</summary>
     public int MinimumRsaKeySizeBits { get; }
@@ -36,12 +37,50 @@ public sealed class SmpteSt4302TrustPolicy : IXmlSignerTrustPolicy
 
     /// <summary>Initializes an ST 430-2 trust policy wrapping an existing <see cref="IXmlSignerTrustPolicy"/>.</summary>
     public SmpteSt4302TrustPolicy(IXmlSignerTrustPolicy innerPolicy, int minimumRsaKeySizeBits = 2048)
+        : this(
+            innerPolicy,
+            minimumRsaKeySizeBits,
+            new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, XmlKeyConstraintPolicy.Default.AllowedEcCurves))
+    {
+    }
+
+    private SmpteSt4302TrustPolicy(IXmlSignerTrustPolicy innerPolicy, int minimumRsaKeySizeBits, XmlKeyConstraintPolicy keyConstraints)
     {
         ArgumentNullException.ThrowIfNull(innerPolicy);
         if (minimumRsaKeySizeBits < 2048)
             throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "ST 430-2 trust policy requires at least 2048-bit RSA keys.");
         _innerPolicy = innerPolicy;
         MinimumRsaKeySizeBits = minimumRsaKeySizeBits;
+        _keyConstraints = keyConstraints;
+    }
+
+    /// <summary>Creates a strict classical ST 430-2 trust policy backed by caller-pinned X.509 signer certificates (RSA >= 3072, <see cref="XmlKeyConstraintPolicy.StrictClassical"/>).</summary>
+    public static SmpteSt4302TrustPolicy CreateStrictClassical(
+        IEnumerable<X509Certificate2> trustedCertificates,
+        TimeProvider? timeProvider = null,
+        TimeSpan? clockSkew = null,
+        bool enforceValidityWindow = true,
+        bool requireDigitalSignatureKeyUsage = true,
+        int minimumRsaKeySizeBits = 3072)
+    {
+        if (minimumRsaKeySizeBits < 3072)
+            throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Strict classical ST 430-2 trust policy requires at least 3072-bit RSA keys.");
+        return new SmpteSt4302TrustPolicy(
+            new PinnedCertificateTrustPolicy(trustedCertificates, timeProvider, clockSkew, enforceValidityWindow, requireDigitalSignatureKeyUsage),
+            minimumRsaKeySizeBits,
+            new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves));
+    }
+
+    /// <summary>Creates a strict classical ST 430-2 trust policy wrapping an existing <see cref="IXmlSignerTrustPolicy"/> (RSA >= 3072, <see cref="XmlKeyConstraintPolicy.StrictClassical"/>).</summary>
+    public static SmpteSt4302TrustPolicy CreateStrictClassical(IXmlSignerTrustPolicy innerPolicy, int minimumRsaKeySizeBits = 3072)
+    {
+        ArgumentNullException.ThrowIfNull(innerPolicy);
+        if (minimumRsaKeySizeBits < 3072)
+            throw new ArgumentOutOfRangeException(nameof(minimumRsaKeySizeBits), "Strict classical ST 430-2 trust policy requires at least 3072-bit RSA keys.");
+        return new SmpteSt4302TrustPolicy(
+            innerPolicy,
+            minimumRsaKeySizeBits,
+            new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves));
     }
 
     /// <inheritdoc/>
@@ -84,7 +123,17 @@ public sealed class SmpteSt4302TrustPolicy : IXmlSignerTrustPolicy
         }
 
         int effectiveMinBits = Math.Max(MinimumRsaKeySizeBits, context.KeyConstraints.MinimumRsaKeySizeBits);
-        var effectiveConstraints = new XmlKeyConstraintPolicy(effectiveMinBits, context.KeyConstraints.AllowedEcCurves);
+        var effectiveCurves = new List<XmlEcCurve>(context.KeyConstraints.AllowedEcCurves.Count);
+        for (int i = 0; i < context.KeyConstraints.AllowedEcCurves.Count; i++)
+        {
+            XmlEcCurve curve = context.KeyConstraints.AllowedEcCurves[i];
+            if (_keyConstraints.IsEcCurveAllowed(curve))
+                effectiveCurves.Add(curve);
+        }
+        if (effectiveCurves.Count == 0)
+            return XmlTrustDecision.Untrusted("IMF_ST4302_KEY_CURVE_MISMATCH");
+
+        var effectiveConstraints = new XmlKeyConstraintPolicy(effectiveMinBits, effectiveCurves);
         var innerContext = new XmlSignerEvaluationContext(
             context.VerifiedCertificate,
             context.AlgorithmUri,

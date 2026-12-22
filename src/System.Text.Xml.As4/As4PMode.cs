@@ -225,6 +225,7 @@ public sealed class As4PMode
     }
 
     /// <summary>Creates a default EU eDelivery AS4 1.15 P-Mode for the specified MEP.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(CreateEDelivery115StrictClassical), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor and AES-128-GCM; migrate to CreateEDelivery115StrictClassical.")]
     public static As4PMode CreateEDelivery115(string id = "edelivery-1.15-default", As4Mep mep = As4Mep.OneWayPush, bool compressionEnabled = false, As4Limits? limits = null) =>
         new(
             id,
@@ -241,6 +242,7 @@ public sealed class As4PMode
         };
 
     /// <summary>Creates a default EU eDelivery AS4 2.0 P-Mode (ECDSA-SHA256 + ECDH-ES/HKDF-SHA256/AES-256-KW/AES-256-GCM).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(CreateEDelivery20StrictClassical), TargetEvictionVersion = "2.0", Reason = "Allows RSA-2048, P-256, and AES-128-GCM; migrate to CreateEDelivery20StrictClassical.")]
     public static As4PMode CreateEDelivery20(string id = "edelivery-2.0-default", As4Mep mep = As4Mep.OneWayPush, bool compressionEnabled = false, As4Limits? limits = null) =>
         new(
             id,

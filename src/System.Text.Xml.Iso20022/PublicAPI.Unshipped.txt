@@ -318,13 +318,20 @@ static System.Text.Xml.Iso20022.Iso20022LauAuthenticator.VerifyExactMacBase64(Sy
 static System.Text.Xml.Iso20022.Iso20022SignatureProfile.Create(string! name, System.Text.Xml.Cryptography.XmlSignatureAlgorithm signatureAlgorithm, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm, System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm, int minimumRsaKeySizeBits = 2048) -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
 static System.Text.Xml.Iso20022.Iso20022SignatureProfile.EcdsaSha256C14n11V1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
 static System.Text.Xml.Iso20022.Iso20022SignatureProfile.EcdsaSha256ExcC14nV1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
+static System.Text.Xml.Iso20022.Iso20022SignatureProfile.EcdsaSha384ExcC14nV1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
 static System.Text.Xml.Iso20022.Iso20022SignatureProfile.RsaPssSha256C14n11V1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
 static System.Text.Xml.Iso20022.Iso20022SignatureProfile.RsaPssSha256ExcC14nV1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
+static System.Text.Xml.Iso20022.Iso20022SignatureProfile.RsaPssSha384ExcC14nV1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
 static System.Text.Xml.Iso20022.Iso20022SignatureProfile.RsaSha256C14n11V1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
 static System.Text.Xml.Iso20022.Iso20022SignatureProfile.RsaSha256ExcC14nV1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
+static System.Text.Xml.Iso20022.Iso20022SignatureProfile.StrictClassicalC14n11V1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
+static System.Text.Xml.Iso20022.Iso20022SignatureProfile.StrictClassicalExcC14nV1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
 static System.Text.Xml.Iso20022.Iso20022Signer.SignEnvelopeAsync(System.ReadOnlyMemory<byte> utf8Envelope, System.Text.Xml.Cryptography.XmlSigningCredentials! credentials, System.Text.Xml.Iso20022.Iso20022SigningOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
 static System.Text.Xml.Iso20022.Iso20022SigningOptions.Default.get -> System.Text.Xml.Iso20022.Iso20022SigningOptions!
 static System.Text.Xml.Iso20022.Iso20022VerificationOptions.Default.get -> System.Text.Xml.Iso20022.Iso20022VerificationOptions!
 static System.Text.Xml.Iso20022.Iso20022Verifier.VerifyEnvelopeAsync(System.ReadOnlyMemory<byte> signedUtf8Envelope, System.Text.Xml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, System.Text.Xml.Iso20022.Iso20022VerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Xml.Iso20022.Iso20022VerifiedEnvelope!>
 ~override System.Text.Xml.Iso20022.Iso20022CurrencyInfo.Equals(object obj) -> bool
 ~override System.Text.Xml.Iso20022.Iso20022CurrencyInfo.ToString() -> string
+[STXPQC001]static System.Text.Xml.Iso20022.Iso20022SignatureProfile.Cnsa20V1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
+[STXPQC001]static System.Text.Xml.Iso20022.Iso20022SignatureProfile.PostQuantumV1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!
+[STXPQC001]static System.Text.Xml.Iso20022.Iso20022SignatureProfile.TransitionPostQuantumStrictClassicalV1.get -> System.Text.Xml.Iso20022.Iso20022SignatureProfile!

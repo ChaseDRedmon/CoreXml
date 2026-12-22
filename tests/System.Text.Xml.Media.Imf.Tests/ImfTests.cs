@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -471,6 +472,108 @@ public sealed class ImfTests
         {
             byte[] xml = Encoding.UTF8.GetBytes($"<PackingList xmlns=\"http://www.smpte-ra.org/schemas/2067-2/2020/PKL\"><Id>urn:uuid:1</Id><IssueDate>{bad}</IssueDate><AssetList/></PackingList>");
             Assert.Null(ImfPackageReader.ReadPackingList(xml).IssueDate);
+        }
+    }
+
+    [Fact]
+    public void LegacySha1Annotations_And_StrictClassicalTrustPolicy()
+    {
+        MethodInfo legacyMethod = typeof(ImfIntegrityVerifier).GetMethod(nameof(ImfIntegrityVerifier.VerifyLegacySha1BitRotNonCryptographic), BindingFlags.Public | BindingFlags.Static)!;
+        XmlAlgorithmLifecycleAttribute? methodAttr = legacyMethod.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
+        Assert.NotNull(methodAttr);
+        Assert.Equal(XmlCryptoLifecycleStage.Evicted, methodAttr!.Stage);
+        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, methodAttr.SecurityTier);
+
+        PropertyInfo legacyProp = typeof(ImfOptions).GetProperty(nameof(ImfOptions.AllowLegacySha1BitRotCheck), BindingFlags.Public | BindingFlags.Instance)!;
+        XmlAlgorithmLifecycleAttribute? propAttr = legacyProp.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
+        Assert.NotNull(propAttr);
+        Assert.Equal(XmlCryptoLifecycleStage.Evicted, propAttr!.Stage);
+        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, propAttr.SecurityTier);
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using RSA rsa2048 = RSA.Create(2048);
+        var req2048 = new CertificateRequest("CN=imf-rsa2048", rsa2048, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        req2048.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 cert2048 = req2048.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+
+        using RSA rsa3072 = RSA.Create(3072);
+        var req3072 = new CertificateRequest("CN=imf-rsa3072", rsa3072, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
+        req3072.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 cert3072 = req3072.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => SmpteSt4302TrustPolicy.CreateStrictClassical([cert3072], minimumRsaKeySizeBits: 2048));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SmpteSt4302TrustPolicy.CreateStrictClassical(new PinnedCertificateTrustPolicy([cert3072]), minimumRsaKeySizeBits: 2048));
+
+        SmpteSt4302TrustPolicy strictCertPolicy = SmpteSt4302TrustPolicy.CreateStrictClassical([cert2048, cert3072]);
+        Assert.Equal(3072, strictCertPolicy.MinimumRsaKeySizeBits);
+
+        var capturingInner = new CapturingTrustPolicy();
+        SmpteSt4302TrustPolicy strictWrapped = SmpteSt4302TrustPolicy.CreateStrictClassical(capturingInner);
+        Assert.Equal(3072, strictWrapped.MinimumRsaKeySizeBits);
+
+        // Verify StrictClassical forwards P-384/P-521 only (no P-256) and 3072 minimum RSA bits.
+        var evalCtx = new XmlSignerEvaluationContext(
+            cert3072,
+            XmlSecurityAlgorithmUris.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlKeyConstraintPolicy.Default,
+            XmlCryptoProviderSet.Empty);
+        Assert.True(strictWrapped.EvaluateSigner(evalCtx).IsTrusted);
+        Assert.NotNull(capturingInner.LastConstraints);
+        Assert.Equal(3072, capturingInner.LastConstraints!.MinimumRsaKeySizeBits);
+        Assert.False(capturingInner.LastConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256));
+        Assert.True(capturingInner.LastConstraints.IsEcCurveAllowed(XmlEcCurve.NistP384));
+
+        // P-256-only constraint intersection fails closed.
+        var p256OnlyCtx = new XmlSignerEvaluationContext(
+            cert3072,
+            XmlSecurityAlgorithmUris.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha384,
+            new XmlKeyConstraintPolicy(3072, [XmlEcCurve.NistP256]),
+            XmlCryptoProviderSet.Empty);
+        XmlTrustDecision curveReject = strictWrapped.EvaluateSigner(p256OnlyCtx);
+        Assert.False(curveReject.IsTrusted);
+        Assert.Equal("IMF_ST4302_KEY_CURVE_MISMATCH", curveReject.DiagnosticCode);
+
+        // RSA-2048 rejected by VerifySignedPackingList under CreateStrictClassical.
+        byte[] pklXml = Encoding.UTF8.GetBytes("""
+            <PackingList xmlns="http://www.smpte-ra.org/schemas/2067-2/2020/PKL">
+              <Id>urn:uuid:dddddddd-dddd-dddd-dddd-dddddddddddd</Id>
+              <Issuer>STX</Issuer>
+              <Creator>STX</Creator>
+              <AssetList/>
+            </PackingList>
+            """);
+        var pklTarget = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("PackingList", "http://www.smpte-ra.org/schemas/2067-2/2020/PKL"));
+        byte[] signed2048 = XmlEnvelopedSignature.Sign(pklXml, pklTarget, XmlSigningCredentials.FromCertificate(cert2048));
+        Assert.Throws<XmlSecurityException>(() => SmpteSt4302TrustPolicy.VerifySignedPackingList(signed2048, strictCertPolicy));
+
+        byte[] signed3072 = XmlEnvelopedSignature.Sign(
+            pklXml,
+            pklTarget,
+            XmlSigningCredentials.FromCertificate(cert3072),
+            new XmlSigningOptions { Profile = XmlSignatureProfile.EnvelopedRsaPssSha384ExcC14nV1 });
+        using ImfVerifiedDocument<ImfPackingList> verified3072 = SmpteSt4302TrustPolicy.VerifySignedPackingList(
+            signed3072,
+            strictCertPolicy,
+            new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1 });
+        Assert.True(verified3072.Document.HasXmlSignature);
+    }
+
+    private sealed class CapturingTrustPolicy : IXmlSignerTrustPolicy
+    {
+        public XmlKeyConstraintPolicy? LastConstraints { get; private set; }
+        public IReadOnlyList<X509Certificate2> ResolveCandidateCertificates(XmlSignerHint untrustedHint) => [];
+        public XmlTrustDecision EvaluateSigner(X509Certificate2 verifiedCertificate, XmlSignatureAlgorithm algorithm, int minimumRsaKeySizeBits) =>
+            XmlTrustDecision.Untrusted("UNUSED");
+        public XmlTrustDecision EvaluateSigner(XmlSignerEvaluationContext context)
+        {
+            LastConstraints = context.KeyConstraints;
+            return XmlTrustDecision.Trusted(new XmlVerifiedSigner(
+                context.VerifiedCertificate.Subject,
+                "AABBCCDD",
+                new DateTimeOffset(context.VerifiedCertificate.NotBefore.ToUniversalTime(), TimeSpan.Zero),
+                new DateTimeOffset(context.VerifiedCertificate.NotAfter.ToUniversalTime(), TimeSpan.Zero)));
         }
     }
 }

@@ -199,7 +199,7 @@ public sealed class As4SecurityProfile
         allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
         allowedContentEncryptionAlgorithms: [XmlContentEncryptionAlgorithm.Aes128Gcm],
         allowedKeyManagementAlgorithms: [XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap],
-        minimumRsaKeySizeBits: 2048);
+        minimumRsaKeySizeBits: 3072);
 
     /// <summary>Gets the profile identifier.</summary>
     public string Name { get; }

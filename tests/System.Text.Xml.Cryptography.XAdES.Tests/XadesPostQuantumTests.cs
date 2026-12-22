@@ -1,5 +1,6 @@
 #pragma warning disable STXPQC001, SYSLIB5006 // Exercises experimental post-quantum XAdES profiles.
 
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Xml.Cryptography;
@@ -34,6 +35,47 @@ public sealed class XadesPostQuantumTests
 
         XadesVerificationResult pqResult = XadesVerifier.Verify(signed, trust, XadesVerificationOptions.PostQuantum);
         Assert.True(pqResult.IsValid);
+    }
+
+    [Fact]
+    public async Task Xades_DefaultIsDeprecated_And_StrictClassicalRejectsRsa2048AndP256()
+    {
+        PropertyInfo defaultProp = typeof(XadesVerificationOptions).GetProperty(nameof(XadesVerificationOptions.Default), BindingFlags.Public | BindingFlags.Static)!;
+        XmlAlgorithmLifecycleAttribute? attr = defaultProp.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
+        Assert.NotNull(attr);
+        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr!.Stage);
+        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+        Assert.Equal(nameof(XadesVerificationOptions.StrictClassical), attr.Replacement);
+        Assert.Equal("2.0", attr.TargetEvictionVersion);
+
+        Assert.Equal(3072, XadesVerificationOptions.StrictClassical.MinimumRsaKeySizeBits);
+        Assert.Equal(XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves, XadesVerificationOptions.StrictClassical.AllowedEcCurves);
+
+        byte[] doc = "<Document xmlns=\"urn:example:xades-sc\" Id=\"doc-sc\"><Body>hello</Body></Document>"u8.ToArray();
+
+        using RSA rsa2048 = RSA.Create(2048);
+        var r2048Req = new CertificateRequest("CN=xades-rsa2048", rsa2048, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+        r2048Req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 cert2048 = r2048Req.CreateSelfSigned(BaseTime.AddDays(-1), BaseTime.AddDays(30));
+
+        byte[] signed2048 = await XadesSigner.SignAsync(
+            doc,
+            XmlSigningCredentials.FromRsa(rsa2048, cert2048),
+            new XadesSigningOptions { SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha384, DigestAlgorithm = XmlDigestAlgorithm.Sha384 });
+        var trust2048 = new PinnedCertificateTrustPolicy([cert2048], new FixedClock(BaseTime), requireDigitalSignatureKeyUsage: true);
+        Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signed2048, trust2048, XadesVerificationOptions.StrictClassical));
+
+        using ECDsa ec256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var e256Req = new CertificateRequest("CN=xades-p256", ec256, HashAlgorithmName.SHA256);
+        e256Req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 cert256 = e256Req.CreateSelfSigned(BaseTime.AddDays(-1), BaseTime.AddDays(30));
+
+        byte[] signed256 = await XadesSigner.SignAsync(
+            doc,
+            XmlSigningCredentials.FromEcdsa(ec256, cert256),
+            new XadesSigningOptions { SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256, DigestAlgorithm = XmlDigestAlgorithm.Sha384 });
+        var trust256 = new PinnedCertificateTrustPolicy([cert256], new FixedClock(BaseTime), requireDigitalSignatureKeyUsage: true);
+        Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signed256, trust256, XadesVerificationOptions.StrictClassical));
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
