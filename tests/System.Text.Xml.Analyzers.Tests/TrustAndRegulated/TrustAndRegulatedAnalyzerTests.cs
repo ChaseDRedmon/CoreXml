@@ -812,4 +812,102 @@ public sealed class TrustAndRegulatedAnalyzerTests
             .ConfigureAwait(false);
         return diags;
     }
+
+    [Fact]
+    public async Task Round2Regressions_ConfigureAwait_AsicControlFlow_AndExtractedMetadataSaml2Options()
+    {
+        string xadesAndAsicSource = """
+            using System;
+            using System.IO;
+            using System.Threading.Tasks;
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Cryptography.XAdES;
+            using System.Text.Xml.Packaging.Asic;
+
+            public static class XadesAsicRegressions
+            {
+                public static async Task ConfigureAwaitIgnored(ReadOnlyMemory<byte> xml, IXmlSignerTrustPolicy policy)
+                {
+                    await XadesVerifier.VerifyDetachedAsync(xml, new object(), policy).ConfigureAwait(false);
+                }
+
+                public static byte[] AsicAssignedAndReopened(Stream s1, Stream s2, IXmlSignerTrustPolicy policy)
+                {
+                    AsicContainerReader r;
+                    r = AsicContainerReader.Open(s1);
+                    r.Verify(policy);
+                    r.Dispose();
+                    r = AsicContainerReader.Open(s2);
+                    return r.ReadVerifiedEntryBytes("b.xml");
+                }
+
+                public static byte[] AsicConditionalVerifySafe(Stream s, IXmlSignerTrustPolicy policy)
+                {
+                    using var r = AsicContainerReader.Open(s);
+                    r?.Verify(policy);
+                    return r!.ReadVerifiedEntryBytes("a.xml");
+                }
+
+                public static byte[] AsicLambdaDeadVerify(Stream s, IXmlSignerTrustPolicy policy)
+                {
+                    using var r = AsicContainerReader.Open(s);
+                    Action unused = () => r.Verify(policy);
+                    _ = unused;
+                    return r.ReadVerifiedEntryBytes("a.xml");
+                }
+            }
+            """ + "\n" + XadesAndAsicStubs;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<TrustAndRegulatedAnalyzer>(
+            xadesAndAsicSource,
+            [
+                new ExpectedDiagnostic("STX8101", Line: 12, Severity: DiagnosticSeverity.Warning, MessageContains: "IsValid"),
+                new ExpectedDiagnostic("STX8101", Line: 22, Severity: DiagnosticSeverity.Warning, MessageContains: "Verify"),
+                new ExpectedDiagnostic("STX8101", Line: 37, Severity: DiagnosticSeverity.Warning, MessageContains: "Verify"),
+            ],
+            includeSystemTextXml: false);
+
+        string isoSource = """
+            using System.IO;
+            using System.Threading.Tasks;
+            using System.Text.Xml.Iso20022;
+
+            public static class IsoRegressions
+            {
+                public static async Task ConfigureAwaitIgnored(Stream stream)
+                {
+                    var r = await Iso20022EnvelopeReader.ValidateEnvelopeAsync(stream).ConfigureAwait(false);
+                    _ = r.Header;
+                }
+            }
+            """ + "\n" + Iso20022Stubs;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<TrustAndRegulatedAnalyzer>(
+            isoSource,
+            [
+                new ExpectedDiagnostic("STX8104", Line: 9, Severity: DiagnosticSeverity.Warning, MessageContains: "IsValid"),
+            ],
+            includeSystemTextXml: false);
+
+        string saml2Source = """
+            using System;
+            using System.Text.Xml.Cryptography;
+            using System.Text.Xml.Saml2;
+
+            public static class Saml2Regressions
+            {
+                public static void ExtractedMetadataOptions(ReadOnlySpan<byte> xml, IXmlSignerTrustPolicy policy, Saml2VerificationOptions? input)
+                {
+                    var opts = new Saml2VerificationOptions { ValidateLifetime = true };
+                    Saml2MetadataVerifier.VerifyEntitiesDescriptor(xml, policy, opts);
+                    Saml2MetadataVerifier.VerifyEntitiesDescriptor(xml, policy, input ?? new Saml2VerificationOptions { ValidateLifetime = true });
+                }
+            }
+            """ + "\n" + Saml2Stubs;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<TrustAndRegulatedAnalyzer>(
+            saml2Source,
+            [],
+            includeSystemTextXml: false);
+    }
 }

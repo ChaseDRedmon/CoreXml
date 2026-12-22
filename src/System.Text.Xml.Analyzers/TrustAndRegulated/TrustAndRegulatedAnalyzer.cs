@@ -770,84 +770,176 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
 
     private static void CheckAsicReaderVerificationOrder(
         OperationBlockAnalysisContext context,
-        IOperation block,
+        IOperation rootBlock,
         INamedTypeSymbol asicContainerReader)
     {
-        var openedLocals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-        var earliestVerifyOrHelperSpan = new Dictionary<ILocalSymbol, int>(SymbolEqualityComparer.Default);
-        var entryReads = new List<(IInvocationOperation Call, ILocalSymbol? ReaderLocal)>();
+        var blocksToCheck = new Queue<IOperation>();
+        blocksToCheck.Enqueue(rootBlock);
 
-        foreach (IOperation op in block.DescendantsAndSelf())
+        while (blocksToCheck.Count > 0)
         {
-            if (op is IVariableDeclaratorOperation declarator
-                && declarator.Initializer?.Value is not null
-                && IsAsicOpenCall(UnwrapConversion(declarator.Initializer.Value), asicContainerReader))
+            IOperation block = blocksToCheck.Dequeue();
+            var openedPositions = new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+            var verifyOrHelperPositions = new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+            var entryReads = new List<(IInvocationOperation Call, ILocalSymbol? ReaderLocal)>();
+
+            VisitExcludingNestedFunctions(block, blocksToCheck, op =>
             {
-                openedLocals.Add(declarator.Symbol);
-            }
-            else if (op is IInvocationOperation inv)
-            {
-                if (SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, asicContainerReader)
-                    && inv.Instance is not null)
+                if (op is IVariableDeclaratorOperation declarator
+                    && declarator.Initializer?.Value is not null
+                    && IsAsicOpenCall(UnwrapConversion(declarator.Initializer.Value), asicContainerReader))
                 {
-                    IOperation instance = UnwrapConversion(inv.Instance);
-                    if (string.Equals(inv.TargetMethod.Name, "Verify", StringComparison.Ordinal)
-                        && instance is ILocalReferenceOperation verifyLocal)
+                    AddPosition(openedPositions, declarator.Symbol, declarator.Syntax.SpanStart);
+                }
+                else if (op is ISimpleAssignmentOperation assign
+                    && assign.Target is ILocalReferenceOperation assignedLocal
+                    && IsAsicOpenCall(UnwrapConversion(assign.Value), asicContainerReader))
+                {
+                    AddPosition(openedPositions, assignedLocal.Local, assign.Syntax.SpanStart);
+                }
+                else if (op is IInvocationOperation inv)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, asicContainerReader)
+                        && inv.Instance is not null)
                     {
-                        RecordEarliest(earliestVerifyOrHelperSpan, verifyLocal.Local, inv.Syntax.SpanStart);
-                    }
-                    else if (inv.TargetMethod.Name is "OpenVerifiedEntryStream" or "ReadVerifiedEntryBytes")
-                    {
-                        if (instance is ILocalReferenceOperation readLocal)
+                        IOperation instance = UnwrapConditionalAccessReceiver(inv, inv.Instance);
+                        if (string.Equals(inv.TargetMethod.Name, "Verify", StringComparison.Ordinal)
+                            && instance is ILocalReferenceOperation verifyLocal)
                         {
-                            entryReads.Add((inv, readLocal.Local));
+                            AddPosition(verifyOrHelperPositions, verifyLocal.Local, inv.Syntax.SpanStart);
                         }
-                        else if (IsAsicOpenCall(instance, asicContainerReader))
+                        else if (inv.TargetMethod.Name is "OpenVerifiedEntryStream" or "ReadVerifiedEntryBytes")
                         {
-                            entryReads.Add((inv, null));
+                            if (instance is ILocalReferenceOperation readLocal)
+                            {
+                                entryReads.Add((inv, readLocal.Local));
+                            }
+                            else if (IsAsicOpenCall(instance, asicContainerReader))
+                            {
+                                entryReads.Add((inv, null));
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // Conservatively treat passing the reader to another method as potentially verifying it.
+                        foreach (IArgumentOperation arg in inv.Arguments)
+                        {
+                            if (UnwrapConversion(arg.Value) is ILocalReferenceOperation argLocal
+                                && SymbolEqualityComparer.Default.Equals(argLocal.Local.Type, asicContainerReader))
+                            {
+                                AddPosition(verifyOrHelperPositions, argLocal.Local, inv.Syntax.SpanStart);
+                            }
                         }
                     }
                 }
-                else
+            });
+
+            foreach ((IInvocationOperation readCall, ILocalSymbol? readerLocal) in entryReads)
+            {
+                if (readerLocal is null)
                 {
-                    // Conservatively treat passing the reader to another method as potentially verifying it.
-                    foreach (IArgumentOperation arg in inv.Arguments)
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_xadesOrAsicRule,
+                        readCall.Syntax.GetLocation(),
+                        $"Call 'AsicContainerReader.Verify' before '{readCall.TargetMethod.Name}' to verify container structure and signatures before reading payload entries"));
+                    continue;
+                }
+
+                if (!openedPositions.TryGetValue(readerLocal, out List<int>? opens))
+                {
+                    continue;
+                }
+
+                int latestOpenPos = -1;
+                foreach (int openPos in opens)
+                {
+                    if (openPos <= readCall.Syntax.SpanStart && openPos > latestOpenPos)
                     {
-                        if (UnwrapConversion(arg.Value) is ILocalReferenceOperation argLocal
-                            && SymbolEqualityComparer.Default.Equals(argLocal.Local.Type, asicContainerReader))
+                        latestOpenPos = openPos;
+                    }
+                }
+
+                if (latestOpenPos < 0)
+                {
+                    continue;
+                }
+
+                bool verifiedAfterOpen = false;
+                if (verifyOrHelperPositions.TryGetValue(readerLocal, out List<int>? verifies))
+                {
+                    foreach (int verifyPos in verifies)
+                    {
+                        if (verifyPos >= latestOpenPos && verifyPos < readCall.Syntax.SpanStart)
                         {
-                            RecordEarliest(earliestVerifyOrHelperSpan, argLocal.Local, inv.Syntax.SpanStart);
+                            verifiedAfterOpen = true;
+                            break;
                         }
                     }
+                }
+
+                if (!verifiedAfterOpen)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_xadesOrAsicRule,
+                        readCall.Syntax.GetLocation(),
+                        $"Call '{readerLocal.Name}.Verify(...)' before '{readerLocal.Name}.{readCall.TargetMethod.Name}(...)' so payload entries are verified before consumption"));
+                }
+            }
+        }
+    }
+
+    private static void VisitExcludingNestedFunctions(IOperation root, Queue<IOperation> nestedQueue, Action<IOperation> visit)
+    {
+        visit(root);
+        foreach (IOperation child in root.ChildOperations)
+        {
+            if (child is IAnonymousFunctionOperation anon)
+            {
+                nestedQueue.Enqueue(anon.Body);
+                continue;
+            }
+
+            if (child is ILocalFunctionOperation localFn)
+            {
+                if (localFn.Body is not null)
+                {
+                    nestedQueue.Enqueue(localFn.Body);
+                }
+
+                continue;
+            }
+
+            VisitExcludingNestedFunctions(child, nestedQueue, visit);
+        }
+    }
+
+    private static IOperation UnwrapConditionalAccessReceiver(IInvocationOperation invocation, IOperation instance)
+    {
+        IOperation unwrapped = UnwrapConversion(instance);
+        if (unwrapped is IConditionalAccessInstanceOperation)
+        {
+            for (IOperation? p = invocation.Parent; p is not null; p = p.Parent)
+            {
+                if (p is IConditionalAccessOperation condAccess)
+                {
+                    return UnwrapConversion(condAccess.Operation);
                 }
             }
         }
 
-        foreach ((IInvocationOperation readCall, ILocalSymbol? readerLocal) in entryReads)
+        return unwrapped;
+    }
+
+    private static void AddPosition(Dictionary<ILocalSymbol, List<int>> map, ILocalSymbol local, int spanStart)
+    {
+        if (!map.TryGetValue(local, out List<int>? list))
         {
-            if (readerLocal is null)
-            {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    s_xadesOrAsicRule,
-                    readCall.Syntax.GetLocation(),
-                    $"Call 'AsicContainerReader.Verify' before '{readCall.TargetMethod.Name}' to verify container structure and signatures before reading payload entries"));
-                continue;
-            }
-
-            if (!openedLocals.Contains(readerLocal))
-            {
-                continue;
-            }
-
-            if (!earliestVerifyOrHelperSpan.TryGetValue(readerLocal, out int verifyPos)
-                || verifyPos > readCall.Syntax.SpanStart)
-            {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    s_xadesOrAsicRule,
-                    readCall.Syntax.GetLocation(),
-                    $"Call '{readerLocal.Name}.Verify(...)' before '{readerLocal.Name}.{readCall.TargetMethod.Name}(...)' so payload entries are verified before consumption"));
-            }
+            list = [];
+            map[local] = list;
         }
+
+        list.Add(spanStart);
     }
 
     private static void CheckSaml2VerificationOptions(
@@ -1181,26 +1273,43 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
         && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, resultType)
         && string.Equals(propRef.Property.Name, "Valid", StringComparison.Ordinal);
 
-    private static bool IsDirectDiscardOrStatement(IInvocationOperation inv)
+    private static IOperation? UnwrapAwaitAndResultParents(IOperation op)
     {
-        IOperation? parent = inv.Parent;
-        while (parent is IConversionOperation or IAwaitOperation)
+        IOperation current = op;
+        while (current.Parent is not null)
         {
-            parent = parent.Parent;
+            IOperation parent = current.Parent;
+            if (parent is IConversionOperation or IAwaitOperation)
+            {
+                current = parent;
+                continue;
+            }
+
+            if (parent is IInvocationOperation call
+                && call.Instance is not null
+                && ReferenceEquals(UnwrapConversion(call.Instance), current)
+                && call.TargetMethod.Name is "ConfigureAwait" or "AsTask")
+            {
+                current = parent;
+                continue;
+            }
+
+            return parent;
         }
 
+        return null;
+    }
+
+    private static bool IsDirectDiscardOrStatement(IInvocationOperation inv)
+    {
+        IOperation? parent = UnwrapAwaitAndResultParents(inv);
         return parent is IExpressionStatementOperation
-            || (parent is ISimpleAssignmentOperation { Target: IDiscardOperation });
+            || parent is ISimpleAssignmentOperation { Target: IDiscardOperation };
     }
 
     private static ILocalSymbol? TryGetAssignedLocal(IInvocationOperation inv)
     {
-        IOperation? parent = inv.Parent;
-        while (parent is IConversionOperation or IAwaitOperation)
-        {
-            parent = parent.Parent;
-        }
-
+        IOperation? parent = UnwrapAwaitAndResultParents(inv);
         if (parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator })
         {
             return declarator.Symbol;
@@ -1255,14 +1364,6 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
         && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, asicContainerReader)
         && string.Equals(inv.TargetMethod.Name, "Open", StringComparison.Ordinal);
 
-    private static void RecordEarliest(Dictionary<ILocalSymbol, int> map, ILocalSymbol local, int spanStart)
-    {
-        if (!map.TryGetValue(local, out int existing) || spanStart < existing)
-        {
-            map[local] = spanStart;
-        }
-    }
-
     private static bool BlockContainsMetadataVerification(IInvocationOperation invocation, INamedTypeSymbol? saml2MetadataVerifier)
     {
         if (saml2MetadataVerifier is null)
@@ -1295,18 +1396,69 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? saml2PostBinding,
         INamedTypeSymbol? saml2ProtocolVerifier)
     {
-        if (creation.Parent is IArgumentOperation { Parent: IInvocationOperation parentCall })
+        IOperation current = creation;
+        while (current.Parent is IConversionOperation or ICoalesceOperation or IConditionalOperation)
         {
-            INamedTypeSymbol? owner = parentCall.TargetMethod.ContainingType;
-            if (MatchesAny(owner, saml2MetadataVerifier, saml2PostBinding, saml2ProtocolVerifier)
-                && s_saml2AudienceOptionalMethods.Contains(parentCall.TargetMethod.Name))
+            current = current.Parent;
+        }
+
+        if (current.Parent is IArgumentOperation { Parent: IInvocationOperation parentCall })
+        {
+            return IsAudienceOptionalCall(parentCall, saml2MetadataVerifier, saml2PostBinding, saml2ProtocolVerifier);
+        }
+
+        if (current.Parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator })
+        {
+            ILocalSymbol local = declarator.Symbol;
+            IOperation root = current;
+            while (root.Parent is not null)
             {
-                return true;
+                root = root.Parent;
             }
+
+            bool sawOptionalCall = false;
+            foreach (IOperation op in root.DescendantsAndSelf())
+            {
+                if (op is not ILocalReferenceOperation localRef
+                    || !SymbolEqualityComparer.Default.Equals(localRef.Local, local))
+                {
+                    continue;
+                }
+
+                if (localRef.Parent is ISimpleAssignmentOperation assign && ReferenceEquals(assign.Target, localRef))
+                {
+                    return false;
+                }
+
+                IOperation use = localRef;
+                while (use.Parent is IConversionOperation or ICoalesceOperation or IConditionalOperation)
+                {
+                    use = use.Parent;
+                }
+
+                if (use.Parent is IArgumentOperation { Parent: IInvocationOperation useCall }
+                    && IsAudienceOptionalCall(useCall, saml2MetadataVerifier, saml2PostBinding, saml2ProtocolVerifier))
+                {
+                    sawOptionalCall = true;
+                    continue;
+                }
+
+                return false;
+            }
+
+            return sawOptionalCall;
         }
 
         return false;
     }
+
+    private static bool IsAudienceOptionalCall(
+        IInvocationOperation call,
+        INamedTypeSymbol? saml2MetadataVerifier,
+        INamedTypeSymbol? saml2PostBinding,
+        INamedTypeSymbol? saml2ProtocolVerifier) =>
+        MatchesAny(call.TargetMethod.ContainingType, saml2MetadataVerifier, saml2PostBinding, saml2ProtocolVerifier)
+        && s_saml2AudienceOptionalMethods.Contains(call.TargetMethod.Name);
 
     private static bool IsUnboundedByteLimit(IOperation op)
     {
