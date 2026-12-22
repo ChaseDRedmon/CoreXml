@@ -69,6 +69,9 @@ public sealed class P30MediumCoreSecurityTests
         if (created.Length == 0)
         {
             // DeleteOnClose may unlink immediately on some Unix implementations; check /proc/self/fd if present.
+            // macOS does not expose /proc/self/fd, so return cleanly when unlinked immediately there.
+            if (OperatingSystem.IsMacOS() && !Directory.Exists("/proc/self/fd"))
+                return;
             Assert.True(Directory.Exists("/proc/self/fd"), "Expected live spill file in temp directory or /proc/self/fd.");
             bool verifiedViaFd = false;
             foreach (string fdPath in Directory.EnumerateFiles("/proc/self/fd"))

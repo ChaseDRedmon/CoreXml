@@ -26,7 +26,7 @@ Usage: bash tools/stx-workflow/run-simd-matrix.sh [options]
 
 Options:
   -c, --configuration <Debug|Release>   Build configuration (default: Release)
-  --include-avx512-disable              Always include a DOTNET_EnableAVX512F=0 run
+  --include-avx512-disable              Always include a DOTNET_EnableAVX512=0 run (x86_64)
   -h, --help                            Show this help
 USAGE
       exit 0
@@ -38,8 +38,9 @@ USAGE
   esac
 done
 
-CORE_TESTS="$ROOT_DIR/tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj"
-CRYPTO_TESTS="$ROOT_DIR/tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj"
+cd "$ROOT_DIR"
+CORE_TESTS="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj"
+CRYPTO_TESTS="tests/System.Text.Xml.Cryptography.Tests/System.Text.Xml.Cryptography.Tests.csproj"
 CORE_FILTER="FullyQualifiedName~SimdGuardPageTests|FullyQualifiedName~ScanTests|FullyQualifiedName~P22CoreSimdTests|FullyQualifiedName~XmlLiteralRunTests|FullyQualifiedName~XmlUtf8TranscoderTests|FullyQualifiedName~FastPathMilestoneS1Tests|FullyQualifiedName~AsyncStream|FullyQualifiedName~P23TextScalarEncodingTests|FullyQualifiedName~XmlSingleByteDecoderTests|FullyQualifiedName~XmlEncoding|FullyQualifiedName~XmlName|FullyQualifiedName~XmlWhitespace"
 CRYPTO_FILTER="FullyQualifiedName~XmlPreflightSimdAndBase64Tests"
 
@@ -60,11 +61,19 @@ run_mode() {
 
 run_mode "Default host ISA"
 
-if [[ "$INCLUDE_AVX512_DISABLE" == "yes" ]] || { [[ -r /proc/cpuinfo ]] && grep -qw avx512f /proc/cpuinfo; }; then
-  run_mode "DOTNET_EnableAVX512F=0 (AVX2 / Vector256 forced on AVX-512 host)" DOTNET_EnableAVX512F=0
+HOST_ARCH="$(uname -m)"
+if [[ "$HOST_ARCH" == "arm64" || "$HOST_ARCH" == "aarch64" ]]; then
+  echo ""
+  echo "==> Note: AdvSimd (NEON) is baseline on ARM64 in .NET and cannot be individually disabled;"
+  echo "    running Default host ISA + DOTNET_EnableHWIntrinsic=0 (scalar fallback)."
+else
+  if [[ "$INCLUDE_AVX512_DISABLE" == "yes" ]] || { [[ -r /proc/cpuinfo ]] && grep -qw avx512f /proc/cpuinfo; }; then
+    run_mode "DOTNET_EnableAVX512=0 (AVX2 / Vector256 forced on AVX-512 host)" DOTNET_EnableAVX512=0
+  fi
+
+  run_mode "DOTNET_EnableAVX2=0 (Vector128 forced)" DOTNET_EnableAVX2=0
 fi
 
-run_mode "DOTNET_EnableAVX2=0 (Vector128 forced)" DOTNET_EnableAVX2=0
 run_mode "DOTNET_EnableHWIntrinsic=0 (Scalar fallback forced)" DOTNET_EnableHWIntrinsic=0
 
 echo ""

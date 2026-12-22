@@ -215,15 +215,18 @@ public sealed class XmlPathConfinementAndVirtualPathTests
             File.WriteAllText(filePath, "<ok/>");
             var opts = new XmlPathConfinementOptions { AllowFileUri = true, AllowAbsolutePathsWithinRoot = true };
 
-            XmlPathConfinementResult r1 = XmlPathConfinement.ResolvePath(tempRoot, new Uri(filePath).AbsoluteUri, opts);
+            string fileUri = new Uri(filePath).AbsoluteUri;
+            string relativeUriPath = fileUri["file:///".Length..];
+
+            XmlPathConfinementResult r1 = XmlPathConfinement.ResolvePath(tempRoot, fileUri, opts);
             Assert.True(r1.IsValid);
             Assert.Equal(filePath, r1.CanonicalPath);
 
-            XmlPathConfinementResult r2 = XmlPathConfinement.ResolvePath(tempRoot, "file://localhost" + filePath, opts);
+            XmlPathConfinementResult r2 = XmlPathConfinement.ResolvePath(tempRoot, "file://localhost/" + relativeUriPath, opts);
             Assert.True(r2.IsValid);
             Assert.Equal(filePath, r2.CanonicalPath);
 
-            XmlPathConfinementResult rRemote = XmlPathConfinement.ResolvePath(tempRoot, "file://remote-host" + filePath, opts);
+            XmlPathConfinementResult rRemote = XmlPathConfinement.ResolvePath(tempRoot, "file://remote-host/" + relativeUriPath, opts);
             Assert.Equal(XmlPathConfinementStatus.RemoteFileAuthority, rRemote.Status);
 
             XmlPathConfinementResult rNull = XmlPathConfinement.ResolvePath(tempRoot, "file:///schemas/item%00.xsd", opts);
@@ -249,7 +252,8 @@ public sealed class XmlPathConfinementAndVirtualPathTests
 
         try
         {
-            Directory.CreateSymbolicLink(symRoot, realRoot);
+            if (!TryCreateDirectorySymlink(symRoot, realRoot))
+                return;
 
             XmlPathConfinementResult rejected = XmlPathConfinement.CanonicalizeRoot(symRoot, XmlSymlinkRootPolicy.Reject);
             Assert.False(rejected.IsValid);
@@ -280,7 +284,8 @@ public sealed class XmlPathConfinementAndVirtualPathTests
             string innerReal = Path.Combine(realRoot, "inner");
             Directory.CreateDirectory(innerReal);
             string innerSym = Path.Combine(realRoot, "sym");
-            Directory.CreateSymbolicLink(innerSym, innerReal);
+            if (!TryCreateDirectorySymlink(innerSym, innerReal))
+                return;
             File.WriteAllText(Path.Combine(realRoot, "target.xml"), "<ok/>");
 
             XmlPathConfinementResult innerSymDotDot = XmlPathConfinement.ResolvePath(
@@ -309,10 +314,12 @@ public sealed class XmlPathConfinementAndVirtualPathTests
         try
         {
             string danglingFile = Path.Combine(root, "dangling.xml");
-            File.CreateSymbolicLink(danglingFile, Path.Combine(baseDir, "nonexistent.xml"));
+            if (!TryCreateFileSymlink(danglingFile, Path.Combine(baseDir, "nonexistent.xml")))
+                return;
 
             string danglingDir = Path.Combine(root, "dangling-dir");
-            Directory.CreateSymbolicLink(danglingDir, Path.Combine(baseDir, "nonexistent-dir"));
+            if (!TryCreateDirectorySymlink(danglingDir, Path.Combine(baseDir, "nonexistent-dir")))
+                return;
 
             Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.InspectEntryNoFollow(danglingFile).Status);
             Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, XmlPathConfinement.InspectEntryNoFollow(new FileInfo(danglingFile)).Status);
@@ -347,8 +354,8 @@ public sealed class XmlPathConfinementAndVirtualPathTests
             // Mutual symlink loop: a -> b, b -> a.
             string loopA = Path.Combine(root, "a.xml");
             string loopB = Path.Combine(root, "b.xml");
-            File.CreateSymbolicLink(loopA, "b.xml");
-            File.CreateSymbolicLink(loopB, "a.xml");
+            if (!TryCreateFileSymlink(loopA, "b.xml") || !TryCreateFileSymlink(loopB, "a.xml"))
+                return;
 
             var allowLinks = new XmlPathConfinementOptions { AllowDescendantSymlinks = true };
             Assert.Equal(XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded, XmlPathConfinement.ResolvePath(root, "a.xml", allowLinks).Status);
@@ -356,8 +363,8 @@ public sealed class XmlPathConfinementAndVirtualPathTests
             // Directory symlink loop on root canonicalization.
             string dirA = Path.Combine(baseDir, "da");
             string dirB = Path.Combine(baseDir, "db");
-            Directory.CreateSymbolicLink(dirA, dirB);
-            Directory.CreateSymbolicLink(dirB, dirA);
+            if (!TryCreateDirectorySymlink(dirA, dirB) || !TryCreateDirectorySymlink(dirB, dirA))
+                return;
             Assert.Equal(
                 XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded,
                 XmlPathConfinement.CanonicalizeRoot(dirA, XmlSymlinkRootPolicy.ResolveCanonical).Status);
@@ -369,7 +376,8 @@ public sealed class XmlPathConfinementAndVirtualPathTests
             for (int i = 1; i <= XmlPathConfinement.MaxSymlinkHops + 1; i++)
             {
                 string linkName = $"hop{i}.xml";
-                File.CreateSymbolicLink(Path.Combine(root, linkName), prev);
+                if (!TryCreateFileSymlink(Path.Combine(root, linkName), prev))
+                    return;
                 prev = linkName;
             }
 
@@ -405,7 +413,8 @@ public sealed class XmlPathConfinementAndVirtualPathTests
                 XmlPathConfinement.ResolvePath(root, secret, new XmlPathConfinementOptions { AllowAbsolutePathsWithinRoot = true }).Status);
 
             string link = Path.Combine(root, "esc.xml");
-            File.CreateSymbolicLink(link, secret);
+            if (!TryCreateFileSymlink(link, secret))
+                return;
             XmlPathConfinementResult res = XmlPathConfinement.ResolvePath(root, "esc.xml");
             Assert.Equal(XmlPathConfinementStatus.SymlinkDetected, res.Status);
             Assert.Equal("esc.xml", res.OffendingSegment);
@@ -625,7 +634,8 @@ public sealed class XmlPathConfinementAndVirtualPathTests
 
         try
         {
-            Directory.CreateSymbolicLink(sym, innerReal);
+            if (!TryCreateDirectorySymlink(sym, innerReal))
+                return;
 
             var catalogLikeOpts = new XmlPathConfinementOptions
             {
@@ -671,9 +681,10 @@ public sealed class XmlPathConfinementAndVirtualPathTests
 
         try
         {
-            Directory.CreateSymbolicLink(symParent, realParent);
-            Directory.CreateSymbolicLink(danglingLeaf, Path.Combine(baseDir, "missing-target"));
-            File.CreateSymbolicLink(fileLeaf, fileTarget);
+            if (!TryCreateDirectorySymlink(symParent, realParent) ||
+                !TryCreateDirectorySymlink(danglingLeaf, Path.Combine(baseDir, "missing-target")) ||
+                !TryCreateFileSymlink(fileLeaf, fileTarget))
+                return;
 
             string missingChildUnderSym = Path.Combine(symParent, "does-not-exist-yet");
             XmlPathConfinementResult ok = XmlPathConfinement.CanonicalizeRoot(
@@ -699,11 +710,41 @@ public sealed class XmlPathConfinementAndVirtualPathTests
         }
     }
 
+    private static bool TryCreateDirectorySymlink(string path, string target)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(path, target);
+            return true;
+        }
+        catch (Exception ex) when (OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException)
+        {
+            // Windows runners without Developer Mode / SeCreateSymbolicLinkPrivilege cannot create symlinks.
+            return false;
+        }
+    }
+
+    private static bool TryCreateFileSymlink(string path, string target)
+    {
+        try
+        {
+            File.CreateSymbolicLink(path, target);
+            return true;
+        }
+        catch (Exception ex) when (OperatingSystem.IsWindows() && ex is IOException or UnauthorizedAccessException)
+        {
+            // Windows runners without Developer Mode / SeCreateSymbolicLinkPrivilege cannot create symlinks.
+            return false;
+        }
+    }
+
     private static string CreateTempDir()
     {
         string path = Path.Combine(Path.GetTempPath(), $"stx-path-conf-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
-        return path;
+        // Resolve ancestor symlinks (e.g., macOS /var -> /private/var) once at temp-dir creation.
+        XmlPathConfinementResult canonical = XmlPathConfinement.CanonicalizeRoot(path, XmlSymlinkRootPolicy.ResolveCanonical);
+        return canonical.IsValid && canonical.CanonicalPath is not null ? canonical.CanonicalPath : path;
     }
 
     private static void DeleteTempDir(string path)
