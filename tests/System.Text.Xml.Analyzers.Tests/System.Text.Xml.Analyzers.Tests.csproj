@@ -16,6 +16,9 @@
     <ProjectReference Include="../../src/System.Text.Xml.Schema/System.Text.Xml.Schema.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.Schematron/System.Text.Xml.Schematron.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.Packaging.Zip/System.Text.Xml.Packaging.Zip.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Svg.Sanitizer/System.Text.Xml.Svg.Sanitizer.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Trivia/System.Text.Xml.Trivia.csproj" />
+    <ProjectReference Include="../../src/System.Text.Xml.Localization/System.Text.Xml.Localization.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.Analyzers/System.Text.Xml.Analyzers.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.CodeFixes/System.Text.Xml.CodeFixes.csproj" />

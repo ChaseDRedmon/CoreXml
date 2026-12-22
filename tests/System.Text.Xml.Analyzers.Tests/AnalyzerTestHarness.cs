@@ -51,6 +51,15 @@ internal static class AnalyzerTestHarness
     public static MetadataReference SchematronXmlReference { get; } =
         MetadataReference.CreateFromFile(typeof(System.Text.Xml.Schematron.SchematronSchema).Assembly.Location);
 
+    public static MetadataReference SvgSanitizerXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.Svg.Sanitizer.SvgSanitizer).Assembly.Location);
+
+    public static MetadataReference TriviaXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.Trivia.XmlTriviaDocument).Assembly.Location);
+
+    public static MetadataReference LocalizationXmlReference { get; } =
+        MetadataReference.CreateFromFile(typeof(System.Text.Xml.Localization.Xliff12Document).Assembly.Location);
+
 #if NET11_0_OR_GREATER
     public static MetadataReference CompressionXmlReference { get; } =
         MetadataReference.CreateFromFile(typeof(System.Text.Xml.Compression.ZstandardPipeReader).Assembly.Location);
