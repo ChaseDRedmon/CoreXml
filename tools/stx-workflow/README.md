@@ -257,8 +257,8 @@ not execution evidence; independent production review precedes phase2 tests and 
 Verification selection: W1 native compiler+jq and bounded failure controls; locked offline Rust
 argument/checker tests then a separate tool build after functional review. The coordinator selects
 V1 binding/annotation/regression tests and separate solution build at the final gate. D1/G1/P1/X1/B1
-are excluded absent a changed guarantee. See the [warning fixture recipe](../../tests/System.Text.Xml.WarningConsumers/README.md)
-and [engineering workflow notes](../../docs/ENGINEERING.md).
+are excluded absent a changed guarantee. See
+[engineering workflow notes](../../docs/ENGINEERING.md).
 
 ## Migration inventory and evidence
 

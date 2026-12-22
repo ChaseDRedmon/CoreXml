@@ -89,7 +89,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
         string? archived = Environment.GetEnvironmentVariable("STX_XML_TEST_NAME_EVENT_REPORT_ROOT");
         if (archived is null) { output.WriteLine("Archived reports not supplied; metadata-only controls, no historical execution authentication."); return; }
         Assert.True(Path.IsPathFullyQualified(archived), "STX_XML_TEST_NAME_EVENT_REPORT_ROOT must be absolute");
-        string repository = CorpusRepository.Root; var oracle = new Lazy<JsonElement[]>(() => Authenticate(repository, CorpusRepository.ArchivePath, Path.Combine(repository, "docs/evidence/candidate-name-corpus-pins.json")));
+        string repository = CorpusRepository.Root; var oracle = new Lazy<JsonElement[]>(() => Authenticate(repository, CorpusRepository.ArchivePath, Path.Combine(repository, "tools/XmlConformance/overlays/candidate-name-corpus-pins.json")));
         string[] files = ["public-v1", "v1", "dependency-v2", "dependency-v3-linq", "dependency-v4-text", "metadata-v1", "metadata-v2-root", "scalar-v1", "member-v1", "production-output-v1", "production-output-v2-text", "utf8-writer-v1", "utf8-writer-v2-stream"];
         foreach (var (file, schema) in files.Zip(Schemas))
         {

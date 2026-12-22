@@ -8,7 +8,7 @@ fork CoreWCF, does not use private reflection, and does not duplicate the core s
 The stock `XmlSerializerOperationFormatter` is internal, so this package builds its own
 `OperationFormatter` and installs it via an `IOperationBehavior`.
 
-**Status:** prerelease (`0.1.0-preview.1`), aligned with the reserved `System.Text.Xml` family version (see [Backlog & Next Steps](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/BACKLOG-AND-NEXT-STEPS.md) for remaining pre-1.0 publication and CI gates). Upstream CoreWCF 1.9.2 uses reflection/emit dispatch, so `IsAotCompatible` is intentionally omitted on this package while trim and AOT analyzers remain enabled (`EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`).
+**Status:** prerelease (`0.1.0-preview.1`), aligned with the reserved `System.Text.Xml` family version (see [Engineering Workflow](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/ENGINEERING.md) and [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) for remaining pre-1.0 publication and CI gates). Upstream CoreWCF 1.9.2 uses reflection/emit dispatch, so `IsAotCompatible` is intentionally omitted on this package while trim and AOT analyzers remain enabled (`EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`).
 
 ## Requirements
 
@@ -304,4 +304,4 @@ body ordering, binary sessions and cache saturation.
 
 ## Measured performance
 
-CoreWCF SOAP 1.1 (`2.85×` rate / `-13.98%` managed B/req on `.NET 11.0.1`, 3-trial medians) and SOAP 1.2 healthcare (`1.35×` rate / `-39.77%` managed B/req on `.NET 11.0.1`; `1.61×` / `-39.99%` on `.NET 10.0.8`) benchmark numbers and overall performance evidence are summarized in [docs/PERFORMANCE.md](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/PERFORMANCE.md).
+CoreWCF SOAP 1.1 (`2.85×` rate / `-13.98%` managed B/req on `.NET 11.0.1`, 3-trial medians) and SOAP 1.2 healthcare (`1.35×` rate / `-39.77%` managed B/req on `.NET 11.0.1`; `1.61×` / `-39.99%` on `.NET 10.0.8`) benchmark numbers and overall performance evidence are summarized in [docs/BENCHMARKS.md](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/BENCHMARKS.md).

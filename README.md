@@ -6,8 +6,8 @@
 
 ## Highlights
 
-- **AOT-ready serialization:** Reflection and Roslyn source generation (`XmlSerializerContext`) with `DataContract`, unions, polymorphism, and reference preservation ([Feature Guide](docs/FEATURE-GUIDE.md)).
-- **Zero-allocation UTF-8 & streaming I/O:** SIMD-accelerated `Utf8XmlReader`/`Utf8XmlWriter` plus `Stream`, `PipeReader`/`PipeWriter`, `IAsyncEnumerable`, and MTOM/XOP ([UTF-8 Tokens](docs/UTF8-TOKENS.md)).
+- **AOT-ready serialization:** Reflection and Roslyn source generation (`XmlSerializerContext`) with `DataContract`, unions, polymorphism, and reference preservation ([Feature Map & Guide](docs/FEATURES.md)).
+- **Zero-allocation UTF-8 & streaming I/O:** SIMD-accelerated `Utf8XmlReader`/`Utf8XmlWriter` plus `Stream`, `PipeReader`/`PipeWriter`, `IAsyncEnumerable`, and MTOM/XOP ([UTF-8 Tokens](docs/FEATURES.md#utf-8-token-and-buffer-apis)).
 - **Secure by default:** `AllowDtd = false`, bounded depth/size/entity quotas, XML 1.0 (4e/5e) & XML 1.1, and fail-closed profiles ([Conformance](docs/CONFORMANCE.md), [Security](SECURITY.md)).
 - **DOM, query & validation:** Read-only `XmlDocument`, mutable `XmlElementNode`, lossless `Trivia`, plus XPath 1.0/2.0, XSD 1.0, ISO Schematron, and RELAX NG/NVDL.
 - **Modular ecosystem:** 51 NuGet packages covering HTTP, ASP.NET Core, CoreWCF SOAP, XML Cryptography (classical & post-quantum ML-DSA/ML-KEM), SAML 2.0, AS4, Zstandard, JSON/FHIR, and industry formats ([Package Catalog](docs/PACKAGES.md)).
@@ -45,7 +45,7 @@ See [Getting Started](docs/GETTING-STARTED.md) for reflection usage, `PipeReader
 | **Isolated serializer & DOM** | **5.3×–10.0× faster** with **98%–100%** fewer bytes; read-only `XmlDocument` **1.4×–2.6× faster** |
 | **Streaming Exc-C14N & XMLDSig** | **3.8×–5.5× faster**, **>99.9%** fewer GC allocations on large clinical XML |
 
-See [Benchmarks Overview](docs/BENCHMARKS.md), [Full Performance Ledger](docs/PERFORMANCE.md), [PubMed Cross-Language Report](benchmarks/System.Text.Xml.PubMedBenchmarks/results/summary.md), and [TechEmpower Benchmark](benchmarks/System.Text.Xml.TechEmpowerBenchmarks/README.md).
+See [Benchmarks Overview](docs/BENCHMARKS.md), [PubMed Cross-Language Report](benchmarks/System.Text.Xml.PubMedBenchmarks/results/summary.md), and [TechEmpower Benchmark](benchmarks/System.Text.Xml.TechEmpowerBenchmarks/README.md).
 
 ## Packages
 

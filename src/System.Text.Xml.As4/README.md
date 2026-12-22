@@ -23,5 +23,5 @@ Permanent fail-closed bans apply unconditionally: SHA-1, MD5, AES-CBC, RSA-PKCS1
 ## Documentation
 
 - [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)
-- [XML Cryptography Evaluation](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY-ED25519-X25519-EVALUATION.md)
+- [XML Cryptography & Message Security](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md)
 - [Security Policy](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/SECURITY.md)

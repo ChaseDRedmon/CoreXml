@@ -9,7 +9,7 @@ namespace SystemTextXml.BclParity.Tests;
 /// <summary>
 /// Bucket 3: Explicit regression proofs for INTENTIONAL security and specification divergences where
 /// System.Text.Xml fails closed while legacy System.Xml / System.Private.Xml permits looser behavior.
-/// See docs/BCL-PARITY-TRIAGE.md before changing any assertion in this file.
+/// See docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences before changing any assertion in this file.
 /// </summary>
 public sealed class IntentionalDivergenceAndExclusionTests
 {

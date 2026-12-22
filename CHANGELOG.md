@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - HTTP and MVC XML handling streams encoded data and checks byte order marks, character sets and XML declarations. See the [transport rules](src/System.Net.Http.Xml/README.md#encoded-input-and-output).
-- The streaming reader can parse contiguous, unescaped UTF-8 `int`, `long` and `decimal` values up to 128 bytes without temporary strings. CoreWCF reuses attributes decoded during quota checks. [Measurements](docs/PERFORMANCE.md) cover both runtimes.
+- The streaming reader can parse contiguous, unescaped UTF-8 `int`, `long` and `decimal` values up to 128 bytes without temporary strings. CoreWCF reuses attributes decoded during quota checks. [Benchmarks](docs/BENCHMARKS.md) cover both runtimes.
 - The CoreWCF adapter checks message versions, operation layouts and reader quotas. Review [wire behavior and package requirements](src/System.Text.Xml.CoreWCF/README.md) before upgrading.
 - The build and verification workflows select .NET SDK 11.0.101 with the 11.0.1 runtime. The dual-target smoke consumer checks the exact patch on deployment.
 
@@ -27,9 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Roslyn Analyzers, Code Fixes & `System.Xml` Migration:**
   - Added 106 Roslyn diagnostics (`STX1001`–`STX7016`), 69 automated IDE / `dotnet format` code fixes (including `STXG*` generator fixes), `.editorconfig` migration presets, standalone `System.Text.Xml.Analyzers` package (`netstandard2.0`), and automatic analyzer bundling in `System.Text.Xml.nupkg`.
 - **Security, Fuzzing & BCL Parity Suites:**
-  - Added multi-target SharpFuzz + in-process mutation fuzzing harness (`tools/System.Text.Xml.Fuzzing`, 7 targets: `reader`, `pipe`, `c14n`, `xsw`, `zstd`, `soap`, `json`), seed corpora, runbook ([docs/FUZZING-AND-SECURITY-AUDIT.md](docs/FUZZING-AND-SECURITY-AUDIT.md)), and permanent CI regression suite (`tests/System.Text.Xml.FuzzRegressions`).
+  - Added multi-target SharpFuzz + in-process mutation fuzzing harness (`tools/System.Text.Xml.Fuzzing`, 7 targets: `reader`, `pipe`, `c14n`, `xsw`, `zstd`, `soap`, `json`), seed corpora, runbook ([docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook)), and permanent CI regression suite (`tests/System.Text.Xml.FuzzRegressions`).
   - Expanded security and protocol conformance test suites across CoreWCF SOAP 1.1/1.2, Cryptography (Exc-C14N/C14N 1.1 idempotency, XMLDSig XSW, XML Encryption 1.1), CoreWCF.Security (WS-Security clock skew/timestamp limits, IHE XUA SAML 2.0, SwA/MTOM), Zstandard decompression bombs, and XML↔JSON / FHIR R4 bridge limits.
-  - Added isolated clean-room BCL `System.Xml` parity harness (`tests/System.Text.Xml.BclParity.Tests`) and triage ledger ([docs/BCL-PARITY-TRIAGE.md](docs/BCL-PARITY-TRIAGE.md)); fixed `FhirSchema.CheckValue` leaking `JsonReaderException` on malformed XML numerics and fixed `System.Text.Xml.SourceGeneration` honoring `[System.Xml.Serialization.XmlTextAttribute]`.
+  - Added isolated clean-room BCL `System.Xml` parity harness (`tests/System.Text.Xml.BclParity.Tests`) and triage ledger ([docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences)); fixed `FhirSchema.CheckValue` leaking `JsonReaderException` on malformed XML numerics and fixed `System.Text.Xml.SourceGeneration` honoring `[System.Xml.Serialization.XmlTextAttribute]`.
 - **SIMD Hardening, Upstream Primitives & Allocation Elimination:**
   - Added multi-ISA SIMD validation, OS guard-page safety tests, self-contained per-width AVX-512/AVX2/SSSE3/NEON dispatch, `SearchValues`/BCL delegation, and `XmlWhitespace.Collapse` acceleration.
   - Exposed public `XmlRootOverride`, `Utf8XmlWriter.WriteRawUtf8`, `XmlSerializer.Serialize(IBufferWriter<byte>, ...)`, `XmlWhitespace`, `XmlScalar`, `XmlEncoding`, and `XmlXopCid` primitives; eliminated hot-path allocations across core serializer, reader, encoding, crypto, and FHIR schema paths.

@@ -90,6 +90,6 @@ Replay-cache key hashing (`stackalloc` / pooled `ComputeHashedKey`), WS-Security
 ## Documentation
 
 - [XML Cryptography & Message Security](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md)
-- [Performance & Benchmarks](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/PERFORMANCE.md)
+- [Benchmarks Overview](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/BENCHMARKS.md)
 - [Security Policy](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/SECURITY.md)
 - [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)

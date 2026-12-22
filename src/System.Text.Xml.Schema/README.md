@@ -39,6 +39,6 @@ XmlSchemaValidationResult asyncResult = await schema.ValidateAsync(pipeReader, c
 
 ## Documentation
 
-- [XSD Profiles](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/XSD-PROFILES.md)
-- [Feature Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURE-GUIDE.md)
+- [Conformance & Boundaries](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CONFORMANCE.md)
+- [Feature Map & Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURES.md)
 - [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)

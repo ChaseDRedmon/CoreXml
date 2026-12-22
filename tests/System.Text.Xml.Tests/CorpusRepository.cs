@@ -66,6 +66,6 @@ internal static class CorpusRepository
     }
 
     private static bool HasMarkers(string root) =>
-        File.Exists(Path.Combine(root, "docs/evidence/conformance-step2-summary.json")) &&
+        File.Exists(Path.Combine(root, "tools/XmlConformance/overlays/conformance-step2-summary.json")) &&
         File.Exists(Path.Combine(root, "tools/XmlConformance/overlays/w3c-20130923-paths.json"));
 }

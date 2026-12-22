@@ -22,4 +22,4 @@ Streaming, bounded-heap, NativeAOT-compatible (`IsAotCompatible=true`) manufactu
 ## Documentation
 
 - [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)
-- [Feature Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURE-GUIDE.md)
+- [Feature Map & Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURES.md)

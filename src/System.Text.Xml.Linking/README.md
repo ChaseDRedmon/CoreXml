@@ -15,6 +15,6 @@ Bounded, NativeAOT-compatible (`IsAotCompatible=true`) W3C XLink 1.0/1.1 graph p
 
 ## Documentation
 
-- [Feature Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURE-GUIDE.md)
+- [Feature Map & Guide](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/FEATURES.md)
 - [Getting Started](https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/GETTING-STARTED.md)
 - [Repository](https://github.com/ChaseDRedmon/System.Text.Xml)
