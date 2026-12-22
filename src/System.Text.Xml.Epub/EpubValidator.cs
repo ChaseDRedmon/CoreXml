@@ -50,6 +50,7 @@ public static class EpubValidator
     /// Permits RSA-SHA256/384/512, RSA-PSS-SHA256, and ECDSA-SHA256/384/512 with SHA-256/384/512 digests only.
     /// Legacy SHA-1, MD5, AES-CBC, and RSA-PKCS1-v1.5 algorithms are rejected fail-closed.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(StrictClassicalSignatureProfile), TargetEvictionVersion = "2.0", Reason = "Allows RSA-2048, P-256, and SHA-256; migrate to StrictClassicalSignatureProfile.")]
     public static XmlSignatureProfile DefaultSignatureProfile { get; } = new(
         name: "stx-epub33-modern-detached/v1",
         allowedSignatureAlgorithms:
@@ -80,6 +81,40 @@ public static class EpubValidator
         allowSameDocumentIdReference: false,
         allowMultipleReferences: true,
         allowDetachedReferences: true);
+
+    /// <summary>
+    /// Gets the strict classical detached multi-reference XMLDSig profile for EPUB <c>META-INF/signatures.xml</c>.
+    /// Enforces RSA >= 3072, ECDSA P-384/P-521 (rejecting P-256), and SHA-384/512 digests only.
+    /// </summary>
+    public static XmlSignatureProfile StrictClassicalSignatureProfile { get; } = new XmlSignatureProfile(
+        name: "stx-epub33-strict-classical-detached/v1",
+        allowedSignatureAlgorithms:
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        allowedDigestAlgorithms:
+        [
+            XmlDigestAlgorithm.Sha384,
+            XmlDigestAlgorithm.Sha512,
+        ],
+        allowedCanonicalizationAlgorithms:
+        [
+            XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+            XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
+        ],
+        requiredTransforms: [],
+        idAttributeRule: XmlIdAttributeRule.Id,
+        minimumRsaKeySizeBits: 3072,
+        allowWholeDocumentReference: false,
+        allowSameDocumentIdReference: false,
+        allowMultipleReferences: true,
+        allowDetachedReferences: true)
+        .WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical);
 
     /// <summary>Synchronously validates an opened <see cref="EpubPackage"/>.</summary>
     public static EpubValidationResult Validate(EpubPackage package, EpubValidationOptions? options = null)

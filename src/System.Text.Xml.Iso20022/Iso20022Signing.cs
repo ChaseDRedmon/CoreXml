@@ -25,6 +25,7 @@ public sealed class Iso20022SignatureProfile
     public XmlCanonicalizationAlgorithm DefaultCanonicalizationAlgorithm { get; }
 
     /// <summary>Dual-reference RSA-SHA256 + SHA-256 + Exc-C14N 1.0 profile (default).</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(StrictClassicalExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor and SHA-256; migrate to StrictClassicalExcC14nV1.")]
     public static Iso20022SignatureProfile RsaSha256ExcC14nV1 { get; } = Create(
         "stx-iso20022-rsa-sha256-exc-c14n/v1",
         XmlSignatureAlgorithm.RsaSha256,
@@ -32,6 +33,7 @@ public sealed class Iso20022SignatureProfile
         XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments);
 
     /// <summary>Dual-reference RSA-SHA256 + SHA-256 + C14N 1.1 profile.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(StrictClassicalC14n11V1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor and SHA-256; migrate to StrictClassicalC14n11V1.")]
     public static Iso20022SignatureProfile RsaSha256C14n11V1 { get; } = Create(
         "stx-iso20022-rsa-sha256-c14n11/v1",
         XmlSignatureAlgorithm.RsaSha256,
@@ -39,6 +41,7 @@ public sealed class Iso20022SignatureProfile
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments);
 
     /// <summary>Dual-reference RSASSA-PSS-SHA256 + SHA-256 + Exc-C14N 1.0 profile.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(RsaPssSha384ExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor and SHA-256; migrate to RsaPssSha384ExcC14nV1.")]
     public static Iso20022SignatureProfile RsaPssSha256ExcC14nV1 { get; } = Create(
         "stx-iso20022-rsapss-sha256-exc-c14n/v1",
         XmlSignatureAlgorithm.RsaPssSha256,
@@ -46,6 +49,7 @@ public sealed class Iso20022SignatureProfile
         XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments);
 
     /// <summary>Dual-reference RSASSA-PSS-SHA256 + SHA-256 + C14N 1.1 profile.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(StrictClassicalC14n11V1), TargetEvictionVersion = "2.0", Reason = "Uses RSA >= 2048-bit floor and SHA-256; migrate to StrictClassicalC14n11V1.")]
     public static Iso20022SignatureProfile RsaPssSha256C14n11V1 { get; } = Create(
         "stx-iso20022-rsapss-sha256-c14n11/v1",
         XmlSignatureAlgorithm.RsaPssSha256,
@@ -53,6 +57,7 @@ public sealed class Iso20022SignatureProfile
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments);
 
     /// <summary>Dual-reference ECDSA-SHA256 + SHA-256 + Exc-C14N 1.0 profile.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(EcdsaSha384ExcC14nV1), TargetEvictionVersion = "2.0", Reason = "Uses NIST P-256 and SHA-256; migrate to EcdsaSha384ExcC14nV1.")]
     public static Iso20022SignatureProfile EcdsaSha256ExcC14nV1 { get; } = Create(
         "stx-iso20022-ecdsa-sha256-exc-c14n/v1",
         XmlSignatureAlgorithm.EcdsaSha256,
@@ -60,11 +65,131 @@ public sealed class Iso20022SignatureProfile
         XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments);
 
     /// <summary>Dual-reference ECDSA-SHA256 + SHA-256 + C14N 1.1 profile.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(StrictClassicalC14n11V1), TargetEvictionVersion = "2.0", Reason = "Uses NIST P-256 and SHA-256; migrate to StrictClassicalC14n11V1.")]
     public static Iso20022SignatureProfile EcdsaSha256C14n11V1 { get; } = Create(
         "stx-iso20022-ecdsa-sha256-c14n11/v1",
         XmlSignatureAlgorithm.EcdsaSha256,
         XmlDigestAlgorithm.Sha256,
         XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments);
+
+    /// <summary>Strict classical dual-reference ISO 20022 profile (RSA >= 3072, P-384/P-521, SHA-384/512, Exc-C14N 1.0).</summary>
+    public static Iso20022SignatureProfile StrictClassicalExcC14nV1 { get; } = CreateStrictClassical(
+        "stx-iso20022-strict-classical-exc-c14n/v1",
+        XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments);
+
+    /// <summary>Strict classical dual-reference ISO 20022 profile (RSA >= 3072, P-384/P-521, SHA-384/512, C14N 1.1).</summary>
+    public static Iso20022SignatureProfile StrictClassicalC14n11V1 { get; } = CreateStrictClassical(
+        "stx-iso20022-strict-classical-c14n11/v1",
+        XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments);
+
+    /// <summary>Strict classical dual-reference RSASSA-PSS-SHA384 (RSA >= 3072) + SHA-384 + Exc-C14N 1.0 profile.</summary>
+    public static Iso20022SignatureProfile RsaPssSha384ExcC14nV1 { get; } = CreateSingleStrictClassical(
+        "stx-iso20022-rsapss-sha384-exc-c14n/v1",
+        XmlSignatureAlgorithm.RsaPssSha384,
+        XmlDigestAlgorithm.Sha384,
+        XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments);
+
+    /// <summary>Strict classical dual-reference ECDSA-SHA384 (NIST P-384) + SHA-384 + Exc-C14N 1.0 profile.</summary>
+    public static Iso20022SignatureProfile EcdsaSha384ExcC14nV1 { get; } = CreateSingleStrictClassical(
+        "stx-iso20022-ecdsa-sha384-exc-c14n/v1",
+        XmlSignatureAlgorithm.EcdsaSha384,
+        XmlDigestAlgorithm.Sha384,
+        XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments);
+
+#pragma warning disable STXPQC001
+    /// <summary>Post-quantum dual-reference ISO 20022 profile (<c>ML-DSA-65/87</c>, outbound <c>ML-DSA-65</c>, SHA-384/512, Exc-C14N 1.0).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static Iso20022SignatureProfile PostQuantumV1 { get; } = new(
+        new XmlSignatureProfile(
+            name: "stx-iso20022-pq-exc-c14n/v1",
+            allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaPssSha384],
+            allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+            allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+            requiredTransforms: [],
+            idAttributeRule: XmlIdAttributeRule.Id,
+            minimumRsaKeySizeBits: 3072,
+            allowWholeDocumentReference: false,
+            allowSameDocumentIdReference: true,
+            allowMultipleReferences: true,
+            allowDetachedReferences: false,
+            allowContentIdReferences: false)
+            .WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical)
+            .WithCryptoProviders(
+                XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+                allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87],
+                outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa65),
+        XmlSignatureAlgorithm.RsaPssSha384,
+        XmlDigestAlgorithm.Sha384,
+        XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments);
+
+    /// <summary>CNSA 2.0 dual-reference ISO 20022 profile (<c>ML-DSA-87</c>, SHA-384/512, Exc-C14N 1.0).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static Iso20022SignatureProfile Cnsa20V1 { get; } = new(
+        new XmlSignatureProfile(
+            name: "stx-iso20022-cnsa20-exc-c14n/v1",
+            allowedSignatureAlgorithms: [XmlSignatureAlgorithm.RsaPssSha384],
+            allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+            allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+            requiredTransforms: [],
+            idAttributeRule: XmlIdAttributeRule.Id,
+            minimumRsaKeySizeBits: 3072,
+            allowWholeDocumentReference: false,
+            allowSameDocumentIdReference: true,
+            allowMultipleReferences: true,
+            allowDetachedReferences: false,
+            allowContentIdReferences: false)
+            .WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical)
+            .WithCryptoProviders(
+                XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+                allowedSignatureAlgorithmUris: [XmlSecurityAlgorithmUris.MlDsa87],
+                outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87),
+        XmlSignatureAlgorithm.RsaPssSha384,
+        XmlDigestAlgorithm.Sha384,
+        XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments);
+
+    /// <summary>Transition dual-reference ISO 20022 profile: outbound <c>ML-DSA-87</c>; inbound <c>ML-DSA-65/87</c> or strict classical (RSA >= 3072, P-384/P-521, SHA-384/512).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static Iso20022SignatureProfile TransitionPostQuantumStrictClassicalV1 { get; } = new(
+        new XmlSignatureProfile(
+            name: "stx-iso20022-transition-pq-strict-classical-exc-c14n/v1",
+            allowedSignatureAlgorithms:
+            [
+                XmlSignatureAlgorithm.RsaPssSha384,
+                XmlSignatureAlgorithm.RsaPssSha512,
+                XmlSignatureAlgorithm.EcdsaSha384,
+                XmlSignatureAlgorithm.EcdsaSha512,
+                XmlSignatureAlgorithm.RsaSha384,
+                XmlSignatureAlgorithm.RsaSha512,
+            ],
+            allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+            allowedCanonicalizationAlgorithms: [XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments],
+            requiredTransforms: [],
+            idAttributeRule: XmlIdAttributeRule.Id,
+            minimumRsaKeySizeBits: 3072,
+            allowWholeDocumentReference: false,
+            allowSameDocumentIdReference: true,
+            allowMultipleReferences: true,
+            allowDetachedReferences: false,
+            allowContentIdReferences: false)
+            .WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical)
+            .WithCryptoProviders(
+                XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+                allowedSignatureAlgorithmUris:
+                [
+                    XmlSecurityAlgorithmUris.MlDsa87,
+                    XmlSecurityAlgorithmUris.MlDsa65,
+                    XmlSecurityAlgorithmUris.RsaPssSha384,
+                    XmlSecurityAlgorithmUris.RsaPssSha512,
+                    XmlSecurityAlgorithmUris.EcdsaSha384,
+                    XmlSecurityAlgorithmUris.EcdsaSha512,
+                    XmlSecurityAlgorithmUris.RsaSha384,
+                    XmlSecurityAlgorithmUris.RsaSha512,
+                ],
+                outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.MlDsa87),
+        XmlSignatureAlgorithm.RsaPssSha384,
+        XmlDigestAlgorithm.Sha384,
+        XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments);
+#pragma warning restore STXPQC001
 
     private Iso20022SignatureProfile(
         XmlSignatureProfile underlyingProfile,
@@ -129,6 +254,64 @@ public sealed class Iso20022SignatureProfile
             allowMultipleReferences: true,
             allowDetachedReferences: false,
             allowContentIdReferences: false);
+
+        return new Iso20022SignatureProfile(underlying, signatureAlgorithm, digestAlgorithm, canonicalizationAlgorithm);
+    }
+
+    private static Iso20022SignatureProfile CreateStrictClassical(
+        string name,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm)
+    {
+        var underlying = new XmlSignatureProfile(
+            name: name,
+            allowedSignatureAlgorithms:
+            [
+                XmlSignatureAlgorithm.RsaPssSha384,
+                XmlSignatureAlgorithm.RsaPssSha512,
+                XmlSignatureAlgorithm.EcdsaSha384,
+                XmlSignatureAlgorithm.EcdsaSha512,
+                XmlSignatureAlgorithm.RsaSha384,
+                XmlSignatureAlgorithm.RsaSha512,
+            ],
+            allowedDigestAlgorithms: [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+            allowedCanonicalizationAlgorithms: [canonicalizationAlgorithm],
+            requiredTransforms: [],
+            idAttributeRule: XmlIdAttributeRule.Id,
+            minimumRsaKeySizeBits: 3072,
+            allowWholeDocumentReference: false,
+            allowSameDocumentIdReference: true,
+            allowMultipleReferences: true,
+            allowDetachedReferences: false,
+            allowContentIdReferences: false)
+            .WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical);
+
+        return new Iso20022SignatureProfile(
+            underlying,
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlDigestAlgorithm.Sha384,
+            canonicalizationAlgorithm);
+    }
+
+    private static Iso20022SignatureProfile CreateSingleStrictClassical(
+        string name,
+        XmlSignatureAlgorithm signatureAlgorithm,
+        XmlDigestAlgorithm digestAlgorithm,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm)
+    {
+        var underlying = new XmlSignatureProfile(
+            name: name,
+            allowedSignatureAlgorithms: [signatureAlgorithm],
+            allowedDigestAlgorithms: [digestAlgorithm],
+            allowedCanonicalizationAlgorithms: [canonicalizationAlgorithm],
+            requiredTransforms: [],
+            idAttributeRule: XmlIdAttributeRule.Id,
+            minimumRsaKeySizeBits: 3072,
+            allowWholeDocumentReference: false,
+            allowSameDocumentIdReference: true,
+            allowMultipleReferences: true,
+            allowDetachedReferences: false,
+            allowContentIdReferences: false)
+            .WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical);
 
         return new Iso20022SignatureProfile(underlying, signatureAlgorithm, digestAlgorithm, canonicalizationAlgorithm);
     }
@@ -353,7 +536,7 @@ public static class Iso20022Signer
         {
             Profile = opts.Profile.UnderlyingProfile,
             Limits = opts.Limits,
-            SignatureAlgorithm = opts.Profile.DefaultSignatureAlgorithm,
+            SignatureAlgorithmUri = opts.Profile.UnderlyingProfile.OutboundSignatureAlgorithmUri,
             DigestAlgorithm = opts.Profile.DefaultDigestAlgorithm,
             CanonicalizationAlgorithm = opts.Profile.DefaultCanonicalizationAlgorithm,
         };

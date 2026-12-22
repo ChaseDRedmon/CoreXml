@@ -296,6 +296,12 @@ public sealed class AsicSigningOptions
     /// <summary>Gets or initializes the signature algorithm (default <see cref="XmlSignatureAlgorithm.RsaSha256"/>).</summary>
     public XmlSignatureAlgorithm SignatureAlgorithm { get; init; } = XmlSignatureAlgorithm.RsaSha256;
 
+    /// <summary>Gets or initializes an optional URI-keyed signature algorithm (for example, ML-DSA). Overrides <see cref="SignatureAlgorithm"/> when set.</summary>
+    public string? SignatureAlgorithmUri { get; init; }
+
+    /// <summary>Gets or initializes the optional per-profile URI-keyed cryptographic provider set.</summary>
+    public XmlCryptoProviderSet CryptoProviders { get; init; } = XmlCryptoProviderSet.Empty;
+
     /// <summary>Gets or initializes the reference digest algorithm (default <see cref="XmlDigestAlgorithm.Sha256"/>).</summary>
     public XmlDigestAlgorithm DigestAlgorithm { get; init; } = XmlDigestAlgorithm.Sha256;
 
@@ -332,6 +338,48 @@ public sealed class AsicSigningOptions
         }
     }
 
+    /// <summary>Gets or initializes the allowlisted NIST elliptic curves for ECDSA signing (default P-256, P-384, P-521).</summary>
+    public IReadOnlyList<XmlEcCurve> AllowedEcCurves { get; init; } = XmlKeyConstraintPolicy.Default.AllowedEcCurves;
+
+    /// <summary>Creates strict classical ASiC signing options (RSA-PSS-SHA384 >= 3072 or ECDSA P-384/P-521, SHA-384 digest).</summary>
+    public static AsicSigningOptions CreateStrictClassical(
+        AsicContainerKind kind = AsicContainerKind.AsicE,
+        XadesLevel xadesLevel = XadesLevel.BaselineB,
+        XmlSignatureAlgorithm signatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha384,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha384,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments) =>
+        new()
+        {
+            Kind = kind,
+            XadesLevel = xadesLevel,
+            SignatureAlgorithm = signatureAlgorithm,
+            DigestAlgorithm = digestAlgorithm,
+            CanonicalizationAlgorithm = canonicalizationAlgorithm,
+            MinimumRsaKeySizeBits = 3072,
+            AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+        };
+
+#pragma warning disable STXPQC001
+    /// <summary>Creates CNSA 2.0 ASiC signing options (<c>ML-DSA-87</c>, <c>SHA-384</c> digest).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static AsicSigningOptions CreateCnsa20(
+        AsicContainerKind kind = AsicContainerKind.AsicE,
+        XadesLevel xadesLevel = XadesLevel.BaselineB,
+        XmlDigestAlgorithm digestAlgorithm = XmlDigestAlgorithm.Sha384,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments) =>
+        new()
+        {
+            Kind = kind,
+            XadesLevel = xadesLevel,
+            SignatureAlgorithmUri = XmlSecurityAlgorithmUris.MlDsa87,
+            CryptoProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+            DigestAlgorithm = digestAlgorithm,
+            CanonicalizationAlgorithm = canonicalizationAlgorithm,
+            MinimumRsaKeySizeBits = 3072,
+            AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+        };
+#pragma warning restore STXPQC001
+
     /// <summary>Gets or initializes the default ZIP compression level for payload and metadata entries.</summary>
     public CompressionLevel CompressionLevel { get; init; } = CompressionLevel.Fastest;
 
@@ -357,7 +405,49 @@ public sealed class AsicVerificationOptions
     private readonly int _minimumRsaKeySizeBits = 2048;
 
     /// <summary>Gets conservative default <see cref="AsicVerificationOptions"/>.</summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(StrictClassical), TargetEvictionVersion = "2.0", Reason = "Allows RSA-2048, P-256, and SHA-256; migrate to StrictClassical.")]
     public static AsicVerificationOptions Default { get; } = new();
+
+    /// <summary>Gets strict classical <see cref="AsicVerificationOptions"/> (RSA >= 3072, P-384/P-521 only, SHA-384/512 digests).</summary>
+    public static AsicVerificationOptions StrictClassical { get; } = new()
+    {
+        AllowedSignatureAlgorithms =
+        [
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlSignatureAlgorithm.RsaPssSha512,
+            XmlSignatureAlgorithm.EcdsaSha384,
+            XmlSignatureAlgorithm.EcdsaSha512,
+            XmlSignatureAlgorithm.RsaSha384,
+            XmlSignatureAlgorithm.RsaSha512,
+        ],
+        AllowedDigestAlgorithms = [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        MinimumRsaKeySizeBits = 3072,
+        AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+    };
+
+#pragma warning disable STXPQC001
+    /// <summary>Gets CNSA 2.0 <see cref="AsicVerificationOptions"/> (<c>ML-DSA-87</c>, <c>SHA-384/512</c> digests).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static AsicVerificationOptions Cnsa20 { get; } = new()
+    {
+        AllowedSignatureAlgorithmUris = [XmlSecurityAlgorithmUris.MlDsa87],
+        CryptoProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.Cnsa20),
+        AllowedDigestAlgorithms = [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        MinimumRsaKeySizeBits = 3072,
+        AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+    };
+
+    /// <summary>Gets post-quantum <see cref="AsicVerificationOptions"/> (<c>ML-DSA-65/87</c>, <c>SHA-384/512</c> digests).</summary>
+    [System.Diagnostics.CodeAnalysis.Experimental("STXPQC001", UrlFormat = "https://github.com/ChaseDRedmon/System.Text.Xml/blob/main/docs/CRYPTOGRAPHY.md")]
+    public static AsicVerificationOptions PostQuantum { get; } = new()
+    {
+        AllowedSignatureAlgorithmUris = [XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87],
+        CryptoProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(XmlMlDsaSignatureProvider.PostQuantumDefault),
+        AllowedDigestAlgorithms = [XmlDigestAlgorithm.Sha384, XmlDigestAlgorithm.Sha512],
+        MinimumRsaKeySizeBits = 3072,
+        AllowedEcCurves = XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves,
+    };
+#pragma warning restore STXPQC001
 
     /// <summary>Gets or initializes the optional expected container kind (<see cref="AsicContainerKind.AsicS"/> or <see cref="AsicContainerKind.AsicE"/>).</summary>
     public AsicContainerKind? ExpectedKind { get; init; }
@@ -367,6 +457,12 @@ public sealed class AsicVerificationOptions
 
     /// <summary>Gets or initializes the optional allowed signature algorithm allowlist.</summary>
     public IReadOnlyList<XmlSignatureAlgorithm>? AllowedSignatureAlgorithms { get; init; }
+
+    /// <summary>Gets or initializes optional URI-keyed signature algorithm allowlist (for example, ML-DSA). When set, overrides <see cref="AllowedSignatureAlgorithms"/>.</summary>
+    public IReadOnlyList<string>? AllowedSignatureAlgorithmUris { get; init; }
+
+    /// <summary>Gets or initializes the optional per-profile URI-keyed cryptographic provider set.</summary>
+    public XmlCryptoProviderSet CryptoProviders { get; init; } = XmlCryptoProviderSet.Empty;
 
     /// <summary>Gets or initializes the optional allowed digest algorithm allowlist.</summary>
     public IReadOnlyList<XmlDigestAlgorithm>? AllowedDigestAlgorithms { get; init; }
@@ -385,6 +481,9 @@ public sealed class AsicVerificationOptions
             _minimumRsaKeySizeBits = value;
         }
     }
+
+    /// <summary>Gets or initializes the allowlisted NIST elliptic curves for ECDSA verification (default P-256, P-384, P-521).</summary>
+    public IReadOnlyList<XmlEcCurve> AllowedEcCurves { get; init; } = XmlKeyConstraintPolicy.Default.AllowedEcCurves;
 
     /// <summary>Gets or initializes the trust policy for RFC 3161 TSA certificates.</summary>
     public IXmlSignerTrustPolicy? TimestampTrustPolicy { get; init; }

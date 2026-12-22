@@ -85,6 +85,8 @@ static System.Text.Xml.Packaging.Asic.AsicLimits.Default.get -> System.Text.Xml.
 static System.Text.Xml.Packaging.Asic.AsicLimits.operator !=(System.Text.Xml.Packaging.Asic.AsicLimits? left, System.Text.Xml.Packaging.Asic.AsicLimits? right) -> bool
 static System.Text.Xml.Packaging.Asic.AsicLimits.operator ==(System.Text.Xml.Packaging.Asic.AsicLimits? left, System.Text.Xml.Packaging.Asic.AsicLimits? right) -> bool
 System.Text.Xml.Packaging.Asic.AsicSigningOptions
+System.Text.Xml.Packaging.Asic.AsicSigningOptions.AllowedEcCurves.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlEcCurve>!
+System.Text.Xml.Packaging.Asic.AsicSigningOptions.AllowedEcCurves.init -> void
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.ArchiveTimestampDigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm?
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.ArchiveTimestampDigestAlgorithm.init -> void
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.AsicSigningOptions() -> void
@@ -92,6 +94,8 @@ System.Text.Xml.Packaging.Asic.AsicSigningOptions.CanonicalizationAlgorithm.get 
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.CanonicalizationAlgorithm.init -> void
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.CompressionLevel.get -> System.IO.Compression.CompressionLevel
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.CompressionLevel.init -> void
+System.Text.Xml.Packaging.Asic.AsicSigningOptions.CryptoProviders.get -> System.Text.Xml.Cryptography.XmlCryptoProviderSet!
+System.Text.Xml.Packaging.Asic.AsicSigningOptions.CryptoProviders.init -> void
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.DigestAlgorithm.get -> System.Text.Xml.Cryptography.XmlDigestAlgorithm
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.DigestAlgorithm.init -> void
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.IncludeKeyInfoCertificate.get -> bool
@@ -106,6 +110,8 @@ System.Text.Xml.Packaging.Asic.AsicSigningOptions.RevocationProvider.get -> Syst
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.RevocationProvider.init -> void
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.SignatureAlgorithm.get -> System.Text.Xml.Cryptography.XmlSignatureAlgorithm
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.SignatureAlgorithm.init -> void
+System.Text.Xml.Packaging.Asic.AsicSigningOptions.SignatureAlgorithmUri.get -> string?
+System.Text.Xml.Packaging.Asic.AsicSigningOptions.SignatureAlgorithmUri.init -> void
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.SignaturesEntryPath.get -> string!
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.SignaturesEntryPath.init -> void
 System.Text.Xml.Packaging.Asic.AsicSigningOptions.SigningTimeUtc.get -> System.DateTimeOffset?
@@ -121,9 +127,15 @@ System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedCanonicalizationAl
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedCanonicalizationAlgorithms.init -> void
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedDigestAlgorithms.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlDigestAlgorithm>?
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedDigestAlgorithms.init -> void
+System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedEcCurves.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlEcCurve>!
+System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedEcCurves.init -> void
+System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedSignatureAlgorithmUris.get -> System.Collections.Generic.IReadOnlyList<string!>?
+System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedSignatureAlgorithmUris.init -> void
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedSignatureAlgorithms.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Cryptography.XmlSignatureAlgorithm>?
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AllowedSignatureAlgorithms.init -> void
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.AsicVerificationOptions() -> void
+System.Text.Xml.Packaging.Asic.AsicVerificationOptions.CryptoProviders.get -> System.Text.Xml.Cryptography.XmlCryptoProviderSet!
+System.Text.Xml.Packaging.Asic.AsicVerificationOptions.CryptoProviders.init -> void
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.EvaluationTimeUtc.get -> System.DateTimeOffset?
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.EvaluationTimeUtc.init -> void
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.ExpectedKind.get -> System.Text.Xml.Packaging.Asic.AsicContainerKind?
@@ -142,7 +154,9 @@ System.Text.Xml.Packaging.Asic.AsicVerificationOptions.TimestampTrustPolicy.get 
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.TimestampTrustPolicy.init -> void
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.TimestampTrustValidator.get -> System.Text.Xml.Cryptography.XAdES.IXadesTimestampTrustValidator?
 System.Text.Xml.Packaging.Asic.AsicVerificationOptions.TimestampTrustValidator.init -> void
+static System.Text.Xml.Packaging.Asic.AsicSigningOptions.CreateStrictClassical(System.Text.Xml.Packaging.Asic.AsicContainerKind kind = System.Text.Xml.Packaging.Asic.AsicContainerKind.AsicE, System.Text.Xml.Cryptography.XAdES.XadesLevel xadesLevel = System.Text.Xml.Cryptography.XAdES.XadesLevel.BaselineB, System.Text.Xml.Cryptography.XmlSignatureAlgorithm signatureAlgorithm = System.Text.Xml.Cryptography.XmlSignatureAlgorithm.RsaPssSha384, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm = System.Text.Xml.Cryptography.XmlDigestAlgorithm.Sha384, System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm = System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments) -> System.Text.Xml.Packaging.Asic.AsicSigningOptions!
 static System.Text.Xml.Packaging.Asic.AsicVerificationOptions.Default.get -> System.Text.Xml.Packaging.Asic.AsicVerificationOptions!
+static System.Text.Xml.Packaging.Asic.AsicVerificationOptions.StrictClassical.get -> System.Text.Xml.Packaging.Asic.AsicVerificationOptions!
 System.Text.Xml.Packaging.Asic.AsicVerificationResult
 System.Text.Xml.Packaging.Asic.AsicVerificationResult.Entries.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Packaging.Asic.AsicVerifiedEntry!>!
 System.Text.Xml.Packaging.Asic.AsicVerificationResult.Kind.get -> System.Text.Xml.Packaging.Asic.AsicContainerKind
@@ -158,3 +172,6 @@ System.Text.Xml.Packaging.Asic.AsicVerifiedEntry.Length.get -> long
 System.Text.Xml.Packaging.Asic.AsicVerifiedEntry.MediaType.get -> string?
 System.Text.Xml.Packaging.Asic.AsicVerifiedEntry.Path.get -> string!
 System.Text.Xml.Packaging.Asic.AsicVerifiedEntry.ReferenceUri.get -> string!
+[STXPQC001]static System.Text.Xml.Packaging.Asic.AsicSigningOptions.CreateCnsa20(System.Text.Xml.Packaging.Asic.AsicContainerKind kind = System.Text.Xml.Packaging.Asic.AsicContainerKind.AsicE, System.Text.Xml.Cryptography.XAdES.XadesLevel xadesLevel = System.Text.Xml.Cryptography.XAdES.XadesLevel.BaselineB, System.Text.Xml.Cryptography.XmlDigestAlgorithm digestAlgorithm = System.Text.Xml.Cryptography.XmlDigestAlgorithm.Sha384, System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm = System.Text.Xml.Cryptography.XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments) -> System.Text.Xml.Packaging.Asic.AsicSigningOptions!
+[STXPQC001]static System.Text.Xml.Packaging.Asic.AsicVerificationOptions.Cnsa20.get -> System.Text.Xml.Packaging.Asic.AsicVerificationOptions!
+[STXPQC001]static System.Text.Xml.Packaging.Asic.AsicVerificationOptions.PostQuantum.get -> System.Text.Xml.Packaging.Asic.AsicVerificationOptions!

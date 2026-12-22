@@ -37,6 +37,7 @@ public sealed record ImfOptions
     /// Opt-in flag enabling legacy non-cryptographic SHA-1 bit-rot checking ONLY in <see cref="ImfIntegrityVerifier"/>.
     /// Defaults to <see langword="false"/>. Never grants signature trust or bypasses XMLDSig SHA-1 rejection.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Evicted, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Non-cryptographic SHA-1 bit-rot checksum compatibility only; never use for cryptographic authenticity.")]
     public bool AllowLegacySha1BitRotCheck { get; init; }
 }
 

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Security.Cryptography;
+using System.Text.Xml.Cryptography;
 
 namespace System.Text.Xml.Media.Imf;
 
@@ -83,6 +84,7 @@ public static class ImfIntegrityVerifier
     /// and <see cref="ImfOptions.AllowLegacySha1BitRotCheck"/> set to <see langword="true"/>.
     /// NEVER use this method for signature verification, authenticity, or security trust decisions.
     /// </summary>
+    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Evicted, XmlAlgorithmSecurityTier.LegacyCompat, Reason = "Non-cryptographic SHA-1 bit-rot checksum compatibility only; never use for cryptographic authenticity.")]
     public static bool VerifyLegacySha1BitRotNonCryptographic(
         Stream stream,
         string expectedBase64Sha1,
