@@ -50,11 +50,19 @@ jobs:
         run: |
           dotnet build System.Text.Xml.slnx -c Release --no-restore
           dotnet build System.Text.Xml.CoreWCF.slnx -c Release --no-restore
-      - name: Test all S1, S2, S3, and S4 companion suites on net10.0 and net11.0
+      - name: Test all companion, analyzer, F#, fuzz, query/validation, JSON, compression, and BCL parity suites
         shell: bash
         run: |
           set -euo pipefail
           suites=(
+            tests/System.Text.Xml.Analyzers.Tests/System.Text.Xml.Analyzers.Tests.csproj
+            tests/System.Text.Xml.FSharp.Tests/System.Text.Xml.FSharp.Tests.fsproj
+            tests/System.Text.Xml.FuzzRegressions/System.Text.Xml.FuzzRegressions.csproj
+            tests/System.Text.Xml.Json.Tests/System.Text.Xml.Json.Tests.csproj
+            tests/System.Text.Xml.Json.AspNetCore.Tests/System.Text.Xml.Json.AspNetCore.Tests.csproj
+            tests/System.Text.Xml.Schema.Tests/System.Text.Xml.Schema.Tests.csproj
+            tests/System.Text.Xml.Schematron.Tests/System.Text.Xml.Schematron.Tests.csproj
+            tests/System.Text.Xml.XPath.Tests/System.Text.Xml.XPath.Tests.csproj
             tests/System.Text.Xml.Trivia.Tests/System.Text.Xml.Trivia.Tests.csproj
             tests/System.Text.Xml.Svg.Sanitizer.Tests/System.Text.Xml.Svg.Sanitizer.Tests.csproj
             tests/System.Text.Xml.Packaging.Zip.Tests/System.Text.Xml.Packaging.Zip.Tests.csproj
@@ -101,6 +109,17 @@ jobs:
               dotnet test "$proj" -c Release -f "$tfm" --no-build
               echo "::endgroup::"
             done
+          done
+          echo "::group::dotnet test tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj -c Release -f net11.0"
+          dotnet test tests/System.Text.Xml.Compression.Tests/System.Text.Xml.Compression.Tests.csproj -c Release -f net11.0 --no-build
+          echo "::endgroup::"
+          echo "::group::dotnet build tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release"
+          dotnet build tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release
+          echo "::endgroup::"
+          for tfm in net10.0 net11.0; do
+            echo "::group::dotnet test tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release -f $tfm"
+            dotnet test tests/System.Text.Xml.BclParity.Tests/System.Text.Xml.BclParity.Tests.csproj -c Release -f "$tfm" --no-build
+            echo "::endgroup::"
           done
       - name: Publish and execute AotGate (jit trimmed & native aot on net10.0 and net11.0)
         shell: bash
