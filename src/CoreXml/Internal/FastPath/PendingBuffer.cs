@@ -77,11 +77,10 @@ public struct PendingBuffer<T>
 
     private void Release(T[] buffer)
     {
-        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
-            Array.Clear(buffer, _start, _count);
+        Array.Clear(buffer, _start, _count);
 
         if (_page is null || _page.Release())
-            ArrayPool<T>.Shared.Return(buffer);
+            ArrayPool<T>.Shared.Return(buffer, clearArray: true);
         _page = null;
         _start = 0;
     }
@@ -131,7 +130,7 @@ public struct PendingBuffer<T>
                     }
                     // Amortize larger rentals only when siblings overlap. Avoid
                     // pushing a previously small array onto the large object heap.
-                    if (Unsafe.SizeOf<T>() <= 1024) capacity = 64;
+                    capacity = 32;
                 }
             }
 

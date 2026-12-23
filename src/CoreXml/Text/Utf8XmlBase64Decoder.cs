@@ -31,8 +31,8 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
 
     /// <summary>Initializes a new <see cref="Utf8XmlBase64Decoder"/>.</summary>
     /// <param name="maxDecodedBytes">Maximum total decoded bytes permitted across all fed chunks (default unbounded).</param>
-    /// <param name="zeroBuffersOnDispose">When <see langword="true"/>, zeroes pooled scratch buffers on <see cref="Reset"/> and <see cref="Dispose"/>.</param>
-    public Utf8XmlBase64Decoder(long maxDecodedBytes = long.MaxValue, bool zeroBuffersOnDispose = false)
+    /// <param name="zeroBuffersOnDispose">When <see langword="true"/>, zeroes pooled scratch buffers on <see cref="Reset"/> and <see cref="Dispose"/>. Defaults to <see langword="true"/>.</param>
+    public Utf8XmlBase64Decoder(long maxDecodedBytes = long.MaxValue, bool zeroBuffersOnDispose = true)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxDecodedBytes);
         _maxDecodedBytes = maxDecodedBytes;
@@ -390,7 +390,7 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
             _quartetBuf = null;
             if (_zeroBuffersOnDispose)
                 CryptographicOperations.ZeroMemory(q.AsSpan(0, Math.Min(QuartetBufferSize, q.Length)));
-            ArrayPool<byte>.Shared.Return(q);
+            ArrayPool<byte>.Shared.Return(q, clearArray: _zeroBuffersOnDispose);
         }
 
         byte[]? d = _decodedBuf;
@@ -399,7 +399,7 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
             _decodedBuf = null;
             if (_zeroBuffersOnDispose)
                 CryptographicOperations.ZeroMemory(d.AsSpan(0, Math.Min(DecodedBufferSize, d.Length)));
-            ArrayPool<byte>.Shared.Return(d);
+            ArrayPool<byte>.Shared.Return(d, clearArray: _zeroBuffersOnDispose);
         }
 
         _quartetPos = 0;

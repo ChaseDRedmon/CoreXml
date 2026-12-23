@@ -58,10 +58,10 @@ internal static class XmlEscapeScan
         Vector128.Create((byte)255, 0, (byte)'"', 0, 0, 0, (byte)'&', 0, 0, (byte)'\t', (byte)'\n', 0, (byte)'<', (byte)'\r', (byte)'>', 0);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector512<byte> Pack(ref ushort start, nuint offset)
+    private static Vector512<byte> Pack(ReadOnlySpan<ushort> units, int offset)
     {
-        var first = Vector512.LoadUnsafe(ref start, offset);
-        var second = Vector512.LoadUnsafe(ref start, offset + (nuint)Vector512<ushort>.Count);
+        var first = Vector512.Create(units.Slice(offset));
+        var second = Vector512.Create(units.Slice(offset + Vector512<ushort>.Count));
         // Saturation maps out-of-range UTF-16 units to 0 or 255. Neither can match.
         return Avx512BW.PackUnsignedSaturate(first.AsInt16(), second.AsInt16());
     }
@@ -77,17 +77,79 @@ internal static class XmlEscapeScan
         (Vector256.IsHardwareAccelerated && Avx2.IsSupported) ||
         (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported);
 
-    internal static long AttributeExpansion(ReadOnlySpan<char> value) => CountExtraBytes(value);
-    internal static long AttributeExpansion(ReadOnlySpan<byte> value) => CountExtraBytes(value);
-
-    // The JIT specializes the loop for bytes or UTF-16 code units. In the latter
-    // case two loads cover exactly one packed block. Lane order does not affect a sum.
-    private static long CountExtraBytes<T>(ReadOnlySpan<T> value) where T : unmanaged
+    // Two UTF-16 loads cover one packed byte block. Lane order does not affect a sum.
+    internal static long AttributeExpansion(ReadOnlySpan<char> value)
     {
-        bool utf16 = typeof(T) == typeof(char);
-        ref T start = ref MemoryMarshal.GetReference(value);
-        ref byte bytes = ref Unsafe.As<T, byte>(ref start);
-        ref ushort chars = ref Unsafe.As<T, ushort>(ref start);
+        ReadOnlySpan<ushort> units = MemoryMarshal.Cast<char, ushort>(value);
+        int i = 0;
+        long total = 0;
+        if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
+        {
+            if (units.Length >= Vector512<byte>.Count)
+            {
+                var lookupPair = Vector256.Create(AttributeLookupLane, AttributeLookupLane);
+                var table = Vector512.Create(lookupPair, lookupPair);
+                var pair = Vector256.Create(ExtraBytesLane, ExtraBytesLane);
+                var costs = Vector512.Create(pair, pair);
+                var sum = Vector512<ulong>.Zero;
+                for (; i <= units.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
+                {
+                    var block = Pack(units, i);
+                    var matches = Vector512.Equals(block, Avx512BW.Shuffle(table, block));
+                    var extra = matches & Avx512BW.Shuffle(costs, block);
+                    // PSADBW produces a sum per eight bytes in separate 64-bit lanes.
+                    sum += Avx512BW.SumAbsoluteDifferences(extra, Vector512<byte>.Zero).AsUInt64();
+                }
+                total = (long)Vector512.Sum(sum);
+            }
+        }
+        else if (Vector256.IsHardwareAccelerated && Avx2.IsSupported)
+        {
+            if (units.Length >= Vector256<byte>.Count)
+            {
+                var table = Vector256.Create(AttributeLookupLane, AttributeLookupLane);
+                var costs = Vector256.Create(ExtraBytesLane, ExtraBytesLane);
+                var sum = Vector256<ulong>.Zero;
+                for (; i <= units.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
+                {
+                    var block = Avx2.PackUnsignedSaturate(
+                        Vector256.Create(units.Slice(i)).AsInt16(),
+                        Vector256.Create(units.Slice(i + Vector256<ushort>.Count)).AsInt16());
+                    var matches = Vector256.Equals(block, Avx2.Shuffle(table, block));
+                    var extra = matches & Avx2.Shuffle(costs, block);
+                    sum += Avx2.SumAbsoluteDifferences(extra, Vector256<byte>.Zero).AsUInt64();
+                }
+                total = (long)Vector256.Sum(sum);
+            }
+        }
+        else if (Vector128.IsHardwareAccelerated && (Ssse3.IsSupported || AdvSimd.Arm64.IsSupported))
+        {
+            if (units.Length >= Vector128<byte>.Count)
+            {
+                var lookup = AttributeLookupLane;
+                var costs = ExtraBytesLane;
+                var nibbleMask = Vector128.Create((byte)15);
+                for (; i <= units.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
+                {
+                    var block = Vector128.NarrowWithSaturation(
+                        Vector128.Create(units.Slice(i)),
+                        Vector128.Create(units.Slice(i + Vector128<ushort>.Count)));
+                    var indices = block & nibbleMask;
+                    var matches = Vector128.Equals(block, Vector128.Shuffle(lookup, indices));
+                    // At most 16 * 5 extra bytes, so a byte sum is sufficient.
+                    total += Vector128.Sum(matches & Vector128.Shuffle(costs, indices));
+                }
+            }
+        }
+        for (; i < value.Length; i++)
+        {
+            total += ExtraBytesFor(value[i]);
+        }
+        return total;
+    }
+
+    internal static long AttributeExpansion(ReadOnlySpan<byte> value)
+    {
         int i = 0;
         long total = 0;
         if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
@@ -101,7 +163,7 @@ internal static class XmlEscapeScan
                 var sum = Vector512<ulong>.Zero;
                 for (; i <= value.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
                 {
-                    var block = utf16 ? Pack(ref chars, (nuint)i) : Vector512.LoadUnsafe(ref bytes, (nuint)i);
+                    var block = Vector512.Create(value.Slice(i));
                     var matches = Vector512.Equals(block, Avx512BW.Shuffle(table, block));
                     var extra = matches & Avx512BW.Shuffle(costs, block);
                     // PSADBW produces a sum per eight bytes in separate 64-bit lanes.
@@ -119,10 +181,7 @@ internal static class XmlEscapeScan
                 var sum = Vector256<ulong>.Zero;
                 for (; i <= value.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
                 {
-                    var block = utf16
-                        ? Avx2.PackUnsignedSaturate(Vector256.LoadUnsafe(ref chars, (nuint)i).AsInt16(),
-                            Vector256.LoadUnsafe(ref chars, (nuint)(i + Vector256<ushort>.Count)).AsInt16())
-                        : Vector256.LoadUnsafe(ref bytes, (nuint)i);
+                    var block = Vector256.Create(value.Slice(i));
                     var matches = Vector256.Equals(block, Avx2.Shuffle(table, block));
                     var extra = matches & Avx2.Shuffle(costs, block);
                     sum += Avx2.SumAbsoluteDifferences(extra, Vector256<byte>.Zero).AsUInt64();
@@ -139,10 +198,7 @@ internal static class XmlEscapeScan
                 var nibbleMask = Vector128.Create((byte)15);
                 for (; i <= value.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
                 {
-                    var block = utf16
-                        ? Vector128.NarrowWithSaturation(Vector128.LoadUnsafe(ref chars, (nuint)i),
-                            Vector128.LoadUnsafe(ref chars, (nuint)(i + Vector128<ushort>.Count)))
-                        : Vector128.LoadUnsafe(ref bytes, (nuint)i);
+                    var block = Vector128.Create(value.Slice(i));
                     var indices = block & nibbleMask;
                     var matches = Vector128.Equals(block, Vector128.Shuffle(lookup, indices));
                     // At most 16 * 5 extra bytes, so a byte sum is sufficient.
@@ -152,15 +208,17 @@ internal static class XmlEscapeScan
         }
         for (; i < value.Length; i++)
         {
-            int c = utf16 ? Unsafe.Add(ref chars, i) : Unsafe.Add(ref bytes, i);
-            total += c switch
-            {
-                '"' => 5,
-                '&' or '\t' or '\n' or '\r' => 4,
-                '<' or '>' => 3,
-                _ => 0
-            };
+            total += ExtraBytesFor(value[i]);
         }
         return total;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ExtraBytesFor(int c) => c switch
+    {
+        '"' => 5,
+        '&' or '\t' or '\n' or '\r' => 4,
+        '<' or '>' => 3,
+        _ => 0
+    };
 }

@@ -970,7 +970,7 @@ public sealed class GpxReader : IDisposable
                 }
                 byte[] grown = ArrayPool<byte>.Shared.Rent(checked(dest.Length * 2));
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 rented = grown;
                 dest = grown;
             }
@@ -978,7 +978,7 @@ public sealed class GpxReader : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

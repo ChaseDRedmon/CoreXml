@@ -448,7 +448,7 @@ internal static class Saml2XmlScanner
                     if (_arenaUsed > 0)
                         _arena.AsSpan(0, _arenaUsed).CopyTo(next);
                     CryptographicOperations.ZeroMemory(_arena.AsSpan(0, _arenaUsed));
-                    ArrayPool<byte>.Shared.Return(_arena);
+                    ArrayPool<byte>.Shared.Return(_arena, clearArray: true);
                 }
                 _arena = next;
             }
@@ -486,7 +486,7 @@ internal static class Saml2XmlScanner
             {
                 if (_arenaUsed > 0)
                     CryptographicOperations.ZeroMemory(_arena.AsSpan(0, _arenaUsed));
-                ArrayPool<byte>.Shared.Return(_arena);
+                ArrayPool<byte>.Shared.Return(_arena, clearArray: true);
                 _arena = null;
             }
             if (_buckets is not null)
@@ -567,7 +567,7 @@ internal static class Saml2XmlScanner
             finally
             {
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
         ReadOnlySequence<byte> seq = reader.ValueSequence;
@@ -584,8 +584,8 @@ internal static class Saml2XmlScanner
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rawBuf);
-            ArrayPool<byte>.Shared.Return(destBuf);
+            ArrayPool<byte>.Shared.Return(rawBuf, clearArray: true);
+            ArrayPool<byte>.Shared.Return(destBuf, clearArray: true);
         }
     }
 

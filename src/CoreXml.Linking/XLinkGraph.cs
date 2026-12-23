@@ -852,8 +852,8 @@ public sealed class XLinkGraph
                     textCaptures[i].Dispose();
             }
             ArrayPool<ElementFrame>.Shared.Return(frames, clearArray: true);
-            if (rentedUriScratch is not null) ArrayPool<byte>.Shared.Return(rentedUriScratch);
-            if (rentedTextScratch is not null) ArrayPool<byte>.Shared.Return(rentedTextScratch);
+            if (rentedUriScratch is not null) ArrayPool<byte>.Shared.Return(rentedUriScratch, clearArray: true);
+            if (rentedTextScratch is not null) ArrayPool<byte>.Shared.Return(rentedTextScratch, clearArray: true);
         }
 
         return FinalizeGraph(simpleLinks, extendedLinks, allArcs, arcOwners, outgoingByFrom, scannedNodes);
@@ -1191,7 +1191,7 @@ public sealed class XLinkGraph
         int next = buffer is null ? required : Math.Max(buffer.Length * 2, required);
         byte[] grown = ArrayPool<byte>.Shared.Rent(next);
         if (buffer is not null)
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         buffer = grown;
         return grown;
     }

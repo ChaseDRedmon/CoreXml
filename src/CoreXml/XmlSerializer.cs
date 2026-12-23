@@ -58,7 +58,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -481,7 +481,7 @@ public static partial class XmlSerializer
                 using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented); }
+            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
         }
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -491,7 +491,7 @@ public static partial class XmlSerializer
             using var reader = options.CreateReader(stream);
             return (T?)ReadRoot(reader, typeof(T), options);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
     }
 
     /// <summary>Reads a complete document from UTF-8 bytes using the declared type and selected byte-reader profile.</summary>
@@ -514,7 +514,7 @@ public static partial class XmlSerializer
                 using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, returnType, options);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented); }
+            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
         }
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -524,7 +524,7 @@ public static partial class XmlSerializer
             using var reader = options.CreateReader(stream);
             return ReadRoot(reader, returnType, options);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
     }
 
     /// <summary>Reads UTF-8 bytes with explicit options and metadata using the selected byte-reader profile.</summary>
@@ -546,7 +546,7 @@ public static partial class XmlSerializer
                 using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options, typeInfo);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented); }
+            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
         }
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -556,7 +556,7 @@ public static partial class XmlSerializer
             using var reader = options.CreateReader(stream);
             return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
     }
 
     /// <summary>Reads UTF-8 bytes using metadata.Type and explicit options with the selected byte-reader profile.</summary>
@@ -579,7 +579,7 @@ public static partial class XmlSerializer
                 using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, typeInfo.Type, options, typeInfo);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented); }
+            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
         }
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -589,7 +589,7 @@ public static partial class XmlSerializer
             using var reader = options.CreateReader(stream);
             return ReadRoot(reader, typeInfo.Type, options, typeInfo);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
     }
 
     /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>

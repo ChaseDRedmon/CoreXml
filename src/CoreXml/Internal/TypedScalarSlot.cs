@@ -211,57 +211,57 @@ internal abstract class TypedScalarSlot
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsDefaultScalar<TValue>(TValue value) where TValue : struct
     {
-        if (typeof(TValue) == typeof(bool)) return !Unsafe.As<TValue, bool>(ref value);
-        if (typeof(TValue) == typeof(byte)) return Unsafe.As<TValue, byte>(ref value) == 0;
-        if (typeof(TValue) == typeof(sbyte)) return Unsafe.As<TValue, sbyte>(ref value) == 0;
-        if (typeof(TValue) == typeof(short)) return Unsafe.As<TValue, short>(ref value) == 0;
-        if (typeof(TValue) == typeof(ushort)) return Unsafe.As<TValue, ushort>(ref value) == 0;
-        if (typeof(TValue) == typeof(int)) return Unsafe.As<TValue, int>(ref value) == 0;
-        if (typeof(TValue) == typeof(uint)) return Unsafe.As<TValue, uint>(ref value) == 0;
-        if (typeof(TValue) == typeof(long)) return Unsafe.As<TValue, long>(ref value) == 0;
-        if (typeof(TValue) == typeof(ulong)) return Unsafe.As<TValue, ulong>(ref value) == 0;
-        if (typeof(TValue) == typeof(float)) return Unsafe.As<TValue, float>(ref value) == 0f;
-        if (typeof(TValue) == typeof(double)) return Unsafe.As<TValue, double>(ref value) == 0d;
-        if (typeof(TValue) == typeof(decimal)) return Unsafe.As<TValue, decimal>(ref value) == 0m;
-        if (typeof(TValue) == typeof(Guid)) return Unsafe.As<TValue, Guid>(ref value) == Guid.Empty;
-        if (typeof(TValue) == typeof(DateTime)) return Unsafe.As<TValue, DateTime>(ref value) == default;
-        if (typeof(TValue) == typeof(DateTimeOffset)) return Unsafe.As<TValue, DateTimeOffset>(ref value) == default;
-        if (typeof(TValue) == typeof(TimeSpan)) return Unsafe.As<TValue, TimeSpan>(ref value) == TimeSpan.Zero;
-        if (typeof(TValue) == typeof(char)) return Unsafe.As<TValue, char>(ref value) == '\0';
-        if (typeof(TValue) == typeof(Half)) return Unsafe.As<TValue, Half>(ref value) == default(Half);
-        if (typeof(TValue) == typeof(Int128)) return Unsafe.As<TValue, Int128>(ref value) == Int128.Zero;
-        if (typeof(TValue) == typeof(UInt128)) return Unsafe.As<TValue, UInt128>(ref value) == UInt128.Zero;
-        if (typeof(TValue) == typeof(DateOnly)) return Unsafe.As<TValue, DateOnly>(ref value) == default;
-        if (typeof(TValue) == typeof(TimeOnly)) return Unsafe.As<TValue, TimeOnly>(ref value) == default;
-        if (typeof(TValue) == typeof(XmlHexBinary)) return Unsafe.As<TValue, XmlHexBinary>(ref value).Bytes.IsEmpty;
+        if (typeof(TValue) == typeof(bool)) return !(bool)(object)value;
+        if (typeof(TValue) == typeof(byte)) return (byte)(object)value == 0;
+        if (typeof(TValue) == typeof(sbyte)) return (sbyte)(object)value == 0;
+        if (typeof(TValue) == typeof(short)) return (short)(object)value == 0;
+        if (typeof(TValue) == typeof(ushort)) return (ushort)(object)value == 0;
+        if (typeof(TValue) == typeof(int)) return (int)(object)value == 0;
+        if (typeof(TValue) == typeof(uint)) return (uint)(object)value == 0;
+        if (typeof(TValue) == typeof(long)) return (long)(object)value == 0;
+        if (typeof(TValue) == typeof(ulong)) return (ulong)(object)value == 0;
+        if (typeof(TValue) == typeof(float)) return (float)(object)value == 0f;
+        if (typeof(TValue) == typeof(double)) return (double)(object)value == 0d;
+        if (typeof(TValue) == typeof(decimal)) return (decimal)(object)value == 0m;
+        if (typeof(TValue) == typeof(Guid)) return (Guid)(object)value == Guid.Empty;
+        if (typeof(TValue) == typeof(DateTime)) return (DateTime)(object)value == default;
+        if (typeof(TValue) == typeof(DateTimeOffset)) return (DateTimeOffset)(object)value == default;
+        if (typeof(TValue) == typeof(TimeSpan)) return (TimeSpan)(object)value == TimeSpan.Zero;
+        if (typeof(TValue) == typeof(char)) return (char)(object)value == '\0';
+        if (typeof(TValue) == typeof(Half)) return (Half)(object)value == default(Half);
+        if (typeof(TValue) == typeof(Int128)) return (Int128)(object)value == Int128.Zero;
+        if (typeof(TValue) == typeof(UInt128)) return (UInt128)(object)value == UInt128.Zero;
+        if (typeof(TValue) == typeof(DateOnly)) return (DateOnly)(object)value == default;
+        if (typeof(TValue) == typeof(TimeOnly)) return (TimeOnly)(object)value == default;
+        if (typeof(TValue) == typeof(XmlHexBinary)) return ((XmlHexBinary)(object)value).Bytes.IsEmpty;
         return EqualityComparer<TValue>.Default.Equals(value, default);
     }
 
     internal static void WriteScalarUtf8ToBuffer<TValue>(ref FastUtf8Buffer sb, TValue value) where TValue : struct
     {
-        if (typeof(TValue) == typeof(bool)) sb.Write(Unsafe.As<TValue, bool>(ref value) ? "true"u8 : "false"u8);
-        else if (typeof(TValue) == typeof(byte)) sb.WriteFormat(Unsafe.As<TValue, byte>(ref value));
-        else if (typeof(TValue) == typeof(sbyte)) sb.WriteFormat(Unsafe.As<TValue, sbyte>(ref value));
-        else if (typeof(TValue) == typeof(short)) sb.WriteFormat(Unsafe.As<TValue, short>(ref value));
-        else if (typeof(TValue) == typeof(ushort)) sb.WriteFormat(Unsafe.As<TValue, ushort>(ref value));
-        else if (typeof(TValue) == typeof(int)) sb.WriteFormat(Unsafe.As<TValue, int>(ref value));
-        else if (typeof(TValue) == typeof(uint)) sb.WriteFormat(Unsafe.As<TValue, uint>(ref value));
-        else if (typeof(TValue) == typeof(long)) sb.WriteFormat(Unsafe.As<TValue, long>(ref value));
-        else if (typeof(TValue) == typeof(ulong)) sb.WriteFormat(Unsafe.As<TValue, ulong>(ref value));
-        else if (typeof(TValue) == typeof(float)) sb.WriteFormat(Unsafe.As<TValue, float>(ref value));
-        else if (typeof(TValue) == typeof(double)) sb.WriteFormat(Unsafe.As<TValue, double>(ref value));
-        else if (typeof(TValue) == typeof(decimal)) sb.WriteFormat(Unsafe.As<TValue, decimal>(ref value));
-        else if (typeof(TValue) == typeof(Guid)) sb.WriteFormat(Unsafe.As<TValue, Guid>(ref value));
-        else if (typeof(TValue) == typeof(DateTime)) sb.WriteFormat(Unsafe.As<TValue, DateTime>(ref value));
-        else if (typeof(TValue) == typeof(DateTimeOffset)) sb.WriteFormat(Unsafe.As<TValue, DateTimeOffset>(ref value));
-        else if (typeof(TValue) == typeof(TimeSpan)) sb.WriteFormat(Unsafe.As<TValue, TimeSpan>(ref value));
-        else if (typeof(TValue) == typeof(char)) sb.WriteFormat(Unsafe.As<TValue, char>(ref value));
-        else if (typeof(TValue) == typeof(Half)) sb.WriteFormat(Unsafe.As<TValue, Half>(ref value));
-        else if (typeof(TValue) == typeof(Int128)) sb.WriteFormat(Unsafe.As<TValue, Int128>(ref value));
-        else if (typeof(TValue) == typeof(UInt128)) sb.WriteFormat(Unsafe.As<TValue, UInt128>(ref value));
-        else if (typeof(TValue) == typeof(DateOnly)) sb.WriteFormat(Unsafe.As<TValue, DateOnly>(ref value));
-        else if (typeof(TValue) == typeof(TimeOnly)) sb.WriteFormat(Unsafe.As<TValue, TimeOnly>(ref value));
-        else if (typeof(TValue) == typeof(XmlHexBinary)) sb.WriteHex(Unsafe.As<TValue, XmlHexBinary>(ref value).Bytes);
+        if (typeof(TValue) == typeof(bool)) sb.Write((bool)(object)value ? "true"u8 : "false"u8);
+        else if (typeof(TValue) == typeof(byte)) sb.WriteFormat((byte)(object)value);
+        else if (typeof(TValue) == typeof(sbyte)) sb.WriteFormat((sbyte)(object)value);
+        else if (typeof(TValue) == typeof(short)) sb.WriteFormat((short)(object)value);
+        else if (typeof(TValue) == typeof(ushort)) sb.WriteFormat((ushort)(object)value);
+        else if (typeof(TValue) == typeof(int)) sb.WriteFormat((int)(object)value);
+        else if (typeof(TValue) == typeof(uint)) sb.WriteFormat((uint)(object)value);
+        else if (typeof(TValue) == typeof(long)) sb.WriteFormat((long)(object)value);
+        else if (typeof(TValue) == typeof(ulong)) sb.WriteFormat((ulong)(object)value);
+        else if (typeof(TValue) == typeof(float)) sb.WriteFormat((float)(object)value);
+        else if (typeof(TValue) == typeof(double)) sb.WriteFormat((double)(object)value);
+        else if (typeof(TValue) == typeof(decimal)) sb.WriteFormat((decimal)(object)value);
+        else if (typeof(TValue) == typeof(Guid)) sb.WriteFormat((Guid)(object)value);
+        else if (typeof(TValue) == typeof(DateTime)) sb.WriteFormat((DateTime)(object)value);
+        else if (typeof(TValue) == typeof(DateTimeOffset)) sb.WriteFormat((DateTimeOffset)(object)value);
+        else if (typeof(TValue) == typeof(TimeSpan)) sb.WriteFormat((TimeSpan)(object)value);
+        else if (typeof(TValue) == typeof(char)) sb.WriteFormat((char)(object)value);
+        else if (typeof(TValue) == typeof(Half)) sb.WriteFormat((Half)(object)value);
+        else if (typeof(TValue) == typeof(Int128)) sb.WriteFormat((Int128)(object)value);
+        else if (typeof(TValue) == typeof(UInt128)) sb.WriteFormat((UInt128)(object)value);
+        else if (typeof(TValue) == typeof(DateOnly)) sb.WriteFormat((DateOnly)(object)value);
+        else if (typeof(TValue) == typeof(TimeOnly)) sb.WriteFormat((TimeOnly)(object)value);
+        else if (typeof(TValue) == typeof(XmlHexBinary)) sb.WriteHex(((XmlHexBinary)(object)value).Bytes);
         else if (typeof(TValue).IsEnum) Scalar.WriteAllEnumUtf8(ref sb, value);
     }
 
@@ -269,21 +269,21 @@ internal abstract class TypedScalarSlot
     {
         if (typeof(TValue) == typeof(bool))
         {
-            ReadOnlySpan<byte> literal = Unsafe.As<TValue, bool>(ref value) ? "true"u8 : "false"u8;
+            ReadOnlySpan<byte> literal = (bool)(object)value ? "true"u8 : "false"u8;
             literal.CopyTo(dst);
             return literal.Length;
         }
-        if (typeof(TValue) == typeof(byte)) { Utf8Formatter.TryFormat(Unsafe.As<TValue, byte>(ref value), dst, out int w); return w; }
-        if (typeof(TValue) == typeof(sbyte)) { Utf8Formatter.TryFormat(Unsafe.As<TValue, sbyte>(ref value), dst, out int w); return w; }
-        if (typeof(TValue) == typeof(short)) { Utf8Formatter.TryFormat(Unsafe.As<TValue, short>(ref value), dst, out int w); return w; }
-        if (typeof(TValue) == typeof(ushort)) { Utf8Formatter.TryFormat(Unsafe.As<TValue, ushort>(ref value), dst, out int w); return w; }
-        if (typeof(TValue) == typeof(int)) { Utf8Formatter.TryFormat(Unsafe.As<TValue, int>(ref value), dst, out int w); return w; }
-        if (typeof(TValue) == typeof(uint)) { Utf8Formatter.TryFormat(Unsafe.As<TValue, uint>(ref value), dst, out int w); return w; }
-        if (typeof(TValue) == typeof(long)) { Utf8Formatter.TryFormat(Unsafe.As<TValue, long>(ref value), dst, out int w); return w; }
-        if (typeof(TValue) == typeof(ulong)) { Utf8Formatter.TryFormat(Unsafe.As<TValue, ulong>(ref value), dst, out int w); return w; }
+        if (typeof(TValue) == typeof(byte)) { Utf8Formatter.TryFormat((byte)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(sbyte)) { Utf8Formatter.TryFormat((sbyte)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(short)) { Utf8Formatter.TryFormat((short)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(ushort)) { Utf8Formatter.TryFormat((ushort)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(int)) { Utf8Formatter.TryFormat((int)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(uint)) { Utf8Formatter.TryFormat((uint)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(long)) { Utf8Formatter.TryFormat((long)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(ulong)) { Utf8Formatter.TryFormat((ulong)(object)value, dst, out int w); return w; }
         if (typeof(TValue) == typeof(float))
         {
-            float f = Unsafe.As<TValue, float>(ref value);
+            float f = (float)(object)value;
             if (float.IsNegativeInfinity(f)) { "-INF"u8.CopyTo(dst); return 4; }
             if (float.IsPositiveInfinity(f)) { "INF"u8.CopyTo(dst); return 3; }
             if (f == 0 && float.IsNegative(f)) { "-0"u8.CopyTo(dst); return 2; }
@@ -292,7 +292,7 @@ internal abstract class TypedScalarSlot
         }
         if (typeof(TValue) == typeof(double))
         {
-            double d = Unsafe.As<TValue, double>(ref value);
+            double d = (double)(object)value;
             if (double.IsNegativeInfinity(d)) { "-INF"u8.CopyTo(dst); return 4; }
             if (double.IsPositiveInfinity(d)) { "INF"u8.CopyTo(dst); return 3; }
             if (d == 0 && double.IsNegative(d)) { "-0"u8.CopyTo(dst); return 2; }
@@ -301,27 +301,27 @@ internal abstract class TypedScalarSlot
         }
         if (typeof(TValue) == typeof(decimal))
         {
-            Unsafe.As<TValue, decimal>(ref value).TryFormat(dst, out int w, default, NumberFormatInfo.InvariantInfo);
+            ((decimal)(object)value).TryFormat(dst, out int w, default, NumberFormatInfo.InvariantInfo);
             return w;
         }
-        if (typeof(TValue) == typeof(Guid)) { Utf8Formatter.TryFormat(Unsafe.As<TValue, Guid>(ref value), dst, out int w); return w; }
-        if (typeof(TValue) == typeof(DateTime)) return FastUtf8Buffer.FormatDateTime(dst, Unsafe.As<TValue, DateTime>(ref value));
-        if (typeof(TValue) == typeof(DateTimeOffset)) return FastUtf8Buffer.FormatDateTimeOffset(dst, Unsafe.As<TValue, DateTimeOffset>(ref value));
-        if (typeof(TValue) == typeof(TimeSpan)) return FastUtf8Buffer.FormatTimeSpan(dst, Unsafe.As<TValue, TimeSpan>(ref value));
-        if (typeof(TValue) == typeof(char)) { Utf8Formatter.TryFormat((ushort)Unsafe.As<TValue, char>(ref value), dst, out int w); return w; }
+        if (typeof(TValue) == typeof(Guid)) { Utf8Formatter.TryFormat((Guid)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(DateTime)) return FastUtf8Buffer.FormatDateTime(dst, (DateTime)(object)value);
+        if (typeof(TValue) == typeof(DateTimeOffset)) return FastUtf8Buffer.FormatDateTimeOffset(dst, (DateTimeOffset)(object)value);
+        if (typeof(TValue) == typeof(TimeSpan)) return FastUtf8Buffer.FormatTimeSpan(dst, (TimeSpan)(object)value);
+        if (typeof(TValue) == typeof(char)) { Utf8Formatter.TryFormat((ushort)(char)(object)value, dst, out int w); return w; }
         if (typeof(TValue) == typeof(Half))
         {
-            Half h = Unsafe.As<TValue, Half>(ref value);
+            Half h = (Half)(object)value;
             if (Half.IsNegativeInfinity(h)) { "-INF"u8.CopyTo(dst); return 4; }
             if (Half.IsPositiveInfinity(h)) { "INF"u8.CopyTo(dst); return 3; }
             if (h == default(Half) && Half.IsNegative(h)) { "-0"u8.CopyTo(dst); return 2; }
             h.TryFormat(dst, out int w, "R", NumberFormatInfo.InvariantInfo);
             return w;
         }
-        if (typeof(TValue) == typeof(Int128)) { Unsafe.As<TValue, Int128>(ref value).TryFormat(dst, out int w, default, NumberFormatInfo.InvariantInfo); return w; }
-        if (typeof(TValue) == typeof(UInt128)) { Unsafe.As<TValue, UInt128>(ref value).TryFormat(dst, out int w, default, NumberFormatInfo.InvariantInfo); return w; }
-        if (typeof(TValue) == typeof(DateOnly)) { Unsafe.As<TValue, DateOnly>(ref value).TryFormat(dst, out int w, "yyyy-MM-dd", CultureInfo.InvariantCulture); return w; }
-        if (typeof(TValue) == typeof(TimeOnly)) return FastUtf8Buffer.FormatTimeOnly(dst, Unsafe.As<TValue, TimeOnly>(ref value));
+        if (typeof(TValue) == typeof(Int128)) { ((Int128)(object)value).TryFormat(dst, out int w, default, NumberFormatInfo.InvariantInfo); return w; }
+        if (typeof(TValue) == typeof(UInt128)) { ((UInt128)(object)value).TryFormat(dst, out int w, default, NumberFormatInfo.InvariantInfo); return w; }
+        if (typeof(TValue) == typeof(DateOnly)) { ((DateOnly)(object)value).TryFormat(dst, out int w, "yyyy-MM-dd", CultureInfo.InvariantCulture); return w; }
+        if (typeof(TValue) == typeof(TimeOnly)) return FastUtf8Buffer.FormatTimeOnly(dst, (TimeOnly)(object)value);
         return -1;
     }
 
@@ -353,10 +353,10 @@ internal abstract class TypedScalarSlot
             }
         }
 
-        if (typeof(TValue) == typeof(int)) { writer.WriteValue(Unsafe.As<TValue, int>(ref value)); return; }
-        if (typeof(TValue) == typeof(long)) { writer.WriteValue(Unsafe.As<TValue, long>(ref value)); return; }
-        if (typeof(TValue) == typeof(bool)) { writer.WriteValue(Unsafe.As<TValue, bool>(ref value)); return; }
-        if (typeof(TValue) == typeof(decimal)) { writer.WriteValue(Unsafe.As<TValue, decimal>(ref value)); return; }
+        if (typeof(TValue) == typeof(int)) { writer.WriteValue((int)(object)value); return; }
+        if (typeof(TValue) == typeof(long)) { writer.WriteValue((long)(object)value); return; }
+        if (typeof(TValue) == typeof(bool)) { writer.WriteValue((bool)(object)value); return; }
+        if (typeof(TValue) == typeof(decimal)) { writer.WriteValue((decimal)(object)value); return; }
 
         StackBuffer128<byte> sbInitStorage = default;
         Span<byte> sbInit = sbInitStorage.AsSpan();
@@ -377,7 +377,7 @@ internal abstract class TypedScalarSlot
     {
         if (typeof(TValue) == typeof(bool))
         {
-            writer.WriteAttributeString(prop.Name, prop.NamespaceUri, Unsafe.As<TValue, bool>(ref value) ? "true" : "false");
+            writer.WriteAttributeString(prop.Name, prop.NamespaceUri, (bool)(object)value ? "true" : "false");
             return;
         }
         if (typeof(TValue).IsEnum)
@@ -415,28 +415,28 @@ internal abstract class TypedScalarSlot
 
     internal static bool TryParseScalarUtf8<TValue>(ReadOnlySpan<byte> trimmed, out TValue value) where TValue : struct
     {
-        if (typeof(TValue) == typeof(bool)) { bool ok = XmlScalar.TryParseBoolean(trimmed, out bool v); value = Unsafe.As<bool, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(byte)) { byte v = 0; bool ok = !trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out v, out int c) && c == trimmed.Length; value = Unsafe.As<byte, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(sbyte)) { bool ok = Utf8Parser.TryParse(trimmed, out sbyte v, out int c) && c == trimmed.Length; value = Unsafe.As<sbyte, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(short)) { bool ok = Utf8Parser.TryParse(trimmed, out short v, out int c) && c == trimmed.Length; value = Unsafe.As<short, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(ushort)) { ushort v = 0; bool ok = !trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out v, out int c) && c == trimmed.Length; value = Unsafe.As<ushort, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(int)) { bool ok = Utf8Parser.TryParse(trimmed, out int v, out int c) && c == trimmed.Length; value = Unsafe.As<int, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(uint)) { uint v = 0; bool ok = !trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out v, out int c) && c == trimmed.Length; value = Unsafe.As<uint, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(long)) { bool ok = Utf8Parser.TryParse(trimmed, out long v, out int c) && c == trimmed.Length; value = Unsafe.As<long, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(ulong)) { ulong v = 0; bool ok = !trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out v, out int c) && c == trimmed.Length; value = Unsafe.As<ulong, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(float)) { bool ok = XmlScalar.TryParseSingle(trimmed, out float v); value = Unsafe.As<float, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(double)) { bool ok = XmlScalar.TryParseDouble(trimmed, out double v); value = Unsafe.As<double, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(decimal)) { bool ok = XmlScalar.TryParseDecimal(trimmed, out decimal v); value = Unsafe.As<decimal, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(DateTime)) { bool ok = ScalarCalendar.TryParseDateTimeUtf8(trimmed, out DateTime v); value = Unsafe.As<DateTime, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(DateTimeOffset)) { bool ok = ScalarCalendar.TryParseDateTimeOffsetUtf8(trimmed, out DateTimeOffset v); value = Unsafe.As<DateTimeOffset, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(TimeSpan)) { bool ok = ScalarDuration.TryParseUtf8(trimmed, out TimeSpan v); value = Unsafe.As<TimeSpan, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(DateOnly)) { bool ok = XmlScalar.TryParseDateOnly(trimmed, out DateOnly v); value = Unsafe.As<DateOnly, TValue>(ref v); return ok; }
-        if (typeof(TValue) == typeof(TimeOnly)) { bool ok = ScalarCalendar.TryParseTimeOnlyUtf8(trimmed, out TimeOnly v); value = Unsafe.As<TimeOnly, TValue>(ref v); return ok; }
+        if (typeof(TValue) == typeof(bool)) { bool ok = XmlScalar.TryParseBoolean(trimmed, out bool v); value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(byte)) { byte v = 0; bool ok = !trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out v, out int c) && c == trimmed.Length; value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(sbyte)) { bool ok = Utf8Parser.TryParse(trimmed, out sbyte v, out int c) && c == trimmed.Length; value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(short)) { bool ok = Utf8Parser.TryParse(trimmed, out short v, out int c) && c == trimmed.Length; value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(ushort)) { ushort v = 0; bool ok = !trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out v, out int c) && c == trimmed.Length; value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(int)) { bool ok = Utf8Parser.TryParse(trimmed, out int v, out int c) && c == trimmed.Length; value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(uint)) { uint v = 0; bool ok = !trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out v, out int c) && c == trimmed.Length; value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(long)) { bool ok = Utf8Parser.TryParse(trimmed, out long v, out int c) && c == trimmed.Length; value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(ulong)) { ulong v = 0; bool ok = !trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out v, out int c) && c == trimmed.Length; value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(float)) { bool ok = XmlScalar.TryParseSingle(trimmed, out float v); value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(double)) { bool ok = XmlScalar.TryParseDouble(trimmed, out double v); value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(decimal)) { bool ok = XmlScalar.TryParseDecimal(trimmed, out decimal v); value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(DateTime)) { bool ok = ScalarCalendar.TryParseDateTimeUtf8(trimmed, out DateTime v); value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(DateTimeOffset)) { bool ok = ScalarCalendar.TryParseDateTimeOffsetUtf8(trimmed, out DateTimeOffset v); value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(TimeSpan)) { bool ok = ScalarDuration.TryParseUtf8(trimmed, out TimeSpan v); value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(DateOnly)) { bool ok = XmlScalar.TryParseDateOnly(trimmed, out DateOnly v); value = (TValue)(object)v; return ok; }
+        if (typeof(TValue) == typeof(TimeOnly)) { bool ok = ScalarCalendar.TryParseTimeOnlyUtf8(trimmed, out TimeOnly v); value = (TValue)(object)v; return ok; }
         if (typeof(TValue) == typeof(Half))
         {
             if (!trimmed.Contains((byte)0) && FastXmlReader.TryParseHalfUtf8(trimmed, out Half v))
             {
-                value = Unsafe.As<Half, TValue>(ref v);
+                value = (TValue)(object)v;
                 return true;
             }
             value = default;
@@ -446,7 +446,7 @@ internal abstract class TypedScalarSlot
         {
             if (!trimmed.Contains((byte)0) && Int128.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out Int128 v))
             {
-                value = Unsafe.As<Int128, TValue>(ref v);
+                value = (TValue)(object)v;
                 return true;
             }
             value = default;
@@ -456,7 +456,7 @@ internal abstract class TypedScalarSlot
         {
             if (!trimmed.Contains((byte)0) && UInt128.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out UInt128 v))
             {
-                value = Unsafe.As<UInt128, TValue>(ref v);
+                value = (TValue)(object)v;
                 return true;
             }
             value = default;
@@ -466,8 +466,7 @@ internal abstract class TypedScalarSlot
         {
             if (FastXmlReader.TryDecodeHexUtf8(trimmed, out byte[] bytes))
             {
-                XmlHexBinary hb = new(bytes);
-                value = Unsafe.As<XmlHexBinary, TValue>(ref hb);
+                value = (TValue)(object)new XmlHexBinary(bytes);
                 return true;
             }
             value = default;
@@ -477,8 +476,7 @@ internal abstract class TypedScalarSlot
         {
             if (!trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out ushort us, out int c) && c == trimmed.Length)
             {
-                char ch = (char)us;
-                value = Unsafe.As<char, TValue>(ref ch);
+                value = (TValue)(object)(char)us;
                 return true;
             }
             value = default;
@@ -492,12 +490,12 @@ internal abstract class TypedScalarSlot
         {
             if (Utf8Parser.TryParse(trimmed, out Guid g, out int c) && c == trimmed.Length)
             {
-                value = Unsafe.As<Guid, TValue>(ref g);
+                value = (TValue)(object)g;
                 return true;
             }
             if (trimmed.Length == 32 && Utf8Parser.TryParse(trimmed, out g, out c, 'N') && c == trimmed.Length)
             {
-                value = Unsafe.As<Guid, TValue>(ref g);
+                value = (TValue)(object)g;
                 return true;
             }
         }
@@ -512,29 +510,29 @@ internal abstract class TypedScalarSlot
     [UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "TypedScalarSlot and fast string-dictionary slots are only bound when RuntimeFeature.IsDynamicCodeSupported is true, and enum contracts are pre-cached during eligibility inspection.")]
     internal static TValue ParseScalarString<TValue>(string text) where TValue : struct
     {
-        if (typeof(TValue) == typeof(bool)) { bool v = Scalar.ParseBoolean(text); return Unsafe.As<bool, TValue>(ref v); }
-        if (typeof(TValue) == typeof(byte)) { byte v = byte.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo); return Unsafe.As<byte, TValue>(ref v); }
-        if (typeof(TValue) == typeof(sbyte)) { sbyte v = sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo); return Unsafe.As<sbyte, TValue>(ref v); }
-        if (typeof(TValue) == typeof(short)) { short v = short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo); return Unsafe.As<short, TValue>(ref v); }
-        if (typeof(TValue) == typeof(ushort)) { ushort v = ushort.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo); return Unsafe.As<ushort, TValue>(ref v); }
-        if (typeof(TValue) == typeof(int)) { int v = int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo); return Unsafe.As<int, TValue>(ref v); }
-        if (typeof(TValue) == typeof(uint)) { uint v = uint.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo); return Unsafe.As<uint, TValue>(ref v); }
-        if (typeof(TValue) == typeof(long)) { long v = long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo); return Unsafe.As<long, TValue>(ref v); }
-        if (typeof(TValue) == typeof(ulong)) { ulong v = ulong.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo); return Unsafe.As<ulong, TValue>(ref v); }
-        if (typeof(TValue) == typeof(float)) { float v = Scalar.ParseSingle(text); return Unsafe.As<float, TValue>(ref v); }
-        if (typeof(TValue) == typeof(double)) { double v = Scalar.ParseDouble(text); return Unsafe.As<double, TValue>(ref v); }
-        if (typeof(TValue) == typeof(decimal)) { decimal v = decimal.Parse(text, DecimalStyles, NumberFormatInfo.InvariantInfo); return Unsafe.As<decimal, TValue>(ref v); }
-        if (typeof(TValue) == typeof(Guid)) { Guid v = new(text); return Unsafe.As<Guid, TValue>(ref v); }
-        if (typeof(TValue) == typeof(DateTime)) { DateTime v = ScalarCalendar.ParseDateTime(text); return Unsafe.As<DateTime, TValue>(ref v); }
-        if (typeof(TValue) == typeof(DateTimeOffset)) { DateTimeOffset v = ScalarCalendar.ParseDateTimeOffset(text); return Unsafe.As<DateTimeOffset, TValue>(ref v); }
-        if (typeof(TValue) == typeof(TimeSpan)) { TimeSpan v = ScalarDuration.Parse(text); return Unsafe.As<TimeSpan, TValue>(ref v); }
-        if (typeof(TValue) == typeof(char)) { char v = (char)ushort.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo); return Unsafe.As<char, TValue>(ref v); }
-        if (typeof(TValue) == typeof(Half)) { Half v = Scalar.ParseHalf(text); return Unsafe.As<Half, TValue>(ref v); }
-        if (typeof(TValue) == typeof(Int128)) { Int128 v = Scalar.Parse<Int128>(text); return Unsafe.As<Int128, TValue>(ref v); }
-        if (typeof(TValue) == typeof(UInt128)) { UInt128 v = Scalar.Parse<UInt128>(text); return Unsafe.As<UInt128, TValue>(ref v); }
-        if (typeof(TValue) == typeof(DateOnly)) { DateOnly v = DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture); return Unsafe.As<DateOnly, TValue>(ref v); }
-        if (typeof(TValue) == typeof(TimeOnly)) { TimeOnly v = ScalarCalendar.ParseTimeOnly(text); return Unsafe.As<TimeOnly, TValue>(ref v); }
-        if (typeof(TValue) == typeof(XmlHexBinary)) { XmlHexBinary v = Scalar.Parse<XmlHexBinary>(text); return Unsafe.As<XmlHexBinary, TValue>(ref v); }
+        if (typeof(TValue) == typeof(bool)) return (TValue)(object)Scalar.ParseBoolean(text);
+        if (typeof(TValue) == typeof(byte)) return (TValue)(object)byte.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(sbyte)) return (TValue)(object)sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(short)) return (TValue)(object)short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(ushort)) return (TValue)(object)ushort.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(int)) return (TValue)(object)int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(uint)) return (TValue)(object)uint.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(long)) return (TValue)(object)long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(ulong)) return (TValue)(object)ulong.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(float)) return (TValue)(object)Scalar.ParseSingle(text);
+        if (typeof(TValue) == typeof(double)) return (TValue)(object)Scalar.ParseDouble(text);
+        if (typeof(TValue) == typeof(decimal)) return (TValue)(object)decimal.Parse(text, DecimalStyles, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(Guid)) return (TValue)(object)new Guid(text);
+        if (typeof(TValue) == typeof(DateTime)) return (TValue)(object)ScalarCalendar.ParseDateTime(text);
+        if (typeof(TValue) == typeof(DateTimeOffset)) return (TValue)(object)ScalarCalendar.ParseDateTimeOffset(text);
+        if (typeof(TValue) == typeof(TimeSpan)) return (TValue)(object)ScalarDuration.Parse(text);
+        if (typeof(TValue) == typeof(char)) return (TValue)(object)(char)ushort.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(Half)) return (TValue)(object)Scalar.ParseHalf(text);
+        if (typeof(TValue) == typeof(Int128)) return (TValue)(object)Scalar.Parse<Int128>(text);
+        if (typeof(TValue) == typeof(UInt128)) return (TValue)(object)Scalar.Parse<UInt128>(text);
+        if (typeof(TValue) == typeof(DateOnly)) return (TValue)(object)DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (typeof(TValue) == typeof(TimeOnly)) return (TValue)(object)ScalarCalendar.ParseTimeOnly(text);
+        if (typeof(TValue) == typeof(XmlHexBinary)) return (TValue)(object)Scalar.Parse<XmlHexBinary>(text);
         if (typeof(TValue).IsEnum) { return Scalar.Parse<TValue>(text); }
         ThrowHelper.ThrowNotAScalarXmlValue(typeof(TValue));
         return default;

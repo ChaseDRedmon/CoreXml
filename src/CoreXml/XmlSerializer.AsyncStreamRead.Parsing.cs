@@ -155,7 +155,7 @@ public static partial class XmlSerializer
                 {
                     if (_outLen > 0) _outBuf.AsSpan(0, _outLen).CopyTo(next);
                     CryptographicOperations.ZeroMemory(_outBuf);
-                    ArrayPool<byte>.Shared.Return(_outBuf);
+                    ArrayPool<byte>.Shared.Return(_outBuf, clearArray: true);
                 }
                 _outBuf = next;
             }
@@ -165,7 +165,7 @@ public static partial class XmlSerializer
                 if (_outBuf is not null)
                 {
                     CryptographicOperations.ZeroMemory(_outBuf);
-                    ArrayPool<byte>.Shared.Return(_outBuf);
+                    ArrayPool<byte>.Shared.Return(_outBuf, clearArray: true);
                     _outBuf = null;
                 }
                 _outLen = 0;

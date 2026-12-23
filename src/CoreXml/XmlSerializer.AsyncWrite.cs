@@ -315,7 +315,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            if (scalarScratch is not null) ArrayPool<byte>.Shared.Return(scalarScratch);
+            if (scalarScratch is not null) ArrayPool<byte>.Shared.Return(scalarScratch, clearArray: true);
             stage?.Dispose();
         }
         // Never Close/Dispose: success completes explicitly; failure has no cleanup tail.

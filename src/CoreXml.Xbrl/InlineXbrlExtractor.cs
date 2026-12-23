@@ -337,7 +337,7 @@ public static class InlineXbrlExtractor
         if (escapeMarkup)
         {
             // Collect serialized inner markup fragment (omitting any ix:exclude subtrees).
-            using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: false, maxBytes: limits.MaxDocumentBytes);
+            using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true, maxBytes: limits.MaxDocumentBytes);
             var writerOptions = new XmlWriterOptions
             {
                 FragmentMode = true,

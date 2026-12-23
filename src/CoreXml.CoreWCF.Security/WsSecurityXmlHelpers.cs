@@ -337,7 +337,7 @@ internal static class WsSecurityXmlHelpers
             if (rentedBytes is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, tsSpan.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes);
+                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
             }
             else
             {
@@ -514,7 +514,7 @@ internal static class WsSecurityXmlHelpers
             if (rentedBytes is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, bytes.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes);
+                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
             }
             else
             {

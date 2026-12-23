@@ -303,7 +303,7 @@ public static partial class XmlSerializer
                 }
                 return ReadRootCore(byteReader, returnType, options, rootInfo: null, rootOverride: rootOverride);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented); }
+            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
         }
 
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
@@ -320,7 +320,7 @@ public static partial class XmlSerializer
             }
             return ReadRootCore(reader, returnType, options, rootInfo: null, rootOverride: rootOverride);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
     }
 
     /// <summary>

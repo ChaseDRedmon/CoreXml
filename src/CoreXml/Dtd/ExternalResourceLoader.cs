@@ -145,7 +145,7 @@ internal sealed class ExternalResourceLoader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk);
+            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
     }
 

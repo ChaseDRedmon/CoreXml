@@ -819,7 +819,7 @@ CoreXml.Utf8XmlStreamBuffer.IsEndOfStream.get -> bool
 CoreXml.Utf8XmlStreamBuffer.MaxBufferBytes.get -> int
 CoreXml.Utf8XmlStreamBuffer.TryFill() -> bool
 CoreXml.Utf8XmlStreamBuffer.TryFill(int minBytes) -> bool
-CoreXml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.IO.Stream! stream, int initialBufferSize = 65536, int maxBufferBytes = 16777216, bool leaveOpen = true, bool zeroBuffersOnDispose = false) -> void
+CoreXml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.IO.Stream! stream, int initialBufferSize = 65536, int maxBufferBytes = 16777216, bool leaveOpen = true, bool zeroBuffersOnDispose = true) -> void
 CoreXml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.ReadOnlyMemory<byte> memory) -> void
 CoreXml.Utf8XmlStreamBuffer.ZeroBuffersOnDispose.get -> bool
 CoreXml.Utf8XmlStreamWriter
@@ -2589,7 +2589,7 @@ CoreXml.Utf8XmlBase64Decoder.Dispose() -> void
 CoreXml.Utf8XmlBase64Decoder.IsCompleted.get -> bool
 CoreXml.Utf8XmlBase64Decoder.MaxDecodedBytes.get -> long
 CoreXml.Utf8XmlBase64Decoder.Reset(long? maxDecodedBytes = null) -> void
-CoreXml.Utf8XmlBase64Decoder.Utf8XmlBase64Decoder(long maxDecodedBytes = 9223372036854775807, bool zeroBuffersOnDispose = false) -> void
+CoreXml.Utf8XmlBase64Decoder.Utf8XmlBase64Decoder(long maxDecodedBytes = 9223372036854775807, bool zeroBuffersOnDispose = true) -> void
 static CoreXml.XmlName.IsValidXmlChars(System.ReadOnlySpan<char> value, CoreXml.XmlVersion version = CoreXml.XmlVersion.Xml10) -> bool
 static CoreXml.XmlName.IsValidXmlChars(string? value, CoreXml.XmlVersion version = CoreXml.XmlVersion.Xml10) -> bool
 static CoreXml.XmlScalar.TryParseDateOnly(System.ReadOnlySpan<byte> utf8Lexical, out System.DateOnly value) -> bool
@@ -2619,7 +2619,7 @@ CoreXml.XmlPooledBufferWriter.ToArray() -> byte[]!
 CoreXml.XmlPooledBufferWriter.WrittenCount.get -> int
 CoreXml.XmlPooledBufferWriter.WrittenMemory.get -> System.ReadOnlyMemory<byte>
 CoreXml.XmlPooledBufferWriter.WrittenSpan.get -> System.ReadOnlySpan<byte>
-CoreXml.XmlPooledBufferWriter.XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = false) -> void
+CoreXml.XmlPooledBufferWriter.XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = true) -> void
 CoreXml.XmlPooledBufferWriter.ZeroBuffersOnDispose.get -> bool
 CoreXml.XmlWriterOptions.MaxNamespaceDeclarations.get -> int
 CoreXml.XmlWriterOptions.MaxNamespaceDeclarations.set -> void
@@ -2691,7 +2691,7 @@ CoreXml.Utf8XmlStartTag.TryGetAttributeValue(System.ReadOnlySpan<byte> namespace
 CoreXml.Utf8XmlStartTag.TryGetAttributeValue(System.ReadOnlySpan<byte> qNameUtf8, out System.ReadOnlySpan<byte> valueUtf8) -> bool
 CoreXml.Utf8XmlStartTag.TryReadStartTag(ref CoreXml.Utf8XmlReader reader, CoreXml.Utf8XmlNamespaceResolver? resolver = null, bool stageNamespaceDeclarations = false, bool checkDuplicateExpandedAttributes = false) -> bool
 CoreXml.Utf8XmlStartTag.TryResolveNamespaces(CoreXml.Utf8XmlNamespaceResolver! resolver, out System.ReadOnlySpan<byte> unboundPrefixUtf8, bool checkDuplicateExpandedAttributes = false) -> bool
-CoreXml.Utf8XmlStartTag.Utf8XmlStartTag(int initialByteCapacity = 512, int initialAttributeCapacity = 16, bool zeroBuffersOnDispose = false, int maxBytes = 2147483647) -> void
+CoreXml.Utf8XmlStartTag.Utf8XmlStartTag(int initialByteCapacity = 512, int initialAttributeCapacity = 16, bool zeroBuffersOnDispose = true, int maxBytes = 2147483647) -> void
 CoreXml.Utf8XmlStartTag.ZeroBuffersOnDispose.get -> bool
 CoreXml.XmlWriterOptions.FragmentMode.get -> bool
 CoreXml.XmlWriterOptions.FragmentMode.set -> void
@@ -2732,7 +2732,7 @@ static CoreXml.XmlEncoding.CountUtf16Chars(System.ReadOnlySpan<byte> validUtf8) 
 static CoreXml.Utf8XmlReader.TryUnescapeUtf8(System.ReadOnlySpan<byte> rawUtf8, CoreXml.XmlTokenType tokenType, CoreXml.XmlVersion xmlVersion, System.Span<byte> destination, out int bytesWritten) -> bool
 static CoreXml.XmlName.IsValidName(System.ReadOnlySpan<byte> utf8Name, CoreXml.Xml10Edition edition = CoreXml.Xml10Edition.Fifth, CoreXml.XmlVersion version = CoreXml.XmlVersion.Xml10) -> bool
 CoreXml.XmlStreamBufferWriter
-CoreXml.XmlStreamBufferWriter.XmlStreamBufferWriter(System.IO.Stream! stream, int bufferSize = 65536, bool leaveOpen = true, bool zeroBuffersOnDispose = false, long maxBytes = 9223372036854775807) -> void
+CoreXml.XmlStreamBufferWriter.XmlStreamBufferWriter(System.IO.Stream! stream, int bufferSize = 65536, bool leaveOpen = true, bool zeroBuffersOnDispose = true, long maxBytes = 9223372036854775807) -> void
 CoreXml.XmlStreamBufferWriter.Advance(int count) -> void
 CoreXml.XmlStreamBufferWriter.AsWriteStream(bool leaveOpen = true) -> System.IO.Stream!
 CoreXml.XmlStreamBufferWriter.BufferedBytes.get -> int

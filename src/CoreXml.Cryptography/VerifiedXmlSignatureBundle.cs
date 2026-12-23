@@ -129,7 +129,7 @@ public sealed class VerifiedBinarySelection : IDisposable
     {
         if (buffer is null || buffer.Length == 0) return;
         CryptographicOperations.ZeroMemory(buffer.AsSpan(0, _length));
-        ArrayPool<byte>.Shared.Return(buffer);
+        ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
     }
 }
 

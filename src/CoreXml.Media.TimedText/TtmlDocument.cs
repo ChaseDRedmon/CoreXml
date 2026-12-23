@@ -204,7 +204,7 @@ public sealed class TtmlDocument
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -214,7 +214,7 @@ public sealed class TtmlDocument
         ArgumentNullException.ThrowIfNull(utf8Xml);
         TtmlOptions opts = options ?? TtmlOptions.Default;
         ValidateOptions(opts);
-        using var buffer = new XmlPooledBufferWriter(initialCapacity: 4096, zeroBuffersOnDispose: false, maxBytes: opts.MaxDocumentBytes);
+        using var buffer = new XmlPooledBufferWriter(initialCapacity: 4096, zeroBuffersOnDispose: true, maxBytes: opts.MaxDocumentBytes);
         if (!buffer.TryReadFrom(utf8Xml))
             throw new TtmlFormatException("TTML_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"TTML stream exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
         return ParseInternal(buffer.WrittenSpan, opts, out _, out _);
@@ -724,7 +724,7 @@ public sealed class TtmlDocument
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
 

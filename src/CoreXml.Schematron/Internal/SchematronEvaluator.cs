@@ -172,7 +172,7 @@ internal static class SchematronEvaluator
         }
         finally
         {
-            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: false);
+            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: true);
         }
 
         return new SchematronReport(
@@ -331,7 +331,7 @@ internal static class SchematronEvaluator
         }
         finally
         {
-            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: false);
+            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: true);
         }
 
         return new SchematronReport(
@@ -624,7 +624,7 @@ internal static class SchematronEvaluator
                     int[] grown = ArrayPool<int>.Shared.Rent(newLen);
                     pairs[..(pairCount * 2)].CopyTo(grown);
                     if (rentedPairs is not null)
-                        ArrayPool<int>.Shared.Return(rentedPairs);
+                        ArrayPool<int>.Shared.Return(rentedPairs, clearArray: true);
                     rentedPairs = grown;
                     pairs = grown;
                 }
@@ -672,7 +672,7 @@ internal static class SchematronEvaluator
         finally
         {
             if (rentedPairs is not null)
-                ArrayPool<int>.Shared.Return(rentedPairs);
+                ArrayPool<int>.Shared.Return(rentedPairs, clearArray: true);
         }
     }
 }

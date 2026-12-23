@@ -1469,8 +1469,7 @@ internal static partial class ReflectionFastRead
                     value = default;
                     return false;
                 }
-                XmlHexBinary hv = new(hexBytes);
-                value = Unsafe.As<XmlHexBinary, T>(ref hv);
+                value = (T)(object)new XmlHexBinary(hexBytes);
                 return true;
             }
             if (typeof(T) == typeof(Memory<byte>))
@@ -1478,8 +1477,7 @@ internal static partial class ReflectionFastRead
                 // Decode non-empty Base64 via UTF-16 string path below (handles internal spaces identically to Convert.FromBase64String).
                 if (trimmed.IsEmpty)
                 {
-                    Memory<byte> mv = new(Array.Empty<byte>());
-                    value = Unsafe.As<Memory<byte>, T>(ref mv);
+                    value = (T)(object)new Memory<byte>(Array.Empty<byte>());
                     return true;
                 }
             }
@@ -1487,8 +1485,7 @@ internal static partial class ReflectionFastRead
             {
                 if (trimmed.IsEmpty)
                 {
-                    ReadOnlyMemory<byte> rmv = new(Array.Empty<byte>());
-                    value = Unsafe.As<ReadOnlyMemory<byte>, T>(ref rmv);
+                    value = (T)(object)new ReadOnlyMemory<byte>(Array.Empty<byte>());
                     return true;
                 }
             }
@@ -1496,46 +1493,45 @@ internal static partial class ReflectionFastRead
             {
                 if (trimmed.IsEmpty) { value = default; return false; }
 
-                if (typeof(T) == typeof(bool)) { bool ok = XmlScalar.TryParseBoolean(trimmed, out bool v); value = Unsafe.As<bool, T>(ref v); return ok; }
-                if (typeof(T) == typeof(byte)) { bool ok = Utf8Parser.TryParse(trimmed, out byte v, out int c) && c == trimmed.Length; value = Unsafe.As<byte, T>(ref v); return ok; }
-                if (typeof(T) == typeof(sbyte)) { bool ok = Utf8Parser.TryParse(trimmed, out sbyte v, out int c) && c == trimmed.Length; value = Unsafe.As<sbyte, T>(ref v); return ok; }
-                if (typeof(T) == typeof(short)) { bool ok = Utf8Parser.TryParse(trimmed, out short v, out int c) && c == trimmed.Length; value = Unsafe.As<short, T>(ref v); return ok; }
-                if (typeof(T) == typeof(ushort)) { bool ok = Utf8Parser.TryParse(trimmed, out ushort v, out int c) && c == trimmed.Length; value = Unsafe.As<ushort, T>(ref v); return ok; }
+                if (typeof(T) == typeof(bool)) { bool ok = XmlScalar.TryParseBoolean(trimmed, out bool v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(byte)) { bool ok = Utf8Parser.TryParse(trimmed, out byte v, out int c) && c == trimmed.Length; value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(sbyte)) { bool ok = Utf8Parser.TryParse(trimmed, out sbyte v, out int c) && c == trimmed.Length; value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(short)) { bool ok = Utf8Parser.TryParse(trimmed, out short v, out int c) && c == trimmed.Length; value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(ushort)) { bool ok = Utf8Parser.TryParse(trimmed, out ushort v, out int c) && c == trimmed.Length; value = (T)(object)v; return ok; }
                 if (typeof(T) == typeof(char))
                 {
                     ushort u16 = 0;
                     bool ok = trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out u16, out int c) && c == trimmed.Length;
-                    char cv = (char)u16;
-                    value = Unsafe.As<char, T>(ref cv);
+                    value = (T)(object)(char)u16;
                     return ok;
                 }
-                if (typeof(T) == typeof(int)) { bool ok = Utf8Parser.TryParse(trimmed, out int v, out int c) && c == trimmed.Length; value = Unsafe.As<int, T>(ref v); return ok; }
-                if (typeof(T) == typeof(uint)) { bool ok = Utf8Parser.TryParse(trimmed, out uint v, out int c) && c == trimmed.Length; value = Unsafe.As<uint, T>(ref v); return ok; }
-                if (typeof(T) == typeof(long)) { bool ok = Utf8Parser.TryParse(trimmed, out long v, out int c) && c == trimmed.Length; value = Unsafe.As<long, T>(ref v); return ok; }
-                if (typeof(T) == typeof(ulong)) { bool ok = Utf8Parser.TryParse(trimmed, out ulong v, out int c) && c == trimmed.Length; value = Unsafe.As<ulong, T>(ref v); return ok; }
-                if (typeof(T) == typeof(Int128)) { Int128 v = default; bool ok = trimmed[^1] != 0 && Int128.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out v); value = Unsafe.As<Int128, T>(ref v); return ok; }
-                if (typeof(T) == typeof(UInt128)) { UInt128 v = default; bool ok = trimmed[^1] != 0 && UInt128.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out v); value = Unsafe.As<UInt128, T>(ref v); return ok; }
-                if (typeof(T) == typeof(Half)) { bool ok = FastXmlReader.TryParseHalfUtf8(trimmed, out Half v); value = Unsafe.As<Half, T>(ref v); return ok; }
-                if (typeof(T) == typeof(float)) { bool ok = XmlScalar.TryParseSingle(trimmed, out float v); value = Unsafe.As<float, T>(ref v); return ok; }
-                if (typeof(T) == typeof(double)) { bool ok = XmlScalar.TryParseDouble(trimmed, out double v); value = Unsafe.As<double, T>(ref v); return ok; }
-                if (typeof(T) == typeof(decimal)) { bool ok = XmlScalar.TryParseDecimal(trimmed, out decimal v); value = Unsafe.As<decimal, T>(ref v); return ok; }
-                if (typeof(T) == typeof(DateTime)) { bool ok = ScalarCalendar.TryParseDateTimeUtf8(trimmed, out DateTime v); value = Unsafe.As<DateTime, T>(ref v); return ok; }
-                if (typeof(T) == typeof(DateTimeOffset)) { bool ok = ScalarCalendar.TryParseDateTimeOffsetUtf8(trimmed, out DateTimeOffset v); value = Unsafe.As<DateTimeOffset, T>(ref v); return ok; }
-                if (typeof(T) == typeof(DateOnly)) { bool ok = XmlScalar.TryParseDateOnly(trimmed, out DateOnly v); value = Unsafe.As<DateOnly, T>(ref v); return ok; }
-                if (typeof(T) == typeof(TimeOnly)) { bool ok = ScalarCalendar.TryParseTimeOnlyUtf8(trimmed, out TimeOnly v); value = Unsafe.As<TimeOnly, T>(ref v); return ok; }
-                if (typeof(T) == typeof(TimeSpan)) { bool ok = ScalarDuration.TryParseUtf8(trimmed, out TimeSpan v); value = Unsafe.As<TimeSpan, T>(ref v); return ok; }
+                if (typeof(T) == typeof(int)) { bool ok = Utf8Parser.TryParse(trimmed, out int v, out int c) && c == trimmed.Length; value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(uint)) { bool ok = Utf8Parser.TryParse(trimmed, out uint v, out int c) && c == trimmed.Length; value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(long)) { bool ok = Utf8Parser.TryParse(trimmed, out long v, out int c) && c == trimmed.Length; value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(ulong)) { bool ok = Utf8Parser.TryParse(trimmed, out ulong v, out int c) && c == trimmed.Length; value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(Int128)) { Int128 v = default; bool ok = trimmed[^1] != 0 && Int128.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(UInt128)) { UInt128 v = default; bool ok = trimmed[^1] != 0 && UInt128.TryParse(trimmed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(Half)) { bool ok = FastXmlReader.TryParseHalfUtf8(trimmed, out Half v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(float)) { bool ok = XmlScalar.TryParseSingle(trimmed, out float v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(double)) { bool ok = XmlScalar.TryParseDouble(trimmed, out double v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(decimal)) { bool ok = XmlScalar.TryParseDecimal(trimmed, out decimal v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(DateTime)) { bool ok = ScalarCalendar.TryParseDateTimeUtf8(trimmed, out DateTime v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(DateTimeOffset)) { bool ok = ScalarCalendar.TryParseDateTimeOffsetUtf8(trimmed, out DateTimeOffset v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(DateOnly)) { bool ok = XmlScalar.TryParseDateOnly(trimmed, out DateOnly v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(TimeOnly)) { bool ok = ScalarCalendar.TryParseTimeOnlyUtf8(trimmed, out TimeOnly v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(TimeSpan)) { bool ok = ScalarDuration.TryParseUtf8(trimmed, out TimeSpan v); value = (T)(object)v; return ok; }
                 if (NumericCompat.IsExtendedNumeric(typeof(T)))
                     return NumericCompat.TryParseUtf8(trimmed, out value);
                 if (typeof(T) == typeof(Guid))
                 {
                     if (Utf8Parser.TryParse(trimmed, out Guid g, out int c) && c == trimmed.Length)
                     {
-                        value = Unsafe.As<Guid, T>(ref g);
+                        value = (T)(object)g;
                         return true;
                     }
                     if (trimmed.Length == 32 && Utf8Parser.TryParse(trimmed, out g, out c, 'N') && c == trimmed.Length)
                     {
-                        value = Unsafe.As<Guid, T>(ref g);
+                        value = (T)(object)g;
                         return true;
                     }
                     // Allow braced/parenthesized Guid formats via string decode fallback.
@@ -1552,41 +1548,39 @@ internal static partial class ReflectionFastRead
         if (r.StructuralError) { value = default; return false; }
 
         if (typeof(T).IsEnum) return Scalar.TryParseAllEnumText(text, out value);
-        if (typeof(T) == typeof(bool)) { bool ok = FastScalar.TryParseBoolean(text, out bool v); value = Unsafe.As<bool, T>(ref v); return ok; }
-        if (typeof(T) == typeof(byte)) { bool ok = byte.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out byte v); value = Unsafe.As<byte, T>(ref v); return ok; }
-        if (typeof(T) == typeof(sbyte)) { bool ok = sbyte.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out sbyte v); value = Unsafe.As<sbyte, T>(ref v); return ok; }
-        if (typeof(T) == typeof(short)) { bool ok = short.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out short v); value = Unsafe.As<short, T>(ref v); return ok; }
-        if (typeof(T) == typeof(ushort)) { bool ok = ushort.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out ushort v); value = Unsafe.As<ushort, T>(ref v); return ok; }
-        if (typeof(T) == typeof(char)) { bool ok = ushort.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out ushort u16); char cv = (char)u16; value = Unsafe.As<char, T>(ref cv); return ok; }
-        if (typeof(T) == typeof(int)) { bool ok = int.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out int v); value = Unsafe.As<int, T>(ref v); return ok; }
-        if (typeof(T) == typeof(uint)) { bool ok = uint.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out uint v); value = Unsafe.As<uint, T>(ref v); return ok; }
-        if (typeof(T) == typeof(long)) { bool ok = long.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out long v); value = Unsafe.As<long, T>(ref v); return ok; }
-        if (typeof(T) == typeof(ulong)) { bool ok = ulong.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out ulong v); value = Unsafe.As<ulong, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Int128)) { bool ok = Int128.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out Int128 v); value = Unsafe.As<Int128, T>(ref v); return ok; }
-        if (typeof(T) == typeof(UInt128)) { bool ok = UInt128.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out UInt128 v); value = Unsafe.As<UInt128, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Half)) { bool ok = FastXmlReader.TryParseHalfText(text, out Half v); value = Unsafe.As<Half, T>(ref v); return ok; }
-        if (typeof(T) == typeof(decimal)) { bool ok = decimal.TryParse(text, DecimalStyle, NumberFormatInfo.InvariantInfo, out decimal v); value = Unsafe.As<decimal, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Guid)) { bool ok = Guid.TryParse(text, out Guid v); value = Unsafe.As<Guid, T>(ref v); return ok; }
-        if (typeof(T) == typeof(float)) { try { float v = Scalar.ParseSingle(text); value = Unsafe.As<float, T>(ref v); return true; } catch { value = default; return false; } }
-        if (typeof(T) == typeof(double)) { try { double v = Scalar.ParseDouble(text); value = Unsafe.As<double, T>(ref v); return true; } catch { value = default; return false; } }
-        if (typeof(T) == typeof(DateTime)) { try { DateTime v = ScalarCalendar.ParseDateTime(text); value = Unsafe.As<DateTime, T>(ref v); return true; } catch { value = default; return false; } }
-        if (typeof(T) == typeof(DateTimeOffset)) { try { DateTimeOffset v = ScalarCalendar.ParseDateTimeOffset(text); value = Unsafe.As<DateTimeOffset, T>(ref v); return true; } catch { value = default; return false; } }
-        if (typeof(T) == typeof(DateOnly)) { bool ok = DateOnly.TryParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly v); value = Unsafe.As<DateOnly, T>(ref v); return ok; }
-        if (typeof(T) == typeof(TimeOnly)) { try { TimeOnly v = ScalarCalendar.ParseTimeOnly(text); value = Unsafe.As<TimeOnly, T>(ref v); return true; } catch { value = default; return false; } }
-        if (typeof(T) == typeof(TimeSpan)) { try { TimeSpan v = ScalarDuration.Parse(text); value = Unsafe.As<TimeSpan, T>(ref v); return true; } catch { value = default; return false; } }
+        if (typeof(T) == typeof(bool)) { bool ok = FastScalar.TryParseBoolean(text, out bool v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(byte)) { bool ok = byte.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out byte v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(sbyte)) { bool ok = sbyte.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out sbyte v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(short)) { bool ok = short.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out short v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(ushort)) { bool ok = ushort.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out ushort v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(char)) { bool ok = ushort.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out ushort u16); value = (T)(object)(char)u16; return ok; }
+        if (typeof(T) == typeof(int)) { bool ok = int.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out int v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(uint)) { bool ok = uint.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out uint v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(long)) { bool ok = long.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out long v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(ulong)) { bool ok = ulong.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out ulong v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Int128)) { bool ok = Int128.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out Int128 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(UInt128)) { bool ok = UInt128.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out UInt128 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Half)) { bool ok = FastXmlReader.TryParseHalfText(text, out Half v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(decimal)) { bool ok = decimal.TryParse(text, DecimalStyle, NumberFormatInfo.InvariantInfo, out decimal v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Guid)) { bool ok = Guid.TryParse(text, out Guid v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(float)) { try { value = (T)(object)Scalar.ParseSingle(text); return true; } catch { value = default; return false; } }
+        if (typeof(T) == typeof(double)) { try { value = (T)(object)Scalar.ParseDouble(text); return true; } catch { value = default; return false; } }
+        if (typeof(T) == typeof(DateTime)) { try { value = (T)(object)ScalarCalendar.ParseDateTime(text); return true; } catch { value = default; return false; } }
+        if (typeof(T) == typeof(DateTimeOffset)) { try { value = (T)(object)ScalarCalendar.ParseDateTimeOffset(text); return true; } catch { value = default; return false; } }
+        if (typeof(T) == typeof(DateOnly)) { bool ok = DateOnly.TryParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(TimeOnly)) { try { value = (T)(object)ScalarCalendar.ParseTimeOnly(text); return true; } catch { value = default; return false; } }
+        if (typeof(T) == typeof(TimeSpan)) { try { value = (T)(object)ScalarDuration.Parse(text); return true; } catch { value = default; return false; } }
         if (typeof(T) == typeof(XmlHexBinary))
         {
             if (!FastXmlReader.TryDecodeHexText(text, out byte[] hexBytes)) { value = default; return false; }
-            XmlHexBinary hv = new(hexBytes);
-            value = Unsafe.As<XmlHexBinary, T>(ref hv);
+            value = (T)(object)new XmlHexBinary(hexBytes);
             return true;
         }
         if (typeof(T) == typeof(Memory<byte>))
         {
             try
             {
-                Memory<byte> mv = new(Convert.FromBase64String(text));
-                value = Unsafe.As<Memory<byte>, T>(ref mv);
+                value = (T)(object)new Memory<byte>(Convert.FromBase64String(text));
                 return true;
             }
             catch (FormatException)
@@ -1599,8 +1593,7 @@ internal static partial class ReflectionFastRead
         {
             try
             {
-                ReadOnlyMemory<byte> rmv = new(Convert.FromBase64String(text));
-                value = Unsafe.As<ReadOnlyMemory<byte>, T>(ref rmv);
+                value = (T)(object)new ReadOnlyMemory<byte>(Convert.FromBase64String(text));
                 return true;
             }
             catch (FormatException)
@@ -2849,31 +2842,31 @@ internal static partial class ReflectionFastRead
     private static bool TryReadScalarValue<T>(ref FastXmlReader r, out T value)
         where T : struct
     {
-        if (typeof(T) == typeof(bool)) { bool ok = TryReadBoolElem(ref r, out bool v); value = Unsafe.As<bool, T>(ref v); return ok; }
-        if (typeof(T) == typeof(byte)) { bool ok = TryReadByteElem(ref r, out byte v); value = Unsafe.As<byte, T>(ref v); return ok; }
-        if (typeof(T) == typeof(sbyte)) { bool ok = TryReadSByteElem(ref r, out sbyte v); value = Unsafe.As<sbyte, T>(ref v); return ok; }
-        if (typeof(T) == typeof(short)) { bool ok = TryReadInt16Elem(ref r, out short v); value = Unsafe.As<short, T>(ref v); return ok; }
-        if (typeof(T) == typeof(ushort)) { bool ok = TryReadUInt16Elem(ref r, out ushort v); value = Unsafe.As<ushort, T>(ref v); return ok; }
-        if (typeof(T) == typeof(char)) { bool ok = TryReadCharElem(ref r, out char v); value = Unsafe.As<char, T>(ref v); return ok; }
-        if (typeof(T) == typeof(int)) { bool ok = TryReadInt32Elem(ref r, out int v); value = Unsafe.As<int, T>(ref v); return ok; }
-        if (typeof(T) == typeof(uint)) { bool ok = TryReadUInt32Elem(ref r, out uint v); value = Unsafe.As<uint, T>(ref v); return ok; }
-        if (typeof(T) == typeof(long)) { bool ok = TryReadInt64Elem(ref r, out long v); value = Unsafe.As<long, T>(ref v); return ok; }
-        if (typeof(T) == typeof(ulong)) { bool ok = TryReadUInt64Elem(ref r, out ulong v); value = Unsafe.As<ulong, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Int128)) { bool ok = TryReadInt128Elem(ref r, out Int128 v); value = Unsafe.As<Int128, T>(ref v); return ok; }
-        if (typeof(T) == typeof(UInt128)) { bool ok = TryReadUInt128Elem(ref r, out UInt128 v); value = Unsafe.As<UInt128, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Half)) { bool ok = TryReadHalfElem(ref r, out Half v); value = Unsafe.As<Half, T>(ref v); return ok; }
-        if (typeof(T) == typeof(double)) { bool ok = TryReadDoubleElem(ref r, out double v); value = Unsafe.As<double, T>(ref v); return ok; }
-        if (typeof(T) == typeof(float)) { bool ok = TryReadSingleElem(ref r, out float v); value = Unsafe.As<float, T>(ref v); return ok; }
-        if (typeof(T) == typeof(decimal)) { bool ok = TryReadDecimalElem(ref r, out decimal v); value = Unsafe.As<decimal, T>(ref v); return ok; }
-        if (typeof(T) == typeof(DateTime)) { bool ok = TryReadDateTimeElem(ref r, out DateTime v); value = Unsafe.As<DateTime, T>(ref v); return ok; }
-        if (typeof(T) == typeof(DateTimeOffset)) { bool ok = TryReadDateTimeOffsetElem(ref r, out DateTimeOffset v); value = Unsafe.As<DateTimeOffset, T>(ref v); return ok; }
-        if (typeof(T) == typeof(DateOnly)) { bool ok = TryReadDateOnlyElem(ref r, out DateOnly v); value = Unsafe.As<DateOnly, T>(ref v); return ok; }
-        if (typeof(T) == typeof(TimeOnly)) { bool ok = TryReadTimeOnlyElem(ref r, out TimeOnly v); value = Unsafe.As<TimeOnly, T>(ref v); return ok; }
-        if (typeof(T) == typeof(TimeSpan)) { bool ok = TryReadTimeSpanElem(ref r, out TimeSpan v); value = Unsafe.As<TimeSpan, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Guid)) { bool ok = TryReadGuidElem(ref r, out Guid v); value = Unsafe.As<Guid, T>(ref v); return ok; }
-        if (typeof(T) == typeof(XmlHexBinary)) { bool ok = TryReadHexBinaryElem(ref r, out XmlHexBinary v); value = Unsafe.As<XmlHexBinary, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Memory<byte>)) { bool ok = TryReadMemoryByteElem(ref r, out Memory<byte> v); value = Unsafe.As<Memory<byte>, T>(ref v); return ok; }
-        if (typeof(T) == typeof(ReadOnlyMemory<byte>)) { bool ok = TryReadReadOnlyMemoryByteElem(ref r, out ReadOnlyMemory<byte> v); value = Unsafe.As<ReadOnlyMemory<byte>, T>(ref v); return ok; }
+        if (typeof(T) == typeof(bool)) { bool ok = TryReadBoolElem(ref r, out bool v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(byte)) { bool ok = TryReadByteElem(ref r, out byte v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(sbyte)) { bool ok = TryReadSByteElem(ref r, out sbyte v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(short)) { bool ok = TryReadInt16Elem(ref r, out short v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(ushort)) { bool ok = TryReadUInt16Elem(ref r, out ushort v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(char)) { bool ok = TryReadCharElem(ref r, out char v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(int)) { bool ok = TryReadInt32Elem(ref r, out int v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(uint)) { bool ok = TryReadUInt32Elem(ref r, out uint v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(long)) { bool ok = TryReadInt64Elem(ref r, out long v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(ulong)) { bool ok = TryReadUInt64Elem(ref r, out ulong v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Int128)) { bool ok = TryReadInt128Elem(ref r, out Int128 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(UInt128)) { bool ok = TryReadUInt128Elem(ref r, out UInt128 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Half)) { bool ok = TryReadHalfElem(ref r, out Half v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(double)) { bool ok = TryReadDoubleElem(ref r, out double v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(float)) { bool ok = TryReadSingleElem(ref r, out float v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(decimal)) { bool ok = TryReadDecimalElem(ref r, out decimal v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(DateTime)) { bool ok = TryReadDateTimeElem(ref r, out DateTime v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(DateTimeOffset)) { bool ok = TryReadDateTimeOffsetElem(ref r, out DateTimeOffset v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(DateOnly)) { bool ok = TryReadDateOnlyElem(ref r, out DateOnly v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(TimeOnly)) { bool ok = TryReadTimeOnlyElem(ref r, out TimeOnly v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(TimeSpan)) { bool ok = TryReadTimeSpanElem(ref r, out TimeSpan v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Guid)) { bool ok = TryReadGuidElem(ref r, out Guid v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(XmlHexBinary)) { bool ok = TryReadHexBinaryElem(ref r, out XmlHexBinary v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Memory<byte>)) { bool ok = TryReadMemoryByteElem(ref r, out Memory<byte> v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(ReadOnlyMemory<byte>)) { bool ok = TryReadReadOnlyMemoryByteElem(ref r, out ReadOnlyMemory<byte> v); value = (T)(object)v; return ok; }
         if (typeof(T).IsEnum) return TryReadExtendedEnumElem(ref r, out value);
         if (NumericCompat.IsExtendedNumeric(typeof(T))) return TryReadExtendedNumericElem(ref r, out value);
         value = default;

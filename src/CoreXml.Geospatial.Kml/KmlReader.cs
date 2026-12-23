@@ -96,7 +96,7 @@ public sealed class KmlReader : IDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1116,7 +1116,7 @@ public sealed class KmlReader : IDisposable
                 }
                 byte[] grown = ArrayPool<byte>.Shared.Rent(checked(dest.Length * 2));
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 rented = grown;
                 dest = grown;
             }
@@ -1124,7 +1124,7 @@ public sealed class KmlReader : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

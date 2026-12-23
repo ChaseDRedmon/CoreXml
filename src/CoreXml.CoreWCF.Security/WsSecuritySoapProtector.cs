@@ -839,7 +839,7 @@ public static class WsSecuritySoapProtector
                 finally
                 {
                     CryptographicOperations.ZeroMemory(rentedWithout.AsSpan(0, withoutLen));
-                    ArrayPool<byte>.Shared.Return(rentedWithout);
+                    ArrayPool<byte>.Shared.Return(rentedWithout, clearArray: true);
                 }
             }
             else
@@ -965,7 +965,7 @@ public static class WsSecuritySoapProtector
                     finally
                     {
                         CryptographicOperations.ZeroMemory(rentedWithoutMsgSig.AsSpan(0, withoutMsgSigLen));
-                        ArrayPool<byte>.Shared.Return(rentedWithoutMsgSig);
+                        ArrayPool<byte>.Shared.Return(rentedWithoutMsgSig, clearArray: true);
                     }
                 }
 
@@ -1691,7 +1691,7 @@ public static class WsSecuritySoapProtector
         {
             if (maxStackUsed > 0)
                 stack.AsSpan(0, maxStackUsed).Clear();
-            ArrayPool<FrameInfo>.Shared.Return(stack, clearArray: false);
+            ArrayPool<FrameInfo>.Shared.Return(stack, clearArray: true);
         }
 
         if (bodyCount != 1 || bodySpan is null)
@@ -1887,7 +1887,7 @@ public static class WsSecuritySoapProtector
             if (rentedBytes is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, span.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes);
+                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
             }
             else
             {

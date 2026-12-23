@@ -1173,31 +1173,31 @@ internal static partial class ReflectionFastWrite
     private static void WriteScalarValue<T>(ref FastUtf8Buffer sb, T value)
         where T : struct
     {
-        if (typeof(T) == typeof(bool)) sb.Write(Unsafe.As<T, bool>(ref value) ? "true"u8 : "false"u8);
-        else if (typeof(T) == typeof(byte)) sb.WriteFormat(Unsafe.As<T, byte>(ref value));
-        else if (typeof(T) == typeof(sbyte)) sb.WriteFormat(Unsafe.As<T, sbyte>(ref value));
-        else if (typeof(T) == typeof(short)) sb.WriteFormat(Unsafe.As<T, short>(ref value));
-        else if (typeof(T) == typeof(ushort)) sb.WriteFormat(Unsafe.As<T, ushort>(ref value));
-        else if (typeof(T) == typeof(int)) sb.WriteFormat(Unsafe.As<T, int>(ref value));
-        else if (typeof(T) == typeof(uint)) sb.WriteFormat(Unsafe.As<T, uint>(ref value));
-        else if (typeof(T) == typeof(long)) sb.WriteFormat(Unsafe.As<T, long>(ref value));
-        else if (typeof(T) == typeof(ulong)) sb.WriteFormat(Unsafe.As<T, ulong>(ref value));
-        else if (typeof(T) == typeof(float)) sb.WriteFormat(Unsafe.As<T, float>(ref value));
-        else if (typeof(T) == typeof(double)) sb.WriteFormat(Unsafe.As<T, double>(ref value));
-        else if (typeof(T) == typeof(decimal)) sb.WriteFormat(Unsafe.As<T, decimal>(ref value));
-        else if (typeof(T) == typeof(Guid)) sb.WriteFormat(Unsafe.As<T, Guid>(ref value));
-        else if (typeof(T) == typeof(DateTime)) sb.WriteFormat(Unsafe.As<T, DateTime>(ref value));
-        else if (typeof(T) == typeof(DateTimeOffset)) sb.WriteFormat(Unsafe.As<T, DateTimeOffset>(ref value));
-        else if (typeof(T) == typeof(TimeSpan)) sb.WriteFormat(Unsafe.As<T, TimeSpan>(ref value));
-        else if (typeof(T) == typeof(char)) sb.WriteFormat(Unsafe.As<T, char>(ref value));
-        else if (typeof(T) == typeof(Half)) sb.WriteFormat(Unsafe.As<T, Half>(ref value));
-        else if (typeof(T) == typeof(Int128)) sb.WriteFormat(Unsafe.As<T, Int128>(ref value));
-        else if (typeof(T) == typeof(UInt128)) sb.WriteFormat(Unsafe.As<T, UInt128>(ref value));
-        else if (typeof(T) == typeof(DateOnly)) sb.WriteFormat(Unsafe.As<T, DateOnly>(ref value));
-        else if (typeof(T) == typeof(TimeOnly)) sb.WriteFormat(Unsafe.As<T, TimeOnly>(ref value));
-        else if (typeof(T) == typeof(XmlHexBinary)) sb.WriteHex(Unsafe.As<T, XmlHexBinary>(ref value).Bytes);
-        else if (typeof(T) == typeof(Memory<byte>)) sb.WriteBase64((ReadOnlyMemory<byte>)Unsafe.As<T, Memory<byte>>(ref value));
-        else if (typeof(T) == typeof(ReadOnlyMemory<byte>)) sb.WriteBase64(Unsafe.As<T, ReadOnlyMemory<byte>>(ref value));
+        if (typeof(T) == typeof(bool)) sb.Write((bool)(object)value ? "true"u8 : "false"u8);
+        else if (typeof(T) == typeof(byte)) sb.WriteFormat((byte)(object)value);
+        else if (typeof(T) == typeof(sbyte)) sb.WriteFormat((sbyte)(object)value);
+        else if (typeof(T) == typeof(short)) sb.WriteFormat((short)(object)value);
+        else if (typeof(T) == typeof(ushort)) sb.WriteFormat((ushort)(object)value);
+        else if (typeof(T) == typeof(int)) sb.WriteFormat((int)(object)value);
+        else if (typeof(T) == typeof(uint)) sb.WriteFormat((uint)(object)value);
+        else if (typeof(T) == typeof(long)) sb.WriteFormat((long)(object)value);
+        else if (typeof(T) == typeof(ulong)) sb.WriteFormat((ulong)(object)value);
+        else if (typeof(T) == typeof(float)) sb.WriteFormat((float)(object)value);
+        else if (typeof(T) == typeof(double)) sb.WriteFormat((double)(object)value);
+        else if (typeof(T) == typeof(decimal)) sb.WriteFormat((decimal)(object)value);
+        else if (typeof(T) == typeof(Guid)) sb.WriteFormat((Guid)(object)value);
+        else if (typeof(T) == typeof(DateTime)) sb.WriteFormat((DateTime)(object)value);
+        else if (typeof(T) == typeof(DateTimeOffset)) sb.WriteFormat((DateTimeOffset)(object)value);
+        else if (typeof(T) == typeof(TimeSpan)) sb.WriteFormat((TimeSpan)(object)value);
+        else if (typeof(T) == typeof(char)) sb.WriteFormat((char)(object)value);
+        else if (typeof(T) == typeof(Half)) sb.WriteFormat((Half)(object)value);
+        else if (typeof(T) == typeof(Int128)) sb.WriteFormat((Int128)(object)value);
+        else if (typeof(T) == typeof(UInt128)) sb.WriteFormat((UInt128)(object)value);
+        else if (typeof(T) == typeof(DateOnly)) sb.WriteFormat((DateOnly)(object)value);
+        else if (typeof(T) == typeof(TimeOnly)) sb.WriteFormat((TimeOnly)(object)value);
+        else if (typeof(T) == typeof(XmlHexBinary)) sb.WriteHex(((XmlHexBinary)(object)value).Bytes);
+        else if (typeof(T) == typeof(Memory<byte>)) sb.WriteBase64((ReadOnlyMemory<byte>)(Memory<byte>)(object)value);
+        else if (typeof(T) == typeof(ReadOnlyMemory<byte>)) sb.WriteBase64((ReadOnlyMemory<byte>)(object)value);
         else if (typeof(T).IsEnum) Scalar.WriteAllEnumUtf8(ref sb, value);
         else NumericCompat.TryWriteUtf8(ref sb, value);
     }

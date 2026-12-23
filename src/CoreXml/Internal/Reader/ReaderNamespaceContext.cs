@@ -50,7 +50,7 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
         }
         finally
         {
-            System.Buffers.ArrayPool<char>.Shared.Return(rented);
+            System.Buffers.ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 

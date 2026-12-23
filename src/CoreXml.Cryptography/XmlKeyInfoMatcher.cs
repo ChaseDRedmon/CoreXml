@@ -526,8 +526,8 @@ public static class XmlKeyInfoMatcher
         {
             CryptographicOperations.ZeroMemory(rentedLeft.AsSpan(0, byteLen));
             CryptographicOperations.ZeroMemory(rentedRight.AsSpan(0, byteLen));
-            ArrayPool<byte>.Shared.Return(rentedLeft);
-            ArrayPool<byte>.Shared.Return(rentedRight);
+            ArrayPool<byte>.Shared.Return(rentedLeft, clearArray: true);
+            ArrayPool<byte>.Shared.Return(rentedRight, clearArray: true);
         }
     }
 
@@ -622,7 +622,7 @@ public static class XmlKeyInfoMatcher
             if (rented is not null)
             {
                 CryptographicOperations.ZeroMemory(rented);
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
             else
             {
@@ -697,7 +697,7 @@ public static class XmlKeyInfoMatcher
             if (rented is not null)
             {
                 CryptographicOperations.ZeroMemory(rented);
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -759,7 +759,7 @@ public static class XmlKeyInfoMatcher
         finally
         {
             CryptographicOperations.ZeroMemory(utf8Buf.AsSpan(0, utf8Len));
-            ArrayPool<byte>.Shared.Return(utf8Buf);
+            ArrayPool<byte>.Shared.Return(utf8Buf, clearArray: true);
         }
     }
 

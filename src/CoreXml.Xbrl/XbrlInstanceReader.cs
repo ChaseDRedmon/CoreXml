@@ -197,7 +197,7 @@ public static class XbrlInstanceReader
     {
         ArgumentNullException.ThrowIfNull(utf8Stream);
         XbrlLimits effectiveLimits = limits is null ? XbrlLimits.Default.CloneValidated() : limits.CloneValidated();
-        using var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: false, maxBytes: effectiveLimits.MaxDocumentBytes);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: true, maxBytes: effectiveLimits.MaxDocumentBytes);
         if (!pooled.TryReadFrom(utf8Stream))
         {
             throw new XbrlException(

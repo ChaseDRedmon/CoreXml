@@ -173,7 +173,7 @@ public static partial class SoapAttachmentProcessor
         {
             if (maxStackUsed > 0)
                 stack.AsSpan(0, maxStackUsed).Clear();
-            ArrayPool<MtomStackFrame>.Shared.Return(stack, clearArray: false);
+            ArrayPool<MtomStackFrame>.Shared.Return(stack, clearArray: true);
         }
 
         if (docIdByCid.Count != expectedCids.Count)
@@ -342,7 +342,7 @@ public static partial class SoapAttachmentProcessor
         {
             if (maxStackUsed > 0)
                 stack.AsSpan(0, maxStackUsed).Clear();
-            ArrayPool<SoapSignStackFrame>.Shared.Return(stack, clearArray: false);
+            ArrayPool<SoapSignStackFrame>.Shared.Return(stack, clearArray: true);
         }
 
         if (body is null)
@@ -631,7 +631,7 @@ public static partial class SoapAttachmentProcessor
                     {
                         SoapVerifyStackFrame[] grown = ArrayPool<SoapVerifyStackFrame>.Shared.Rent(stack.Length * 2);
                         stack.AsSpan(0, stackDepth).CopyTo(grown);
-                        ArrayPool<SoapVerifyStackFrame>.Shared.Return(stack, clearArray: false);
+                        ArrayPool<SoapVerifyStackFrame>.Shared.Return(stack, clearArray: true);
                         stack = grown;
                     }
                     stack[stackDepth++] = new SoapVerifyStackFrame(startOff, slot);
@@ -667,7 +667,7 @@ public static partial class SoapAttachmentProcessor
         }
         finally
         {
-            ArrayPool<SoapVerifyStackFrame>.Shared.Return(stack, clearArray: false);
+            ArrayPool<SoapVerifyStackFrame>.Shared.Return(stack, clearArray: true);
         }
 
         if (headerCount != 1 || bodyCount != 1 || secCount != 1 || tsCount != 1 || string.IsNullOrEmpty(tsId) || string.IsNullOrEmpty(bodyId))
@@ -842,7 +842,7 @@ public static partial class SoapAttachmentProcessor
         finally
         {
             if (rented is not null)
-                ArrayPool<WsSecurityXmlHelpers.ByteEdit>.Shared.Return(rented);
+                ArrayPool<WsSecurityXmlHelpers.ByteEdit>.Shared.Return(rented, clearArray: true);
         }
     }
 

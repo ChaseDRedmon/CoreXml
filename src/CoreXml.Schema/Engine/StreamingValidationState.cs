@@ -173,25 +173,25 @@ internal sealed class StreamingValidationState : IDisposable
         if (_elemNameBuf is not null)
         {
             CryptographicOperations.ZeroMemory(_elemNameBuf);
-            ArrayPool<byte>.Shared.Return(_elemNameBuf);
+            ArrayPool<byte>.Shared.Return(_elemNameBuf, clearArray: true);
             _elemNameBuf = null;
         }
         if (_attrArena is not null)
         {
             CryptographicOperations.ZeroMemory(_attrArena);
-            ArrayPool<byte>.Shared.Return(_attrArena);
+            ArrayPool<byte>.Shared.Return(_attrArena, clearArray: true);
             _attrArena = null;
         }
         if (_leafTextUtf8 is not null)
         {
             CryptographicOperations.ZeroMemory(_leafTextUtf8);
-            ArrayPool<byte>.Shared.Return(_leafTextUtf8);
+            ArrayPool<byte>.Shared.Return(_leafTextUtf8, clearArray: true);
             _leafTextUtf8 = null;
         }
         if (_cachedNsUtf8 is not null)
         {
             CryptographicOperations.ZeroMemory(_cachedNsUtf8);
-            ArrayPool<byte>.Shared.Return(_cachedNsUtf8);
+            ArrayPool<byte>.Shared.Return(_cachedNsUtf8, clearArray: true);
             _cachedNsUtf8 = null;
         }
     }
@@ -394,7 +394,7 @@ internal sealed class StreamingValidationState : IDisposable
             if (rented is not null)
             {
                 CryptographicOperations.ZeroMemory(rented.AsSpan(0, localLen));
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -789,7 +789,7 @@ internal sealed class StreamingValidationState : IDisposable
             if (rented is not null)
             {
                 CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, rented.Length)));
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -1003,7 +1003,7 @@ internal sealed class StreamingValidationState : IDisposable
             if (rented is not null)
             {
                 CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, maxChars)));
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -1279,7 +1279,7 @@ internal sealed class StreamingValidationState : IDisposable
             if (rented is not null)
             {
                 CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, maxChars)));
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -1296,7 +1296,7 @@ internal sealed class StreamingValidationState : IDisposable
             if (preserveBytes > 0)
                 buffer.AsSpan(0, preserveBytes).CopyTo(grown);
             CryptographicOperations.ZeroMemory(buffer);
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
         buffer = grown;
     }

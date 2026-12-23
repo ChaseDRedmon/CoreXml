@@ -229,7 +229,7 @@ internal static class Utf8XmlPrimitives
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -638,7 +638,7 @@ internal static class Utf8XmlPrimitives
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented);
+            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 

@@ -149,25 +149,23 @@ public static class FastXmlEscape
         if (len < 16)
         {
             Span<byte> dst = buffer.GetSpan(len);
-            ref char src = ref MemoryMarshal.GetReference(span);
-            ref byte dstRef = ref MemoryMarshal.GetReference(dst);
             int i = 0;
             if (attribute)
             {
                 for (; i < len; i++)
                 {
-                    ushort c = Unsafe.Add(ref src, i);
+                    ushort c = span[i];
                     if (!XmlAsciiWrite.IsPlainAttributeAscii(c)) break;
-                    Unsafe.Add(ref dstRef, i) = (byte)c;
+                    dst[i] = (byte)c;
                 }
             }
             else
             {
                 for (; i < len; i++)
                 {
-                    ushort c = Unsafe.Add(ref src, i);
+                    ushort c = span[i];
                     if (!XmlAsciiWrite.IsPlainTextAscii(c)) break;
-                    Unsafe.Add(ref dstRef, i) = (byte)c;
+                    dst[i] = (byte)c;
                 }
             }
             if (i == len)

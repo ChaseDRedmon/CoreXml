@@ -936,14 +936,13 @@ public ref partial struct Utf8XmlReader
             length = 0;
             return true;
         }
-        nint offset = Unsafe.ByteOffset(ref MemoryMarshal.GetReference(_buffer), ref MemoryMarshal.GetReference(slice));
-        if (offset < 0 || offset > _buffer.Length - slice.Length)
+        if (!_buffer.Overlaps(slice, out int offset) || offset < 0 || offset > _buffer.Length - slice.Length)
         {
             start = 0;
             length = 0;
             return false;
         }
-        start = (int)offset;
+        start = offset;
         length = slice.Length;
         return true;
     }
@@ -1985,7 +1984,7 @@ public ref partial struct Utf8XmlReader
                 finally
                 {
                     CryptographicOperations.ZeroMemory(rented.AsSpan(0, iLen));
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
         }
@@ -2609,7 +2608,7 @@ public ref partial struct Utf8XmlReader
                 finally
                 {
                     CryptographicOperations.ZeroMemory(rented.AsSpan(0, tLen));
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
         }
@@ -2733,7 +2732,7 @@ public ref partial struct Utf8XmlReader
                 finally
                 {
                     CryptographicOperations.ZeroMemory(rented.AsSpan(0, dLen));
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
         }
@@ -3067,7 +3066,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -3138,7 +3137,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

@@ -779,7 +779,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         if (_bindings is not null)
         {
-            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: false);
+            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: true);
             _bindings = null;
         }
         if (_attrBytes is not null)
@@ -789,12 +789,12 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         if (_attrs is not null)
         {
-            ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: false);
+            ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: true);
             _attrs = null;
         }
         if (_attrBuckets is not null)
         {
-            ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: false);
+            ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: true);
             _attrBuckets = null;
         }
 
@@ -849,7 +849,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_bindings is not null)
         {
             _bindings.AsSpan(0, _bindingCount).CopyTo(next);
-            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: false);
+            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: true);
         }
         _bindings = next;
     }
@@ -878,7 +878,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
             if (_attrs is not null)
             {
                 _attrs.AsSpan(0, _attrCount).CopyTo(next);
-                ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: false);
+                ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: true);
             }
             _attrs = next;
         }
@@ -907,7 +907,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         {
             int[] next = ArrayPool<int>.Shared.Rent(targetSize);
             if (_attrBuckets is not null)
-                ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: false);
+                ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: true);
             _attrBuckets = next;
         }
 

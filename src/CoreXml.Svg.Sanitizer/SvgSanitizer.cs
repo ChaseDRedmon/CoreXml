@@ -88,7 +88,7 @@ public sealed class SvgSanitizer
     public byte[] Sanitize(ReadOnlySpan<byte> utf8Svg, out SvgSanitizationReport report)
     {
         int initialCapacity = Math.Min(Math.Max(utf8Svg.Length, 256), 1024 * 1024);
-        using var output = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: GetMaxOutputBytes());
+        using var output = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: GetMaxOutputBytes());
         SanitizeCore(utf8Svg, output, out report);
         return output.WrittenSpan.ToArray();
     }
@@ -107,7 +107,7 @@ public sealed class SvgSanitizer
         // Buffer internally so destination never receives partial output if DTD, quota,
         // malformed XML, non-SVG root, duplicate id, or <use> DAG validation fails later in the stream.
         int initialCapacity = Math.Min(Math.Max(utf8Svg.Length, 256), 1024 * 1024);
-        using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: GetMaxOutputBytes());
+        using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: GetMaxOutputBytes());
         SanitizeCore(utf8Svg, staging, out report);
 
         ReadOnlySpan<byte> written = staging.WrittenSpan;
@@ -176,14 +176,14 @@ public sealed class SvgSanitizer
             }
 
             int initialCapacity = Math.Min(Math.Max(byteCount, 256), 1024 * 1024);
-            using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: GetMaxOutputBytes());
+            using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: GetMaxOutputBytes());
             SanitizeCore(inputBuf[..byteCount], staging, out report);
             return s_strictUtf8.GetString(staging.WrittenSpan);
         }
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

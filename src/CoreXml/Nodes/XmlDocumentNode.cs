@@ -110,7 +110,7 @@ public sealed class XmlDocumentNode
                 using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ParseFromReader(byteReader, options);
             }
-            finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented); }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
         }
         byte[] fallbackRented = System.Buffers.ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -119,7 +119,7 @@ public sealed class XmlDocumentNode
             using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
             return Parse(stream, options);
         }
-        finally { System.Buffers.ArrayPool<byte>.Shared.Return(fallbackRented); }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
     }
 
     /// <summary>Parses an XML string into an owned <see cref="XmlDocumentNode"/> preserving declaration, prolog, root, and epilog.</summary>

@@ -60,7 +60,7 @@ internal ref struct XPath2Parser
         if (_rentedTokens is { } rented)
         {
             _rentedTokens = null;
-            ArrayPool<XPath2Token>.Shared.Return(rented, clearArray: false);
+            ArrayPool<XPath2Token>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -70,7 +70,7 @@ internal ref struct XPath2Parser
         XPath2Token[] next = ArrayPool<XPath2Token>.Shared.Rent(nextSize);
         _tokens[.._tokenCount].CopyTo(next);
         if (_rentedTokens is { } prev)
-            ArrayPool<XPath2Token>.Shared.Return(prev, clearArray: false);
+            ArrayPool<XPath2Token>.Shared.Return(prev, clearArray: true);
         _rentedTokens = next;
         _tokens = next;
     }

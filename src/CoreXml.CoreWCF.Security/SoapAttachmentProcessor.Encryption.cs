@@ -99,7 +99,7 @@ public static partial class SoapAttachmentProcessor
             if (rentedPlaintext is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedPlaintext.AsSpan(0, plainTotalLen));
-                ArrayPool<byte>.Shared.Return(rentedPlaintext);
+                ArrayPool<byte>.Shared.Return(rentedPlaintext, clearArray: true);
             }
         }
     }
@@ -231,7 +231,7 @@ public static partial class SoapAttachmentProcessor
             if (rentedCipher is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedCipher.AsSpan(0, cipherLen));
-                ArrayPool<byte>.Shared.Return(rentedCipher);
+                ArrayPool<byte>.Shared.Return(rentedCipher, clearArray: true);
             }
         }
     }

@@ -331,7 +331,7 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
             if (rented is not null)
             {
                 CryptographicOperations.ZeroMemory(rented.AsSpan(0, written));
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }

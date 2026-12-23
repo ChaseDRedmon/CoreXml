@@ -125,7 +125,7 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
         }
         finally
         {
-            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
         return RegisterAttachment(ms.ToArray(), contentType);
     }

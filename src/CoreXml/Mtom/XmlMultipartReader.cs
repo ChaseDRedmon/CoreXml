@@ -73,8 +73,8 @@ public sealed class XmlMultipartReaderOptions
     /// <summary>Gets or sets whether duplicate MIME header names (case-insensitive) within a single part are rejected. Defaults to <see langword="true"/>.</summary>
     public bool RejectDuplicateHeaders { get; set; } = true;
 
-    /// <summary>Gets or sets whether pooled scan and header scratch buffers are zeroed on disposal. Defaults to <see langword="false"/>.</summary>
-    public bool ZeroBuffersOnDispose { get; set; }
+    /// <summary>Gets or sets whether pooled scan and header scratch buffers are zeroed on disposal. Defaults to <see langword="true"/>.</summary>
+    public bool ZeroBuffersOnDispose { get; set; } = true;
 
     /// <summary>Creates a shallow copy of these options.</summary>
     public XmlMultipartReaderOptions Clone() => new()
@@ -290,7 +290,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             _buffer = null;
             if (_options.ZeroBuffersOnDispose && _highWaterMark > 0)
                 XmlPooledBufferWriter.ZeroMemory(buf.AsSpan(0, Math.Min(_highWaterMark, buf.Length)));
-            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(buf, clearArray: _options.ZeroBuffersOnDispose);
             _pos = 0;
             _filled = 0;
             _highWaterMark = 0;
@@ -904,7 +904,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             {
                 if (zeroBuffersOnDispose && foldHighWater > 0)
                     CryptographicOperations.ZeroMemory(foldBuf.AsSpan(0, Math.Min(foldHighWater, foldBuf.Length)));
-                ArrayPool<byte>.Shared.Return(foldBuf);
+                ArrayPool<byte>.Shared.Return(foldBuf, clearArray: zeroBuffersOnDispose);
             }
         }
 
@@ -916,7 +916,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (used > 0) buf.AsSpan(0, used).CopyTo(next);
             if (zero && highWater > 0)
                 CryptographicOperations.ZeroMemory(buf.AsSpan(0, Math.Min(highWater, buf.Length)));
-            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(buf, clearArray: zero);
             buf = next;
             highWater = used;
         }

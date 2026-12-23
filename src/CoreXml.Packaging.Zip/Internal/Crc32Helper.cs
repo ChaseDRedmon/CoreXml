@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
@@ -147,22 +146,19 @@ internal static class Crc32Helper
         Vector128<ulong> poly = Vector128.Create(0x00000001DB710641UL, 0x00000001F7011641UL);
         Vector128<ulong> mask32 = Vector128.Create(0x00000000FFFFFFFFUL, 0x0000000000000000UL);
 
-        ref byte src = ref MemoryMarshal.GetReference(data);
-        nuint length = (nuint)data.Length;
-
-        Vector128<ulong> x0 = Vector128.LoadUnsafe(ref src, 0).AsUInt64();
-        Vector128<ulong> x1 = Vector128.LoadUnsafe(ref src, 16).AsUInt64();
-        Vector128<ulong> x2 = Vector128.LoadUnsafe(ref src, 32).AsUInt64();
-        Vector128<ulong> x3 = Vector128.LoadUnsafe(ref src, 48).AsUInt64();
+        Vector128<ulong> x0 = Vector128.Create(data).AsUInt64();
+        Vector128<ulong> x1 = Vector128.Create(data.Slice(16)).AsUInt64();
+        Vector128<ulong> x2 = Vector128.Create(data.Slice(32)).AsUInt64();
+        Vector128<ulong> x3 = Vector128.Create(data.Slice(48)).AsUInt64();
         x0 ^= Vector128.CreateScalar(~crc).AsUInt64();
 
-        nuint offset = 64;
-        while (length - offset >= 64)
+        int offset = 64;
+        while (data.Length - offset >= 64)
         {
-            x0 = FoldVec(x0, Vector128.LoadUnsafe(ref src, offset).AsUInt64(), k1k2);
-            x1 = FoldVec(x1, Vector128.LoadUnsafe(ref src, offset + 16).AsUInt64(), k1k2);
-            x2 = FoldVec(x2, Vector128.LoadUnsafe(ref src, offset + 32).AsUInt64(), k1k2);
-            x3 = FoldVec(x3, Vector128.LoadUnsafe(ref src, offset + 48).AsUInt64(), k1k2);
+            x0 = FoldVec(x0, Vector128.Create(data.Slice(offset)).AsUInt64(), k1k2);
+            x1 = FoldVec(x1, Vector128.Create(data.Slice(offset + 16)).AsUInt64(), k1k2);
+            x2 = FoldVec(x2, Vector128.Create(data.Slice(offset + 32)).AsUInt64(), k1k2);
+            x3 = FoldVec(x3, Vector128.Create(data.Slice(offset + 48)).AsUInt64(), k1k2);
             offset += 64;
         }
 
@@ -172,9 +168,9 @@ internal static class Crc32Helper
         x3 ^= Fold(x2, k3k4);
         Vector128<ulong> acc = x3;
 
-        while (length - offset >= 16)
+        while (data.Length - offset >= 16)
         {
-            acc = FoldVec(acc, Vector128.LoadUnsafe(ref src, offset).AsUInt64(), k3k4);
+            acc = FoldVec(acc, Vector128.Create(data.Slice(offset)).AsUInt64(), k3k4);
             offset += 16;
         }
 
@@ -191,9 +187,9 @@ internal static class Crc32Helper
         t1 = Pclmulqdq.CarrylessMultiply(t1 & mask32, poly, 0x00);
         uint c = Sse41.Extract((acc ^ t1).AsUInt32(), 1);
 
-        if (offset < length)
+        if (offset < data.Length)
         {
-            return UpdateSlicingBy8(~c, data[(int)offset..]);
+            return UpdateSlicingBy8(~c, data[offset..]);
         }
 
         return ~c;

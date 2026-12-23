@@ -345,7 +345,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
 
     private static byte[] EncodeAscii(ReadOnlySpan<char> value)
     {
-        byte[] bytes = GC.AllocateUninitializedArray<byte>(value.Length);
+        byte[] bytes = new byte[value.Length];
         Ascii.FromUtf16(value, bytes, out _);
         return bytes;
     }
@@ -353,7 +353,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
     private static byte[] EncodeUtf8(ReadOnlySpan<char> value)
     {
         int count = s_utf8.GetByteCount(value);
-        byte[] bytes = GC.AllocateUninitializedArray<byte>(count);
+        byte[] bytes = new byte[count];
         s_utf8.GetBytes(value, bytes);
         return bytes;
     }

@@ -165,7 +165,7 @@ public static class FpmlEnvelopeReader
     {
         ArgumentNullException.ThrowIfNull(utf8Stream);
         FpmlLimits effectiveLimits = limits is null ? FpmlLimits.Default.CloneValidated() : limits.CloneValidated();
-        using var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: false, maxBytes: effectiveLimits.MaxDocumentBytes);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: true, maxBytes: effectiveLimits.MaxDocumentBytes);
         if (!pooled.TryReadFrom(utf8Stream))
             throw new FpmlException(FpmlFailureKind.LimitExceeded, "CXML_FPML_DOC_TOO_LARGE", "Stream exceeded MaxDocumentBytes.");
         return Parse(pooled.WrittenSpan, effectiveLimits, compiledSchema);

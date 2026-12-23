@@ -162,7 +162,7 @@ internal static class XmlSignatureCrypto
                 if (rented is not null)
                 {
                     CryptographicOperations.ZeroMemory(rented);
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
         }

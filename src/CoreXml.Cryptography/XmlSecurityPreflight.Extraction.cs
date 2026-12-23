@@ -1501,7 +1501,7 @@ public static partial class XmlSecurityPreflight
                         if (rentedName is not null)
                         {
                             CryptographicOperations.ZeroMemory(rentedName.AsSpan(0, nameByteLen));
-                            ArrayPool<byte>.Shared.Return(rentedName);
+                            ArrayPool<byte>.Shared.Return(rentedName, clearArray: true);
                         }
                     }
                 }

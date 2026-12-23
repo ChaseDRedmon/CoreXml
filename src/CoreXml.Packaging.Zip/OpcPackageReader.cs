@@ -388,7 +388,7 @@ public sealed class OpcPackageReader : IDisposable
                         int[] grown = ArrayPool<int>.Shared.Rent(segmentStarts.Length * 2);
                         segmentStarts.CopyTo(grown);
                         if (rentedStarts is not null)
-                            ArrayPool<int>.Shared.Return(rentedStarts);
+                            ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
                         rentedStarts = grown;
                         segmentStarts = grown;
                     }
@@ -411,9 +411,9 @@ public sealed class OpcPackageReader : IDisposable
         finally
         {
             if (rentedOut is not null)
-                ArrayPool<char>.Shared.Return(rentedOut);
+                ArrayPool<char>.Shared.Return(rentedOut, clearArray: true);
             if (rentedStarts is not null)
-                ArrayPool<int>.Shared.Return(rentedStarts);
+                ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
         }
     }
 

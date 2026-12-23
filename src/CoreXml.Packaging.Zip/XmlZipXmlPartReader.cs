@@ -103,7 +103,7 @@ public sealed class XmlZipXmlPartReader : IDisposable
                 int nextSize = checked(dest.Length * 2);
                 byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 rented = grown;
                 dest = grown;
             }
@@ -111,7 +111,7 @@ public sealed class XmlZipXmlPartReader : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -257,7 +257,7 @@ public sealed class XmlZipXmlPartReader : IDisposable
             byte[] buf = _buffer;
             _buffer = [];
             if (buf.Length > 0)
-                ArrayPool<byte>.Shared.Return(buf);
+                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
             _stream.Dispose();
         }
     }
@@ -307,7 +307,7 @@ public sealed class XmlZipXmlPartReader : IDisposable
 
             byte[] grown = ArrayPool<byte>.Shared.Rent((int)nextSize);
             _buffer.AsSpan(_offset, _count).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(_buffer);
+            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
             _buffer = grown;
             _offset = 0;
         }

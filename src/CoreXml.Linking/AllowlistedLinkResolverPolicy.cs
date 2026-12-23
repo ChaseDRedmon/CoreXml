@@ -499,7 +499,7 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
         {
             using var writer = new XmlPooledBufferWriter(
                 initialCapacity: Math.Min(boundedMax, 16 * 1024),
-                zeroBuffersOnDispose: false,
+                zeroBuffersOnDispose: true,
                 maxBytes: boundedMax);
             if (!await writer.TryReadFromAsync(stream, cancellationToken).ConfigureAwait(false))
             {

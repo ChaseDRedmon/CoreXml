@@ -1014,26 +1014,26 @@ internal static partial class ReflectionFastWrite
     private static void WriteScalarItemToCoreWriter<T>(CoreXmlWriter writer, string name, string ns, FastScalarKind scalar, T value)
         where T : struct
     {
-        if (typeof(T) == typeof(int)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, int>(ref value)); return; }
-        if (typeof(T) == typeof(long)) { CoreXmlFastHelper.WriteInt64Element(writer, name, ns, Unsafe.As<T, long>(ref value)); return; }
-        if (typeof(T) == typeof(bool)) { CoreXmlFastHelper.WriteBooleanElement(writer, name, ns, Unsafe.As<T, bool>(ref value)); return; }
-        if (typeof(T) == typeof(decimal)) { CoreXmlFastHelper.WriteDecimalElement(writer, name, ns, Unsafe.As<T, decimal>(ref value)); return; }
-        if (typeof(T) == typeof(byte)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, byte>(ref value)); return; }
-        if (typeof(T) == typeof(sbyte)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, sbyte>(ref value)); return; }
-        if (typeof(T) == typeof(short)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, short>(ref value)); return; }
-        if (typeof(T) == typeof(ushort)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, ushort>(ref value)); return; }
-        if (typeof(T) == typeof(uint)) { CoreXmlFastHelper.WriteInt64Element(writer, name, ns, Unsafe.As<T, uint>(ref value)); return; }
+        if (typeof(T) == typeof(int)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, (int)(object)value); return; }
+        if (typeof(T) == typeof(long)) { CoreXmlFastHelper.WriteInt64Element(writer, name, ns, (long)(object)value); return; }
+        if (typeof(T) == typeof(bool)) { CoreXmlFastHelper.WriteBooleanElement(writer, name, ns, (bool)(object)value); return; }
+        if (typeof(T) == typeof(decimal)) { CoreXmlFastHelper.WriteDecimalElement(writer, name, ns, (decimal)(object)value); return; }
+        if (typeof(T) == typeof(byte)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, (byte)(object)value); return; }
+        if (typeof(T) == typeof(sbyte)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, (sbyte)(object)value); return; }
+        if (typeof(T) == typeof(short)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, (short)(object)value); return; }
+        if (typeof(T) == typeof(ushort)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, (ushort)(object)value); return; }
+        if (typeof(T) == typeof(uint)) { CoreXmlFastHelper.WriteInt64Element(writer, name, ns, (uint)(object)value); return; }
         if (typeof(T) == typeof(Memory<byte>))
         {
             writer.WriteStartElement(name, ns);
-            XmlSerializer.WriteBase64Memory(writer, Unsafe.As<T, Memory<byte>>(ref value));
+            XmlSerializer.WriteBase64Memory(writer, (Memory<byte>)(object)value);
             writer.WriteEndElement();
             return;
         }
         if (typeof(T) == typeof(ReadOnlyMemory<byte>))
         {
             writer.WriteStartElement(name, ns);
-            XmlSerializer.WriteBase64Memory(writer, Unsafe.As<T, ReadOnlyMemory<byte>>(ref value));
+            XmlSerializer.WriteBase64Memory(writer, (ReadOnlyMemory<byte>)(object)value);
             writer.WriteEndElement();
             return;
         }
@@ -1050,15 +1050,15 @@ internal static partial class ReflectionFastWrite
             int written = 0;
             if (typeof(T) == typeof(ulong))
             {
-                Utf8Formatter.TryFormat(Unsafe.As<T, ulong>(ref value), utf8, out written);
+                Utf8Formatter.TryFormat((ulong)(object)value, utf8, out written);
             }
             else if (typeof(T) == typeof(Guid))
             {
-                Utf8Formatter.TryFormat(Unsafe.As<T, Guid>(ref value), utf8, out written);
+                Utf8Formatter.TryFormat((Guid)(object)value, utf8, out written);
             }
             else if (typeof(T) == typeof(double))
             {
-                double d = Unsafe.As<T, double>(ref value);
+                double d = (double)(object)value;
                 if (double.IsNegativeInfinity(d)) { feWriter.WriteValidatedAscii("-INF"u8); writer.WriteEndElement(); return; }
                 if (double.IsPositiveInfinity(d)) { feWriter.WriteValidatedAscii("INF"u8); writer.WriteEndElement(); return; }
                 if (d == 0 && double.IsNegative(d)) { feWriter.WriteValidatedAscii("-0"u8); writer.WriteEndElement(); return; }
@@ -1066,7 +1066,7 @@ internal static partial class ReflectionFastWrite
             }
             else if (typeof(T) == typeof(float))
             {
-                float f = Unsafe.As<T, float>(ref value);
+                float f = (float)(object)value;
                 if (float.IsNegativeInfinity(f)) { feWriter.WriteValidatedAscii("-INF"u8); writer.WriteEndElement(); return; }
                 if (float.IsPositiveInfinity(f)) { feWriter.WriteValidatedAscii("INF"u8); writer.WriteEndElement(); return; }
                 if (f == 0 && float.IsNegative(f)) { feWriter.WriteValidatedAscii("-0"u8); writer.WriteEndElement(); return; }
@@ -1074,15 +1074,15 @@ internal static partial class ReflectionFastWrite
             }
             else if (typeof(T) == typeof(DateTime))
             {
-                written = FastUtf8Buffer.FormatDateTime(utf8, Unsafe.As<T, DateTime>(ref value));
+                written = FastUtf8Buffer.FormatDateTime(utf8, (DateTime)(object)value);
             }
             else if (typeof(T) == typeof(DateTimeOffset))
             {
-                written = FastUtf8Buffer.FormatDateTimeOffset(utf8, Unsafe.As<T, DateTimeOffset>(ref value));
+                written = FastUtf8Buffer.FormatDateTimeOffset(utf8, (DateTimeOffset)(object)value);
             }
             else if (typeof(T) == typeof(TimeSpan))
             {
-                written = FastUtf8Buffer.FormatTimeSpan(utf8, Unsafe.As<T, TimeSpan>(ref value));
+                written = FastUtf8Buffer.FormatTimeSpan(utf8, (TimeSpan)(object)value);
             }
             else
             {

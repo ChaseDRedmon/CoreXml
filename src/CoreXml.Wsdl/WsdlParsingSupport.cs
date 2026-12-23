@@ -190,7 +190,7 @@ internal static class WsdlParsingSupport
             attrs.Add((attrName, attrVal));
         }
 
-        using var buffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: false, maxBytes: (int)Math.Min(options.MaxDocumentBytes, int.MaxValue));
+        using var buffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true, maxBytes: (int)Math.Min(options.MaxDocumentBytes, int.MaxValue));
         var writerOpts = new XmlWriterOptions
         {
             NamespaceMode = true,

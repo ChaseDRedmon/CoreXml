@@ -327,7 +327,7 @@ public sealed class SoapAttachmentMiddleware
             if (inBuf is not null)
             {
                 CryptographicOperations.ZeroMemory(inBuf.AsSpan(0, 12 * 1024));
-                ArrayPool<byte>.Shared.Return(inBuf);
+                ArrayPool<byte>.Shared.Return(inBuf, clearArray: true);
             }
         }
     }

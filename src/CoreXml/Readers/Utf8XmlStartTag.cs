@@ -60,7 +60,7 @@ public sealed class Utf8XmlStartTag : IDisposable
     public Utf8XmlStartTag(
         int initialByteCapacity = 512,
         int initialAttributeCapacity = 16,
-        bool zeroBuffersOnDispose = false,
+        bool zeroBuffersOnDispose = true,
         int maxBytes = int.MaxValue)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(initialByteCapacity);
@@ -437,7 +437,7 @@ public sealed class Utf8XmlStartTag : IDisposable
             if (_zeroBuffersOnDispose)
                 CryptographicOperations.ZeroMemory(scratch);
             if (rentedScratch is not null)
-                ArrayPool<byte>.Shared.Return(rentedScratch);
+                ArrayPool<byte>.Shared.Return(rentedScratch, clearArray: _zeroBuffersOnDispose);
         }
     }
 
@@ -730,13 +730,13 @@ public sealed class Utf8XmlStartTag : IDisposable
         {
             if (_zeroBuffersOnDispose && _highWaterMark > 0)
                 CryptographicOperations.ZeroMemory(_bytes.AsSpan(0, Math.Min(_highWaterMark, _bytes.Length)));
-            ArrayPool<byte>.Shared.Return(_bytes);
+            ArrayPool<byte>.Shared.Return(_bytes, clearArray: _zeroBuffersOnDispose);
             _bytes = null;
         }
 
         if (_attrs is not null)
         {
-            ArrayPool<StagedAttr>.Shared.Return(_attrs, clearArray: false);
+            ArrayPool<StagedAttr>.Shared.Return(_attrs, clearArray: _zeroBuffersOnDispose);
             _attrs = null;
         }
 
@@ -778,7 +778,7 @@ public sealed class Utf8XmlStartTag : IDisposable
             if (_zeroBuffersOnDispose)
                 CryptographicOperations.ZeroMemory(localBuf);
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: _zeroBuffersOnDispose);
         }
     }
 
@@ -830,7 +830,7 @@ public sealed class Utf8XmlStartTag : IDisposable
                 current.AsSpan(0, _bytesUsed).CopyTo(grown);
             if (_zeroBuffersOnDispose && _highWaterMark > 0)
                 CryptographicOperations.ZeroMemory(current.AsSpan(0, Math.Min(_highWaterMark, current.Length)));
-            ArrayPool<byte>.Shared.Return(current);
+            ArrayPool<byte>.Shared.Return(current, clearArray: _zeroBuffersOnDispose);
         }
         _bytes = grown;
         _highWaterMark = _bytesUsed;
@@ -848,7 +848,7 @@ public sealed class Utf8XmlStartTag : IDisposable
         {
             if (_attrCount > 0)
                 current.AsSpan(0, _attrCount).CopyTo(grown);
-            ArrayPool<StagedAttr>.Shared.Return(current, clearArray: false);
+            ArrayPool<StagedAttr>.Shared.Return(current, clearArray: _zeroBuffersOnDispose);
         }
         _attrs = grown;
     }

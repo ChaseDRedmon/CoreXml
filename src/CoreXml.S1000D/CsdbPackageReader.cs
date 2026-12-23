@@ -587,7 +587,7 @@ public sealed class CsdbPackageReader : IDisposable
     private static byte[] ReadStreamBounded(Stream stream, long maxBytes, bool privacySafe)
     {
         int pooledMax = (int)Math.Min(maxBytes, Array.MaxLength);
-        using var pooled = new XmlPooledBufferWriter(initialCapacity: Math.Min(16384, pooledMax), zeroBuffersOnDispose: false, maxBytes: pooledMax);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity: Math.Min(16384, pooledMax), zeroBuffersOnDispose: true, maxBytes: pooledMax);
         if (!pooled.TryReadFrom(stream))
         {
             string message = maxBytes > Array.MaxLength

@@ -251,7 +251,7 @@ internal static class S1000DIdentifierHelpers
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
