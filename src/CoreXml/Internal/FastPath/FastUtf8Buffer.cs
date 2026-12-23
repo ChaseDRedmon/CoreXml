@@ -78,6 +78,30 @@ public ref struct FastUtf8Buffer
         _pos += written;
     }
 
+    internal void WriteBase64(ReadOnlyMemory<byte> memory)
+    {
+        if (memory.IsEmpty) return;
+        WriteBase64(memory.Span);
+        GC.KeepAlive(memory);
+    }
+
+    internal void WriteHex(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.IsEmpty) return;
+        int hexLen = checked(bytes.Length * 2);
+        Span<byte> dst = GetSpan(hexLen);
+        if (!Convert.TryToHexString(bytes, dst, out int written))
+            ThrowHelper.ThrowInvalidOperationException("Failed to hex-encode bytes.");
+        _pos += written;
+    }
+
+    internal void WriteHex(ReadOnlyMemory<byte> memory)
+    {
+        if (memory.IsEmpty) return;
+        WriteHex(memory.Span);
+        GC.KeepAlive(memory);
+    }
+
     public void WriteNewLine(string newLine)
     {
         if (newLine.Length == 1 && newLine[0] == '\n') WriteByte((byte)'\n');
@@ -247,6 +271,94 @@ public ref struct FastUtf8Buffer
     {
         Span<byte> dst = GetSpan(32);
         _pos += FormatTimeSpan(dst, value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void WriteFormat(char value) => WriteFormat((ushort)value);
+
+    internal void WriteFormat(Half value)
+    {
+        if (Half.IsNegativeInfinity(value)) { Write("-INF"u8); return; }
+        if (Half.IsPositiveInfinity(value)) { Write("INF"u8); return; }
+        if (Half.IsNaN(value)) { Write("NaN"u8); return; }
+        if (value == Half.Zero && Half.IsNegative(value)) { Write("-0"u8); return; }
+        int written;
+        while (!value.TryFormat(_span.Slice(_pos), out written, "G", NumberFormatInfo.InvariantInfo))
+            Grow(16);
+        _pos += written;
+    }
+
+    internal void WriteFormat(Int128 value)
+    {
+        int written;
+        while (!value.TryFormat(_span.Slice(_pos), out written, default, CultureInfo.InvariantCulture))
+            Grow(48);
+        _pos += written;
+    }
+
+    internal void WriteFormat(UInt128 value)
+    {
+        int written;
+        while (!value.TryFormat(_span.Slice(_pos), out written, default, CultureInfo.InvariantCulture))
+            Grow(48);
+        _pos += written;
+    }
+
+    internal void WriteFormat(DateOnly value)
+    {
+        Span<byte> dst = GetSpan(10);
+        int year = value.Year;
+        int month = value.Month;
+        int day = value.Day;
+        dst[0] = (byte)('0' + year / 1000);
+        dst[1] = (byte)('0' + (year / 100) % 10);
+        dst[2] = (byte)('0' + (year / 10) % 10);
+        dst[3] = (byte)('0' + year % 10);
+        dst[4] = (byte)'-';
+        dst[5] = (byte)('0' + month / 10);
+        dst[6] = (byte)('0' + month % 10);
+        dst[7] = (byte)'-';
+        dst[8] = (byte)('0' + day / 10);
+        dst[9] = (byte)('0' + day % 10);
+        _pos += 10;
+    }
+
+    internal void WriteFormat(TimeOnly value)
+    {
+        Span<byte> dst = GetSpan(16);
+        long ticks = value.Ticks;
+        int totalSec = (int)(ticks / TimeSpan.TicksPerSecond);
+        int fraction = (int)(ticks % TimeSpan.TicksPerSecond);
+        int hour = totalSec / 3600;
+        int rem = totalSec - hour * 3600;
+        int minute = rem / 60;
+        int second = rem - minute * 60;
+        dst[0] = (byte)('0' + hour / 10);
+        dst[1] = (byte)('0' + hour % 10);
+        dst[2] = (byte)':';
+        dst[3] = (byte)('0' + minute / 10);
+        dst[4] = (byte)('0' + minute % 10);
+        dst[5] = (byte)':';
+        dst[6] = (byte)('0' + second / 10);
+        dst[7] = (byte)('0' + second % 10);
+        dst[8] = (byte)'.';
+        int f = fraction;
+        dst[15] = (byte)('0' + f % 10); f /= 10;
+        dst[14] = (byte)('0' + f % 10); f /= 10;
+        dst[13] = (byte)('0' + f % 10); f /= 10;
+        dst[12] = (byte)('0' + f % 10); f /= 10;
+        dst[11] = (byte)('0' + f % 10); f /= 10;
+        dst[10] = (byte)('0' + f % 10); f /= 10;
+        dst[9] = (byte)('0' + f);
+        _pos += 16;
+    }
+
+    internal void WriteFormat(Version value)
+    {
+        int written;
+        while (!value.TryFormat(_span.Slice(_pos), out written))
+            Grow(48);
+        _pos += written;
     }
 
     internal static int FormatDateTime(Span<byte> dst, DateTime value)

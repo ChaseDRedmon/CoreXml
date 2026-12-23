@@ -173,6 +173,7 @@ internal static partial class ReflectionFastRead
                         i += 8;
                         break;
 
+                    case 0x7C: // ldflda
                     case 0x7D: // stfld
                     {
                         if (i + 4 > il.Length) return false;
@@ -191,7 +192,7 @@ internal static partial class ReflectionFastRead
                         FieldInfo? field = ResolveFieldSafe(module, token, typeArgs);
                         if (field is null || !field.IsInitOnly) return false;
                         Type? dt = field.DeclaringType;
-                        if (dt != typeof(string) && dt != typeof(Guid) && dt != typeof(TimeSpan) && dt != typeof(DateTime) && dt != typeof(DateTimeOffset))
+                        if (dt is null || (dt != typeof(string) && !IsPureValueOrScalarType(dt)))
                             return false;
                         break;
                     }
@@ -203,15 +204,20 @@ internal static partial class ReflectionFastRead
                         i += 4;
                         MethodBase? target = ResolveMethodSafe(module, token, typeArgs);
                         if (target is null) return false;
-                        if (target is ConstructorInfo baseCtor)
+                        if (target is ConstructorInfo baseOrStructCtor)
                         {
-                            if (baseCtor.DeclaringType == typeof(object)) break;
-                            if (baseCtor.DeclaringType == ownerType.BaseType && baseCtor.GetParameters().Length == 0 &&
-                                IsPureConstructor(baseCtor, ctorVisiting))
+                            if (baseOrStructCtor.DeclaringType == typeof(object)) break;
+                            if (baseOrStructCtor.DeclaringType is { } cdt && IsPureValueOrScalarType(cdt)) break;
+                            if (baseOrStructCtor.DeclaringType == ownerType.BaseType && baseOrStructCtor.GetParameters().Length == 0 &&
+                                IsPureConstructor(baseOrStructCtor, ctorVisiting))
                                 break;
                             return false;
                         }
                         if (target.DeclaringType == typeof(Array) && string.Equals(target.Name, nameof(Array.Empty), StringComparison.Ordinal))
+                            break;
+                        if (target.DeclaringType is { IsGenericType: true } gdt &&
+                            (gdt.GetGenericTypeDefinition() == typeof(Memory<>) || gdt.GetGenericTypeDefinition() == typeof(ReadOnlyMemory<>)) &&
+                            string.Equals(target.Name, "get_Empty", StringComparison.Ordinal))
                             break;
                         return false;
                     }
@@ -226,7 +232,7 @@ internal static partial class ReflectionFastRead
                         Type? dt = targetCtor.DeclaringType;
                         if (dt is null) return false;
                         if (dt.IsGenericType && dt.GetGenericTypeDefinition() == typeof(List<>)) break;
-                        if (dt == typeof(decimal) || dt == typeof(DateTime) || dt == typeof(DateTimeOffset) || dt == typeof(TimeSpan) || dt == typeof(Guid)) break;
+                        if (IsPureValueOrScalarType(dt) || dt == typeof(Version)) break;
                         if (dt.IsClass && targetCtor.GetParameters().Length == 0 && IsPureConstructor(targetCtor, ctorVisiting))
                             break;
                         return false;
@@ -254,6 +260,27 @@ internal static partial class ReflectionFastRead
         {
             ctorVisiting.Remove(ownerType);
         }
+    }
+
+    private static bool IsPureValueOrScalarType(Type dt)
+    {
+        if (dt.IsGenericType)
+        {
+            Type gtd = dt.GetGenericTypeDefinition();
+            return gtd == typeof(Memory<>) || gtd == typeof(ReadOnlyMemory<>) || gtd == typeof(Nullable<>);
+        }
+        return dt == typeof(decimal) ||
+               dt == typeof(DateTime) ||
+               dt == typeof(DateTimeOffset) ||
+               dt == typeof(DateOnly) ||
+               dt == typeof(TimeOnly) ||
+               dt == typeof(TimeSpan) ||
+               dt == typeof(Guid) ||
+               dt == typeof(XmlHexBinary) ||
+               dt == typeof(Int128) ||
+               dt == typeof(UInt128) ||
+               dt == typeof(Half) ||
+               Platform.NumericCompat.IsExtendedNumeric(dt);
     }
 
     [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]

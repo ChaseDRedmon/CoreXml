@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using CoreXml.Internal.Platform;
 
 namespace CoreXml.Internal;
 
@@ -157,7 +158,7 @@ internal static partial class ReflectionFastRead
         {
             if (r.StructuralError) return false;
             if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList &&
-                !p.IsNullableValueType && p.Scalar is not (FastScalarKind.String or FastScalarKind.ByteArray))
+                !p.IsNullableValueType && !ReflectionFastCommon.IsReferenceScalar(p.Scalar))
                 return false;
             if (!r.TryConsumeNilElementBody()) return false;
             item = null;
@@ -209,7 +210,7 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError) return false;
-            if (p.Kind == FastPropKind.ScalarElement && p.Scalar is not (FastScalarKind.String or FastScalarKind.ByteArray) && !p.IsNullableValueType)
+            if (p.Kind == FastPropKind.ScalarElement && !ReflectionFastCommon.IsReferenceScalar(p.Scalar) && !p.IsNullableValueType)
                 return false;
             if (!r.TryConsumeNilElementBody()) return false;
             p.Setter(target, null);
@@ -270,6 +271,20 @@ internal static partial class ReflectionFastRead
             value = r.IsSelfClosing ? "" : r.ReadText();
             return !r.StructuralError;
         }
+        if (kind == FastScalarKind.Uri)
+        {
+            string raw = r.IsSelfClosing ? "" : r.ReadText();
+            if (r.StructuralError) return false;
+            try
+            {
+                value = new Uri(raw, UriKind.RelativeOrAbsolute);
+                return true;
+            }
+            catch (UriFormatException)
+            {
+                return false;
+            }
+        }
         if (kind == FastScalarKind.ByteArray)
         {
             if (r.IsSelfClosing)
@@ -284,6 +299,47 @@ internal static partial class ReflectionFastRead
             }
             return false;
         }
+        if (kind == FastScalarKind.MemoryByte)
+        {
+            if (r.IsSelfClosing)
+            {
+                value = new Memory<byte>(Array.Empty<byte>());
+                return !r.StructuralError;
+            }
+            if (r.TryReadMemoryByte(out Memory<byte> mem))
+            {
+                value = mem;
+                return true;
+            }
+            return false;
+        }
+        if (kind == FastScalarKind.ReadOnlyMemoryByte)
+        {
+            if (r.IsSelfClosing)
+            {
+                value = new ReadOnlyMemory<byte>(Array.Empty<byte>());
+                return !r.StructuralError;
+            }
+            if (r.TryReadReadOnlyMemoryByte(out ReadOnlyMemory<byte> rom))
+            {
+                value = rom;
+                return true;
+            }
+            return false;
+        }
+        if (kind == FastScalarKind.XmlHexBinary)
+        {
+            if (r.TryReadHexBinary(out XmlHexBinary hex))
+            {
+                value = hex;
+                return true;
+            }
+            return false;
+        }
+        if (kind == FastScalarKind.ExtendedEnum)
+            return r.TryReadExtendedEnumBoxed(actualType, out value);
+        if (kind == FastScalarKind.DataContractEnum)
+            return r.TryReadDataContractEnumBoxed(actualType, out value);
         if (r.IsSelfClosing) return false;
         switch (kind)
         {
@@ -303,6 +359,14 @@ internal static partial class ReflectionFastRead
             case FastScalarKind.DateTime: if (r.TryReadDateTime(out DateTime dt)) { value = dt; return true; } return false;
             case FastScalarKind.DateTimeOffset: if (r.TryReadDateTimeOffset(out DateTimeOffset dto)) { value = dto; return true; } return false;
             case FastScalarKind.TimeSpan: if (r.TryReadTimeSpan(out TimeSpan ts)) { value = ts; return true; } return false;
+            case FastScalarKind.Char: if (r.TryReadChar(out char ch)) { value = ch; return true; } return false;
+            case FastScalarKind.Half: if (r.TryReadHalf(out Half h)) { value = h; return true; } return false;
+            case FastScalarKind.Int128: if (r.TryReadInt128(out Int128 i128)) { value = i128; return true; } return false;
+            case FastScalarKind.UInt128: if (r.TryReadUInt128(out UInt128 u128)) { value = u128; return true; } return false;
+            case FastScalarKind.DateOnly: if (r.TryReadDateOnly(out DateOnly dOnly)) { value = dOnly; return true; } return false;
+            case FastScalarKind.TimeOnly: if (r.TryReadTimeOnly(out TimeOnly tOnly)) { value = tOnly; return true; } return false;
+            case FastScalarKind.Version: if (r.TryReadVersion(out Version? ver)) { value = ver; return true; } return false;
+            case FastScalarKind.ExtendedNumeric: return r.TryReadExtendedNumericBoxed(actualType, out value);
             case FastScalarKind.Enum: return r.TryReadEnumBoxed(actualType, out value);
             default:
                 string text = r.ReadText();
@@ -340,7 +404,7 @@ internal static partial class ReflectionFastRead
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if (r.StructuralError || (!p.IsNullableValueType && p.Scalar is not (FastScalarKind.String or FastScalarKind.ByteArray)) || !r.TryConsumeNilElementBody())
+                if (r.StructuralError || (!p.IsNullableValueType && !ReflectionFastCommon.IsReferenceScalar(p.Scalar)) || !r.TryConsumeNilElementBody())
                     return false;
                 items.Add(null);
                 continue;
@@ -379,7 +443,7 @@ internal static partial class ReflectionFastRead
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if (r.StructuralError || (!p.IsNullableValueType && p.Scalar is not (FastScalarKind.String or FastScalarKind.ByteArray)) || !r.TryConsumeNilElementBody())
+                if (r.StructuralError || (!p.IsNullableValueType && !ReflectionFastCommon.IsReferenceScalar(p.Scalar)) || !r.TryConsumeNilElementBody())
                     return false;
                 list.Add(null);
                 continue;
@@ -500,8 +564,51 @@ internal static partial class ReflectionFastRead
             case FastScalarKind.ByteArray:
                 try { value = Convert.FromBase64String(text); return true; }
                 catch (FormatException) { return false; }
+            case FastScalarKind.MemoryByte:
+                try { value = new Memory<byte>(Convert.FromBase64String(text)); return true; }
+                catch (FormatException) { return false; }
+            case FastScalarKind.ReadOnlyMemoryByte:
+                try { value = new ReadOnlyMemory<byte>(Convert.FromBase64String(text)); return true; }
+                catch (FormatException) { return false; }
+            case FastScalarKind.Char:
+                if (ushort.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out ushort chCode)) { value = (char)chCode; return true; }
+                return false;
+            case FastScalarKind.Half:
+                if (FastXmlReader.TryParseHalfText(text, out Half hVal)) { value = hVal; return true; }
+                return false;
+            case FastScalarKind.Int128:
+                if (Int128.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out Int128 i128)) { value = i128; return true; }
+                return false;
+            case FastScalarKind.UInt128:
+                if (UInt128.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out UInt128 u128)) { value = u128; return true; }
+                return false;
+            case FastScalarKind.DateOnly:
+                if (DateOnly.TryParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly dOnly)) { value = dOnly; return true; }
+                return false;
+            case FastScalarKind.TimeOnly:
+                try { value = ScalarCalendar.ParseTimeOnly(text); return true; }
+                catch { return false; }
+            case FastScalarKind.XmlHexBinary:
+                if (FastXmlReader.TryDecodeHexText(text, out byte[] hexBytes))
+                {
+                    value = new XmlHexBinary(hexBytes);
+                    return true;
+                }
+                return false;
+            case FastScalarKind.Uri:
+                try { value = new Uri(text, UriKind.RelativeOrAbsolute); return true; }
+                catch (UriFormatException) { return false; }
+            case FastScalarKind.Version:
+                if (Version.TryParse(text, out Version? ver)) { value = ver; return true; }
+                return false;
             case FastScalarKind.Enum:
                 return Scalar.TryParseEnumText(text, actualType, out value);
+            case FastScalarKind.ExtendedEnum:
+                return Scalar.TryParseAllEnumBoxedText(text, actualType, out value);
+            case FastScalarKind.DataContractEnum:
+                return DataContractFastEnum.TryParseBoxedText(text, actualType, out value);
+            case FastScalarKind.ExtendedNumeric:
+                return NumericCompat.TryParseBoxedSafe(text, actualType, out value) && value is not null;
             default:
                 return false;
         }

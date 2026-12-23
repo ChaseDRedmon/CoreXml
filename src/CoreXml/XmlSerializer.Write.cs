@@ -994,7 +994,7 @@ public static partial class XmlSerializer
         }
     }
 
-    private static void WriteBase64Memory(CoreXmlWriter writer, ReadOnlyMemory<byte> memory)
+    internal static void WriteBase64Memory(CoreXmlWriter writer, ReadOnlyMemory<byte> memory)
     {
         if (memory.IsEmpty) return;
         if (MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> seg) && seg.Array is not null)

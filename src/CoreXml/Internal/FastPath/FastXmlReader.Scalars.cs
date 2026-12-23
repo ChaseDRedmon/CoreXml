@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal.Platform;
 
 namespace CoreXml.Internal;
 
@@ -576,6 +577,490 @@ public ref partial struct FastXmlReader
             }
         }
         value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    private SimpleReadStatus TryReadSimpleElementAllowEmptyUtf8(out ReadOnlySpan<byte> raw, bool trim)
+    {
+        int start = _i;
+        ReadOnlySpan<byte> remaining = _bytes[start..];
+        int lt = remaining.IndexOf((byte)'<');
+        if (lt < 0 || start + lt + 1 >= _bytes.Length)
+        {
+            StructuralError = true;
+            raw = default;
+            return SimpleReadStatus.Error;
+        }
+        byte next = _bytes[start + lt + 1];
+        if (next != (byte)'/')
+        {
+            if (next is (byte)'!' or (byte)'?')
+            {
+                raw = default;
+                return SimpleReadStatus.UseTextFallback;
+            }
+            StructuralError = true;
+            raw = default;
+            return SimpleReadStatus.Error;
+        }
+        ReadOnlySpan<byte> slice = _bytes.Slice(start, lt);
+        if (slice.IndexOfAnyExcept(Utf8XmlPrimitives.SafeElementNoCdataAscii) >= 0)
+        {
+            raw = default;
+            return SimpleReadStatus.UseTextFallback;
+        }
+        int closeTagStart = start + lt;
+        int gt = IndexOf((byte)'>', closeTagStart + 2);
+        if (gt < 0 || !NameMatchesTop(CloseName(closeTagStart + 2, gt)))
+        {
+            StructuralError = true;
+            raw = default;
+            return SimpleReadStatus.Error;
+        }
+        PopName();
+        PopNamespace();
+        _i = gt + 1;
+        raw = trim ? Utf8XmlPrimitives.TrimXmlSpace(slice) : slice;
+        return SimpleReadStatus.Ok;
+    }
+
+    internal bool TryReadChar(out char value)
+    {
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (s[0] != (byte)'+' && Utf8Parser.TryParse(s, out ushort u16, out int c) && c == s.Length)
+            {
+                value = (char)u16;
+                return true;
+            }
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && ushort.TryParse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo, out ushort u16))
+            {
+                value = (char)u16;
+                return true;
+            }
+        }
+        value = '\0';
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadHalf(out Half value)
+    {
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (TryParseHalfUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && TryParseHalfText(text, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    internal static bool TryParseHalfUtf8(ReadOnlySpan<byte> s, out Half value)
+    {
+        if (s.IsEmpty || s[^1] == 0) { value = default; return false; }
+        if (s.SequenceEqual("-INF"u8)) { value = Half.NegativeInfinity; return true; }
+        if (s.SequenceEqual("INF"u8)) { value = Half.PositiveInfinity; return true; }
+        if (s.SequenceEqual("NaN"u8)) { value = Half.NaN; return true; }
+        if (s[0] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n' ||
+            (s.Length > 1 && s[0] is (byte)'+' or (byte)'-' && s[1] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n'))
+        {
+            value = default;
+            return false;
+        }
+        if (!Half.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, NumberFormatInfo.InvariantInfo, out value))
+            return false;
+        if (value == Half.Zero && s[0] == (byte)'-')
+            value = Half.NegativeZero;
+        return true;
+    }
+
+    internal static bool TryParseHalfText(string text, out Half value)
+    {
+        try
+        {
+            value = Scalar.ParseHalf(text);
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            value = default;
+            return false;
+        }
+    }
+
+    internal bool TryReadInt128(out Int128 value)
+    {
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (s[^1] != 0 && Int128.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && Int128.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadUInt128(out UInt128 value)
+    {
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (s[^1] != 0 && UInt128.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && UInt128.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadDateOnly(out DateOnly value)
+    {
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (XmlScalar.TryParseDateOnly(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && DateOnly.TryParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadTimeOnly(out TimeOnly value)
+    {
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (ScalarCalendar.TryParseTimeOnlyUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError)
+            {
+                try { value = ScalarCalendar.ParseTimeOnly(text); return true; }
+                catch (FormatException) { }
+            }
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadHexBinary(out XmlHexBinary value)
+    {
+        if (StructuralError)
+        {
+            value = default;
+            return false;
+        }
+        if (IsSelfClosing)
+        {
+            IsSelfClosing = false;
+            PopNamespace();
+            value = new XmlHexBinary(Array.Empty<byte>());
+            return true;
+        }
+        SimpleReadStatus status = TryReadSimpleElementAllowEmptyUtf8(out ReadOnlySpan<byte> s, trim: true);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (TryDecodeHexUtf8(s, out byte[] bytes))
+            {
+                value = new XmlHexBinary(bytes);
+                return true;
+            }
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && TryDecodeHexText(text, out byte[] bytes))
+            {
+                value = new XmlHexBinary(bytes);
+                return true;
+            }
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    internal static bool TryDecodeHexUtf8(ReadOnlySpan<byte> hexUtf8, out byte[] bytes)
+    {
+        if (hexUtf8.IsEmpty)
+        {
+            bytes = [];
+            return true;
+        }
+        if ((hexUtf8.Length & 1) != 0)
+        {
+            bytes = [];
+            return false;
+        }
+        byte[] dst = new byte[hexUtf8.Length >> 1];
+        for (int i = 0, j = 0; i < hexUtf8.Length; i += 2, j++)
+        {
+            int hi = HexNibble(hexUtf8[i]);
+            int lo = HexNibble(hexUtf8[i + 1]);
+            if ((hi | lo) < 0)
+            {
+                bytes = [];
+                return false;
+            }
+            dst[j] = (byte)((hi << 4) | lo);
+        }
+        bytes = dst;
+        return true;
+    }
+
+    internal static bool TryDecodeHexText(string text, out byte[] bytes)
+    {
+        ReadOnlySpan<char> trimmed = text.AsSpan().Trim(" \t\r\n");
+        if (trimmed.IsEmpty)
+        {
+            bytes = [];
+            return true;
+        }
+        try
+        {
+            bytes = Convert.FromHexString(trimmed);
+            return true;
+        }
+        catch (FormatException)
+        {
+            bytes = [];
+            return false;
+        }
+    }
+
+    private static int HexNibble(byte b) => b switch
+    {
+        >= (byte)'0' and <= (byte)'9' => b - '0',
+        >= (byte)'A' and <= (byte)'F' => b - 'A' + 10,
+        >= (byte)'a' and <= (byte)'f' => b - 'a' + 10,
+        _ => -1
+    };
+
+    internal bool TryReadMemoryByte(out Memory<byte> value)
+    {
+        if (TryReadBase64(out byte[] bytes))
+        {
+            value = new Memory<byte>(bytes);
+            return true;
+        }
+        value = default;
+        return false;
+    }
+
+    internal bool TryReadReadOnlyMemoryByte(out ReadOnlyMemory<byte> value)
+    {
+        if (TryReadBase64(out byte[] bytes))
+        {
+            value = new ReadOnlyMemory<byte>(bytes);
+            return true;
+        }
+        value = default;
+        return false;
+    }
+
+    internal bool TryReadVersion([NotNullWhen(true)] out Version? value)
+    {
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (Ascii.IsValid(s) && Utf8XmlPrimitives.HasNoForbiddenXmlBytes(s) && Version.TryParse(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && Version.TryParse(text, out value))
+                return true;
+        }
+        value = null;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadExtendedEnum<T>(out T value) where T : struct
+    {
+        if (IsSelfClosing)
+        {
+            IsSelfClosing = false;
+            PopNamespace();
+            if (Scalar.TryParseAllEnumUtf8(ReadOnlySpan<byte>.Empty, out value))
+                return true;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementAllowEmptyUtf8(out ReadOnlySpan<byte> raw, trim: false);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (Scalar.TryParseAllEnumUtf8(raw, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && Scalar.TryParseAllEnumText(text, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadExtendedEnumBoxed(Type enumType, [NotNullWhen(true)] out object? value)
+    {
+        if (IsSelfClosing)
+        {
+            IsSelfClosing = false;
+            PopNamespace();
+            if (Scalar.TryParseAllEnumBoxedUtf8(ReadOnlySpan<byte>.Empty, enumType, out value))
+                return true;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementAllowEmptyUtf8(out ReadOnlySpan<byte> raw, trim: false);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (Scalar.TryParseAllEnumBoxedUtf8(raw, enumType, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && Scalar.TryParseAllEnumBoxedText(text, enumType, out value))
+                return true;
+        }
+        value = null;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadDataContractEnum<T>(out T value) where T : struct
+    {
+        if (IsSelfClosing)
+        {
+            IsSelfClosing = false;
+            PopNamespace();
+            if (DataContractFastEnum.TryParseUtf8(ReadOnlySpan<byte>.Empty, out value))
+                return true;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementAllowEmptyUtf8(out ReadOnlySpan<byte> raw, trim: false);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (DataContractFastEnum.TryParseUtf8(raw, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && DataContractFastEnum.TryParseText(text, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadDataContractEnumBoxed(Type enumType, [NotNullWhen(true)] out object? value)
+    {
+        if (IsSelfClosing)
+        {
+            IsSelfClosing = false;
+            PopNamespace();
+            if (DataContractFastEnum.TryParseBoxedUtf8(ReadOnlySpan<byte>.Empty, enumType, out value))
+                return true;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementAllowEmptyUtf8(out ReadOnlySpan<byte> raw, trim: false);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (DataContractFastEnum.TryParseBoxedUtf8(raw, enumType, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && DataContractFastEnum.TryParseBoxedText(text, enumType, out value))
+                return true;
+        }
+        value = null;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadExtendedNumeric<T>(out T value) where T : struct
+    {
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (NumericCompat.TryParseUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && NumericCompat.TryParseValue(text, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    internal bool TryReadExtendedNumericBoxed(Type actualType, [NotNullWhen(true)] out object? value)
+    {
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (NumericCompat.TryParseBoxedUtf8(s, actualType, out value) && value is not null)
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && NumericCompat.TryParseBoxedSafe(text, actualType, out value) && value is not null)
+                return true;
+        }
+        value = null;
         StructuralError = true;
         return false;
     }

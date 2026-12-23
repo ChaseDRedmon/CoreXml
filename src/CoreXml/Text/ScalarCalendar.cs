@@ -33,6 +33,64 @@ internal static class ScalarCalendar
         value.StartsWith("24:00:00", StringComparison.Ordinal) &&
         (value.Length == 8 || (value.Length > 9 && value[8] == '.' && !value[9..].ContainsAnyExcept('0')));
 
+    internal static bool TryParseTimeOnlyUtf8(ReadOnlySpan<byte> value, out TimeOnly result)
+    {
+        if (value.Length < 8 || value[2] != (byte)':' || value[5] != (byte)':')
+        {
+            result = default;
+            return false;
+        }
+        int hour = DigitsUtf8(value, 0, 2);
+        if (hour == 24)
+        {
+            if (value.StartsWith("24:00:00"u8) &&
+                (value.Length == 8 || (value.Length > 9 && value[8] == (byte)'.' && !value[9..].ContainsAnyExcept((byte)'0'))))
+            {
+                result = TimeOnly.MinValue;
+                return true;
+            }
+            result = default;
+            return false;
+        }
+        int minute = DigitsUtf8(value, 3, 2);
+        int second = DigitsUtf8(value, 6, 2);
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59)
+        {
+            result = default;
+            return false;
+        }
+        if (value.Length == 8)
+        {
+            result = new TimeOnly(hour, minute, second);
+            return true;
+        }
+        if (value.Length is < 10 or > 16 || value[8] != (byte)'.')
+        {
+            result = default;
+            return false;
+        }
+        ReadOnlySpan<byte> digits = value[9..];
+        int fraction = 0;
+        for (int i = 0; i < digits.Length; i++)
+        {
+            int d = digits[i] - (byte)'0';
+            if ((uint)d > 9)
+            {
+                result = default;
+                return false;
+            }
+            fraction = fraction * 10 + d;
+        }
+        for (int i = digits.Length; i < 7; i++)
+            fraction *= 10;
+        result = new TimeOnly(
+            hour * TimeSpan.TicksPerHour +
+            minute * TimeSpan.TicksPerMinute +
+            second * TimeSpan.TicksPerSecond +
+            fraction);
+        return true;
+    }
+
     internal static DateTime ParseDateTime(string s)
     {
         DateTime value = Parse(s, out int zone, out TimeSpan offset);

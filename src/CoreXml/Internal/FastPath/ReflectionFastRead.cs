@@ -41,6 +41,7 @@ internal static partial class ReflectionFastRead
         internal readonly bool HasUnwrappedCollections;
         internal readonly bool HasDateTimeOffset;
         internal readonly bool HasEnums;
+        internal readonly bool UseDataContractEnums;
         internal readonly bool HasIsReference;
         internal readonly ulong RequiredMask;
         internal readonly FastReadAttr? TextProp;
@@ -58,7 +59,7 @@ internal static partial class ReflectionFastRead
         internal FastReadPlan(
             Type type, ConstructorInfo ctor, Func<object> createObject,
             string rootName, string rootNamespace, bool valid4e, int requiredMaxDepth,
-            bool hasNestedChildren, bool hasDateTimeOffset, bool hasEnums, bool hasIsReference,
+            bool hasNestedChildren, bool hasDateTimeOffset, bool hasEnums, bool useDataContractEnums, bool hasIsReference,
             ulong requiredMask, FastReadAttr? textProp, FastReadAttr[] attributes, FastReadProp[] elements)
         {
             Type = type;
@@ -73,6 +74,7 @@ internal static partial class ReflectionFastRead
             HasNestedChildren = hasNestedChildren;
             HasDateTimeOffset = hasDateTimeOffset;
             HasEnums = hasEnums;
+            UseDataContractEnums = useDataContractEnums;
             HasIsReference = hasIsReference;
             bool hasUnwrapped = false;
             for (int i = 0; i < elements.Length; i++)
@@ -404,20 +406,25 @@ internal static partial class ReflectionFastRead
             return false;
 
         bool allowNested = ReflectionFastCommon.AllowsNestedFastResolution(rootInfo, options, allowDataContractResolver: true);
-        plan = GetOrBuildPlan(info, options, allowNested, visiting: null);
+        plan = GetOrBuildPlan(info, options, allowNested, visiting: null, hasDataContractEnumConverter);
         if (plan is null) return false;
         return ReflectionFastCommon.CanUseFastReadPlan(plan, options, allowNested, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    private static FastReadPlan? GetOrBuildPlan(XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, HashSet<Type>? visiting)
+    private static FastReadPlan? GetOrBuildPlan(XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, HashSet<Type>? visiting, bool useDataContractEnums = false)
     {
         object? cached = Volatile.Read(ref info.FastReadPlan);
-        if (cached is FastReadPlan existing) return existing;
+        if (cached is FastReadPlan existing)
+        {
+            if (existing.HasEnums && existing.UseDataContractEnums != useDataContractEnums)
+                return BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), useDataContractEnums);
+            return existing;
+        }
         if (ReferenceEquals(cached, s_ineligibleSentinel)) return null;
 
-        FastReadPlan? built = BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>());
+        FastReadPlan? built = BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), useDataContractEnums);
         if (built is not null)
         {
             Volatile.Write(ref info.FastReadPlan, built);
@@ -431,7 +438,7 @@ internal static partial class ReflectionFastRead
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    private static FastReadPlan? BuildPlan(XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, HashSet<Type> visiting)
+    private static FastReadPlan? BuildPlan(XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, HashSet<Type> visiting, bool useDataContractEnums)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
         Type type = info.Type;
@@ -489,10 +496,11 @@ internal static partial class ReflectionFastRead
                     if (p.NamespaceUri.Length != 0) return null;
                     if (!ReflectionFastCommon.IsSafeName(p.Name, out bool attr4e)) return null;
                     valid4e &= attr4e;
-                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
+                    // XmlConverters (including DataContractEnumConverterFactory) apply only to XML elements;
+                    // attributes and [XmlText] always use the standard Scalar codec.
+                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums: false);
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                    if (sk == FastScalarKind.Enum) hasEnums = true;
                     attrs.Add(new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.ActualType, p.Set, autoProp, i));
                     continue;
                 }
@@ -500,10 +508,9 @@ internal static partial class ReflectionFastRead
                 if (p.Kind == XmlMemberKind.Text)
                 {
                     if (textProp is not null || p.NamespaceUri.Length != 0 || p.IsRequired) return null;
-                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
+                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums: false);
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                    if (sk == FastScalarKind.Enum) hasEnums = true;
                     textProp = new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.ActualType, p.Set, autoProp, i);
                     continue;
                 }
@@ -512,12 +519,12 @@ internal static partial class ReflectionFastRead
                 if (!ReflectionFastCommon.IsSafeName(p.Name, out bool elem4e) || !ReflectionFastCommon.IsSafeNamespace(p.NamespaceUri)) return null;
                 valid4e &= elem4e;
 
-                FastScalarKind scalarKind = ReflectionFastCommon.GetScalarKind(p.ActualType);
+                FastScalarKind scalarKind = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums);
                 if (scalarKind != FastScalarKind.None)
                 {
                     if (p.IsUnwrappedCollection) return null;
                     if (scalarKind == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                    if (scalarKind == FastScalarKind.Enum) hasEnums = true;
+                    if (scalarKind is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum) hasEnums = true;
                     if (requiredMaxDepth < 2) requiredMaxDepth = 2;
                     elems.Add(new FastReadProp(FastPropKind.ScalarElement, scalarKind, p.IsNullableValueType,
                         p.Name, p.NamespaceUri, p.Set, autoProp, p.PropertyType, null, "Item", "", i));
@@ -525,7 +532,7 @@ internal static partial class ReflectionFastRead
                 }
 
                 Type propType = p.PropertyType;
-                // Built-in scalars outside FastScalarKind (Uri, DateOnly, TimeOnly, Half, Memory<byte>, [Flags]/custom enums)
+                // Context-dependent scalars outside FastScalarKind (XmlQualifiedName, XmlExpandedName, custom-converter enums)
                 // must never be misclassified as arrays or nested POCO objects.
                 if (Scalar.IsSupported(propType) || Scalar.IsSupported(p.ActualType))
                     return null;
@@ -541,11 +548,11 @@ internal static partial class ReflectionFastRead
 
                     Type actualItem = Nullable.GetUnderlyingType(elemType) ?? elemType;
                     bool nullableItem = Nullable.GetUnderlyingType(elemType) is not null;
-                    FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
+                    FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, useDataContractEnums);
                     if (itemScalar != FastScalarKind.None)
                     {
                         if (itemScalar == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                        if (itemScalar == FastScalarKind.Enum) hasEnums = true;
+                        if (itemScalar is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum) hasEnums = true;
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.ScalarArray, itemScalar, nullableItem,
@@ -557,7 +564,7 @@ internal static partial class ReflectionFastRead
                     {
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
-                        FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting);
+                        FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums);
                         if (cp is null) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNestedChildren = true;
@@ -584,11 +591,11 @@ internal static partial class ReflectionFastRead
 
                     Type actualItem = Nullable.GetUnderlyingType(elemType) ?? elemType;
                     bool nullableItem = Nullable.GetUnderlyingType(elemType) is not null;
-                    FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
+                    FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, useDataContractEnums);
                     if (itemScalar != FastScalarKind.None)
                     {
                         if (itemScalar == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                        if (itemScalar == FastScalarKind.Enum) hasEnums = true;
+                        if (itemScalar is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum) hasEnums = true;
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.ScalarList, itemScalar, nullableItem,
@@ -600,7 +607,7 @@ internal static partial class ReflectionFastRead
                     {
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
-                        FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting);
+                        FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums);
                         if (cp is null) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNestedChildren = true;
@@ -623,7 +630,7 @@ internal static partial class ReflectionFastRead
                 {
                     XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(propType, options);
                     if (childInfo is null) return null;
-                    FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting);
+                    FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums);
                     if (cp is null) return null;
                     valid4e &= cp.ValidForFourthEdition;
                     hasNestedChildren = true;
@@ -643,7 +650,7 @@ internal static partial class ReflectionFastRead
             if (textProp is not null && elems.Count > 0) return null;
 
             return new FastReadPlan(type, ctor, info.CreateObject, rootName, rootNs, valid4e, requiredMaxDepth,
-                hasNestedChildren, hasDateTimeOffset, hasEnums, hasIsReference, requiredMask, textProp, attrs.ToArray(), elems.ToArray());
+                hasNestedChildren, hasDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, requiredMask, textProp, attrs.ToArray(), elems.ToArray());
         }
         finally
         {

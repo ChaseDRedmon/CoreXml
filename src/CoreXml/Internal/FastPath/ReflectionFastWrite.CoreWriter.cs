@@ -101,6 +101,10 @@ internal static partial class ReflectionFastWrite
                 {
                     CoreXmlFastHelper.WriteStringAttribute(writer, a.Name, (string)val);
                 }
+                else if (a.Scalar == FastScalarKind.DataContractEnum)
+                {
+                    CoreXmlFastHelper.WriteStringAttribute(writer, a.Name, FormatDataContractEnumToString(a.ActualType, val));
+                }
                 else
                 {
                     CoreXmlFastHelper.WriteFormattedAttribute(writer, a.Name, val, a.ActualType);
@@ -121,11 +125,43 @@ internal static partial class ReflectionFastWrite
                 ThrowHelper.ThrowValueNotAssignable(tp.PropertyType);
             }
             if (tp.Scalar == FastScalarKind.String)
+            {
                 CoreXmlFastHelper.WriteTextString(writer, (string)val);
+            }
             else if (tp.Scalar == FastScalarKind.ByteArray)
+            {
                 CoreXmlFastHelper.WriteTextBase64(writer, (byte[])val);
+            }
+            else if (tp.Scalar is FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte)
+            {
+                ReadOnlyMemory<byte> rom = tp.Scalar == FastScalarKind.MemoryByte
+                    ? (Memory<byte>)val
+                    : (ReadOnlyMemory<byte>)val;
+                if (rom.IsEmpty)
+                {
+                    if (tp.IsNullableValueType)
+                        ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{tp.Name}' would read as null; use an element member.");
+                    CoreXmlFastHelper.WriteTextString(writer, string.Empty);
+                }
+                else
+                {
+                    XmlSerializer.WriteBase64Memory(writer, rom);
+                }
+            }
+            else if (tp.Scalar == FastScalarKind.DataContractEnum)
+            {
+                string dcText = FormatDataContractEnumToString(tp.ActualType, val);
+                if (dcText.Length == 0 && tp.IsNullableValueType)
+                    ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{tp.Name}' would read as null; use an element member.");
+                CoreXmlFastHelper.WriteTextString(writer, dcText);
+            }
             else
-                CoreXmlFastHelper.WriteTextFormatted(writer, val, tp.ActualType);
+            {
+                string text = Scalar.Format(val, tp.ActualType);
+                if (text.Length == 0 && tp.IsNullableValueType)
+                    ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{tp.Name}' would read as null; use an element member.");
+                CoreXmlFastHelper.WriteTextString(writer, text);
+            }
             return;
         }
 
@@ -171,6 +207,21 @@ internal static partial class ReflectionFastWrite
         }
     }
 
+    private static string FormatDataContractEnumToString(Type enumType, object value)
+    {
+        Span<byte> init = stackalloc byte[128];
+        var sb = new FastUtf8Buffer(init);
+        try
+        {
+            DataContractFastEnum.WriteBoxedUtf8(ref sb, enumType, value);
+            return sb.ToUtf16String();
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
     private static void WriteScalarElementToCoreWriter(
         CoreXmlWriter writer, string name, string ns, FastScalarKind kind, Type actualType, object value)
     {
@@ -182,6 +233,31 @@ internal static partial class ReflectionFastWrite
             case FastScalarKind.ByteArray:
                 CoreXmlFastHelper.WriteBase64Element(writer, name, ns, (byte[])value, ignoreNull: false);
                 break;
+            case FastScalarKind.MemoryByte:
+            {
+                Memory<byte> mem = (Memory<byte>)value;
+                writer.WriteStartElement(name, ns);
+                XmlSerializer.WriteBase64Memory(writer, mem);
+                writer.WriteEndElement();
+                break;
+            }
+            case FastScalarKind.ReadOnlyMemoryByte:
+            {
+                ReadOnlyMemory<byte> rom = (ReadOnlyMemory<byte>)value;
+                writer.WriteStartElement(name, ns);
+                XmlSerializer.WriteBase64Memory(writer, rom);
+                writer.WriteEndElement();
+                break;
+            }
+            case FastScalarKind.DataContractEnum:
+            {
+                string dcText = FormatDataContractEnumToString(actualType, value);
+                writer.WriteStartElement(name, ns);
+                if (dcText.Length > 0)
+                    writer.WriteString(dcText);
+                writer.WriteEndElement();
+                break;
+            }
             case FastScalarKind.Int32:
                 CoreXmlFastHelper.WriteInt32Element(writer, name, ns, (int)value);
                 break;
@@ -195,8 +271,14 @@ internal static partial class ReflectionFastWrite
                 CoreXmlFastHelper.WriteDecimalElement(writer, name, ns, (decimal)value);
                 break;
             default:
-                CoreXmlFastHelper.WriteFormattedElement(writer, name, ns, value, actualType);
+            {
+                string formatted = Scalar.Format(value, actualType);
+                writer.WriteStartElement(name, ns);
+                if (formatted.Length > 0)
+                    writer.WriteString(formatted);
+                writer.WriteEndElement();
                 break;
+            }
         }
     }
 
@@ -312,7 +394,7 @@ internal static partial class ReflectionFastWrite
         if (Interlocked.CompareExchange(ref plan.CoreWriterCompilationState, 1, 0) != 0)
             return plan.CompiledCoreWriter;
 
-        if (plan.TextProp is not null || !plan.CanPrecompute) return null;
+        if (plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums) return null;
         if (plan.Attributes.Length == 0 && plan.Elements.Length == 0) return null;
 
         for (int i = 0; i < plan.Attributes.Length; i++)
@@ -334,7 +416,10 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             {
-                if (p.Scalar == FastScalarKind.None) return null;
+                if (p.Scalar is FastScalarKind.None or FastScalarKind.Uri or FastScalarKind.Version
+                    or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.XmlHexBinary
+                    or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.ExtendedNumeric)
+                    return null;
             }
             else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray))
             {
@@ -806,7 +891,7 @@ internal static partial class ReflectionFastWrite
         if (!p.IsUnwrapped)
             writer.WriteStartElement(p.Name, p.NamespaceUri);
         for (int i = 0; i < span.Length; i++)
-            WriteScalarItemToCoreWriter(writer, p.ItemName, p.ItemNamespace, span[i]);
+            WriteScalarItemToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, span[i]);
         if (!p.IsUnwrapped)
             writer.WriteEndElement();
     }
@@ -861,13 +946,13 @@ internal static partial class ReflectionFastWrite
             if (!item.HasValue)
                 CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
             else
-                WriteScalarItemToCoreWriter(writer, p.ItemName, p.ItemNamespace, item.Value);
+                WriteScalarItemToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, item.Value);
         }
         if (!p.IsUnwrapped)
             writer.WriteEndElement();
     }
 
-    private static void WriteScalarItemToCoreWriter<T>(CoreXmlWriter writer, string name, string ns, T value)
+    private static void WriteScalarItemToCoreWriter<T>(CoreXmlWriter writer, string name, string ns, FastScalarKind scalar, T value)
         where T : struct
     {
         if (typeof(T) == typeof(int)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, int>(ref value)); return; }
@@ -879,6 +964,40 @@ internal static partial class ReflectionFastWrite
         if (typeof(T) == typeof(short)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, short>(ref value)); return; }
         if (typeof(T) == typeof(ushort)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, ushort>(ref value)); return; }
         if (typeof(T) == typeof(uint)) { CoreXmlFastHelper.WriteInt64Element(writer, name, ns, Unsafe.As<T, uint>(ref value)); return; }
+        if (typeof(T) == typeof(Memory<byte>))
+        {
+            writer.WriteStartElement(name, ns);
+            XmlSerializer.WriteBase64Memory(writer, Unsafe.As<T, Memory<byte>>(ref value));
+            writer.WriteEndElement();
+            return;
+        }
+        if (typeof(T) == typeof(ReadOnlyMemory<byte>))
+        {
+            writer.WriteStartElement(name, ns);
+            XmlSerializer.WriteBase64Memory(writer, Unsafe.As<T, ReadOnlyMemory<byte>>(ref value));
+            writer.WriteEndElement();
+            return;
+        }
+        if (scalar == FastScalarKind.DataContractEnum)
+        {
+            writer.WriteStartElement(name, ns);
+            Span<byte> init = stackalloc byte[128];
+            var sb = new FastUtf8Buffer(init);
+            string dcText;
+            try
+            {
+                DataContractFastEnum.WriteUtf8(ref sb, value);
+                dcText = sb.ToUtf16String();
+            }
+            finally
+            {
+                sb.Dispose();
+            }
+            if (dcText.Length > 0)
+                writer.WriteString(dcText);
+            writer.WriteEndElement();
+            return;
+        }
         writer.WriteStartElement(name, ns);
         if (writer is Writer.CoreUtf8XmlWriter feWriter)
         {
@@ -920,16 +1039,13 @@ internal static partial class ReflectionFastWrite
             {
                 written = FastUtf8Buffer.FormatTimeSpan(utf8, Unsafe.As<T, TimeSpan>(ref value));
             }
-            else if (typeof(T).IsEnum)
+            else
             {
-                if (!Scalar.TryWriteFastEnumAsciiUtf8(value, utf8, out written))
-                {
-                    string formatted = Scalar.FormatEnum(typeof(T), value!);
-                    if (formatted.Length > 0)
-                        writer.WriteString(formatted);
-                    writer.WriteEndElement();
-                    return;
-                }
+                string formatted = Scalar.Format(value!, typeof(T));
+                if (formatted.Length > 0)
+                    writer.WriteString(formatted);
+                writer.WriteEndElement();
+                return;
             }
             if (written > 0)
                 feWriter.WriteValidatedAscii(utf8[..written]);

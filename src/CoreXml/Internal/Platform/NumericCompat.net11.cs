@@ -23,6 +23,16 @@ internal static partial class NumericCompat
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static partial bool IsDefaultValue<T>(T value) where T : struct
+    {
+        if (typeof(T) == typeof(BFloat16)) return Unsafe.As<T, BFloat16>(ref value) == default(BFloat16);
+        if (typeof(T) == typeof(Decimal32)) return Unsafe.As<T, Decimal32>(ref value) == default(Decimal32);
+        if (typeof(T) == typeof(Decimal64)) return Unsafe.As<T, Decimal64>(ref value) == default(Decimal64);
+        if (typeof(T) == typeof(Decimal128)) return Unsafe.As<T, Decimal128>(ref value) == default(Decimal128);
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool TryFormatAsciiUtf8(object value, Type actualType, Span<byte> destination, out int written)
     {
         if (actualType == typeof(BFloat16))
@@ -35,6 +45,36 @@ internal static partial class NumericCompat
             return TryFormatIeeeUtf8((Decimal128)value, destination, out written);
         written = 0;
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static partial bool TryWriteUtf8<T>(ref FastUtf8Buffer sb, T value) where T : struct
+    {
+        if (typeof(T) == typeof(BFloat16)) { WriteIeeeToBuffer(ref sb, Unsafe.As<T, BFloat16>(ref value)); return true; }
+        if (typeof(T) == typeof(Decimal32)) { WriteIeeeToBuffer(ref sb, Unsafe.As<T, Decimal32>(ref value)); return true; }
+        if (typeof(T) == typeof(Decimal64)) { WriteIeeeToBuffer(ref sb, Unsafe.As<T, Decimal64>(ref value)); return true; }
+        if (typeof(T) == typeof(Decimal128)) { WriteIeeeToBuffer(ref sb, Unsafe.As<T, Decimal128>(ref value)); return true; }
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static partial bool TryWriteBoxedUtf8(ref FastUtf8Buffer sb, Type actualType, object value)
+    {
+        if (actualType == typeof(BFloat16)) { WriteIeeeToBuffer(ref sb, (BFloat16)value); return true; }
+        if (actualType == typeof(Decimal32)) { WriteIeeeToBuffer(ref sb, (Decimal32)value); return true; }
+        if (actualType == typeof(Decimal64)) { WriteIeeeToBuffer(ref sb, (Decimal64)value); return true; }
+        if (actualType == typeof(Decimal128)) { WriteIeeeToBuffer(ref sb, (Decimal128)value); return true; }
+        return false;
+    }
+
+    private static void WriteIeeeToBuffer<T>(ref FastUtf8Buffer sb, T value)
+        where T : struct, IFloatingPointIeee754<T>, IUtf8SpanFormattable
+    {
+        Span<byte> dst = sb.GetSpan(64);
+        int written;
+        while (!TryFormatIeeeUtf8(value, dst, out written))
+            dst = sb.GetSpan(dst.Length * 2);
+        sb.Advance(written);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -58,6 +98,91 @@ internal static partial class NumericCompat
         parsed = null;
         return false;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static partial bool TryParseUtf8<T>(ReadOnlySpan<byte> trimmedUtf8, out T value) where T : struct
+    {
+        if (typeof(T) == typeof(BFloat16)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out BFloat16 v); value = Unsafe.As<BFloat16, T>(ref v); return ok; }
+        if (typeof(T) == typeof(Decimal32)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal32 v); value = Unsafe.As<Decimal32, T>(ref v); return ok; }
+        if (typeof(T) == typeof(Decimal64)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal64 v); value = Unsafe.As<Decimal64, T>(ref v); return ok; }
+        if (typeof(T) == typeof(Decimal128)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal128 v); value = Unsafe.As<Decimal128, T>(ref v); return ok; }
+        value = default;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static partial bool TryParseBoxedUtf8(ReadOnlySpan<byte> trimmedUtf8, Type actualType, out object? parsed)
+    {
+        if (actualType == typeof(BFloat16)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out BFloat16 v); parsed = ok ? v : null; return ok; }
+        if (actualType == typeof(Decimal32)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal32 v); parsed = ok ? v : null; return ok; }
+        if (actualType == typeof(Decimal64)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal64 v); parsed = ok ? v : null; return ok; }
+        if (actualType == typeof(Decimal128)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal128 v); parsed = ok ? v : null; return ok; }
+        parsed = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static partial bool TryParseValue<T>(string text, out T value) where T : struct
+    {
+        if (typeof(T) == typeof(BFloat16)) { bool ok = TryParseIeeeText(text, out BFloat16 v); value = Unsafe.As<BFloat16, T>(ref v); return ok; }
+        if (typeof(T) == typeof(Decimal32)) { bool ok = TryParseIeeeText(text, out Decimal32 v); value = Unsafe.As<Decimal32, T>(ref v); return ok; }
+        if (typeof(T) == typeof(Decimal64)) { bool ok = TryParseIeeeText(text, out Decimal64 v); value = Unsafe.As<Decimal64, T>(ref v); return ok; }
+        if (typeof(T) == typeof(Decimal128)) { bool ok = TryParseIeeeText(text, out Decimal128 v); value = Unsafe.As<Decimal128, T>(ref v); return ok; }
+        value = default;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static partial bool TryParseBoxedSafe(string text, Type actualType, out object? parsed)
+    {
+        if (actualType == typeof(BFloat16)) { bool ok = TryParseIeeeText(text, out BFloat16 v); parsed = ok ? v : null; return ok; }
+        if (actualType == typeof(Decimal32)) { bool ok = TryParseIeeeText(text, out Decimal32 v); parsed = ok ? v : null; return ok; }
+        if (actualType == typeof(Decimal64)) { bool ok = TryParseIeeeText(text, out Decimal64 v); parsed = ok ? v : null; return ok; }
+        if (actualType == typeof(Decimal128)) { bool ok = TryParseIeeeText(text, out Decimal128 v); parsed = ok ? v : null; return ok; }
+        parsed = null;
+        return false;
+    }
+
+    private static bool TryParseIeeeUtf8<T>(ReadOnlySpan<byte> value, out T result)
+        where T : struct, IFloatingPointIeee754<T>, IUtf8SpanParsable<T>
+    {
+        if (value.IsEmpty || value[^1] == 0) { result = default; return false; }
+        if (value.SequenceEqual("-INF"u8)) { result = T.NegativeInfinity; return true; }
+        if (value.SequenceEqual("INF"u8)) { result = T.PositiveInfinity; return true; }
+        if (value.SequenceEqual("NaN"u8)) { result = T.NaN; return true; }
+        if (IsNonFinitePrefix(value)) { result = default; return false; }
+        if (!T.TryParse(value, FloatingStyle, NumberFormatInfo.InvariantInfo, out result))
+            return false;
+        if (result == T.Zero && value[0] == (byte)'-')
+            result = T.NegativeZero;
+        return true;
+    }
+
+    private static bool TryParseIeeeText<T>(string text, out T result)
+        where T : struct, IFloatingPointIeee754<T>
+    {
+        ReadOnlySpan<char> value = text.AsSpan().Trim(" \t\r\n");
+        if (value.IsEmpty) { result = default; return false; }
+        if (value is "-INF") { result = T.NegativeInfinity; return true; }
+        if (value is "INF") { result = T.PositiveInfinity; return true; }
+        if (value is "NaN") { result = T.NaN; return true; }
+        if (value[0] is 'I' or 'i' or 'N' or 'n' or '\u221E' ||
+            (value.Length > 1 && value[0] is '+' or '-' && value[1] is 'I' or 'i' or 'N' or 'n' or '\u221E'))
+        {
+            result = default;
+            return false;
+        }
+        if (!T.TryParse(value, FloatingStyle, NumberFormatInfo.InvariantInfo, out result))
+            return false;
+        if (result == T.Zero && value[0] == '-')
+            result = T.NegativeZero;
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsNonFinitePrefix(ReadOnlySpan<byte> trimmed) =>
+        trimmed[0] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n' ||
+        (trimmed.Length > 1 && trimmed[0] is (byte)'+' or (byte)'-' && trimmed[1] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n');
 
     private static bool TryFormatIeeeUtf8<T>(T value, Span<byte> destination, out int written)
         where T : struct, IFloatingPointIeee754<T>, IUtf8SpanFormattable

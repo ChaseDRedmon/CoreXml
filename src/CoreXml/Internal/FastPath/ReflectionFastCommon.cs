@@ -1,5 +1,7 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using CoreXml.Internal.Platform;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -26,7 +28,21 @@ internal enum FastScalarKind : byte
     DateTimeOffset,
     TimeSpan,
     ByteArray,
-    Enum
+    Enum,
+    Char,
+    Half,
+    Int128,
+    UInt128,
+    DateOnly,
+    TimeOnly,
+    XmlHexBinary,
+    MemoryByte,
+    ReadOnlyMemoryByte,
+    Uri,
+    Version,
+    ExtendedEnum,
+    DataContractEnum,
+    ExtendedNumeric
 }
 
 internal enum FastPropKind : byte
@@ -203,7 +219,7 @@ internal static class ReflectionFastCommon
     {
         if (plan.HasNestedChildren && !allowNested) return false;
         if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
-        if (hasDataContractEnumConverter && plan.HasEnums) return false;
+        if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.ReferenceHandler is not null && plan.HasIsReference) return false;
         if (plan.HasExplicitNeverIgnoreCondition &&
             (options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never))
@@ -247,14 +263,24 @@ internal static class ReflectionFastCommon
     {
         if (plan.HasNestedChildren && !allowNested) return false;
         if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
-        if (hasDataContractEnumConverter && plan.HasEnums) return false;
+        if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.PreservesReferences && plan.HasIsReference) return false;
         if (options.MaxDepth < plan.RequiredMaxDepth) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
         return true;
     }
 
-    internal static FastScalarKind GetScalarKind(Type type)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsReferenceScalar(FastScalarKind kind) =>
+        kind is FastScalarKind.String or FastScalarKind.ByteArray or FastScalarKind.Uri or FastScalarKind.Version;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsVariableLengthScalar(FastScalarKind kind) =>
+        kind is FastScalarKind.String or FastScalarKind.ByteArray or FastScalarKind.Uri
+            or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.XmlHexBinary
+            or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
+
+    internal static FastScalarKind GetScalarKind(Type type, bool useDataContractEnums = false)
     {
         if (type == typeof(string)) return FastScalarKind.String;
         if (type == typeof(bool)) return FastScalarKind.Boolean;
@@ -274,8 +300,27 @@ internal static class ReflectionFastCommon
         if (type == typeof(DateTimeOffset)) return FastScalarKind.DateTimeOffset;
         if (type == typeof(TimeSpan)) return FastScalarKind.TimeSpan;
         if (type == typeof(byte[])) return FastScalarKind.ByteArray;
-        if (type.IsEnum && !type.IsDefined(typeof(XmlConverterAttribute), inherit: false) && Scalar.TryIsFastPathEligibleEnum(type))
-            return FastScalarKind.Enum;
+        if (type == typeof(char)) return FastScalarKind.Char;
+        if (type == typeof(Half)) return FastScalarKind.Half;
+        if (type == typeof(Int128)) return FastScalarKind.Int128;
+        if (type == typeof(UInt128)) return FastScalarKind.UInt128;
+        if (type == typeof(DateOnly)) return FastScalarKind.DateOnly;
+        if (type == typeof(TimeOnly)) return FastScalarKind.TimeOnly;
+        if (type == typeof(XmlHexBinary)) return FastScalarKind.XmlHexBinary;
+        if (type == typeof(Memory<byte>)) return FastScalarKind.MemoryByte;
+        if (type == typeof(ReadOnlyMemory<byte>)) return FastScalarKind.ReadOnlyMemoryByte;
+        if (type == typeof(Uri)) return FastScalarKind.Uri;
+        if (type == typeof(Version)) return FastScalarKind.Version;
+        if (NumericCompat.IsExtendedNumeric(type)) return FastScalarKind.ExtendedNumeric;
+        if (type.IsEnum && !type.IsDefined(typeof(XmlConverterAttribute), inherit: false))
+        {
+            if (useDataContractEnums)
+                return DataContractFastEnum.IsEligible(type) ? FastScalarKind.DataContractEnum : FastScalarKind.None;
+            if (Scalar.TryIsFastPathEligibleEnum(type))
+                return FastScalarKind.Enum;
+            if (Scalar.TryIsExtendedFastPathEnum(type))
+                return FastScalarKind.ExtendedEnum;
+        }
         return FastScalarKind.None;
     }
 

@@ -203,6 +203,321 @@ internal static class Scalar
         }
     }
 
+    internal static bool TryIsExtendedFastPathEnum(Type enumType)
+    {
+        if (!enumType.IsEnum) return false;
+        try
+        {
+            return ContractFor(enumType).OversizedMessage is null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static int GetMaxEnumFormattedUtf8Bytes(Type enumType)
+    {
+        EnumContract contract = ContractFor(enumType);
+        long maxBytes = 0;
+        for (int i = 0; i < contract.Names.Length; i++)
+        {
+            long memberBound = contract.SafeAsciiUtf8Names[i] is { } s ? s.Length : (long)contract.Names[i].Length * 6;
+            if (contract.IsFlags)
+                maxBytes += memberBound + 1;
+            else if (memberBound > maxBytes)
+                maxBytes = memberBound;
+        }
+        return (int)Math.Min(maxBytes, int.MaxValue / 2);
+    }
+
+    internal static void WriteAllEnumUtf8<T>(ref Internal.FastUtf8Buffer sb, T value, bool isAttribute = false) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = ToEnumInt64(value, FastEnumCache<T>.UnderlyingCode);
+        WriteAllEnumBitsUtf8(ref sb, contract, bits, value, isAttribute);
+    }
+
+    internal static void WriteAllEnumBoxedUtf8(ref Internal.FastUtf8Buffer sb, Type enumType, object value, bool isAttribute = false)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        WriteAllEnumBitsUtf8(ref sb, contract, bits, value, isAttribute);
+    }
+
+    private static void WriteAllEnumBitsUtf8<TDisplay>(
+        ref Internal.FastUtf8Buffer sb, EnumContract contract, long bits, TDisplay displayValue, bool isAttribute)
+    {
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        string[] names = contract.Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits)
+            {
+                if (safeAscii[i] is { } utf8)
+                    sb.WriteBytes(utf8);
+                else if (isAttribute)
+                    FastXmlEscape.WriteValidatedAttribute(ref sb, names[i]);
+                else
+                    FastXmlEscape.WriteValidatedText(ref sb, names[i]);
+                return;
+            }
+        }
+
+        if (!contract.IsFlags)
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{displayValue}' is not a valid value for {contract.WriteDisplay}.");
+
+        long covered = 0;
+        for (int i = 0; i < values.Length; i++)
+        {
+            long bit = values[i];
+            if (bit != 0 && (bits & bit) == bit)
+                covered |= bit;
+        }
+        if (covered != bits)
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{displayValue}' is not a valid value for {contract.WriteDisplay}.");
+        if (bits == 0)
+            return;
+
+        bool any = false;
+        for (int i = 0; i < values.Length; i++)
+        {
+            long bit = values[i];
+            if (bit != 0 && (bits & bit) == bit)
+            {
+                if (any) sb.WriteByte((byte)' ');
+                any = true;
+                if (safeAscii[i] is { } utf8)
+                    sb.WriteBytes(utf8);
+                else if (isAttribute)
+                    FastXmlEscape.WriteValidatedAttribute(ref sb, names[i]);
+                else
+                    FastXmlEscape.WriteValidatedText(ref sb, names[i]);
+            }
+        }
+    }
+
+    internal static bool TryParseAllEnumUtf8<T>(ReadOnlySpan<byte> rawUtf8, out T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null)
+        {
+            value = default;
+            return false;
+        }
+        if (!contract.IsFlags)
+        {
+            byte[][] utf8Names = contract.Utf8Names;
+            T[] typedValues = FastEnumCache<T>.TypedValues;
+            for (int i = 0; i < utf8Names.Length; i++)
+            {
+                if (rawUtf8.SequenceEqual(utf8Names[i]))
+                {
+                    value = typedValues[i];
+                    return true;
+                }
+            }
+            value = default;
+            return false;
+        }
+
+        if (!TryParseFlagsBitsUtf8(contract, rawUtf8, out long bits))
+        {
+            value = default;
+            return false;
+        }
+        value = FromEnumInt64<T>(bits, FastEnumCache<T>.UnderlyingCode);
+        return true;
+    }
+
+    internal static bool TryParseAllEnumBoxedUtf8(ReadOnlySpan<byte> rawUtf8, Type enumType, [NotNullWhen(true)] out object? parsed)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null)
+        {
+            parsed = null;
+            return false;
+        }
+        if (!contract.IsFlags)
+        {
+            byte[][] utf8Names = contract.Utf8Names;
+            for (int i = 0; i < utf8Names.Length; i++)
+            {
+                if (rawUtf8.SequenceEqual(utf8Names[i]))
+                {
+                    parsed = contract.BoxedValues[i];
+                    return true;
+                }
+            }
+            parsed = null;
+            return false;
+        }
+
+        if (!TryParseFlagsBitsUtf8(contract, rawUtf8, out long bits))
+        {
+            parsed = null;
+            return false;
+        }
+        parsed = bits == 0 ? contract.ZeroBox : Enum.ToObject(enumType, bits);
+        return true;
+    }
+
+    internal static bool TryParseAllEnumText<T>(string text, out T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null)
+        {
+            value = default;
+            return false;
+        }
+        if (!contract.IsFlags)
+        {
+            string[] names = contract.Names;
+            T[] typedValues = FastEnumCache<T>.TypedValues;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (string.Equals(text, names[i], StringComparison.Ordinal))
+                {
+                    value = typedValues[i];
+                    return true;
+                }
+            }
+            value = default;
+            return false;
+        }
+
+        if (!TryParseFlagsBitsText(contract, text, out long bits))
+        {
+            value = default;
+            return false;
+        }
+        value = FromEnumInt64<T>(bits, FastEnumCache<T>.UnderlyingCode);
+        return true;
+    }
+
+    internal static bool TryParseAllEnumBoxedText(string text, Type enumType, [NotNullWhen(true)] out object? parsed)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null)
+        {
+            parsed = null;
+            return false;
+        }
+        if (!contract.IsFlags)
+        {
+            string[] names = contract.Names;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (string.Equals(text, names[i], StringComparison.Ordinal))
+                {
+                    parsed = contract.BoxedValues[i];
+                    return true;
+                }
+            }
+            parsed = null;
+            return false;
+        }
+
+        if (!TryParseFlagsBitsText(contract, text, out long bits))
+        {
+            parsed = null;
+            return false;
+        }
+        parsed = bits == 0 ? contract.ZeroBox : Enum.ToObject(enumType, bits);
+        return true;
+    }
+
+    private static bool TryParseFlagsBitsUtf8(EnumContract contract, ReadOnlySpan<byte> rawUtf8, out long result)
+    {
+        if (!Ascii.IsValid(rawUtf8))
+        {
+            if (!Utf8XmlPrimitives.TryDecodeXmlUtf8(rawUtf8, out string decoded))
+            {
+                result = 0;
+                return false;
+            }
+            return TryParseFlagsBitsText(contract, decoded, out result);
+        }
+
+        result = 0;
+        ReadOnlySpan<byte> input = Utf8XmlPrimitives.TrimXmlSpace(rawUtf8);
+        byte[][] utf8Names = contract.Utf8Names;
+        long[] values = contract.Values;
+        while (!input.IsEmpty)
+        {
+            int pos = 0;
+            while (pos < input.Length && !Utf8XmlPrimitives.IsXmlSpace(input[pos])) pos++;
+            ReadOnlySpan<byte> token = input[..pos];
+            int match = -1;
+            for (int i = 0; i < utf8Names.Length; i++)
+            {
+                if (token.SequenceEqual(utf8Names[i]))
+                {
+                    match = i;
+                    break;
+                }
+            }
+            if (match < 0)
+                return false;
+            result |= values[match];
+            while (pos < input.Length && Utf8XmlPrimitives.IsXmlSpace(input[pos])) pos++;
+            input = input[pos..];
+        }
+        return true;
+    }
+
+    private static bool TryParseFlagsBitsText(EnumContract contract, string text, out long result)
+    {
+        result = 0;
+        ReadOnlySpan<char> input = text.AsSpan().TrimStart();
+        string[] names = contract.Names;
+        long[] values = contract.Values;
+        while (!input.IsEmpty)
+        {
+            int end = input.IndexOfAnyExceptInRange('!', '~');
+            if (end < 0) end = input.Length;
+            else
+            {
+                while (end < input.Length && !char.IsWhiteSpace(input[end])) end++;
+            }
+            ReadOnlySpan<char> token = input[..end];
+            int match = -1;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (token.SequenceEqual(names[i]))
+                {
+                    match = i;
+                    break;
+                }
+            }
+            if (match < 0)
+                return false;
+            result |= values[match];
+            input = input[end..].TrimStart();
+        }
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T FromEnumInt64<T>(long bits, TypeCode code) where T : struct
+    {
+        switch (code)
+        {
+            case TypeCode.Int32: { int v = (int)bits; return Unsafe.As<int, T>(ref v); }
+            case TypeCode.Byte: { byte v = (byte)bits; return Unsafe.As<byte, T>(ref v); }
+            case TypeCode.SByte: { sbyte v = (sbyte)bits; return Unsafe.As<sbyte, T>(ref v); }
+            case TypeCode.Int16: { short v = (short)bits; return Unsafe.As<short, T>(ref v); }
+            case TypeCode.UInt16: { ushort v = (ushort)bits; return Unsafe.As<ushort, T>(ref v); }
+            case TypeCode.UInt32: { uint v = (uint)bits; return Unsafe.As<uint, T>(ref v); }
+            case TypeCode.Int64: return Unsafe.As<long, T>(ref bits);
+            case TypeCode.UInt64: { ulong v = unchecked((ulong)bits); return Unsafe.As<ulong, T>(ref v); }
+            default: return (T)Enum.ToObject(typeof(T), bits);
+        }
+    }
+
     internal static void WriteFastEnumUtf8<T>(ref Internal.FastUtf8Buffer sb, T value) where T : struct
     {
         EnumContract contract = FastEnumCache<T>.Contract;
