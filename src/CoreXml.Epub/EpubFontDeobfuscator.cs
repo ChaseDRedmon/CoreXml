@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Epub;
 
@@ -69,7 +70,8 @@ public static class EpubFontDeobfuscator
         if (trimmed.StartsWith("urn:uuid:", StringComparison.OrdinalIgnoreCase))
             trimmed = trimmed["urn:uuid:".Length..];
 
-        Span<char> hex = stackalloc char[32];
+        StackBuffer32<char> hexStorage = default;
+        Span<char> hex = hexStorage.AsSpan();
         int count = 0;
         for (int i = 0; i < trimmed.Length; i++)
         {

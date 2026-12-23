@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Trivia;
 
@@ -348,10 +349,11 @@ public sealed class XmlTriviaElement : XmlTriviaNode
 
         byte[]? rented = null;
         int maxBytes = prefix.Length == 0 ? 0 : 6 + Encoding.UTF8.GetMaxByteCount(prefix.Length);
+        StackBuffer256<byte> bufStorage = default;
         Span<byte> buf = maxBytes == 0
             ? default
             : maxBytes <= 192
-                ? stackalloc byte[192]
+                ? bufStorage.AsSpan(192)
                 : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
 
         scoped ReadOnlySpan<byte> attrNameUtf8;
@@ -493,8 +495,9 @@ public sealed class XmlTriviaElement : XmlTriviaNode
 
         byte[]? rented = null;
         int maxBytes = Encoding.UTF8.GetMaxByteCount(name.Length);
+        StackBuffer256<byte> utf8NameStorage = default;
         Span<byte> utf8Name = maxBytes <= 192
-            ? stackalloc byte[192]
+            ? utf8NameStorage.AsSpan(192)
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
         try
         {
@@ -605,8 +608,9 @@ public sealed class XmlTriviaElement : XmlTriviaNode
 
         byte[]? rented = null;
         int maxBytes = Encoding.UTF8.GetMaxByteCount(name.Length);
+        StackBuffer256<byte> bufStorage = default;
         Span<byte> buf = maxBytes <= 192
-            ? stackalloc byte[192]
+            ? bufStorage.AsSpan(192)
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
         try
         {
@@ -648,8 +652,9 @@ public sealed class XmlTriviaElement : XmlTriviaNode
 
         byte[]? rented = null;
         int maxBytes = Encoding.UTF8.GetMaxByteCount(localName.Length);
+        StackBuffer256<byte> bufStorage = default;
         Span<byte> buf = maxBytes <= 192
-            ? stackalloc byte[192]
+            ? bufStorage.AsSpan(192)
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
         try
         {

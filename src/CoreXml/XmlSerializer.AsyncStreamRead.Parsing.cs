@@ -1,7 +1,9 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Buffers.Text;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Text;
@@ -43,8 +45,10 @@ public static partial class XmlSerializer
                 // A leading fragment must finish its four-symbol group before the
                 // rest of this span can use the framework's bulk decoder.
                 bool splitAtWhitespace = span.Length < 16;
-                Span<byte> quad = stackalloc byte[4];
-                Span<byte> decoded = stackalloc byte[3];
+                StackBuffer4<byte> quadStorage = default;
+                Span<byte> quad = quadStorage.AsSpan();
+                StackBuffer4<byte> decodedStorage = default;
+                Span<byte> decoded = decodedStorage.AsSpan(3);
                 while (!span.IsEmpty)
                 {
                     if (span[0] <= ' ')
@@ -545,7 +549,8 @@ public static partial class XmlSerializer
         {
             int newIndex = _nsBindings.Count;
             char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
-            Span<char> chars = rented is not null ? rented : stackalloc char[256];
+            StackBuffer256<char> charsStorage = default;
+            Span<char> chars = rented is not null ? rented : charsStorage.AsSpan();
             try
             {
                 int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
@@ -565,7 +570,14 @@ public static partial class XmlSerializer
         private readonly void PopNamespaceBindings(int watermark)
         {
             if (_nsBindings.Count <= watermark) return;
-            Span<char> stackChars = stackalloc char[256];
+            PopNamespaceBindingsCore(watermark);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private readonly void PopNamespaceBindingsCore(int watermark)
+        {
+            StackBuffer256<char> stackCharsStorage = default;
+            Span<char> stackChars = stackCharsStorage.AsSpan();
             var lookup = _nsPrefixIndex.GetAlternateLookup<ReadOnlySpan<char>>();
             for (int i = _nsBindings.Count - 1; i >= watermark; i--)
             {
@@ -600,8 +612,15 @@ public static partial class XmlSerializer
             if (prefixUtf8.IsEmpty)
                 return _nsPrefixIndex.TryGetValue(string.Empty, out index);
 
+            return TryLookupNonEmptyBindingIndex(prefixUtf8, out index);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private readonly bool TryLookupNonEmptyBindingIndex(ReadOnlySpan<byte> prefixUtf8, out int index)
+        {
             char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
-            Span<char> chars = rented is not null ? rented : stackalloc char[256];
+            StackBuffer256<char> charsStorage = default;
+            Span<char> chars = rented is not null ? rented : charsStorage.AsSpan();
             try
             {
                 int written = Encoding.UTF8.GetChars(prefixUtf8, chars);

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Mtom;
 
@@ -121,7 +122,8 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
     {
         int maxBytes = 128 + Boundary.Length + StartContentId.Length + StartInfo.Length;
         byte[]? rented = maxBytes > 512 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
-        Span<byte> buf = rented is not null ? rented : stackalloc byte[512];
+        StackBuffer512<byte> bufStorage = default;
+        Span<byte> buf = rented is not null ? rented : bufStorage.AsSpan();
         try
         {
             int len = FormatRootHeader(buf);
@@ -384,7 +386,8 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
 
     private static string CreateCsprngBoundary()
     {
-        Span<byte> random = stackalloc byte[24];
+        StackBuffer32<byte> randomStorage = default;
+        Span<byte> random = randomStorage.AsSpan(24);
         RandomNumberGenerator.Fill(random);
         return string.Concat("stx-mtom-", Convert.ToHexStringLower(random));
     }

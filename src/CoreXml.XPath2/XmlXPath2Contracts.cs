@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Globalization;
 using CoreXml.Dom;
+using CoreXml.Internal;
 using CoreXml.XPath;
 using CoreXml.XPath2.Internal;
 
@@ -375,12 +376,13 @@ public sealed class XmlXPath2Expression
         }
 
         FrozenDictionary<string, string> nsMap = SnapshotNamespaces(namespaces);
+        StackBuffer128<XPath2Token> tokenStorage = default;
         using var parser = new XPath2Parser(
             expression,
             nsMap,
             effective.MaxAstDepth,
             effective.EnableXPath3Subset,
-            stackalloc XPath2Token[128]);
+            tokenStorage.AsSpan());
         XPath2Expr root = parser.ParseRoot();
         return new XmlXPath2Expression(expression, root, nsMap);
     }

@@ -226,7 +226,8 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         }
         else
         {
-            Span<byte> initial = stackalloc byte[256];
+            StackBuffer256<byte> initialStorage = default;
+            Span<byte> initial = initialStorage.AsSpan();
             var buffer = new FastUtf8Buffer(initial);
             try
             {
@@ -261,7 +262,8 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         }
         else
         {
-            Span<byte> initial = stackalloc byte[256];
+            StackBuffer256<byte> initialStorage = default;
+            Span<byte> initial = initialStorage.AsSpan();
             var buffer = new FastUtf8Buffer(initial);
             try
             {

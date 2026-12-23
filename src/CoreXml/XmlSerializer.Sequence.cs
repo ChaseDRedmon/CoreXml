@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 
 namespace CoreXml;
@@ -142,11 +144,7 @@ public static partial class XmlSerializer
         {
             int len = (int)totalLength;
             if (len <= 2048)
-            {
-                Span<byte> stackBuf = stackalloc byte[len];
-                utf8Xml.CopyTo(stackBuf);
-                return DeserializeSpanWithOptionalContextAndOverride(stackBuf, returnType, rootOverride, options, context);
-            }
+                return DeserializeShortMultiSegmentSequence(in utf8Xml, len, returnType, rootOverride, options, context);
 
             byte[] rented = ArrayPool<byte>.Shared.Rent(len);
             try
@@ -170,6 +168,23 @@ public static partial class XmlSerializer
             return contextFastValue;
         }
         return ReadRootCore(reader, returnType, options, rootInfo: null, rootOverride: rootOverride);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static object? DeserializeShortMultiSegmentSequence(
+        in ReadOnlySequence<byte> utf8Xml,
+        int len,
+        Type returnType,
+        XmlRootOverride rootOverride,
+        XmlSerializerOptions options,
+        XmlSerializerContext? context)
+    {
+        StackBuffer2048<byte> storage = default;
+        Span<byte> stackBuf = storage.AsSpan(len);
+        utf8Xml.CopyTo(stackBuf);
+        return DeserializeSpanWithOptionalContextAndOverride(stackBuf, returnType, rootOverride, options, context);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]

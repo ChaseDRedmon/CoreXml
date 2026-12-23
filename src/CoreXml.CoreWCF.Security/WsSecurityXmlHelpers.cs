@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Dom;
+using CoreXml.Internal;
 using StxXmlDocument = CoreXml.Dom.XmlDocument;
 
 namespace CoreXml.CoreWCF.Security;
@@ -159,7 +160,8 @@ internal static class WsSecurityXmlHelpers
         XmlSecurityLimits limits,
         bool requireStrictBsp11Utc = false)
     {
-        Span<byte> stackBytes = stackalloc byte[512];
+        StackBuffer512<byte> stackBytesStorage = default;
+        Span<byte> stackBytes = stackBytesStorage.AsSpan();
         byte[]? rentedBytes = null;
         ReadOnlySpan<byte> tsSpan = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
@@ -187,7 +189,8 @@ internal static class WsSecurityXmlHelpers
             int expiresCount = 0;
             int activeKind = 0; // 1 = Created, 2 = Expires
 
-            Span<byte> activeBuf = stackalloc byte[64];
+            StackBuffer64<byte> activeBufStorage = default;
+            Span<byte> activeBuf = activeBufStorage.AsSpan();
             int activeLen = 0;
 
             bool more = reader.Read();
@@ -415,7 +418,8 @@ internal static class WsSecurityXmlHelpers
 
     internal static string ReadVerifiedLeafElementText(VerifiedXmlSelection selection, XmlSecurityLimits limits, string errorCode)
     {
-        Span<byte> stackBytes = stackalloc byte[512];
+        StackBuffer512<byte> stackBytesStorage = default;
+        Span<byte> stackBytes = stackBytesStorage.AsSpan();
         byte[]? rentedBytes = null;
         ReadOnlySpan<byte> bytes = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         XmlPooledBufferWriter? overflowText = null;
@@ -434,7 +438,8 @@ internal static class WsSecurityXmlHelpers
             }));
 
             int depth = 0;
-            Span<byte> textBuf = stackalloc byte[256];
+            StackBuffer256<byte> textBufStorage = default;
+            Span<byte> textBuf = textBufStorage.AsSpan();
             int textLen = 0;
 
             bool more = reader.Read();
@@ -485,7 +490,8 @@ internal static class WsSecurityXmlHelpers
                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, errorCode);
 
             int charCount = XmlEncoding.CountUtf16Chars(utf8Text);
-            Span<char> stackChars = stackalloc char[256];
+            StackBuffer256<char> stackCharsStorage = default;
+            Span<char> stackChars = stackCharsStorage.AsSpan();
             Span<char> charDest = charCount > stackChars.Length
                 ? (rentedChars = ArrayPool<char>.Shared.Rent(charCount)).AsSpan(0, charCount)
                 : stackChars[..charCount];

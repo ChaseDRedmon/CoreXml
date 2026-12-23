@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -63,7 +64,8 @@ public static partial class SoapAttachmentProcessor
         MtomStackFrame[] stack = ArrayPool<MtomStackFrame>.Shared.Rent(16);
         int stackDepth = 0;
         int maxStackUsed = 0;
-        Span<byte> textBuf = stackalloc byte[256];
+        StackBuffer256<byte> textBufStorage = default;
+        Span<byte> textBuf = textBufStorage.AsSpan();
 
         try
         {
@@ -359,7 +361,8 @@ public static partial class SoapAttachmentProcessor
 
         using var arena = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
         using var fragmentScratch = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
-        Span<WsSecurityXmlHelpers.ByteEdit> edits = stackalloc WsSecurityXmlHelpers.ByteEdit[8];
+        StackBuffer8<WsSecurityXmlHelpers.ByteEdit> editsStorage = default;
+        Span<WsSecurityXmlHelpers.ByteEdit> edits = editsStorage.AsSpan();
         int editCount = 0;
 
         if (envWsuPrefix is null)
@@ -689,11 +692,13 @@ public static partial class SoapAttachmentProcessor
         DateTimeOffset nowUtc,
         DateTimeOffset expiresUtc)
     {
-        Span<byte> guidBuf = stackalloc byte[40];
+        StackBuffer64<byte> guidBufStorage = default;
+        Span<byte> guidBuf = guidBufStorage.AsSpan(40);
         "_stx_ts_"u8.CopyTo(guidBuf);
         Guid.NewGuid().TryFormat(guidBuf[8..], out int guidLen, "N");
         ReadOnlySpan<byte> tsIdUtf8 = guidBuf[..(8 + guidLen)];
-        Span<byte> timeBuf = stackalloc byte[32];
+        StackBuffer32<byte> timeBufStorage = default;
+        Span<byte> timeBuf = timeBufStorage.AsSpan();
 
         using var writer = new Utf8XmlWriter(
             buffer,
@@ -824,9 +829,10 @@ public static partial class SoapAttachmentProcessor
         WsSecurityXmlHelpers.ByteEdit[]? rented = descriptors.Count > 16
             ? ArrayPool<WsSecurityXmlHelpers.ByteEdit>.Shared.Rent(descriptors.Count)
             : null;
+        StackBuffer16<WsSecurityXmlHelpers.ByteEdit> editsStorage = default;
         Span<WsSecurityXmlHelpers.ByteEdit> edits = rented is not null
             ? rented.AsSpan(0, descriptors.Count)
-            : stackalloc WsSecurityXmlHelpers.ByteEdit[descriptors.Count];
+            : editsStorage.AsSpan(descriptors.Count);
         try
         {
             for (int i = 0; i < descriptors.Count; i++)

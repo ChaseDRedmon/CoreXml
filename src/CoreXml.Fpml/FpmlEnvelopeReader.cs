@@ -1,4 +1,5 @@
 using System.Globalization;
+using CoreXml.Internal;
 using CoreXml.Schema;
 using System.Text;
 
@@ -802,7 +803,8 @@ public static class FpmlEnvelopeReader
             return FpmlNamespaces.Xml;
 
         int maxBytes = Encoding.UTF8.GetMaxByteCount(prefix.Length);
-        Span<byte> buf = maxBytes <= 128 ? stackalloc byte[maxBytes] : new byte[maxBytes];
+        StackBuffer128<byte> bufStorage = default;
+        Span<byte> buf = maxBytes <= 128 ? bufStorage.AsSpan(maxBytes) : new byte[maxBytes];
         int written = Encoding.UTF8.GetBytes(prefix, buf);
         if (nsScope.TryLookupNamespace(buf[..written], isAttribute, out ReadOnlySpan<byte> uriBytes))
             return uriBytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriBytes);

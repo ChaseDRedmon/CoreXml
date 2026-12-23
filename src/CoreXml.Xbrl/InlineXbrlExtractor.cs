@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
+using CoreXml.Internal;
 
 namespace CoreXml.Xbrl;
 
@@ -520,7 +521,8 @@ public static class InlineXbrlExtractor
         char[]? rented = trimmed.Length > 128 ? ArrayPool<char>.Shared.Rent(trimmed.Length) : null;
         try
         {
-            Span<char> dest = rented is not null ? rented.AsSpan(0, trimmed.Length) : stackalloc char[128];
+            StackBuffer128<char> destStorage = default;
+            Span<char> dest = rented is not null ? rented.AsSpan(0, trimmed.Length) : destStorage.AsSpan();
             int written = 0;
             for (int i = 0; i < trimmed.Length; i++)
             {

@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Svg.Sanitizer;
 
@@ -79,7 +80,8 @@ internal static class SvgUriAndCssSanitizer
 
         // Inspect scheme prefix with ALL ASCII whitespace and control characters removed
         // so obfuscations like "java\nscript:", "j\tava\rscript:", or "\x01data:" are caught.
-        Span<char> schemeBuf = stackalloc char[32];
+        StackBuffer32<char> schemeBufStorage = default;
+        Span<char> schemeBuf = schemeBufStorage.AsSpan();
         int schemeLen = 0;
         bool foundColon = false;
         bool foundProtocolRelative = false;

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Iso20022;
 
@@ -69,7 +70,8 @@ public static class Iso20022LauAuthenticator
         XmlHmacAlgorithm algorithm = XmlHmacAlgorithm.HmacSha256)
     {
         Iso20022Utf8Guard.EnsureValidPreamble(utf8Envelope);
-        Span<byte> decoded = stackalloc byte[64];
+        StackBuffer64<byte> decodedStorage = default;
+        Span<byte> decoded = decodedStorage.AsSpan();
         try
         {
             if (!Convert.TryFromBase64Chars(expectedMacBase64, decoded, out int bytesWritten))
@@ -149,7 +151,8 @@ public static class Iso20022LauAuthenticator
         CancellationToken cancellationToken = default)
     {
         Iso20022Utf8Guard.EnsureValidPreamble(utf8Envelope);
-        Span<byte> decoded = stackalloc byte[64];
+        StackBuffer64<byte> decodedStorage = default;
+        Span<byte> decoded = decodedStorage.AsSpan();
         try
         {
             if (!Convert.TryFromBase64Chars(expectedMacBase64, decoded, out int bytesWritten))

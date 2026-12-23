@@ -33,7 +33,8 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
         if (utf8.IsEmpty) return string.Empty;
         if (utf8.Length <= 128)
         {
-            Span<char> buf = stackalloc char[utf8.Length];
+            StackBuffer128<char> bufStorage = default;
+            Span<char> buf = bufStorage.AsSpan(utf8.Length);
             int len = System.Text.Ascii.ToUtf16(utf8, buf, out int written) == System.Buffers.OperationStatus.Done
                 ? written
                 : System.Text.Encoding.UTF8.GetChars(utf8, buf);

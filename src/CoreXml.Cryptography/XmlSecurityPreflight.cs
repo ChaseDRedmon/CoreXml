@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -305,7 +306,8 @@ public static partial class XmlSecurityPreflight
         XmlPooledBufferWriter? extractLeafWriter = null;
         bool captureCurrentCertBase64 = false;
         XmlPooledBufferWriter? keyNameWriter = null;
-        Span<byte> textScratch = stackalloc byte[512];
+        StackBuffer512<byte> textScratchStorage = default;
+        Span<byte> textScratch = textScratchStorage.AsSpan();
 
         try
         {
@@ -1615,9 +1617,10 @@ public static partial class XmlSecurityPreflight
         ReadOnlySpan<byte> span = nulDelimitedUris[..len];
         int idByteLen = !isWholeDocument && targetId is not null ? Encoding.UTF8.GetByteCount(targetId) : 0;
         byte[]? rented = null;
+        StackBuffer256<byte> expectedStorage = default;
         Span<byte> expected = isWholeDocument
             ? default
-            : (1 + idByteLen <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(1 + idByteLen)));
+            : (1 + idByteLen <= 256 ? expectedStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(1 + idByteLen)));
         try
         {
             int expectedLen = 0;

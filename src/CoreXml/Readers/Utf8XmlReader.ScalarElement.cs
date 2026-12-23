@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using CoreXml.Internal;
 
@@ -140,9 +141,16 @@ public ref partial struct Utf8XmlReader
             trimmed = Utf8XmlPrimitives.TrimXmlSpace(scratch[..written]);
             return !trimmed.IsEmpty;
         }
+        return TryNormalizeAndTrimOversizedScalar(raw, scratch, out trimmed);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryNormalizeAndTrimOversizedScalar(ReadOnlySpan<byte> raw, Span<byte> scratch, out ReadOnlySpan<byte> trimmed)
+    {
         byte[]? rented = null;
         int length = raw.Length;
-        Span<byte> buf = length <= 512 ? stackalloc byte[length] : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
+        StackBuffer512<byte> stackStorage = default;
+        Span<byte> buf = length <= 512 ? stackStorage.AsSpan(length) : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
         try
         {
             int copied = UnescapeToUtf8(raw, XmlTokenType.Text, buf, xml11: false);
@@ -174,7 +182,8 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
         {
@@ -194,7 +203,8 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
         {
@@ -214,7 +224,8 @@ public ref partial struct Utf8XmlReader
             value = false;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[64];
+        StackBuffer64<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             XmlScalar.TryParseBoolean(trimmed, out value))
         {
@@ -234,7 +245,8 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             XmlScalar.TryParseDecimal(trimmed, out value))
         {
@@ -254,7 +266,8 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             XmlScalar.TryParseDouble(trimmed, out value))
         {
@@ -274,7 +287,8 @@ public ref partial struct Utf8XmlReader
             value = default;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
         {
@@ -294,7 +308,8 @@ public ref partial struct Utf8XmlReader
             value = default;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed))
         {
             trimmed = TrimUnicodeWhitespace(trimmed);
@@ -315,7 +330,8 @@ public ref partial struct Utf8XmlReader
             value = default;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed))
         {
             trimmed = TrimUnicodeWhitespace(trimmed);

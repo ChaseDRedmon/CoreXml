@@ -1,4 +1,5 @@
 using System.Globalization;
+using CoreXml.Internal;
 
 namespace CoreXml.Iso20022;
 
@@ -164,7 +165,8 @@ public static class Iso20022DateTimeValidator
             error = new(Iso20022ErrorCode.DateTimeFormatViolation, "Timestamp exceeds maximum expected length.");
             return false;
         }
-        Span<char> chars = stackalloc char[utf8Value.Length];
+        StackBuffer64<char> charsStorage = default;
+        Span<char> chars = charsStorage.AsSpan(utf8Value.Length);
         for (int i = 0; i < utf8Value.Length; i++)
         {
             byte b = utf8Value[i];

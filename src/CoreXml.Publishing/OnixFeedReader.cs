@@ -3,6 +3,7 @@ using System.Collections.Frozen;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Publishing;
 
@@ -904,8 +905,9 @@ public sealed class OnixFeedReader : IDisposable
         byte[]? rented = null;
         try
         {
+            StackBuffer256<byte> destStorage = default;
             Span<byte> dest = raw.Length <= 256
-                ? stackalloc byte[256]
+                ? destStorage.AsSpan()
                 : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
 
             while (true)

@@ -9,6 +9,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Mtom;
 using System.Threading;
 using System.Threading.Tasks;
@@ -202,7 +203,8 @@ namespace CoreXml.CoreWCF
 
         private static string CreateCsprngBoundary()
         {
-            Span<byte> random = stackalloc byte[24];
+            StackBuffer32<byte> randomStorage = default;
+            Span<byte> random = randomStorage.AsSpan(24);
             RandomNumberGenerator.Fill(random);
             return string.Concat("stx-mtom-", Convert.ToHexStringLower(random));
         }

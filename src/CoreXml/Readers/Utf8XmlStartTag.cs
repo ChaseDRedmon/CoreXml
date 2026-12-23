@@ -1,9 +1,11 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Unicode;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -380,32 +382,7 @@ public sealed class Utf8XmlStartTag : IDisposable
             if (remaining < 0 || !valueIsEscaped)
                 throw new XmlProcessingException("Start tag staging buffer exceeded configured maximum bytes.", XmlProcessingFailureKind.MaxSizeExceeded);
 
-            byte[]? rentedScratch = remaining > 512 ? ArrayPool<byte>.Shared.Rent(remaining) : null;
-            Span<byte> scratch = rentedScratch is not null ? rentedScratch.AsSpan(0, remaining) : stackalloc byte[remaining];
-            try
-            {
-                if (!reader.TryCopyValueBoundedTo(scratch, out valWritten))
-                    throw new XmlProcessingException("Start tag staging buffer exceeded configured maximum bytes.", XmlProcessingFailureKind.MaxSizeExceeded);
-
-                EnsureByteCapacity(nameLen + valWritten);
-                byte[] buf = _bytes!;
-                if (nameLen > 0 && (!reader.TryCopyNameTo(buf.AsSpan(nameOffset, nameLen), out int nw) || nw != nameLen))
-                    ThrowHelper.ThrowInvalidOperationException("Failed to copy attribute name.");
-                valOffset = nameOffset + nameLen;
-                if (valWritten > 0)
-                    scratch[..valWritten].CopyTo(buf.AsSpan(valOffset));
-                int newUsed = valOffset + valWritten;
-                _bytesUsed = newUsed;
-                if (newUsed > _highWaterMark)
-                    _highWaterMark = newUsed;
-            }
-            finally
-            {
-                if (_zeroBuffersOnDispose)
-                    CryptographicOperations.ZeroMemory(scratch);
-                if (rentedScratch is not null)
-                    ArrayPool<byte>.Shared.Return(rentedScratch);
-            }
+            StageBoundedEscapedAttribute(in reader, nameOffset, nameLen, remaining, out valOffset, out valWritten);
         }
 
         EnsureAttributeCapacity(_attrCount + 1);
@@ -424,6 +401,44 @@ public sealed class Utf8XmlStartTag : IDisposable
             IsNamespaceDeclaration = isNsDecl,
         };
         _bytesUsedBeforeResolve = _bytesUsed;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void StageBoundedEscapedAttribute(
+        ref readonly Utf8XmlReader reader,
+        int nameOffset,
+        int nameLen,
+        int remaining,
+        out int valOffset,
+        out int valWritten)
+    {
+        byte[]? rentedScratch = remaining > 512 ? ArrayPool<byte>.Shared.Rent(remaining) : null;
+        StackBuffer512<byte> scratchStorage = default;
+        Span<byte> scratch = rentedScratch is not null ? rentedScratch.AsSpan(0, remaining) : scratchStorage.AsSpan(remaining);
+        try
+        {
+            if (!reader.TryCopyValueBoundedTo(scratch, out valWritten))
+                throw new XmlProcessingException("Start tag staging buffer exceeded configured maximum bytes.", XmlProcessingFailureKind.MaxSizeExceeded);
+
+            EnsureByteCapacity(nameLen + valWritten);
+            byte[] buf = _bytes!;
+            if (nameLen > 0 && (!reader.TryCopyNameTo(buf.AsSpan(nameOffset, nameLen), out int nw) || nw != nameLen))
+                ThrowHelper.ThrowInvalidOperationException("Failed to copy attribute name.");
+            valOffset = nameOffset + nameLen;
+            if (valWritten > 0)
+                scratch[..valWritten].CopyTo(buf.AsSpan(valOffset));
+            int newUsed = valOffset + valWritten;
+            _bytesUsed = newUsed;
+            if (newUsed > _highWaterMark)
+                _highWaterMark = newUsed;
+        }
+        finally
+        {
+            if (_zeroBuffersOnDispose)
+                CryptographicOperations.ZeroMemory(scratch);
+            if (rentedScratch is not null)
+                ArrayPool<byte>.Shared.Return(rentedScratch);
+        }
     }
 
     /// <summary>
@@ -587,7 +602,8 @@ public sealed class Utf8XmlStartTag : IDisposable
             return false;
 
         int bytePos = 0;
-        Span<byte> runeBytes = stackalloc byte[4];
+        StackBuffer4<byte> runeStorage = default;
+        Span<byte> runeBytes = runeStorage.AsSpan();
         int i = 0;
         while (i < expected.Length)
         {
@@ -749,7 +765,8 @@ public sealed class Utf8XmlStartTag : IDisposable
     private void DeclarePrefixedNamespace(Utf8XmlNamespaceResolver resolver, int localLen, ref Utf8XmlReader reader)
     {
         byte[]? rented = localLen > StackLocalNameThreshold ? ArrayPool<byte>.Shared.Rent(localLen) : null;
-        Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : stackalloc byte[localLen];
+        StackBuffer256<byte> localStorage = default;
+        Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : localStorage.AsSpan(localLen);
         try
         {
             if (!reader.TryCopyLocalNameTo(localBuf, out int written) || written != localLen)
@@ -773,14 +790,16 @@ public sealed class Utf8XmlStartTag : IDisposable
         {
             if (localLen != 5)
                 return false;
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             return reader.TryCopyLocalNameTo(buf, out int written) &&
                    written == 5 &&
                    buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8);
         }
         if (prefixLen == 5)
         {
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             return reader.TryCopyPrefixTo(buf, out int written) &&
                    written == 5 &&
                    buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8);

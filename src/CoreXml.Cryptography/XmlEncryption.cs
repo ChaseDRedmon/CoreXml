@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 
 namespace CoreXml.Cryptography;
@@ -1120,7 +1121,8 @@ public static partial class XmlEncryption
         byte[]? originatorPub = null;
         string curveOid;
         int kekBytes = XmlSecurityAlgorithmUris.GetKeyWrapKekBytes(keyMgmtAlg);
-        Span<byte> kek = stackalloc byte[32];
+        StackBuffer32<byte> kekStorage = default;
+        Span<byte> kek = kekStorage.AsSpan();
         Span<byte> kekSlice = kek[..kekBytes];
         try
         {
@@ -1184,7 +1186,8 @@ public static partial class XmlEncryption
     {
         byte[]? sharedSecret = null;
         int kekBytes = XmlSecurityAlgorithmUris.GetKeyWrapKekBytes(keyMgmtAlg);
-        Span<byte> kek = stackalloc byte[32];
+        StackBuffer32<byte> kekStorage = default;
+        Span<byte> kek = kekStorage.AsSpan();
         Span<byte> kekSlice = kek[..kekBytes];
         XmlKeyConstraintPolicy effectiveConstraints = keyConstraints ?? XmlKeyConstraintPolicy.Default;
         string keyId;

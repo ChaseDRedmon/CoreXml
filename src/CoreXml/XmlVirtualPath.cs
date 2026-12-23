@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -421,7 +422,8 @@ public static class XmlVirtualPath
         int segStart = 0;
         bool segHadPercent = false;
         int segDecodedLen = 0;
-        Span<char> segProbe = stackalloc char[4];
+        StackBuffer4<char> segProbeStorage = default;
+        Span<char> segProbe = segProbeStorage.AsSpan();
         bool checkedMultiEncoded = false;
 
         for (int i = 0; i < span.Length; i++)

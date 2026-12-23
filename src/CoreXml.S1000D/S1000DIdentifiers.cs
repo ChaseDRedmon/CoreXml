@@ -1,4 +1,6 @@
+using System.Buffers;
 using CoreXml.Dom;
+using CoreXml.Internal;
 
 namespace CoreXml.S1000D;
 
@@ -234,13 +236,23 @@ internal static class S1000DIdentifierHelpers
 
     internal static string ToUpperAscii(ReadOnlySpan<char> span)
     {
-        Span<char> buf = stackalloc char[span.Length];
-        for (int i = 0; i < span.Length; i++)
+        char[]? rented = span.Length > 16 ? ArrayPool<char>.Shared.Rent(span.Length) : null;
+        StackBuffer16<char> bufStorage = default;
+        Span<char> buf = rented is not null ? rented.AsSpan(0, span.Length) : bufStorage.AsSpan(span.Length);
+        try
         {
-            char c = span[i];
-            buf[i] = c is >= 'a' and <= 'z' ? (char)(c - 32) : c;
+            for (int i = 0; i < span.Length; i++)
+            {
+                char c = span[i];
+                buf[i] = c is >= 'a' and <= 'z' ? (char)(c - 32) : c;
+            }
+            return new string(buf);
         }
-        return new string(buf);
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
     internal static bool TryParseSuffixes(
@@ -258,12 +270,14 @@ internal static class S1000DIdentifierHelpers
         if (suffixPart.IsEmpty)
             return true;
 
-        Span<Range> groupRanges = stackalloc Range[3];
+        StackBuffer4<Range> groupRangesStorage = default;
+        Span<Range> groupRanges = groupRangesStorage.AsSpan(3);
         int groupCount = suffixPart.Split(groupRanges, '_');
         if (groupCount > 2)
             return false;
 
-        Span<Range> partRanges = stackalloc Range[3];
+        StackBuffer4<Range> partRangesStorage = default;
+        Span<Range> partRanges = partRangesStorage.AsSpan(3);
         int index = 0;
         if (index < groupCount)
         {
@@ -348,7 +362,8 @@ public static class DmcParser
         ReadOnlySpan<char> mainPart = underscore >= 0 ? raw[..underscore] : raw;
         ReadOnlySpan<char> suffixPart = underscore >= 0 ? raw[(underscore + 1)..] : [];
 
-        Span<Range> tokenRanges = stackalloc Range[11];
+        StackBuffer16<Range> tokenRangesStorage = default;
+        Span<Range> tokenRanges = tokenRangesStorage.AsSpan(11);
         int tokenCount = mainPart.Split(tokenRanges, '-');
         if (tokenCount is not (9 or 10))
             return false;
@@ -507,7 +522,8 @@ public static class PmcParser
         ReadOnlySpan<char> mainPart = underscore >= 0 ? raw[..underscore] : raw;
         ReadOnlySpan<char> suffixPart = underscore >= 0 ? raw[(underscore + 1)..] : [];
 
-        Span<Range> tokenRanges = stackalloc Range[6];
+        StackBuffer8<Range> tokenRangesStorage = default;
+        Span<Range> tokenRanges = tokenRangesStorage.AsSpan(6);
         int tokenCount = mainPart.Split(tokenRanges, '-');
         if (tokenCount != 5)
             return false;
@@ -623,7 +639,8 @@ public static class IcnParser
             raw = raw[..dotIndex];
         }
 
-        Span<Range> tokenRanges = stackalloc Range[11];
+        StackBuffer16<Range> tokenRangesStorage = default;
+        Span<Range> tokenRanges = tokenRangesStorage.AsSpan(11);
         int tokenCount = raw.Split(tokenRanges, '-');
         return tokenCount switch
         {

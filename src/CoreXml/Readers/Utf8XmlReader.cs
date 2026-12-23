@@ -1964,7 +1964,8 @@ public ref partial struct Utf8XmlReader
             int iLen = (int)nameLen;
             if (iLen <= 256)
             {
-                Span<byte> tmp = stackalloc byte[iLen];
+                StackBuffer256<byte> tmpStorage = default;
+                Span<byte> tmp = tmpStorage.AsSpan(iLen);
                 nameSeq.CopyTo(tmp);
                 if (!_elementStack.TopEquals(tmp, _buffer))
                     ThrowHelper.ThrowFormatException("Mismatched end tag name.");
@@ -2563,7 +2564,8 @@ public ref partial struct Utf8XmlReader
         }
         if (targetLen == 0) ThrowHelper.ThrowFormatException("Empty processing instruction target.");
         ReadOnlySequence<byte> targetSeq = _sequence.Slice(afterQPos, targetLen);
-        Span<byte> targetBuf = stackalloc byte[3];
+        StackBuffer4<byte> targetStorage = default;
+        Span<byte> targetBuf = targetStorage.AsSpan(3);
         bool isXmlDecl = false;
         if (targetLen == 3)
         {
@@ -2589,7 +2591,8 @@ public ref partial struct Utf8XmlReader
             int tLen = (int)targetLen;
             if (tLen <= 256)
             {
-                Span<byte> tmp = stackalloc byte[tLen];
+                StackBuffer256<byte> tmpStorage = default;
+                Span<byte> tmp = tmpStorage.AsSpan(tLen);
                 targetSeq.CopyTo(tmp);
                 if (!XmlNameCharacters.IsUtf8NCName(tmp, _fourthEdition))
                     ThrowHelper.ThrowFormatException("Invalid processing instruction target.");
@@ -2713,7 +2716,8 @@ public ref partial struct Utf8XmlReader
             if (dataSeq.IsSingleSegment) ValidateXmlDeclarationData(dataSeq.FirstSpan, _fourthEdition, _xml11, _options.DeclarationMode);
             else if (dataSeq.Length <= 256)
             {
-                Span<byte> tmp = stackalloc byte[(int)dataSeq.Length];
+                StackBuffer256<byte> tmpStorage = default;
+                Span<byte> tmp = tmpStorage.AsSpan((int)dataSeq.Length);
                 dataSeq.CopyTo(tmp);
                 ValidateXmlDeclarationData(tmp, _fourthEdition, _xml11, _options.DeclarationMode);
             }
@@ -3042,7 +3046,8 @@ public ref partial struct Utf8XmlReader
         int len = (int)nameSeq.Length;
         if (len <= 256)
         {
-            Span<byte> tmp = stackalloc byte[len];
+            StackBuffer256<byte> tmpStorage = default;
+            Span<byte> tmp = tmpStorage.AsSpan(len);
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
                 ThrowHelper.ThrowFormatException("Invalid XML name.");
@@ -3076,7 +3081,8 @@ public ref partial struct Utf8XmlReader
             return IsNamespaceDeclarationName(nameSeq.FirstSpan);
         if (nameSeq.Length < 5)
             return false;
-        Span<byte> head = stackalloc byte[6];
+        StackBuffer8<byte> headStorage = default;
+        Span<byte> head = headStorage.AsSpan(6);
         int copyLen = (int)Math.Min(nameSeq.Length, 6);
         nameSeq.Slice(0, copyLen).CopyTo(head);
         return nameSeq.Length == 5
@@ -3109,7 +3115,8 @@ public ref partial struct Utf8XmlReader
         int len = (int)nameSeq.Length;
         if (len <= 256)
         {
-            Span<byte> tmp = stackalloc byte[len];
+            StackBuffer256<byte> tmpStorage = default;
+            Span<byte> tmp = tmpStorage.AsSpan(len);
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
                 ThrowHelper.ThrowFormatException("Invalid XML name.");
@@ -3179,7 +3186,8 @@ public ref partial struct Utf8XmlReader
             return semi + 1;
         }
 
-        Span<byte> body = stackalloc byte[64];
+        StackBuffer64<byte> bodyStorage = default;
+        Span<byte> body = bodyStorage.AsSpan();
         int len = 0;
         while (reader.TryRead(out byte b))
         {
@@ -3231,7 +3239,8 @@ public ref partial struct Utf8XmlReader
             _ => -1
         };
         if (expected < 0) return -1;
-        Span<byte> buf = stackalloc byte[4];
+        StackBuffer4<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
         buf[0] = lead;
         for (int i = 1; i < expected; i++)
         {
@@ -3394,9 +3403,14 @@ public ref partial struct Utf8XmlReader
         int idx = _consumed + offset;
         if (idx + literal.Length <= _buffer.Length)
             return _buffer.Slice(idx, literal.Length).SequenceEqual(literal);
-        Span<byte> tmp = stackalloc byte[literal.Length];
-        _sequence.Slice(_sequence.GetPosition(idx, _currentPosition), literal.Length).CopyTo(tmp);
-        return tmp.SequenceEqual(literal);
+        if (literal.Length <= 16)
+        {
+            StackBuffer16<byte> tmpStorage = default;
+            Span<byte> tmp = tmpStorage.AsSpan(literal.Length);
+            _sequence.Slice(_sequence.GetPosition(idx, _currentPosition), literal.Length).CopyTo(tmp);
+            return tmp.SequenceEqual(literal);
+        }
+        return new SequenceReader<byte>(_sequence.Slice(_sequence.GetPosition(idx, _currentPosition))).IsNext(literal);
     }
 
     private void AdvanceBytes(int count)

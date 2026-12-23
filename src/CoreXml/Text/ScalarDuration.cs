@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -9,7 +10,8 @@ internal static class ScalarDuration
 {
     internal static string Format(TimeSpan value)
     {
-        Span<byte> buffer = stackalloc byte[64];
+        StackBuffer64<byte> bufferStorage = default;
+        Span<byte> buffer = bufferStorage.AsSpan();
         int written = Internal.FastUtf8Buffer.FormatTimeSpan(buffer, value);
         return Encoding.ASCII.GetString(buffer[..written]);
     }
@@ -29,7 +31,8 @@ internal static class ScalarDuration
         if (position == value.Length || value[position++] != 'P') ThrowInvalid(text, readerDuration);
 
         // Ranks are Y, M, D, H, M, S; T switches the meaning of M.
-        Span<int> components = stackalloc int[6];
+        StackBuffer8<int> componentsStorage = default;
+        Span<int> components = componentsStorage.AsSpan(6);
         components.Clear();
         int lastRank = -1;
         bool time = false;
@@ -115,7 +118,8 @@ internal static class ScalarDuration
         if (negative) position++;
         if (position == value.Length || value[position++] != (byte)'P') return false;
 
-        Span<int> components = stackalloc int[6];
+        StackBuffer8<int> componentsStorage = default;
+        Span<int> components = componentsStorage.AsSpan(6);
         components.Clear();
         int lastRank = -1;
         bool time = false;

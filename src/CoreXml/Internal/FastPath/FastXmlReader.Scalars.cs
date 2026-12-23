@@ -421,7 +421,8 @@ public ref partial struct FastXmlReader
         // Compact short values directly. For larger values, count first so
         // only the final byte array grows with the size of the XML document.
         const int BlockSize = 2048;
-        Span<byte> block = stackalloc byte[Math.Min(span.Length, BlockSize)];
+        StackBuffer2048<byte> blockStorage = default;
+        Span<byte> block = blockStorage.AsSpan(Math.Min(span.Length, BlockSize));
         if (span.Length <= BlockSize)
         {
             int count = XmlBase64Whitespace.RemoveSpacing(span, block);

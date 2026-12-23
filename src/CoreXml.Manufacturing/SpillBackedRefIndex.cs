@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Manufacturing;
 
@@ -372,7 +373,8 @@ public sealed class StepXmlIndex : IDisposable
         bytes += WriteLengthPrefixedString(stream, entity.Id);
         bytes += WriteLengthPrefixedString(stream, entity.EntityType);
 
-        Span<byte> countBuf = stackalloc byte[4];
+        StackBuffer4<byte> countBufStorage = default;
+        Span<byte> countBuf = countBufStorage.AsSpan();
         BinaryPrimitives.WriteInt32LittleEndian(countBuf, entity.References.Count);
         stream.Write(countBuf);
         bytes += 4;
@@ -387,7 +389,8 @@ public sealed class StepXmlIndex : IDisposable
     {
         string id = ReadLengthPrefixedString(stream, privacySafe);
         string entityType = ReadLengthPrefixedString(stream, privacySafe);
-        Span<byte> countBuf = stackalloc byte[4];
+        StackBuffer4<byte> countBufStorage = default;
+        Span<byte> countBuf = countBufStorage.AsSpan();
         stream.ReadExactly(countBuf);
         int refCount = BinaryPrimitives.ReadInt32LittleEndian(countBuf);
         if (refCount < 0 || refCount > 1_000_000)
@@ -412,7 +415,8 @@ public sealed class StepXmlIndex : IDisposable
     private static long WriteLengthPrefixedString(Stream stream, string value)
     {
         int byteCount = Encoding.UTF8.GetByteCount(value);
-        Span<byte> lenBuf = stackalloc byte[4];
+        StackBuffer4<byte> lenBufStorage = default;
+        Span<byte> lenBuf = lenBufStorage.AsSpan();
         BinaryPrimitives.WriteInt32LittleEndian(lenBuf, byteCount);
         stream.Write(lenBuf);
         if (byteCount == 0)
@@ -420,7 +424,8 @@ public sealed class StepXmlIndex : IDisposable
 
         if (byteCount <= 256)
         {
-            Span<byte> tmp = stackalloc byte[256];
+            StackBuffer256<byte> tmpStorage = default;
+            Span<byte> tmp = tmpStorage.AsSpan();
             int n = Encoding.UTF8.GetBytes(value.AsSpan(), tmp);
             stream.Write(tmp[..n]);
             return 4 + n;
@@ -441,7 +446,8 @@ public sealed class StepXmlIndex : IDisposable
 
     private static string ReadLengthPrefixedString(Stream stream, bool privacySafe)
     {
-        Span<byte> lenBuf = stackalloc byte[4];
+        StackBuffer4<byte> lenBufStorage = default;
+        Span<byte> lenBuf = lenBufStorage.AsSpan();
         stream.ReadExactly(lenBuf);
         int byteCount = BinaryPrimitives.ReadInt32LittleEndian(lenBuf);
         if (byteCount < 0 || byteCount > 16 * 1024 * 1024)

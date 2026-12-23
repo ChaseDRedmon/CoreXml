@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Text;
@@ -168,7 +169,8 @@ public static class XmlEncoding
         if (encodingName.Length > MaxEncodingNameLength || !IsValidXmlEncName(encodingName))
             return null;
 
-        Span<char> lowerBuf = stackalloc char[MaxEncodingNameLength];
+        StackBuffer64<char> lowerStorage = default;
+        Span<char> lowerBuf = lowerStorage.AsSpan();
         if (Ascii.ToLower(encodingName, lowerBuf, out int written) != OperationStatus.Done)
             return null;
 
@@ -540,37 +542,7 @@ public static class XmlEncoding
                 int limit = Math.Min(xmlBytes.Length, 256);
                 int end = xmlBytes[..limit].IndexOf("?>"u8);
                 if (end > 5)
-                {
-                    Span<char> declBuf = stackalloc char[258];
-                    int declLen = end + 2;
-                    ReadOnlySpan<byte> declBytes = xmlBytes[..declLen];
-                    if (Ascii.ToUtf16(declBytes, declBuf[..declLen], out _) != OperationStatus.Done)
-                    {
-                        for (int i = 0; i < declLen; i++)
-                        {
-                            byte b = declBytes[i];
-                            declBuf[i] = b < 0x80 ? (char)b : '\uFFFD';
-                        }
-                    }
-
-                    if (TryExtractXmlDeclarationEncoding(declBuf[..declLen], out ReadOnlySpan<char> declared) &&
-                        !declared.Equals("utf-8", StringComparison.OrdinalIgnoreCase) &&
-                        !declared.Equals("utf8", StringComparison.OrdinalIgnoreCase) &&
-                        !declared.Equals("us-ascii", StringComparison.OrdinalIgnoreCase) &&
-                        !declared.Equals("ascii", StringComparison.OrdinalIgnoreCase))
-                    {
-                        string declaredName = declared.ToString();
-                        Encoding? enc = ResolveXmlEncoding(declaredName, encodingProvider);
-                        if (enc is null)
-                            throw new NotSupportedException($"Unsupported XML encoding '{declaredName}'.");
-                        if (!allowUtf32 && (enc is UTF32Encoding || enc.CodePage is 12000 or 12001))
-                            throw new NotSupportedException($"Detected XML encoding '{declaredName}' is not supported.");
-                        if (!IsAsciiCompatibleForXmlDecl(enc))
-                            throw new NotSupportedException($"XML encoding declaration '{declaredName}' is incompatible with detected UTF-8/ASCII byte stream.");
-                        string decoded = enc.GetString(xmlBytes);
-                        return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
-                    }
-                }
+                    return TranscodeUtf8DeclaredEncodingIfNeeded(xmlBytes, end + 2, encodingProvider, allowUtf32);
             }
             return null;
         }
@@ -604,30 +576,7 @@ public static class XmlEncoding
                 {
                     int end = written[..limit].IndexOf("?>"u8);
                     if (end > 5)
-                    {
-                        int declLen = end + 2;
-                        char[]? rentedDecl = declLen > 258 ? ArrayPool<char>.Shared.Rent(declLen) : null;
-                        Span<char> declBuf = rentedDecl is not null ? rentedDecl.AsSpan(0, declLen) : stackalloc char[declLen];
-                        try
-                        {
-                            ReadOnlySpan<byte> declBytes = written[..declLen];
-                            if (Ascii.ToUtf16(declBytes, declBuf, out _) != OperationStatus.Done)
-                            {
-                                for (int i = 0; i < declLen; i++)
-                                {
-                                    byte b = declBytes[i];
-                                    declBuf[i] = b < 0x80 ? (char)b : '\uFFFD';
-                                }
-                            }
-                            if (TryExtractXmlDeclarationEncoding(declBuf, out ReadOnlySpan<char> mismatched))
-                                throw new NotSupportedException($"XML encoding declaration '{mismatched.ToString()}' is incompatible with detected {detected} byte stream.");
-                        }
-                        finally
-                        {
-                            if (rentedDecl is not null)
-                                ArrayPool<char>.Shared.Return(rentedDecl);
-                        }
-                    }
+                        ThrowIfMismatchedUtf16Declaration(written, end + 2, detected);
                 }
             }
 
@@ -660,6 +609,76 @@ public static class XmlEncoding
         }
 
         return null;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static byte[]? TranscodeUtf8DeclaredEncodingIfNeeded(
+        ReadOnlySpan<byte> xmlBytes,
+        int declLen,
+        EncodingProvider? encodingProvider,
+        bool allowUtf32)
+    {
+        StackBuffer512<char> declStorage = default;
+        Span<char> declBuf = declStorage.AsSpan(258);
+        ReadOnlySpan<byte> declBytes = xmlBytes[..declLen];
+        if (Ascii.ToUtf16(declBytes, declBuf[..declLen], out _) != OperationStatus.Done)
+        {
+            for (int i = 0; i < declLen; i++)
+            {
+                byte b = declBytes[i];
+                declBuf[i] = b < 0x80 ? (char)b : '\uFFFD';
+            }
+        }
+
+        if (TryExtractXmlDeclarationEncoding(declBuf[..declLen], out ReadOnlySpan<char> declared) &&
+            !declared.Equals("utf-8", StringComparison.OrdinalIgnoreCase) &&
+            !declared.Equals("utf8", StringComparison.OrdinalIgnoreCase) &&
+            !declared.Equals("us-ascii", StringComparison.OrdinalIgnoreCase) &&
+            !declared.Equals("ascii", StringComparison.OrdinalIgnoreCase))
+        {
+            string declaredName = declared.ToString();
+            Encoding? enc = ResolveXmlEncoding(declaredName, encodingProvider);
+            if (enc is null)
+                throw new NotSupportedException($"Unsupported XML encoding '{declaredName}'.");
+            if (!allowUtf32 && (enc is UTF32Encoding || enc.CodePage is 12000 or 12001))
+                throw new NotSupportedException($"Detected XML encoding '{declaredName}' is not supported.");
+            if (!IsAsciiCompatibleForXmlDecl(enc))
+                throw new NotSupportedException($"XML encoding declaration '{declaredName}' is incompatible with detected UTF-8/ASCII byte stream.");
+            string decoded = enc.GetString(xmlBytes);
+            return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
+        }
+
+        return null;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowIfMismatchedUtf16Declaration(
+        ReadOnlySpan<byte> written,
+        int declLen,
+        XmlDetectedEncoding detected)
+    {
+        char[]? rentedDecl = declLen > 258 ? ArrayPool<char>.Shared.Rent(declLen) : null;
+        StackBuffer512<char> declStorage = default;
+        Span<char> declBuf = rentedDecl is not null ? rentedDecl.AsSpan(0, declLen) : declStorage.AsSpan(declLen);
+        try
+        {
+            ReadOnlySpan<byte> declBytes = written[..declLen];
+            if (Ascii.ToUtf16(declBytes, declBuf, out _) != OperationStatus.Done)
+            {
+                for (int i = 0; i < declLen; i++)
+                {
+                    byte b = declBytes[i];
+                    declBuf[i] = b < 0x80 ? (char)b : '\uFFFD';
+                }
+            }
+            if (TryExtractXmlDeclarationEncoding(declBuf, out ReadOnlySpan<char> mismatched))
+                throw new NotSupportedException($"XML encoding declaration '{mismatched.ToString()}' is incompatible with detected {detected} byte stream.");
+        }
+        finally
+        {
+            if (rentedDecl is not null)
+                ArrayPool<char>.Shared.Return(rentedDecl);
+        }
     }
 
     /// <summary>
@@ -722,7 +741,8 @@ public static class XmlEncoding
 
         const int StackCharChunk = 512;
         const int MaxDeclInspectChars = 4096;
-        Span<char> stackChars = stackalloc char[StackCharChunk];
+        StackBuffer512<char> stackCharsStorage = default;
+        Span<char> stackChars = stackCharsStorage.AsSpan();
         char[]? rentedDeclChars = null;
         int totalWritten = 0;
         int byteOffset = 0;

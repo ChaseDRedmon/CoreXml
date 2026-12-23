@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
 using CoreXml;
+using CoreXml.Internal;
 using CoreXml.Schema;
 
 namespace CoreXml.RelaxNg.Internal;
@@ -1426,7 +1427,8 @@ internal static class RelaxNgDatatypes
         char[]? rented = normalized.Length > 256 ? ArrayPool<char>.Shared.Rent(normalized.Length) : null;
         try
         {
-            Span<char> scratch = rented is not null ? rented.AsSpan(0, normalized.Length) : stackalloc char[256];
+            StackBuffer256<char> scratchStorage = default;
+            Span<char> scratch = rented is not null ? rented.AsSpan(0, normalized.Length) : scratchStorage.AsSpan();
             int compactLen = XmlWhitespace.Remove(normalized.AsSpan(), scratch);
             if (compactLen == 0)
             {

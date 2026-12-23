@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -61,7 +62,8 @@ public static class XmlHmacLauAuthenticator
         if (expectedMac.Length != tagLen)
             return false;
 
-        Span<byte> computed = stackalloc byte[64];
+        StackBuffer64<byte> computedStorage = default;
+        Span<byte> computed = computedStorage.AsSpan();
         Span<byte> tagSlice = computed[..tagLen];
         try
         {
@@ -117,7 +119,8 @@ public static class XmlHmacLauAuthenticator
         if (expectedMac.Length != tagLen)
             return false;
 
-        Span<byte> computed = stackalloc byte[64];
+        StackBuffer64<byte> computedStorage = default;
+        Span<byte> computed = computedStorage.AsSpan();
         Span<byte> tagSlice = computed[..tagLen];
         try
         {

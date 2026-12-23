@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using CoreXml.Internal;
 
 namespace CoreXml.Trivia;
 
@@ -554,8 +555,9 @@ public sealed class XmlSpanPatcher
         }
 
         int[]? rented = null;
+        StackBuffer64<int> chainStorage = default;
         Span<int> chain = parentDepth <= 64
-            ? stackalloc int[64]
+            ? chainStorage.AsSpan()
             : (rented = ArrayPool<int>.Shared.Rent(parentDepth));
         try
         {

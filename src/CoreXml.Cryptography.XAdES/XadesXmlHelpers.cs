@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Dom;
+using CoreXml.Internal;
 using StxDomDocument = CoreXml.Dom.XmlDocument;
 
 namespace CoreXml.Cryptography.XAdES;
@@ -940,8 +941,8 @@ internal static class XadesXmlHelpers
 
         int bufLen = (int)Math.Min(estimatedMax, (long)maxDecodedBytes + 3L);
         byte[]? rented = bufLen > 256 ? ArrayPool<byte>.Shared.Rent(bufLen) : null;
-        Span<byte> stackBuf = stackalloc byte[256];
-        Span<byte> buffer = rented is not null ? rented.AsSpan(0, bufLen) : stackBuf[..bufLen];
+        StackBuffer256<byte> stackBufStorage = default;
+        Span<byte> buffer = rented is not null ? rented.AsSpan(0, bufLen) : stackBufStorage.AsSpan(bufLen);
         try
         {
             if (!Convert.TryFromBase64String(base64Text, buffer, out int written))

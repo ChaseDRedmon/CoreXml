@@ -24,7 +24,8 @@ internal static class XmlEscapeScan
 
         private static SearchValues<byte> CreatePlainAttributeAscii()
         {
-            Span<byte> plain = stackalloc byte[0x80 - 0x20 - 4];
+            StackBuffer128<byte> plainStorage = default;
+            Span<byte> plain = plainStorage.AsSpan(0x80 - 0x20 - 4);
             int n = 0;
             for (int b = 0x20; b <= 0x7F; b++)
                 if (b is not ('"' or '&' or '<' or '>'))

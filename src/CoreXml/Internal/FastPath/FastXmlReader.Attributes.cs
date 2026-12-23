@@ -226,7 +226,8 @@ public ref partial struct FastXmlReader
     {
         if (prefixBytes.IsEmpty) return false;
         char[]? rented = prefixBytes.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixBytes.Length) : null;
-        Span<char> chars = rented is not null ? rented : stackalloc char[256];
+        StackBuffer256<char> charsStorage = default;
+        Span<char> chars = rented is not null ? rented : charsStorage.AsSpan();
         try
         {
             if (System.Text.Unicode.Utf8.ToUtf16(prefixBytes, chars, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
@@ -581,7 +582,8 @@ public ref partial struct FastXmlReader
         }
 
         bool hasNonNamespace = false;
-        Span<(int Start, int Length)> seenBuf = stackalloc (int Start, int Length)[PairwiseDuplicateCap];
+        StackBuffer32<(int Start, int Length)> seenStorage = default;
+        Span<(int Start, int Length)> seenBuf = seenStorage.AsSpan(PairwiseDuplicateCap);
         int seenCount = 0;
         ulong seenBloom = 0;
         HashSet<string>? dupSet = null;

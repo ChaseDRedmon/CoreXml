@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using CoreXml.Dom;
+using CoreXml.Internal;
 using System.Text;
 
 namespace CoreXml.Linking;
@@ -548,8 +549,10 @@ public sealed class XLinkGraph
 
         byte[]? rentedUriScratch = null;
         byte[]? rentedTextScratch = null;
-        Span<byte> uriStack = stackalloc byte[512];
-        Span<byte> textStack = stackalloc byte[256];
+        StackBuffer512<byte> uriStackStorage = default;
+        Span<byte> uriStack = uriStackStorage.AsSpan();
+        StackBuffer256<byte> textStackStorage = default;
+        Span<byte> textStack = textStackStorage.AsSpan();
 
         using var nsResolver = new Utf8XmlNamespaceResolver();
         using var startTag = new Utf8XmlStartTag();

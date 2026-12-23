@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -37,11 +38,15 @@ internal static class AesKeyWrap
             throw new ArgumentException("Destination buffer is too small for wrapped key output.", nameof(destination));
 
         int n = keyToWrap.Length / BlockBytes;
-        Span<byte> a = stackalloc byte[BlockBytes];
-        Span<byte> block = stackalloc byte[CipherBlockBytes];
-        Span<byte> outBlock = stackalloc byte[CipherBlockBytes];
+        StackBuffer8<byte> aStorage = default;
+        Span<byte> a = aStorage.AsSpan(BlockBytes);
+        StackBuffer16<byte> blockStorage = default;
+        Span<byte> block = blockStorage.AsSpan(CipherBlockBytes);
+        StackBuffer16<byte> outBlockStorage = default;
+        Span<byte> outBlock = outBlockStorage.AsSpan(CipherBlockBytes);
         byte[]? rentedR = null;
-        Span<byte> r = n * BlockBytes <= 128 ? stackalloc byte[n * BlockBytes] : (rentedR = ArrayPool<byte>.Shared.Rent(n * BlockBytes));
+        StackBuffer128<byte> rStorage = default;
+        Span<byte> r = n * BlockBytes <= 128 ? rStorage.AsSpan(n * BlockBytes) : (rentedR = ArrayPool<byte>.Shared.Rent(n * BlockBytes));
         Span<byte> rWork = r[..(n * BlockBytes)];
 
         byte[] kekCopy = kek.ToArray();
@@ -96,11 +101,15 @@ internal static class AesKeyWrap
             return false;
 
         int n = plaintextLen / BlockBytes;
-        Span<byte> a = stackalloc byte[BlockBytes];
-        Span<byte> block = stackalloc byte[CipherBlockBytes];
-        Span<byte> outBlock = stackalloc byte[CipherBlockBytes];
+        StackBuffer8<byte> aStorage = default;
+        Span<byte> a = aStorage.AsSpan(BlockBytes);
+        StackBuffer16<byte> blockStorage = default;
+        Span<byte> block = blockStorage.AsSpan(CipherBlockBytes);
+        StackBuffer16<byte> outBlockStorage = default;
+        Span<byte> outBlock = outBlockStorage.AsSpan(CipherBlockBytes);
         byte[]? rentedR = null;
-        Span<byte> r = plaintextLen <= 128 ? stackalloc byte[plaintextLen] : (rentedR = ArrayPool<byte>.Shared.Rent(plaintextLen));
+        StackBuffer128<byte> rStorage = default;
+        Span<byte> r = plaintextLen <= 128 ? rStorage.AsSpan(plaintextLen) : (rentedR = ArrayPool<byte>.Shared.Rent(plaintextLen));
         Span<byte> rWork = r[..plaintextLen];
 
         byte[] kekCopy = kek.ToArray();

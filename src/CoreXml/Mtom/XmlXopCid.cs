@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Mtom;
 
@@ -208,7 +209,8 @@ public static class XmlXopCid
         }
 
         byte[]? rented = encoded.Length > 256 ? ArrayPool<byte>.Shared.Rent(encoded.Length) : null;
-        Span<byte> bytes = rented is not null ? rented.AsSpan(0, encoded.Length) : stackalloc byte[encoded.Length];
+        StackBuffer256<byte> bytesStorage = default;
+        Span<byte> bytes = rented is not null ? rented.AsSpan(0, encoded.Length) : bytesStorage.AsSpan(encoded.Length);
         try
         {
             int byteLen = 0;

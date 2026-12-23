@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Trivia;
 
@@ -68,8 +69,9 @@ internal static class XmlTriviaTextCodec
     private static string DecodeWithUnescape(ReadOnlySpan<byte> rawUtf8, XmlTokenType tokenType, XmlVersion xmlVersion)
     {
         byte[]? rented = null;
+        StackBuffer512<byte> destinationStorage = default;
         Span<byte> destination = rawUtf8.Length <= 512
-            ? stackalloc byte[512]
+            ? destinationStorage.AsSpan()
             : (rented = ArrayPool<byte>.Shared.Rent(rawUtf8.Length));
         try
         {
@@ -216,13 +218,15 @@ internal static class XmlTriviaTextCodec
 
     private static int WriteHexCharReference(ref PatchArena arena, char c)
     {
-        Span<byte> buf = stackalloc byte[8]; // Max: "&#xFFFF;" = 8 bytes
+        StackBuffer8<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan(); // Max: "&#xFFFF;" = 8 bytes
         buf[0] = (byte)'&';
         buf[1] = (byte)'#';
         buf[2] = (byte)'x';
         int pos = 3;
         int val = c;
-        Span<byte> digits = stackalloc byte[4];
+        StackBuffer4<byte> digitsStorage = default;
+        Span<byte> digits = digitsStorage.AsSpan();
         int digitCount = 0;
         do
         {

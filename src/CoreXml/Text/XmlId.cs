@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using CoreXml.Internal;
 
 namespace CoreXml;
@@ -151,11 +152,18 @@ public static class XmlId
         if (trimmed.Length == span.Length && trimmed.IndexOf("  ", StringComparison.Ordinal) < 0)
             return value;
 
+        return CollapseSpacesCore(trimmed);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string CollapseSpacesCore(ReadOnlySpan<char> trimmed)
+    {
         char[]? rented = null;
         try
         {
+            StackBuffer256<char> storage = default;
             Span<char> buf = trimmed.Length <= 256
-                ? stackalloc char[256]
+                ? storage.AsSpan()
                 : (rented = ArrayPool<char>.Shared.Rent(trimmed.Length));
 
             int written = 0;

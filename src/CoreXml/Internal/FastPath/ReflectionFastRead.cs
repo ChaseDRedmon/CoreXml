@@ -268,14 +268,7 @@ internal static partial class ReflectionFastRead
         }
 
         if (xml.Length <= 680)
-        {
-            Span<byte> buf = stackalloc byte[2048];
-            if (Utf8.FromUtf16(xml, buf, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
-                return false;
-            return plan is not null
-                ? TryDeserializeSpanWithPlan(buf.Slice(0, written), plan, options, out value)
-                : TryDeserializeSpanWithRootEntry(buf.Slice(0, written), rootEntry!, options, out value);
-        }
+            return TryDeserializeCharsSmall(xml, plan, rootEntry, options, out value);
 
         int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
         byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
@@ -327,24 +320,7 @@ internal static partial class ReflectionFastRead
 
         int expected = (int)remaining;
         if (expected <= 2048)
-        {
-            Span<byte> stackBuf = stackalloc byte[expected];
-            try
-            {
-                int total = xml.ReadAtLeast(stackBuf, expected, throwOnEndOfStream: false);
-                bool ok = plan is not null
-                    ? TryDeserializeSpanWithPlan(stackBuf[..total], plan, options, out value)
-                    : TryDeserializeSpanWithRootEntry(stackBuf[..total], rootEntry!, options, out value);
-                if (ok) return true;
-                xml.Position = startPos;
-                return false;
-            }
-            catch
-            {
-                xml.Position = startPos;
-                throw;
-            }
-        }
+            return TryDeserializeSeekableStreamSmall(xml, startPos, expected, plan, rootEntry, options, out value);
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(expected);
         try
@@ -365,6 +341,45 @@ internal static partial class ReflectionFastRead
         finally
         {
             ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryDeserializeCharsSmall(
+        ReadOnlySpan<char> xml, FastReadPlan? plan, FastRootReadEntry? rootEntry, XmlSerializerOptions options, out object? value)
+    {
+        StackBuffer2048<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
+        if (Utf8.FromUtf16(xml, buf, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+        {
+            value = null;
+            return false;
+        }
+        return plan is not null
+            ? TryDeserializeSpanWithPlan(buf.Slice(0, written), plan, options, out value)
+            : TryDeserializeSpanWithRootEntry(buf.Slice(0, written), rootEntry!, options, out value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryDeserializeSeekableStreamSmall(
+        Stream xml, long startPos, int expected, FastReadPlan? plan, FastRootReadEntry? rootEntry, XmlSerializerOptions options, out object? value)
+    {
+        StackBuffer2048<byte> stackStorage = default;
+        Span<byte> stackBuf = stackStorage.AsSpan(expected);
+        try
+        {
+            int total = xml.ReadAtLeast(stackBuf, expected, throwOnEndOfStream: false);
+            bool ok = plan is not null
+                ? TryDeserializeSpanWithPlan(stackBuf[..total], plan, options, out value)
+                : TryDeserializeSpanWithRootEntry(stackBuf[..total], rootEntry!, options, out value);
+            if (ok) return true;
+            xml.Position = startPos;
+            return false;
+        }
+        catch
+        {
+            xml.Position = startPos;
+            throw;
         }
     }
 

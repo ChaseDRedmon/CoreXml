@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -167,7 +168,8 @@ public sealed class XmlZipPackageWriter : IDisposable
                 {
                     long savedPos = _stream.Position;
                     _stream.Position = _baseOffset + localOffset + 14;
-                    Span<byte> patch = stackalloc byte[12];
+                    StackBuffer16<byte> patchStorage = default;
+                    Span<byte> patch = patchStorage.AsSpan(12);
                     BinaryPrimitives.WriteUInt32LittleEndian(patch.Slice(0, 4), crc32);
                     BinaryPrimitives.WriteUInt32LittleEndian(patch.Slice(4, 4), (uint)compressedLength);
                     BinaryPrimitives.WriteUInt32LittleEndian(patch.Slice(8, 4), (uint)uncompressedLength);
@@ -181,7 +183,8 @@ public sealed class XmlZipPackageWriter : IDisposable
                         entry.Flags |= FlagDataDescriptor;
                         long savedPos = _stream.Position;
                         _stream.Position = _baseOffset + localOffset + 4;
-                        Span<byte> lfhPatch = stackalloc byte[4];
+                        StackBuffer4<byte> lfhPatchStorage = default;
+                        Span<byte> lfhPatch = lfhPatchStorage.AsSpan();
                         BinaryPrimitives.WriteUInt16LittleEndian(lfhPatch.Slice(0, 2), VersionNeededZip64);
                         BinaryPrimitives.WriteUInt16LittleEndian(lfhPatch.Slice(2, 2), entry.Flags);
                         _stream.Write(lfhPatch);
@@ -189,7 +192,8 @@ public sealed class XmlZipPackageWriter : IDisposable
                     }
 
                     // 24-byte ZIP64 Data Descriptor: signature + CRC32 + 8-byte compressed + 8-byte uncompressed.
-                    Span<byte> descriptor = stackalloc byte[24];
+                    StackBuffer32<byte> descriptorStorage = default;
+                    Span<byte> descriptor = descriptorStorage.AsSpan(24);
                     BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(0, 4), ZipHeaderInspector.DataDescriptorSignature);
                     BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(4, 4), crc32);
                     BinaryPrimitives.WriteUInt64LittleEndian(descriptor.Slice(8, 8), (ulong)compressedLength);
@@ -198,7 +202,8 @@ public sealed class XmlZipPackageWriter : IDisposable
                 }
                 else
                 {
-                    Span<byte> descriptor = stackalloc byte[16];
+                    StackBuffer16<byte> descriptorStorage = default;
+                    Span<byte> descriptor = descriptorStorage.AsSpan();
                     BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(0, 4), ZipHeaderInspector.DataDescriptorSignature);
                     BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(4, 4), crc32);
                     BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(8, 4), (uint)compressedLength);
@@ -242,8 +247,10 @@ public sealed class XmlZipPackageWriter : IDisposable
         _activeEntryStream = null;
 
         long cdOffset = CurrentOffset();
-        Span<byte> cdHeader = stackalloc byte[46];
-        Span<byte> zip64Extra = stackalloc byte[28];
+        StackBuffer64<byte> cdHeaderStorage = default;
+        Span<byte> cdHeader = cdHeaderStorage.AsSpan(46);
+        StackBuffer32<byte> zip64ExtraStorage = default;
+        Span<byte> zip64Extra = zip64ExtraStorage.AsSpan(28);
 
         foreach (WrittenEntry entry in _entries)
         {
@@ -300,7 +307,8 @@ public sealed class XmlZipPackageWriter : IDisposable
         if (_entries.Count >= ushort.MaxValue || cdSize >= uint.MaxValue || cdOffset >= uint.MaxValue)
         {
             long zip64EocdOffset = cdEnd;
-            Span<byte> z64 = stackalloc byte[56];
+            StackBuffer64<byte> z64Storage = default;
+            Span<byte> z64 = z64Storage.AsSpan(56);
             z64.Clear();
             BinaryPrimitives.WriteUInt32LittleEndian(z64.Slice(0, 4), ZipHeaderInspector.Zip64EndOfCentralDirectorySignature);
             BinaryPrimitives.WriteUInt64LittleEndian(z64.Slice(4, 8), 44);
@@ -312,7 +320,8 @@ public sealed class XmlZipPackageWriter : IDisposable
             BinaryPrimitives.WriteUInt64LittleEndian(z64.Slice(48, 8), (ulong)cdOffset);
             _stream.Write(z64);
 
-            Span<byte> locator = stackalloc byte[20];
+            StackBuffer32<byte> locatorStorage = default;
+            Span<byte> locator = locatorStorage.AsSpan(20);
             locator.Clear();
             BinaryPrimitives.WriteUInt32LittleEndian(locator.Slice(0, 4), ZipHeaderInspector.Zip64EndOfCentralDirectoryLocatorSignature);
             BinaryPrimitives.WriteUInt64LittleEndian(locator.Slice(8, 8), (ulong)zip64EocdOffset);
@@ -320,7 +329,8 @@ public sealed class XmlZipPackageWriter : IDisposable
             _stream.Write(locator);
         }
 
-        Span<byte> eocd = stackalloc byte[22];
+        StackBuffer32<byte> eocdStorage = default;
+        Span<byte> eocd = eocdStorage.AsSpan(22);
         eocd.Clear();
         BinaryPrimitives.WriteUInt32LittleEndian(eocd.Slice(0, 4), ZipHeaderInspector.EndOfCentralDirectorySignature);
         ushort count16 = (ushort)Math.Min(_entries.Count, ushort.MaxValue);
@@ -368,7 +378,8 @@ public sealed class XmlZipPackageWriter : IDisposable
 
     private void WriteLocalHeader(byte[] nameBytes, ushort flags, ushort method, uint crc32, uint compressedLength, uint uncompressedLength, ushort versionNeeded = VersionNeededDefault)
     {
-        Span<byte> lfh = stackalloc byte[30];
+        StackBuffer32<byte> lfhStorage = default;
+        Span<byte> lfh = lfhStorage.AsSpan(30);
         lfh.Clear();
         BinaryPrimitives.WriteUInt32LittleEndian(lfh.Slice(0, 4), ZipHeaderInspector.LocalFileHeaderSignature);
         BinaryPrimitives.WriteUInt16LittleEndian(lfh.Slice(4, 2), versionNeeded);

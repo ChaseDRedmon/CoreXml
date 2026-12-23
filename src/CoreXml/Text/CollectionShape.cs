@@ -483,7 +483,8 @@ internal sealed class CollectionShape
         wroteChild = false;
         if (!IsKnownGenuineBclGenericDictionary(value.GetType()))
             return false;
-        Span<byte> init = stackalloc byte[512];
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {
@@ -548,7 +549,8 @@ internal sealed class CollectionShape
         wroteChild = false;
         if (!IsKnownGenuineBclGenericDictionary(value.GetType()))
             return false;
-        Span<byte> init = stackalloc byte[512];
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {
@@ -611,7 +613,8 @@ internal sealed class CollectionShape
         wroteChild = false;
         if (!IsKnownGenuineBclGenericDictionary(value.GetType()))
             return false;
-        Span<byte> init = stackalloc byte[512];
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {
@@ -660,7 +663,8 @@ internal sealed class CollectionShape
         wroteChild = false;
         if (!IsKnownGenuineBclGenericDictionary(value.GetType()))
             return false;
-        Span<byte> init = stackalloc byte[512];
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {

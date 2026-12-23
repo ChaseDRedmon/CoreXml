@@ -106,8 +106,9 @@ public sealed class XmlBaseScope : IDisposable
         byte[]? rented = null;
         try
         {
+            StackBuffer256<byte> bufStorage = default;
             Span<byte> buf = byteCount <= 256
-                ? stackalloc byte[256]
+                ? bufStorage.AsSpan()
                 : (rented = ArrayPool<byte>.Shared.Rent(byteCount));
             int written = Encoding.UTF8.GetBytes(xmlBaseAttribute.AsSpan(), buf);
             PushScope(buf[..written]);
@@ -215,8 +216,9 @@ public sealed class XmlBaseScope : IDisposable
         byte[]? rented = null;
         try
         {
+            StackBuffer256<byte> bufStorage = default;
             Span<byte> buf = byteCount <= 256
-                ? stackalloc byte[256]
+                ? bufStorage.AsSpan()
                 : (rented = ArrayPool<byte>.Shared.Rent(byteCount));
             int written = Encoding.UTF8.GetBytes(documentBaseUri.AsSpan(), buf);
             InitializeRootUtf8(buf[..written]);

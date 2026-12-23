@@ -96,8 +96,9 @@ public static class XmlBaseUri
         byte[]? rentedWork = null;
         try
         {
+            StackBuffer512<byte> workStorage = default;
             Span<byte> work = workCap <= StackThreshold
-                ? stackalloc byte[StackThreshold]
+                ? workStorage.AsSpan()
                 : (rentedWork = ArrayPool<byte>.Shared.Rent(workCap));
 
             // Keep 1 byte headroom at index 0 so in-place prefix replacements never underflow.
@@ -227,14 +228,17 @@ public static class XmlBaseUri
         byte[]? rentedOut = null;
         try
         {
+            StackBuffer512<byte> baseStorage = default;
             Span<byte> baseBuf = baseMax <= StackThreshold
-                ? stackalloc byte[StackThreshold]
+                ? baseStorage.AsSpan()
                 : (rentedBase = ArrayPool<byte>.Shared.Rent(baseMax));
+            StackBuffer512<byte> relStorage = default;
             Span<byte> relBuf = relMax <= StackThreshold
-                ? stackalloc byte[StackThreshold]
+                ? relStorage.AsSpan()
                 : (rentedRel = ArrayPool<byte>.Shared.Rent(relMax));
+            StackBuffer512<byte> outStorage = default;
             Span<byte> outBuf = destCap <= StackThreshold
-                ? stackalloc byte[StackThreshold]
+                ? outStorage.AsSpan()
                 : (rentedOut = ArrayPool<byte>.Shared.Rent(destCap));
 
             int baseLen = Encoding.UTF8.GetBytes(baseUri.AsSpan(), baseBuf);
@@ -278,11 +282,13 @@ public static class XmlBaseUri
 
         try
         {
+            StackBuffer512<byte> mergeStorage = default;
             Span<byte> mergeBuf = maxPathLen <= StackThreshold
-                ? stackalloc byte[StackThreshold]
+                ? mergeStorage.AsSpan()
                 : (rentedMerge = ArrayPool<byte>.Shared.Rent(maxPathLen));
+            StackBuffer512<byte> normStorage = default;
             Span<byte> normBuf = maxPathLen <= StackThreshold
-                ? stackalloc byte[StackThreshold]
+                ? normStorage.AsSpan()
                 : (rentedNorm = ArrayPool<byte>.Shared.Rent(maxPathLen));
 
             scoped ReadOnlySpan<byte> targetPath;

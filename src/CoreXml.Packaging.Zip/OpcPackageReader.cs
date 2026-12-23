@@ -1,5 +1,6 @@
 using System.Buffers;
 using CoreXml.Dom;
+using CoreXml.Internal;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -359,10 +360,12 @@ public sealed class OpcPackageReader : IDisposable
         int[]? rentedStarts = null;
         try
         {
+            StackBuffer256<char> outBufStorage = default;
             Span<char> outBuf = combinedSpan.Length <= 256
-                ? stackalloc char[256]
+                ? outBufStorage.AsSpan()
                 : (rentedOut = ArrayPool<char>.Shared.Rent(combinedSpan.Length));
-            Span<int> segmentStarts = stackalloc int[32];
+            StackBuffer32<int> segmentStartsStorage = default;
+            Span<int> segmentStarts = segmentStartsStorage.AsSpan();
             int depth = 0;
             int writePos = 0;
 

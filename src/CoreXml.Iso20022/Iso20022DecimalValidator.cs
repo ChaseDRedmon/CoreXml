@@ -1,4 +1,5 @@
 using System.Globalization;
+using CoreXml.Internal;
 
 namespace CoreXml.Iso20022;
 
@@ -243,7 +244,8 @@ public static class Iso20022DecimalValidator
             return Iso20022DecimalValidationResult.Invalid(Iso20022ErrorCode.DecimalPrecisionExceeded, "Decimal amount exceeds maximum lexical length.");
         }
 
-        Span<char> valueChars = stackalloc char[utf8LexicalValue.Length];
+        StackBuffer128<char> valueCharsStorage = default;
+        Span<char> valueChars = valueCharsStorage.AsSpan(utf8LexicalValue.Length);
         for (int i = 0; i < utf8LexicalValue.Length; i++)
         {
             byte b = utf8LexicalValue[i];
@@ -258,7 +260,8 @@ public static class Iso20022DecimalValidator
         if (utf8CurrencyCode.Length != 3)
             return Iso20022DecimalValidationResult.Invalid(Iso20022ErrorCode.UnknownCurrencyCode, "Currency code must be exactly 3 uppercase ASCII letters.");
 
-        Span<char> ccyChars = stackalloc char[3];
+        StackBuffer4<char> ccyCharsStorage = default;
+        Span<char> ccyChars = ccyCharsStorage.AsSpan(3);
         for (int i = 0; i < 3; i++)
         {
             byte b = utf8CurrencyCode[i];

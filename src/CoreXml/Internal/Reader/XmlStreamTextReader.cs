@@ -641,7 +641,8 @@ internal sealed class XmlStreamTextReader : TextReader
     private DecoderFallbackException CaptureDecoderFailure(ReadOnlySpan<byte> invalidTail, bool flush)
     {
         var decoder = _encoding!.GetDecoder();
-        Span<char> scratch = stackalloc char[4];
+        StackBuffer4<char> scratchStorage = default;
+        Span<char> scratch = scratchStorage.AsSpan();
         try
         {
             decoder.Convert(invalidTail, scratch, flush, out _, out _, out _);
@@ -685,7 +686,8 @@ internal sealed class XmlStreamTextReader : TextReader
         }
         else
         {
-            Span<char> lowerBuf = stackalloc char[64];
+            StackBuffer64<char> lowerStorage = default;
+            Span<char> lowerBuf = lowerStorage.AsSpan();
             ReadOnlySpan<char> normalized = name.Length <= maxEncodingNameLength &&
                 Ascii.ToLower(name, lowerBuf, out int written) == OperationStatus.Done
                 ? lowerBuf[..written]

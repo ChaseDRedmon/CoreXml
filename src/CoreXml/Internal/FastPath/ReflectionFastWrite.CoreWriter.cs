@@ -214,7 +214,8 @@ internal static partial class ReflectionFastWrite
 
     private static string FormatDataContractEnumToString(Type enumType, object value)
     {
-        Span<byte> init = stackalloc byte[128];
+        StackBuffer128<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {
@@ -988,6 +989,28 @@ internal static partial class ReflectionFastWrite
             writer.WriteEndElement();
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WriteDataContractEnumItemToCoreWriter<T>(CoreXmlWriter writer, string name, string ns, T value)
+        where T : struct
+    {
+        writer.WriteStartElement(name, ns);
+        StackBuffer128<byte> initStorage = default;
+        var sb = new FastUtf8Buffer(initStorage.AsSpan());
+        string dcText;
+        try
+        {
+            DataContractFastEnum.WriteUtf8(ref sb, value);
+            dcText = sb.ToUtf16String();
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+        if (dcText.Length > 0)
+            writer.WriteString(dcText);
+        writer.WriteEndElement();
+    }
+
     private static void WriteScalarItemToCoreWriter<T>(CoreXmlWriter writer, string name, string ns, FastScalarKind scalar, T value)
         where T : struct
     {
@@ -1016,28 +1039,14 @@ internal static partial class ReflectionFastWrite
         }
         if (scalar == FastScalarKind.DataContractEnum)
         {
-            writer.WriteStartElement(name, ns);
-            Span<byte> init = stackalloc byte[128];
-            var sb = new FastUtf8Buffer(init);
-            string dcText;
-            try
-            {
-                DataContractFastEnum.WriteUtf8(ref sb, value);
-                dcText = sb.ToUtf16String();
-            }
-            finally
-            {
-                sb.Dispose();
-            }
-            if (dcText.Length > 0)
-                writer.WriteString(dcText);
-            writer.WriteEndElement();
+            WriteDataContractEnumItemToCoreWriter(writer, name, ns, value);
             return;
         }
         writer.WriteStartElement(name, ns);
         if (writer is Writer.CoreUtf8XmlWriter feWriter)
         {
-            Span<byte> utf8 = stackalloc byte[64];
+            StackBuffer64<byte> utf8Storage = default;
+            Span<byte> utf8 = utf8Storage.AsSpan();
             int written = 0;
             if (typeof(T) == typeof(ulong))
             {

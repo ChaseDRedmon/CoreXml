@@ -102,7 +102,8 @@ public sealed class XmlSchemaSet
             if (remaining == 0)
             {
                 // Still probe 1 byte in case a seekable stream reports stale Length or grows.
-                Span<byte> probe = stackalloc byte[1];
+                byte probeByte = 0;
+                Span<byte> probe = new Span<byte>(ref probeByte);
                 int extra = utf8Schema.Read(probe);
                 if (extra == 0)
                     return [];
@@ -123,7 +124,8 @@ public sealed class XmlSchemaSet
                 }
 
                 // Check for any bytes beyond the originally reported Length.
-                Span<byte> tailProbe = stackalloc byte[1];
+                byte tailProbeByte = 0;
+                Span<byte> tailProbe = new Span<byte>(ref tailProbeByte);
                 if (utf8Schema.Read(tailProbe) == 0)
                     return exact;
                 if (totalRead >= effectiveMax)
@@ -135,7 +137,8 @@ public sealed class XmlSchemaSet
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Min(initialCap, effectiveMax));
         int total = 0;
-        Span<byte> eofProbe = stackalloc byte[1];
+        byte eofProbeByte = 0;
+        Span<byte> eofProbe = new Span<byte>(ref eofProbeByte);
         try
         {
             while (true)
@@ -188,7 +191,8 @@ public sealed class XmlSchemaSet
         int initCap = (int)Math.Min((long)effectiveMax, Math.Max((long)startLen * 2, 4096L));
         byte[] rented = ArrayPool<byte>.Shared.Rent(initCap);
         int total = alreadyRead.Length;
-        Span<byte> eofProbe = stackalloc byte[1];
+        byte eofProbeByte = 0;
+        Span<byte> eofProbe = new Span<byte>(ref eofProbeByte);
         try
         {
             alreadyRead.AsSpan().CopyTo(rented);

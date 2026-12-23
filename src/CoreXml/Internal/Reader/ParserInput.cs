@@ -270,7 +270,8 @@ internal sealed class ParserInput : IDisposable
         var body = span[2..];
         int length = body[..Math.Min(body.Length, 8)].IndexOf(';');
         if (length <= 0) return false;
-        Span<byte> digits = stackalloc byte[7];
+        StackBuffer8<byte> digitsStorage = default;
+        Span<byte> digits = digitsStorage.AsSpan(7);
         if (Ascii.FromUtf16(body[..length], digits, out int written) != OperationStatus.Done ||
             !Utf8XmlPrimitives.TryDecodeCharacterReference(digits[..written], out int decoded))
             return false;

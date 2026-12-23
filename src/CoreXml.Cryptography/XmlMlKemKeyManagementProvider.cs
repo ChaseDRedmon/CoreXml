@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -111,8 +112,10 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
         if (pub is null)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_RECIPIENT_KEY_UNAVAILABLE");
 
-        Span<byte> sharedSecret = stackalloc byte[SharedSecretByteLength];
-        Span<byte> kek = stackalloc byte[KekByteLength];
+        StackBuffer32<byte> sharedSecretStorage = default;
+        Span<byte> sharedSecret = sharedSecretStorage.AsSpan(SharedSecretByteLength);
+        StackBuffer32<byte> kekStorage = default;
+        Span<byte> kek = kekStorage.AsSpan(KekByteLength);
         try
         {
             if (pub.Algorithm != expectedAlg)
@@ -210,8 +213,10 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
 
         MLKem? priv = null;
         bool disposePriv = false;
-        Span<byte> sharedSecret = stackalloc byte[SharedSecretByteLength];
-        Span<byte> kek = stackalloc byte[KekByteLength];
+        StackBuffer32<byte> sharedSecretStorage = default;
+        Span<byte> sharedSecret = sharedSecretStorage.AsSpan(SharedSecretByteLength);
+        StackBuffer32<byte> kekStorage = default;
+        Span<byte> kek = kekStorage.AsSpan(KekByteLength);
         try
         {
             priv = resolved.PrivateKeyHandle as MLKem;
@@ -309,8 +314,8 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
         ReadOnlySpan<byte> prefix = "stx-xmlenc-mlkem-v1|"u8;
         int maxLen = checked(prefix.Length + Encoding.UTF8.GetMaxByteCount(kemUri.Length) + 1 + Encoding.UTF8.GetMaxByteCount(contentEncUri.Length));
         byte[]? rented = maxLen > 512 ? ArrayPool<byte>.Shared.Rent(maxLen) : null;
-        Span<byte> stackBuf = stackalloc byte[512];
-        Span<byte> infoBuf = rented is not null ? rented.AsSpan(0, maxLen) : stackBuf;
+        StackBuffer512<byte> stackBufStorage = default;
+        Span<byte> infoBuf = rented is not null ? rented.AsSpan(0, maxLen) : stackBufStorage.AsSpan();
         int written = 0;
         try
         {

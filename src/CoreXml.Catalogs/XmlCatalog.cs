@@ -1,6 +1,8 @@
 using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Catalogs;
 
@@ -450,33 +452,57 @@ public sealed class XmlCatalog
     {
         // Normalize / unwrap on stack when possible so warm lookups allocate 0 B.
         if (XmlCatalogIdentifier.IsUrnPublicId(publicId))
-        {
-            int cap = Math.Max(publicId.Length * 2, 16);
-            if (cap <= 256)
-            {
-                Span<char> buf = stackalloc char[256];
-                if (XmlCatalogIdentifier.TryUnwrapUrnPublicId(publicId, buf, out int written))
-                    return TryResolveNormalizedPublic(buf[..written], normalizedString: null, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
-            }
-
-            string unwrapped = XmlCatalogIdentifier.UnwrapUrnPublicId(originalString ?? publicId.ToString());
-            return TryResolveNormalizedPublic(unwrapped.AsSpan(), unwrapped, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
-        }
+            return TryResolveUnwrappedPublicCore(publicId, originalString, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
 
         if (XmlCatalogIdentifier.NeedsPublicIdNormalization(publicId))
-        {
-            if (publicId.Length <= 256)
-            {
-                Span<char> buf = stackalloc char[256];
-                if (XmlCatalogIdentifier.TryNormalizePublicId(publicId, buf, out int written))
-                    return TryResolveNormalizedPublic(buf[..written], normalizedString: null, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
-            }
-
-            string normalized = XmlCatalogIdentifier.NormalizePublicId(originalString ?? publicId.ToString());
-            return TryResolveNormalizedPublic(normalized.AsSpan(), normalized, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
-        }
+            return TryResolveNormalizedPublicSlow(publicId, originalString, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
 
         return TryResolveNormalizedPublic(publicId, originalString, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryResolveUnwrappedPublicCore(
+        ReadOnlySpan<char> publicId,
+        string? originalString,
+        bool requirePreferPublic,
+        ExternalCatalogLoader? externalLoader,
+        int delegationDepth,
+        int nextCatalogDepth,
+        [NotNullWhen(true)] out string? resolvedUri)
+    {
+        int cap = Math.Max(publicId.Length * 2, 16);
+        if (cap <= 256)
+        {
+            StackBuffer256<char> bufStorage = default;
+            Span<char> buf = bufStorage.AsSpan();
+            if (XmlCatalogIdentifier.TryUnwrapUrnPublicId(publicId, buf, out int written))
+                return TryResolveNormalizedPublic(buf[..written], normalizedString: null, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
+        }
+
+        string unwrapped = XmlCatalogIdentifier.UnwrapUrnPublicId(originalString ?? publicId.ToString());
+        return TryResolveNormalizedPublic(unwrapped.AsSpan(), unwrapped, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryResolveNormalizedPublicSlow(
+        ReadOnlySpan<char> publicId,
+        string? originalString,
+        bool requirePreferPublic,
+        ExternalCatalogLoader? externalLoader,
+        int delegationDepth,
+        int nextCatalogDepth,
+        [NotNullWhen(true)] out string? resolvedUri)
+    {
+        if (publicId.Length <= 256)
+        {
+            StackBuffer256<char> bufStorage = default;
+            Span<char> buf = bufStorage.AsSpan();
+            if (XmlCatalogIdentifier.TryNormalizePublicId(publicId, buf, out int written))
+                return TryResolveNormalizedPublic(buf[..written], normalizedString: null, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
+        }
+
+        string normalized = XmlCatalogIdentifier.NormalizePublicId(originalString ?? publicId.ToString());
+        return TryResolveNormalizedPublic(normalized.AsSpan(), normalized, requirePreferPublic, externalLoader, delegationDepth, nextCatalogDepth, out resolvedUri);
     }
 
     private bool TryResolveNormalizedPublic(
@@ -850,33 +876,57 @@ public sealed class XmlCatalog
         out bool delegated)
     {
         if (XmlCatalogIdentifier.IsUrnPublicId(publicId))
-        {
-            int cap = Math.Max(publicId.Length * 2, 16);
-            if (cap <= 256)
-            {
-                Span<char> buf = stackalloc char[256];
-                if (XmlCatalogIdentifier.TryUnwrapUrnPublicId(publicId, buf, out int written))
-                    return TryResolveNormalizedPublicLocalOnly(buf[..written], normalizedString: null, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
-            }
-
-            string unwrapped = XmlCatalogIdentifier.UnwrapUrnPublicId(publicIdString ?? publicId.ToString());
-            return TryResolveNormalizedPublicLocalOnly(unwrapped.AsSpan(), unwrapped, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
-        }
+            return TryResolveUnwrappedPublicLocalOnly(publicId, publicIdString, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
 
         if (XmlCatalogIdentifier.NeedsPublicIdNormalization(publicId))
-        {
-            if (publicId.Length <= 256)
-            {
-                Span<char> buf = stackalloc char[256];
-                if (XmlCatalogIdentifier.TryNormalizePublicId(publicId, buf, out int written))
-                    return TryResolveNormalizedPublicLocalOnly(buf[..written], normalizedString: null, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
-            }
-
-            string normalized = XmlCatalogIdentifier.NormalizePublicId(publicIdString ?? publicId.ToString());
-            return TryResolveNormalizedPublicLocalOnly(normalized.AsSpan(), normalized, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
-        }
+            return TryResolveNormalizedPublicLocalOnlySlow(publicId, publicIdString, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
 
         return TryResolveNormalizedPublicLocalOnly(publicId, publicIdString, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryResolveUnwrappedPublicLocalOnly(
+        ReadOnlySpan<char> publicId,
+        string? publicIdString,
+        bool requirePreferPublic,
+        ExternalCatalogLoader? externalLoader,
+        int delegationDepth,
+        [NotNullWhen(true)] out string? resolvedUri,
+        out bool delegated)
+    {
+        int cap = Math.Max(publicId.Length * 2, 16);
+        if (cap <= 256)
+        {
+            StackBuffer256<char> bufStorage = default;
+            Span<char> buf = bufStorage.AsSpan();
+            if (XmlCatalogIdentifier.TryUnwrapUrnPublicId(publicId, buf, out int written))
+                return TryResolveNormalizedPublicLocalOnly(buf[..written], normalizedString: null, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
+        }
+
+        string unwrapped = XmlCatalogIdentifier.UnwrapUrnPublicId(publicIdString ?? publicId.ToString());
+        return TryResolveNormalizedPublicLocalOnly(unwrapped.AsSpan(), unwrapped, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryResolveNormalizedPublicLocalOnlySlow(
+        ReadOnlySpan<char> publicId,
+        string? publicIdString,
+        bool requirePreferPublic,
+        ExternalCatalogLoader? externalLoader,
+        int delegationDepth,
+        [NotNullWhen(true)] out string? resolvedUri,
+        out bool delegated)
+    {
+        if (publicId.Length <= 256)
+        {
+            StackBuffer256<char> bufStorage = default;
+            Span<char> buf = bufStorage.AsSpan();
+            if (XmlCatalogIdentifier.TryNormalizePublicId(publicId, buf, out int written))
+                return TryResolveNormalizedPublicLocalOnly(buf[..written], normalizedString: null, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
+        }
+
+        string normalized = XmlCatalogIdentifier.NormalizePublicId(publicIdString ?? publicId.ToString());
+        return TryResolveNormalizedPublicLocalOnly(normalized.AsSpan(), normalized, requirePreferPublic, externalLoader, delegationDepth, out resolvedUri, out delegated);
     }
 
     private bool TryResolveNormalizedPublicLocalOnly(
