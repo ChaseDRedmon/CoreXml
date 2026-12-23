@@ -1,10 +1,13 @@
 using System.Buffers;
 using System.Buffers.Text;
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using CoreXml.Internal.Platform;
 
@@ -99,6 +102,9 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readNestedElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_wrapObjectModelCollectionOrNull = typeof(ReflectionFastRead).GetMethod(nameof(WrapObjectModelCollectionOrNull), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_wrapHashSetOrNull = typeof(ReflectionFastRead).GetMethod(nameof(WrapHashSetOrNull), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_wrapImmutableArray = typeof(ReflectionFastRead).GetMethod(nameof(WrapImmutableArray), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedStringItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedStringItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedByteArrayItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedByteArrayItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedUriItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedUriItem), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -538,7 +544,7 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Ldloca, listLocal);
                         il.Emit(OpCodes.Call, helper);
                         il.Emit(OpCodes.Brfalse, failLabel);
-                        EmitStoreToInstance(il, objLocal, listLocal, p.AutoProp, p.ClrField);
+                        EmitStoreListCollectionToInstance(il, objLocal, listLocal, p, failLabel);
                     }
                     else if (p.Kind == FastPropKind.NestedElement)
                     {
@@ -573,7 +579,7 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Ldloca, listLocal);
                         il.Emit(OpCodes.Call, genericHelper);
                         il.Emit(OpCodes.Brfalse, failLabel);
-                        EmitStoreToInstance(il, objLocal, listLocal, p.AutoProp, p.ClrField);
+                        EmitStoreListCollectionToInstance(il, objLocal, listLocal, p, failLabel);
                     }
                     else // NestedArray
                     {
@@ -649,6 +655,18 @@ internal static partial class ReflectionFastRead
                     {
                         MethodInfo toArray = listLocal.LocalType.GetMethod("ToArray", Type.EmptyTypes)!;
                         il.Emit(OpCodes.Callvirt, toArray);
+                    }
+                    else if (p.CollectionKind == FastCollectionKind.ObjectModelCollection)
+                    {
+                        il.Emit(OpCodes.Call, s_wrapObjectModelCollectionOrNull.MakeGenericMethod(p.ItemType));
+                    }
+                    else if (p.CollectionKind == FastCollectionKind.HashSet)
+                    {
+                        il.Emit(OpCodes.Call, s_wrapHashSetOrNull.MakeGenericMethod(p.ItemType));
+                    }
+                    else if (p.CollectionKind == FastCollectionKind.ImmutableArray)
+                    {
+                        il.Emit(OpCodes.Call, s_wrapImmutableArray.MakeGenericMethod(p.ItemType));
                     }
                     if (p.ClrField is not null)
                         il.Emit(OpCodes.Stfld, p.ClrField);
@@ -731,6 +749,52 @@ internal static partial class ReflectionFastRead
         else
             il.Emit(OpCodes.Callvirt, autoProp!.SetMethod!);
     }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
+    private static void EmitStoreListCollectionToInstance(
+        ILGenerator il, LocalBuilder objLocal, LocalBuilder listLocal, FastReadProp p, Label failLabel)
+    {
+        if (p.CollectionKind == FastCollectionKind.ImmutableArray)
+        {
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Brfalse, failLabel);
+            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapImmutableArray.MakeGenericMethod(p.ItemType));
+        }
+        else if (p.CollectionKind == FastCollectionKind.ObjectModelCollection)
+        {
+            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapObjectModelCollectionOrNull.MakeGenericMethod(p.ItemType));
+        }
+        else if (p.CollectionKind == FastCollectionKind.HashSet)
+        {
+            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapHashSetOrNull.MakeGenericMethod(p.ItemType));
+        }
+        else
+        {
+            EmitStoreToInstance(il, objLocal, listLocal, p.AutoProp, p.ClrField);
+            return;
+        }
+
+        if (p.ClrField is not null)
+            il.Emit(OpCodes.Stfld, p.ClrField);
+        else
+            il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+    }
+
+    private static Collection<T>? WrapObjectModelCollectionOrNull<T>(List<T>? list) =>
+        list is null ? null : new Collection<T>(list);
+
+    private static HashSet<T>? WrapHashSetOrNull<T>(List<T>? list) =>
+        list is null ? null : new HashSet<T>(list);
+
+    private static ImmutableArray<T> WrapImmutableArray<T>(List<T> list) =>
+        ImmutableCollectionsMarshal.AsImmutableArray(list.Count == 0 ? [] : list.ToArray());
 
     private static void EmitConditionalUnboundStore(
         ILGenerator il,

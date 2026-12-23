@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using CoreXml.Internal.Platform;
@@ -53,6 +55,17 @@ internal enum FastPropKind : byte
     ScalarList,
     NestedArray,
     NestedList
+}
+
+internal enum FastCollectionKind : byte
+{
+    None = 0,
+    Array = 1,
+    ExactList = 2,
+    ListInterface = 3,
+    ObjectModelCollection = 4,
+    HashSet = 5,
+    ImmutableArray = 6,
 }
 
 internal enum FastMemberIgnoreMode : byte
@@ -227,12 +240,131 @@ internal static class ReflectionFastCommon
         int extraDepth = 0)
     {
         if (plan.HasNestedChildren && !allowNested) return false;
+        if (plan.HasImmutableArray && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault) return false;
         if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.ReferenceHandler is not null && plan.HasIsReference) return false;
         if (options.MaxDepth < extraDepth + plan.RequiredMaxDepth) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
         return true;
+    }
+
+    internal static bool TryClassifyCollectionType(Type type, out FastCollectionKind kind, out Type elemType)
+    {
+        if (type.IsSZArray)
+        {
+            if (type == typeof(byte[]))
+            {
+                kind = FastCollectionKind.None;
+                elemType = null!;
+                return false;
+            }
+            kind = FastCollectionKind.Array;
+            elemType = type.GetElementType()!;
+            return true;
+        }
+
+        if (type.IsGenericType)
+        {
+            Type def = type.GetGenericTypeDefinition();
+            if (def == typeof(List<>))
+            {
+                kind = FastCollectionKind.ExactList;
+                elemType = type.GetGenericArguments()[0];
+                return true;
+            }
+            if (def == typeof(IList<>) ||
+                def == typeof(ICollection<>) ||
+                def == typeof(IEnumerable<>) ||
+                def == typeof(IReadOnlyList<>) ||
+                def == typeof(IReadOnlyCollection<>))
+            {
+                kind = FastCollectionKind.ListInterface;
+                elemType = type.GetGenericArguments()[0];
+                return true;
+            }
+            if (def == typeof(Collection<>))
+            {
+                kind = FastCollectionKind.ObjectModelCollection;
+                elemType = type.GetGenericArguments()[0];
+                return true;
+            }
+            if (def == typeof(HashSet<>) ||
+                def == typeof(ISet<>) ||
+                def == typeof(IReadOnlySet<>))
+            {
+                kind = FastCollectionKind.HashSet;
+                elemType = type.GetGenericArguments()[0];
+                return true;
+            }
+            if (def == typeof(ImmutableArray<>))
+            {
+                kind = FastCollectionKind.ImmutableArray;
+                elemType = type.GetGenericArguments()[0];
+                return true;
+            }
+        }
+
+        kind = FastCollectionKind.None;
+        elemType = null!;
+        return false;
+    }
+
+    internal static bool TryResolveFastRootScalarOrCollectionName(
+        Type type,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        bool isWrite,
+        out string rootName,
+        out string rootNs,
+        out bool valid4e)
+    {
+        rootName = string.Empty;
+        rootNs = string.Empty;
+        valid4e = false;
+
+        if (rootInfo is not null)
+        {
+            if (rootInfo.Type != type ||
+                rootInfo.IsReference ||
+                rootInfo.PolymorphicBase is not null ||
+                rootInfo.DerivedTypes is not null ||
+                rootInfo.IsUnion ||
+                rootInfo.HasCallbacks ||
+                rootInfo.UnmappedMemberHandling is not null ||
+                rootInfo.Converter is not null ||
+                (isWrite && rootInfo.SerializeHandler is not null) ||
+                options.FindConverter(type, rootInfo) is not null)
+            {
+                return false;
+            }
+            rootName = rootInfo.RootName.Name;
+            rootNs = rootInfo.RootName.Namespace;
+        }
+        else
+        {
+            if (options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext))
+                return false;
+            if (options.FindConverter(type, rootInfo: null) is not null)
+                return false;
+            if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider)
+            {
+                XmlExpandedName dcName = dcProvider.GetRootName(type);
+                rootName = dcName.Name;
+                rootNs = dcName.Namespace;
+            }
+            else
+            {
+                string name = (Nullable.GetUnderlyingType(type) ?? type).Name;
+                if (type.IsArray) name = "Array";
+                int tick = name.IndexOf('`', StringComparison.Ordinal);
+                if (tick >= 0) name = name[..tick];
+                rootName = XmlNameCharacters.EncodeLocalName(name);
+                rootNs = string.Empty;
+            }
+        }
+
+        return IsSafeName(rootName, out valid4e) && IsSafeNamespace(rootNs);
     }
 
     internal static bool CanUseFastReadOptions(

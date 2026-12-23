@@ -340,7 +340,7 @@ internal static partial class ReflectionFastRead
         }
         else
         {
-            p.Setter!(target, builder);
+            p.Setter!(target, ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, builder));
         }
     }
 
@@ -352,6 +352,8 @@ internal static partial class ReflectionFastRead
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
             if (p.Kind == FastPropKind.ScalarElement && !ReflectionFastCommon.IsReferenceScalar(p.Scalar) && !p.IsNullableValueType)
+                return false;
+            if (p.CollectionKind == FastCollectionKind.ImmutableArray)
                 return false;
             if (!r.TryConsumeNilElementBody()) return false;
             p.Setter!(target, null);
@@ -383,7 +385,7 @@ internal static partial class ReflectionFastRead
         if (p.Kind == FastPropKind.ScalarList)
         {
             if (!TryReadScalarListBoxed(p, ref r, out object? list)) return false;
-            p.Setter!(target, list);
+            p.Setter!(target, ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, list!));
             return true;
         }
 
@@ -396,7 +398,7 @@ internal static partial class ReflectionFastRead
 
         // NestedList
         if (!TryReadNestedListBoxed(p, ref r, out object? nlist)) return false;
-        p.Setter!(target, nlist);
+        p.Setter!(target, ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, nlist!));
         return true;
     }
 

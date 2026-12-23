@@ -1,0 +1,682 @@
+using System.Buffers;
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using CoreXml.Serialization;
+using CoreXml.Serialization.Metadata;
+
+namespace CoreXml.Internal;
+
+internal static partial class ReflectionFastWrite
+{
+    private delegate void RootCollectionCompactWriter(
+        FastWriteProp prop, object value, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault);
+
+    private sealed class FastRootWriteEntry
+    {
+        internal readonly bool IsScalar;
+        internal readonly bool ValidForFourthEdition;
+        internal readonly int RequiredMaxDepth;
+        internal readonly bool HasDateTimeOffset;
+        internal readonly bool HasEnums;
+        internal readonly bool UseDataContractEnums;
+        internal readonly bool HasIsReference;
+        internal readonly bool HasImmutableArray;
+        internal readonly bool HasTextProp;
+        internal readonly bool AllAutoProperties;
+        internal readonly FastWriteProp Prop;
+        internal readonly RootCollectionCompactWriter? CompactCollectionWriter;
+
+        internal FastRootWriteEntry(
+            bool isScalar,
+            bool valid4e,
+            int requiredMaxDepth,
+            bool hasDateTimeOffset,
+            bool hasEnums,
+            bool useDataContractEnums,
+            bool hasIsReference,
+            bool hasImmutableArray,
+            bool hasTextProp,
+            bool allAutoProperties,
+            FastWriteProp prop,
+            RootCollectionCompactWriter? compactCollectionWriter)
+        {
+            IsScalar = isScalar;
+            ValidForFourthEdition = valid4e;
+            RequiredMaxDepth = requiredMaxDepth;
+            HasDateTimeOffset = hasDateTimeOffset;
+            HasEnums = hasEnums;
+            UseDataContractEnums = useDataContractEnums;
+            HasIsReference = hasIsReference;
+            HasImmutableArray = hasImmutableArray;
+            HasTextProp = hasTextProp;
+            AllAutoProperties = allAutoProperties;
+            Prop = prop;
+            CompactCollectionWriter = compactCollectionWriter;
+        }
+    }
+
+    private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums), FastRootWriteEntry?> s_rootScalarWriteCache = new();
+    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums), object>> s_contextRootCollectionWriteCache = new();
+    private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums), object>> s_dcRootCollectionWriteCache = new();
+    private static readonly ConcurrentDictionary<(Type Type, bool UseDcEnums), object> s_globalRootCollectionWriteCache = new();
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static FastRootWriteEntry? GetOrBuildCachedRootCollectionWriteEntry(
+        ConcurrentDictionary<(Type Type, bool UseDcEnums), object> cache,
+        Type type,
+        FastCollectionKind colKind,
+        Type elemType,
+        XmlSerializerOptions options,
+        bool hasDcEnum)
+    {
+        var key = (type, hasDcEnum);
+        if (cache.TryGetValue(key, out object? cached))
+            return ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootWriteEntry)cached;
+
+        FastRootWriteEntry? built = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, out bool cacheable);
+        if (cacheable)
+            cache.TryAdd(key, (object?)built ?? s_ineligibleSentinel);
+        return built;
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TrySerializeRootScalarOrCollectionToBytes(
+        object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out byte[]? bytes)
+    {
+        bytes = null;
+        if (!TryGetEligibleRootWriteEntry(value, type, options, rootInfo, requireCountableForStreaming: false, out FastRootWriteEntry? entry))
+            return false;
+
+        Span<byte> init = stackalloc byte[512];
+        var sb = new FastUtf8Buffer(init);
+        try
+        {
+            WriteRootScalarOrCollection(entry!, value, options, ref sb);
+            bytes = sb.ToArray();
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TrySerializeRootScalarOrCollectionToString(
+        object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out string? xml)
+    {
+        xml = null;
+        if (!TryGetEligibleRootWriteEntry(value, type, options, rootInfo, requireCountableForStreaming: false, out FastRootWriteEntry? entry))
+            return false;
+
+        Span<byte> init = stackalloc byte[512];
+        var sb = new FastUtf8Buffer(init);
+        try
+        {
+            WriteRootScalarOrCollection(entry!, value, options, ref sb);
+            xml = sb.ToUtf16String();
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TrySerializeRootScalarOrCollectionToStream(
+        Stream stream, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool allowCollections)
+    {
+        if (!TryGetEligibleRootWriteEntry(value, type, options, rootInfo, requireCountableForStreaming: true, out FastRootWriteEntry? entry))
+            return false;
+        if (!entry!.IsScalar && !allowCollections)
+            return false;
+
+        Span<byte> init = stackalloc byte[512];
+        var sb = new FastUtf8Buffer(init);
+        try
+        {
+            WriteRootScalarOrCollection(entry, value, options, ref sb);
+            stream.Write(sb.WrittenSpan);
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TrySerializeRootScalarOrCollectionToBufferWriter(
+        object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, IBufferWriter<byte> destination)
+    {
+        if (options.WriteIndented ||
+            !TryGetEligibleRootWriteEntry(value, type, options, rootInfo, requireCountableForStreaming: true, out FastRootWriteEntry? entry))
+        {
+            return false;
+        }
+
+        int initialHint = destination is ArrayBufferWriter<byte> { Capacity: 0 } ? 512 : 0;
+        Span<byte> destSpan = destination.GetSpan(initialHint);
+        bool directDest = !destSpan.IsEmpty;
+        if (directDest && destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
+            pooled.RecordScratchExtent(destSpan.Length);
+        Span<byte> fallbackStack = directDest ? default : stackalloc byte[512];
+        var sb = new FastUtf8Buffer(directDest ? destSpan : fallbackStack);
+        try
+        {
+            WriteRootScalarOrCollection(entry!, value, options, ref sb);
+            if (directDest && !sb.HasGrown)
+                destination.Advance(sb.Length);
+            else
+                sb.CopyTo(destination);
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    private static void WriteRootScalarOrCollection(
+        FastRootWriteEntry entry, object? value, XmlSerializerOptions options, ref FastUtf8Buffer sb)
+    {
+        FastWriteProp p = entry.Prop;
+        bool sameNs = p.NamespaceUri.Length == 0;
+        if (value is null)
+        {
+            sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+
+        if (entry.IsScalar)
+        {
+            WriteScalarElementInterpreted(p, sameNs, value, ref sb);
+            return;
+        }
+
+        bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
+        bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
+        if (!options.WriteIndented && entry.CompactCollectionWriter is { } compactWriter)
+        {
+            compactWriter(p, value, ref sb, ignoreNull, ignoreDefault);
+            return;
+        }
+
+        WriteCollectionProperty(p, value, ref sb, parentNs: string.Empty, depth: -1, options, indented: options.WriteIndented, ignoreNull, ignoreDefault);
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TryGetEligibleRootWriteEntry(
+        object? value,
+        Type type,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        bool requireCountableForStreaming,
+        out FastRootWriteEntry? entry)
+    {
+        entry = null;
+        if (!ReflectionFastCommon.CanUseFastWriteOptions(
+                options,
+                allowDataContractModes: true,
+                rejectNamespacePrefixes: true,
+                out bool hasDcDto,
+                out bool hasDcEnum))
+        {
+            return false;
+        }
+
+        bool canBeNull = !type.IsValueType || Nullable.GetUnderlyingType(type) is not null;
+        if (value is null && !canBeNull)
+            return false;
+
+        Type actualType = Nullable.GetUnderlyingType(type) ?? type;
+        FastScalarKind rootScalar = ReflectionFastCommon.GetScalarKind(actualType, hasDcEnum);
+        if (rootScalar != FastScalarKind.None)
+        {
+            if (value is not null && value.GetType() != actualType)
+                return false;
+            if (hasDcDto && rootScalar == FastScalarKind.DateTimeOffset)
+                return false;
+
+            FastRootWriteEntry? resolvedScalar;
+            if (rootInfo is null)
+            {
+                if (options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext))
+                    return false;
+                if (options.FindConverter(type, rootInfo: null) is not null)
+                    return false;
+                bool isDc = options.TypeInfoResolver is IDataContractMetadataProvider;
+                resolvedScalar = s_rootScalarWriteCache.GetOrAdd(
+                    (type, isDc, hasDcEnum),
+                    _ => BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo: null, hasDcEnum));
+            }
+            else
+            {
+                resolvedScalar = BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo, hasDcEnum);
+            }
+
+            if (resolvedScalar is null)
+                return false;
+            if (options.XmlEdition == Xml10Edition.Fourth && !resolvedScalar.ValidForFourthEdition)
+                return false;
+            if (options.MaxDepth < resolvedScalar.RequiredMaxDepth)
+                return false;
+            entry = resolvedScalar;
+            return true;
+        }
+
+        if (Scalar.IsSupported(type) || Scalar.IsSupported(actualType))
+            return false;
+
+        if (!ReflectionFastCommon.TryClassifyCollectionType(type, out FastCollectionKind colKind, out Type elemType))
+            return false;
+
+        if (value is not null)
+        {
+            if (!type.IsInstanceOfType(value))
+                return false;
+            if (requireCountableForStreaming)
+            {
+                if (colKind == FastCollectionKind.ObjectModelCollection)
+                    return false;
+                if (colKind == FastCollectionKind.ImmutableArray)
+                {
+                    try { _ = ((ICollection)value).Count; }
+                    catch (InvalidOperationException) { return false; }
+                }
+                else if (!value.GetType().IsSZArray &&
+                         !(value.GetType().IsGenericType &&
+                           (value.GetType().GetGenericTypeDefinition() == typeof(List<>) ||
+                            value.GetType().GetGenericTypeDefinition() == typeof(HashSet<>))))
+                {
+                    return false;
+                }
+            }
+        }
+
+        bool canCacheRootCol = rootInfo is null &&
+            options.PropertyNamingPolicy is null &&
+            !options.InferClosedTypePolymorphism &&
+            !options.PreserveInitOnlyPropertyDefaults &&
+            options.FindConverter(type, rootInfo: null) is null;
+
+        FastRootWriteEntry? resolvedCol;
+        if (canCacheRootCol && options.TypeInfoResolver is XmlSerializerContext ctx)
+        {
+            resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
+                s_contextRootCollectionWriteCache.GetOrCreateValue(ctx), type, colKind, elemType, options, hasDcEnum);
+        }
+        else if (canCacheRootCol && options.TypeInfoResolver is DataContractXmlTypeInfoResolver dcResolver)
+        {
+            resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
+                s_dcRootCollectionWriteCache.GetOrCreateValue(dcResolver), type, colKind, elemType, options, hasDcEnum);
+        }
+        else if (canCacheRootCol && options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver)
+        {
+            resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
+                s_globalRootCollectionWriteCache, type, colKind, elemType, options, hasDcEnum);
+        }
+        else
+        {
+            resolvedCol = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo, hasDcEnum, out _);
+        }
+
+        if (resolvedCol is null)
+            return false;
+        if (hasDcDto && resolvedCol.HasDateTimeOffset)
+            return false;
+        if (resolvedCol.HasEnums && resolvedCol.UseDataContractEnums != hasDcEnum)
+            return false;
+        if (options.ReferenceHandler is not null && resolvedCol.HasIsReference)
+            return false;
+        if (resolvedCol.HasImmutableArray && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault)
+            return false;
+        if (options.MaxDepth < resolvedCol.RequiredMaxDepth)
+            return false;
+        if (options.XmlEdition == Xml10Edition.Fourth && !resolvedCol.ValidForFourthEdition)
+            return false;
+        if (requireCountableForStreaming && !resolvedCol.AllAutoProperties)
+            return false;
+
+        entry = resolvedCol;
+        return true;
+    }
+
+    private static FastRootWriteEntry? BuildRootScalarWriteEntry(
+        Type type,
+        Type actualType,
+        FastScalarKind scalarKind,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        bool useDcEnums)
+    {
+        if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
+                type, options, rootInfo, isWrite: true, out string rootName, out string rootNs, out bool valid4e))
+        {
+            return null;
+        }
+
+        bool isNullable = Nullable.GetUnderlyingType(type) is not null;
+        bool hasDto = scalarKind == FastScalarKind.DateTimeOffset;
+        bool hasEnums = scalarKind is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
+        var prop = new FastWriteProp(
+            FastPropKind.ScalarElement,
+            scalarKind,
+            isNullable,
+            static o => o,
+            autoProp: null,
+            clrField: null,
+            actualType: actualType,
+            memberType: type,
+            name: rootName,
+            namespaceUri: rootNs,
+            childPlan: null,
+            itemName: "Item",
+            itemNs: string.Empty,
+            literalBase: 0,
+            ignoreMode: FastMemberIgnoreMode.NeverIgnore);
+
+        return new FastRootWriteEntry(
+            isScalar: true,
+            valid4e: valid4e,
+            requiredMaxDepth: 1,
+            hasDateTimeOffset: hasDto,
+            hasEnums: hasEnums,
+            useDataContractEnums: useDcEnums,
+            hasIsReference: false,
+            hasImmutableArray: false,
+            hasTextProp: false,
+            allAutoProperties: true,
+            prop: prop,
+            compactCollectionWriter: null);
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static FastRootWriteEntry? BuildRootCollectionWriteEntry(
+        Type type,
+        FastCollectionKind colKind,
+        Type elemType,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        bool useDcEnums,
+        out bool cacheable)
+    {
+        cacheable = true;
+        if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
+                type, options, rootInfo, isWrite: true, out string rootName, out string rootNs, out bool valid4e))
+        {
+            return null;
+        }
+
+        string itemName = "Item";
+        string itemNs = string.Empty;
+        if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider &&
+            dcProvider.TryGetCollectionItemInfo(type, elemType, out string dcItemName, out string dcItemNs))
+        {
+            itemName = dcItemName;
+            itemNs = dcItemNs;
+        }
+
+        if (!ReflectionFastCommon.IsSafeName(itemName, out bool item4e) || !ReflectionFastCommon.IsSafeNamespace(itemNs))
+            return null;
+        valid4e &= item4e;
+
+        bool isArray = colKind == FastCollectionKind.Array;
+        Type actualItem = Nullable.GetUnderlyingType(elemType) ?? elemType;
+        bool nullableItem = Nullable.GetUnderlyingType(elemType) is not null;
+        FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, useDcEnums);
+        if (itemScalar != FastScalarKind.None)
+        {
+            bool hasDto = itemScalar == FastScalarKind.DateTimeOffset;
+            bool hasEnums = itemScalar is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
+            var prop = new FastWriteProp(
+                isArray ? FastPropKind.ScalarArray : FastPropKind.ScalarList,
+                itemScalar,
+                nullableItem,
+                static o => o,
+                autoProp: null,
+                clrField: null,
+                actualType: type,
+                memberType: type,
+                name: rootName,
+                namespaceUri: rootNs,
+                childPlan: null,
+                itemName: itemName,
+                itemNs: itemNs,
+                literalBase: 0,
+                ignoreMode: FastMemberIgnoreMode.NeverIgnore,
+                collectionKind: colKind,
+                itemType: elemType);
+
+            RootCollectionCompactWriter? compact = RuntimeFeature.IsDynamicCodeSupported
+                ? TryBindScalarRootCollectionWriter(colKind, itemScalar, elemType, actualItem, nullableItem)
+                : null;
+
+            return new FastRootWriteEntry(
+                isScalar: false,
+                valid4e: valid4e,
+                requiredMaxDepth: 2,
+                hasDateTimeOffset: hasDto,
+                hasEnums: hasEnums,
+                useDataContractEnums: useDcEnums,
+                hasIsReference: false,
+                hasImmutableArray: false,
+                hasTextProp: false,
+                allAutoProperties: true,
+                prop: prop,
+                compactCollectionWriter: compact);
+        }
+
+        if (Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem))
+            return null;
+
+        bool allowNested = rootInfo is null
+            ? ReflectionFastCommon.AllowsNestedFastResolution(rootInfo: null, options, allowDataContractResolver: true)
+            : options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext;
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
+            return null;
+
+        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
+        if (childInfo is null)
+        {
+            cacheable = false;
+            return null;
+        }
+        FastWritePlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums);
+        if (cp is null)
+            return null;
+
+        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
+            TryEnsureCompiledWriter(cp);
+
+        valid4e &= cp.ValidForFourthEdition;
+        var nestedProp = new FastWriteProp(
+            isArray ? FastPropKind.NestedArray : FastPropKind.NestedList,
+            FastScalarKind.None,
+            isNullable: false,
+            static o => o,
+            autoProp: null,
+            clrField: null,
+            actualType: type,
+            memberType: type,
+            name: rootName,
+            namespaceUri: rootNs,
+            childPlan: cp,
+            itemName: itemName,
+            itemNs: itemNs,
+            literalBase: 0,
+            ignoreMode: FastMemberIgnoreMode.NeverIgnore,
+            collectionKind: colKind,
+            itemType: elemType);
+
+        RootCollectionCompactWriter? nestedCompact = RuntimeFeature.IsDynamicCodeSupported
+            ? BindNestedRootCollectionWriter(colKind, elemType)
+            : null;
+
+        return new FastRootWriteEntry(
+            isScalar: false,
+            valid4e: valid4e,
+            requiredMaxDepth: 1 + cp.RequiredMaxDepth,
+            hasDateTimeOffset: cp.HasDateTimeOffset,
+            hasEnums: cp.HasEnums,
+            useDataContractEnums: useDcEnums,
+            hasIsReference: cp.HasIsReference,
+            hasImmutableArray: cp.HasImmutableArray,
+            hasTextProp: cp.HasTextProp,
+            allAutoProperties: cp.AllAutoProperties && !cp.HasRequiredAttributes,
+            prop: nestedProp,
+            compactCollectionWriter: nestedCompact);
+    }
+
+    [RequiresDynamicCode("Binds closed generic root scalar collection writer.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "actualItem is verified as a value type before closing struct-constrained root writers.")]
+    private static RootCollectionCompactWriter? TryBindScalarRootCollectionWriter(
+        FastCollectionKind colKind,
+        FastScalarKind itemScalar,
+        Type elemType,
+        Type actualItem,
+        bool nullableItem)
+    {
+        if (itemScalar == FastScalarKind.String)
+        {
+            return colKind switch
+            {
+                FastCollectionKind.Array => static (p, v, ref sb, _, _) => WriteStringArrayElementHelper(ref sb, (string?[])v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ExactList => static (p, v, ref sb, _, _) => WriteStringListElementHelper(ref sb, (List<string?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _) => WriteStringImmutableArrayElementHelper(ref sb, (ImmutableArray<string?>)v, p, string.Empty, ignoreNull: false),
+                _ => static (p, v, ref sb, _, _) => WriteStringSequenceElementHelper(ref sb, (IEnumerable<string?>)v, p, string.Empty, ignoreNull: false),
+            };
+        }
+        if (itemScalar == FastScalarKind.ByteArray)
+        {
+            return colKind switch
+            {
+                FastCollectionKind.Array => static (p, v, ref sb, _, _) => WriteByteArrayArrayElementHelper(ref sb, (byte[]?[])v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ExactList => static (p, v, ref sb, _, _) => WriteByteArrayListElementHelper(ref sb, (List<byte[]?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _) => WriteByteArrayImmutableArrayElementHelper(ref sb, (ImmutableArray<byte[]?>)v, p, string.Empty, ignoreNull: false),
+                _ => static (p, v, ref sb, _, _) => WriteByteArraySequenceElementHelper(ref sb, (IEnumerable<byte[]?>)v, p, string.Empty, ignoreNull: false),
+            };
+        }
+        if (itemScalar == FastScalarKind.Uri)
+        {
+            return colKind switch
+            {
+                FastCollectionKind.Array => static (p, v, ref sb, _, _) => WriteUriArrayElementHelper(ref sb, (Uri?[])v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ExactList => static (p, v, ref sb, _, _) => WriteUriListElementHelper(ref sb, (List<Uri?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _) => WriteUriImmutableArrayElementHelper(ref sb, (ImmutableArray<Uri?>)v, p, string.Empty, ignoreNull: false),
+                _ => static (p, v, ref sb, _, _) => WriteUriSequenceElementHelper(ref sb, (IEnumerable<Uri?>)v, p, string.Empty, ignoreNull: false),
+            };
+        }
+        if (itemScalar == FastScalarKind.Version)
+        {
+            return colKind switch
+            {
+                FastCollectionKind.Array => static (p, v, ref sb, _, _) => WriteVersionArrayElementHelper(ref sb, (Version?[])v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ExactList => static (p, v, ref sb, _, _) => WriteVersionListElementHelper(ref sb, (List<Version?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _) => WriteVersionImmutableArrayElementHelper(ref sb, (ImmutableArray<Version?>)v, p, string.Empty, ignoreNull: false),
+                _ => static (p, v, ref sb, _, _) => WriteVersionSequenceElementHelper(ref sb, (IEnumerable<Version?>)v, p, string.Empty, ignoreNull: false),
+            };
+        }
+
+        if (!actualItem.IsValueType)
+            return null;
+
+        string methodName = nullableItem
+            ? colKind switch
+            {
+                FastCollectionKind.Array => nameof(WriteRootNullableScalarArray),
+                FastCollectionKind.ExactList => nameof(WriteRootNullableScalarList),
+                FastCollectionKind.ImmutableArray => nameof(WriteRootNullableScalarImmutableArray),
+                _ => nameof(WriteRootNullableScalarSequence),
+            }
+            : colKind switch
+            {
+                FastCollectionKind.Array => nameof(WriteRootScalarArray),
+                FastCollectionKind.ExactList => nameof(WriteRootScalarList),
+                FastCollectionKind.ImmutableArray => nameof(WriteRootScalarImmutableArray),
+                _ => nameof(WriteRootScalarSequence),
+            };
+
+        return typeof(ReflectionFastWrite)
+            .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(actualItem)
+            .CreateDelegate<RootCollectionCompactWriter>();
+    }
+
+    [RequiresDynamicCode("Binds closed generic root nested collection writer.")]
+    private static RootCollectionCompactWriter BindNestedRootCollectionWriter(FastCollectionKind colKind, Type elemType)
+    {
+        string methodName = colKind switch
+        {
+            FastCollectionKind.Array => nameof(WriteRootNestedArray),
+            FastCollectionKind.ExactList => nameof(WriteRootNestedList),
+            FastCollectionKind.ImmutableArray => nameof(WriteRootNestedImmutableArray),
+            _ => nameof(WriteRootNestedSequence),
+        };
+        return typeof(ReflectionFastWrite)
+            .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(elemType)
+            .CreateDelegate<RootCollectionCompactWriter>();
+    }
+
+    private static void WriteRootScalarArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where T : struct =>
+        WriteScalarArrayElementHelper(ref sb, (T[])v, p, string.Empty, ignoreNull: false);
+
+    private static void WriteRootScalarList<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where T : struct =>
+        WriteScalarListElementHelper(ref sb, (List<T>)v, p, string.Empty, ignoreNull: false);
+
+    private static void WriteRootScalarImmutableArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where T : struct =>
+        WriteScalarImmutableArrayElementHelper(ref sb, (ImmutableArray<T>)v, p, string.Empty, ignoreNull: false);
+
+    private static void WriteRootScalarSequence<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where T : struct =>
+        WriteScalarSequenceElementHelper(ref sb, (IEnumerable<T>)v, p, string.Empty, ignoreNull: false);
+
+    private static void WriteRootNullableScalarArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where T : struct =>
+        WriteNullableScalarArrayElementHelper(ref sb, (T?[])v, p, string.Empty, ignoreNull: false);
+
+    private static void WriteRootNullableScalarList<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where T : struct =>
+        WriteNullableScalarListElementHelper(ref sb, (List<T?>)v, p, string.Empty, ignoreNull: false);
+
+    private static void WriteRootNullableScalarImmutableArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where T : struct =>
+        WriteNullableScalarImmutableArrayElementHelper(ref sb, (ImmutableArray<T?>)v, p, string.Empty, ignoreNull: false);
+
+    private static void WriteRootNullableScalarSequence<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where T : struct =>
+        WriteNullableScalarSequenceElementHelper(ref sb, (IEnumerable<T?>)v, p, string.Empty, ignoreNull: false);
+
+    private static void WriteRootNestedArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where TItem : class =>
+        WriteNestedArrayElementHelper(ref sb, (TItem?[])v, p, p.ChildPlan!, string.Empty, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedList<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where TItem : class =>
+        WriteNestedListElementHelper(ref sb, (List<TItem>)v, p, p.ChildPlan!, string.Empty, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedImmutableArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where TItem : class =>
+        WriteNestedImmutableArrayElementHelper(ref sb, (ImmutableArray<TItem?>)v, p, p.ChildPlan!, string.Empty, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedSequence<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+        where TItem : class =>
+        WriteNestedSequenceElementHelper(ref sb, (IEnumerable<TItem?>)v, p, p.ChildPlan!, string.Empty, ignoreNull, ignoreDefault);
+}

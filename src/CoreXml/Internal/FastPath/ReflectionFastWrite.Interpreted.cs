@@ -170,13 +170,13 @@ internal static partial class ReflectionFastWrite
             if (count == 0)
             {
                 if (p.IsUnwrapped) return false;
-                if (indented) AppendLayout(ref sb, options, depth + 1);
+                if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
                 sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
                 return true;
             }
             if (!p.IsUnwrapped)
             {
-                if (indented) AppendLayout(ref sb, options, depth + 1);
+                if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
                 WriteOpenTag(ref sb, p, sameNs);
             }
             int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
@@ -208,14 +208,14 @@ internal static partial class ReflectionFastWrite
         // ScalarList or NestedList
         if (p.IsDerivedList(collectionObj))
         {
-            Type itemType = p.MemberType.GetGenericArguments()[0];
+            Type itemType = p.ItemType;
             bool any = false;
             foreach (object? item in (IEnumerable)collectionObj)
             {
                 ValidateListItem(itemType, item);
                 if (!any && !p.IsUnwrapped)
                 {
-                    if (indented) AppendLayout(ref sb, options, depth + 1);
+                    if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
                     WriteOpenTag(ref sb, p, sameNs);
                 }
                 any = true;
@@ -227,8 +227,16 @@ internal static partial class ReflectionFastWrite
                     WriteNestedItem(p, p.ChildPlan!, item, itemSameNs, itemDefaultNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
             }
             if (p.IsUnwrapped) return any;
-            if (indented) AppendLayout(ref sb, options, depth + 1);
-            sb.WriteBytes(any ? p.CloseTag : sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            if (any)
+            {
+                if (indented) AppendLayout(ref sb, options, depth + 1);
+                sb.WriteBytes(p.CloseTag);
+            }
+            else
+            {
+                if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
+                sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            }
             return true;
         }
         var list = (IList)collectionObj;
@@ -236,13 +244,13 @@ internal static partial class ReflectionFastWrite
         if (listCount == 0)
         {
             if (p.IsUnwrapped) return false;
-            if (indented) AppendLayout(ref sb, options, depth + 1);
+            if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
             sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return true;
         }
         if (!p.IsUnwrapped)
         {
-            if (indented) AppendLayout(ref sb, options, depth + 1);
+            if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
             WriteOpenTag(ref sb, p, sameNs);
         }
         int listItemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;

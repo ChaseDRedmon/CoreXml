@@ -708,6 +708,10 @@ public ref partial struct FastXmlReader
                                 StructuralError = true;
                             else if (valSpan.IndexOf((byte)'&') >= 0 && !AreAttributeReferencesValid(valSpan))
                                 StructuralError = true;
+                            else if (name.SequenceEqual("xml:space"u8) &&
+                                     !valSpan.SequenceEqual("default"u8) &&
+                                     !valSpan.SequenceEqual("preserve"u8))
+                                StructuralError = true;
                         }
                     }
                 }

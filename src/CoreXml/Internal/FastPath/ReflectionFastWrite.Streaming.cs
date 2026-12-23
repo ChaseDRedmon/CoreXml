@@ -589,7 +589,7 @@ internal static partial class ReflectionFastWrite
         string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
         bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
         string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
-        Type itemType = p.MemberType.GetGenericArguments()[0];
+        Type itemType = p.ItemType;
         // One slot lets the normal item writers handle chunking and backpressure.
         // Never enumerate ahead of the current item or retry a side-effecting source.
         object?[]? slot = null;
