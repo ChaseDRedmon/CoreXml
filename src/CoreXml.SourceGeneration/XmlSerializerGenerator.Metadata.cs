@@ -183,13 +183,14 @@ public sealed partial class XmlSerializerGenerator
             var canConsumeNilBody = CanEmitTryConsumeNilElementBody(coreAssembly);
             var canFastScalars = CanEmitFastScalarReads(coreAssembly);
             var canPendingBuffer = CanEmitPendingBuffer(coreAssembly);
+            var canResolveTag = CanEmitResolveElementTag(coreAssembly);
             var structModels = ComputeStructPendingModels(coreAssembly, module, readModels, canPendingBuffer);
             var hasBuffers = ComputeModelsWithBuffers(coreAssembly, module, readModels, structModels, canPendingBuffer);
             var nsModels = ComputeNamespaceModels(coreAssembly, module, readModels);
             foreach (var m in readModels)
             {
                 EmitPendingClass(b, m, coreAssembly, module, readModels, structModels, hasBuffers, canPendingBuffer);
-                EmitReadMethod(b, m, coreAssembly, module, readModels, structModels, hasBuffers, nsModels, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer);
+                EmitReadMethod(b, m, coreAssembly, module, readModels, structModels, hasBuffers, nsModels, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag);
                 EmitMaterialize(b, m, coreAssembly, module, readModels, structModels, canPendingBuffer);
             }
             if (CanEmitSupportsFastDeserialize(coreAssembly))
@@ -208,13 +209,24 @@ public sealed partial class XmlSerializerGenerator
                 b.AppendLine();
                 b.Append("var __root = r.SkipRootOpenTag();");
                 b.AppendLine();
-                b.Append("if (!").Append(TagEqualsExpr("__root", GetRoot(coreAssembly, m), supportsUtf8Literals)).Append(" || r.IsNilElement() || r.StructuralError || ");
-                if (!HasAttributeProperties(coreAssembly, m)) b.Append("r.HasAttributes || ");
                 var rootNs = GetRootNamespace(coreAssembly, m);
-                b.Append("r.HasNamespacePrefix || ");
-                if (rootNs.Length == 0) b.Append("r.NamespaceUri != null");
-                else b.Append("!string.Equals(r.NamespaceUri, ").Append(Literal(rootNs)).Append(", global::System.StringComparison.Ordinal)");
-                b.Append(rootAttrSelfClose ? "" : " || r.IsSelfClosing").Append(") { value = null; return false; }");
+                if (canResolveTag)
+                {
+                    b.Append("if (!r.TryResolveElementTag(__root, out var __rootLocal, out var __rootNs) || !").Append(TagEqualsExpr("__rootLocal", GetRoot(coreAssembly, m), supportsUtf8Literals)).Append(" || r.IsNilElement() || r.StructuralError || ");
+                    if (!HasAttributeProperties(coreAssembly, m)) b.Append("r.HasAttributes || ");
+                    if (rootNs.Length == 0) b.Append("__rootNs != null");
+                    else b.Append("!string.Equals(__rootNs, ").Append(Literal(rootNs)).Append(", global::System.StringComparison.Ordinal)");
+                    b.Append(rootAttrSelfClose ? "" : " || r.IsSelfClosing").Append(") { value = null; return false; }");
+                }
+                else
+                {
+                    b.Append("if (!").Append(TagEqualsExpr("__root", GetRoot(coreAssembly, m), supportsUtf8Literals)).Append(" || r.IsNilElement() || r.StructuralError || ");
+                    if (!HasAttributeProperties(coreAssembly, m)) b.Append("r.HasAttributes || ");
+                    b.Append("r.HasNamespacePrefix || ");
+                    if (rootNs.Length == 0) b.Append("r.NamespaceUri != null");
+                    else b.Append("!string.Equals(r.NamespaceUri, ").Append(Literal(rootNs)).Append(", global::System.StringComparison.Ordinal)");
+                    b.Append(rootAttrSelfClose ? "" : " || r.IsSelfClosing").Append(") { value = null; return false; }");
+                }
                 b.AppendLine();
                 if (isStruct)
                 {

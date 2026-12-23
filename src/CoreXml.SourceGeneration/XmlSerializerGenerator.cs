@@ -401,7 +401,11 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             }
         if (invalid) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         if (ContextUsesDataContractAttributes(settings))
-            return TransformDataContractContext(compilation, coreAssembly, module, type, roots, registrations, settings, defaults, diagnostics, cancellationToken);
+        {
+            bool dcSupportsUtf8Literals = ctx.SemanticModel.SyntaxTree.Options is CSharpParseOptions dcParseOptions &&
+                dcParseOptions.LanguageVersion >= LanguageVersion.CSharp11;
+            return TransformDataContractContext(compilation, coreAssembly, module, type, roots, registrations, requests, settings, defaults, dcSupportsUtf8Literals, diagnostics, cancellationToken);
+        }
         bool contextInferClosed = ContextInfersClosedPolymorphism(settings);
         bool contextPreserveInitOnly = ContextPreservesInitOnlyDefaults(settings);
         int contextPropertyNamingPolicy = settings.SelectMany(setting => setting.NamedArguments)
