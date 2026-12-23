@@ -174,9 +174,9 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        bool allowContextFastWrite = options.ReferenceHandler is null;
-        bool allowReflectionFastWrite = allowContextFastWrite || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
-        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && allowReflectionFastWrite)
+        bool allowContextFastWrite = options.ReferenceHandler is null && !options.HasNamespacePrefixes;
+        bool allowReflectionFastWrite = options.ReferenceHandler is null || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
+        if (!options.IsXml11 && !prepared.Participating && value is not null && allowReflectionFastWrite)
         {
             if (allowContextFastWrite &&
                 rootInfo is null &&
@@ -257,9 +257,9 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        bool allowContextFastWrite = options.ReferenceHandler is null;
-        bool allowReflectionFastWrite = allowContextFastWrite || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
-        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && allowReflectionFastWrite)
+        bool allowContextFastWrite = options.ReferenceHandler is null && !options.HasNamespacePrefixes;
+        bool allowReflectionFastWrite = options.ReferenceHandler is null || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
+        if (!options.IsXml11 && !prepared.Participating && value is not null && allowReflectionFastWrite)
         {
             if (Internal.Platform.StreamCompat.IsDirectMemoryWriteStream(utf8Xml))
             {

@@ -429,6 +429,7 @@ public sealed class XmlSerializerOptions
     public XmlSerializerNamespaces? Namespaces { get => _namespaces; set { VerifyMutable(); _namespaces = value; } }
     internal XmlSerializerNamespaces? FrozenNamespaces => _frozenNamespaces;
     internal bool HasNamespacePrefixes => _frozenNamespaces is { Count: > 0 } || _namespaces is { Count: > 0 };
+    internal System.Collections.Concurrent.ConcurrentDictionary<XmlTypeInfo, object>? PrefixedFastWritePlans;
     public IList<XmlConverter> Converters => _converters;
     public IList<XmlUnionTypeClassifierFactory> UnionClassifiers => _unionClassifiers;
 
