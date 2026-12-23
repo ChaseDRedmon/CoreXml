@@ -706,8 +706,7 @@ internal static partial class ReflectionFastWrite
                     {
                         if (itemSameNs) sb.WriteBytes(itemOpenTag);
                         else { sb.WriteBytes(itemOpenPrefix); sb.WriteBytes(itemNsDecl); sb.WriteByte((byte)'>'); }
-                        FastWriteValidation.Validate(s);
-                        FastXmlEscape.WriteText(ref sb, s.AsSpan());
+                        FastXmlEscape.WriteValidatedText(ref sb, s.AsSpan());
                         sb.WriteBytes(itemCloseTag);
                     }
                 }
@@ -1023,12 +1022,11 @@ internal static partial class ReflectionFastWrite
 
     private static void WriteShortStringElementToStage(StreamingStage stage, FastWriteProp p, bool sameNs, string str)
     {
-        FastWriteValidation.Validate(str);
         var sb = new FastUtf8Buffer(stage.RemainingSpan);
         try
         {
             WriteOpenTag(ref sb, p, sameNs);
-            FastXmlEscape.WriteText(ref sb, str.AsSpan());
+            FastXmlEscape.WriteValidatedText(ref sb, str.AsSpan());
             sb.WriteBytes(p.CloseTag);
             stage.CommitFrom(ref sb);
         }

@@ -122,8 +122,7 @@ internal static partial class ReflectionFastWrite
                     else
                     {
                         WriteOpenTag(ref sb, p, sameNs);
-                        FastWriteValidation.Validate(str);
-                        FastXmlEscape.WriteText(ref sb, str);
+                        FastXmlEscape.WriteValidatedText(ref sb, str);
                         sb.WriteBytes(p.CloseTag);
                     }
                 }
@@ -321,8 +320,7 @@ internal static partial class ReflectionFastWrite
             }
             if (itemSameNs) sb.WriteBytes(p.ItemOpenTag);
             else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.WriteByte((byte)'>'); }
-            FastWriteValidation.Validate(s);
-            FastXmlEscape.WriteText(ref sb, s);
+            FastXmlEscape.WriteValidatedText(ref sb, s);
             sb.WriteBytes(p.ItemCloseTag);
             return;
         }
@@ -397,8 +395,7 @@ internal static partial class ReflectionFastWrite
             string s = (string)val;
             if (s.Length > 0)
             {
-                FastWriteValidation.Validate(s);
-                FastXmlEscape.WriteText(ref sb, s);
+                FastXmlEscape.WriteValidatedText(ref sb, s);
             }
         }
         else if (tp.Scalar == FastScalarKind.ByteArray)
@@ -430,8 +427,7 @@ internal static partial class ReflectionFastWrite
             if (a.Scalar == FastScalarKind.String)
             {
                 string s = (string)val;
-                FastWriteValidation.Validate(s);
-                FastXmlEscape.WriteAttribute(ref sb, s);
+                FastXmlEscape.WriteValidatedAttribute(ref sb, s);
             }
             else
             {
@@ -493,9 +489,7 @@ internal static partial class ReflectionFastWrite
         switch (kind)
         {
             case FastScalarKind.String:
-                string s = (string)value;
-                FastWriteValidation.Validate(s);
-                FastXmlEscape.WriteText(ref sb, s);
+                FastXmlEscape.WriteValidatedText(ref sb, (string)value);
                 break;
             case FastScalarKind.Boolean: sb.Write((bool)value ? "true"u8 : "false"u8); break;
             case FastScalarKind.Byte: sb.WriteFormat((byte)value); break;

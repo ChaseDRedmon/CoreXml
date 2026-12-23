@@ -1242,6 +1242,8 @@ static CoreXml.Internal.FastXmlEscape.AppendAttribute(System.Text.StringBuilder!
 static CoreXml.Internal.FastXmlEscape.AppendText(System.Text.StringBuilder! sb, string! value) -> void
 static CoreXml.Internal.FastXmlEscape.WriteAttribute(ref CoreXml.Internal.FastUtf8Buffer buffer, string! value) -> void
 static CoreXml.Internal.FastXmlEscape.WriteText(ref CoreXml.Internal.FastUtf8Buffer buffer, string! value) -> void
+static CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref CoreXml.Internal.FastUtf8Buffer buffer, string! value) -> void
+static CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref CoreXml.Internal.FastUtf8Buffer buffer, string! value) -> void
 static CoreXml.Internal.FastXmlReader.IsName(System.ReadOnlySpan<byte> name, string! expected) -> bool
 static CoreXml.Internal.PipeStreamingHelper.CommitBuffer(System.IO.Pipelines.PipeWriter! writer, ref CoreXml.Internal.FastUtf8Buffer sb) -> int
 static CoreXml.Internal.PipeStreamingHelper.FlushChunkAsync(System.IO.Pipelines.PipeWriter! writer, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>

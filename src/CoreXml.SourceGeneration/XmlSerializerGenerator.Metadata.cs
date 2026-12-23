@@ -8,6 +8,29 @@ namespace CoreXml.SourceGeneration;
 
 public sealed partial class XmlSerializerGenerator
 {
+    private static bool CanEmitFusedValidatedEscape(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitFusedValidatedEscape", static asm =>
+        {
+            var cache = CoreAssemblyCache.Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastXmlEscape") is not INamedTypeSymbol escapeType) return false;
+            if (cache.GetType("CoreXml.Internal.FastUtf8Buffer") is not INamedTypeSymbol bufferType) return false;
+
+            static bool HasExactSignature(INamedTypeSymbol owner, string name, INamedTypeSymbol buffer) =>
+                owner.GetMembers(name).OfType<IMethodSymbol>().Any(m =>
+                    m.IsStatic &&
+                    m.DeclaredAccessibility == Accessibility.Public &&
+                    !m.IsGenericMethod &&
+                    m.ReturnsVoid &&
+                    m.Parameters.Length == 2 &&
+                    m.Parameters[0].RefKind == RefKind.Ref &&
+                    SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, buffer) &&
+                    m.Parameters[1].RefKind == RefKind.None &&
+                    m.Parameters[1].Type.SpecialType == SpecialType.System_String);
+
+            return HasExactSignature(escapeType, "WriteValidatedText", bufferType) &&
+                   HasExactSignature(escapeType, "WriteValidatedAttribute", bufferType);
+        });
+
     private static bool GeneratesOptionsConstructor(INamedTypeSymbol contextType, CancellationToken cancellationToken)
     {
         var optionsType = contextType.BaseType!.GetMembers("Options").OfType<IPropertySymbol>().Single().Type;
@@ -268,14 +291,23 @@ public sealed partial class XmlSerializerGenerator
         if (writeModels.Count > 0)
         {
             var supportIndentation = CanEmitIndentation(coreAssembly);
+            bool fusedValidatedEscape = CanEmitFusedValidatedEscape(coreAssembly);
             b.Append("private static void AppendEscaped(ref global::CoreXml.Internal.FastUtf8Buffer sb, string? value) {");
             b.AppendLine();
             b.Append("if (value is null) return;");
             b.AppendLine();
-            b.Append("global::CoreXml.Internal.FastWriteValidation.Validate(value);");
-            b.AppendLine();
-            b.Append("global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, value);");
-            b.AppendLine();
+            if (fusedValidatedEscape)
+            {
+                b.Append("global::CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref sb, value);");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("global::CoreXml.Internal.FastWriteValidation.Validate(value);");
+                b.AppendLine();
+                b.Append("global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, value);");
+                b.AppendLine();
+            }
             b.Append('}');
             b.AppendLine();
             if (supportIndentation)
@@ -295,10 +327,18 @@ public sealed partial class XmlSerializerGenerator
                 b.AppendLine();
                 b.Append("if (value is null) return;");
                 b.AppendLine();
-                b.Append("global::CoreXml.Internal.FastWriteValidation.Validate(value);");
-                b.AppendLine();
-                b.Append("global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, value);");
-                b.AppendLine();
+                if (fusedValidatedEscape)
+                {
+                    b.Append("global::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);");
+                    b.AppendLine();
+                }
+                else
+                {
+                    b.Append("global::CoreXml.Internal.FastWriteValidation.Validate(value);");
+                    b.AppendLine();
+                    b.Append("global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, value);");
+                    b.AppendLine();
+                }
                 b.Append('}');
                 b.AppendLine();
             }

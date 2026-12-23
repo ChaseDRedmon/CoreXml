@@ -267,8 +267,7 @@ internal static partial class ReflectionFastWrite
             return;
         }
         sb.WriteBytes(openTag);
-        FastWriteValidation.Validate(value);
-        FastXmlEscape.WriteText(ref sb, value);
+        FastXmlEscape.WriteValidatedText(ref sb, value);
         sb.WriteBytes(closeTag);
     }
 
@@ -591,8 +590,7 @@ internal static partial class ReflectionFastWrite
             else
             {
                 sb.WriteBytes(p.ItemOpenTag);
-                FastWriteValidation.Validate(item);
-                FastXmlEscape.WriteText(ref sb, item);
+                FastXmlEscape.WriteValidatedText(ref sb, item);
                 sb.WriteBytes(p.ItemCloseTag);
             }
         }
