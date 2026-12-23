@@ -44,6 +44,7 @@
     <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Nodes.cs" LogicalName="WarningConsumers.XmlSerializer.Nodes.cs" />
     <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Read.cs" LogicalName="WarningConsumers.XmlSerializer.Read.cs" />
     <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.RootOverride.cs" LogicalName="WarningConsumers.XmlSerializer.RootOverride.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Sequence.cs" LogicalName="WarningConsumers.XmlSerializer.Sequence.cs" />
     <EmbeddedResource Include="../../src/CoreXml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs" LogicalName="WarningConsumers.ReflectionXmlTypeInfoResolver.cs" />
     <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/Consumer.cs" Link="EntryIdentity.Consumer.cs" LogicalName="EntryIdentity.Consumer.cs" />
     <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/Lookalikes.cs" Link="EntryIdentity.Lookalikes.cs" LogicalName="EntryIdentity.Lookalikes.cs" />

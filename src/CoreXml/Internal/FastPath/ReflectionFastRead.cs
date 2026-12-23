@@ -184,6 +184,32 @@ internal static partial class ReflectionFastRead
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TryDeserializeSpanWithRootOverride(
+        ReadOnlySpan<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerOptions options, out object? value)
+    {
+        if (rootOverride.IsDefault)
+            return TryDeserializeSpan(utf8Xml, returnType, options, rootInfo: null, out value);
+
+        value = null;
+        if (rootOverride.DefaultElementNamespace is not null || rootOverride.OmitRootElement)
+            return false;
+        if (utf8Xml.IsEmpty || utf8Xml.Length > options.MaxCharactersInDocument)
+            return false;
+        if (!TryGetEligiblePlan(returnType, options, rootInfo: null, out FastReadPlan? plan))
+            return false;
+
+        string expectedRootName = rootOverride.RootName ?? plan!.RootName;
+        string expectedRootNs = rootOverride.RootNamespace ?? plan!.RootNamespace;
+        if (!ReflectionFastCommon.IsSafeName(expectedRootName, out bool valid4e) || !ReflectionFastCommon.IsSafeNamespace(expectedRootNs))
+            return false;
+        if (options.XmlEdition == Xml10Edition.Fourth && !valid4e)
+            return false;
+
+        return TryDeserializeSpanWithPlan(utf8Xml, plan!, options, expectedRootName, expectedRootNs, out value);
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     internal static bool TryDeserializeChars(ReadOnlySpan<char> xml, Type returnType, XmlSerializerOptions? options, XmlTypeInfo? rootInfo, out object? value, bool requireCachedPlan = false)
     {
         value = null;
@@ -281,7 +307,13 @@ internal static partial class ReflectionFastRead
         }
     }
 
-    private static bool TryDeserializeSpanWithPlan(ReadOnlySpan<byte> utf8Xml, FastReadPlan plan, XmlSerializerOptions options, out object? value)
+    private static bool TryDeserializeSpanWithPlan(
+        ReadOnlySpan<byte> utf8Xml, FastReadPlan plan, XmlSerializerOptions options, out object? value) =>
+        TryDeserializeSpanWithPlan(utf8Xml, plan, options, expectedRootName: null, expectedRootNs: null, out value);
+
+    private static bool TryDeserializeSpanWithPlan(
+        ReadOnlySpan<byte> utf8Xml, FastReadPlan plan, XmlSerializerOptions options,
+        string? expectedRootName, string? expectedRootNs, out object? value)
     {
         value = null;
         if (options.TypeDiscriminatorAttribute is not null && utf8Xml.IndexOf(":nil"u8) >= 0)
@@ -299,9 +331,12 @@ internal static partial class ReflectionFastRead
 
         var r = new FastXmlReader(utf8Xml);
         ReadOnlySpan<byte> rawRootName = r.SkipRootOpenTag();
-        if (!r.TryResolveElementTag(rawRootName, out ReadOnlySpan<byte> rootName, out string? rootNs) ||
-            !rootName.SequenceEqual(plan.RootNameUtf8) ||
-            !NamespaceEquals(rootNs, plan.RootNamespace))
+        if (!r.TryResolveElementTag(rawRootName, out ReadOnlySpan<byte> rootName, out string? rootNs))
+            return false;
+        bool nameMatches = expectedRootName is null
+            ? rootName.SequenceEqual(plan.RootNameUtf8)
+            : FastXmlReader.IsName(rootName, expectedRootName);
+        if (!nameMatches || !NamespaceEquals(rootNs, expectedRootNs ?? plan.RootNamespace))
             return false;
 
         if (r.HasAttributes && r.IsNilElement())

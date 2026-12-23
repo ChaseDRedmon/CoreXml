@@ -4253,6 +4253,524 @@
         }
       ],
       "policy": []
+    },
+    {
+      "consumerCase": "route-126",
+      "signature": "public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Serialize<T>(IBufferWriter<byte>, T, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Serialize<T>(IBufferWriter<byte>,T,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Serialize(utf8Xml,value,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "TrySerializeWithContextFastPath(writer,value,inputType,rootOverride,options)",
+            "WriteRoot(writer,value,inputType,options,rootInfo:null,disposeWriter:false,rootOverride:rootOverride)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options,rootInfo:null,disposeWriter:true,rootOverride:rootOverride)",
+            "CreateOwnedWriter(utf8Xml,options)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "CreateOwnedWriter(IBufferWriter<byte>,XmlSerializerOptions)",
+          "anchors": [
+            "=>options.CreateCandidateWriter(output)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool,XmlRootOverride)",
+          "anchors": [
+            "{try{ValidateRootContract(options,rootInfo);varname=ResolveRootName(type,options,refrootInfo,rootOverride);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}if(options.IsXml11&&writer.WriteState==CoreXmlWriteState.Start)writer.WriteStartDocument();WriteElementCore(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating,defaultElementNamespace:rootOverride.DefaultElementNamespace,omitStartEndElement:rootOverride.OmitRootElement,rootOverrideNamespaces:rootOverride.Namespaces);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-127",
+      "signature": "public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Serialize(IBufferWriter<byte>, object?, Type, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "TrySerializeWithContextFastPath(writer,value,inputType,rootOverride,options)",
+            "WriteRoot(writer,value,inputType,options,rootInfo:null,disposeWriter:false,rootOverride:rootOverride)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options,rootInfo:null,disposeWriter:true,rootOverride:rootOverride)",
+            "CreateOwnedWriter(utf8Xml,options)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "CreateOwnedWriter(IBufferWriter<byte>,XmlSerializerOptions)",
+          "anchors": [
+            "=>options.CreateCandidateWriter(output)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool,XmlRootOverride)",
+          "anchors": [
+            "{try{ValidateRootContract(options,rootInfo);varname=ResolveRootName(type,options,refrootInfo,rootOverride);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}if(options.IsXml11&&writer.WriteState==CoreXmlWriteState.Start)writer.WriteStartDocument();WriteElementCore(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating,defaultElementNamespace:rootOverride.DefaultElementNamespace,omitStartEndElement:rootOverride.OmitRootElement,rootOverrideNamespaces:rootOverride.Namespaces);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-128",
+      "signature": "public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Serialize<T>(IBufferWriter<byte>, T, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Serialize<T>(IBufferWriter<byte>,T,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "Serialize(utf8Xml,value,rootOverride,context.Options)",
+            "context.Options"
+          ],
+          "forward": "Serialize<T>(IBufferWriter<byte>,T,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Serialize<T>(IBufferWriter<byte>,T,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Serialize(utf8Xml,value,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "TrySerializeWithContextFastPath(writer,value,inputType,rootOverride,options)",
+            "WriteRoot(writer,value,inputType,options,rootInfo:null,disposeWriter:false,rootOverride:rootOverride)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options,rootInfo:null,disposeWriter:true,rootOverride:rootOverride)",
+            "CreateOwnedWriter(utf8Xml,options)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "CreateOwnedWriter(IBufferWriter<byte>,XmlSerializerOptions)",
+          "anchors": [
+            "=>options.CreateCandidateWriter(output)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool,XmlRootOverride)",
+          "anchors": [
+            "{try{ValidateRootContract(options,rootInfo);varname=ResolveRootName(type,options,refrootInfo,rootOverride);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}if(options.IsXml11&&writer.WriteState==CoreXmlWriteState.Start)writer.WriteStartDocument();WriteElementCore(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating,defaultElementNamespace:rootOverride.DefaultElementNamespace,omitStartEndElement:rootOverride.OmitRootElement,rootOverrideNamespaces:rootOverride.Namespaces);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-129",
+      "signature": "public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Serialize(IBufferWriter<byte>, object?, Type, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Serialize(utf8Xml,value,inputType,rootOverride,context.Options)",
+            "context.Options"
+          ],
+          "forward": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "TrySerializeWithContextFastPath(writer,value,inputType,rootOverride,options)",
+            "WriteRoot(writer,value,inputType,options,rootInfo:null,disposeWriter:false,rootOverride:rootOverride)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options,rootInfo:null,disposeWriter:true,rootOverride:rootOverride)",
+            "CreateOwnedWriter(utf8Xml,options)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "CreateOwnedWriter(IBufferWriter<byte>,XmlSerializerOptions)",
+          "anchors": [
+            "=>options.CreateCandidateWriter(output)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool,XmlRootOverride)",
+          "anchors": [
+            "{try{ValidateRootContract(options,rootInfo);varname=ResolveRootName(type,options,refrootInfo,rootOverride);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}if(options.IsXml11&&writer.WriteState==CoreXmlWriteState.Start)writer.WriteStartDocument();WriteElementCore(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating,defaultElementNamespace:rootOverride.DefaultElementNamespace,omitStartEndElement:rootOverride.OmitRootElement,rootOverrideNamespaces:rootOverride.Namespaces);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-130",
+      "signature": "public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Deserialize<T>(ReadOnlySpan<byte>, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Deserialize(utf8Xml,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "Deserialize(utf8Xml,returnType,options)",
+            "ByteReaderEligible(utf8Xml,options)",
+            "TryDeserializeWithContextFastPath(byteReader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(byteReader,returnType,options,rootInfo:null,rootOverride:rootOverride)",
+            "newMemoryStream(fallbackRented,0,utf8Xml.Length,writable:false)",
+            "TryDeserializeWithContextFastPath(reader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(reader,returnType,options,rootInfo:null,rootOverride:rootOverride)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-131",
+      "signature": "public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Deserialize(ReadOnlySpan<byte>, Type, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "Deserialize(utf8Xml,returnType,options)",
+            "ByteReaderEligible(utf8Xml,options)",
+            "TryDeserializeWithContextFastPath(byteReader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(byteReader,returnType,options,rootInfo:null,rootOverride:rootOverride)",
+            "newMemoryStream(fallbackRented,0,utf8Xml.Length,writable:false)",
+            "TryDeserializeWithContextFastPath(reader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(reader,returnType,options,rootInfo:null,rootOverride:rootOverride)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-132",
+      "signature": "public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Deserialize<T>(ReadOnlySpan<byte>, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "Deserialize<T>(utf8Xml,context)",
+            "Deserialize<T>(utf8Xml,rootOverride,context.Options)",
+            "context.Options"
+          ],
+          "forward": "Deserialize<T>(ReadOnlySpan<byte>,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Deserialize(utf8Xml,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "Deserialize(utf8Xml,returnType,options)",
+            "ByteReaderEligible(utf8Xml,options)",
+            "TryDeserializeWithContextFastPath(byteReader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(byteReader,returnType,options,rootInfo:null,rootOverride:rootOverride)",
+            "newMemoryStream(fallbackRented,0,utf8Xml.Length,writable:false)",
+            "TryDeserializeWithContextFastPath(reader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(reader,returnType,options,rootInfo:null,rootOverride:rootOverride)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-133",
+      "signature": "public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Deserialize(ReadOnlySpan<byte>, Type, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Deserialize(utf8Xml,returnType,context)",
+            "Deserialize(utf8Xml,returnType,rootOverride,context.Options)",
+            "context.Options"
+          ],
+          "forward": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "Deserialize(utf8Xml,returnType,options)",
+            "ByteReaderEligible(utf8Xml,options)",
+            "TryDeserializeWithContextFastPath(byteReader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(byteReader,returnType,options,rootInfo:null,rootOverride:rootOverride)",
+            "newMemoryStream(fallbackRented,0,utf8Xml.Length,writable:false)",
+            "TryDeserializeWithContextFastPath(reader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(reader,returnType,options,rootInfo:null,rootOverride:rootOverride)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-134",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize<T>(ReadOnlySequence<byte>, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySequence<byte>,XmlSerializerOptions?)",
+          "anchors": [
+            "Deserialize(utf8Xml,typeof(T),options)"
+          ],
+          "forward": "Deserialize(ReadOnlySequence<byte>,Type,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "DeserializeSequenceCore(utf8Xml,returnType,default,options,context:null)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-135",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize(ReadOnlySequence<byte>, Type, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "DeserializeSequenceCore(utf8Xml,returnType,default,options,context:null)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-136",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize<T>(ReadOnlySequence<byte>, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySequence<byte>,XmlSerializerContext)",
+          "anchors": [
+            "DeserializeSequenceCore(utf8Xml,typeof(T),default,context.Options,context)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-137",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize(ReadOnlySequence<byte>, Type, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "DeserializeSequenceCore(utf8Xml,returnType,default,context.Options,context)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-138",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize<T>(ReadOnlySequence<byte>, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySequence<byte>,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Deserialize(utf8Xml,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Deserialize(ReadOnlySequence<byte>,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "DeserializeSequenceCore(utf8Xml,returnType,rootOverride,options,context:null)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-139",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize(ReadOnlySequence<byte>, Type, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "DeserializeSequenceCore(utf8Xml,returnType,rootOverride,options,context:null)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-140",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize<T>(ReadOnlySequence<byte>, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySequence<byte>,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootOverride(rootOverride,context.Options,allowOmitRootElement:false)",
+            "context.Options",
+            "DeserializeSequenceCore(utf8Xml,typeof(T),rootOverride,context.Options,context)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-141",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize(ReadOnlySequence<byte>, Type, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "ValidateRootOverride(rootOverride,context.Options,allowOmitRootElement:false)",
+            "context.Options",
+            "DeserializeSequenceCore(utf8Xml,returnType,rootOverride,context.Options,context)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
     }
   ],
   "reflectionAcquisitions": [

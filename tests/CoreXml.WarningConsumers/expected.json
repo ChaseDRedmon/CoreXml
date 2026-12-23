@@ -1051,6 +1051,126 @@
       "ids": [],
       "case": "route-125",
       "signature": "public static T? Deserialize<T>([StringSyntax(\"Xml\")] string xml, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 143,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-126",
+      "signature": "public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 144,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-127",
+      "signature": "public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 145,
+      "ids": [],
+      "case": "route-128",
+      "signature": "public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 146,
+      "ids": [],
+      "case": "route-129",
+      "signature": "public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 147,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-130",
+      "signature": "public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 148,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-131",
+      "signature": "public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 149,
+      "ids": [],
+      "case": "route-132",
+      "signature": "public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 150,
+      "ids": [],
+      "case": "route-133",
+      "signature": "public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 151,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-134",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 152,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-135",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 153,
+      "ids": [],
+      "case": "route-136",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlSerializerContext context)"
+    },
+    {
+      "line": 154,
+      "ids": [],
+      "case": "route-137",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlSerializerContext context)"
+    },
+    {
+      "line": 155,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-138",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 156,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-139",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)"
+    },
+    {
+      "line": 157,
+      "ids": [],
+      "case": "route-140",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerContext context)"
+    },
+    {
+      "line": 158,
+      "ids": [],
+      "case": "route-141",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerContext context)"
     }
   ],
   "positive": [],

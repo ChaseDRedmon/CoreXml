@@ -17,7 +17,7 @@ public sealed class TrimWarningTests
     public void All_serializer_boundaries_keep_the_existing_warning_pair_and_family_surface()
     {
         var methods = typeof(Serializer).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        Assert.Equal(126, methods.Length);
+        Assert.Equal(142, methods.Length);
         var asyncMethods = methods.Where(m => m.GetParameters()[^1].ParameterType == typeof(CancellationToken)).ToArray();
         Assert.Equal(40, asyncMethods.Length);
         Assert.Equal(
@@ -37,9 +37,9 @@ public sealed class TrimWarningTests
             },
             asyncMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
         var synchronous = methods.Except(asyncMethods).ToArray();
-        Assert.Equal(86, synchronous.Length);
-        Assert.Equal(33, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerOptions)));
-        Assert.Equal(33, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerContext)));
+        Assert.Equal(102, synchronous.Length);
+        Assert.Equal(41, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerOptions)));
+        Assert.Equal(41, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerContext)));
         Assert.Equal(20, synchronous.Count(m => typeof(XmlTypeInfo).IsAssignableFrom(m.GetParameters()[^1].ParameterType)));
         Assert.All(methods, m =>
         {
