@@ -169,16 +169,7 @@ internal static partial class ReflectionFastWrite
         plan = default;
         if (value is null ||
             value.GetType() != type ||
-            options.IsXml11 ||
-            options.Converters.Count != 0 ||
-            options.IgnoreReferenceCycles ||
-            options.ReferenceHandler is not null ||
-            options.XopResolver is not null ||
-            options.UseXsiTypeDiscriminator ||
-            options.UseCollectionPropertyNameAsItemName ||
-            options.RespectNullableAnnotations ||
-            options.DictionaryKeyPolicy is not null ||
-            options.DefaultIgnoreCondition is not (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault))
+            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: false, rejectNamespacePrefixes: false, out bool hasDataContractDateTimeOffsetConverter))
             return false;
 
         if (rootInfo is not null && (rootInfo.PolymorphicBase is not null || rootInfo.IsUnion || rootInfo.SerializeHandler is not null || rootInfo.Converter is not null))
@@ -221,19 +212,16 @@ internal static partial class ReflectionFastWrite
         if (Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem))
             return false;
 
-        bool allowNested = rootInfo is null &&
-            options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
-        if (!allowNested || !elemType.IsClass || elemType == typeof(object) || elemType.IsAbstract ||
-            typeof(IEnumerable).IsAssignableFrom(elemType) || options.GetCollection(elemType).IsAsyncEnumerable)
+        bool allowNested = ReflectionFastCommon.AllowsNestedFastResolution(rootInfo, options, allowDataContractResolver: false);
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
             return false;
 
         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
         if (childInfo is null) return false;
         FastWritePlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null);
         if (cp is null || cp.HasTextProp) return false;
-        if (cp.HasExplicitNeverIgnoreCondition && (options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never)) return false;
-        if (options.MaxDepth < 1 + cp.RequiredMaxDepth) return false;
-        if (options.XmlEdition == Xml10Edition.Fourth && !cp.ValidForFourthEdition) return false;
+        if (!ReflectionFastCommon.CanUseFastWritePlan(cp, options, allowNested: true, hasDataContractDateTimeOffsetConverter, extraDepth: 1))
+            return false;
 
         plan = new StreamingCollectionPlan(isArray, FastScalarKind.None, cp, rootName, rootNs);
         return true;
