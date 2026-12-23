@@ -210,7 +210,21 @@ public static partial class XmlSerializer
                         Type dictKeyType = shape.KeyType ?? typeof(string);
                         var keyPolicy = dictKeyType == typeof(string) ? options.DictionaryKeyPolicy : null;
                         var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
-                        if (!hasConverters && writer is Internal.Writer.CoreUtf8XmlWriter feDictWriter &&
+                        if (!hasConverters &&
+                            !layoutContent &&
+                            depth + 2 < options.MaxDepth &&
+                            keyPolicy is null &&
+                            defaultElementNamespace is null &&
+                            refResolver is null &&
+                            (shape.ItemType != typeof(byte[]) || (options.XopResolver is null && writer.XopResolver is null)) &&
+                            shape.TryWriteRawStringKeyedDictionary is { } rawDictWriter &&
+                            writer is Internal.Writer.CoreUtf8XmlWriter rawDictUtf8Writer &&
+                            rawDictUtf8Writer.CanWriteRawUnqualifiedChildContent(2) &&
+                            rawDictWriter(rawDictUtf8Writer, value, out bool rawWroteChild))
+                        {
+                            if (rawWroteChild) wroteChild = true;
+                        }
+                        else if (!hasConverters && writer is Internal.Writer.CoreUtf8XmlWriter feDictWriter &&
                             value.GetType() == typeof(Dictionary<string, int>) && shape.ItemType == typeof(int))
                         {
                             var intDict = (Dictionary<string, int>)value;
@@ -423,8 +437,11 @@ public static partial class XmlSerializer
         }
         info.ExtensionData?.WriteAttributes(writer, value, info);
         if (info.Wildcards is not null) WriteWildcardAttributes(writer, value, info, options);
-        bool canUseScalarSlots = !hasConverters || Internal.ReflectionFastCommon.AreConvertersFastPathCompatible(options, out _, out _);
-        bool allowDateTimeOffsetSlot = !hasConverters;
+        bool hasDcDto = false;
+        bool hasDcEnum = false;
+        bool canUseScalarSlots = !hasConverters || Internal.ReflectionFastCommon.AreConvertersFastPathCompatible(options, out hasDcDto, out hasDcEnum);
+        bool allowDateTimeOffsetSlot = !hasConverters || !hasDcDto;
+        bool allowEnumSlot = !hasConverters || !hasDcEnum;
         for (int i = 0; i < properties.Length; i++)
         {
             var p = properties[i];
@@ -437,6 +454,7 @@ public static partial class XmlSerializer
                 p.ShouldSerialize is null &&
                 !p.HasDefaultValue &&
                 (allowDateTimeOffsetSlot || p.ActualType != typeof(DateTimeOffset)) &&
+                (allowEnumSlot || !p.ActualType.IsEnum) &&
                 p.GetOrCreateTypedScalarSlot() is { } elemSlot)
             {
                 string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;

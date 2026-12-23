@@ -236,6 +236,128 @@ internal sealed class XmlByteReader : CoreXmlReader
         Read();
     }
 
+    internal bool TryReadSimpleStringElementUtf8(out string value)
+    {
+        value = string.Empty;
+        if (RequiresFallback || _nodeType != CoreXmlNodeType.Element ||
+            _attrIndex >= 0 || _attributeValue)
+        {
+            return false;
+        }
+        if (_isEmptyElement)
+        {
+            Read();
+            return true;
+        }
+        if (_pendingPop || _elementStack.Count == 0)
+            return false;
+
+        ReadOnlySpan<byte> remaining = _bytes.AsSpan(_pos, _length - _pos);
+        int relLt = remaining.IndexOf((byte)'<');
+        if (relLt < 0 || relLt + 1 >= remaining.Length || remaining[relLt + 1] != (byte)'/')
+            return false;
+
+        int closeNameStart = _pos + relLt + 2;
+        int relGt = _bytes.AsSpan(closeNameStart, _length - closeNameStart).IndexOf((byte)'>');
+        if (relGt <= 0)
+            return false;
+
+        int closeEnd = closeNameStart + relGt;
+        while (closeEnd > closeNameStart && Utf8XmlPrimitives.IsXmlSpace(_bytes[closeEnd - 1]))
+            closeEnd--;
+        ReadOnlySpan<byte> closeSpan = _bytes.AsSpan(closeNameStart, closeEnd - closeNameStart);
+        if (!FastXmlReader.IsName(closeSpan, _elementStack.Peek().FullName))
+            return false;
+
+        ReadOnlySpan<byte> raw = remaining.Slice(0, relLt);
+        if (!Utf8XmlPrimitives.TryDecodeElementTextUtf8(raw, out string decoded))
+            return false;
+
+        value = decoded;
+        CommitSimpleScalarElement(closeNameStart + relGt + 1);
+        return true;
+    }
+
+    internal bool CanReadRawUnqualifiedDictionaryEntries =>
+        !RequiresFallback &&
+        _nodeType == CoreXmlNodeType.Element &&
+        !_isEmptyElement &&
+        _attrIndex < 0 &&
+        !_attributeValue &&
+        !_pendingPop &&
+        _elementStack.Count > 0 &&
+        _elementStack.Count + 2 <= _maxDepth &&
+        string.IsNullOrEmpty(_namespaces.LookupNamespace(string.Empty));
+
+    internal bool TryPeekRawDictionaryEntryUtf8(
+        out string? key,
+        out ReadOnlySpan<byte> rawValueUtf8,
+        out bool isSelfClosingEmptyValue,
+        out int nextPos)
+    {
+        key = null;
+        rawValueUtf8 = default;
+        isSelfClosingEmptyValue = false;
+        nextPos = _pos;
+
+        int p = _pos + Utf8XmlLexical.SkipXmlSpace(_bytes.AsSpan(_pos, _length - _pos));
+        ReadOnlySpan<byte> rem = _bytes.AsSpan(p, _length - p);
+        if (!rem.StartsWith("<Entry key=\""u8))
+            return false;
+
+        ReadOnlySpan<byte> afterKeyPrefix = rem.Slice(12);
+        int quoteRel = afterKeyPrefix.IndexOf((byte)'"');
+        if (quoteRel < 0)
+            return false;
+
+        ReadOnlySpan<byte> keyBytes = afterKeyPrefix.Slice(0, quoteRel);
+        if (keyBytes.IndexOf((byte)'<') >= 0)
+            return false;
+
+        ReadOnlySpan<byte> afterKeyQuote = afterKeyPrefix.Slice(quoteRel + 1);
+        if (afterKeyQuote.StartsWith("><Value>"u8))
+        {
+            ReadOnlySpan<byte> afterValueOpen = afterKeyQuote.Slice(8);
+            int closeRel = afterValueOpen.IndexOf("</Value></Entry>"u8);
+            if (closeRel < 0)
+                return false;
+
+            ReadOnlySpan<byte> valSpan = afterValueOpen.Slice(0, closeRel);
+            if (valSpan.IndexOf((byte)'<') >= 0)
+                return false;
+
+            if (!Utf8XmlPrimitives.TryDecodeAttributeTextUtf8(keyBytes, out key))
+                return false;
+
+            rawValueUtf8 = valSpan;
+            nextPos = p + 12 + quoteRel + 1 + 8 + closeRel + 16;
+            return true;
+        }
+
+        if (afterKeyQuote.StartsWith("><Value /></Entry>"u8))
+        {
+            if (!Utf8XmlPrimitives.TryDecodeAttributeTextUtf8(keyBytes, out key))
+                return false;
+            isSelfClosingEmptyValue = true;
+            nextPos = p + 12 + quoteRel + 1 + 18;
+            return true;
+        }
+
+        if (afterKeyQuote.StartsWith("><Value/></Entry>"u8))
+        {
+            if (!Utf8XmlPrimitives.TryDecodeAttributeTextUtf8(keyBytes, out key))
+                return false;
+            isSelfClosingEmptyValue = true;
+            nextPos = p + 12 + quoteRel + 1 + 17;
+            return true;
+        }
+
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void CommitRawPosition(int newPos) => _pos = newPos;
+
     // ---- CoreXmlReader properties ----
     public override CoreXmlReaderSettings Settings => _settings;
     public override CoreXmlNodeType NodeType =>

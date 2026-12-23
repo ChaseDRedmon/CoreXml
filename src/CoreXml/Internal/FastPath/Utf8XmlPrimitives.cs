@@ -346,6 +346,38 @@ internal static class Utf8XmlPrimitives
         return false;
     }
 
+    internal static bool TryDecodeElementTextUtf8(ReadOnlySpan<byte> utf8, out string value)
+    {
+        if (utf8.IsEmpty)
+        {
+            value = string.Empty;
+            return true;
+        }
+        int firstSpecial = utf8.IndexOfAnyExcept(SafeElementNoCdataAscii);
+        if (firstSpecial < 0)
+        {
+            value = Encoding.Latin1.GetString(utf8);
+            return true;
+        }
+        return TryDecodeAndUnescapeXmlUtf8(utf8, firstSpecial, isAttribute: false, rejectCdataClose: true, out value);
+    }
+
+    internal static bool TryDecodeAttributeTextUtf8(ReadOnlySpan<byte> utf8, out string value)
+    {
+        if (utf8.IsEmpty)
+        {
+            value = string.Empty;
+            return true;
+        }
+        int firstSpecial = utf8.IndexOfAnyExcept(SafeAttributeAscii);
+        if (firstSpecial < 0)
+        {
+            value = Encoding.Latin1.GetString(utf8);
+            return true;
+        }
+        return TryDecodeAndUnescapeXmlUtf8(utf8, firstSpecial, isAttribute: true, rejectCdataClose: false, out value);
+    }
+
     /// <summary>
     /// Single-pass UTF-8 decode + XML line-ending / attribute-whitespace normalization +
     /// predefined/numeric entity expansion. Callers must ensure <paramref name="utf8"/> contains

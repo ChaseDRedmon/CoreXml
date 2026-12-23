@@ -326,6 +326,11 @@ public ref struct FastUtf8Buffer
     internal void WriteFormat(TimeOnly value)
     {
         Span<byte> dst = GetSpan(16);
+        _pos += FormatTimeOnly(dst, value);
+    }
+
+    internal static int FormatTimeOnly(Span<byte> dst, TimeOnly value)
+    {
         long ticks = value.Ticks;
         int totalSec = (int)(ticks / TimeSpan.TicksPerSecond);
         int fraction = (int)(ticks % TimeSpan.TicksPerSecond);
@@ -350,7 +355,7 @@ public ref struct FastUtf8Buffer
         dst[11] = (byte)('0' + f % 10); f /= 10;
         dst[10] = (byte)('0' + f % 10); f /= 10;
         dst[9] = (byte)('0' + f);
-        _pos += 16;
+        return 16;
     }
 
     internal void WriteFormat(Version value)
