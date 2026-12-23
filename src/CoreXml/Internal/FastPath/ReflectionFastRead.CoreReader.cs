@@ -39,7 +39,11 @@ internal static partial class ReflectionFastRead
 
         if (!TryGetEligiblePlan(returnType, options, rootInfo, out FastReadPlan? plan))
             return false;
-        if (!string.Equals(reader.LocalName, plan!.RootName, StringComparison.Ordinal) ||
+        if (options.UnmappedMemberHandling != XmlUnmappedMemberHandling.Skip || plan!.HasDisallowInGraph)
+            return false;
+        if (plan.IsParameterized && reader.Depth != 0 && !ReferenceEquals(options.GetTypeInfoCore(returnType), rootInfo))
+            return false;
+        if (!string.Equals(reader.LocalName, plan.RootName, StringComparison.Ordinal) ||
             !string.Equals(reader.NamespaceURI, plan.RootNamespace, StringComparison.Ordinal))
             return false;
 
@@ -67,7 +71,10 @@ internal static partial class ReflectionFastRead
         if (depth >= maxDepth)
             CoreXmlFastHelper.ThrowError(reader, string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."));
 
-        object instance = plan.CreateObject();
+        if (plan.IsParameterized)
+            return ReadParameterizedObjectFromCoreReader(plan, reader, depth, maxDepth);
+
+        object instance = plan.CreateObject!();
         ulong seenMask = 0;
 
         if (reader.HasAttributes && reader.MoveToFirstAttribute())
@@ -93,8 +100,8 @@ internal static partial class ReflectionFastRead
                             if ((seenMask & bit) != 0)
                                 CoreXmlFastHelper.ThrowDuplicateMember(reader);
                             seenMask |= bit;
-                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.AutoProp.PropertyType);
-                            a.Setter(instance, parsed);
+                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType);
+                            a.Setter!(instance, parsed);
                             break;
                         }
                     }
@@ -123,9 +130,9 @@ internal static partial class ReflectionFastRead
                 string raw = CoreXmlFastHelper.ReadTextElementString(reader);
                 textVal = raw.Length == 0 && tp.IsNullableValueType
                     ? null
-                    : ParseScalarFromString(raw, tp.Scalar, tp.AutoProp.PropertyType);
+                    : ParseScalarFromString(raw, tp.Scalar, tp.MemberType);
             }
-            tp.Setter(instance, textVal);
+            tp.Setter!(instance, textVal);
             seenMask |= 1UL << tp.PropIndex;
             ValidateRequiredMask(plan, seenMask, reader);
             return instance;
@@ -188,14 +195,14 @@ internal static partial class ReflectionFastRead
                 if (CoreXmlFastHelper.IsNilElement(reader))
                 {
                     CoreXmlFastHelper.ConsumeNilElement(reader);
-                    if (matched.Kind == FastPropKind.ScalarElement && matched.AutoProp.PropertyType.IsValueType && !matched.IsNullableValueType)
-                        CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.AutoProp.PropertyType);
-                    matched.Setter(instance, null);
+                    if (matched.Kind == FastPropKind.ScalarElement && matched.MemberType.IsValueType && !matched.IsNullableValueType)
+                        CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
+                    matched.Setter!(instance, null);
                     continue;
                 }
 
                 object? elemValue = ReadMatchedElementFromCoreReader(matched, reader, depth + 1, maxDepth);
-                matched.Setter(instance, elemValue);
+                matched.Setter!(instance, elemValue);
                 continue;
             }
 
@@ -221,17 +228,175 @@ internal static partial class ReflectionFastRead
                 {
                     Array arr = Array.CreateInstance(p.ItemType, list.Count);
                     list.CopyTo(arr, 0);
-                    p.Setter(instance, arr);
+                    p.Setter!(instance, arr);
                 }
                 else
                 {
-                    p.Setter(instance, list);
+                    p.Setter!(instance, list);
                 }
             }
         }
 
         ValidateRequiredMask(plan, seenMask, reader);
         return instance;
+    }
+
+    [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
+    private static object ReadParameterizedObjectFromCoreReader(FastReadPlan plan, CoreXmlReader reader, int depth, int maxDepth)
+    {
+        object?[] args = (object?[])plan.ParamDefaults!.Clone();
+        List<(Action<object, object?> Setter, object? Value)>? unboundAssignments = null;
+        ulong seenMask = 0;
+
+        if (reader.HasAttributes && reader.MoveToFirstAttribute())
+        {
+            FastReadAttr[] attrs = plan.Attributes;
+            do
+            {
+                string attrNs = reader.NamespaceURI;
+                if (string.Equals(attrNs, CoreXmlFastHelper.XmlnsNamespace, StringComparison.Ordinal))
+                    continue;
+                if (string.Equals(attrNs, CoreXmlFastHelper.XsiNamespace, StringComparison.Ordinal) &&
+                    string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))
+                    continue;
+                if (attrNs.Length == 0)
+                {
+                    string attrName = reader.LocalName;
+                    for (int i = 0; i < attrs.Length; i++)
+                    {
+                        FastReadAttr a = attrs[i];
+                        if (string.Equals(attrName, a.Name, StringComparison.Ordinal))
+                        {
+                            ulong bit = 1UL << a.PropIndex;
+                            if ((seenMask & bit) != 0)
+                                CoreXmlFastHelper.ThrowDuplicateMember(reader);
+                            seenMask |= bit;
+                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType);
+                            if (a.ParamSlot >= 0)
+                                args[a.ParamSlot] = parsed;
+                            else
+                                (unboundAssignments ??= []).Add((a.Setter!, parsed));
+                            break;
+                        }
+                    }
+                }
+            } while (reader.MoveToNextAttribute());
+            reader.MoveToElement();
+        }
+
+        if (plan.TextProp is { } tp)
+        {
+            object? textVal;
+            if (tp.Scalar == FastScalarKind.ByteArray)
+            {
+                textVal = CoreXmlFastHelper.ReadTextElementBase64(reader);
+            }
+            else if (tp.Scalar == FastScalarKind.MemoryByte && !tp.IsNullableValueType)
+            {
+                textVal = new Memory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader));
+            }
+            else if (tp.Scalar == FastScalarKind.ReadOnlyMemoryByte && !tp.IsNullableValueType)
+            {
+                textVal = new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader));
+            }
+            else
+            {
+                string raw = CoreXmlFastHelper.ReadTextElementString(reader);
+                textVal = raw.Length == 0 && tp.IsNullableValueType
+                    ? null
+                    : ParseScalarFromString(raw, tp.Scalar, tp.MemberType);
+            }
+            if (tp.ParamSlot >= 0)
+                args[tp.ParamSlot] = textVal;
+            else
+                (unboundAssignments ??= []).Add((tp.Setter!, textVal));
+            seenMask |= 1UL << tp.PropIndex;
+            ValidateRequiredMask(plan, seenMask, reader);
+            object createdText = plan.CreateObjectWithArgs!(args);
+            if (unboundAssignments is not null)
+            {
+                for (int i = 0; i < unboundAssignments.Count; i++)
+                    unboundAssignments[i].Setter(createdText, unboundAssignments[i].Value);
+            }
+            return createdText;
+        }
+
+        bool empty = reader.IsEmptyElement;
+        reader.ReadStartElement();
+        if (!empty)
+        {
+            FastReadProp[] elems = plan.Elements;
+            while (reader.NodeType != CoreXmlNodeType.EndElement)
+            {
+                if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+                    CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
+
+                if (reader.NodeType == CoreXmlNodeType.Element)
+                {
+                    string local = reader.LocalName;
+                    string ns = reader.NamespaceURI;
+                    FastReadProp? matched = null;
+                    for (int i = 0; i < elems.Length; i++)
+                    {
+                        FastReadProp cand = elems[i];
+                        if (string.Equals(local, cand.Name, StringComparison.Ordinal) &&
+                            string.Equals(ns, cand.NamespaceUri, StringComparison.Ordinal))
+                        {
+                            matched = cand;
+                            break;
+                        }
+                    }
+
+                    if (matched is null)
+                    {
+                        reader.Skip();
+                        continue;
+                    }
+
+                    ulong bit = 1UL << matched.PropIndex;
+                    if ((seenMask & bit) != 0)
+                        CoreXmlFastHelper.ThrowDuplicateMember(reader);
+                    seenMask |= bit;
+
+                    object? elemValue;
+                    if (CoreXmlFastHelper.IsNilElement(reader))
+                    {
+                        CoreXmlFastHelper.ConsumeNilElement(reader);
+                        if (matched.MemberType.IsValueType && !matched.IsNullableValueType)
+                            CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
+                        elemValue = null;
+                    }
+                    else
+                    {
+                        elemValue = ReadMatchedElementFromCoreReader(matched, reader, depth + 1, maxDepth);
+                    }
+
+                    if (matched.ParamSlot >= 0)
+                        args[matched.ParamSlot] = elemValue;
+                    else
+                        (unboundAssignments ??= []).Add((matched.Setter!, elemValue));
+                    continue;
+                }
+
+                if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+                {
+                    if (!CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(reader.Value))
+                        CoreXmlFastHelper.ThrowError(reader, "Unexpected text in an object element.");
+                }
+                if (!reader.Read())
+                    CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
+            }
+            reader.ReadEndElement();
+        }
+
+        ValidateRequiredMask(plan, seenMask, reader);
+        object created = plan.CreateObjectWithArgs!(args);
+        if (unboundAssignments is not null)
+        {
+            for (int i = 0; i < unboundAssignments.Count; i++)
+                unboundAssignments[i].Setter(created, unboundAssignments[i].Value);
+        }
+        return created;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -258,6 +423,12 @@ internal static partial class ReflectionFastRead
             if ((plan.RequiredMask & (1UL << plan.Elements[i].PropIndex)) != 0 &&
                 (seenMask & (1UL << plan.Elements[i].PropIndex)) == 0)
                 CoreXmlFastHelper.ThrowError(reader, $"Required member '{plan.Elements[i].Name}' is missing.");
+        }
+        if (plan.TextProp is { } tp &&
+            (plan.RequiredMask & (1UL << tp.PropIndex)) != 0 &&
+            (seenMask & (1UL << tp.PropIndex)) == 0)
+        {
+            CoreXmlFastHelper.ThrowError(reader, $"Required member '{tp.Name}' is missing.");
         }
         CoreXmlFastHelper.ThrowError(reader, "A required member is missing.");
     }
@@ -293,7 +464,7 @@ internal static partial class ReflectionFastRead
     {
         if (p.Kind == FastPropKind.ScalarElement)
         {
-            return ReadScalarElementFromCoreReader(reader, p.Scalar, p.AutoProp.PropertyType);
+            return ReadScalarElementFromCoreReader(reader, p.Scalar, p.MemberType);
         }
         if (p.Kind == FastPropKind.NestedElement)
         {

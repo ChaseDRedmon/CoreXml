@@ -24,6 +24,8 @@ public ref partial struct FastXmlReader
     }
 
     private readonly ReadOnlySpan<byte> _bytes;
+    private readonly int _maxDepth;
+    internal readonly bool DisallowUnmappedOptions;
     private int _i;
     private int _attrStart;
     private int _attrEnd;
@@ -72,11 +74,20 @@ public ref partial struct FastXmlReader
     {
         ArgumentNullException.ThrowIfNull(bytes);
         _bytes = bytes;
+        _maxDepth = 64;
     }
 
     public FastXmlReader(ReadOnlySpan<byte> bytes)
     {
         _bytes = bytes;
+        _maxDepth = 64;
+    }
+
+    internal FastXmlReader(ReadOnlySpan<byte> bytes, int maxDepth, bool disallowUnmappedOptions = false)
+    {
+        _bytes = bytes;
+        _maxDepth = maxDepth;
+        DisallowUnmappedOptions = disallowUnmappedOptions;
     }
 
     /// <summary>Skips the root element's opening tag; declines leading XML declarations/PIs/comments to reflection (#409).</summary>
@@ -500,9 +511,13 @@ public ref partial struct FastXmlReader
     public bool TrySkipElement(ReadOnlySpan<byte> tagName) =>
         TrySkipElementCore(tagName, validateTopName: true);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool TrySkipCollectionUnknownElement(ReadOnlySpan<byte> tagName) =>
+        !DisallowUnmappedOptions && TrySkipElementCore(tagName, validateTopName: true);
+
     private bool TrySkipElementCore(ReadOnlySpan<byte> tagName, bool validateTopName)
     {
-        if (StructuralError || _scopeDepth > 60)
+        if (StructuralError)
         {
             StructuralError = true;
             _i = _bytes.Length;
@@ -598,7 +613,7 @@ public ref partial struct FastXmlReader
             else
             {
                 var childName = ReadOpenTag();
-                if (StructuralError || !IsValidElementTagName(childName) || _scopeDepth > 60)
+                if (StructuralError || !IsValidElementTagName(childName))
                 {
                     StructuralError = true;
                     _i = _bytes.Length;

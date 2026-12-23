@@ -402,7 +402,7 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
                 }
 
                 XmlPropertyInfo xmlProp = CreateDataContractProperty(
-                    wireName, field.FieldType, getter, setter, declaringNs, isRequired, emitDefault, clrProperty: null);
+                    wireName, field.FieldType, getter, setter, declaringNs, isRequired, emitDefault, clrProperty: null, clrField: field);
                 levelMembers.Add((dcOrder, wireName, xmlProp));
             }
 
@@ -430,7 +430,8 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
         string namespaceUri,
         bool isRequired,
         bool emitDefaultValue,
-        PropertyInfo? clrProperty)
+        PropertyInfo? clrProperty,
+        FieldInfo? clrField = null)
     {
         bool isNonScalarStruct = memberType.IsValueType &&
                                  Nullable.GetUnderlyingType(memberType) is null &&
@@ -464,6 +465,7 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
             isSetNullable: canBeNull,
             ignoreCondition: ignoreCondition);
         xmlProp.ClrProperty = clrProperty;
+        xmlProp.ClrField = clrField;
 
         if (DataContractNaming.IsCollectionType(memberType, out Type? itemType))
         {

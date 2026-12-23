@@ -24,6 +24,11 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_getStructuralError = typeof(FastXmlReader).GetProperty(nameof(FastXmlReader.StructuralError))!.GetMethod!;
     private static readonly MethodInfo s_tryResolveElementTag = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.TryResolveElementTag), BindingFlags.Public | BindingFlags.Instance)!;
     private static readonly MethodInfo s_trySkipElement = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.TrySkipElement))!;
+    private static readonly MethodInfo s_hasDisallowedRoutineElemAttrs = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.HasDisallowedRoutineElementAttributes), BindingFlags.NonPublic | BindingFlags.Instance)!;
+    private static readonly MethodInfo s_hasDisallowedObjPrefixedAttrs = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.HasDisallowedObjectPrefixedAttributes), BindingFlags.NonPublic | BindingFlags.Instance)!;
+    private static readonly MethodInfo s_hasDisallowedPrefixedAttr = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.HasDisallowedPrefixedAttribute), BindingFlags.NonPublic | BindingFlags.Instance)!;
+    private static readonly MethodInfo s_hasDisallowedExplicitEmptyAttrs = typeof(ReflectionFastRead).GetMethod(nameof(HasDisallowedExplicitEmptyAttributes), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly FieldInfo s_disallowUnmappedField = typeof(FastXmlReader).GetField(nameof(FastXmlReader.DisallowUnmappedOptions), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly MethodInfo s_spanSeqEqual = typeof(ReflectionFastRead).GetMethod(nameof(SpanEqualsBytes), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_spanIsEmpty = typeof(ReadOnlySpan<byte>).GetProperty(nameof(ReadOnlySpan<byte>.IsEmpty))!.GetMethod!;
     private static readonly MethodInfo s_spanLength = typeof(ReadOnlySpan<byte>).GetProperty(nameof(ReadOnlySpan<byte>.Length))!.GetMethod!;
@@ -37,6 +42,9 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_parseDataContractEnumAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseDataContractEnumAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_parseNullableDataContractEnumAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseNullableDataContractEnumAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readTextPropHelper = typeof(ReflectionFastRead).GetMethod(nameof(ReadTextPropFromPlanHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readStringTextValue = typeof(ReflectionFastRead).GetMethod(nameof(TryReadStringTextPropValue), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readBoxedTextValue = typeof(ReflectionFastRead).GetMethod(nameof(TryReadTextPropBoxedFromPlanHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly FieldInfo s_paramDefaultsField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.ParamDefaults), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly MethodInfo s_readStringElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadStringElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readBoolElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadBoolElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readByteElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadByteElem), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -118,13 +126,20 @@ internal static partial class ReflectionFastRead
         for (int i = 0; i < plan.Attributes.Length; i++)
         {
             FastReadAttr a = plan.Attributes[i];
-            if (a.AutoProp.SetMethod is null || a.Scalar == FastScalarKind.None) return null;
+            if (a.Scalar == FastScalarKind.None) return null;
+            if (a.ParamSlot < 0 && a.AutoProp?.SetMethod is null && a.ClrField is null) return null;
+        }
+
+        if (plan.TextProp is { } tpCheck)
+        {
+            if (tpCheck.Scalar == FastScalarKind.None) return null;
+            if (tpCheck.ParamSlot < 0 && tpCheck.AutoProp?.SetMethod is null && tpCheck.ClrField is null) return null;
         }
 
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastReadProp p = plan.Elements[i];
-            if (p.AutoProp.SetMethod is null) return null;
+            if (p.ParamSlot < 0 && p.AutoProp?.SetMethod is null && p.ClrField is null) return null;
             if (p.Kind == FastPropKind.ScalarElement)
             {
                 if (p.Scalar == FastScalarKind.None) return null;
@@ -135,9 +150,9 @@ internal static partial class ReflectionFastRead
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             {
-                if (p.Scalar == FastScalarKind.None) return null;
+                if (p.Scalar == FastScalarKind.None || plan.IsParameterized) return null;
             }
-            else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray))
+            else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray) || plan.IsParameterized)
             {
                 return null;
             }
@@ -175,9 +190,55 @@ internal static partial class ReflectionFastRead
         il.Emit(OpCodes.Ldnull);
         il.Emit(OpCodes.Stind_Ref);
 
-        // var obj = new T();
-        il.Emit(OpCodes.Newobj, plan.Ctor);
-        il.Emit(OpCodes.Stloc, objLocal);
+        LocalBuilder[]? paramLocals = null;
+        LocalBuilder?[]? unboundLocals = null;
+        if (!plan.IsParameterized)
+        {
+            // var obj = new T();
+            il.Emit(OpCodes.Newobj, plan.Ctor);
+            il.Emit(OpCodes.Stloc, objLocal);
+        }
+        else
+        {
+            object?[] defaults = plan.ParamDefaults!;
+            var slotTypes = new Type[defaults.Length];
+            unboundLocals = new LocalBuilder?[plan.TotalPropertyCount];
+
+            for (int i = 0; i < plan.Attributes.Length; i++)
+            {
+                FastReadAttr a = plan.Attributes[i];
+                if (a.ParamSlot >= 0) slotTypes[a.ParamSlot] = a.MemberType;
+                else unboundLocals[a.PropIndex] = il.DeclareLocal(a.MemberType);
+            }
+            if (plan.TextProp is { } tpSlot)
+            {
+                if (tpSlot.ParamSlot >= 0) slotTypes[tpSlot.ParamSlot] = tpSlot.MemberType;
+                else unboundLocals[tpSlot.PropIndex] = il.DeclareLocal(tpSlot.MemberType);
+            }
+            for (int i = 0; i < plan.Elements.Length; i++)
+            {
+                FastReadProp p = plan.Elements[i];
+                if (p.ParamSlot >= 0) slotTypes[p.ParamSlot] = p.MemberType;
+                else unboundLocals[p.PropIndex] = il.DeclareLocal(p.MemberType);
+            }
+
+            // Unused constructor/init slots (if any member wasn't in Attributes/TextProp/Elements) resolve from Ctor/InitializerProps
+            ParameterInfo[] ctorPars = plan.Ctor.GetParameters();
+            for (int s = 0; s < defaults.Length; s++)
+            {
+                slotTypes[s] ??= s < plan.CtorParamCount
+                    ? ctorPars[s].ParameterType
+                    : plan.InitializerProps![s - plan.CtorParamCount].PropertyType;
+            }
+
+            paramLocals = new LocalBuilder[defaults.Length];
+            for (int s = 0; s < defaults.Length; s++)
+            {
+                paramLocals[s] = il.DeclareLocal(slotTypes[s]);
+                if (defaults[s] is not null)
+                    EmitInitParamDefault(il, paramLocals[s], slotTypes[s], defaults[s]!, s);
+            }
+        }
 
         // ulong seen = 0;
         il.Emit(OpCodes.Ldc_I4_0);
@@ -187,17 +248,61 @@ internal static partial class ReflectionFastRead
         // Single-pass zero-boxing compiled attribute loop if attributes are present on plan
         if (plan.HasAttributes)
         {
-            EmitCompiledAttributeLoop(il, plan, objLocal, seenLocal, failLabel);
+            EmitCompiledAttributeLoop(il, plan, objLocal, paramLocals, unboundLocals, seenLocal, failLabel);
+        }
+        else if (plan.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+        {
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Call, s_hasDisallowedExplicitEmptyAttrs);
+            il.Emit(OpCodes.Brtrue, failLabel);
+        }
+        else if (plan.UnmappedMemberHandling is null)
+        {
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Call, s_hasDisallowedRoutineElemAttrs);
+            il.Emit(OpCodes.Brtrue, failLabel);
         }
 
-        if (plan.TextProp is not null)
+        if (plan.TextProp is { } tpEmit)
         {
-            il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Ldloc, objLocal);
-            il.Emit(OpCodes.Ldarg_1);
-            il.Emit(OpCodes.Ldloca, seenLocal);
-            il.Emit(OpCodes.Call, s_readTextPropHelper);
-            il.Emit(OpCodes.Brfalse, failLabel);
+            if (!plan.IsParameterized)
+            {
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldloc, objLocal);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Ldloca, seenLocal);
+                il.Emit(OpCodes.Call, s_readTextPropHelper);
+                il.Emit(OpCodes.Brfalse, failLabel);
+            }
+            else
+            {
+                LocalBuilder textDst = tpEmit.ParamSlot >= 0 ? paramLocals![tpEmit.ParamSlot] : unboundLocals![tpEmit.PropIndex]!;
+                if (tpEmit.Scalar == FastScalarKind.String)
+                {
+                    il.Emit(OpCodes.Ldarg_1);
+                    il.Emit(OpCodes.Ldloca, textDst);
+                    il.Emit(OpCodes.Call, s_readStringTextValue);
+                    il.Emit(OpCodes.Brfalse, failLabel);
+                    ulong textBit = 1UL << tpEmit.PropIndex;
+                    il.Emit(OpCodes.Ldloc, seenLocal);
+                    il.Emit(OpCodes.Ldc_I8, unchecked((long)textBit));
+                    il.Emit(OpCodes.Or);
+                    il.Emit(OpCodes.Stloc, seenLocal);
+                }
+                else
+                {
+                    LocalBuilder boxedText = il.DeclareLocal(typeof(object));
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldarg_1);
+                    il.Emit(OpCodes.Ldloca, boxedText);
+                    il.Emit(OpCodes.Ldloca, seenLocal);
+                    il.Emit(OpCodes.Call, s_readBoxedTextValue);
+                    il.Emit(OpCodes.Brfalse, failLabel);
+                    il.Emit(OpCodes.Ldloc, boxedText);
+                    il.Emit(tpEmit.MemberType.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, tpEmit.MemberType);
+                    il.Emit(OpCodes.Stloc, textDst);
+                }
+            }
             il.Emit(OpCodes.Br, loopDone);
         }
         else
@@ -295,7 +400,6 @@ internal static partial class ReflectionFastRead
                     il.Emit(OpCodes.Or);
                     il.Emit(OpCodes.Stloc, seenLocal);
 
-                    MethodInfo setter = p.AutoProp.SetMethod!;
                     if (p.IsUnwrapped)
                     {
                         LocalBuilder listLocal = unwrappedLocals![i]!;
@@ -352,7 +456,9 @@ internal static partial class ReflectionFastRead
                     }
                     else if (p.Kind == FastPropKind.ScalarElement)
                     {
-                        LocalBuilder valLocal = il.DeclareLocal(p.AutoProp.PropertyType);
+                        LocalBuilder valLocal = plan.IsParameterized
+                            ? (p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!)
+                            : il.DeclareLocal(p.MemberType);
                         MethodInfo helper = p.IsNullableValueType
                             ? (p.Scalar == FastScalarKind.DataContractEnum
                                 ? s_readNullableDataContractEnumElem
@@ -369,9 +475,8 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Ldloca, valLocal);
                         il.Emit(OpCodes.Call, helper);
                         il.Emit(OpCodes.Brfalse, failLabel);
-                        il.Emit(OpCodes.Ldloc, objLocal);
-                        il.Emit(OpCodes.Ldloc, valLocal);
-                        il.Emit(OpCodes.Callvirt, setter);
+                        if (!plan.IsParameterized)
+                            EmitStoreToInstance(il, objLocal, valLocal, p.AutoProp, p.ClrField);
                     }
                     else if (p.Kind == FastPropKind.ScalarArray)
                     {
@@ -402,9 +507,7 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Ldloca, arrLocal);
                         il.Emit(OpCodes.Call, helper);
                         il.Emit(OpCodes.Brfalse, failLabel);
-                        il.Emit(OpCodes.Ldloc, objLocal);
-                        il.Emit(OpCodes.Ldloc, arrLocal);
-                        il.Emit(OpCodes.Callvirt, setter);
+                        EmitStoreToInstance(il, objLocal, arrLocal, p.AutoProp, p.ClrField);
                     }
                     else if (p.Kind == FastPropKind.ScalarList)
                     {
@@ -435,9 +538,7 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Ldloca, listLocal);
                         il.Emit(OpCodes.Call, helper);
                         il.Emit(OpCodes.Brfalse, failLabel);
-                        il.Emit(OpCodes.Ldloc, objLocal);
-                        il.Emit(OpCodes.Ldloc, listLocal);
-                        il.Emit(OpCodes.Callvirt, setter);
+                        EmitStoreToInstance(il, objLocal, listLocal, p.AutoProp, p.ClrField);
                     }
                     else if (p.Kind == FastPropKind.NestedElement)
                     {
@@ -452,9 +553,7 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Ldloca, childLocal);
                         il.Emit(OpCodes.Call, genericHelper);
                         il.Emit(OpCodes.Brfalse, failLabel);
-                        il.Emit(OpCodes.Ldloc, objLocal);
-                        il.Emit(OpCodes.Ldloc, childLocal);
-                        il.Emit(OpCodes.Callvirt, setter);
+                        EmitStoreToInstance(il, objLocal, childLocal, p.AutoProp, p.ClrField);
                     }
                     else if (p.Kind == FastPropKind.NestedList)
                     {
@@ -474,9 +573,7 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Ldloca, listLocal);
                         il.Emit(OpCodes.Call, genericHelper);
                         il.Emit(OpCodes.Brfalse, failLabel);
-                        il.Emit(OpCodes.Ldloc, objLocal);
-                        il.Emit(OpCodes.Ldloc, listLocal);
-                        il.Emit(OpCodes.Callvirt, setter);
+                        EmitStoreToInstance(il, objLocal, listLocal, p.AutoProp, p.ClrField);
                     }
                     else // NestedArray
                     {
@@ -495,9 +592,7 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Ldloca, arrLocal);
                         il.Emit(OpCodes.Call, genericHelper);
                         il.Emit(OpCodes.Brfalse, failLabel);
-                        il.Emit(OpCodes.Ldloc, objLocal);
-                        il.Emit(OpCodes.Ldloc, arrLocal);
-                        il.Emit(OpCodes.Callvirt, setter);
+                        EmitStoreToInstance(il, objLocal, arrLocal, p.AutoProp, p.ClrField);
                     }
 
                     if (nextExpectedLocal is not null)
@@ -511,13 +606,26 @@ internal static partial class ReflectionFastRead
                 }
             }
 
-            // Unknown child element -> TrySkipElement(tagLocal) (preserves nextExpectedLocal)
+            // Unknown child element -> reject on Disallow, otherwise TrySkipElement(tagLocal)
             il.MarkLabel(unknownElemLabel);
-            il.Emit(OpCodes.Ldarg_1);
-            il.Emit(OpCodes.Ldloc, tagLocal);
-            il.Emit(OpCodes.Call, s_trySkipElement);
-            il.Emit(OpCodes.Brfalse, failLabel);
-            il.Emit(OpCodes.Br, loopHead);
+            if (plan.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+            {
+                il.Emit(OpCodes.Br, failLabel);
+            }
+            else
+            {
+                if (plan.UnmappedMemberHandling is null)
+                {
+                    il.Emit(OpCodes.Ldarg_1);
+                    il.Emit(OpCodes.Ldfld, s_disallowUnmappedField);
+                    il.Emit(OpCodes.Brtrue, failLabel);
+                }
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Ldloc, tagLocal);
+                il.Emit(OpCodes.Call, s_trySkipElement);
+                il.Emit(OpCodes.Brfalse, failLabel);
+                il.Emit(OpCodes.Br, loopHead);
+            }
 
             // loopClosed: NextTag returned false; tagLocal must be non-empty (matching close tag, not EOF/text).
             il.MarkLabel(loopClosed);
@@ -542,7 +650,10 @@ internal static partial class ReflectionFastRead
                         MethodInfo toArray = listLocal.LocalType.GetMethod("ToArray", Type.EmptyTypes)!;
                         il.Emit(OpCodes.Callvirt, toArray);
                     }
-                    il.Emit(OpCodes.Callvirt, p.AutoProp.SetMethod!);
+                    if (p.ClrField is not null)
+                        il.Emit(OpCodes.Stfld, p.ClrField);
+                    else
+                        il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
                     il.MarkLabel(skipAssign);
                 }
             }
@@ -563,6 +674,39 @@ internal static partial class ReflectionFastRead
             il.Emit(OpCodes.Bne_Un, failLabel);
         }
 
+        if (plan.IsParameterized)
+        {
+            for (int c = 0; c < plan.CtorParamCount; c++)
+                il.Emit(OpCodes.Ldloc, paramLocals![c]);
+            il.Emit(OpCodes.Newobj, plan.Ctor);
+            il.Emit(OpCodes.Stloc, objLocal);
+
+            PropertyInfo[] inits = plan.InitializerProps!;
+            for (int k = 0; k < inits.Length; k++)
+            {
+                il.Emit(OpCodes.Ldloc, objLocal);
+                il.Emit(OpCodes.Ldloc, paramLocals![plan.CtorParamCount + k]);
+                il.Emit(OpCodes.Callvirt, inits[k].SetMethod!);
+            }
+
+            for (int i = 0; i < plan.Attributes.Length; i++)
+            {
+                FastReadAttr a = plan.Attributes[i];
+                if (a.ParamSlot >= 0) continue;
+                EmitConditionalUnboundStore(il, objLocal, seenLocal, unboundLocals![a.PropIndex]!, a.PropIndex, a.AutoProp, a.ClrField);
+            }
+            if (plan.TextProp is { ParamSlot: < 0 } tpUnbound)
+            {
+                EmitConditionalUnboundStore(il, objLocal, seenLocal, unboundLocals![tpUnbound.PropIndex]!, tpUnbound.PropIndex, tpUnbound.AutoProp, tpUnbound.ClrField);
+            }
+            for (int i = 0; i < plan.Elements.Length; i++)
+            {
+                FastReadProp p = plan.Elements[i];
+                if (p.ParamSlot >= 0) continue;
+                EmitConditionalUnboundStore(il, objLocal, seenLocal, unboundLocals![p.PropIndex]!, p.PropIndex, p.AutoProp, p.ClrField);
+            }
+        }
+
         il.Emit(OpCodes.Ldarg_2);
         il.Emit(OpCodes.Ldloc, objLocal);
         il.Emit(OpCodes.Stind_Ref);
@@ -578,12 +722,139 @@ internal static partial class ReflectionFastRead
         return compiled;
     }
 
+    private static void EmitStoreToInstance(ILGenerator il, LocalBuilder objLocal, LocalBuilder valLocal, PropertyInfo? autoProp, FieldInfo? clrField)
+    {
+        il.Emit(OpCodes.Ldloc, objLocal);
+        il.Emit(OpCodes.Ldloc, valLocal);
+        if (clrField is not null)
+            il.Emit(OpCodes.Stfld, clrField);
+        else
+            il.Emit(OpCodes.Callvirt, autoProp!.SetMethod!);
+    }
+
+    private static void EmitConditionalUnboundStore(
+        ILGenerator il,
+        LocalBuilder objLocal,
+        LocalBuilder seenLocal,
+        LocalBuilder valLocal,
+        int propIndex,
+        PropertyInfo? autoProp,
+        FieldInfo? clrField)
+    {
+        Label skip = il.DefineLabel();
+        ulong bit = 1UL << propIndex;
+        il.Emit(OpCodes.Ldloc, seenLocal);
+        il.Emit(OpCodes.Ldc_I8, unchecked((long)bit));
+        il.Emit(OpCodes.And);
+        il.Emit(OpCodes.Brfalse, skip);
+        EmitStoreToInstance(il, objLocal, valLocal, autoProp, clrField);
+        il.MarkLabel(skip);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "slotType is a closed Nullable<T> whose single-arg constructor is always preserved; guarded by RuntimeFeature.IsDynamicCodeSupported.")]
+    private static void EmitInitParamDefault(ILGenerator il, LocalBuilder dstLocal, Type slotType, object defaultValue, int slotIndex)
+    {
+        Type? underlying = Nullable.GetUnderlyingType(slotType);
+        Type targetType = underlying ?? slotType;
+        bool emittedDirect = true;
+
+        if (targetType == typeof(string) && defaultValue is string s)
+        {
+            il.Emit(OpCodes.Ldstr, s);
+        }
+        else if (targetType == typeof(bool) && defaultValue is bool b)
+        {
+            if (!b && underlying is null) return;
+            il.Emit(b ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+        }
+        else if (targetType == typeof(int) && defaultValue is int i32)
+        {
+            if (i32 == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_I4, i32);
+        }
+        else if (targetType == typeof(long) && defaultValue is long i64)
+        {
+            if (i64 == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_I8, i64);
+        }
+        else if (targetType == typeof(double) && defaultValue is double f64)
+        {
+            if (BitConverter.DoubleToInt64Bits(f64) == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_R8, f64);
+        }
+        else if (targetType == typeof(float) && defaultValue is float f32)
+        {
+            if (BitConverter.SingleToInt32Bits(f32) == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_R4, f32);
+        }
+        else if (targetType == typeof(char) && defaultValue is char ch)
+        {
+            if (ch == '\0' && underlying is null) return;
+            il.Emit(OpCodes.Ldc_I4, ch);
+        }
+        else if (targetType == typeof(byte) && defaultValue is byte u8)
+        {
+            if (u8 == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_I4, (int)u8);
+        }
+        else if (targetType == typeof(sbyte) && defaultValue is sbyte i8)
+        {
+            if (i8 == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_I4, (int)i8);
+        }
+        else if (targetType == typeof(short) && defaultValue is short i16)
+        {
+            if (i16 == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_I4, (int)i16);
+        }
+        else if (targetType == typeof(ushort) && defaultValue is ushort u16)
+        {
+            if (u16 == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_I4, (int)u16);
+        }
+        else if (targetType == typeof(uint) && defaultValue is uint u32)
+        {
+            if (u32 == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_I4, unchecked((int)u32));
+        }
+        else if (targetType == typeof(ulong) && defaultValue is ulong u64)
+        {
+            if (u64 == 0 && underlying is null) return;
+            il.Emit(OpCodes.Ldc_I8, unchecked((long)u64));
+        }
+        else
+        {
+            emittedDirect = false;
+        }
+
+        if (emittedDirect)
+        {
+            if (underlying is not null)
+                il.Emit(OpCodes.Newobj, slotType.GetConstructor([underlying])!);
+            il.Emit(OpCodes.Stloc, dstLocal);
+            return;
+        }
+
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldfld, s_paramDefaultsField);
+        il.Emit(OpCodes.Ldc_I4, slotIndex);
+        il.Emit(OpCodes.Ldelem_Ref);
+        il.Emit(slotType.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, slotType);
+        il.Emit(OpCodes.Stloc, dstLocal);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool HasDisallowedExplicitEmptyAttributes(ref FastXmlReader r) =>
+        r.HasAttributes && r.HasDisallowedScalarAttribute();
+
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported inside TryEnsureCompiledReader.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported inside TryEnsureCompiledReader.")]
     private static void EmitCompiledAttributeLoop(
         ILGenerator il,
         FastReadPlan plan,
         LocalBuilder objLocal,
+        LocalBuilder[]? paramLocals,
+        LocalBuilder?[]? unboundLocals,
         LocalBuilder seenLocal,
         Label failLabel)
     {
@@ -597,6 +868,20 @@ internal static partial class ReflectionFastRead
         il.Emit(OpCodes.Ldarg_1);
         il.Emit(OpCodes.Call, s_getHasAttributes);
         il.Emit(OpCodes.Brfalse, skipAttrs);
+
+        if (plan.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+        {
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Call, s_hasDisallowedPrefixedAttr);
+            il.Emit(OpCodes.Brtrue, failLabel);
+        }
+        else if (plan.UnmappedMemberHandling is null)
+        {
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Call, s_hasDisallowedObjPrefixedAttrs);
+            il.Emit(OpCodes.Brtrue, failLabel);
+        }
 
         LocalBuilder cursorLocal = il.DeclareLocal(typeof(int));
         LocalBuilder attrNameLocal = il.DeclareLocal(typeof(ReadOnlySpan<byte>));
@@ -624,6 +909,13 @@ internal static partial class ReflectionFastRead
         for (int i = 0; i < attrCount; i++)
             attrBodyLabels[i] = il.DefineLabel();
 
+        Label unknownAttrTarget = plan.UnmappedMemberHandling switch
+        {
+            XmlUnmappedMemberHandling.Disallow => failLabel,
+            XmlUnmappedMemberHandling.Skip => attrLoopHead,
+            _ => il.DefineLabel()
+        };
+
         // while (r.TryReadNextUnqualifiedAttribute(ref cursor, out attrName, out attrVal))
         il.MarkLabel(attrLoopHead);
         il.Emit(OpCodes.Ldarg_1);
@@ -633,8 +925,17 @@ internal static partial class ReflectionFastRead
         il.Emit(OpCodes.Call, s_tryReadNextUnqualifiedAttr);
         il.Emit(OpCodes.Brfalse, attrLoopDone);
 
-        // Speculative declaration-order hint + linear/length-bucket dispatch (unknown attrs loop back to attrLoopHead)
-        EmitAttributeDispatch(il, plan.AttributeNames, attrNameLocal, attrNamesLocal, nextAttrLocal, attrBodyLabels, attrLoopHead);
+        // Speculative declaration-order hint + linear/length-bucket dispatch
+        EmitAttributeDispatch(il, plan.AttributeNames, attrNameLocal, attrNamesLocal, nextAttrLocal, attrBodyLabels, unknownAttrTarget);
+
+        if (plan.UnmappedMemberHandling is null)
+        {
+            il.MarkLabel(unknownAttrTarget);
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Ldfld, s_disallowUnmappedField);
+            il.Emit(OpCodes.Brtrue, failLabel);
+            il.Emit(OpCodes.Br, attrLoopHead);
+        }
 
         for (int i = 0; i < attrCount; i++)
         {
@@ -652,7 +953,9 @@ internal static partial class ReflectionFastRead
             il.Emit(OpCodes.Or);
             il.Emit(OpCodes.Stloc, seenLocal);
 
-            LocalBuilder valLocal = il.DeclareLocal(a.AutoProp.PropertyType);
+            LocalBuilder valLocal = plan.IsParameterized
+                ? (a.ParamSlot >= 0 ? paramLocals![a.ParamSlot] : unboundLocals![a.PropIndex]!)
+                : il.DeclareLocal(a.MemberType);
             MethodInfo helper = a.Scalar switch
             {
                 FastScalarKind.String => s_parseStringAttr,
@@ -673,9 +976,8 @@ internal static partial class ReflectionFastRead
             il.Emit(OpCodes.Call, helper);
             il.Emit(OpCodes.Brfalse, failLabel);
 
-            il.Emit(OpCodes.Ldloc, objLocal);
-            il.Emit(OpCodes.Ldloc, valLocal);
-            il.Emit(OpCodes.Callvirt, a.AutoProp.SetMethod!);
+            if (!plan.IsParameterized)
+                EmitStoreToInstance(il, objLocal, valLocal, a.AutoProp, a.ClrField);
 
             if (nextAttrLocal is not null)
             {
@@ -1252,6 +1554,11 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadStringElem(ref FastXmlReader r, out string? value)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             value = null;
@@ -1266,6 +1573,11 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadByteArrayElem(ref FastXmlReader r, out byte[]? value)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             value = null;
@@ -1285,7 +1597,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadBoolElem(ref FastXmlReader r, out bool value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = false;
             return false;
@@ -1296,7 +1608,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadByteElem(ref FastXmlReader r, out byte value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1307,7 +1619,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadSByteElem(ref FastXmlReader r, out sbyte value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1318,7 +1630,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadInt16Elem(ref FastXmlReader r, out short value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1329,7 +1641,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadUInt16Elem(ref FastXmlReader r, out ushort value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1340,7 +1652,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadInt32Elem(ref FastXmlReader r, out int value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1351,7 +1663,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadUInt32Elem(ref FastXmlReader r, out uint value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1362,7 +1674,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadInt64Elem(ref FastXmlReader r, out long value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1373,7 +1685,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadUInt64Elem(ref FastXmlReader r, out ulong value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1384,7 +1696,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadDoubleElem(ref FastXmlReader r, out double value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1395,7 +1707,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadSingleElem(ref FastXmlReader r, out float value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1406,7 +1718,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadDecimalElem(ref FastXmlReader r, out decimal value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = 0;
             return false;
@@ -1417,7 +1729,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadDateTimeElem(ref FastXmlReader r, out DateTime value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1428,7 +1740,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadDateTimeOffsetElem(ref FastXmlReader r, out DateTimeOffset value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1439,7 +1751,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadTimeSpanElem(ref FastXmlReader r, out TimeSpan value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1450,7 +1762,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadGuidElem(ref FastXmlReader r, out Guid value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1461,7 +1773,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadCharElem(ref FastXmlReader r, out char value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = '\0';
             return false;
@@ -1472,7 +1784,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadHalfElem(ref FastXmlReader r, out Half value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1483,7 +1795,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadInt128Elem(ref FastXmlReader r, out Int128 value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1494,7 +1806,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadUInt128Elem(ref FastXmlReader r, out UInt128 value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1505,7 +1817,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadDateOnlyElem(ref FastXmlReader r, out DateOnly value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1516,7 +1828,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadTimeOnlyElem(ref FastXmlReader r, out TimeOnly value)
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1527,7 +1839,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadHexBinaryElem(ref FastXmlReader r, out XmlHexBinary value)
     {
-        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1543,7 +1855,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadMemoryByteElem(ref FastXmlReader r, out Memory<byte> value)
     {
-        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1559,7 +1871,7 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadReadOnlyMemoryByteElem(ref FastXmlReader r, out ReadOnlyMemory<byte> value)
     {
-        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1575,6 +1887,11 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadUriElem(ref FastXmlReader r, out Uri? value)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             value = null;
@@ -1598,6 +1915,11 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadVersionElem(ref FastXmlReader r, out Version? value)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             value = null;
@@ -1615,7 +1937,7 @@ internal static partial class ReflectionFastRead
     private static bool TryReadEnumElem<T>(ref FastXmlReader r, out T value)
         where T : struct
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1627,7 +1949,7 @@ internal static partial class ReflectionFastRead
     private static bool TryReadExtendedEnumElem<T>(ref FastXmlReader r, out T value)
         where T : struct
     {
-        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1639,7 +1961,7 @@ internal static partial class ReflectionFastRead
     private static bool TryReadDataContractEnumElem<T>(ref FastXmlReader r, out T value)
         where T : struct
     {
-        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1651,7 +1973,7 @@ internal static partial class ReflectionFastRead
     private static bool TryReadExtendedNumericElem<T>(ref FastXmlReader r, out T value)
         where T : struct
     {
-        if (r.IsSelfClosing || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
         {
             value = default;
             return false;
@@ -1663,6 +1985,11 @@ internal static partial class ReflectionFastRead
     private static bool TryReadNullableDataContractEnumElem<T>(ref FastXmlReader r, out T? value)
         where T : struct
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             value = null;
@@ -1681,6 +2008,11 @@ internal static partial class ReflectionFastRead
     private static bool TryReadNullableScalarElem<T>(ref FastXmlReader r, out T? value)
         where T : struct
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             value = null;
@@ -1697,6 +2029,11 @@ internal static partial class ReflectionFastRead
 
     private static bool TryReadStringArrayElem(FastReadProp p, ref FastXmlReader r, out string?[]? result)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -1720,7 +2057,7 @@ internal static partial class ReflectionFastRead
                 if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
                 if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
                 {
-                    if (!r.TrySkipElement(tag)) { result = null; return false; }
+                    if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                     continue;
                 }
                 if (!TryReadStringElem(ref r, out string? s)) { result = null; return false; }
@@ -1741,7 +2078,7 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
-            return !r.StructuralError && r.TryConsumeNilElementBody();
+            return !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() && r.TryConsumeNilElementBody();
         }
         if (r.StructuralError) { result = null; return false; }
         if (!ReadObjectDispatch(childPlan, ref r, out object? obj))
@@ -1756,6 +2093,11 @@ internal static partial class ReflectionFastRead
     private static bool TryReadNestedListElem<TItem>(FastReadProp p, FastReadPlan childPlan, ref FastXmlReader r, out List<TItem>? result)
         where TItem : class
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -1781,12 +2123,12 @@ internal static partial class ReflectionFastRead
             if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
             if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
-                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if (r.StructuralError || !r.TryConsumeNilElementBody()) { result = null; return false; }
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) { result = null; return false; }
                 list.Add(null!);
                 continue;
             }
@@ -1805,59 +2147,81 @@ internal static partial class ReflectionFastRead
     private static bool ReadTextPropFromPlanHelper(FastReadPlan plan, object obj, ref FastXmlReader r, ref ulong seenMask) =>
         ReadTextPropHelper(plan.TextProp!, obj, ref r, ref seenMask);
 
+    private static bool TryReadStringTextPropValue(ref FastXmlReader r, out string value)
+    {
+        if (r.IsSelfClosing)
+        {
+            value = string.Empty;
+            return !r.StructuralError;
+        }
+        value = r.ReadText();
+        return !r.StructuralError;
+    }
+
+    private static bool TryReadTextPropBoxedFromPlanHelper(FastReadPlan plan, ref FastXmlReader r, out object? value, ref ulong seenMask)
+    {
+        FastReadAttr tp = plan.TextProp!;
+        if (!TryReadTextPropValueBoxed(tp, ref r, out value))
+            return false;
+        seenMask |= 1UL << tp.PropIndex;
+        return true;
+    }
+
     private static bool ReadTextPropHelper(FastReadAttr tp, object obj, ref FastXmlReader r, ref ulong seenMask)
+    {
+        if (!TryReadTextPropValueBoxed(tp, ref r, out object? val))
+            return false;
+        tp.Setter!(obj, val);
+        seenMask |= 1UL << tp.PropIndex;
+        return true;
+    }
+
+    private static bool TryReadTextPropValueBoxed(FastReadAttr tp, ref FastXmlReader r, out object? value)
     {
         if (tp.Scalar == FastScalarKind.ByteArray)
         {
-            if (!r.TryReadBase64(out byte[] bytes)) return false;
-            tp.Setter(obj, bytes);
-            seenMask |= 1UL << tp.PropIndex;
+            if (!r.TryReadBase64(out byte[] bytes)) { value = null; return false; }
+            value = bytes;
             return true;
         }
         if (tp.Scalar == FastScalarKind.MemoryByte && !tp.IsNullableValueType)
         {
-            if (!r.TryReadMemoryByte(out Memory<byte> mem)) return false;
-            tp.Setter(obj, mem);
-            seenMask |= 1UL << tp.PropIndex;
+            if (!r.TryReadMemoryByte(out Memory<byte> mem)) { value = null; return false; }
+            value = mem;
             return true;
         }
         if (tp.Scalar == FastScalarKind.ReadOnlyMemoryByte && !tp.IsNullableValueType)
         {
-            if (!r.TryReadReadOnlyMemoryByte(out ReadOnlyMemory<byte> rom)) return false;
-            tp.Setter(obj, rom);
-            seenMask |= 1UL << tp.PropIndex;
+            if (!r.TryReadReadOnlyMemoryByte(out ReadOnlyMemory<byte> rom)) { value = null; return false; }
+            value = rom;
             return true;
         }
         if (r.IsSelfClosing)
         {
             if (tp.IsNullableValueType)
             {
-                tp.Setter(obj, null);
-                seenMask |= 1UL << tp.PropIndex;
+                value = null;
                 return true;
             }
-            if (!TryParseScalarText(tp.Scalar, tp.ActualType, string.Empty, out object? emptyParsed))
-                return false;
-            tp.Setter(obj, emptyParsed);
-            seenMask |= 1UL << tp.PropIndex;
-            return true;
+            return TryParseScalarText(tp.Scalar, tp.ActualType, string.Empty, out value);
         }
         string raw = r.ReadText();
-        if (r.StructuralError) return false;
+        if (r.StructuralError) { value = null; return false; }
         if (raw.Length == 0 && tp.IsNullableValueType)
         {
-            tp.Setter(obj, null);
-            seenMask |= 1UL << tp.PropIndex;
+            value = null;
             return true;
         }
-        if (!TryParseScalarText(tp.Scalar, tp.ActualType, raw, out object? parsed)) return false;
-        tp.Setter(obj, parsed);
-        seenMask |= 1UL << tp.PropIndex;
-        return true;
+        return TryParseScalarText(tp.Scalar, tp.ActualType, raw, out value);
     }
 
     private static bool TryReadStringListElem(FastReadProp p, ref FastXmlReader r, out List<string?>? result)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -1879,7 +2243,7 @@ internal static partial class ReflectionFastRead
             if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
             if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
-                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
             if (!TryReadStringElem(ref r, out string? s)) { result = null; return false; }
@@ -1948,6 +2312,7 @@ internal static partial class ReflectionFastRead
     private static bool TryReadUnwrappedNullableScalarItem<T>(ref FastXmlReader r, ref List<T?>? list)
         where T : struct
     {
+        if (r.HasDisallowedRoutineElementAttributes()) return false;
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || !r.TryConsumeNilElementBody()) return false;
@@ -1976,6 +2341,11 @@ internal static partial class ReflectionFastRead
 
     private static bool TryReadUriListElem(FastReadProp p, ref FastXmlReader r, out List<Uri?>? result)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -1997,7 +2367,7 @@ internal static partial class ReflectionFastRead
             if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
             if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
-                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
             if (!TryReadUriElem(ref r, out Uri? u)) { result = null; return false; }
@@ -2016,6 +2386,11 @@ internal static partial class ReflectionFastRead
 
     private static bool TryReadVersionListElem(FastReadProp p, ref FastXmlReader r, out List<Version?>? result)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -2037,7 +2412,7 @@ internal static partial class ReflectionFastRead
             if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
             if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
-                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
             if (!TryReadVersionElem(ref r, out Version? v)) { result = null; return false; }
@@ -2058,6 +2433,11 @@ internal static partial class ReflectionFastRead
     private static bool TryReadDataContractEnumListElem<T>(FastReadProp p, ref FastXmlReader r, out List<T>? result)
         where T : struct
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -2079,7 +2459,7 @@ internal static partial class ReflectionFastRead
             if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
             if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
-                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
             if (!TryReadDataContractEnumElem(ref r, out T item)) { result = null; return false; }
@@ -2100,6 +2480,11 @@ internal static partial class ReflectionFastRead
     private static bool TryReadNullableDataContractEnumListElem<T>(FastReadProp p, ref FastXmlReader r, out List<T?>? result)
         where T : struct
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -2121,7 +2506,7 @@ internal static partial class ReflectionFastRead
             if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
             if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
-                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
             if (!TryReadNullableDataContractEnumElem(ref r, out T? item)) { result = null; return false; }
@@ -2133,6 +2518,11 @@ internal static partial class ReflectionFastRead
 
     private static bool TryReadByteArrayArrayElem(FastReadProp p, ref FastXmlReader r, out byte[]?[]? result)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -2156,7 +2546,7 @@ internal static partial class ReflectionFastRead
                 if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
                 if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
                 {
-                    if (!r.TrySkipElement(tag)) { result = null; return false; }
+                    if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                     continue;
                 }
                 if (!TryReadByteArrayElem(ref r, out byte[]? b)) { result = null; return false; }
@@ -2173,6 +2563,11 @@ internal static partial class ReflectionFastRead
 
     private static bool TryReadByteArrayListElem(FastReadProp p, ref FastXmlReader r, out List<byte[]?>? result)
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -2194,7 +2589,7 @@ internal static partial class ReflectionFastRead
             if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
             if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
-                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
             if (!TryReadByteArrayElem(ref r, out byte[]? b)) { result = null; return false; }
@@ -2207,6 +2602,11 @@ internal static partial class ReflectionFastRead
     private static bool TryReadScalarArrayElem<T>(FastReadProp p, ref FastXmlReader r, out T[]? result)
         where T : struct
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -2230,7 +2630,7 @@ internal static partial class ReflectionFastRead
                 if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
                 if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
                 {
-                    if (!r.TrySkipElement(tag)) { result = null; return false; }
+                    if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                     continue;
                 }
                 if (!TryReadScalarValue(ref r, out T item)) { result = null; return false; }
@@ -2248,6 +2648,11 @@ internal static partial class ReflectionFastRead
     private static bool TryReadScalarListElem<T>(FastReadProp p, ref FastXmlReader r, out List<T>? result)
         where T : struct
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -2269,7 +2674,7 @@ internal static partial class ReflectionFastRead
             if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
             if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
-                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
             if (!TryReadScalarValue(ref r, out T item)) { result = null; return false; }
@@ -2282,6 +2687,11 @@ internal static partial class ReflectionFastRead
     private static bool TryReadNullableScalarArrayElem<T>(FastReadProp p, ref FastXmlReader r, out T?[]? result)
         where T : struct
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -2305,7 +2715,7 @@ internal static partial class ReflectionFastRead
                 if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
                 if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
                 {
-                    if (!r.TrySkipElement(tag)) { result = null; return false; }
+                    if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                     continue;
                 }
                 if (r.HasAttributes && r.IsNilElement())
@@ -2329,6 +2739,11 @@ internal static partial class ReflectionFastRead
     private static bool TryReadNullableScalarListElem<T>(FastReadProp p, ref FastXmlReader r, out List<T?>? result)
         where T : struct
     {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
         if (r.HasAttributes && r.IsNilElement())
         {
             result = null;
@@ -2350,7 +2765,7 @@ internal static partial class ReflectionFastRead
             if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
             if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
-                if (!r.TrySkipElement(tag)) { result = null; return false; }
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
             if (r.HasAttributes && r.IsNilElement())
@@ -2406,7 +2821,7 @@ internal static partial class ReflectionFastRead
     {
         if (r.HasAttributes && r.IsNilElement())
         {
-            if (r.StructuralError || !r.TryConsumeNilElementBody()) return false;
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
             (list ??= new List<TItem>()).Add(null!);
             return true;
         }
