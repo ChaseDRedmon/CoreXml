@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
@@ -101,6 +102,139 @@ internal static class ReflectionFastCommon
                 return false;
             }
         }
+        return true;
+    }
+
+    internal static bool IsPreserveDataContractIsReference(XmlSerializerOptions options) =>
+        ReferenceEquals(options.ReferenceHandler, XmlReferenceHandler.PreserveDataContractIsReference);
+
+    internal static bool AllowsNestedFastResolution(XmlTypeInfo? rootInfo, XmlSerializerOptions options, bool allowDataContractResolver) =>
+        rootInfo is null &&
+        (options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext ||
+         (allowDataContractResolver && options.TypeInfoResolver is DataContractXmlTypeInfoResolver));
+
+    [RequiresUnreferencedCode("Checking async enumerable collection shapes may inspect generic interfaces.")]
+    [RequiresDynamicCode("Checking collection shapes may construct generic types at runtime.")]
+    internal static bool IsEligibleFastObjectType(Type type, XmlSerializerOptions options) =>
+        type.IsClass &&
+        type != typeof(object) &&
+        !type.IsAbstract &&
+        !Scalar.IsSupported(type) &&
+        !typeof(IEnumerable).IsAssignableFrom(type) &&
+        !options.GetCollection(type).IsAsyncEnumerable;
+
+    [RequiresUnreferencedCode("Checking nested child types may inspect generic interfaces.")]
+    [RequiresDynamicCode("Checking nested child types may construct generic types at runtime.")]
+    internal static bool IsEligibleNestedObjectType(Type type, XmlSerializerOptions options) =>
+        type.IsClass &&
+        type != typeof(object) &&
+        !type.IsAbstract &&
+        !typeof(IEnumerable).IsAssignableFrom(type) &&
+        !options.GetCollection(type).IsAsyncEnumerable;
+
+    internal static bool IsEligibleFastTypeInfo(
+        XmlTypeInfo info,
+        Type type,
+        XmlSerializerOptions options,
+        XmlTypeInfo? converterLookupInfo,
+        bool checkSerializeHandler = false,
+        bool checkCallbacks = false) =>
+        info.PolymorphicBase is null &&
+        !info.IsUnion &&
+        (!checkSerializeHandler || info.SerializeHandler is null) &&
+        (!checkCallbacks || !info.HasCallbacks) &&
+        info.Converter is null &&
+        !info.HasOverflowMembers &&
+        !info.HasMemberConverters &&
+        !info.HasChoiceProperties &&
+        !info.HasMixedContent &&
+        options.FindConverter(type, converterLookupInfo) is null;
+
+    internal static bool CanUseFastWriteOptions(
+        XmlSerializerOptions options,
+        bool allowDataContractModes,
+        bool rejectNamespacePrefixes,
+        out bool hasDataContractDateTimeOffsetConverter)
+    {
+        hasDataContractDateTimeOffsetConverter = false;
+        if (options.IsXml11 ||
+            (rejectNamespacePrefixes && options.HasNamespacePrefixes) ||
+            options.IgnoreReferenceCycles ||
+            options.XopResolver is not null ||
+            options.UseCollectionPropertyNameAsItemName ||
+            options.RespectNullableAnnotations ||
+            options.DictionaryKeyPolicy is not null ||
+            options.DefaultIgnoreCondition is not (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault))
+        {
+            return false;
+        }
+
+        if (allowDataContractModes)
+        {
+            if (!AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter))
+                return false;
+            if (options.ReferenceHandler is not null && !IsPreserveDataContractIsReference(options))
+                return false;
+            return true;
+        }
+
+        return options.Converters.Count == 0 &&
+               options.ReferenceHandler is null &&
+               !options.UseXsiTypeDiscriminator;
+    }
+
+    internal static bool CanUseFastWritePlan(
+        ReflectionFastWrite.FastWritePlan plan,
+        XmlSerializerOptions options,
+        bool allowNested,
+        bool hasDataContractDateTimeOffsetConverter,
+        int extraDepth = 0)
+    {
+        if (plan.HasNestedChildren && !allowNested) return false;
+        if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
+        if (options.ReferenceHandler is not null && plan.HasIsReference) return false;
+        if (plan.HasExplicitNeverIgnoreCondition &&
+            (options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never))
+            return false;
+        if (options.MaxDepth < extraDepth + plan.RequiredMaxDepth) return false;
+        if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
+        return true;
+    }
+
+    internal static bool CanUseFastReadOptions(
+        XmlSerializerOptions options,
+        out bool hasDataContractDateTimeOffsetConverter)
+    {
+        hasDataContractDateTimeOffsetConverter = false;
+        if (options.IsXml11 ||
+            !AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter) ||
+            (options.PreservesReferences && !IsPreserveDataContractIsReference(options)) ||
+            options.XopResolver is not null ||
+            options.ApplyDefaultValuesOnRead ||
+            options.PropertyNameCaseInsensitive ||
+            options.UseCollectionPropertyNameAsItemName ||
+            options.RespectNullableAnnotations ||
+            options.RespectRequiredConstructorParameters ||
+            options.UnmappedMemberHandling != XmlUnmappedMemberHandling.Skip ||
+            options.MaxDepth != 64 ||
+            options.AllowDtd)
+        {
+            return false;
+        }
+        return true;
+    }
+
+    internal static bool CanUseFastReadPlan(
+        ReflectionFastRead.FastReadPlan plan,
+        XmlSerializerOptions options,
+        bool allowNested,
+        bool hasDataContractDateTimeOffsetConverter)
+    {
+        if (plan.HasNestedChildren && !allowNested) return false;
+        if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
+        if (options.PreservesReferences && plan.HasIsReference) return false;
+        if (options.MaxDepth < plan.RequiredMaxDepth) return false;
+        if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
         return true;
     }
 
