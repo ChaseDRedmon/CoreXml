@@ -108,9 +108,11 @@ public ref partial struct FastXmlReader
 
     internal string DecodeAttributeValue(scoped ReadOnlySpan<byte> raw)
     {
-        if (XmlByteScan.IndexOfAttributeSpecial(raw) < 0)
-            return TryDecodeValue(raw, out var decoded) ? decoded : "";
-        if (!IsValidXmlUtf8(raw) || !Utf8XmlPrimitives.TryDecodeAndUnescapeUtf8(raw, isAttribute: true, out string result))
+        if (raw.IsEmpty) return string.Empty;
+        int firstSpecial = raw.IndexOfAnyExcept(Utf8XmlPrimitives.SafeAttributeAscii);
+        if (firstSpecial < 0)
+            return Encoding.Latin1.GetString(raw);
+        if (!Utf8XmlPrimitives.TryDecodeAndUnescapeXmlUtf8(raw, firstSpecial, isAttribute: true, rejectCdataClose: false, out string result))
         {
             StructuralError = true;
             return "";
