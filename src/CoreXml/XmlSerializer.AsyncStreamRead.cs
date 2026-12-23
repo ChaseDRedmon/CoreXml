@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
+using System.Security.Cryptography;
 using CoreXml.Internal.Reader;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
@@ -168,14 +169,28 @@ public static partial class XmlSerializer
     {
         bool hasExplicitTypeInfo = rootInfo is not null;
         var (root, resolvedInfo) = PrepareStreamingRead(returnType, options, rootInfo, cancellationToken);
-        if (options.PreservesReferences || options.XopResolver is not null || resolvedInfo?.IsUnion == true || GraphContainsUnion(returnType, resolvedInfo, options, hasExplicitTypeInfo))
-            return await DeserializeUnionFromStreamAsync(xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, cancellationToken).ConfigureAwait(false);
         var source = xml is XmlUtf8TransportStream transport ? transport.Input : xml;
-        if (Internal.Platform.StreamCompat.IsDirectMemoryReadStream(source) &&
-            TryDeserializeDirectMemoryStream(source, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, hasExplicitTypeInfo, context, out object? fastValue))
+        bool requiresFullReader =
+            options.XopResolver is not null ||
+            resolvedInfo?.IsUnion == true ||
+            GraphContainsUnion(returnType, resolvedInfo, options, hasExplicitTypeInfo);
+        bool allowFastDataContractRead =
+            !requiresFullReader &&
+            Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
+
+        bool attemptedDirectFast = false;
+        if ((!options.PreservesReferences || allowFastDataContractRead) &&
+            !requiresFullReader &&
+            Internal.Platform.StreamCompat.IsDirectMemoryReadStream(source) &&
+            TryDeserializeDirectMemoryStream(source, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, hasExplicitTypeInfo, context, out object? fastValue, out attemptedDirectFast))
         {
             cancellationToken.ThrowIfCancellationRequested();
             return fastValue;
+        }
+        if (options.PreservesReferences || requiresFullReader)
+        {
+            return await DeserializeUnionFromStreamAsync(
+                xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, hasExplicitTypeInfo, context, allowFastDataContractRead && !attemptedDirectFast, cancellationToken).ConfigureAwait(false);
         }
         if (xml is XmlTranscodingReadStream { IsTransport: true } decoded && options.DefaultBufferSize == StreamReaderOptions.DefaultSize)
             return await DeserializeDecodedAsync(decoded, returnType, root, resolvedInfo, hasExplicitTypeInfo, options,
@@ -197,9 +212,10 @@ public static partial class XmlSerializer
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static bool TryDeserializeDirectMemoryStream(Stream xml, Type returnType, XmlSerializerOptions options,
-        XmlTypeInfo? explicitRootInfo, bool hasExplicitTypeInfo, XmlSerializerContext? context, out object? value)
+        XmlTypeInfo? explicitRootInfo, bool hasExplicitTypeInfo, XmlSerializerContext? context, out object? value, out bool attempted)
     {
         value = null;
+        attempted = false;
         if (!xml.CanRead || !xml.CanSeek)
             return false;
 
@@ -209,6 +225,7 @@ public static partial class XmlSerializer
             long rem = ms.Length - pos;
             if (pos >= 0 && rem is > 0 and <= int.MaxValue && rem <= options.MaxCharactersInDocument)
             {
+                attempted = true;
                 ReadOnlySpan<byte> span = seg.AsSpan((int)pos, (int)rem);
                 if (TryDeserializeContiguousUtf8Fast(span, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value))
                 {
@@ -231,8 +248,12 @@ public static partial class XmlSerializer
             try
             {
                 int read = xml.ReadAtLeast(stackBuf, len, throwOnEndOfStream: false);
-                if (read == len && TryDeserializeContiguousUtf8Fast(stackBuf, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value))
-                    return true;
+                if (read == len)
+                {
+                    attempted = true;
+                    if (TryDeserializeContiguousUtf8Fast(stackBuf, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value))
+                        return true;
+                }
                 xml.Position = startPos;
                 return false;
             }
@@ -247,8 +268,12 @@ public static partial class XmlSerializer
         try
         {
             int read = xml.ReadAtLeast(rented.AsSpan(0, len), len, throwOnEndOfStream: false);
-            if (read == len && TryDeserializeContiguousUtf8Fast(rented.AsSpan(0, len), returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value))
-                return true;
+            if (read == len)
+            {
+                attempted = true;
+                if (TryDeserializeContiguousUtf8Fast(rented.AsSpan(0, len), returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value))
+                    return true;
+            }
             xml.Position = startPos;
             return false;
         }
@@ -259,6 +284,61 @@ public static partial class XmlSerializer
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private const int PipeFastReadCoalesceMaxBytes = 64 * 1024;
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TryDeserializeCompletedPipeBufferFast(
+        in ReadOnlySequence<byte> buffer,
+        Type returnType,
+        XmlSerializerOptions options,
+        XmlTypeInfo? explicitRootInfo,
+        bool hasExplicitTypeInfo,
+        XmlSerializerContext? context,
+        out object? value,
+        out bool attempted)
+    {
+        value = null;
+        attempted = false;
+        long totalLength = buffer.Length;
+        if (totalLength <= 0 || totalLength > options.MaxCharactersInDocument)
+            return false;
+
+        if (buffer.IsSingleSegment)
+        {
+            attempted = true;
+            return TryDeserializeContiguousUtf8Fast(
+                buffer.FirstSpan, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value);
+        }
+
+        if (totalLength > PipeFastReadCoalesceMaxBytes)
+            return false;
+
+        attempted = true;
+        int len = (int)totalLength;
+        if (len <= 2048)
+        {
+            Span<byte> stackBuf = stackalloc byte[len];
+            buffer.CopyTo(stackBuf);
+            return TryDeserializeContiguousUtf8Fast(
+                stackBuf, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value);
+        }
+
+        byte[] rented = ArrayPool<byte>.Shared.Rent(len);
+        try
+        {
+            buffer.CopyTo(rented);
+            return TryDeserializeContiguousUtf8Fast(
+                rented.AsSpan(0, len), returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
             ArrayPool<byte>.Shared.Return(rented);
         }
     }
@@ -328,8 +408,18 @@ public static partial class XmlSerializer
     {
         bool hasExplicitTypeInfo = rootInfo is not null;
         var (root, resolvedInfo) = PrepareStreamingRead(returnType, options, rootInfo, cancellationToken);
-        if (options.PreservesReferences || options.XopResolver is not null || resolvedInfo?.IsUnion == true || GraphContainsUnion(returnType, resolvedInfo, options, hasExplicitTypeInfo))
-            return DeserializeUnionFromPipeAsync(utf8Xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, utf8Transport, cancellationToken);
+        bool requiresFullReader =
+            options.XopResolver is not null ||
+            resolvedInfo?.IsUnion == true ||
+            GraphContainsUnion(returnType, resolvedInfo, options, hasExplicitTypeInfo);
+        if (options.PreservesReferences || requiresFullReader)
+        {
+            bool allowFastDataContractRead =
+                !requiresFullReader &&
+                Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
+            return DeserializeUnionFromPipeAsync(
+                utf8Xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, hasExplicitTypeInfo, context, utf8Transport, allowFastDataContractRead, cancellationToken);
+        }
         return DeserializeFromPipeCoreAsync(utf8Xml, returnType, root, resolvedInfo, hasExplicitTypeInfo, options, context, cancellationToken,
             utf8Transport ? ByteDeclarationMode.Utf8Document : ByteDeclarationMode.None);
     }
@@ -448,25 +538,17 @@ public static partial class XmlSerializer
                         }
                     }
 
-                    // Contiguous single-segment fast path: when the entire UTF-8 payload arrives in one slab,
-                    // dispatch directly to zero-copy generated or reflection FastXmlReader with zero streaming state-machine overhead.
-                    if (!options.IsXml11 && !isTranscoded && result.IsCompleted && buffer.IsSingleSegment && !buffer.IsEmpty &&
-                        buffer.FirstSpan.Length <= options.MaxCharactersInDocument &&
-                        (buffer.FirstSpan.Length <= options.MaxCharactersFromEntities || buffer.FirstSpan.IndexOf((byte)'&') < 0))
+                    // Completed UTF-8 fast path: dispatch single-segment buffers zero-copy and coalesce
+                    // small completed multi-segment buffers (bounded by PipeFastReadCoalesceMaxBytes and quotas)
+                    // onto generated or reflection FastXmlReader before spinning up StreamingDeserializer.
+                    if (!options.IsXml11 && !isTranscoded && result.IsCompleted && !buffer.IsEmpty)
                     {
-                        bool fastHandled = false;
-                        object? fastValue = null;
+                        bool fastHandled;
+                        object? fastValue;
                         try
                         {
-                            if (context is not null && !hasExplicitTypeInfo)
-                            {
-                                fastHandled = context.TryDeserializeFast(returnType, buffer.FirstSpan, out fastValue);
-                            }
-                            if (!fastHandled)
-                            {
-                                fastHandled = Internal.ReflectionFastRead.TryDeserializeSpan(
-                                    buffer.FirstSpan, returnType, options, hasExplicitTypeInfo ? rootInfo : null, out fastValue);
-                            }
+                            fastHandled = TryDeserializeCompletedPipeBufferFast(
+                                in buffer, returnType, options, hasExplicitTypeInfo ? rootInfo : null, hasExplicitTypeInfo, context, out fastValue, out _);
                         }
                         catch
                         {
