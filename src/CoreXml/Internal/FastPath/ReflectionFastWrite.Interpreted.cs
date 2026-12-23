@@ -438,19 +438,8 @@ internal static partial class ReflectionFastWrite
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void WriteOpenTag(ref FastUtf8Buffer sb, FastWriteProp p, bool sameNs)
-    {
-        if (sameNs)
-        {
-            sb.WriteBytes(p.OpenTag);
-        }
-        else
-        {
-            sb.WriteBytes(p.OpenPrefix);
-            sb.WriteBytes(p.NsDecl);
-            sb.WriteByte((byte)'>');
-        }
-    }
+    private static void WriteOpenTag(ref FastUtf8Buffer sb, FastWriteProp p, bool sameNs) =>
+        sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
 
     private static void AppendLayout(ref FastUtf8Buffer sb, XmlSerializerOptions? options, int depth)
     {
@@ -481,6 +470,7 @@ internal static partial class ReflectionFastWrite
         FastScalarKind.DateTime => (DateTime)value == default,
         FastScalarKind.DateTimeOffset => (DateTimeOffset)value == default,
         FastScalarKind.TimeSpan => (TimeSpan)value == TimeSpan.Zero,
+        FastScalarKind.Enum => Scalar.IsDefault(value, value.GetType()),
         _ => false
     };
 
@@ -508,6 +498,7 @@ internal static partial class ReflectionFastWrite
             case FastScalarKind.DateTimeOffset: sb.WriteFormat((DateTimeOffset)value); break;
             case FastScalarKind.TimeSpan: sb.WriteFormat((TimeSpan)value); break;
             case FastScalarKind.ByteArray: sb.WriteBase64((byte[])value); break;
+            case FastScalarKind.Enum: Scalar.WriteFastEnumBoxedUtf8(ref sb, value.GetType(), value); break;
         }
     }
 }

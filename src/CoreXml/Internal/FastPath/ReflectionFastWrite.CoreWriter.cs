@@ -763,6 +763,7 @@ internal static partial class ReflectionFastWrite
 
     private static void WriteScalarListToCoreWriterHelper<T>(
         FastWriteProp p, object? listObj, CoreXmlWriter writer, bool ignoreNull)
+        where T : struct
     {
         if (listObj is null)
         {
@@ -780,6 +781,7 @@ internal static partial class ReflectionFastWrite
 
     private static void WriteScalarArrayToCoreWriterHelper<T>(
         FastWriteProp p, object? arrObj, CoreXmlWriter writer, bool ignoreNull)
+        where T : struct
     {
         if (arrObj is null)
         {
@@ -790,6 +792,7 @@ internal static partial class ReflectionFastWrite
     }
 
     private static void WriteScalarSpanToCoreWriter<T>(FastWriteProp p, ReadOnlySpan<T> span, CoreXmlWriter writer)
+        where T : struct
     {
         if (span.Length == 0)
         {
@@ -865,6 +868,7 @@ internal static partial class ReflectionFastWrite
     }
 
     private static void WriteScalarItemToCoreWriter<T>(CoreXmlWriter writer, string name, string ns, T value)
+        where T : struct
     {
         if (typeof(T) == typeof(int)) { CoreXmlFastHelper.WriteInt32Element(writer, name, ns, Unsafe.As<T, int>(ref value)); return; }
         if (typeof(T) == typeof(long)) { CoreXmlFastHelper.WriteInt64Element(writer, name, ns, Unsafe.As<T, long>(ref value)); return; }
@@ -915,6 +919,17 @@ internal static partial class ReflectionFastWrite
             else if (typeof(T) == typeof(TimeSpan))
             {
                 written = FastUtf8Buffer.FormatTimeSpan(utf8, Unsafe.As<T, TimeSpan>(ref value));
+            }
+            else if (typeof(T).IsEnum)
+            {
+                if (!Scalar.TryWriteFastEnumAsciiUtf8(value, utf8, out written))
+                {
+                    string formatted = Scalar.FormatEnum(typeof(T), value!);
+                    if (formatted.Length > 0)
+                        writer.WriteString(formatted);
+                    writer.WriteEndElement();
+                    return;
+                }
             }
             if (written > 0)
                 feWriter.WriteValidatedAscii(utf8[..written]);

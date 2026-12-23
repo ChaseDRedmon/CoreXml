@@ -190,6 +190,172 @@ internal static class Scalar
         return false;
     }
 
+    internal static bool TryIsFastPathEligibleEnum(Type enumType)
+    {
+        if (!enumType.IsEnum) return false;
+        try
+        {
+            return ContractFor(enumType).IsSimpleSafeFastPath;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static void WriteFastEnumUtf8<T>(ref Internal.FastUtf8Buffer sb, T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = ToEnumInt64(value, FastEnumCache<T>.UnderlyingCode);
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits && safeAscii[i] is { } utf8)
+            {
+                sb.WriteBytes(utf8);
+                return;
+            }
+        }
+        _ = FormatEnum(typeof(T), value);
+        ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+    }
+
+    internal static bool TryWriteFastEnumAsciiUtf8<T>(T value, Span<byte> destination, out int written) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = ToEnumInt64(value, FastEnumCache<T>.UnderlyingCode);
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits && safeAscii[i] is { } utf8 && utf8.Length <= destination.Length)
+            {
+                utf8.CopyTo(destination);
+                written = utf8.Length;
+                return true;
+            }
+        }
+        written = 0;
+        return false;
+    }
+
+    internal static void WriteFastEnumBoxedUtf8(ref Internal.FastUtf8Buffer sb, Type enumType, object value)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits && safeAscii[i] is { } utf8)
+            {
+                sb.WriteBytes(utf8);
+                return;
+            }
+        }
+        _ = FormatEnum(enumType, value);
+        ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+    }
+
+    internal static bool TryParseFastEnumUtf8<T>(ReadOnlySpan<byte> utf8, out T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null || contract.IsFlags)
+        {
+            value = default;
+            return false;
+        }
+        byte[][] utf8Names = contract.Utf8Names;
+        T[] typedValues = FastEnumCache<T>.TypedValues;
+        for (int i = 0; i < utf8Names.Length; i++)
+        {
+            if (utf8.SequenceEqual(utf8Names[i]))
+            {
+                value = typedValues[i];
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    internal static bool TryParseFastEnumText<T>(string text, out T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null || contract.IsFlags)
+        {
+            value = default;
+            return false;
+        }
+        string[] names = contract.Names;
+        T[] typedValues = FastEnumCache<T>.TypedValues;
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (string.Equals(text, names[i], StringComparison.Ordinal))
+            {
+                value = typedValues[i];
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    internal static bool TryParseEnumText(string text, Type enumType, [NotNullWhen(true)] out object? parsed)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null || contract.IsFlags)
+        {
+            parsed = null;
+            return false;
+        }
+        string[] names = contract.Names;
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (string.Equals(text, names[i], StringComparison.Ordinal))
+            {
+                parsed = contract.BoxedValues[i];
+                return true;
+            }
+        }
+        parsed = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long ToEnumInt64<T>(T value, TypeCode code) where T : struct => code switch
+    {
+        TypeCode.Int32 => Unsafe.As<T, int>(ref value),
+        TypeCode.Byte => Unsafe.As<T, byte>(ref value),
+        TypeCode.SByte => Unsafe.As<T, sbyte>(ref value),
+        TypeCode.Int16 => Unsafe.As<T, short>(ref value),
+        TypeCode.UInt16 => Unsafe.As<T, ushort>(ref value),
+        TypeCode.UInt32 => Unsafe.As<T, uint>(ref value),
+        TypeCode.Int64 => Unsafe.As<T, long>(ref value),
+        TypeCode.UInt64 => checked((long)Unsafe.As<T, ulong>(ref value)),
+        _ => Convert.ToInt64(value, CultureInfo.InvariantCulture)
+    };
+
+    private static class FastEnumCache<T> where T : struct
+    {
+        internal static readonly EnumContract Contract = ContractFor(typeof(T));
+        internal static readonly TypeCode UnderlyingCode = Type.GetTypeCode(typeof(T));
+        internal static readonly T[] TypedValues = BuildTypedValues(Contract);
+
+        private static T[] BuildTypedValues(EnumContract contract)
+        {
+            object[] boxed = contract.BoxedValues;
+            var typed = new T[boxed.Length];
+            for (int i = 0; i < boxed.Length; i++)
+                typed[i] = (T)boxed[i];
+            return typed;
+        }
+    }
+
     internal static bool TryParseEnumUtf8(ReadOnlySpan<byte> utf8, Type enumType, [NotNullWhen(true)] out object? parsed)
     {
         EnumContract contract = ContractFor(enumType);
@@ -374,6 +540,7 @@ internal static class Scalar
         public string WriteDisplay { get; }
         public string? OversizedMessage { get; }
         public object ZeroBox { get; }
+        public bool IsSimpleSafeFastPath { get; }
 
         [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070",
             Justification = "Source-generated XmlSerializerContext roots PublicFields for all reachable enum types via DynamicDependency; reflection entrypoints carry RequiresUnreferencedCode.")]
@@ -440,6 +607,19 @@ internal static class Scalar
             WriteDisplay = (enumType.FullName ?? enumType.Name).Replace('+', '.');
             OversizedMessage = oversized;
             ZeroBox = Enum.ToObject(enumType, 0);
+            bool simpleSafe = !isFlags && oversized is null && names.Count > 0;
+            if (simpleSafe)
+            {
+                for (int i = 0; i < safeAsciiUtf8Names.Count; i++)
+                {
+                    if (safeAsciiUtf8Names[i] is not { Length: > 0 and <= 64 })
+                    {
+                        simpleSafe = false;
+                        break;
+                    }
+                }
+            }
+            IsSimpleSafeFastPath = simpleSafe;
         }
 
         private static readonly SearchValues<byte> s_xmlSafeAscii = SearchValues.Create(
