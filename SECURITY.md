@@ -13,9 +13,9 @@
 - **Strict UTF-8 / UTF-16 validation** rejects malformed byte sequences, unpaired surrogates, NUL/C0 control bytes, and BOM/encoding mismatches.
 - **Hardened Cryptography & CoreWCF.Security defaults:** `CoreXml.Cryptography` and `CoreXml.CoreWCF.Security` permanently reject legacy SHA-1, MD5, AES-CBC, RSA-PKCS1-v1.5, external URIs, DTDs, and `ds:RetrievalMethod`, enforce `XmlSecurityLimits` and `CryptographicOperations.ZeroMemory` disposal, and run pre-dispatch SOAP 1.2 validation before CoreWCF operation execution.
 
-## Reporting a Vulnerability
+## Reporting an Incident
 
-Please **do not** open a public GitHub issue for suspected security vulnerabilities. Instead:
-1. Use GitHub Security Advisories (**Security -> Advisories -> Report a vulnerability**) on this repository, or contact the repository maintainer directly.
-2. Include a minimal reproduction XML payload/snippet, affected package and version, and expected vs. actual behavior.
-3. We aim to acknowledge reports within 72 hours and coordinate a fix before public disclosure.
+Please **do not** open a public GitHub issue. Report the incident using GitHub Security Advisories (**Security -> Advisories -> [Report a vulnerability](https://github.com/ChaseDRedmon/CoreXml/security/advisories/new)**) on this repository.
+
+- Include a minimal sanitized reproduction XML snippet, affected package and version, and expected vs. actual behavior.
+- **Do not** include any confidential or privileged information in your report or reproduction payload.
