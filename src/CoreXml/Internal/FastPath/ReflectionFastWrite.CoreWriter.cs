@@ -335,7 +335,7 @@ internal static partial class ReflectionFastWrite
         if (p.IsDerivedList(collectionObj))
         {
             if (!p.IsUnwrapped) writer.WriteStartElement(p.Name, p.NamespaceUri);
-            Type itemType = p.MemberType.GetGenericArguments()[0];
+            Type itemType = p.ItemType;
             Type itemActual = Nullable.GetUnderlyingType(itemType) ?? itemType;
             foreach (object? item in (IEnumerable)collectionObj)
             {
@@ -366,8 +366,7 @@ internal static partial class ReflectionFastWrite
 
         if (p.Kind == FastPropKind.ScalarList)
         {
-            Type itemActual = p.MemberType.GetGenericArguments()[0];
-            itemActual = Nullable.GetUnderlyingType(itemActual) ?? itemActual;
+            Type itemActual = Nullable.GetUnderlyingType(p.ItemType) ?? p.ItemType;
             for (int i = 0; i < listCount; i++)
             {
                 object? item = list[i];
@@ -421,12 +420,19 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             {
+                if (p.CollectionKind is not (FastCollectionKind.Array or FastCollectionKind.ExactList))
+                    return null;
                 if (p.Scalar is FastScalarKind.None or FastScalarKind.Uri or FastScalarKind.Version
                     or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.XmlHexBinary
                     or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.ExtendedNumeric)
                     return null;
             }
-            else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray))
+            else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
+            {
+                if (p.CollectionKind is not (FastCollectionKind.Array or FastCollectionKind.ExactList))
+                    return null;
+            }
+            else if (p.Kind != FastPropKind.NestedElement)
             {
                 return null;
             }

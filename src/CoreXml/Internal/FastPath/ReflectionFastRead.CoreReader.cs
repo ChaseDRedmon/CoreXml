@@ -191,8 +191,11 @@ internal static partial class ReflectionFastRead
                 if (CoreXmlFastHelper.IsNilElement(reader))
                 {
                     CoreXmlFastHelper.ConsumeNilElement(reader);
-                    if (matched.Kind == FastPropKind.ScalarElement && matched.MemberType.IsValueType && !matched.IsNullableValueType)
+                    if ((matched.Kind == FastPropKind.ScalarElement && matched.MemberType.IsValueType && !matched.IsNullableValueType) ||
+                        matched.CollectionKind == FastCollectionKind.ImmutableArray)
+                    {
                         CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
+                    }
                     matched.Setter!(instance, null);
                     continue;
                 }
@@ -228,7 +231,7 @@ internal static partial class ReflectionFastRead
                 }
                 else
                 {
-                    p.Setter!(instance, list);
+                    p.Setter!(instance, ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, list));
                 }
             }
         }
@@ -506,7 +509,7 @@ internal static partial class ReflectionFastRead
             list.CopyTo(arr, 0);
             return arr;
         }
-        return list;
+        return ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, list);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

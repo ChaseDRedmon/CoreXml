@@ -1,0 +1,693 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using CoreXml.Serialization;
+using CoreXml.Serialization.Metadata;
+
+namespace CoreXml.Internal;
+
+internal static partial class ReflectionFastRead
+{
+    internal delegate bool RootCollectionFastReader(FastReadProp prop, ref FastXmlReader r, out object? result);
+
+    internal sealed class FastRootReadEntry
+    {
+        internal readonly bool IsScalar;
+        internal readonly bool AllowNil;
+        internal readonly bool ValidForFourthEdition;
+        internal readonly int RequiredMaxDepth;
+        internal readonly bool HasDateTimeOffset;
+        internal readonly bool HasEnums;
+        internal readonly bool UseDataContractEnums;
+        internal readonly bool HasIsReference;
+        internal readonly FastReadProp Prop;
+        internal readonly RootCollectionFastReader? FastCollectionReader;
+
+        internal FastRootReadEntry(
+            bool isScalar,
+            bool allowNil,
+            bool valid4e,
+            int requiredMaxDepth,
+            bool hasDateTimeOffset,
+            bool hasEnums,
+            bool useDataContractEnums,
+            bool hasIsReference,
+            FastReadProp prop,
+            RootCollectionFastReader? fastCollectionReader)
+        {
+            IsScalar = isScalar;
+            AllowNil = allowNil;
+            ValidForFourthEdition = valid4e;
+            RequiredMaxDepth = requiredMaxDepth;
+            HasDateTimeOffset = hasDateTimeOffset;
+            HasEnums = hasEnums;
+            UseDataContractEnums = useDataContractEnums;
+            HasIsReference = hasIsReference;
+            Prop = prop;
+            FastCollectionReader = fastCollectionReader;
+        }
+    }
+
+    private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums), FastRootReadEntry?> s_rootScalarReadCache = new();
+    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<Type, object>> s_contextRootCollectionReadCache = new();
+    private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums), object> s_globalRootCollectionReadCache = new();
+    private static readonly ConcurrentDictionary<(FastCollectionKind Kind, Type ItemType), Func<object, object>> s_listWrapperCache = new();
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported or fallback reflection path.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Reflection fast-read entry points carry RequiresDynamicCode.")]
+    private static object ConvertListBuilderBoxed(FastCollectionKind kind, Type itemType, object listObj)
+    {
+        if (kind is FastCollectionKind.None or FastCollectionKind.ExactList or FastCollectionKind.ListInterface)
+            return listObj;
+
+        Func<object, object> converter = s_listWrapperCache.GetOrAdd((kind, itemType), static key =>
+        {
+            string methodName = key.Kind switch
+            {
+                FastCollectionKind.ObjectModelCollection => nameof(BoxWrapObjectModelCollection),
+                FastCollectionKind.HashSet => nameof(BoxWrapHashSet),
+                FastCollectionKind.ImmutableArray => nameof(BoxWrapImmutableArray),
+                _ => throw new InvalidOperationException(),
+            };
+            return typeof(ReflectionFastRead)
+                .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(key.ItemType)
+                .CreateDelegate<Func<object, object>>();
+        });
+        return converter(listObj);
+    }
+
+    [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "Bound directly as Func<object, object> delegate.")]
+    private static object BoxWrapObjectModelCollection<T>(object listObj) => new Collection<T>((List<T>)listObj);
+
+    [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "Bound directly as Func<object, object> delegate.")]
+    private static object BoxWrapHashSet<T>(object listObj) => new HashSet<T>((List<T>)listObj);
+
+    [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "Bound directly as Func<object, object> delegate.")]
+    private static object BoxWrapImmutableArray<T>(object listObj)
+    {
+        var list = (List<T>)listObj;
+        return ImmutableCollectionsMarshal.AsImmutableArray(list.Count == 0 ? [] : list.ToArray());
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TryDeserializeRootScalarOrCollectionSpan(
+        ReadOnlySpan<byte> utf8Xml,
+        Type returnType,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        out object? value)
+    {
+        value = null;
+        if (!TryGetEligibleRootReadEntry(returnType, options, rootInfo, requireCachedPlan: false, out FastRootReadEntry? entry))
+            return false;
+        return TryDeserializeSpanWithRootEntry(utf8Xml, entry!, options, out value);
+    }
+
+    private static bool TryDeserializeSpanWithRootEntry(
+        ReadOnlySpan<byte> utf8Xml,
+        FastRootReadEntry entry,
+        XmlSerializerOptions options,
+        out object? value)
+    {
+        value = null;
+        if (options.TypeDiscriminatorAttribute is not null && utf8Xml.IndexOf(":nil"u8) >= 0)
+            return false;
+        if (options.UseXsiTypeDiscriminator && ContainsPrefixedAttributeName(utf8Xml, ":type"u8))
+            return false;
+        if (options.PreservesReferences &&
+            (ContainsPrefixedAttributeName(utf8Xml, ":Id"u8) || ContainsPrefixedAttributeName(utf8Xml, ":Ref"u8)))
+            return false;
+        if (utf8Xml is [0xEF, 0xBB, 0xBF, ..])
+            utf8Xml = utf8Xml[3..];
+        utf8Xml = utf8Xml.TrimStart(" \t\r\n"u8);
+        if (utf8Xml.IsEmpty || utf8Xml[0] != (byte)'<')
+            return false;
+
+        var r = new FastXmlReader(
+            utf8Xml,
+            options.MaxDepth,
+            disallowUnmappedOptions: options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow);
+        ReadOnlySpan<byte> rawRootName = r.SkipRootOpenTag();
+        if (!r.TryResolveElementTag(rawRootName, out ReadOnlySpan<byte> rootName, out string? rootNs))
+            return false;
+
+        FastReadProp p = entry.Prop;
+        if (!rootName.SequenceEqual(p.NameUtf8) || !NamespaceEquals(rootNs, p.NamespaceUri))
+            return false;
+
+        if (r.HasDisallowedRoutineElementAttributes())
+            return false;
+
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (!entry.AllowNil || r.StructuralError || !r.TryConsumeNilElementBody() || !r.AtDocumentEnd())
+                return false;
+            value = null;
+            return true;
+        }
+        if (r.StructuralError)
+            return false;
+
+        object? parsed;
+        if (entry.IsScalar)
+        {
+            if (!TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out parsed))
+                return false;
+        }
+        else if (entry.FastCollectionReader is { } fastColReader)
+        {
+            if (!fastColReader(p, ref r, out parsed))
+                return false;
+        }
+        else if (p.Kind == FastPropKind.ScalarArray)
+        {
+            if (!TryReadScalarArrayBoxed(p, ref r, out parsed))
+                return false;
+        }
+        else if (p.Kind == FastPropKind.ScalarList)
+        {
+            if (!TryReadScalarListBoxed(p, ref r, out object? listObj))
+                return false;
+            parsed = ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, listObj!);
+        }
+        else if (p.Kind == FastPropKind.NestedArray)
+        {
+            if (!TryReadNestedArrayBoxed(p, ref r, out parsed))
+                return false;
+        }
+        else
+        {
+            if (!TryReadNestedListBoxed(p, ref r, out object? nlistObj))
+                return false;
+            parsed = ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, nlistObj!);
+        }
+
+        if (r.StructuralError || !r.AtDocumentEnd())
+            return false;
+
+        value = parsed;
+        return true;
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TryGetEligibleRootReadEntry(
+        Type returnType,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        bool requireCachedPlan,
+        out FastRootReadEntry? entry)
+    {
+        entry = null;
+        if (!ReflectionFastCommon.CanUseFastReadOptions(options, out bool hasDcDto, out bool hasDcEnum))
+            return false;
+
+        Type actualType = Nullable.GetUnderlyingType(returnType) ?? returnType;
+        FastScalarKind rootScalar = ReflectionFastCommon.GetScalarKind(actualType, hasDcEnum);
+        if (rootScalar != FastScalarKind.None)
+        {
+            if (hasDcDto && rootScalar == FastScalarKind.DateTimeOffset)
+                return false;
+
+            FastRootReadEntry? resolvedScalar;
+            if (rootInfo is null)
+            {
+                bool isDc = options.TypeInfoResolver is IDataContractMetadataProvider;
+                resolvedScalar = s_rootScalarReadCache.GetOrAdd(
+                    (returnType, isDc, hasDcEnum),
+                    _ => BuildRootScalarReadEntry(returnType, actualType, rootScalar, options, rootInfo: null, hasDcEnum));
+            }
+            else
+            {
+                resolvedScalar = BuildRootScalarReadEntry(returnType, actualType, rootScalar, options, rootInfo, hasDcEnum);
+            }
+
+            if (resolvedScalar is null)
+                return false;
+            if (options.XmlEdition == Xml10Edition.Fourth && !resolvedScalar.ValidForFourthEdition)
+                return false;
+            if (options.MaxDepth < resolvedScalar.RequiredMaxDepth)
+                return false;
+            entry = resolvedScalar;
+            return true;
+        }
+
+        if (Scalar.IsSupported(returnType) || Scalar.IsSupported(actualType))
+            return false;
+
+        if (!ReflectionFastCommon.TryClassifyCollectionType(returnType, out FastCollectionKind colKind, out Type elemType))
+            return false;
+
+        bool canCacheRootCol = rootInfo is null &&
+            options.PropertyNamingPolicy is null &&
+            !options.InferClosedTypePolymorphism &&
+            !options.PreserveInitOnlyPropertyDefaults;
+
+        FastRootReadEntry? resolvedCol;
+        if (canCacheRootCol && options.TypeInfoResolver is XmlSerializerContext ctx)
+        {
+            ConcurrentDictionary<Type, object> ctxCache = s_contextRootCollectionReadCache.GetOrCreateValue(ctx);
+            object cached = ctxCache.GetOrAdd(
+                returnType,
+                t => (object?)BuildRootCollectionReadEntry(t, colKind, elemType, options, rootInfo: null, requireCachedPlan: false, hasDcEnum) ?? s_ineligibleSentinel);
+            resolvedCol = ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootReadEntry)cached;
+        }
+        else if (canCacheRootCol && options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver)
+        {
+            bool isDc = options.TypeInfoResolver is IDataContractMetadataProvider;
+            object cached = s_globalRootCollectionReadCache.GetOrAdd(
+                (returnType, isDc, hasDcEnum),
+                _ => (object?)BuildRootCollectionReadEntry(returnType, colKind, elemType, options, rootInfo: null, requireCachedPlan: false, hasDcEnum) ?? s_ineligibleSentinel);
+            resolvedCol = ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootReadEntry)cached;
+        }
+        else
+        {
+            resolvedCol = BuildRootCollectionReadEntry(returnType, colKind, elemType, options, rootInfo, requireCachedPlan, hasDcEnum);
+        }
+
+        if (resolvedCol is null)
+            return false;
+        if (hasDcDto && resolvedCol.HasDateTimeOffset)
+            return false;
+        if (resolvedCol.HasEnums && resolvedCol.UseDataContractEnums != hasDcEnum)
+            return false;
+        if (options.PreservesReferences && resolvedCol.HasIsReference)
+            return false;
+        if (options.MaxDepth < resolvedCol.RequiredMaxDepth)
+            return false;
+        if (options.XmlEdition == Xml10Edition.Fourth && !resolvedCol.ValidForFourthEdition)
+            return false;
+
+        entry = resolvedCol;
+        return true;
+    }
+
+    private static FastRootReadEntry? BuildRootScalarReadEntry(
+        Type returnType,
+        Type actualType,
+        FastScalarKind scalarKind,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        bool useDcEnums)
+    {
+        if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
+                returnType, options, rootInfo, isWrite: false, out string rootName, out string rootNs, out bool valid4e))
+        {
+            return null;
+        }
+
+        bool isNullable = Nullable.GetUnderlyingType(returnType) is not null;
+        bool allowNil = !returnType.IsValueType || isNullable;
+        bool hasDto = scalarKind == FastScalarKind.DateTimeOffset;
+        bool hasEnums = scalarKind is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
+        var prop = new FastReadProp(
+            FastPropKind.ScalarElement,
+            scalarKind,
+            isNullable,
+            rootName,
+            rootNs,
+            setter: null,
+            autoProp: null,
+            clrField: null,
+            memberType: returnType,
+            itemType: returnType,
+            childPlan: null,
+            itemName: "Item",
+            itemNamespace: string.Empty,
+            propIndex: 0);
+
+        return new FastRootReadEntry(
+            isScalar: true,
+            allowNil: allowNil,
+            valid4e: valid4e,
+            requiredMaxDepth: 1,
+            hasDateTimeOffset: hasDto,
+            hasEnums: hasEnums,
+            useDataContractEnums: useDcEnums,
+            hasIsReference: false,
+            prop: prop,
+            fastCollectionReader: null);
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static FastRootReadEntry? BuildRootCollectionReadEntry(
+        Type returnType,
+        FastCollectionKind colKind,
+        Type elemType,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        bool requireCachedPlan,
+        bool useDcEnums)
+    {
+        if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
+                returnType, options, rootInfo, isWrite: false, out string rootName, out string rootNs, out bool valid4e))
+        {
+            return null;
+        }
+
+        string itemName = "Item";
+        string itemNs = string.Empty;
+        if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider &&
+            dcProvider.TryGetCollectionItemInfo(returnType, elemType, out string dcItemName, out string dcItemNs))
+        {
+            itemName = dcItemName;
+            itemNs = dcItemNs;
+        }
+
+        if (!ReflectionFastCommon.IsSafeName(itemName, out bool item4e) || !ReflectionFastCommon.IsSafeNamespace(itemNs))
+            return null;
+        valid4e &= item4e;
+
+        bool isArray = colKind == FastCollectionKind.Array;
+        bool allowNil = colKind != FastCollectionKind.ImmutableArray;
+        Type actualItem = Nullable.GetUnderlyingType(elemType) ?? elemType;
+        bool nullableItem = Nullable.GetUnderlyingType(elemType) is not null;
+        FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, useDcEnums);
+        if (itemScalar != FastScalarKind.None)
+        {
+            bool hasDto = itemScalar == FastScalarKind.DateTimeOffset;
+            bool hasEnums = itemScalar is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
+            var prop = new FastReadProp(
+                isArray ? FastPropKind.ScalarArray : FastPropKind.ScalarList,
+                itemScalar,
+                nullableItem,
+                rootName,
+                rootNs,
+                setter: null,
+                autoProp: null,
+                clrField: null,
+                memberType: returnType,
+                itemType: elemType,
+                childPlan: null,
+                itemName: itemName,
+                itemNamespace: itemNs,
+                propIndex: 0,
+                collectionKind: colKind);
+
+            RootCollectionFastReader? fastReader = RuntimeFeature.IsDynamicCodeSupported
+                ? TryBindScalarRootCollectionReader(colKind, itemScalar, elemType, actualItem, nullableItem)
+                : null;
+
+            return new FastRootReadEntry(
+                isScalar: false,
+                allowNil: allowNil,
+                valid4e: valid4e,
+                requiredMaxDepth: 2,
+                hasDateTimeOffset: hasDto,
+                hasEnums: hasEnums,
+                useDataContractEnums: useDcEnums,
+                hasIsReference: false,
+                prop: prop,
+                fastCollectionReader: fastReader);
+        }
+
+        if (Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem))
+            return null;
+
+        bool allowNested = rootInfo is null
+            ? ReflectionFastCommon.AllowsNestedFastResolution(rootInfo: null, options, allowDataContractResolver: true)
+            : options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext;
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
+            return null;
+
+        XmlTypeInfo? childInfo;
+        if (requireCachedPlan)
+        {
+            if (!options.TryGetCachedTypeInfo(elemType, out childInfo))
+                return null;
+        }
+        else
+        {
+            childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options)
+                ?? options.GetTypeInfoCore(elemType);
+        }
+        if (childInfo is null)
+            return null;
+
+        FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums);
+        if (cp is null || cp.IsParameterized)
+            return null;
+
+        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
+            TryEnsureCompiledReader(cp);
+
+        valid4e &= cp.ValidForFourthEdition;
+        var nestedProp = new FastReadProp(
+            isArray ? FastPropKind.NestedArray : FastPropKind.NestedList,
+            FastScalarKind.None,
+            isNullable: false,
+            rootName,
+            rootNs,
+            setter: null,
+            autoProp: null,
+            clrField: null,
+            memberType: returnType,
+            itemType: elemType,
+            childPlan: cp,
+            itemName: itemName,
+            itemNamespace: itemNs,
+            propIndex: 0,
+            collectionKind: colKind);
+
+        RootCollectionFastReader? nestedFastReader = RuntimeFeature.IsDynamicCodeSupported
+            ? BindNestedRootCollectionReader(colKind, elemType)
+            : null;
+
+        return new FastRootReadEntry(
+            isScalar: false,
+            allowNil: allowNil,
+            valid4e: valid4e,
+            requiredMaxDepth: 1 + cp.RequiredMaxDepth,
+            hasDateTimeOffset: cp.HasDateTimeOffset,
+            hasEnums: cp.HasEnums,
+            useDataContractEnums: useDcEnums,
+            hasIsReference: cp.HasIsReference,
+            prop: nestedProp,
+            fastCollectionReader: nestedFastReader);
+    }
+
+    [RequiresDynamicCode("Binds closed generic root scalar collection reader.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "actualItem is verified as a value type before closing struct-constrained root readers.")]
+    private static RootCollectionFastReader? TryBindScalarRootCollectionReader(
+        FastCollectionKind colKind,
+        FastScalarKind itemScalar,
+        Type elemType,
+        Type actualItem,
+        bool nullableItem)
+    {
+        if (itemScalar == FastScalarKind.String)
+        {
+            return colKind == FastCollectionKind.Array
+                ? static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+                {
+                    bool ok = TryReadStringArrayElem(p, ref r, out string?[]? arr);
+                    res = arr;
+                    return ok;
+                }
+                : static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+                {
+                    if (!TryReadStringListElem(p, ref r, out List<string?>? list) || list is null)
+                    {
+                        res = null;
+                        return false;
+                    }
+                    res = FinalizeTypedListRoot(p.CollectionKind, list);
+                    return true;
+                };
+        }
+        if (itemScalar == FastScalarKind.ByteArray)
+        {
+            return colKind == FastCollectionKind.Array
+                ? static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+                {
+                    bool ok = TryReadByteArrayArrayElem(p, ref r, out byte[]?[]? arr);
+                    res = arr;
+                    return ok;
+                }
+                : static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+                {
+                    if (!TryReadByteArrayListElem(p, ref r, out List<byte[]?>? list) || list is null)
+                    {
+                        res = null;
+                        return false;
+                    }
+                    res = FinalizeTypedListRoot(p.CollectionKind, list);
+                    return true;
+                };
+        }
+        if (itemScalar == FastScalarKind.Uri)
+        {
+            return colKind == FastCollectionKind.Array
+                ? static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+                {
+                    bool ok = TryReadUriArrayElem(p, ref r, out Uri?[]? arr);
+                    res = arr;
+                    return ok;
+                }
+                : static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+                {
+                    if (!TryReadUriListElem(p, ref r, out List<Uri?>? list) || list is null)
+                    {
+                        res = null;
+                        return false;
+                    }
+                    res = FinalizeTypedListRoot(p.CollectionKind, list);
+                    return true;
+                };
+        }
+        if (itemScalar == FastScalarKind.Version)
+        {
+            return colKind == FastCollectionKind.Array
+                ? static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+                {
+                    bool ok = TryReadVersionArrayElem(p, ref r, out Version?[]? arr);
+                    res = arr;
+                    return ok;
+                }
+                : static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+                {
+                    if (!TryReadVersionListElem(p, ref r, out List<Version?>? list) || list is null)
+                    {
+                        res = null;
+                        return false;
+                    }
+                    res = FinalizeTypedListRoot(p.CollectionKind, list);
+                    return true;
+                };
+        }
+
+        if (!actualItem.IsValueType)
+            return null;
+
+        bool isDcEnum = itemScalar == FastScalarKind.DataContractEnum;
+        string methodName = nullableItem
+            ? colKind == FastCollectionKind.Array
+                ? (isDcEnum ? nameof(ReadRootNullableDataContractEnumArray) : nameof(ReadRootNullableScalarArray))
+                : (isDcEnum ? nameof(ReadRootNullableDataContractEnumList) : nameof(ReadRootNullableScalarList))
+            : colKind == FastCollectionKind.Array
+                ? (isDcEnum ? nameof(ReadRootDataContractEnumArray) : nameof(ReadRootScalarArray))
+                : (isDcEnum ? nameof(ReadRootDataContractEnumList) : nameof(ReadRootScalarList));
+
+        return typeof(ReflectionFastRead)
+            .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(actualItem)
+            .CreateDelegate<RootCollectionFastReader>();
+    }
+
+    [RequiresDynamicCode("Binds closed generic root nested collection reader.")]
+    private static RootCollectionFastReader BindNestedRootCollectionReader(FastCollectionKind colKind, Type elemType)
+    {
+        string methodName = colKind == FastCollectionKind.Array
+            ? nameof(ReadRootNestedArray)
+            : nameof(ReadRootNestedList);
+        return typeof(ReflectionFastRead)
+            .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(elemType)
+            .CreateDelegate<RootCollectionFastReader>();
+    }
+
+    private static object FinalizeTypedListRoot<T>(FastCollectionKind kind, List<T> list) => kind switch
+    {
+        FastCollectionKind.ObjectModelCollection => new Collection<T>(list),
+        FastCollectionKind.HashSet => new HashSet<T>(list),
+        FastCollectionKind.ImmutableArray => ImmutableCollectionsMarshal.AsImmutableArray(list.Count == 0 ? [] : list.ToArray()),
+        _ => list,
+    };
+
+    private static bool ReadRootScalarArray<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : struct
+    {
+        bool ok = TryReadScalarArrayElem<T>(p, ref r, out T[]? arr);
+        res = arr;
+        return ok;
+    }
+
+    private static bool ReadRootDataContractEnumArray<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : struct
+    {
+        bool ok = TryReadDataContractEnumArrayElem<T>(p, ref r, out T[]? arr);
+        res = arr;
+        return ok;
+    }
+
+    private static bool ReadRootNullableScalarArray<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : struct
+    {
+        bool ok = TryReadNullableScalarArrayElem<T>(p, ref r, out T?[]? arr);
+        res = arr;
+        return ok;
+    }
+
+    private static bool ReadRootNullableDataContractEnumArray<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : struct
+    {
+        bool ok = TryReadNullableDataContractEnumArrayElem<T>(p, ref r, out T?[]? arr);
+        res = arr;
+        return ok;
+    }
+
+    private static bool ReadRootScalarList<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : struct
+    {
+        if (!TryReadScalarListElem<T>(p, ref r, out List<T>? list) || list is null)
+        {
+            res = null;
+            return false;
+        }
+        res = FinalizeTypedListRoot(p.CollectionKind, list);
+        return true;
+    }
+
+    private static bool ReadRootDataContractEnumList<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : struct
+    {
+        if (!TryReadDataContractEnumListElem<T>(p, ref r, out List<T>? list) || list is null)
+        {
+            res = null;
+            return false;
+        }
+        res = FinalizeTypedListRoot(p.CollectionKind, list);
+        return true;
+    }
+
+    private static bool ReadRootNullableScalarList<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : struct
+    {
+        if (!TryReadNullableScalarListElem<T>(p, ref r, out List<T?>? list) || list is null)
+        {
+            res = null;
+            return false;
+        }
+        res = FinalizeTypedListRoot(p.CollectionKind, list);
+        return true;
+    }
+
+    private static bool ReadRootNullableDataContractEnumList<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : struct
+    {
+        if (!TryReadNullableDataContractEnumListElem<T>(p, ref r, out List<T?>? list) || list is null)
+        {
+            res = null;
+            return false;
+        }
+        res = FinalizeTypedListRoot(p.CollectionKind, list);
+        return true;
+    }
+
+    private static bool ReadRootNestedArray<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : class
+    {
+        bool ok = TryReadNestedArrayElem<TItem>(p, p.ChildPlan!, ref r, out TItem[]? arr);
+        res = arr;
+        return ok;
+    }
+
+    private static bool ReadRootNestedList<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : class
+    {
+        if (!TryReadNestedListElem<TItem>(p, p.ChildPlan!, ref r, out List<TItem>? list) || list is null)
+        {
+            res = null;
+            return false;
+        }
+        res = FinalizeTypedListRoot(p.CollectionKind, list);
+        return true;
+    }
+}

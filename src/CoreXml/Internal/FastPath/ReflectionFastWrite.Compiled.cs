@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Emit;
@@ -66,6 +68,20 @@ internal static partial class ReflectionFastWrite
     private static readonly MethodInfo s_writeNestedElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNestedListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNestedArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStringSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStringImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeByteArraySeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteArraySequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeByteArrayImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteArrayImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeUriSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteUriSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeUriImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteUriImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeVersionSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteVersionSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeVersionImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteVersionImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeScalarSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteScalarSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeScalarImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteScalarImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNullableScalarSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNullableScalarImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly FieldInfo s_literalsField = typeof(FastWritePlan).GetField(nameof(FastWritePlan.Literals), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_elementsField = typeof(FastWritePlan).GetField(nameof(FastWritePlan.Elements), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_childPlansField = typeof(FastWritePlan).GetField(nameof(FastWritePlan.ChildPlans), BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -206,37 +222,41 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             {
+                bool isImm = p.CollectionKind == FastCollectionKind.ImmutableArray;
+                bool isSeq = p.CollectionKind is FastCollectionKind.ListInterface or FastCollectionKind.ObjectModelCollection or FastCollectionKind.HashSet;
                 MethodInfo helper;
                 if (p.Scalar == FastScalarKind.String)
                 {
-                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeStringArrayElem : s_writeStringListElem;
+                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeStringArrayElem : isImm ? s_writeStringImmElem : isSeq ? s_writeStringSeqElem : s_writeStringListElem;
                 }
                 else if (p.Scalar == FastScalarKind.ByteArray)
                 {
-                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeByteArrayArrayElem : s_writeByteArrayListElem;
+                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeByteArrayArrayElem : isImm ? s_writeByteArrayImmElem : isSeq ? s_writeByteArraySeqElem : s_writeByteArrayListElem;
                 }
                 else if (p.Scalar == FastScalarKind.Uri)
                 {
-                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeUriArrayElem : s_writeUriListElem;
+                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeUriArrayElem : isImm ? s_writeUriImmElem : isSeq ? s_writeUriSeqElem : s_writeUriListElem;
                 }
                 else if (p.Scalar == FastScalarKind.Version)
                 {
-                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeVersionArrayElem : s_writeVersionListElem;
+                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeVersionArrayElem : isImm ? s_writeVersionImmElem : isSeq ? s_writeVersionSeqElem : s_writeVersionListElem;
                 }
                 else
                 {
-                    Type elemType = p.Kind == FastPropKind.ScalarArray
-                        ? p.MemberType.GetElementType()!
-                        : p.MemberType.GetGenericArguments()[0];
+                    Type elemType = p.ItemType;
                     if (p.IsNullableValueType)
                     {
                         Type underlying = Nullable.GetUnderlyingType(elemType)!;
-                        helper = (p.Kind == FastPropKind.ScalarArray ? s_writeNullableScalarArrayElem : s_writeNullableScalarListElem)
+                        helper = (p.Kind == FastPropKind.ScalarArray
+                            ? s_writeNullableScalarArrayElem
+                            : isImm ? s_writeNullableScalarImmElem : isSeq ? s_writeNullableScalarSeqElem : s_writeNullableScalarListElem)
                             .MakeGenericMethod(underlying);
                     }
                     else
                     {
-                        helper = (p.Kind == FastPropKind.ScalarArray ? s_writeScalarArrayElem : s_writeScalarListElem)
+                        helper = (p.Kind == FastPropKind.ScalarArray
+                            ? s_writeScalarArrayElem
+                            : isImm ? s_writeScalarImmElem : isSeq ? s_writeScalarSeqElem : s_writeScalarListElem)
                             .MakeGenericMethod(elemType);
                     }
                 }
@@ -269,7 +289,11 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
             {
-                MethodInfo genericHelper = (p.Kind == FastPropKind.NestedList ? s_writeNestedListElem : s_writeNestedArrayElem)
+                bool isImm = p.CollectionKind == FastCollectionKind.ImmutableArray;
+                bool isSeq = p.CollectionKind is FastCollectionKind.ListInterface or FastCollectionKind.ObjectModelCollection or FastCollectionKind.HashSet;
+                MethodInfo genericHelper = (p.Kind == FastPropKind.NestedArray
+                    ? s_writeNestedArrayElem
+                    : isImm ? s_writeNestedImmElem : isSeq ? s_writeNestedSeqElem : s_writeNestedListElem)
                     .MakeGenericMethod(p.ChildPlan!.Type);
                 il.Emit(OpCodes.Ldarg_2); // ref sb
                 EmitLoadPropMember(il, typedLocal, p);
@@ -1389,5 +1413,303 @@ internal static partial class ReflectionFastWrite
             }
         }
         if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+    }
+
+    private static void WriteStringImmutableArrayElementHelper(ref FastUtf8Buffer sb, ImmutableArray<string?> imm, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (imm.IsDefault)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            _ = imm.GetEnumerator();
+            return;
+        }
+        if (imm.IsEmpty)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteStringItemsSpan(ref sb, imm.AsSpan(), p, parentNs, sameNs);
+    }
+
+    private static void WriteStringSequenceElementHelper(ref FastUtf8Buffer sb, IEnumerable<string?>? seq, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        if (seq is string?[] arr) { WriteStringArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
+        if (seq is List<string?> list && list.GetType() == typeof(List<string?>)) { WriteStringListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (seq is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        WriteCollectionProperty(p, seq, ref sb, parentNs, 0, null, false, ignoreNull, false);
+    }
+
+    private static void WriteByteArrayImmutableArrayElementHelper(ref FastUtf8Buffer sb, ImmutableArray<byte[]?> imm, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (imm.IsDefault)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            _ = imm.GetEnumerator();
+            return;
+        }
+        if (imm.IsEmpty)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteByteArrayItemsSpan(ref sb, imm.AsSpan(), p, parentNs, sameNs);
+    }
+
+    private static void WriteByteArraySequenceElementHelper(ref FastUtf8Buffer sb, IEnumerable<byte[]?>? seq, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        if (seq is byte[]?[] arr) { WriteByteArrayArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
+        if (seq is List<byte[]?> list && list.GetType() == typeof(List<byte[]?>)) { WriteByteArrayListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (seq is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        WriteCollectionProperty(p, seq, ref sb, parentNs, 0, null, false, ignoreNull, false);
+    }
+
+    private static void WriteUriImmutableArrayElementHelper(ref FastUtf8Buffer sb, ImmutableArray<Uri?> imm, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (imm.IsDefault)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            _ = imm.GetEnumerator();
+            return;
+        }
+        if (imm.IsEmpty)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteUriItemsSpan(ref sb, imm.AsSpan(), p, parentNs, sameNs);
+    }
+
+    private static void WriteUriSequenceElementHelper(ref FastUtf8Buffer sb, IEnumerable<Uri?>? seq, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        if (seq is Uri?[] arr) { WriteUriArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
+        if (seq is List<Uri?> list && list.GetType() == typeof(List<Uri?>)) { WriteUriListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (seq is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        WriteCollectionProperty(p, seq, ref sb, parentNs, 0, null, false, ignoreNull, false);
+    }
+
+    private static void WriteVersionImmutableArrayElementHelper(ref FastUtf8Buffer sb, ImmutableArray<Version?> imm, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (imm.IsDefault)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            _ = imm.GetEnumerator();
+            return;
+        }
+        if (imm.IsEmpty)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteVersionItemsSpan(ref sb, imm.AsSpan(), p, parentNs, sameNs);
+    }
+
+    private static void WriteVersionSequenceElementHelper(ref FastUtf8Buffer sb, IEnumerable<Version?>? seq, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        if (seq is Version?[] arr) { WriteVersionArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
+        if (seq is List<Version?> list && list.GetType() == typeof(List<Version?>)) { WriteVersionListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (seq is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        WriteCollectionProperty(p, seq, ref sb, parentNs, 0, null, false, ignoreNull, false);
+    }
+
+    private static void WriteScalarImmutableArrayElementHelper<T>(ref FastUtf8Buffer sb, ImmutableArray<T> imm, FastWriteProp p, string parentNs, bool ignoreNull)
+        where T : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (imm.IsDefault)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            _ = imm.GetEnumerator();
+            return;
+        }
+        if (imm.IsEmpty)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteScalarItemsSpan<T>(ref sb, imm.AsSpan(), p, parentNs, sameNs);
+    }
+
+    private static void WriteScalarSequenceElementHelper<T>(ref FastUtf8Buffer sb, IEnumerable<T>? seq, FastWriteProp p, string parentNs, bool ignoreNull)
+        where T : struct
+    {
+        if (seq is T[] arr) { WriteScalarArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
+        if (seq is List<T> list && list.GetType() == typeof(List<T>)) { WriteScalarListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        if (seq is ImmutableArray<T> imm) { WriteScalarImmutableArrayElementHelper(ref sb, imm, p, parentNs, ignoreNull); return; }
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (seq is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+        byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
+        byte[] itemClose = p.ItemCloseTag;
+        bool useDcEnum = p.Scalar == FastScalarKind.DataContractEnum;
+        bool mayBeEmpty = ReflectionFastCommon.IsVariableLengthScalar(p.Scalar);
+
+        if (seq is HashSet<T> hs && hs.GetType() == typeof(HashSet<T>))
+        {
+            if (hs.Count == 0)
+            {
+                if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+                return;
+            }
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            foreach (T item in hs)
+                WriteSingleScalarSeqItem(ref sb, item, itemOpen, itemEmpty, itemClose, useDcEnum, mayBeEmpty);
+            if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+            return;
+        }
+
+        if (seq is Collection<T> col && col.GetType() == typeof(Collection<T>))
+        {
+            int count = col.Count;
+            if (count == 0)
+            {
+                if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+                return;
+            }
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            for (int i = 0; i < count; i++)
+                WriteSingleScalarSeqItem(ref sb, col[i], itemOpen, itemEmpty, itemClose, useDcEnum, mayBeEmpty);
+            if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+            return;
+        }
+
+        bool any = false;
+        foreach (T item in seq)
+        {
+            if (!any && !p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            any = true;
+            WriteSingleScalarSeqItem(ref sb, item, itemOpen, itemEmpty, itemClose, useDcEnum, mayBeEmpty);
+        }
+        if (!p.IsUnwrapped)
+            sb.WriteBytes(any ? p.CloseTag : sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteSingleScalarSeqItem<T>(
+        ref FastUtf8Buffer sb, T item, byte[] itemOpen, byte[] itemEmpty, byte[] itemClose, bool useDcEnum, bool mayBeEmpty)
+        where T : struct
+    {
+        if (!mayBeEmpty)
+        {
+            sb.WriteBytes(itemOpen);
+            WriteScalarValue(ref sb, item);
+            sb.WriteBytes(itemClose);
+        }
+        else
+        {
+            int before = sb.Length;
+            sb.WriteBytes(itemOpen);
+            int bodyPos = sb.Length;
+            if (useDcEnum) DataContractFastEnum.WriteUtf8(ref sb, item);
+            else WriteScalarValue(ref sb, item);
+            if (sb.Length > bodyPos) sb.WriteBytes(itemClose);
+            else { sb.Length = before; sb.WriteBytes(itemEmpty); }
+        }
+    }
+
+    private static void WriteNullableScalarImmutableArrayElementHelper<T>(ref FastUtf8Buffer sb, ImmutableArray<T?> imm, FastWriteProp p, string parentNs, bool ignoreNull)
+        where T : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (imm.IsDefault)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            _ = imm.GetEnumerator();
+            return;
+        }
+        if (imm.IsEmpty)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteNullableScalarItemsSpan<T>(ref sb, imm.AsSpan(), p, parentNs, sameNs);
+    }
+
+    private static void WriteNullableScalarSequenceElementHelper<T>(ref FastUtf8Buffer sb, IEnumerable<T?>? seq, FastWriteProp p, string parentNs, bool ignoreNull)
+        where T : struct
+    {
+        if (seq is T?[] arr) { WriteNullableScalarArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
+        if (seq is List<T?> list && list.GetType() == typeof(List<T?>)) { WriteNullableScalarListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        if (seq is ImmutableArray<T?> imm) { WriteNullableScalarImmutableArrayElementHelper(ref sb, imm, p, parentNs, ignoreNull); return; }
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (seq is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        WriteCollectionProperty(p, seq, ref sb, parentNs, 0, null, false, ignoreNull, false);
+    }
+
+    private static void WriteNestedImmutableArrayElementHelper<TItem>(ref FastUtf8Buffer sb, ImmutableArray<TItem?> imm, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault) where TItem : class
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (imm.IsDefault)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            _ = imm.GetEnumerator();
+            return;
+        }
+        if (imm.IsEmpty)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteNestedItemsSpan(ref sb, imm.AsSpan(), p, childPlan, parentNs, sameNs, ignoreNull, ignoreDefault);
+    }
+
+    private static void WriteNestedSequenceElementHelper<TItem>(ref FastUtf8Buffer sb, IEnumerable<TItem?>? seq, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault) where TItem : class
+    {
+        if (seq is TItem?[] arr) { WriteNestedArrayElementHelper(ref sb, arr, p, childPlan, parentNs, ignoreNull, ignoreDefault); return; }
+        if (seq is List<TItem?> list && list.GetType() == typeof(List<TItem?>))
+        {
+            if (list.Count == 0)
+            {
+                bool sameNsEmpty = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                if (!p.IsUnwrapped) sb.WriteBytes(sameNsEmpty ? p.EmptyTag : p.EmptyWithNsTag);
+                return;
+            }
+            bool sameNsList = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+            WriteNestedItemsSpan(ref sb, CollectionsMarshal.AsSpan(list), p, childPlan, parentNs, sameNsList, ignoreNull, ignoreDefault);
+            return;
+        }
+        if (seq is ImmutableArray<TItem?> imm) { WriteNestedImmutableArrayElementHelper(ref sb, imm, p, childPlan, parentNs, ignoreNull, ignoreDefault); return; }
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (seq is null)
+        {
+            if (!p.IsUnwrapped && !p.EffectiveIgnoreNull(ignoreNull)) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        WriteCollectionProperty(p, seq, ref sb, parentNs, 0, null, false, ignoreNull, ignoreDefault);
     }
 }

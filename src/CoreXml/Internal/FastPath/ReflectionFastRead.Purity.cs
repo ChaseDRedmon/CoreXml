@@ -504,9 +504,15 @@ internal static partial class ReflectionFastRead
                         FieldInfo? field = ResolveFieldSafe(module, token, typeArgs);
                         if (field is null || !field.IsInitOnly) return false;
                         Type? dt = field.DeclaringType;
-                        if (dt is null || (dt != typeof(string) && !IsPureValueOrScalarType(dt)))
-                            return false;
-                        break;
+                        if (dt is null) return false;
+                        if (dt == typeof(string) || IsPureValueOrScalarType(dt)) break;
+                        if (dt.IsGenericType &&
+                            dt.GetGenericTypeDefinition() == typeof(System.Collections.Immutable.ImmutableArray<>) &&
+                            string.Equals(field.Name, "Empty", StringComparison.Ordinal))
+                        {
+                            break;
+                        }
+                        return false;
                     }
 
                     case 0x28: // call
@@ -530,6 +536,17 @@ internal static partial class ReflectionFastRead
                         }
                         if (target.DeclaringType == typeof(Array) && string.Equals(target.Name, nameof(Array.Empty), StringComparison.Ordinal))
                             break;
+                        if (target.DeclaringType == typeof(System.Collections.Immutable.ImmutableArray) &&
+                            string.Equals(target.Name, nameof(System.Collections.Immutable.ImmutableArray.Create), StringComparison.Ordinal) &&
+                            target.GetParameters().Length == 0)
+                        {
+                            break;
+                        }
+                        if (target.DeclaringType == typeof(System.Runtime.InteropServices.ImmutableCollectionsMarshal) &&
+                            string.Equals(target.Name, nameof(System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray), StringComparison.Ordinal))
+                        {
+                            break;
+                        }
                         if (target.DeclaringType is { IsGenericType: true } gdt &&
                             (gdt.GetGenericTypeDefinition() == typeof(Memory<>) || gdt.GetGenericTypeDefinition() == typeof(ReadOnlyMemory<>)) &&
                             string.Equals(target.Name, "get_Empty", StringComparison.Ordinal))
@@ -546,7 +563,16 @@ internal static partial class ReflectionFastRead
                         if (target is not ConstructorInfo targetCtor) return false;
                         Type? dt = targetCtor.DeclaringType;
                         if (dt is null) return false;
-                        if (dt.IsGenericType && dt.GetGenericTypeDefinition() == typeof(List<>)) break;
+                        if (dt.IsGenericType)
+                        {
+                            Type gDef = dt.GetGenericTypeDefinition();
+                            if (gDef == typeof(List<>)) break;
+                            if ((gDef == typeof(System.Collections.ObjectModel.Collection<>) || gDef == typeof(HashSet<>)) &&
+                                targetCtor.GetParameters().Length == 0)
+                            {
+                                break;
+                            }
+                        }
                         if (IsPureValueOrScalarType(dt) || dt == typeof(Version)) break;
                         if (dt.IsClass && targetCtor.GetParameters().Length == 0 && IsPureConstructor(targetCtor, ctorVisiting))
                             break;
