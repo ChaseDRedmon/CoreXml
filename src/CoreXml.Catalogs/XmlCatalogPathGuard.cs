@@ -227,7 +227,8 @@ internal static class XmlCatalogPathGuard
                     totalRead += n;
                 }
 
-                Span<byte> probe = stackalloc byte[1];
+                byte probeByte = 0;
+                Span<byte> probe = new Span<byte>(ref probeByte);
                 if (stream.Read(probe) > 0)
                 {
                     throw CreateException(

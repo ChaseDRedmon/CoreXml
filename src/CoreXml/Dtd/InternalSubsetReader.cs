@@ -608,7 +608,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             return;
         }
 
-        Span<char> pair = stackalloc char[2];
+        StackBuffer4<char> pairStorage = default;
+        Span<char> pair = pairStorage.AsSpan(2);
         int written = new Rune(scalar).EncodeToUtf16(pair);
         value.Append(pair[..written]);
     }
@@ -644,7 +645,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         if (context == NameTokenContext.GeneralEntityReference && name.Length is >= 2 and <= 4)
         {
-            Span<char> token = stackalloc char[4];
+            StackBuffer4<char> tokenStorage = default;
+            Span<char> token = tokenStorage.AsSpan();
             name.CopyTo(0, token, name.Length);
             if (Predefined(token[..name.Length]) is { } entity) return entity.Name;
         }

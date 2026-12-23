@@ -1,4 +1,5 @@
 using System.Globalization;
+using CoreXml.Internal;
 using CoreXml.Packaging.Zip;
 using System.Text;
 
@@ -1274,7 +1275,8 @@ public static class IrsMefValidator
             using XmlZipPackageReader reader = XmlZipPackageReader.Open(zipStream, limits, leaveOpen);
             entryCount = reader.Entries.Count;
             bool manifestFound = false;
-            Span<byte> attachmentSink = stackalloc byte[4096];
+            StackBuffer4096<byte> attachmentSinkStorage = default;
+            Span<byte> attachmentSink = attachmentSinkStorage.AsSpan();
 
             for (int i = 0; i < reader.Entries.Count; i++)
             {

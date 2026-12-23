@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using CoreXml.Internal;
 
 namespace CoreXml.Schema.Datatypes;
 
@@ -241,7 +242,8 @@ internal readonly struct XsdDecimalValue : IEquatable<XsdDecimalValue>
             {
                 int len = intD.Length + fracD.Length;
                 char[]? rented = len > 256 ? ArrayPool<char>.Shared.Rent(len) : null;
-                Span<char> digits = rented is not null ? rented.AsSpan(0, len) : stackalloc char[len];
+                StackBuffer256<char> digitsStorage = default;
+                Span<char> digits = rented is not null ? rented.AsSpan(0, len) : digitsStorage.AsSpan(len);
                 try
                 {
                     intD.AsSpan().CopyTo(digits);
@@ -1201,8 +1203,9 @@ internal static class XsdValueParser
         char[]? rented = null;
         try
         {
+            StackBuffer256<char> compactBufStorage = default;
             Span<char> compactBuf = s.Length <= 256
-                ? stackalloc char[256]
+                ? compactBufStorage.AsSpan()
                 : (rented = ArrayPool<char>.Shared.Rent(s.Length));
 
             int compactLen = XmlWhitespace.Remove(s, compactBuf);

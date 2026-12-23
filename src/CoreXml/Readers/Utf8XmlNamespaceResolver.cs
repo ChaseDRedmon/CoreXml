@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -226,8 +227,10 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        Span<byte> prefixStack = stackalloc byte[64];
-        Span<byte> uriStack = stackalloc byte[StackUtf8Threshold];
+        StackBuffer64<byte> prefixStorage = default;
+        StackBuffer256<byte> uriStorage = default;
+        Span<byte> prefixStack = prefixStorage.AsSpan();
+        Span<byte> uriStack = uriStorage.AsSpan(StackUtf8Threshold);
         byte[]? rentedPrefix = null;
         byte[]? rentedUri = null;
         try
@@ -251,7 +254,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        Span<byte> uriStack = stackalloc byte[StackUtf8Threshold];
+        StackBuffer256<byte> uriStorage = default;
+        Span<byte> uriStack = uriStorage.AsSpan(StackUtf8Threshold);
         byte[]? rentedUri = null;
         try
         {
@@ -332,7 +336,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
 
         int rawLen = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
-        Span<byte> stackScratch = stackalloc byte[StackUtf8Threshold];
+        StackBuffer256<byte> scratchStorage = default;
+        Span<byte> stackScratch = scratchStorage.AsSpan(StackUtf8Threshold);
         byte[]? rented = rawLen > stackScratch.Length ? ArrayPool<byte>.Shared.Rent(rawLen) : null;
         Span<byte> dest = rented is not null ? rented.AsSpan(0, rawLen) : stackScratch;
         try
@@ -458,7 +463,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (prefix.IsEmpty)
             return TryLookupNamespaceCore(ReadOnlySpan<byte>.Empty, isAttribute, out namespaceUriUtf8);
 
-        Span<byte> prefixStack = stackalloc byte[64];
+        StackBuffer64<byte> prefixStorage = default;
+        Span<byte> prefixStack = prefixStorage.AsSpan();
         byte[]? rentedPrefix = null;
         try
         {
@@ -710,8 +716,10 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        Span<byte> nsStack = stackalloc byte[StackUtf8Threshold];
-        Span<byte> localStack = stackalloc byte[128];
+        StackBuffer256<byte> nsStorage = default;
+        StackBuffer128<byte> localStorage = default;
+        Span<byte> nsStack = nsStorage.AsSpan(StackUtf8Threshold);
+        Span<byte> localStack = localStorage.AsSpan();
         byte[]? rentedNs = null;
         byte[]? rentedLocal = null;
         try

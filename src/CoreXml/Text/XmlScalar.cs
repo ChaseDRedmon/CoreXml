@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -589,7 +590,8 @@ public static class XmlScalar
         }
 
         byte[]? rented = lexical.Length > 128 ? ArrayPool<byte>.Shared.Rent(lexical.Length) : null;
-        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : stackalloc byte[lexical.Length];
+        StackBuffer128<byte> utf8Storage = default;
+        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : utf8Storage.AsSpan(lexical.Length);
         try
         {
             if (Ascii.FromUtf16(lexical, utf8, out _) != OperationStatus.Done)
@@ -623,7 +625,8 @@ public static class XmlScalar
         }
 
         byte[]? rented = lexical.Length > 128 ? ArrayPool<byte>.Shared.Rent(lexical.Length) : null;
-        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : stackalloc byte[lexical.Length];
+        StackBuffer128<byte> utf8Storage = default;
+        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : utf8Storage.AsSpan(lexical.Length);
         try
         {
             if (Ascii.FromUtf16(lexical, utf8, out _) != OperationStatus.Done)

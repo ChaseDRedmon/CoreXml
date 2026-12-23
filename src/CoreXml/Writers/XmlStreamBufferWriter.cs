@@ -406,8 +406,8 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         public override void WriteByte(byte value)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            Span<byte> single = stackalloc byte[1];
-            single[0] = value;
+            byte singleByte = value;
+            Span<byte> single = new Span<byte>(ref singleByte);
             owner.WriteSpanCore(single);
         }
 

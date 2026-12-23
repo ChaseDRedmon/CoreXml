@@ -1,7 +1,8 @@
 using System.Buffers;
 using System.Globalization;
-using CoreXml.Mtom;
 using System.Text;
+using CoreXml.Internal;
+using CoreXml.Mtom;
 
 namespace CoreXml.As4;
 
@@ -943,7 +944,8 @@ public static class EbMs3HeaderSerializer
 
         private static bool IsValidBoundedBase64Digest(string digestValue)
         {
-            Span<byte> b64Check = stackalloc byte[128];
+            StackBuffer128<byte> b64CheckStorage = default;
+            Span<byte> b64Check = b64CheckStorage.AsSpan();
             return Convert.TryFromBase64String(digestValue, b64Check, out _);
         }
 

@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Unicode;
+using CoreXml.Internal;
 using CoreXml.Serialization.Metadata;
 
 namespace CoreXml.Json;
@@ -277,7 +278,8 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
                 Output.WriteScalarElement(element, value);
                 return;
             }
-            Span<byte> formatted = stackalloc byte[48];
+            StackBuffer64<byte> formattedStorage = default;
+            Span<byte> formatted = formattedStorage.AsSpan(48);
             int length = Scalar.FormatDecimal(value, formatted);
             Output.WriteScalarElement(element, formatted[..length]);
             return;
@@ -291,7 +293,8 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
         if (field?.Kind == WireKind.Decimal && type == JsonTokenType.Number)
         {
             // The XML decimal lexical space excludes exponents.
-            Span<byte> text = stackalloc byte[48];
+            StackBuffer64<byte> textStorage = default;
+            Span<byte> text = textStorage.AsSpan(48);
             int length = Scalar.FormatDecimal(bytes, text);
             Write(text[..length], attribute);
             return;

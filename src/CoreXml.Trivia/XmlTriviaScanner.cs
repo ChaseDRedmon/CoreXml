@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using CoreXml.Internal;
 
 namespace CoreXml.Trivia;
 
@@ -120,8 +121,9 @@ internal static class XmlTriviaScanner
 
         int maxDepth = options.MaxDepth;
         ElementFrame[]? rentedStack = null;
+        StackBuffer64<ElementFrame> stackStorage = default;
         Span<ElementFrame> stack = maxDepth <= 64
-            ? stackalloc ElementFrame[64]
+            ? stackStorage.AsSpan()
             : (rentedStack = ArrayPool<ElementFrame>.Shared.Rent(maxDepth));
 
         try

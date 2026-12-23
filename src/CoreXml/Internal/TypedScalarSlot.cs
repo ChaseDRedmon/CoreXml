@@ -343,7 +343,8 @@ internal abstract class TypedScalarSlot
         if (writer is CoreUtf8XmlWriter feWriter &&
             typeof(TValue) != typeof(XmlHexBinary))
         {
-            Span<byte> buf = stackalloc byte[64];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             int written = FormatAsciiUtf8(value, buf);
             if (written > 0)
             {
@@ -357,7 +358,8 @@ internal abstract class TypedScalarSlot
         if (typeof(TValue) == typeof(bool)) { writer.WriteValue(Unsafe.As<TValue, bool>(ref value)); return; }
         if (typeof(TValue) == typeof(decimal)) { writer.WriteValue(Unsafe.As<TValue, decimal>(ref value)); return; }
 
-        Span<byte> sbInit = stackalloc byte[128];
+        StackBuffer128<byte> sbInitStorage = default;
+        Span<byte> sbInit = sbInitStorage.AsSpan();
         var sb = new FastUtf8Buffer(sbInit);
         try
         {
@@ -386,7 +388,8 @@ internal abstract class TypedScalarSlot
         }
         if (typeof(TValue) != typeof(XmlHexBinary))
         {
-            Span<byte> buf = stackalloc byte[64];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             int written = FormatAsciiUtf8(value, buf);
             if (written >= 0)
             {
@@ -395,7 +398,8 @@ internal abstract class TypedScalarSlot
             }
         }
 
-        Span<byte> sbInit = stackalloc byte[128];
+        StackBuffer128<byte> sbInitStorage = default;
+        Span<byte> sbInit = sbInitStorage.AsSpan();
         var sb = new FastUtf8Buffer(sbInit);
         try
         {

@@ -61,7 +61,8 @@ internal sealed partial class CoreUtf8XmlWriter
             return false;
 
         long remainingBytes = _maxDocumentBytes - _writer.BytesWritten;
-        Span<byte> init = stackalloc byte[512];
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {

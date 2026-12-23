@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -30,7 +31,8 @@ internal static partial class ReaderContentConversion
         }
 
         byte[]? rented = maxBytes > 256 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
-        Span<byte> scratch = rented is not null ? rented.AsSpan(0, maxBytes) : stackalloc byte[maxBytes];
+        StackBuffer256<byte> scratchStorage = default;
+        Span<byte> scratch = rented is not null ? rented.AsSpan(0, maxBytes) : scratchStorage.AsSpan(maxBytes);
         try
         {
             if (!Convert.TryFromBase64Chars(chars, scratch, out int written))

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CoreXml.CoreWCF;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 using System.Xml;
 
 namespace CoreXml.CoreWCF.Security;
@@ -700,7 +701,8 @@ public static class WsTrustSerializer
     {
         int b64Len = Base64.GetMaxEncodedToUtf8Length(derBytes.Length);
         byte[]? rented = b64Len > 512 ? ArrayPool<byte>.Shared.Rent(b64Len) : null;
-        Span<byte> b64Buf = rented is not null ? rented.AsSpan(0, b64Len) : stackalloc byte[512];
+        StackBuffer512<byte> b64BufStorage = default;
+        Span<byte> b64Buf = rented is not null ? rented.AsSpan(0, b64Len) : b64BufStorage.AsSpan();
         try
         {
             Base64.EncodeToUtf8(derBytes, b64Buf, out _, out int written, isFinalBlock: true);
@@ -769,7 +771,8 @@ public static class WsTrustSerializer
 
     private static void WriteLifetime(Utf8XmlWriter writer, WsTrustLifetime lifetime)
     {
-        Span<byte> timeBuf = stackalloc byte[32];
+        StackBuffer32<byte> timeBufStorage = default;
+        Span<byte> timeBuf = timeBufStorage.AsSpan();
         writer.StartElement("wst:Lifetime");
         writer.Attribute("xmlns:wsu", WsuNamespace);
         if (lifetime.CreatedUtc is DateTimeOffset created)
@@ -1199,7 +1202,8 @@ public static class WsTrustSerializer
 
         int charCount = XmlEncoding.CountUtf16Chars(utf8);
         char[]? rented = charCount > 256 ? ArrayPool<char>.Shared.Rent(charCount) : null;
-        Span<char> chars = rented is not null ? rented.AsSpan(0, charCount) : stackalloc char[256];
+        StackBuffer256<char> charsStorage = default;
+        Span<char> chars = rented is not null ? rented.AsSpan(0, charCount) : charsStorage.AsSpan();
         try
         {
             int actual = Encoding.UTF8.GetChars(utf8, chars);
@@ -1224,7 +1228,8 @@ public static class WsTrustSerializer
     {
         int charCount = XmlEncoding.CountUtf16Chars(utf8);
         char[]? rented = charCount > 128 ? ArrayPool<char>.Shared.Rent(charCount) : null;
-        Span<char> chars = rented is not null ? rented.AsSpan(0, charCount) : stackalloc char[128];
+        StackBuffer128<char> charsStorage = default;
+        Span<char> chars = rented is not null ? rented.AsSpan(0, charCount) : charsStorage.AsSpan();
         try
         {
             int actual = Encoding.UTF8.GetChars(utf8, chars);
@@ -1289,7 +1294,8 @@ public static class WsTrustSerializer
         if (inheritedCount == 0)
             return slice;
 
-        Span<int> picked = inheritedCount <= 64 ? stackalloc int[64] : new int[inheritedCount];
+        StackBuffer64<int> pickedStorage = default;
+        Span<int> picked = inheritedCount <= 64 ? pickedStorage.AsSpan() : new int[inheritedCount];
         int pickedCount = 0;
         int maxNameLen = 1024;
 
@@ -1322,7 +1328,8 @@ public static class WsTrustSerializer
             return slice;
 
         using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min((long)pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
-        Span<byte> stackNameBuf = stackalloc byte[128];
+        StackBuffer128<byte> stackNameBufStorage = default;
+        Span<byte> stackNameBuf = stackNameBufStorage.AsSpan();
         using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
         {
             MaxDepth = 1,

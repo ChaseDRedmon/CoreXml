@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 
 namespace CoreXml.Cryptography;
@@ -533,7 +534,8 @@ public sealed class StaticRsaDecryptionKeyResolver : IXmlDecryptionKeyResolver
 
     internal static string ComputeSha256HexLower(ReadOnlySpan<byte> data)
     {
-        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        StackBuffer32<byte> hashStorage = default;
+        Span<byte> hash = hashStorage.AsSpan(SHA256.HashSizeInBytes);
         SHA256.HashData(data, hash);
         return Convert.ToHexStringLower(hash);
     }

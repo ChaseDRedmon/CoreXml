@@ -36,7 +36,8 @@ internal static class Utf8XmlPrimitives
 
     private static SearchValues<byte> CreateSafeAscii(bool allowTabAndLf, bool excludeRightBracket)
     {
-        Span<byte> buf = stackalloc byte[128];
+        StackBuffer128<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
         int n = 0;
         if (allowTabAndLf)
         {
@@ -54,7 +55,8 @@ internal static class Utf8XmlPrimitives
 
     private static SearchValues<byte> CreatePlainXmlAscii()
     {
-        Span<byte> buf = stackalloc byte[128];
+        StackBuffer128<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
         int n = 0;
         buf[n++] = (byte)'\t';
         buf[n++] = (byte)'\n';
@@ -209,7 +211,8 @@ internal static class Utf8XmlPrimitives
     private static bool TryTranscodeUtf8WithAsciiPrefix(ReadOnlySpan<byte> bytes, int asciiPrefixLength, out string text)
     {
         char[]? rented = bytes.Length > 512 ? ArrayPool<char>.Shared.Rent(bytes.Length) : null;
-        Span<char> dst = rented is not null ? rented.AsSpan(0, bytes.Length) : stackalloc char[512];
+        StackBuffer512<char> dstStorage = default;
+        Span<char> dst = rented is not null ? rented.AsSpan(0, bytes.Length) : dstStorage.AsSpan();
         try
         {
             if (asciiPrefixLength > 0)
@@ -445,8 +448,20 @@ internal static class Utf8XmlPrimitives
             }
         }
 
+        return TryDecodeAndUnescapeXmlUtf8Core(utf8, firstSpecial, isAttribute, rejectCdataClose, out value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryDecodeAndUnescapeXmlUtf8Core(
+        ReadOnlySpan<byte> utf8,
+        int firstSpecial,
+        bool isAttribute,
+        bool rejectCdataClose,
+        out string value)
+    {
         char[]? rented = utf8.Length > 256 ? ArrayPool<char>.Shared.Rent(utf8.Length) : null;
-        Span<char> dest = rented is not null ? rented.AsSpan(0, utf8.Length) : stackalloc char[256];
+        StackBuffer256<char> destStorage = default;
+        Span<char> dest = rented is not null ? rented.AsSpan(0, utf8.Length) : destStorage.AsSpan();
         try
         {
             if (firstSpecial > 0)
@@ -819,7 +834,8 @@ internal static class Utf8XmlPrimitives
     private static bool Utf8EqualsUtf16Slow(ReadOnlySpan<byte> utf8, ReadOnlySpan<char> utf16)
     {
         int bytePos = 0;
-        Span<byte> runeBytes = stackalloc byte[4];
+        StackBuffer4<byte> runeStorage = default;
+        Span<byte> runeBytes = runeStorage.AsSpan();
         int i = 0;
         while (i < utf16.Length)
         {

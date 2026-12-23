@@ -94,7 +94,8 @@ internal static partial class ReflectionFastWrite
         if (!TryGetEligibleRootWriteEntry(value, type, options, rootInfo, requireCountableForStreaming: false, out FastRootWriteEntry? entry))
             return false;
 
-        Span<byte> init = stackalloc byte[512];
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {
@@ -117,7 +118,8 @@ internal static partial class ReflectionFastWrite
         if (!TryGetEligibleRootWriteEntry(value, type, options, rootInfo, requireCountableForStreaming: false, out FastRootWriteEntry? entry))
             return false;
 
-        Span<byte> init = stackalloc byte[512];
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {
@@ -141,7 +143,8 @@ internal static partial class ReflectionFastWrite
         if (!entry!.IsScalar && !allowCollections)
             return false;
 
-        Span<byte> init = stackalloc byte[512];
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {
@@ -168,18 +171,36 @@ internal static partial class ReflectionFastWrite
 
         int initialHint = destination is ArrayBufferWriter<byte> { Capacity: 0 } ? 512 : 0;
         Span<byte> destSpan = destination.GetSpan(initialHint);
-        bool directDest = !destSpan.IsEmpty;
-        if (directDest && destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
+        if (destSpan.IsEmpty)
+            return TrySerializeRootScalarOrCollectionToBufferWriterFallback(entry!, value, options, destination);
+        if (destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
             pooled.RecordScratchExtent(destSpan.Length);
-        Span<byte> fallbackStack = directDest ? default : stackalloc byte[512];
-        var sb = new FastUtf8Buffer(directDest ? destSpan : fallbackStack);
+        var sb = new FastUtf8Buffer(destSpan);
         try
         {
             WriteRootScalarOrCollection(entry!, value, options, ref sb);
-            if (directDest && !sb.HasGrown)
+            if (!sb.HasGrown)
                 destination.Advance(sb.Length);
             else
                 sb.CopyTo(destination);
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TrySerializeRootScalarOrCollectionToBufferWriterFallback(
+        FastRootWriteEntry entry, object? value, XmlSerializerOptions options, IBufferWriter<byte> destination)
+    {
+        StackBuffer512<byte> fallbackStorage = default;
+        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
+        try
+        {
+            WriteRootScalarOrCollection(entry, value, options, ref sb);
+            sb.CopyTo(destination);
             return true;
         }
         finally

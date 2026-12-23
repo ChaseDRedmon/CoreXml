@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
+using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -187,7 +188,8 @@ public static class As4GzipCodec
             }
 
             // Ensure no trailing garbage or concatenated GZip member follows:
-            Span<byte> trailer = stackalloc byte[8];
+            StackBuffer8<byte> trailerStorage = default;
+            Span<byte> trailer = trailerStorage.AsSpan();
             tail.ReadAndVerifyEofTrailerSync(trailer, crc, unchecked((uint)totalOut));
             return totalOut;
         }
@@ -275,7 +277,8 @@ public static class As4GzipCodec
 
     private static void WriteGzipTrailer(Stream output, uint crc32, uint isize)
     {
-        Span<byte> trailer = stackalloc byte[8];
+        StackBuffer8<byte> trailerStorage = default;
+        Span<byte> trailer = trailerStorage.AsSpan();
         BinaryPrimitives.WriteUInt32LittleEndian(trailer[..4], crc32);
         BinaryPrimitives.WriteUInt32LittleEndian(trailer[4..], isize);
         output.Write(trailer);
@@ -283,7 +286,8 @@ public static class As4GzipCodec
 
     private static long ReadGzipHeaderSync(TrailerHoldbackStream stream)
     {
-        Span<byte> fixedHeader = stackalloc byte[10];
+        StackBuffer16<byte> fixedHeaderStorage = default;
+        Span<byte> fixedHeader = fixedHeaderStorage.AsSpan(10);
         if (!stream.ReadExactRawSync(fixedHeader))
             throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRUNCATED_HEADER");
 
@@ -292,7 +296,8 @@ public static class As4GzipCodec
 
         if ((flg & FlagFextra) != 0)
         {
-            Span<byte> lenBuf = stackalloc byte[2];
+            StackBuffer4<byte> lenBufStorage = default;
+            Span<byte> lenBuf = lenBufStorage.AsSpan(2);
             if (!stream.ReadExactRawSync(lenBuf))
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRUNCATED_FEXTRA");
             int xlen = BinaryPrimitives.ReadUInt16LittleEndian(lenBuf);
@@ -308,7 +313,8 @@ public static class As4GzipCodec
             bytes += SkipNullTerminatedSync(stream);
         if ((flg & FlagFhcrc) != 0)
         {
-            Span<byte> crc16 = stackalloc byte[2];
+            StackBuffer4<byte> crc16Storage = default;
+            Span<byte> crc16 = crc16Storage.AsSpan(2);
             if (!stream.ReadExactRawSync(crc16))
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRUNCATED_FHCRC");
             bytes += 2;
@@ -362,7 +368,8 @@ public static class As4GzipCodec
 
     private static void SkipExactSync(TrailerHoldbackStream stream, int count)
     {
-        Span<byte> scratch = stackalloc byte[256];
+        StackBuffer256<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         int remaining = count;
         while (remaining > 0)
         {
@@ -387,7 +394,8 @@ public static class As4GzipCodec
 
     private static long SkipNullTerminatedSync(TrailerHoldbackStream stream)
     {
-        Span<byte> single = stackalloc byte[1];
+        byte singleByte = 0;
+        Span<byte> single = new Span<byte>(ref singleByte);
         for (int i = 1; i <= MaxHeaderFieldBytes; i++)
         {
             if (!stream.ReadExactRawSync(single))

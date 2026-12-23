@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -228,7 +229,8 @@ public static partial class XmlSerializer
                             value.GetType() == typeof(Dictionary<string, int>) && shape.ItemType == typeof(int))
                         {
                             var intDict = (Dictionary<string, int>)value;
-                            Span<byte> intBuf = stackalloc byte[16];
+                            StackBuffer16<byte> intStorage = default;
+                            Span<byte> intBuf = intStorage.AsSpan();
                             foreach (var kvp in intDict)
                             {
                                 string attrKey = PrepareDictionaryEntryKey(kvp.Key, depth, options, keyPolicy, keys);
@@ -799,7 +801,8 @@ public static partial class XmlSerializer
         }
         if (writer is Internal.Writer.CoreUtf8XmlWriter feWriter)
         {
-            Span<byte> buf = stackalloc byte[64];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             if (Scalar.TryFormatAsciiUtf8(value, actualType, buf, out int written))
             {
                 if (written > 0) feWriter.WriteValidatedAscii(buf[..written]);
@@ -920,7 +923,8 @@ public static partial class XmlSerializer
         if (span.IsEmpty) return;
         if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
-        Span<byte> buf = stackalloc byte[16];
+        StackBuffer16<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
         for (int i = 0; i < span.Length; i++)
         {
             if (layoutContent) WriteLayout(writer, itemDepth, options);
@@ -938,7 +942,8 @@ public static partial class XmlSerializer
         if (span.IsEmpty) return;
         if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
-        Span<byte> buf = stackalloc byte[24];
+        StackBuffer32<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan(24);
         for (int i = 0; i < span.Length; i++)
         {
             if (layoutContent) WriteLayout(writer, itemDepth, options);
@@ -973,7 +978,8 @@ public static partial class XmlSerializer
         if (span.IsEmpty) return;
         if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
-        Span<byte> buf = stackalloc byte[40];
+        StackBuffer64<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan(40);
         for (int i = 0; i < span.Length; i++)
         {
             if (layoutContent) WriteLayout(writer, itemDepth, options);

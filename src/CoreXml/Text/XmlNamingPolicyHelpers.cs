@@ -1,7 +1,9 @@
 // Naming algorithms adapted from the .NET Foundation's JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy.
 // Licensed under the MIT license; see DOTNET-LICENSE.txt in the package.
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace CoreXml.Internal;
 
@@ -51,8 +53,9 @@ internal static class XmlNamingPolicyHelpers
         // Each UTF-16 code unit emits at most one separator and one character.
         int capacity = checked(name.Length * 2);
         char[]? rented = null;
+        CharBuffer256 storage = default;
         Span<char> buffer = capacity <= 256
-            ? stackalloc char[capacity]
+            ? storage.AsSpan(capacity)
             : (rented = ArrayPool<char>.Shared.Rent(capacity));
         try
         {
@@ -131,5 +134,22 @@ internal static class XmlNamingPolicyHelpers
             }
         }
         return written;
+    }
+
+    private ref struct CharBuffer256
+    {
+        [InlineArray(256)]
+        private struct Storage
+        {
+            private char _element0;
+        }
+
+        private Storage _storage;
+
+#pragma warning disable MA0102
+        [UnscopedRef]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Span<char> AsSpan(int length) => ((Span<char>)_storage).Slice(0, length);
+#pragma warning restore MA0102
     }
 }

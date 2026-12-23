@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 using System.Text;
 using System.Xml;
 using Microsoft.IdentityModel.Tokens;
@@ -723,7 +724,8 @@ public sealed class XuaSamlAssertionValidator
         if (candidates is null || candidates.Count == 0)
             return null;
 
-        Span<byte> expectedHash = stackalloc byte[32];
+        StackBuffer32<byte> expectedHashStorage = default;
+        Span<byte> expectedHash = expectedHashStorage.AsSpan();
         if (Convert.FromHexString(expectedThumbprintSha256, expectedHash, out int charsConsumed, out int hexBytes) != OperationStatus.Done ||
             charsConsumed != expectedThumbprintSha256.Length ||
             hexBytes != 32)
@@ -731,7 +733,8 @@ public sealed class XuaSamlAssertionValidator
             return null;
         }
 
-        Span<byte> actualHash = stackalloc byte[32];
+        StackBuffer32<byte> actualHashStorage = default;
+        Span<byte> actualHash = actualHashStorage.AsSpan();
         for (int i = 0; i < candidates.Count; i++)
         {
             X509Certificate2? candidate = candidates[i];
@@ -1135,7 +1138,8 @@ public sealed class XuaSamlAssertionValidator
         if (inheritedCount == 0)
             return kiSlice;
 
-        Span<int> picked = inheritedCount <= 64 ? stackalloc int[64] : new int[inheritedCount];
+        StackBuffer64<int> pickedStorage = default;
+        Span<int> picked = inheritedCount <= 64 ? pickedStorage.AsSpan() : new int[inheritedCount];
         int pickedCount = 0;
         int maxNameLen = 1024;
 
@@ -1169,7 +1173,8 @@ public sealed class XuaSamlAssertionValidator
             return kiSlice;
 
         using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min((long)pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
-        Span<byte> stackNameBuf = stackalloc byte[128];
+        StackBuffer128<byte> stackNameBufStorage = default;
+        Span<byte> stackNameBuf = stackNameBufStorage.AsSpan();
         using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
         {
             MaxDepth = 1,

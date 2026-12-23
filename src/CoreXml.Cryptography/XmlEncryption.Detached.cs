@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -1835,7 +1836,8 @@ public static partial class XmlEncryption
     private static byte[] DecodeDetachedBase64(ReadOnlySpan<byte> utf8WithWhitespace, XmlSecurityFailureKind failureKind, string failureCode)
     {
         byte[]? rentedClean = null;
-        Span<byte> stackClean = stackalloc byte[512];
+        StackBuffer512<byte> stackCleanStorage = default;
+        Span<byte> stackClean = stackCleanStorage.AsSpan();
         Span<byte> clean = utf8WithWhitespace.Length <= stackClean.Length
             ? stackClean
             : (rentedClean = ArrayPool<byte>.Shared.Rent(utf8WithWhitespace.Length));

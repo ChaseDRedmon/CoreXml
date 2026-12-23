@@ -414,9 +414,10 @@ public ref partial struct FastXmlReader
             return TryDecodeValue(raw, out var decoded) ? decoded : "";
 
         byte[]? rented = raw.Length > 256 ? ArrayPool<byte>.Shared.Rent(raw.Length) : null;
+        StackBuffer256<byte> scratchStorage = default;
         try
         {
-            Span<byte> scratch = rented is not null ? rented.AsSpan(0, raw.Length) : stackalloc byte[raw.Length];
+            Span<byte> scratch = rented is not null ? rented.AsSpan(0, raw.Length) : scratchStorage.AsSpan(raw.Length);
             int len = Utf8XmlPrimitives.UnescapeToUtf8(raw, expandEntities: false, isAttribute: false, scratch);
             return TryDecodeValue(scratch.Slice(0, len), out var decoded) ? decoded : "";
         }

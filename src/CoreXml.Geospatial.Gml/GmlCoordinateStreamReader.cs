@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Geospatial.Gml;
 
@@ -338,12 +339,7 @@ public sealed class GmlCoordinateStreamReader : IDisposable
 
         // Drain any remaining content of the previous posList and validate its divisibility/count.
         if (_inPosList)
-        {
-            Span<double> discard = stackalloc double[256];
-            while (ReadDoubles(discard) > 0)
-            {
-            }
-        }
+            DrainCurrentPosList();
 
         while (ReadToken())
         {
@@ -385,6 +381,16 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         }
 
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void DrainCurrentPosList()
+    {
+        StackBuffer256<double> discardStorage = default;
+        Span<double> discard = discardStorage.AsSpan();
+        while (ReadDoubles(discard) > 0)
+        {
+        }
     }
 
     /// <summary>

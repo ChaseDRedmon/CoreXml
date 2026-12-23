@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using CoreXml.Internal;
 using CoreXml.Nodes;
 using System.Text;
 
@@ -954,7 +955,8 @@ public sealed class GpxReader : IDisposable
         byte[]? rented = null;
         try
         {
-            Span<byte> dest = raw.Length <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+            StackBuffer256<byte> destStorage = default;
+            Span<byte> dest = raw.Length <= 256 ? destStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
             while (true)
             {
                 try

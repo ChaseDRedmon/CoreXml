@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using CoreXml.Internal;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -81,8 +82,9 @@ public sealed class XmlZipXmlPartReader : IDisposable
         byte[]? rented = null;
         try
         {
+            StackBuffer256<byte> destStorage = default;
             Span<byte> dest = raw.Length <= 256
-                ? stackalloc byte[256]
+                ? destStorage.AsSpan()
                 : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
 
             while (true)

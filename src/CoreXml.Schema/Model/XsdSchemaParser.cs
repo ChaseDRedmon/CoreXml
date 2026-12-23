@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Schema.Datatypes;
 
 namespace CoreXml.Schema.Model;
@@ -939,7 +940,8 @@ internal static class XsdSchemaParser
     {
         ns.PushScope();
         int prefixLen = stream.Reader.PrefixByteLength;
-        Span<byte> stackPrefix = stackalloc byte[64];
+        StackBuffer64<byte> stackPrefixStorage = default;
+        Span<byte> stackPrefix = stackPrefixStorage.AsSpan();
         byte[]? rentedPrefix = prefixLen > stackPrefix.Length ? ArrayPool<byte>.Shared.Rent(prefixLen) : null;
         Span<byte> prefixBuf = rentedPrefix is not null ? rentedPrefix.AsSpan(0, prefixLen) : stackPrefix[..prefixLen];
         try

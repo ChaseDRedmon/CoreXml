@@ -255,7 +255,8 @@ public sealed class XmlDocument : IDisposable
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(initialCap);
         int total = 0;
-        Span<byte> probe = stackalloc byte[1];
+        byte probeByte = 0;
+        Span<byte> probe = new Span<byte>(ref probeByte);
         try
         {
             while (true)
@@ -546,7 +547,8 @@ public sealed class XmlDocument : IDisposable
         Row[] rows = GetLiveRows(out byte[] data);
 
         // Walk ancestor chain from elementIndex up to root, recording only ancestors carrying xml:base.
-        Span<int> stackBuf = stackalloc int[16];
+        StackBuffer16<int> stackStorage = default;
+        Span<int> stackBuf = stackStorage.AsSpan();
         int[]? rented = null;
         int chainCount = 0;
         try
@@ -781,7 +783,8 @@ public sealed class XmlDocument : IDisposable
         if (raw.IsEmpty) return string.Empty;
         if (!escaped) return Encoding.UTF8.GetString(raw);
         byte[]? rented = null;
-        Span<byte> decoded = raw.Length <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+        StackBuffer256<byte> decodedStorage = default;
+        Span<byte> decoded = raw.Length <= 256 ? decodedStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
         try
         {
             int len = Utf8XmlReader.UnescapeToUtf8(raw, kind, decoded, _xml11);
@@ -802,7 +805,8 @@ public sealed class XmlDocument : IDisposable
 
         const int MaxActiveNamespaceBindings = 65_536;
         NsBinding[]? pooledBindings = null;
-        Span<NsBinding> bindings = stackalloc NsBinding[16];
+        StackBuffer16<NsBinding> bindingsStorage = default;
+        Span<NsBinding> bindings = bindingsStorage.AsSpan();
         int bindingCount = 0;
         int defaultNsId = 0;
         Dictionary<string, int>? prefixMap = null;
@@ -1035,7 +1039,8 @@ public sealed class XmlDocument : IDisposable
     private static int PushPrefixBinding(Dictionary<string, int> prefixMap, ReadOnlySpan<byte> prefixUtf8, int nsId)
     {
         char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
-        Span<char> chars = rented is not null ? rented : stackalloc char[256];
+        StackBuffer256<char> charsStorage = default;
+        Span<char> chars = rented is not null ? rented : charsStorage.AsSpan();
         try
         {
             int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
@@ -1055,7 +1060,8 @@ public sealed class XmlDocument : IDisposable
     private static void RestorePrefixBinding(Dictionary<string, int> prefixMap, ReadOnlySpan<byte> prefixUtf8, int prevNsId)
     {
         char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
-        Span<char> chars = rented is not null ? rented : stackalloc char[256];
+        StackBuffer256<char> charsStorage = default;
+        Span<char> chars = rented is not null ? rented : charsStorage.AsSpan();
         try
         {
             int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
@@ -1074,7 +1080,8 @@ public sealed class XmlDocument : IDisposable
     private static bool TryLookupPrefixBinding(Dictionary<string, int> prefixMap, ReadOnlySpan<byte> prefixUtf8, out int nsId)
     {
         char[]? rented = prefixUtf8.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixUtf8.Length) : null;
-        Span<char> chars = rented is not null ? rented : stackalloc char[256];
+        StackBuffer256<char> charsStorage = default;
+        Span<char> chars = rented is not null ? rented : charsStorage.AsSpan();
         try
         {
             int written = Encoding.UTF8.GetChars(prefixUtf8, chars);
@@ -1572,7 +1579,8 @@ public sealed class XmlDocument : IDisposable
         if (!row.IsEscaped)
             return raw.SequenceEqual(utf8Text);
         byte[]? rented = null;
-        Span<byte> decoded = raw.Length <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+        StackBuffer256<byte> decodedStorage = default;
+        Span<byte> decoded = raw.Length <= 256 ? decodedStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
         try
         {
             int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded, _xml11);
@@ -1592,7 +1600,8 @@ public sealed class XmlDocument : IDisposable
         if (!row.IsEscaped)
             return Utf8EqualsChars(raw, text);
         byte[]? rented = null;
-        Span<byte> decoded = raw.Length <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+        StackBuffer256<byte> decodedStorage = default;
+        Span<byte> decoded = raw.Length <= 256 ? decodedStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
         try
         {
             int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded, _xml11);
@@ -1616,7 +1625,8 @@ public sealed class XmlDocument : IDisposable
         int charLen = Encoding.UTF8.GetCharCount(utf8);
         if (charLen != chars.Length) return false;
         char[]? rented = null;
-        Span<char> buf = charLen <= 128 ? stackalloc char[128] : (rented = ArrayPool<char>.Shared.Rent(charLen));
+        StackBuffer128<char> bufStorage = default;
+        Span<char> buf = charLen <= 128 ? bufStorage.AsSpan() : (rented = ArrayPool<char>.Shared.Rent(charLen));
         try
         {
             int written = Encoding.UTF8.GetChars(utf8, buf);
@@ -1640,7 +1650,8 @@ public sealed class XmlDocument : IDisposable
         if (byteCount != utf8.Length) return false;
 
         byte[]? rented = null;
-        Span<byte> buf = byteCount <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(byteCount));
+        StackBuffer256<byte> bufStorage = default;
+        Span<byte> buf = byteCount <= 256 ? bufStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(byteCount));
         try
         {
             int written = Encoding.UTF8.GetBytes(chars, buf);
@@ -1879,11 +1890,19 @@ public sealed class XmlDocument : IDisposable
             return DecodeUtf8Span(data.AsSpan(single.Offset, single.Length), single.Kind, single.IsEscaped);
         }
 
+        return InnerTextMultiToken(rows, data, firstIdx, end);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private string InnerTextMultiToken(Row[] rows, byte[] data, int firstIdx, int end)
+    {
         // Single-pass pooled UTF-8 -> char accumulation: allocates only the final string.
         char[]? rentedChars = null;
         byte[]? rentedBytes = null;
-        Span<char> dest = stackalloc char[256];
-        Span<byte> unescapeStack = stackalloc byte[256];
+        StackBuffer256<char> destStorage = default;
+        StackBuffer256<byte> unescapeStorage = default;
+        Span<char> dest = destStorage.AsSpan();
+        Span<byte> unescapeStack = unescapeStorage.AsSpan();
         int written = 0;
         try
         {

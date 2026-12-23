@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Buffers.Text;
 using System.Globalization;
@@ -161,9 +162,16 @@ public ref partial struct Utf8XmlReader
             }
             return true;
         }
+        return ValueTextEqualsEscaped(utf8Text);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private readonly bool ValueTextEqualsEscaped(ReadOnlySpan<byte> utf8Text)
+    {
         int length = checked((int)RawValueLength);
         byte[]? rented = null;
-        Span<byte> scratch = length <= 512 ? stackalloc byte[length]
+        StackBuffer512<byte> scratchStorage = default;
+        Span<byte> scratch = length <= 512 ? scratchStorage.AsSpan(length)
             : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
         try
         {
@@ -211,9 +219,16 @@ public ref partial struct Utf8XmlReader
             if (!_hasValueSequence) return _valueSpan.IsEmpty ? string.Empty : s_utf8.GetString(_valueSpan);
             return _valueSequence.IsEmpty ? string.Empty : DecodeSequence(_valueSequence);
         }
+        return GetStringEscaped();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private readonly string GetStringEscaped()
+    {
         int length = checked((int)RawValueLength);
         byte[]? rented = null;
-        Span<byte> scratch = length <= 512 ? stackalloc byte[length]
+        StackBuffer512<byte> scratchStorage = default;
+        Span<byte> scratch = length <= 512 ? scratchStorage.AsSpan(length)
             : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
         try
         {
@@ -250,9 +265,16 @@ public ref partial struct Utf8XmlReader
         if (!_hasValueSequence)
             return TryUnescapeUtf8Core(_valueSpan, _tokenType, destination, _xml11, out bytesWritten);
 
+        return TryCopyEscapedSequenceValueTo(destination, out bytesWritten);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private readonly bool TryCopyEscapedSequenceValueTo(Span<byte> destination, out int bytesWritten)
+    {
         int length = checked((int)RawValueLength);
         byte[]? rented = null;
-        Span<byte> scratch = length <= 512 ? stackalloc byte[length]
+        StackBuffer512<byte> scratchStorage = default;
+        Span<byte> scratch = length <= 512 ? scratchStorage.AsSpan(length)
             : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
         try
         {
@@ -288,9 +310,17 @@ public ref partial struct Utf8XmlReader
             return true;
         }
 
+        return TryCopyEscapedValueBoundedTo(destination, out bytesWritten);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private readonly bool TryCopyEscapedValueBoundedTo(Span<byte> destination, out int bytesWritten)
+    {
         const int ChunkSize = 512;
-        Span<byte> rawChunk = stackalloc byte[ChunkSize];
-        Span<byte> outChunk = stackalloc byte[ChunkSize];
+        StackBuffer512<byte> rawChunkStorage = default;
+        StackBuffer512<byte> outChunkStorage = default;
+        Span<byte> rawChunk = rawChunkStorage.AsSpan(ChunkSize);
+        Span<byte> outChunk = outChunkStorage.AsSpan(ChunkSize);
         ReadOnlySpan<byte> remainingSpan = _hasValueSequence ? default : _valueSpan;
         SequenceReader<byte> cursor = _hasValueSequence ? new SequenceReader<byte>(_valueSequence) : default;
         int totalWritten = 0;
@@ -450,18 +480,7 @@ public ref partial struct Utf8XmlReader
         }
 
         if (rawUtf8.Length <= 512)
-        {
-            Span<byte> tmp = stackalloc byte[rawUtf8.Length];
-            int written = UnescapeToUtf8(rawUtf8, tokenType, tmp, xml11);
-            if (written > destination.Length)
-            {
-                bytesWritten = 0;
-                return false;
-            }
-            tmp[..written].CopyTo(destination);
-            bytesWritten = written;
-            return true;
-        }
+            return TryUnescapeUtf8BufferedSmall(rawUtf8, tokenType, destination, xml11, out bytesWritten);
 
         byte[] rentedOut = ArrayPool<byte>.Shared.Rent(rawUtf8.Length);
         try
@@ -483,9 +502,31 @@ public ref partial struct Utf8XmlReader
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryUnescapeUtf8BufferedSmall(
+        ReadOnlySpan<byte> rawUtf8,
+        XmlTokenType tokenType,
+        Span<byte> destination,
+        bool xml11,
+        out int bytesWritten)
+    {
+        StackBuffer512<byte> tmpStorage = default;
+        Span<byte> tmp = tmpStorage.AsSpan(rawUtf8.Length);
+        int written = UnescapeToUtf8(rawUtf8, tokenType, tmp, xml11);
+        if (written > destination.Length)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+        tmp[..written].CopyTo(destination);
+        bytesWritten = written;
+        return true;
+    }
+
     public readonly bool TryGetInt32(out int value)
     {
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = 0; return false; }
         return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
     }
@@ -498,7 +539,8 @@ public ref partial struct Utf8XmlReader
 
     public readonly bool TryGetInt64(out long value)
     {
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = 0; return false; }
         return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
     }
@@ -511,7 +553,8 @@ public ref partial struct Utf8XmlReader
 
     public readonly bool TryGetBoolean(out bool value)
     {
-        Span<byte> scratch = stackalloc byte[64];
+        StackBuffer64<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = false; return false; }
         return XmlScalar.TryParseBoolean(span, out value);
     }
@@ -524,7 +567,8 @@ public ref partial struct Utf8XmlReader
 
     public readonly bool TryGetDouble(out double value)
     {
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = 0; return false; }
         return XmlScalar.TryParseDouble(span, out value);
     }
@@ -537,7 +581,8 @@ public ref partial struct Utf8XmlReader
 
     public readonly bool TryGetDecimal(out decimal value)
     {
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = 0; return false; }
         return XmlScalar.TryParseDecimal(span, out value);
     }
@@ -550,7 +595,8 @@ public ref partial struct Utf8XmlReader
 
     public readonly bool TryGetGuid(out Guid value)
     {
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = default; return false; }
         return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
     }
@@ -579,7 +625,8 @@ public ref partial struct Utf8XmlReader
 
     public readonly bool TryGetTimeSpan(out TimeSpan value)
     {
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = default; return false; }
         return ScalarDuration.TryParseUtf8(span, out value);
     }
@@ -624,12 +671,13 @@ public ref partial struct Utf8XmlReader
         byte[]? rented = null;
         try
         {
+            StackBuffer128<byte> scratchStorage = default;
             scoped ReadOnlySpan<byte> raw = _valueSpan;
             if (_valueIsEscaped || _hasValueSequence)
             {
                 long length = RawValueLength;
                 if (length > int.MaxValue) return false;
-                Span<byte> scratch = length <= 128 ? stackalloc byte[128] :
+                Span<byte> scratch = length <= 128 ? scratchStorage.AsSpan() :
                     (rented = ArrayPool<byte>.Shared.Rent((int)length)).AsSpan(0, (int)length);
                 int written = CopyNormalizedToScratch(scratch);
                 raw = scratch[..written];
@@ -673,32 +721,39 @@ public ref partial struct Utf8XmlReader
         }
         else
         {
-            // Trim oversized scalars before copying back to the caller's stack buffer.
-            long totalLen = RawValueLength;
-            if (totalLen > int.MaxValue) { trimmed = default; return false; }
-            int length = (int)totalLen;
-            byte[]? rented = null;
-            Span<byte> buffer = length <= 512 ? stackalloc byte[length]
-                : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
-            try
-            {
-                int copied = CopyNormalizedToScratch(buffer);
-                ReadOnlySpan<byte> slice = Utf8XmlPrimitives.TrimXmlSpace(buffer[..copied]);
-                if (slice.IsEmpty || !slice.TryCopyTo(scratch)) { trimmed = default; return false; }
-                trimmed = scratch[..slice.Length];
-                return true;
-            }
-            finally
-            {
-                if (rented is not null)
-                {
-                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
-                    ArrayPool<byte>.Shared.Return(rented);
-                }
-            }
+            return TryGetTrimmedOversizedScalarUtf8(scratch, out trimmed);
         }
         trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
         return !trimmed.IsEmpty;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private readonly bool TryGetTrimmedOversizedScalarUtf8(Span<byte> scratch, out ReadOnlySpan<byte> trimmed)
+    {
+        // Trim oversized scalars before copying back to the caller's stack buffer.
+        long totalLen = RawValueLength;
+        if (totalLen > int.MaxValue) { trimmed = default; return false; }
+        int length = (int)totalLen;
+        byte[]? rented = null;
+        StackBuffer512<byte> bufferStorage = default;
+        Span<byte> buffer = length <= 512 ? bufferStorage.AsSpan(length)
+            : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
+        try
+        {
+            int copied = CopyNormalizedToScratch(buffer);
+            ReadOnlySpan<byte> slice = Utf8XmlPrimitives.TrimXmlSpace(buffer[..copied]);
+            if (slice.IsEmpty || !slice.TryCopyTo(scratch)) { trimmed = default; return false; }
+            trimmed = scratch[..slice.Length];
+            return true;
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
     }
 
     private readonly long RawValueLength => _hasValueSequence ? _valueSequence.Length : _valueSpan.Length;

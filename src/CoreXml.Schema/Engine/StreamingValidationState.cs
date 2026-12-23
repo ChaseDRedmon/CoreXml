@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Schema.Datatypes;
 using CoreXml.Schema.Model;
 
@@ -255,7 +256,8 @@ internal sealed class StreamingValidationState : IDisposable
 
         if (prefixLen == 0 && localLen == 5)
         {
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyLocalNameTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
                 _ = _namespaces.DeclareAttributeValue(ReadOnlySpan<byte>.Empty, ref reader);
@@ -264,7 +266,8 @@ internal sealed class StreamingValidationState : IDisposable
         }
         else if (prefixLen == 5)
         {
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyPrefixTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
                 DeclarePrefixedNamespace(localLen, ref reader);
@@ -378,7 +381,8 @@ internal sealed class StreamingValidationState : IDisposable
     private void DeclarePrefixedNamespace(int localLen, ref Utf8XmlReader reader)
     {
         byte[]? rented = localLen > StackCharThreshold ? ArrayPool<byte>.Shared.Rent(localLen) : null;
-        Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : stackalloc byte[localLen];
+        StackBuffer256<byte> localBufStorage = default;
+        Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : localBufStorage.AsSpan(localLen);
         try
         {
             if (!reader.TryCopyLocalNameTo(localBuf, out int written) || written != localLen)
@@ -750,8 +754,9 @@ internal sealed class StreamingValidationState : IDisposable
     {
         char[]? rented = null;
         int charCount = valueUtf8.IsEmpty ? 0 : Encoding.UTF8.GetMaxCharCount(valueUtf8.Length);
+        StackBuffer256<char> charBufStorage = default;
         Span<char> charBuf = charCount <= StackCharThreshold
-            ? stackalloc char[StackCharThreshold]
+            ? charBufStorage.AsSpan(StackCharThreshold)
             : (rented = ArrayPool<char>.Shared.Rent(charCount));
         try
         {
@@ -984,8 +989,9 @@ internal sealed class StreamingValidationState : IDisposable
         ReadOnlySpan<byte> utf8 = _leafTextUtf8.AsSpan(0, _leafTextUtf8Len);
         int maxChars = Encoding.UTF8.GetMaxCharCount(utf8.Length);
         char[]? rented = null;
+        StackBuffer256<char> charBufStorage = default;
         Span<char> charBuf = maxChars <= StackCharThreshold
-            ? stackalloc char[StackCharThreshold]
+            ? charBufStorage.AsSpan(StackCharThreshold)
             : (rented = ArrayPool<char>.Shared.Rent(maxChars));
         try
         {
@@ -1230,7 +1236,9 @@ internal sealed class StreamingValidationState : IDisposable
                 sliceLen--;
         }
 
-        Span<char> chars = stackalloc char[Encoding.UTF8.GetMaxCharCount(maxBytes)];
+        int maxChars = Encoding.UTF8.GetMaxCharCount(maxBytes);
+        StackBuffer1024<char> charsStorage = default;
+        Span<char> chars = charsStorage.AsSpan(maxChars);
         int written = Encoding.UTF8.GetChars(utf8[..sliceLen], chars);
         return XsdValueParser.FormatDiagnosticValue(chars[..written]);
     }
@@ -1257,8 +1265,9 @@ internal sealed class StreamingValidationState : IDisposable
             return;
         int maxChars = Encoding.UTF8.GetMaxCharCount(utf8.Length);
         char[]? rented = null;
+        StackBuffer256<char> bufStorage = default;
         Span<char> buf = maxChars <= StackCharThreshold
-            ? stackalloc char[StackCharThreshold]
+            ? bufStorage.AsSpan(StackCharThreshold)
             : (rented = ArrayPool<char>.Shared.Rent(maxChars));
         try
         {

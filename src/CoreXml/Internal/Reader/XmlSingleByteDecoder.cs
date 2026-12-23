@@ -195,8 +195,10 @@ internal static class XmlSingleByteDecoder
 
         private static Tables BuildTables()
         {
-            Span<byte> bytes = stackalloc byte[256];
-            Span<char> chars = stackalloc char[256];
+            StackBuffer256<byte> bytesStorage = default;
+            StackBuffer256<char> charsStorage = default;
+            Span<byte> bytes = bytesStorage.AsSpan();
+            Span<char> chars = charsStorage.AsSpan();
             for (int i = 0; i < bytes.Length; i++) bytes[i] = (byte)i;
             try
             {

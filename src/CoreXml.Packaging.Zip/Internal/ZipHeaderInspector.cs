@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -39,7 +40,8 @@ internal static class ZipHeaderInspector
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Stream is too short to be a valid ZIP archive.");
 
         long eocdOffset = FindEndOfCentralDirectory(stream, length);
-        Span<byte> eocd = stackalloc byte[EocdMinSize];
+        StackBuffer32<byte> eocdStorage = default;
+        Span<byte> eocd = eocdStorage.AsSpan(EocdMinSize);
         ReadExact(stream, eocdOffset, eocd);
 
         ushort diskNumber = BinaryPrimitives.ReadUInt16LittleEndian(eocd.Slice(4, 2));
@@ -76,8 +78,10 @@ internal static class ZipHeaderInspector
         var exactSeen = new HashSet<string>(StringComparer.Ordinal);
         var caseSeen = new HashSet<string>(StringComparer.Ordinal);
 
-        Span<byte> cdHeader = stackalloc byte[46];
-        Span<byte> localHeader = stackalloc byte[30];
+        StackBuffer64<byte> cdHeaderStorage = default;
+        Span<byte> cdHeader = cdHeaderStorage.AsSpan(46);
+        StackBuffer32<byte> localHeaderStorage = default;
+        Span<byte> localHeader = localHeaderStorage.AsSpan(30);
         long pos = cdOffset;
         long cdEnd = cdOffset + cdSize;
         int cdIndex = 0;
@@ -320,7 +324,8 @@ internal static class ZipHeaderInspector
         if (locatorOffset < 0)
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Missing ZIP64 End of Central Directory locator.");
 
-        Span<byte> locator = stackalloc byte[Zip64LocatorSize];
+        StackBuffer32<byte> locatorStorage = default;
+        Span<byte> locator = locatorStorage.AsSpan(Zip64LocatorSize);
         ReadExact(stream, locatorOffset, locator);
         if (BinaryPrimitives.ReadUInt32LittleEndian(locator) != Zip64EndOfCentralDirectoryLocatorSignature)
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Invalid ZIP64 End of Central Directory locator signature.");
@@ -335,7 +340,8 @@ internal static class ZipHeaderInspector
         if (stream.Length < 56 || zip64EocdOffset > (ulong)(stream.Length - 56))
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "ZIP64 End of Central Directory offset is out of bounds.");
 
-        Span<byte> zip64 = stackalloc byte[56];
+        StackBuffer64<byte> zip64Storage = default;
+        Span<byte> zip64 = zip64Storage.AsSpan(56);
         ReadExact(stream, (long)zip64EocdOffset, zip64);
         if (BinaryPrimitives.ReadUInt32LittleEndian(zip64) != Zip64EndOfCentralDirectorySignature)
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Invalid ZIP64 End of Central Directory signature.");

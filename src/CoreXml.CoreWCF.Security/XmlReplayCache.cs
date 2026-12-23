@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -124,7 +125,8 @@ public sealed class BoundedMemoryReplayCache : IXmlReplayCache
         int idMax = Encoding.UTF8.GetMaxByteCount(identifier.Length);
         int maxTotal = checked(scopeMax + 1 + idMax);
         byte[]? rented = maxTotal > 512 ? ArrayPool<byte>.Shared.Rent(maxTotal) : null;
-        Span<byte> buf = rented is not null ? rented.AsSpan(0, maxTotal) : stackalloc byte[512];
+        StackBuffer512<byte> bufStorage = default;
+        Span<byte> buf = rented is not null ? rented.AsSpan(0, maxTotal) : bufStorage.AsSpan();
         int written = 0;
         try
         {
@@ -133,7 +135,8 @@ public sealed class BoundedMemoryReplayCache : IXmlReplayCache
             written = scopeLen + 1;
             int idLen = Encoding.UTF8.GetBytes(identifier, buf[written..]);
             written += idLen;
-            Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+            StackBuffer32<byte> hashStorage = default;
+            Span<byte> hash = hashStorage.AsSpan(SHA256.HashSizeInBytes);
             SHA256.HashData(buf[..written], hash);
             return Convert.ToHexStringLower(hash);
         }

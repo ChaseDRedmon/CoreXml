@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -102,7 +103,8 @@ public static class XmlKeyInfoMatcher
             zeroBuffersOnDispose: true,
             maxBytes: Math.Max(effectiveLimits.MaxInputBytes, 512));
         using var leafWriter = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
-        Span<KeyInfoRole> roleStack = stackalloc KeyInfoRole[32];
+        StackBuffer32<KeyInfoRole> roleStackStorage = default;
+        Span<KeyInfoRole> roleStack = roleStackStorage.AsSpan();
         int roleDepth = 0;
 
         byte[]? certDer = null;
@@ -124,7 +126,8 @@ public static class XmlKeyInfoMatcher
         int totalDecodedChars = 0;
         int totalDecodedBase64Bytes = 0;
         Utf8XmlBase64Decoder? base64Decoder = null;
-        Span<byte> textScratch = stackalloc byte[512];
+        StackBuffer512<byte> textScratchStorage = default;
+        Span<byte> textScratch = textScratchStorage.AsSpan();
 
         try
         {
@@ -402,7 +405,8 @@ public static class XmlKeyInfoMatcher
         bool matchedAny = false;
         if (!keyInfo.SubjectPublicKeyInfo.IsEmpty)
         {
-            Span<byte> spkiStack = stackalloc byte[512];
+            StackBuffer512<byte> spkiStackStorage = default;
+            Span<byte> spkiStack = spkiStackStorage.AsSpan();
             if (certificate.PublicKey.TryExportSubjectPublicKeyInfo(spkiStack, out int spkiWritten))
             {
                 if (!CryptographicOperations.FixedTimeEquals(keyInfo.SubjectPublicKeyInfo.Span, spkiStack[..spkiWritten]))
@@ -491,8 +495,10 @@ public static class XmlKeyInfoMatcher
         int byteLen = leftHex.Length >> 1;
         if (byteLen <= 64)
         {
-            Span<byte> leftBuf = stackalloc byte[byteLen];
-            Span<byte> rightBuf = stackalloc byte[byteLen];
+            StackBuffer64<byte> leftBufStorage = default;
+            Span<byte> leftBuf = leftBufStorage.AsSpan(byteLen);
+            StackBuffer64<byte> rightBufStorage = default;
+            Span<byte> rightBuf = rightBufStorage.AsSpan(byteLen);
             if (Convert.FromHexString(leftHex.AsSpan(), leftBuf, out _, out int leftWritten) != OperationStatus.Done ||
                 Convert.FromHexString(rightHex.AsSpan(), rightBuf, out _, out int rightWritten) != OperationStatus.Done ||
                 leftWritten != byteLen || rightWritten != byteLen)

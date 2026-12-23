@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.ReliableMessaging;
 
@@ -409,7 +410,8 @@ public static class WsRmHeaderCodec
 
     private static void WriteUInt64Text(Utf8XmlWriter writer, ulong value)
     {
-        Span<byte> scratch = stackalloc byte[20];
+        StackBuffer32<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan(20);
         if (!Utf8Formatter.TryFormat(value, scratch, out int written))
             throw new WsRmException("Failed to format WS-RM integer.", WsRmFailureKind.InvalidMessage);
         writer.TextUtf8(scratch[..written]);

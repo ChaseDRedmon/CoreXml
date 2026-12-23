@@ -400,9 +400,9 @@ public sealed partial class XmlSerializerGenerator
                 {
                     b.Append("if (__v is null || ((global::System.Object)__v).GetType() != typeof(").Append(full).Append(")) { bytes = null; return false; }");
                     b.AppendLine();
-                    b.Append("global::System.Span<byte> __init = stackalloc byte[512];");
+                    b.Append("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
                     b.AppendLine();
-                    b.Append("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init);");
+                    b.Append("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
                     b.AppendLine();
                     b.Append("try {");
                     b.AppendLine();
@@ -502,8 +502,8 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("return false; }");
                 b.AppendLine();
                 b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
-                b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
-                b.AppendLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init);");
+                b.AppendLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
+                b.AppendLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
                 b.AppendLine("try {");
                 b.AppendLine("if (!__TrySerializeCore(type, value, ref sb)) { bytes = null; return false; }");
                 b.AppendLine("bytes = sb.ToArray();");
@@ -513,8 +513,8 @@ public sealed partial class XmlSerializerGenerator
                 {
                     b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.Buffers.IBufferWriter<byte> destination) {");
                     b.AppendLine("global::System.ArgumentNullException.ThrowIfNull(destination);");
-                    b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
-                    b.AppendLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init);");
+                    b.AppendLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
+                    b.AppendLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
                     b.AppendLine("try {");
                     b.AppendLine("if (!__TrySerializeCore(type, value, ref sb)) return false;");
                     b.AppendLine("sb.CopyTo(destination);");
@@ -525,8 +525,8 @@ public sealed partial class XmlSerializerGenerator
                 {
                     b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.IO.Stream destination) {");
                     b.AppendLine("global::System.ArgumentNullException.ThrowIfNull(destination);");
-                    b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
-                    b.AppendLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init);");
+                    b.AppendLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
+                    b.AppendLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
                     b.AppendLine("try {");
                     b.AppendLine("if (!__TrySerializeCore(type, value, ref sb)) return false;");
                     b.AppendLine("destination.Write(sb.WrittenSpan);");
@@ -536,8 +536,8 @@ public sealed partial class XmlSerializerGenerator
                 if (canString)
                 {
                     b.AppendLine("public override bool TrySerializeToString(global::System.Type type, global::System.Object? value, out string? xml) {");
-                    b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
-                    b.AppendLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init);");
+                    b.AppendLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
+                    b.AppendLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
                     b.AppendLine("try {");
                     b.AppendLine("if (!__TrySerializeCore(type, value, ref sb)) { xml = null; return false; }");
                     b.AppendLine("xml = sb.ToUtf16String();");

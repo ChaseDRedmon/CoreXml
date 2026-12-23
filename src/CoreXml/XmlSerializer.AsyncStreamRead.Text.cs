@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Unicode;
 using CoreXml.Internal;
@@ -47,14 +48,42 @@ public static partial class XmlSerializer
         private string? ReadTextBlocks(ref Utf8XmlReader reader, bool complete, bool base64)
         {
             var sequence = reader.ValueSequence;
-            long size = reader.HasValueSequence ? sequence.Length : reader.ValueSpan.Length;
-            int capacity = reader.ValueIsEscaped ? (int)Math.Min(size, 2048) : 4;
-            Span<byte> scratch = stackalloc byte[capacity];
-            var blocks = new TextBlocks(sequence, reader.HasValueSequence ? default : reader.ValueSpan,
-                reader.TokenType, scratch, reader.ValueIsEscaped, _options.IsXml11);
+            ReadOnlySpan<byte> valueSpan = reader.HasValueSequence ? default : reader.ValueSpan;
+            if (reader.ValueIsEscaped)
+            {
+                long size = reader.HasValueSequence ? sequence.Length : valueSpan.Length;
+                return ReadEscapedTextBlocks(sequence, valueSpan, reader.TokenType, (int)Math.Min(size, 2048), complete, base64);
+            }
+            StackBuffer4<byte> scratchStorage = default;
+            return ReadTextBlocksCore(sequence, valueSpan, reader.TokenType, isEscaped: false, scratchStorage.AsSpan(), complete, base64);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private string? ReadEscapedTextBlocks(
+            ReadOnlySequence<byte> sequence,
+            ReadOnlySpan<byte> valueSpan,
+            XmlTokenType tokenType,
+            int capacity,
+            bool complete,
+            bool base64)
+        {
+            StackBuffer2048<byte> scratchStorage = default;
+            return ReadTextBlocksCore(sequence, valueSpan, tokenType, isEscaped: true, scratchStorage.AsSpan(capacity), complete, base64);
+        }
+
+        private string? ReadTextBlocksCore(
+            ReadOnlySequence<byte> sequence,
+            ReadOnlySpan<byte> valueSpan,
+            XmlTokenType tokenType,
+            bool isEscaped,
+            scoped Span<byte> scratch,
+            bool complete,
+            bool base64)
+        {
+            var blocks = new TextBlocks(sequence, valueSpan, tokenType, scratch, isEscaped, _options.IsXml11);
             if (complete)
             {
-                int length = reader.ValueIsEscaped
+                int length = isEscaped
                     ? blocks.CountChars()
                     : checked((int)CountUtf16CharsInUtf8(sequence));
                 return string.Create(length, blocks, static (destination, input) =>
@@ -236,7 +265,8 @@ public static partial class XmlSerializer
 
             private void AppendPair(Rune rune)
             {
-                Span<char> pair = stackalloc char[2];
+                StackBuffer4<char> pairStorage = default;
+                Span<char> pair = pairStorage.AsSpan(2);
                 if (rune.EncodeToUtf16(pair) != 2) ThrowHelper.ThrowFormatException("Invalid UTF-8 in XML text.");
                 Tail()[0] = pair[0];
                 Length = checked(Length + 1);

@@ -278,7 +278,14 @@ internal static class DataContractFastEnum
             if (raw == 0)
                 return true;
 
-            Span<int> stackIndices = stackalloc int[64];
+            return TryWriteFlagsBits(ref sb, raw, isAttribute);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool TryWriteFlagsBits(ref FastUtf8Buffer sb, ulong raw, bool isAttribute)
+        {
+            StackBuffer64<int> stackStorage = default;
+            Span<int> stackIndices = stackStorage.AsSpan();
             int[]? rented = null;
             Span<int> indices = RawBits.Length <= 64
                 ? stackIndices

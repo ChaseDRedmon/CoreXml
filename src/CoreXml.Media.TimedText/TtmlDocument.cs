@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Media.TimedText;
 
@@ -189,7 +190,8 @@ public sealed class TtmlDocument
         int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
         if (maxBytes <= 4096)
         {
-            Span<byte> stack = stackalloc byte[maxBytes];
+            StackBuffer4096<byte> stackStorage = default;
+            Span<byte> stack = stackStorage.AsSpan(maxBytes);
             int len = Encoding.UTF8.GetBytes(xml, stack);
             return Parse(stack[..len], opts);
         }

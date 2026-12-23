@@ -252,7 +252,8 @@ public static class XmlWhitespace
         private static Vector128<byte>[] Create()
         {
             var table = new Vector128<byte>[256];
-            Span<byte> lanes = stackalloc byte[16];
+            StackBuffer16<byte> lanesStorage = default;
+            Span<byte> lanes = lanesStorage.AsSpan();
             for (int mask = 0; mask < table.Length; mask++)
             {
                 lanes.Fill(0x80);
@@ -284,8 +285,9 @@ public static class XmlWhitespace
         char[]? rented = null;
         try
         {
+            StackBuffer256<char> bufStorage = default;
             Span<char> buf = trimmed.Length <= 256
-                ? stackalloc char[256]
+                ? bufStorage.AsSpan()
                 : (rented = ArrayPool<char>.Shared.Rent(trimmed.Length));
 
             int written = 0;

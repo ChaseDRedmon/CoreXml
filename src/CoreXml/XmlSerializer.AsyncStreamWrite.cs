@@ -3,6 +3,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO.Pipelines;
+using CoreXml.Internal;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
@@ -1241,7 +1242,8 @@ public static partial class XmlSerializer
             ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         if (layoutContent) WriteLayout(writer, depth + 2, options);
         writer.WriteStartElement("Value", "");
-        Span<byte> intBuf = stackalloc byte[16];
+        StackBuffer16<byte> intStorage = default;
+        Span<byte> intBuf = intStorage.AsSpan();
         System.Buffers.Text.Utf8Formatter.TryFormat(entryValue, intBuf, out int written);
         writer.WriteValidatedAscii(intBuf[..written]);
         writer.WriteEndElement();
@@ -1318,7 +1320,8 @@ public static partial class XmlSerializer
             return default;
         }
         {
-            Span<byte> buf = stackalloc byte[64];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             if (Scalar.TryFormatAsciiUtf8(value, actualType, buf, out int written))
             {
                 if (written > 0) writer.WriteValidatedAscii(buf[..written]);

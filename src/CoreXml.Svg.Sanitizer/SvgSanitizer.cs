@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Text;
 using System.Text.Unicode;
+using CoreXml.Internal;
 
 namespace CoreXml.Svg.Sanitizer;
 
@@ -147,8 +148,9 @@ public sealed class SvgSanitizer
         }
 
         byte[]? rented = null;
+        StackBuffer1024<byte> inputBufStorage = default;
         Span<byte> inputBuf = maxBytes <= 1024
-            ? stackalloc byte[maxBytes]
+            ? inputBufStorage.AsSpan(maxBytes)
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes)).AsSpan(0, maxBytes);
 
         try
@@ -253,9 +255,12 @@ public sealed class SvgSanitizer
         List<(string Name, string Value)>? pendingStyleAttrs = null;
         StringBuilder? styleCssBuffer = null;
 
-        Span<char> elemNameBuf = stackalloc char[64];
-        Span<char> attrNameBuf = stackalloc char[64];
-        Span<char> attrValBuf = stackalloc char[256];
+        StackBuffer64<char> elemNameBufStorage = default;
+        Span<char> elemNameBuf = elemNameBufStorage.AsSpan();
+        StackBuffer64<char> attrNameBufStorage = default;
+        Span<char> attrNameBuf = attrNameBufStorage.AsSpan();
+        StackBuffer256<char> attrValBufStorage = default;
+        Span<char> attrValBuf = attrValBufStorage.AsSpan();
 
         try
         {

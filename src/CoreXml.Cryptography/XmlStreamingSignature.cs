@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 
 namespace CoreXml.Cryptography;
@@ -331,7 +332,8 @@ public static class XmlStreamingSignature
                 Limits = effective.Limits,
             };
 
-            Span<byte> digestBuf = stackalloc byte[64];
+            StackBuffer64<byte> digestBufStorage = default;
+            Span<byte> digestBuf = digestBufStorage.AsSpan();
             int digestLen = Utf8Canonicalizer.ComputeDigestByUri(objectElementXml, effective.ResolveDigestAlgorithmUri(), effective.Profile.CryptoProviders, digestBuf, c14nOpts, cancellationToken);
 
             var refSpec = new BuiltReference(
@@ -420,7 +422,8 @@ public static class XmlStreamingSignature
         if (binaryPayload.Length > effective.Limits.MaxDecodedBase64Bytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_BASE64_BYTES");
 
-        Span<byte> digest = stackalloc byte[64];
+        StackBuffer64<byte> digestStorage = default;
+        Span<byte> digest = digestStorage.AsSpan();
         int digestLen;
         using (IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(effective.ResolveDigestAlgorithmUri(), effective.Profile.CryptoProviders, out _))
         {
@@ -969,7 +972,8 @@ public static class XmlStreamingSignature
         ref int builtCount,
         CancellationToken cancellationToken)
     {
-        Span<byte> digestBuf = stackalloc byte[64];
+        StackBuffer64<byte> digestBufStorage = default;
+        Span<byte> digestBuf = digestBufStorage.AsSpan();
         try
         {
             XmlTransformAlgorithm refC14nTransform = XmlSecurityAlgorithmUris.MapCanonicalizationToTransform(effective.CanonicalizationAlgorithm);
@@ -1534,7 +1538,8 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_C14N");
 
         string refDigestUri = actual.DigestAlgorithmUri ?? XmlSecurityAlgorithmUris.GetUri(actual.DigestAlgorithm);
-        Span<byte> computed = stackalloc byte[64];
+        StackBuffer64<byte> computedStorage = default;
+        Span<byte> computed = computedStorage.AsSpan();
         var canonWriter = new XmlPooledBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes), zeroBuffersOnDispose: true);
         try
         {
@@ -1605,7 +1610,8 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_C14N");
 
         string refDigestUri = actual.DigestAlgorithmUri ?? XmlSecurityAlgorithmUris.GetUri(actual.DigestAlgorithm);
-        Span<byte> computed = stackalloc byte[64];
+        StackBuffer64<byte> computedStorage = default;
+        Span<byte> computed = computedStorage.AsSpan();
         var canonWriter = new XmlPooledBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes), zeroBuffersOnDispose: true);
         try
         {

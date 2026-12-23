@@ -300,6 +300,61 @@ CoreXml.Internal.PendingBuffer<T>.MutableSpan.get -> System.Span<T>
 CoreXml.Internal.PendingBuffer<T>.PendingBuffer() -> void
 CoreXml.Internal.PendingBuffer<T>.Span.get -> System.ReadOnlySpan<T>
 CoreXml.Internal.PipeStreamingHelper
+CoreXml.Internal.StackBuffer1024<T>
+CoreXml.Internal.StackBuffer1024<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer1024<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer1024<T>.StackBuffer1024() -> void
+CoreXml.Internal.StackBuffer1024<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer128<T>
+CoreXml.Internal.StackBuffer128<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer128<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer128<T>.StackBuffer128() -> void
+CoreXml.Internal.StackBuffer128<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer16<T>
+CoreXml.Internal.StackBuffer16<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer16<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer16<T>.StackBuffer16() -> void
+CoreXml.Internal.StackBuffer16<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer2048<T>
+CoreXml.Internal.StackBuffer2048<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer2048<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer2048<T>.StackBuffer2048() -> void
+CoreXml.Internal.StackBuffer2048<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer256<T>
+CoreXml.Internal.StackBuffer256<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer256<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer256<T>.StackBuffer256() -> void
+CoreXml.Internal.StackBuffer256<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer32<T>
+CoreXml.Internal.StackBuffer32<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer32<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer32<T>.StackBuffer32() -> void
+CoreXml.Internal.StackBuffer32<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer4096<T>
+CoreXml.Internal.StackBuffer4096<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer4096<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer4096<T>.StackBuffer4096() -> void
+CoreXml.Internal.StackBuffer4096<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer4<T>
+CoreXml.Internal.StackBuffer4<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer4<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer4<T>.StackBuffer4() -> void
+CoreXml.Internal.StackBuffer4<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer512<T>
+CoreXml.Internal.StackBuffer512<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer512<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer512<T>.StackBuffer512() -> void
+CoreXml.Internal.StackBuffer512<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer64<T>
+CoreXml.Internal.StackBuffer64<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer64<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer64<T>.StackBuffer64() -> void
+CoreXml.Internal.StackBuffer64<T>.this[int index].get -> T
+CoreXml.Internal.StackBuffer8<T>
+CoreXml.Internal.StackBuffer8<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer8<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer8<T>.StackBuffer8() -> void
+CoreXml.Internal.StackBuffer8<T>.this[int index].get -> T
 CoreXml.Internal.XmlThrowHelper
 CoreXml.Nodes.XmlAttributeNode
 CoreXml.Nodes.XmlAttributeNode.LocalName.get -> string!

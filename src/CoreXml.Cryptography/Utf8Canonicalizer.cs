@@ -1,9 +1,11 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -211,7 +213,8 @@ public static class Utf8Canonicalizer
         XmlCanonicalizationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        Span<byte> digest = stackalloc byte[64];
+        StackBuffer64<byte> digestStorage = default;
+        Span<byte> digest = digestStorage.AsSpan();
         int written = ComputeDigest(utf8Xml, digestAlgorithm, digest, options, cancellationToken);
         return digest[..written].ToArray();
     }
@@ -226,7 +229,8 @@ public static class Utf8Canonicalizer
         XmlCanonicalizationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        Span<byte> digest = stackalloc byte[64];
+        StackBuffer64<byte> digestStorage = default;
+        Span<byte> digest = digestStorage.AsSpan();
         int written = ComputeDigest(utf8Xml, digestAlgorithm, digest, options, cancellationToken);
         return digest[..written].ToArray();
     }
@@ -1427,10 +1431,7 @@ public static class Utf8Canonicalizer
 
         if (rawLen <= 512)
         {
-            Span<byte> stackBuf = stackalloc byte[(int)rawLen];
-            if (!reader.TryCopyValueTo(stackBuf, out int written))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
-            WriteCanonicalTextSpan(stackBuf[..written], ref sink);
+            WriteCanonicalTextEscapedStack(ref reader, (int)rawLen, ref sink);
             return;
         }
 
@@ -1448,6 +1449,16 @@ public static class Utf8Canonicalizer
             CryptographicOperations.ZeroMemory(rented.AsSpan(0, copied));
             ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WriteCanonicalTextEscapedStack(ref Utf8XmlReader reader, int rawLen, ref CanonicalSink sink)
+    {
+        StackBuffer512<byte> stackBufStorage = default;
+        Span<byte> stackBuf = stackBufStorage.AsSpan(rawLen);
+        if (!reader.TryCopyValueTo(stackBuf, out int written))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
+        WriteCanonicalTextSpan(stackBuf[..written], ref sink);
     }
 
     private static readonly SearchValues<byte> TextEscapeBytes = SearchValues.Create("&<>\r"u8);
@@ -1562,10 +1573,7 @@ public static class Utf8Canonicalizer
 
         if (rawLen <= 512)
         {
-            Span<byte> stackBuf = stackalloc byte[(int)rawLen];
-            if (!reader.TryCopyValueTo(stackBuf, out int written))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
-            sink.WriteRaw(stackBuf[..written]);
+            WriteNormalizedCommentOrPiValueEscapedStack(ref reader, (int)rawLen, ref sink);
             return;
         }
 
@@ -1583,6 +1591,16 @@ public static class Utf8Canonicalizer
             CryptographicOperations.ZeroMemory(rented.AsSpan(0, copied));
             ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WriteNormalizedCommentOrPiValueEscapedStack(ref Utf8XmlReader reader, int rawLen, ref CanonicalSink sink)
+    {
+        StackBuffer512<byte> stackBufStorage = default;
+        Span<byte> stackBuf = stackBufStorage.AsSpan(rawLen);
+        if (!reader.TryCopyValueTo(stackBuf, out int written))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
+        sink.WriteRaw(stackBuf[..written]);
     }
 
     private static void PushInScopeNamespace(

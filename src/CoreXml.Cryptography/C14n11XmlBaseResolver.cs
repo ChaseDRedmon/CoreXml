@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -22,10 +23,11 @@ internal static class C14n11XmlBaseResolver
     {
         int maxLen = XmlBaseUri.GetMaxResolvedByteCount(baseUri.Length, relativeUri.Length);
         byte[]? rentedOut = null;
+        StackBuffer512<byte> outBufStorage = default;
         try
         {
             Span<byte> outBuf = maxLen <= StackThreshold
-                ? stackalloc byte[StackThreshold]
+                ? outBufStorage.AsSpan(StackThreshold)
                 : (rentedOut = ArrayPool<byte>.Shared.Rent(maxLen));
 
             if (!XmlBaseUri.TryJoinC14n11(baseUri, relativeUri, outBuf, out int written) || written == 0)

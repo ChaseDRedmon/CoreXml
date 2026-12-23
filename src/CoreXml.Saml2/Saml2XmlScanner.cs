@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Saml2;
 
@@ -73,7 +74,8 @@ internal static class Saml2XmlScanner
             zeroBuffersOnDispose: true,
             maxBytes: limits.MaxXmlBytes);
         var seenIds = new PooledUtf8IdSet();
-        Span<ElementFrame> inlineFrames = stackalloc ElementFrame[64];
+        StackBuffer64<ElementFrame> inlineFramesStorage = default;
+        Span<ElementFrame> inlineFrames = inlineFramesStorage.AsSpan();
         List<ElementFrame>? overflowFrames = null;
         int frameCount = 0;
 
@@ -554,7 +556,8 @@ internal static class Saml2XmlScanner
             if (!reader.ValueIsEscaped && tokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
                 return Encoding.UTF8.GetString(raw);
             byte[]? rented = raw.Length > 256 ? ArrayPool<byte>.Shared.Rent(raw.Length) : null;
-            Span<byte> dest = rented is not null ? rented.AsSpan(0, raw.Length) : stackalloc byte[raw.Length];
+            StackBuffer256<byte> destStorage = default;
+            Span<byte> dest = rented is not null ? rented.AsSpan(0, raw.Length) : destStorage.AsSpan(raw.Length);
             try
             {
                 if (!Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, dest, out int written))

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -305,9 +306,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
                 int maxChars = written.Length;
                 if (maxChars <= 1024)
                 {
-                    Span<char> chars = stackalloc char[maxChars];
-                    int charCount = s_utf8.GetChars(written, chars);
-                    text!.Write(chars[..charCount]);
+                    WriteUtf8ToTextSmall(text!, written);
                 }
                 else
                 {
@@ -324,6 +323,15 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
                     }
                 }
             }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void WriteUtf8ToTextSmall(TextWriter text, ReadOnlySpan<byte> written)
+        {
+            StackBuffer1024<char> charsStorage = default;
+            Span<char> chars = charsStorage.AsSpan(written.Length);
+            int charCount = s_utf8.GetChars(written, chars);
+            text.Write(chars[..charCount]);
         }
 
         public void Flush()

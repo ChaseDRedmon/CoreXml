@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
+using CoreXml.Internal;
 using CoreXml.XPath;
 
 namespace CoreXml.Schematron.Internal;
@@ -589,7 +590,8 @@ internal static class SchematronEvaluator
         if (node.Kind == XmlXPathNodeKind.Root)
             return "/";
 
-        Span<int> stackPairs = stackalloc int[128]; // (DocumentOrder, SiblingPosition) for up to 64 levels
+        StackBuffer128<int> stackPairsStorage = default;
+        Span<int> stackPairs = stackPairsStorage.AsSpan(); // (DocumentOrder, SiblingPosition) for up to 64 levels
         int[]? rentedPairs = null;
         int pairCount = 0;
 

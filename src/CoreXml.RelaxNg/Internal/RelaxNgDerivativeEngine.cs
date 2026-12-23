@@ -4,6 +4,7 @@ using System.IO.Pipelines;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Unicode;
+using CoreXml.Internal;
 
 namespace CoreXml.RelaxNg.Internal;
 
@@ -936,7 +937,8 @@ internal sealed class RelaxNgValidationState : IDisposable
 
         if (prefixLen == 0 && localLen == 5)
         {
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyLocalNameTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
                 _ = _namespaces.DeclareAttributeValue(ReadOnlySpan<byte>.Empty, ref reader);
@@ -945,11 +947,13 @@ internal sealed class RelaxNgValidationState : IDisposable
         }
         else if (prefixLen == 5)
         {
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyPrefixTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
                 byte[]? rented = localLen > StackCharThreshold ? ArrayPool<byte>.Shared.Rent(localLen) : null;
-                Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : stackalloc byte[localLen];
+                StackBuffer256<byte> localBufStorage = default;
+                Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : localBufStorage.AsSpan(localLen);
                 try
                 {
                     if (!reader.TryCopyLocalNameTo(localBuf, out int lw) || lw != localLen)
@@ -1431,8 +1435,9 @@ internal sealed class RelaxNgValidationState : IDisposable
 
         byte[]? rented = null;
         int maxBytes = prefix.Length <= 85 ? 256 : Encoding.UTF8.GetByteCount(prefix);
+        StackBuffer256<byte> bufStorage = default;
         Span<byte> buf = maxBytes <= 256
-            ? stackalloc byte[256]
+            ? bufStorage.AsSpan()
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes)).AsSpan(0, maxBytes);
         try
         {
@@ -1471,7 +1476,8 @@ internal sealed class RelaxNgValidationState : IDisposable
         if (utf8.Length > StackCharThreshold)
             return Encoding.UTF8.GetString(utf8);
 
-        Span<char> chars = stackalloc char[StackCharThreshold];
+        StackBuffer256<char> charsStorage = default;
+        Span<char> chars = charsStorage.AsSpan(StackCharThreshold);
         if (Utf8.ToUtf16(utf8, chars, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
             return Encoding.UTF8.GetString(utf8);
 
