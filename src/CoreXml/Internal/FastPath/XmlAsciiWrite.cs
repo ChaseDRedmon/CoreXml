@@ -24,8 +24,7 @@ internal static class XmlAsciiWrite
         if (limit < Vector128<byte>.Count)
             return 0;
 
-        ref ushort src = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(source));
-        ref byte dst = ref MemoryMarshal.GetReference(destination);
+        ReadOnlySpan<ushort> src = MemoryMarshal.Cast<char, ushort>(source);
         int i = 0;
 
         if (Vector512.IsHardwareAccelerated && i <= limit - Vector512<byte>.Count)
@@ -39,15 +38,15 @@ internal static class XmlAsciiWrite
 
             while (i <= limit - Vector512<byte>.Count)
             {
-                Vector512<ushort> a = Vector512.LoadUnsafe(ref src, (nuint)i);
-                Vector512<ushort> b = Vector512.LoadUnsafe(ref src, (nuint)(i + Vector512<ushort>.Count));
+                Vector512<ushort> a = Vector512.Create(src.Slice(i));
+                Vector512<ushort> b = Vector512.Create(src.Slice(i + Vector512<ushort>.Count));
                 if ((BadTextMask512(a, space, span, tab, amp, lt, gt) |
                      BadTextMask512(b, space, span, tab, amp, lt, gt)) != Vector512<ushort>.Zero)
                 {
                     break;
                 }
 
-                Vector512.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                Vector512.Narrow(a, b).CopyTo(destination.Slice(i));
                 i += Vector512<byte>.Count;
             }
         }
@@ -63,15 +62,15 @@ internal static class XmlAsciiWrite
 
             while (i <= limit - Vector256<byte>.Count)
             {
-                Vector256<ushort> a = Vector256.LoadUnsafe(ref src, (nuint)i);
-                Vector256<ushort> b = Vector256.LoadUnsafe(ref src, (nuint)(i + Vector256<ushort>.Count));
+                Vector256<ushort> a = Vector256.Create(src.Slice(i));
+                Vector256<ushort> b = Vector256.Create(src.Slice(i + Vector256<ushort>.Count));
                 if ((BadTextMask256(a, space, span, tab, amp, lt, gt) |
                      BadTextMask256(b, space, span, tab, amp, lt, gt)) != Vector256<ushort>.Zero)
                 {
                     break;
                 }
 
-                Vector256.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                Vector256.Narrow(a, b).CopyTo(destination.Slice(i));
                 i += Vector256<byte>.Count;
             }
         }
@@ -87,24 +86,24 @@ internal static class XmlAsciiWrite
 
             while (i <= limit - Vector128<byte>.Count)
             {
-                Vector128<ushort> a = Vector128.LoadUnsafe(ref src, (nuint)i);
-                Vector128<ushort> b = Vector128.LoadUnsafe(ref src, (nuint)(i + Vector128<ushort>.Count));
+                Vector128<ushort> a = Vector128.Create(src.Slice(i));
+                Vector128<ushort> b = Vector128.Create(src.Slice(i + Vector128<ushort>.Count));
                 if ((BadTextMask128(a, space, span, tab, amp, lt, gt) |
                      BadTextMask128(b, space, span, tab, amp, lt, gt)) != Vector128<ushort>.Zero)
                 {
                     break;
                 }
 
-                Vector128.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                Vector128.Narrow(a, b).CopyTo(destination.Slice(i));
                 i += Vector128<byte>.Count;
             }
 
             if (i <= limit - Vector128<ushort>.Count)
             {
-                Vector128<ushort> a = Vector128.LoadUnsafe(ref src, (nuint)i);
+                Vector128<ushort> a = Vector128.Create(src.Slice(i));
                 if (BadTextMask128(a, space, span, tab, amp, lt, gt) == Vector128<ushort>.Zero)
                 {
-                    Vector128.Narrow(a, a).GetLower().StoreUnsafe(ref dst, (nuint)i);
+                    Vector128.Narrow(a, a).GetLower().CopyTo(destination.Slice(i));
                     i += Vector128<ushort>.Count;
                 }
             }
@@ -112,10 +111,10 @@ internal static class XmlAsciiWrite
 
         for (; i < limit; i++)
         {
-            ushort c = Unsafe.Add(ref src, i);
+            ushort c = src[i];
             if (!IsPlainTextAscii(c))
                 break;
-            Unsafe.Add(ref dst, i) = (byte)c;
+            destination[i] = (byte)c;
         }
 
         return i;
@@ -133,8 +132,7 @@ internal static class XmlAsciiWrite
         if (limit < Vector128<byte>.Count)
             return 0;
 
-        ref ushort src = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(source));
-        ref byte dst = ref MemoryMarshal.GetReference(destination);
+        ReadOnlySpan<ushort> src = MemoryMarshal.Cast<char, ushort>(source);
         int i = 0;
 
         if (Vector512.IsHardwareAccelerated && i <= limit - Vector512<byte>.Count)
@@ -148,15 +146,15 @@ internal static class XmlAsciiWrite
 
             while (i <= limit - Vector512<byte>.Count)
             {
-                Vector512<ushort> a = Vector512.LoadUnsafe(ref src, (nuint)i);
-                Vector512<ushort> b = Vector512.LoadUnsafe(ref src, (nuint)(i + Vector512<ushort>.Count));
+                Vector512<ushort> a = Vector512.Create(src.Slice(i));
+                Vector512<ushort> b = Vector512.Create(src.Slice(i + Vector512<ushort>.Count));
                 if ((BadAttrMask512(a, space, span, quot, amp, lt, gt) |
                      BadAttrMask512(b, space, span, quot, amp, lt, gt)) != Vector512<ushort>.Zero)
                 {
                     break;
                 }
 
-                Vector512.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                Vector512.Narrow(a, b).CopyTo(destination.Slice(i));
                 i += Vector512<byte>.Count;
             }
         }
@@ -172,15 +170,15 @@ internal static class XmlAsciiWrite
 
             while (i <= limit - Vector256<byte>.Count)
             {
-                Vector256<ushort> a = Vector256.LoadUnsafe(ref src, (nuint)i);
-                Vector256<ushort> b = Vector256.LoadUnsafe(ref src, (nuint)(i + Vector256<ushort>.Count));
+                Vector256<ushort> a = Vector256.Create(src.Slice(i));
+                Vector256<ushort> b = Vector256.Create(src.Slice(i + Vector256<ushort>.Count));
                 if ((BadAttrMask256(a, space, span, quot, amp, lt, gt) |
                      BadAttrMask256(b, space, span, quot, amp, lt, gt)) != Vector256<ushort>.Zero)
                 {
                     break;
                 }
 
-                Vector256.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                Vector256.Narrow(a, b).CopyTo(destination.Slice(i));
                 i += Vector256<byte>.Count;
             }
         }
@@ -196,24 +194,24 @@ internal static class XmlAsciiWrite
 
             while (i <= limit - Vector128<byte>.Count)
             {
-                Vector128<ushort> a = Vector128.LoadUnsafe(ref src, (nuint)i);
-                Vector128<ushort> b = Vector128.LoadUnsafe(ref src, (nuint)(i + Vector128<ushort>.Count));
+                Vector128<ushort> a = Vector128.Create(src.Slice(i));
+                Vector128<ushort> b = Vector128.Create(src.Slice(i + Vector128<ushort>.Count));
                 if ((BadAttrMask128(a, space, span, quot, amp, lt, gt) |
                      BadAttrMask128(b, space, span, quot, amp, lt, gt)) != Vector128<ushort>.Zero)
                 {
                     break;
                 }
 
-                Vector128.Narrow(a, b).StoreUnsafe(ref dst, (nuint)i);
+                Vector128.Narrow(a, b).CopyTo(destination.Slice(i));
                 i += Vector128<byte>.Count;
             }
 
             if (i <= limit - Vector128<ushort>.Count)
             {
-                Vector128<ushort> a = Vector128.LoadUnsafe(ref src, (nuint)i);
+                Vector128<ushort> a = Vector128.Create(src.Slice(i));
                 if (BadAttrMask128(a, space, span, quot, amp, lt, gt) == Vector128<ushort>.Zero)
                 {
-                    Vector128.Narrow(a, a).GetLower().StoreUnsafe(ref dst, (nuint)i);
+                    Vector128.Narrow(a, a).GetLower().CopyTo(destination.Slice(i));
                     i += Vector128<ushort>.Count;
                 }
             }
@@ -221,10 +219,10 @@ internal static class XmlAsciiWrite
 
         for (; i < limit; i++)
         {
-            ushort c = Unsafe.Add(ref src, i);
+            ushort c = src[i];
             if (!IsPlainAttributeAscii(c))
                 break;
-            Unsafe.Add(ref dst, i) = (byte)c;
+            destination[i] = (byte)c;
         }
 
         return i;

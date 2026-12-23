@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
 using CoreXml.Internal;
 
@@ -221,7 +220,7 @@ public static class XmlXopCid
                 {
                     byte decodedByte = 0;
                     if (i + 2 >= encoded.Length ||
-                        Convert.FromHexString(encoded.Slice(i + 1, 2), MemoryMarshal.CreateSpan(ref decodedByte, 1), out _, out int written) != OperationStatus.Done ||
+                        Convert.FromHexString(encoded.Slice(i + 1, 2), new Span<byte>(ref decodedByte), out _, out int written) != OperationStatus.Done ||
                         written != 1)
                     {
                         malformedHex = true;
@@ -248,7 +247,7 @@ public static class XmlXopCid
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 }

@@ -85,7 +85,7 @@ internal static class AesKeyWrap
             CryptographicOperations.ZeroMemory(outBlock);
             CryptographicOperations.ZeroMemory(rWork);
             if (rentedR is not null)
-                ArrayPool<byte>.Shared.Return(rentedR);
+                ArrayPool<byte>.Shared.Return(rentedR, clearArray: true);
         }
     }
 
@@ -155,7 +155,7 @@ internal static class AesKeyWrap
             CryptographicOperations.ZeroMemory(outBlock);
             CryptographicOperations.ZeroMemory(rWork);
             if (rentedR is not null)
-                ArrayPool<byte>.Shared.Return(rentedR);
+                ArrayPool<byte>.Shared.Return(rentedR, clearArray: true);
         }
     }
 

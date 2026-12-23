@@ -548,21 +548,18 @@ internal static class Scalar
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static T FromEnumInt64<T>(long bits, TypeCode code) where T : struct
+    private static T FromEnumInt64<T>(long bits, TypeCode code) where T : struct => code switch
     {
-        switch (code)
-        {
-            case TypeCode.Int32: { int v = (int)bits; return Unsafe.As<int, T>(ref v); }
-            case TypeCode.Byte: { byte v = (byte)bits; return Unsafe.As<byte, T>(ref v); }
-            case TypeCode.SByte: { sbyte v = (sbyte)bits; return Unsafe.As<sbyte, T>(ref v); }
-            case TypeCode.Int16: { short v = (short)bits; return Unsafe.As<short, T>(ref v); }
-            case TypeCode.UInt16: { ushort v = (ushort)bits; return Unsafe.As<ushort, T>(ref v); }
-            case TypeCode.UInt32: { uint v = (uint)bits; return Unsafe.As<uint, T>(ref v); }
-            case TypeCode.Int64: return Unsafe.As<long, T>(ref bits);
-            case TypeCode.UInt64: { ulong v = unchecked((ulong)bits); return Unsafe.As<ulong, T>(ref v); }
-            default: return (T)Enum.ToObject(typeof(T), bits);
-        }
-    }
+        TypeCode.Int32 => (T)(object)unchecked((int)bits),
+        TypeCode.Byte => (T)(object)unchecked((byte)bits),
+        TypeCode.SByte => (T)(object)unchecked((sbyte)bits),
+        TypeCode.Int16 => (T)(object)unchecked((short)bits),
+        TypeCode.UInt16 => (T)(object)unchecked((ushort)bits),
+        TypeCode.UInt32 => (T)(object)unchecked((uint)bits),
+        TypeCode.Int64 => (T)(object)bits,
+        TypeCode.UInt64 => (T)(object)unchecked((ulong)bits),
+        _ => (T)Enum.ToObject(typeof(T), bits)
+    };
 
     internal static void WriteFastEnumUtf8<T>(ref Internal.FastUtf8Buffer sb, T value) where T : struct
     {
@@ -690,14 +687,14 @@ internal static class Scalar
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long ToEnumInt64<T>(T value, TypeCode code) where T : struct => code switch
     {
-        TypeCode.Int32 => Unsafe.As<T, int>(ref value),
-        TypeCode.Byte => Unsafe.As<T, byte>(ref value),
-        TypeCode.SByte => Unsafe.As<T, sbyte>(ref value),
-        TypeCode.Int16 => Unsafe.As<T, short>(ref value),
-        TypeCode.UInt16 => Unsafe.As<T, ushort>(ref value),
-        TypeCode.UInt32 => Unsafe.As<T, uint>(ref value),
-        TypeCode.Int64 => Unsafe.As<T, long>(ref value),
-        TypeCode.UInt64 => checked((long)Unsafe.As<T, ulong>(ref value)),
+        TypeCode.Int32 => (int)(object)value,
+        TypeCode.Byte => (byte)(object)value,
+        TypeCode.SByte => (sbyte)(object)value,
+        TypeCode.Int16 => (short)(object)value,
+        TypeCode.UInt16 => (ushort)(object)value,
+        TypeCode.UInt32 => (uint)(object)value,
+        TypeCode.Int64 => (long)(object)value,
+        TypeCode.UInt64 => checked((long)(ulong)(object)value),
         _ => Convert.ToInt64(value, CultureInfo.InvariantCulture)
     };
 
@@ -1178,97 +1175,43 @@ internal static class Scalar
     {
         ArgumentNullException.ThrowIfNull(text);
         if (typeof(T) == typeof(string))
-            return Unsafe.As<string, T>(ref text);
+            return (T)(object)text;
         if (typeof(T) == typeof(bool))
-        {
-            bool v = ParseBoolean(text);
-            return Unsafe.As<bool, T>(ref v);
-        }
+            return (T)(object)ParseBoolean(text);
         if (typeof(T) == typeof(int))
-        {
-            int v = int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<int, T>(ref v);
-        }
+            return (T)(object)int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
         if (typeof(T) == typeof(long))
-        {
-            long v = long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<long, T>(ref v);
-        }
+            return (T)(object)long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
         if (typeof(T) == typeof(double))
-        {
-            double v = ParseDouble(text);
-            return Unsafe.As<double, T>(ref v);
-        }
+            return (T)(object)ParseDouble(text);
         if (typeof(T) == typeof(decimal))
-        {
-            decimal v = decimal.Parse(text, DecimalStyle, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<decimal, T>(ref v);
-        }
+            return (T)(object)decimal.Parse(text, DecimalStyle, NumberFormatInfo.InvariantInfo);
         if (typeof(T) == typeof(float))
-        {
-            float v = ParseSingle(text);
-            return Unsafe.As<float, T>(ref v);
-        }
+            return (T)(object)ParseSingle(text);
         if (typeof(T) == typeof(uint))
-        {
-            uint v = uint.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<uint, T>(ref v);
-        }
+            return (T)(object)uint.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
         if (typeof(T) == typeof(ulong))
-        {
-            ulong v = ulong.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<ulong, T>(ref v);
-        }
+            return (T)(object)ulong.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
         if (typeof(T) == typeof(short))
-        {
-            short v = short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<short, T>(ref v);
-        }
+            return (T)(object)short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
         if (typeof(T) == typeof(ushort))
-        {
-            ushort v = ushort.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<ushort, T>(ref v);
-        }
+            return (T)(object)ushort.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
         if (typeof(T) == typeof(byte))
-        {
-            byte v = byte.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<byte, T>(ref v);
-        }
+            return (T)(object)byte.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
         if (typeof(T) == typeof(sbyte))
-        {
-            sbyte v = sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<sbyte, T>(ref v);
-        }
+            return (T)(object)sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
         if (typeof(T) == typeof(DateTime))
-        {
-            DateTime v = ScalarCalendar.ParseDateTime(text);
-            return Unsafe.As<DateTime, T>(ref v);
-        }
+            return (T)(object)ScalarCalendar.ParseDateTime(text);
         if (typeof(T) == typeof(DateTimeOffset))
-        {
-            DateTimeOffset v = ScalarCalendar.ParseDateTimeOffset(text);
-            return Unsafe.As<DateTimeOffset, T>(ref v);
-        }
+            return (T)(object)ScalarCalendar.ParseDateTimeOffset(text);
         if (typeof(T) == typeof(TimeSpan))
-        {
-            TimeSpan v = ScalarDuration.Parse(text);
-            return Unsafe.As<TimeSpan, T>(ref v);
-        }
+            return (T)(object)ScalarDuration.Parse(text);
         if (typeof(T) == typeof(Guid))
-        {
-            Guid v = new(text);
-            return Unsafe.As<Guid, T>(ref v);
-        }
+            return (T)(object)new Guid(text);
         if (typeof(T) == typeof(DateOnly))
-        {
-            DateOnly v = DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            return Unsafe.As<DateOnly, T>(ref v);
-        }
+            return (T)(object)DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (typeof(T) == typeof(TimeOnly))
-        {
-            TimeOnly v = ScalarCalendar.ParseTimeOnly(text);
-            return Unsafe.As<TimeOnly, T>(ref v);
-        }
+            return (T)(object)ScalarCalendar.ParseTimeOnly(text);
 
         Type targetType = typeof(T);
         Type? underlying = Nullable.GetUnderlyingType(targetType);

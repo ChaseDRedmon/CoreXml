@@ -2061,7 +2061,7 @@ public static class XmlStreamingSignature
                         finally
                         {
                             CryptographicOperations.ZeroMemory(scratch.AsSpan(0, rawLen));
-                            ArrayPool<byte>.Shared.Return(scratch);
+                            ArrayPool<byte>.Shared.Return(scratch, clearArray: true);
                         }
                     }
                 }

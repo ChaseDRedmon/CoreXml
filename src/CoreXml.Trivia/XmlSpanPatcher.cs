@@ -611,7 +611,7 @@ public sealed class XmlSpanPatcher
         {
             if (rented is not null)
             {
-                ArrayPool<int>.Shared.Return(rented);
+                ArrayPool<int>.Shared.Return(rented, clearArray: true);
             }
         }
     }

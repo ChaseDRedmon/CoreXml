@@ -62,7 +62,7 @@ public sealed class XmlZipPackageReader : IDisposable
 
         // Buffer non-seekable streams with a strict upper bound so raw header inspection remains safe.
         int maxBufferBytes = (int)Math.Min(validated.MaxTotalBytes, Array.MaxLength);
-        var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: false, maxBytes: maxBufferBytes);
+        var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: true, maxBytes: maxBufferBytes);
         try
         {
             if (!pooled.TryReadFrom(stream))
@@ -290,7 +290,7 @@ public sealed class XmlZipPackageReader : IDisposable
         // Never pre-allocate from untrusted ZIP header UncompressedLength.
         // BoundedCountingStream enforces MaxEntryUncompressedBytes with XmlZipPackageException.
         int initialCapacity = entry.CompressedLength > 0 ? (int)Math.Min(entry.CompressedLength, 1024 * 1024) : 256;
-        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: int.MaxValue);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: int.MaxValue);
         if (!pooled.TryReadFrom(stream))
             throw new XmlZipPackageException(XmlZipPackageFailureKind.MaxEntryBytesExceeded, $"Entry '{entry.NormalizedPath}' exceeded maximum contiguous buffer length.", entry.NormalizedPath);
         return pooled.ToArray();

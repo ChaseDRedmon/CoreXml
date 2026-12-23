@@ -434,12 +434,12 @@ public sealed class Utf8XmlWriter : IDisposable
         ResetStateCore();
         if (_elementNameArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_elementNameArena);
+            ArrayPool<byte>.Shared.Return(_elementNameArena, clearArray: true);
             _elementNameArena = null;
         }
         if (_pendingAttrArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_pendingAttrArena);
+            ArrayPool<byte>.Shared.Return(_pendingAttrArena, clearArray: true);
             _pendingAttrArena = null;
         }
         _namespaceScope = null;
@@ -1298,7 +1298,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (arena is not null)
             {
                 if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
-                ArrayPool<byte>.Shared.Return(arena);
+                ArrayPool<byte>.Shared.Return(arena, clearArray: true);
             }
             arena = _elementNameArena = next;
         }
@@ -1319,7 +1319,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (arena is not null)
             {
                 if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
-                ArrayPool<byte>.Shared.Return(arena);
+                ArrayPool<byte>.Shared.Return(arena, clearArray: true);
             }
             arena = _pendingAttrArena = next;
         }
@@ -1411,7 +1411,7 @@ public sealed class Utf8XmlWriter : IDisposable
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented);
+            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1431,7 +1431,7 @@ public sealed class Utf8XmlWriter : IDisposable
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented);
+            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 

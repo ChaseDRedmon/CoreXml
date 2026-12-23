@@ -42,7 +42,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     /// <param name="zeroBuffersOnDispose">
     /// When <see langword="true"/>, zeroes buffered extents on flush and zeroes rented buffers
     /// with <see cref="CryptographicOperations.ZeroMemory"/> before returning them to
-    /// <see cref="ArrayPool{T}.Shared"/> on oversized shrink or disposal. Defaults to <see langword="false"/>.
+    /// <see cref="ArrayPool{T}.Shared"/> on oversized shrink or disposal. Defaults to <see langword="true"/>.
     /// </param>
     /// <param name="maxBytes">
     /// Hard maximum total byte count permitted across flushed and buffered writes. Must be positive.
@@ -55,7 +55,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         Stream stream,
         int bufferSize = 65536,
         bool leaveOpen = true,
-        bool zeroBuffersOnDispose = false,
+        bool zeroBuffersOnDispose = true,
         long maxBytes = long.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -477,6 +477,6 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     {
         if (_zeroBuffersOnDispose)
             CryptographicOperations.ZeroMemory(buf);
-        ArrayPool<byte>.Shared.Return(buf);
+        ArrayPool<byte>.Shared.Return(buf, clearArray: _zeroBuffersOnDispose);
     }
 }

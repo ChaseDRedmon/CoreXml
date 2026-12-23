@@ -1447,7 +1447,7 @@ public static class Utf8Canonicalizer
         finally
         {
             CryptographicOperations.ZeroMemory(rented.AsSpan(0, copied));
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1589,7 +1589,7 @@ public static class Utf8Canonicalizer
         finally
         {
             CryptographicOperations.ZeroMemory(rented.AsSpan(0, copied));
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1865,7 +1865,7 @@ public static class Utf8Canonicalizer
             {
                 _chunk = null;
                 CryptographicOperations.ZeroMemory(chunk.AsSpan(0, Math.Min(ChunkSize, chunk.Length)));
-                ArrayPool<byte>.Shared.Return(chunk);
+                ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
                 _pos = 0;
             }
         }

@@ -100,7 +100,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         _rootStarted = true;
 
         WriteRootHeader(_output);
-        return new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: false, maxBytes: _limits.MaxRootXmlBytes).AsWriteStream(leaveOpen: false);
+        return new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: true, maxBytes: _limits.MaxRootXmlBytes).AsWriteStream(leaveOpen: false);
     }
 
     /// <summary>
@@ -115,7 +115,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         _rootStarted = true;
 
         await WriteRootHeaderAsync(_output, cancellationToken).ConfigureAwait(false);
-        return new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: false, maxBytes: _limits.MaxRootXmlBytes).AsWriteStream(leaveOpen: false);
+        return new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: true, maxBytes: _limits.MaxRootXmlBytes).AsWriteStream(leaveOpen: false);
     }
 
     private void WriteRootHeader(Stream output)
@@ -131,7 +131,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -146,7 +146,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -285,8 +285,8 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(tailBuf);
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(tailBuf, clearArray: true);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 
@@ -363,8 +363,8 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(tailBuf);
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(tailBuf, clearArray: true);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 
@@ -590,7 +590,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(inBuf);
+            ArrayPool<byte>.Shared.Return(inBuf, clearArray: true);
         }
     }
 
@@ -619,7 +619,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(inBuf);
+            ArrayPool<byte>.Shared.Return(inBuf, clearArray: true);
         }
     }
 

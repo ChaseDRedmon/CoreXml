@@ -828,8 +828,7 @@ internal sealed class CollectionShape
             ReadOnlySpan<byte> trimmedHex = Utf8XmlPrimitives.TrimXmlSpace(rawVal);
             if (isSelfClosing || trimmedHex.IsEmpty)
             {
-                XmlHexBinary emptyHex = new(Array.Empty<byte>());
-                val = Unsafe.As<XmlHexBinary, TValue>(ref emptyHex);
+                val = (TValue)(object)new XmlHexBinary(Array.Empty<byte>());
                 return true;
             }
             if (!Ascii.IsValid(trimmedHex) || trimmedHex.ContainsAny((byte)'&', (byte)']'))

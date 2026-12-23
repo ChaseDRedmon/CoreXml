@@ -199,7 +199,7 @@ public sealed class XmlBaseScope : IDisposable
         }
         if (_entries is not null)
         {
-            ArrayPool<Entry>.Shared.Return(_entries, clearArray: false);
+            ArrayPool<Entry>.Shared.Return(_entries, clearArray: true);
             _entries = null;
         }
         _bytesUsed = 0;
@@ -269,7 +269,7 @@ public sealed class XmlBaseScope : IDisposable
         if (_entries is not null)
         {
             _entries.AsSpan(0, _entryCount).CopyTo(grown);
-            ArrayPool<Entry>.Shared.Return(_entries, clearArray: false);
+            ArrayPool<Entry>.Shared.Return(_entries, clearArray: true);
         }
         _entries = grown;
     }

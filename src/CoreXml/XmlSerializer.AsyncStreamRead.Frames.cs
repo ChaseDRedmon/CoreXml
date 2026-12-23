@@ -921,7 +921,7 @@ public static partial class XmlSerializer
                 itemReader?.Dispose();
                 ms?.Dispose();
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }

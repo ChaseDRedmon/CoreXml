@@ -110,7 +110,7 @@ internal static class XmlCatalogIdentifier
         }
         finally
         {
-            ArrayPool<char>.Shared.Return(rented);
+            ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -185,7 +185,7 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -211,7 +211,7 @@ internal static class XmlCatalogIdentifier
         }
         finally
         {
-            ArrayPool<char>.Shared.Return(buf);
+            ArrayPool<char>.Shared.Return(buf, clearArray: true);
         }
     }
 
@@ -340,7 +340,7 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -371,7 +371,7 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -473,15 +473,15 @@ internal static class XmlCatalogIdentifier
             finally
             {
                 if (rentedChars is not null)
-                    ArrayPool<char>.Shared.Return(rentedChars);
+                    ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
             }
         }
         finally
         {
             if (rentedStarts is not null)
             {
-                ArrayPool<int>.Shared.Return(rentedStarts);
-                ArrayPool<int>.Shared.Return(rentedLengths!);
+                ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
+                ArrayPool<int>.Shared.Return(rentedLengths!, clearArray: true);
             }
         }
     }
@@ -500,8 +500,8 @@ internal static class XmlCatalogIdentifier
         lengths[..count].CopyTo(newLengths);
         if (rentedStarts is not null)
         {
-            ArrayPool<int>.Shared.Return(rentedStarts);
-            ArrayPool<int>.Shared.Return(rentedLengths!);
+            ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
+            ArrayPool<int>.Shared.Return(rentedLengths!, clearArray: true);
         }
 
         rentedStarts = newStarts;

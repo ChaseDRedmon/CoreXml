@@ -1431,7 +1431,7 @@ public static partial class XmlSecurityPreflight
                                 if (rented is not null)
                                 {
                                     CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
-                                    ArrayPool<byte>.Shared.Return(rented);
+                                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                                 }
                                 else
                                 {

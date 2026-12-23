@@ -213,7 +213,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         }
         finally
         {
-            if (resolvedIndices is not null) ArrayPool<int>.Shared.Return(resolvedIndices);
+            if (resolvedIndices is not null) ArrayPool<int>.Shared.Return(resolvedIndices, clearArray: true);
             if (decoder is not null) Return(decoder);
         }
     }

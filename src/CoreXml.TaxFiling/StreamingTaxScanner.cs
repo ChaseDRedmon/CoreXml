@@ -675,7 +675,7 @@ internal static class StreamingTaxScanner
                 int next = Math.Min(Math.Max(_textBuf.Length * 2, _textLen + utf8.Length), _options.MaxTextBytes);
                 byte[] grown = ArrayPool<byte>.Shared.Rent(next);
                 Buffer.BlockCopy(_textBuf, 0, grown, 0, _textLen);
-                ArrayPool<byte>.Shared.Return(_textBuf);
+                ArrayPool<byte>.Shared.Return(_textBuf, clearArray: true);
                 _textBuf = grown;
             }
 
@@ -691,7 +691,7 @@ internal static class StreamingTaxScanner
             int next = Math.Max(_arena.Length * 2, needed);
             byte[] grown = ArrayPool<byte>.Shared.Rent(next);
             Buffer.BlockCopy(_arena, 0, grown, 0, _arenaLen);
-            ArrayPool<byte>.Shared.Return(_arena);
+            ArrayPool<byte>.Shared.Return(_arena, clearArray: true);
             _arena = grown;
         }
 
@@ -700,10 +700,10 @@ internal static class StreamingTaxScanner
             _ns.Dispose();
             byte[] arena = _arena;
             _arena = [];
-            if (arena.Length > 0) ArrayPool<byte>.Shared.Return(arena);
+            if (arena.Length > 0) ArrayPool<byte>.Shared.Return(arena, clearArray: true);
             byte[] text = _textBuf;
             _textBuf = [];
-            if (text.Length > 0) ArrayPool<byte>.Shared.Return(text);
+            if (text.Length > 0) ArrayPool<byte>.Shared.Return(text, clearArray: true);
         }
     }
 }

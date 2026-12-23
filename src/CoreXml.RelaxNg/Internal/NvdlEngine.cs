@@ -63,7 +63,7 @@ internal static class NvdlEngine
             return CancelledResult();
 
         int maxBytes = (int)Math.Min(options.MaxDocumentBytes, int.MaxValue);
-        using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: false, maxBytes);
+        using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: true, maxBytes);
         if (!buffer.TryReadFrom(utf8Xml))
             return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
 
@@ -89,7 +89,7 @@ internal static class NvdlEngine
         CancellationToken ct = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : options.CancellationToken);
 
         int maxBytes = (int)Math.Min(options.MaxDocumentBytes, int.MaxValue);
-        using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: false, maxBytes);
+        using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: true, maxBytes);
         try
         {
             if (!await buffer.TryReadFromAsync(utf8Xml, ct).ConfigureAwait(false))
@@ -122,7 +122,7 @@ internal static class NvdlEngine
         CancellationToken ct = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : options.CancellationToken);
 
         int maxBytes = (int)Math.Min(options.MaxDocumentBytes, int.MaxValue);
-        using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: false, maxBytes);
+        using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: true, maxBytes);
         try
         {
             if (!await buffer.TryReadFromAsync(utf8Xml, ct).ConfigureAwait(false))
@@ -253,7 +253,7 @@ internal static class NvdlEngine
             }
 
             int limit = (int)Math.Min(Math.Min(_options.MaxDocumentBytes, remaining), int.MaxValue);
-            using var writerBuf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: false, limit);
+            using var writerBuf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true, limit);
             try
             {
                 var activeNs = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -622,7 +622,7 @@ internal static class NvdlEngine
                         return;
                     }
                     int limit = (int)Math.Min(Math.Min(_options.MaxDocumentBytes, remaining), int.MaxValue);
-                    using var buf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: false, limit);
+                    using var buf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true, limit);
                     try
                     {
                         using var writer = new Utf8XmlWriter(buf, new XmlWriterOptions { MaxDepth = 64, NamespaceMode = true, MaxNamespaceDeclarations = Math.Max(128, _options.ReaderOptions.MaxNamespaceDeclarations ?? 128) });

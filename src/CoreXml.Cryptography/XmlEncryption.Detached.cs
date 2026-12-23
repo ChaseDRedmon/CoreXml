@@ -135,7 +135,7 @@ public sealed class DetachedEncryptedBinaryResult : IDisposable
         if (cipher is null) return;
         CryptographicOperations.ZeroMemory(cipher.AsSpan(0, Math.Min(_cipherLength, cipher.Length)));
         if (_returnCipherToPool)
-            ArrayPool<byte>.Shared.Return(cipher);
+            ArrayPool<byte>.Shared.Return(cipher, clearArray: true);
     }
 }
 
@@ -266,7 +266,7 @@ public sealed class DetachedDecryptedBinaryResult : IDisposable
         if (buf is null) return;
         CryptographicOperations.ZeroMemory(buf);
         if (_returnToPool)
-            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
     }
 }
 
@@ -529,7 +529,7 @@ public static partial class XmlEncryption
             if (cek is not null)
             {
                 CryptographicOperations.ZeroMemory(cek.AsSpan(0, keyBytes));
-                ArrayPool<byte>.Shared.Return(cek);
+                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             }
             if (wrappedCek is not null)
                 CryptographicOperations.ZeroMemory(wrappedCek);
@@ -640,7 +640,7 @@ public static partial class XmlEncryption
             if (cek is not null)
             {
                 CryptographicOperations.ZeroMemory(cek.AsSpan(0, expectedKeyBytes));
-                ArrayPool<byte>.Shared.Return(cek);
+                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             }
             if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
@@ -732,7 +732,7 @@ public static partial class XmlEncryption
             if (cek is not null)
             {
                 CryptographicOperations.ZeroMemory(cek.AsSpan(0, expectedKeyBytes));
-                ArrayPool<byte>.Shared.Return(cek);
+                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             }
             if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
@@ -910,7 +910,7 @@ public static partial class XmlEncryption
             if (cek is not null)
             {
                 CryptographicOperations.ZeroMemory(cek.AsSpan(0, expectedKeyBytes));
-                ArrayPool<byte>.Shared.Return(cek);
+                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             }
             if (!transferredPlaintext && plaintextBuf is not null && maxPlaintextLen > 0)
             {
@@ -979,7 +979,7 @@ public static partial class XmlEncryption
         var rawAttrs = new StackList<DetachedAttrSlice>(attrInline);
         var descriptors = new List<DetachedEncryptedDataDescriptor>(4);
 
-        using var algWriter = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: false);
+        using var algWriter = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         using var keyNameWriter = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         using var wrappedCekB64Writer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
         using var certB64Writer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
@@ -1829,7 +1829,7 @@ public static partial class XmlEncryption
         {
             if (zeroOnTemp)
                 CryptographicOperations.ZeroMemory(rented.AsSpan(0, rawLen));
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1870,7 +1870,7 @@ public static partial class XmlEncryption
             if (rentedClean is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedClean.AsSpan(0, Math.Min(utf8WithWhitespace.Length, rentedClean.Length)));
-                ArrayPool<byte>.Shared.Return(rentedClean);
+                ArrayPool<byte>.Shared.Return(rentedClean, clearArray: true);
             }
             else
             {

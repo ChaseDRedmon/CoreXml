@@ -66,7 +66,7 @@ public static class GenericodeReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -77,7 +77,7 @@ public static class GenericodeReader
         CodeListOptions opts = (options ?? new CodeListOptions()).ValidateAndClone();
 
         int pooledMax = (int)Math.Min(opts.MaxBytes, Array.MaxLength);
-        using var pooled = new XmlPooledBufferWriter(initialCapacity: Math.Min(16 * 1024, pooledMax), zeroBuffersOnDispose: false, maxBytes: pooledMax);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity: Math.Min(16 * 1024, pooledMax), zeroBuffersOnDispose: true, maxBytes: pooledMax);
         if (!pooled.TryReadFrom(utf8Stream))
         {
             string message = opts.MaxBytes > Array.MaxLength

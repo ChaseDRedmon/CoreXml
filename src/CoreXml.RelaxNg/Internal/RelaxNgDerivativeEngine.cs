@@ -869,22 +869,22 @@ internal sealed class RelaxNgValidationState : IDisposable
         _namespaces.Dispose();
         if (_elemNameBuf is not null)
         {
-            ArrayPool<byte>.Shared.Return(_elemNameBuf);
+            ArrayPool<byte>.Shared.Return(_elemNameBuf, clearArray: true);
             _elemNameBuf = null;
         }
         if (_attrArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_attrArena);
+            ArrayPool<byte>.Shared.Return(_attrArena, clearArray: true);
             _attrArena = null;
         }
         if (_textUtf8 is not null)
         {
-            ArrayPool<byte>.Shared.Return(_textUtf8);
+            ArrayPool<byte>.Shared.Return(_textUtf8, clearArray: true);
             _textUtf8 = null;
         }
         if (_cachedNsUtf8 is not null)
         {
-            ArrayPool<byte>.Shared.Return(_cachedNsUtf8);
+            ArrayPool<byte>.Shared.Return(_cachedNsUtf8, clearArray: true);
             _cachedNsUtf8 = null;
         }
         _cachedNsUtf8Len = 0;
@@ -963,7 +963,7 @@ internal sealed class RelaxNgValidationState : IDisposable
                 finally
                 {
                     if (rented is not null)
-                        ArrayPool<byte>.Shared.Return(rented);
+                        ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
                 return;
             }
@@ -1450,7 +1450,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1603,7 +1603,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         {
             if (preserveBytes > 0)
                 buffer.AsSpan(0, preserveBytes).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
         buffer = grown;
     }
@@ -1962,7 +1962,7 @@ internal static class RelaxNgStreamingRunner
         finally
         {
             if (rentedLinear is not null)
-                ArrayPool<byte>.Shared.Return(rentedLinear);
+                ArrayPool<byte>.Shared.Return(rentedLinear, clearArray: true);
         }
     }
 

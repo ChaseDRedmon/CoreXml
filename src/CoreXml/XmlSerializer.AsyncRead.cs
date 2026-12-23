@@ -114,7 +114,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            if (nilBuffer is not null) ArrayPool<char>.Shared.Return(nilBuffer);
+            if (nilBuffer is not null) ArrayPool<char>.Shared.Return(nilBuffer, clearArray: true);
         }
         return (isNil, combined?.ToString() ?? single ?? string.Empty);
     }

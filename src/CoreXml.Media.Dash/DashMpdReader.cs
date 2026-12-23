@@ -105,7 +105,7 @@ public static class DashMpdReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -115,7 +115,7 @@ public static class DashMpdReader
         ArgumentNullException.ThrowIfNull(utf8Xml);
         DashLimits opts = limits ?? DashLimits.Default;
         ValidateLimits(opts);
-        using var buffer = new XmlPooledBufferWriter(initialCapacity: 4096, zeroBuffersOnDispose: false, maxBytes: opts.MaxDocumentBytes);
+        using var buffer = new XmlPooledBufferWriter(initialCapacity: 4096, zeroBuffersOnDispose: true, maxBytes: opts.MaxDocumentBytes);
         if (!buffer.TryReadFrom(utf8Xml))
             throw new DashException("DASH_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"MPD stream exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
         return Read(buffer.WrittenSpan, opts);

@@ -377,7 +377,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
             if (staged is not null)
             {
                 Array.Clear(staged, 0, stagedLen);
-                ArrayPool<byte>.Shared.Return(staged);
+                ArrayPool<byte>.Shared.Return(staged, clearArray: true);
             }
         }
     }

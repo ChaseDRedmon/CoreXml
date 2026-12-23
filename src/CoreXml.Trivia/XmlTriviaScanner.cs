@@ -395,7 +395,7 @@ internal static class XmlTriviaScanner
         {
             if (rentedStack is not null)
             {
-                ArrayPool<ElementFrame>.Shared.Return(rentedStack);
+                ArrayPool<ElementFrame>.Shared.Return(rentedStack, clearArray: true);
             }
 
             nodes.Dispose();

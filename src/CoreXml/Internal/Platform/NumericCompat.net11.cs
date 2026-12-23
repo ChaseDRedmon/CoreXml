@@ -25,10 +25,10 @@ internal static partial class NumericCompat
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool IsDefaultValue<T>(T value) where T : struct
     {
-        if (typeof(T) == typeof(BFloat16)) return Unsafe.As<T, BFloat16>(ref value) == default(BFloat16);
-        if (typeof(T) == typeof(Decimal32)) return Unsafe.As<T, Decimal32>(ref value) == default(Decimal32);
-        if (typeof(T) == typeof(Decimal64)) return Unsafe.As<T, Decimal64>(ref value) == default(Decimal64);
-        if (typeof(T) == typeof(Decimal128)) return Unsafe.As<T, Decimal128>(ref value) == default(Decimal128);
+        if (typeof(T) == typeof(BFloat16)) return (BFloat16)(object)value == default(BFloat16);
+        if (typeof(T) == typeof(Decimal32)) return (Decimal32)(object)value == default(Decimal32);
+        if (typeof(T) == typeof(Decimal64)) return (Decimal64)(object)value == default(Decimal64);
+        if (typeof(T) == typeof(Decimal128)) return (Decimal128)(object)value == default(Decimal128);
         return false;
     }
 
@@ -50,10 +50,10 @@ internal static partial class NumericCompat
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool TryWriteUtf8<T>(ref FastUtf8Buffer sb, T value) where T : struct
     {
-        if (typeof(T) == typeof(BFloat16)) { WriteIeeeToBuffer(ref sb, Unsafe.As<T, BFloat16>(ref value)); return true; }
-        if (typeof(T) == typeof(Decimal32)) { WriteIeeeToBuffer(ref sb, Unsafe.As<T, Decimal32>(ref value)); return true; }
-        if (typeof(T) == typeof(Decimal64)) { WriteIeeeToBuffer(ref sb, Unsafe.As<T, Decimal64>(ref value)); return true; }
-        if (typeof(T) == typeof(Decimal128)) { WriteIeeeToBuffer(ref sb, Unsafe.As<T, Decimal128>(ref value)); return true; }
+        if (typeof(T) == typeof(BFloat16)) { WriteIeeeToBuffer(ref sb, (BFloat16)(object)value); return true; }
+        if (typeof(T) == typeof(Decimal32)) { WriteIeeeToBuffer(ref sb, (Decimal32)(object)value); return true; }
+        if (typeof(T) == typeof(Decimal64)) { WriteIeeeToBuffer(ref sb, (Decimal64)(object)value); return true; }
+        if (typeof(T) == typeof(Decimal128)) { WriteIeeeToBuffer(ref sb, (Decimal128)(object)value); return true; }
         return false;
     }
 
@@ -102,10 +102,10 @@ internal static partial class NumericCompat
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool TryParseUtf8<T>(ReadOnlySpan<byte> trimmedUtf8, out T value) where T : struct
     {
-        if (typeof(T) == typeof(BFloat16)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out BFloat16 v); value = Unsafe.As<BFloat16, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Decimal32)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal32 v); value = Unsafe.As<Decimal32, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Decimal64)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal64 v); value = Unsafe.As<Decimal64, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Decimal128)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal128 v); value = Unsafe.As<Decimal128, T>(ref v); return ok; }
+        if (typeof(T) == typeof(BFloat16)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out BFloat16 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Decimal32)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal32 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Decimal64)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal64 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Decimal128)) { bool ok = TryParseIeeeUtf8(trimmedUtf8, out Decimal128 v); value = (T)(object)v; return ok; }
         value = default;
         return false;
     }
@@ -124,10 +124,10 @@ internal static partial class NumericCompat
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool TryParseValue<T>(string text, out T value) where T : struct
     {
-        if (typeof(T) == typeof(BFloat16)) { bool ok = TryParseIeeeText(text, out BFloat16 v); value = Unsafe.As<BFloat16, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Decimal32)) { bool ok = TryParseIeeeText(text, out Decimal32 v); value = Unsafe.As<Decimal32, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Decimal64)) { bool ok = TryParseIeeeText(text, out Decimal64 v); value = Unsafe.As<Decimal64, T>(ref v); return ok; }
-        if (typeof(T) == typeof(Decimal128)) { bool ok = TryParseIeeeText(text, out Decimal128 v); value = Unsafe.As<Decimal128, T>(ref v); return ok; }
+        if (typeof(T) == typeof(BFloat16)) { bool ok = TryParseIeeeText(text, out BFloat16 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Decimal32)) { bool ok = TryParseIeeeText(text, out Decimal32 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Decimal64)) { bool ok = TryParseIeeeText(text, out Decimal64 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Decimal128)) { bool ok = TryParseIeeeText(text, out Decimal128 v); value = (T)(object)v; return ok; }
         value = default;
         return false;
     }

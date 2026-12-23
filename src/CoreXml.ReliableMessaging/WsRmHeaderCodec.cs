@@ -277,7 +277,7 @@ public static class WsRmHeaderCodec
     {
         ArgumentNullException.ThrowIfNull(headerSet);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        using var buffer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: false, maxBytes: effective.MaxHeaderBytes);
+        using var buffer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true, maxBytes: effective.MaxHeaderBytes);
         var options = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -353,7 +353,7 @@ public static class WsRmHeaderCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -369,7 +369,7 @@ public static class WsRmHeaderCodec
     {
         ArgumentNullException.ThrowIfNull(value);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: false, maxBytes: effective.MaxHeaderBytes);
+        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true, maxBytes: effective.MaxHeaderBytes);
         var options = new XmlWriterOptions
         {
             NamespaceMode = true,

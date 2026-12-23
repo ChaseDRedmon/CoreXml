@@ -40,7 +40,7 @@ internal static class C14n11XmlBaseResolver
             if (rentedOut is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedOut.AsSpan(0, Math.Min(maxLen, rentedOut.Length)));
-                ArrayPool<byte>.Shared.Return(rentedOut);
+                ArrayPool<byte>.Shared.Return(rentedOut, clearArray: true);
             }
         }
     }

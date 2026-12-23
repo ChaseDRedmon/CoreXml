@@ -208,7 +208,7 @@ public static partial class XmlSerializer
                 if (Parser._tagScratch is null) return;
                 if (Parser._tagScratchHighWater > 0)
                     CryptographicOperations.ZeroMemory(Parser._tagScratch.AsSpan(0, Math.Min(Parser._tagScratchHighWater, Parser._tagScratch.Length)));
-                ArrayPool<byte>.Shared.Return(Parser._tagScratch);
+                ArrayPool<byte>.Shared.Return(Parser._tagScratch, clearArray: true);
                 Parser._base64.Dispose();
                 Parser._textBuffer.Dispose();
                 Parser = default;
@@ -397,7 +397,7 @@ public static partial class XmlSerializer
             if (_tagScratchLen > 0) _tagScratch.AsSpan(0, _tagScratchLen).CopyTo(next);
             if (_tagScratchHighWater > 0)
                 CryptographicOperations.ZeroMemory(_tagScratch.AsSpan(0, Math.Min(_tagScratchHighWater, _tagScratch.Length)));
-            ArrayPool<byte>.Shared.Return(_tagScratch);
+            ArrayPool<byte>.Shared.Return(_tagScratch, clearArray: true);
             _tagScratch = next;
             _tagScratchHighWater = _tagScratchLen;
         }

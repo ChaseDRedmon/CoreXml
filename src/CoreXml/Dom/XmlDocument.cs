@@ -28,8 +28,7 @@ public sealed class XmlDocument : IDisposable
         Utf8XmlNamespaceScope.XmlnsNamespace
     ];
 
-    // Unmanaged 28-byte flat preorder row: zero managed references -> zero GC write barriers
-    // and no ArrayPool clearArray overhead on resize or Dispose.
+    // Unmanaged 28-byte flat preorder row: zero managed references -> zero GC write barriers.
     [StructLayout(LayoutKind.Sequential)]
     internal struct Row
     {
@@ -563,7 +562,7 @@ public sealed class XmlDocument : IDisposable
                         int nextCap = stackBuf.Length * 2;
                         int[] grown = ArrayPool<int>.Shared.Rent(nextCap);
                         stackBuf[..chainCount].CopyTo(grown);
-                        if (rented is not null) ArrayPool<int>.Shared.Return(rented, clearArray: false);
+                        if (rented is not null) ArrayPool<int>.Shared.Return(rented, clearArray: true);
                         rented = grown;
                         stackBuf = grown;
                     }
@@ -583,7 +582,7 @@ public sealed class XmlDocument : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<int>.Shared.Return(rented, clearArray: false);
+                ArrayPool<int>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -700,7 +699,7 @@ public sealed class XmlDocument : IDisposable
         _namespaceIndex = null;
         Interlocked.Exchange(ref _idState, null);
         if (rows is not null)
-            ArrayPool<Row>.Shared.Return(rows, clearArray: false);
+            ArrayPool<Row>.Shared.Return(rows, clearArray: true);
         if (data is not null)
             ArrayPool<byte>.Shared.Return(data, clearArray: true);
     }
@@ -735,7 +734,7 @@ public sealed class XmlDocument : IDisposable
     {
         Row[] next = ArrayPool<Row>.Shared.Rent(checked(count * 2));
         current.AsSpan(0, count).CopyTo(next);
-        ArrayPool<Row>.Shared.Return(current, clearArray: false);
+        ArrayPool<Row>.Shared.Return(current, clearArray: true);
         _rows = next;
         return next;
     }
@@ -896,7 +895,7 @@ public sealed class XmlDocument : IDisposable
                             {
                                 NsBinding[] next = ArrayPool<NsBinding>.Shared.Rent(bindings.Length * 2);
                                 bindings.CopyTo(next);
-                                if (pooledBindings is not null) ArrayPool<NsBinding>.Shared.Return(pooledBindings, clearArray: false);
+                                if (pooledBindings is not null) ArrayPool<NsBinding>.Shared.Return(pooledBindings, clearArray: true);
                                 pooledBindings = next;
                                 bindings = next;
                             }
@@ -1032,7 +1031,7 @@ public sealed class XmlDocument : IDisposable
         finally
         {
             if (pooledBindings is not null)
-                ArrayPool<NsBinding>.Shared.Return(pooledBindings, clearArray: false);
+                ArrayPool<NsBinding>.Shared.Return(pooledBindings, clearArray: true);
         }
     }
 

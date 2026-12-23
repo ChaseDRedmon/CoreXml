@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
@@ -42,14 +41,13 @@ internal static class XmlBase64Whitespace
             if (value.Length < Vector512<byte>.Count)
                 return IndexOfMarkerScalar(value);
 
-            ref byte first = ref MemoryMarshal.GetReference(value);
             var amp = Vector512.Create((byte)'&');
             var lt = Vector512.Create((byte)'<');
             int i = 0;
             while (i <= value.Length - 2 * Vector512<byte>.Count)
             {
-                var a = Vector512.LoadUnsafe(ref first, (nuint)i);
-                var b = Vector512.LoadUnsafe(ref first, (nuint)(i + Vector512<byte>.Count));
+                var a = Vector512.Create(value.Slice(i));
+                var b = Vector512.Create(value.Slice(i + Vector512<byte>.Count));
                 var hits = Vector512.LessThanOrEqual(Vector512.Min(a, b), amp) |
                     Vector512.Equals(a, lt) | Vector512.Equals(b, lt);
                 if (hits != Vector512<byte>.Zero) break;
@@ -58,12 +56,12 @@ internal static class XmlBase64Whitespace
             int last = value.Length - Vector512<byte>.Count;
             for (; i < last; i += Vector512<byte>.Count)
             {
-                var block = Vector512.LoadUnsafe(ref first, (nuint)i);
+                var block = Vector512.Create(value.Slice(i));
                 var hits = Vector512.LessThanOrEqual(block, amp) | Vector512.Equals(block, lt);
                 if (hits != Vector512<byte>.Zero)
                     return i + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
             }
-            var tail = Vector512.LoadUnsafe(ref first, (nuint)last);
+            var tail = Vector512.Create(value.Slice(last));
             var tailHits = Vector512.LessThanOrEqual(tail, amp) | Vector512.Equals(tail, lt);
             return tailHits != Vector512<byte>.Zero
                 ? last + BitOperations.TrailingZeroCount(tailHits.ExtractMostSignificantBits())
@@ -74,14 +72,13 @@ internal static class XmlBase64Whitespace
             if (value.Length < Vector256<byte>.Count)
                 return IndexOfMarkerScalar(value);
 
-            ref byte first = ref MemoryMarshal.GetReference(value);
             var amp = Vector256.Create((byte)'&');
             var lt = Vector256.Create((byte)'<');
             int i = 0;
             while (i <= value.Length - 2 * Vector256<byte>.Count)
             {
-                var a = Vector256.LoadUnsafe(ref first, (nuint)i);
-                var b = Vector256.LoadUnsafe(ref first, (nuint)(i + Vector256<byte>.Count));
+                var a = Vector256.Create(value.Slice(i));
+                var b = Vector256.Create(value.Slice(i + Vector256<byte>.Count));
                 var hits = Vector256.LessThanOrEqual(Vector256.Min(a, b), amp) |
                     Vector256.Equals(a, lt) | Vector256.Equals(b, lt);
                 if (hits != Vector256<byte>.Zero) break;
@@ -90,12 +87,12 @@ internal static class XmlBase64Whitespace
             int last = value.Length - Vector256<byte>.Count;
             for (; i < last; i += Vector256<byte>.Count)
             {
-                var block = Vector256.LoadUnsafe(ref first, (nuint)i);
+                var block = Vector256.Create(value.Slice(i));
                 var hits = Vector256.LessThanOrEqual(block, amp) | Vector256.Equals(block, lt);
                 if (hits != Vector256<byte>.Zero)
                     return i + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
             }
-            var tail = Vector256.LoadUnsafe(ref first, (nuint)last);
+            var tail = Vector256.Create(value.Slice(last));
             var tailHits = Vector256.LessThanOrEqual(tail, amp) | Vector256.Equals(tail, lt);
             return tailHits != Vector256<byte>.Zero
                 ? last + BitOperations.TrailingZeroCount(tailHits.ExtractMostSignificantBits())
@@ -106,14 +103,13 @@ internal static class XmlBase64Whitespace
             if (value.Length < Vector128<byte>.Count)
                 return IndexOfMarkerScalar(value);
 
-            ref byte first = ref MemoryMarshal.GetReference(value);
             var amp = Vector128.Create((byte)'&');
             var lt = Vector128.Create((byte)'<');
             int i = 0;
             while (i <= value.Length - 2 * Vector128<byte>.Count)
             {
-                var a = Vector128.LoadUnsafe(ref first, (nuint)i);
-                var b = Vector128.LoadUnsafe(ref first, (nuint)(i + Vector128<byte>.Count));
+                var a = Vector128.Create(value.Slice(i));
+                var b = Vector128.Create(value.Slice(i + Vector128<byte>.Count));
                 var hits = Vector128.LessThanOrEqual(Vector128.Min(a, b), amp) |
                     Vector128.Equals(a, lt) | Vector128.Equals(b, lt);
                 if (hits != Vector128<byte>.Zero) break;
@@ -122,12 +118,12 @@ internal static class XmlBase64Whitespace
             int last = value.Length - Vector128<byte>.Count;
             for (; i < last; i += Vector128<byte>.Count)
             {
-                var block = Vector128.LoadUnsafe(ref first, (nuint)i);
+                var block = Vector128.Create(value.Slice(i));
                 var hits = Vector128.LessThanOrEqual(block, amp) | Vector128.Equals(block, lt);
                 if (hits != Vector128<byte>.Zero)
                     return i + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
             }
-            var tail = Vector128.LoadUnsafe(ref first, (nuint)last);
+            var tail = Vector128.Create(value.Slice(last));
             var tailHits = Vector128.LessThanOrEqual(tail, amp) | Vector128.Equals(tail, lt);
             return tailHits != Vector128<byte>.Zero
                 ? last + BitOperations.TrailingZeroCount(tailHits.ExtractMostSignificantBits())
@@ -138,14 +134,13 @@ internal static class XmlBase64Whitespace
             if (value.Length < Vector64<byte>.Count)
                 return IndexOfMarkerScalar(value);
 
-            ref byte first = ref MemoryMarshal.GetReference(value);
             var amp = Vector64.Create((byte)'&');
             var lt = Vector64.Create((byte)'<');
             int i = 0;
             while (i <= value.Length - 2 * Vector64<byte>.Count)
             {
-                var a = Vector64.LoadUnsafe(ref first, (nuint)i);
-                var b = Vector64.LoadUnsafe(ref first, (nuint)(i + Vector64<byte>.Count));
+                var a = Vector64.Create(value.Slice(i));
+                var b = Vector64.Create(value.Slice(i + Vector64<byte>.Count));
                 var hits = Vector64.LessThanOrEqual(Vector64.Min(a, b), amp) |
                     Vector64.Equals(a, lt) | Vector64.Equals(b, lt);
                 if (hits != Vector64<byte>.Zero) break;
@@ -154,12 +149,12 @@ internal static class XmlBase64Whitespace
             int last = value.Length - Vector64<byte>.Count;
             for (; i < last; i += Vector64<byte>.Count)
             {
-                var block = Vector64.LoadUnsafe(ref first, (nuint)i);
+                var block = Vector64.Create(value.Slice(i));
                 var hits = Vector64.LessThanOrEqual(block, amp) | Vector64.Equals(block, lt);
                 if (hits != Vector64<byte>.Zero)
                     return i + BitOperations.TrailingZeroCount(hits.ExtractMostSignificantBits());
             }
-            var tail = Vector64.LoadUnsafe(ref first, (nuint)last);
+            var tail = Vector64.Create(value.Slice(last));
             var tailHits = Vector64.LessThanOrEqual(tail, amp) | Vector64.Equals(tail, lt);
             return tailHits != Vector64<byte>.Zero
                 ? last + BitOperations.TrailingZeroCount(tailHits.ExtractMostSignificantBits())
@@ -206,37 +201,33 @@ internal static class XmlBase64Whitespace
         int count = 0;
         if (Vector512.IsHardwareAccelerated && value.Length - i >= Vector512<byte>.Count)
         {
-            ref byte first = ref MemoryMarshal.GetReference(value);
             for (; i <= value.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
             {
-                var block = Vector512.LoadUnsafe(ref first, (nuint)i);
+                var block = Vector512.Create(value.Slice(i));
                 count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
             }
         }
         if (Vector256.IsHardwareAccelerated && value.Length - i >= Vector256<byte>.Count)
         {
-            ref byte first = ref MemoryMarshal.GetReference(value);
             for (; i <= value.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
             {
-                var block = Vector256.LoadUnsafe(ref first, (nuint)i);
+                var block = Vector256.Create(value.Slice(i));
                 count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
             }
         }
         if (Vector128.IsHardwareAccelerated && value.Length - i >= Vector128<byte>.Count)
         {
-            ref byte first = ref MemoryMarshal.GetReference(value);
             for (; i <= value.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
             {
-                var block = Vector128.LoadUnsafe(ref first, (nuint)i);
+                var block = Vector128.Create(value.Slice(i));
                 count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
             }
         }
         if (Vector64.IsHardwareAccelerated && value.Length - i >= Vector64<byte>.Count)
         {
-            ref byte first = ref MemoryMarshal.GetReference(value);
             for (; i <= value.Length - Vector64<byte>.Count; i += Vector64<byte>.Count)
             {
-                var block = Vector64.LoadUnsafe(ref first, (nuint)i);
+                var block = Vector64.Create(value.Slice(i));
                 count += BitOperations.PopCount(SpaceMask(block).ExtractMostSignificantBits());
             }
         }
@@ -256,7 +247,6 @@ internal static class XmlBase64Whitespace
         int written = 0;
         if (BitConverter.IsLittleEndian)
         {
-            ref byte target = ref MemoryMarshal.GetReference(destination);
             if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
             {
                 while (span.Length >= Vector512<byte>.Count)
@@ -266,7 +256,7 @@ internal static class XmlBase64Whitespace
                     ulong mask = spaces.ExtractMostSignificantBits();
                     if (mask == 0)
                     {
-                        block.StoreUnsafe(ref target, (nuint)written);
+                        block.CopyTo(destination.Slice(written));
                         written += Vector512<byte>.Count;
                     }
                     else if (mask != ulong.MaxValue)
@@ -274,15 +264,15 @@ internal static class XmlBase64Whitespace
                         if (Avx512Vbmi2.IsSupported)
                         {
                             var packed = Avx512Vbmi2.Compress(Vector512<byte>.Zero, ~spaces, block);
-                            packed.StoreUnsafe(ref target, (nuint)written);
+                            packed.CopyTo(destination.Slice(written));
                             written += Vector512<byte>.Count - BitOperations.PopCount(mask);
                         }
                         else
                         {
                             var indices = Vector512.Create(Indices32((uint)mask), Indices32((uint)(mask >> 32)));
                             var packed = Avx512BW.Shuffle(block, indices);
-                            written += Store32(packed.GetLower(), (uint)mask, ref target, (nuint)written);
-                            written += Store32(packed.GetUpper(), (uint)(mask >> 32), ref target, (nuint)written);
+                            written += Store32(packed.GetLower(), (uint)mask, destination, written);
+                            written += Store32(packed.GetUpper(), (uint)(mask >> 32), destination, written);
                         }
                     }
                     span = span[Vector512<byte>.Count..];
@@ -297,7 +287,7 @@ internal static class XmlBase64Whitespace
                     uint mask = spaces.ExtractMostSignificantBits();
                     if (mask == 0)
                     {
-                        block.StoreUnsafe(ref target, (nuint)written);
+                        block.CopyTo(destination.Slice(written));
                         written += Vector256<byte>.Count;
                     }
                     else if (mask != uint.MaxValue)
@@ -305,7 +295,7 @@ internal static class XmlBase64Whitespace
                         if (Avx512Vbmi2.VL.IsSupported)
                         {
                             var packed = Avx512Vbmi2.VL.Compress(Vector256<byte>.Zero, ~spaces, block);
-                            packed.StoreUnsafe(ref target, (nuint)written);
+                            packed.CopyTo(destination.Slice(written));
                             written += Vector256<byte>.Count - BitOperations.PopCount(mask);
                         }
                         else
@@ -313,28 +303,28 @@ internal static class XmlBase64Whitespace
                             uint loMask = (ushort)mask;
                             if (loMask == 0)
                             {
-                                block.GetLower().StoreUnsafe(ref target, (nuint)written);
+                                block.GetLower().CopyTo(destination.Slice(written));
                                 written += Vector128<byte>.Count;
                             }
                             else if (loMask != ushort.MaxValue)
                             {
                                 var loPacked = Vector128.Shuffle(block.GetLower(), Indices16(loMask));
-                                loPacked.GetLower().StoreUnsafe(ref target, (nuint)written);
-                                loPacked.GetUpper().StoreUnsafe(ref target, (nuint)(written + 8 - BitOperations.PopCount(loMask & 255)));
+                                loPacked.GetLower().CopyTo(destination.Slice(written));
+                                loPacked.GetUpper().CopyTo(destination.Slice(written + 8 - BitOperations.PopCount(loMask & 255)));
                                 written += Vector128<byte>.Count - BitOperations.PopCount(loMask);
                             }
 
                             uint hiMask = mask >> 16;
                             if (hiMask == 0)
                             {
-                                block.GetUpper().StoreUnsafe(ref target, (nuint)written);
+                                block.GetUpper().CopyTo(destination.Slice(written));
                                 written += Vector128<byte>.Count;
                             }
                             else if (hiMask != ushort.MaxValue)
                             {
                                 var hiPacked = Vector128.Shuffle(block.GetUpper(), Indices16(hiMask));
-                                hiPacked.GetLower().StoreUnsafe(ref target, (nuint)written);
-                                hiPacked.GetUpper().StoreUnsafe(ref target, (nuint)(written + 8 - BitOperations.PopCount(hiMask & 255)));
+                                hiPacked.GetLower().CopyTo(destination.Slice(written));
+                                hiPacked.GetUpper().CopyTo(destination.Slice(written + 8 - BitOperations.PopCount(hiMask & 255)));
                                 written += Vector128<byte>.Count - BitOperations.PopCount(hiMask);
                             }
                         }
@@ -351,7 +341,7 @@ internal static class XmlBase64Whitespace
                     uint mask = spaces.ExtractMostSignificantBits();
                     if (mask == 0)
                     {
-                        block.StoreUnsafe(ref target, (nuint)written);
+                        block.CopyTo(destination.Slice(written));
                         written += Vector128<byte>.Count;
                     }
                     else if (mask != ushort.MaxValue)
@@ -359,14 +349,14 @@ internal static class XmlBase64Whitespace
                         if (Avx512Vbmi2.VL.IsSupported)
                         {
                             var packed = Avx512Vbmi2.VL.Compress(Vector128<byte>.Zero, ~spaces, block);
-                            packed.StoreUnsafe(ref target, (nuint)written);
+                            packed.CopyTo(destination.Slice(written));
                             written += Vector128<byte>.Count - BitOperations.PopCount(mask);
                         }
                         else
                         {
                             var packed = Vector128.Shuffle(block, Indices16(mask));
-                            packed.GetLower().StoreUnsafe(ref target, (nuint)written);
-                            packed.GetUpper().StoreUnsafe(ref target, (nuint)(written + 8 - BitOperations.PopCount(mask & 255)));
+                            packed.GetLower().CopyTo(destination.Slice(written));
+                            packed.GetUpper().CopyTo(destination.Slice(written + 8 - BitOperations.PopCount(mask & 255)));
                             written += Vector128<byte>.Count - BitOperations.PopCount(mask);
                         }
                     }
@@ -393,14 +383,14 @@ internal static class XmlBase64Whitespace
         Vector256.Create(Indices16(mask), Indices16(mask >> 16));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int Store32(Vector256<byte> packed, uint mask, ref byte target, nuint offset)
+    private static int Store32(Vector256<byte> packed, uint mask, Span<byte> destination, int offset)
     {
         Vector128<byte> lo = packed.GetLower();
-        lo.GetLower().StoreUnsafe(ref target, offset);
-        lo.GetUpper().StoreUnsafe(ref target, offset + (nuint)(8 - BitOperations.PopCount(mask & 0xFF)));
+        lo.GetLower().CopyTo(destination.Slice(offset));
+        lo.GetUpper().CopyTo(destination.Slice(offset + 8 - BitOperations.PopCount(mask & 0xFF)));
         Vector128<byte> hi = packed.GetUpper();
-        hi.GetLower().StoreUnsafe(ref target, offset + (nuint)(16 - BitOperations.PopCount(mask & 0xFFFF)));
-        hi.GetUpper().StoreUnsafe(ref target, offset + (nuint)(24 - BitOperations.PopCount(mask & 0xFFFFFF)));
+        hi.GetLower().CopyTo(destination.Slice(offset + 16 - BitOperations.PopCount(mask & 0xFFFF)));
+        hi.GetUpper().CopyTo(destination.Slice(offset + 24 - BitOperations.PopCount(mask & 0xFFFFFF)));
         return Vector256<byte>.Count - BitOperations.PopCount(mask);
     }
 

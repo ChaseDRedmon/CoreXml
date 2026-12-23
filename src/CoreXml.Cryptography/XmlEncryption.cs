@@ -424,7 +424,7 @@ public static partial class XmlEncryption
                 if (cekBuf is not null)
                 {
                     CryptographicOperations.ZeroMemory(cekBuf);
-                    ArrayPool<byte>.Shared.Return(cekBuf);
+                    ArrayPool<byte>.Shared.Return(cekBuf, clearArray: true);
                 }
                 if (wrappedKeyBytes is not null)
                     CryptographicOperations.ZeroMemory(wrappedKeyBytes);
@@ -435,12 +435,12 @@ public static partial class XmlEncryption
                     if (plaintextPooled is not null)
                     {
                         CryptographicOperations.ZeroMemory(plaintextPooled.AsSpan(0, Math.Min(plaintextLen, plaintextPooled.Length)));
-                        ArrayPool<byte>.Shared.Return(plaintextPooled);
+                        ArrayPool<byte>.Shared.Return(plaintextPooled, clearArray: true);
                     }
                     if (reconstructedPooled is not null)
                     {
                         CryptographicOperations.ZeroMemory(reconstructedPooled.AsSpan(0, Math.Min(reconstructedLen, reconstructedPooled.Length)));
-                        ArrayPool<byte>.Shared.Return(reconstructedPooled);
+                        ArrayPool<byte>.Shared.Return(reconstructedPooled, clearArray: true);
                     }
                 }
             }
@@ -558,7 +558,7 @@ public static partial class XmlEncryption
             if (cekBuf is not null)
             {
                 CryptographicOperations.ZeroMemory(cekBuf);
-                ArrayPool<byte>.Shared.Return(cekBuf);
+                ArrayPool<byte>.Shared.Return(cekBuf, clearArray: true);
             }
             if (wrappedKeyBytes is not null)
                 CryptographicOperations.ZeroMemory(wrappedKeyBytes);
@@ -571,12 +571,12 @@ public static partial class XmlEncryption
                 if (plaintextPooled is not null)
                 {
                     CryptographicOperations.ZeroMemory(plaintextPooled.AsSpan(0, Math.Min(plaintextLen, plaintextPooled.Length)));
-                    ArrayPool<byte>.Shared.Return(plaintextPooled);
+                    ArrayPool<byte>.Shared.Return(plaintextPooled, clearArray: true);
                 }
                 if (reconstructedPooled is not null)
                 {
                     CryptographicOperations.ZeroMemory(reconstructedPooled.AsSpan(0, Math.Min(reconstructedLen, reconstructedPooled.Length)));
-                    ArrayPool<byte>.Shared.Return(reconstructedPooled);
+                    ArrayPool<byte>.Shared.Return(reconstructedPooled, clearArray: true);
                 }
             }
         }
@@ -782,7 +782,7 @@ public static partial class XmlEncryption
             if (cekBuf is not null)
             {
                 CryptographicOperations.ZeroMemory(cekBuf);
-                ArrayPool<byte>.Shared.Return(cekBuf);
+                ArrayPool<byte>.Shared.Return(cekBuf, clearArray: true);
             }
             if (wrappedKeyBytes is not null)
                 CryptographicOperations.ZeroMemory(wrappedKeyBytes);
@@ -795,12 +795,12 @@ public static partial class XmlEncryption
                 if (plaintextPooled is not null)
                 {
                     CryptographicOperations.ZeroMemory(plaintextPooled.AsSpan(0, Math.Min(plaintextLen, plaintextPooled.Length)));
-                    ArrayPool<byte>.Shared.Return(plaintextPooled);
+                    ArrayPool<byte>.Shared.Return(plaintextPooled, clearArray: true);
                 }
                 if (reconstructedPooled is not null)
                 {
                     CryptographicOperations.ZeroMemory(reconstructedPooled.AsSpan(0, Math.Min(reconstructedLen, reconstructedPooled.Length)));
-                    ArrayPool<byte>.Shared.Return(reconstructedPooled);
+                    ArrayPool<byte>.Shared.Return(reconstructedPooled, clearArray: true);
                 }
             }
         }
@@ -1591,11 +1591,11 @@ public static partial class XmlEncryption
         finally
         {
             CryptographicOperations.ZeroMemory(cek.AsSpan(0, keyBytes));
-            ArrayPool<byte>.Shared.Return(cek);
+            ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             if (rentedWireCipher is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedWireCipher.AsSpan(0, wireCipherLen));
-                ArrayPool<byte>.Shared.Return(rentedWireCipher);
+                ArrayPool<byte>.Shared.Return(rentedWireCipher, clearArray: true);
             }
             if (customCipherBytes is not null)
                 CryptographicOperations.ZeroMemory(customCipherBytes);
@@ -1680,7 +1680,7 @@ public static partial class XmlEncryption
             finally
             {
                 CryptographicOperations.ZeroMemory(combined.AsSpan(0, totalLen));
-                ArrayPool<byte>.Shared.Return(combined);
+                ArrayPool<byte>.Shared.Return(combined, clearArray: true);
             }
         }
         else

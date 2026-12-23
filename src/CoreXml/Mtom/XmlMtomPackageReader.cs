@@ -222,7 +222,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             MaxPartBodyBytes = maxWireBody,
             MaxPreambleBytes = maxPreamble,
             RejectDuplicateHeaders = true,
-            ZeroBuffersOnDispose = false,
+            ZeroBuffersOnDispose = true,
         };
     }
 
@@ -344,7 +344,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 
@@ -458,7 +458,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 

@@ -440,7 +440,7 @@ public sealed class StepXmlIndex : IDisposable
         }
         finally
         {
-            System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -470,7 +470,7 @@ public sealed class StepXmlIndex : IDisposable
         }
         finally
         {
-            System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

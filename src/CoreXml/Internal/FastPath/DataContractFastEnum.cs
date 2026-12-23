@@ -117,33 +117,30 @@ internal static class DataContractFastEnum
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong ToUInt64<T>(T value, TypeCode code) where T : struct => code switch
     {
-        TypeCode.SByte => unchecked((ulong)(long)Unsafe.As<T, sbyte>(ref value)),
-        TypeCode.Int16 => unchecked((ulong)(long)Unsafe.As<T, short>(ref value)),
-        TypeCode.Int32 => unchecked((ulong)(long)Unsafe.As<T, int>(ref value)),
-        TypeCode.Int64 => unchecked((ulong)Unsafe.As<T, long>(ref value)),
-        TypeCode.Byte => Unsafe.As<T, byte>(ref value),
-        TypeCode.UInt16 => Unsafe.As<T, ushort>(ref value),
-        TypeCode.UInt32 => Unsafe.As<T, uint>(ref value),
-        TypeCode.UInt64 => Unsafe.As<T, ulong>(ref value),
+        TypeCode.SByte => unchecked((ulong)(long)(sbyte)(object)value),
+        TypeCode.Int16 => unchecked((ulong)(long)(short)(object)value),
+        TypeCode.Int32 => unchecked((ulong)(long)(int)(object)value),
+        TypeCode.Int64 => unchecked((ulong)(long)(object)value),
+        TypeCode.Byte => (byte)(object)value,
+        TypeCode.UInt16 => (ushort)(object)value,
+        TypeCode.UInt32 => (uint)(object)value,
+        TypeCode.UInt64 => (ulong)(object)value,
         _ => Convert.ToUInt64(value, CultureInfo.InvariantCulture)
     };
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static T FromUInt64<T>(ulong bits, TypeCode code) where T : struct
+    private static T FromUInt64<T>(ulong bits, TypeCode code) where T : struct => code switch
     {
-        switch (code)
-        {
-            case TypeCode.SByte: { sbyte v = unchecked((sbyte)(long)bits); return Unsafe.As<sbyte, T>(ref v); }
-            case TypeCode.Int16: { short v = unchecked((short)(long)bits); return Unsafe.As<short, T>(ref v); }
-            case TypeCode.Int32: { int v = unchecked((int)(long)bits); return Unsafe.As<int, T>(ref v); }
-            case TypeCode.Int64: { long v = unchecked((long)bits); return Unsafe.As<long, T>(ref v); }
-            case TypeCode.Byte: { byte v = (byte)bits; return Unsafe.As<byte, T>(ref v); }
-            case TypeCode.UInt16: { ushort v = (ushort)bits; return Unsafe.As<ushort, T>(ref v); }
-            case TypeCode.UInt32: { uint v = (uint)bits; return Unsafe.As<uint, T>(ref v); }
-            case TypeCode.UInt64: { ulong v = bits; return Unsafe.As<ulong, T>(ref v); }
-            default: return (T)Enum.ToObject(typeof(T), bits);
-        }
-    }
+        TypeCode.SByte => (T)(object)unchecked((sbyte)(long)bits),
+        TypeCode.Int16 => (T)(object)unchecked((short)(long)bits),
+        TypeCode.Int32 => (T)(object)unchecked((int)(long)bits),
+        TypeCode.Int64 => (T)(object)unchecked((long)bits),
+        TypeCode.Byte => (T)(object)unchecked((byte)bits),
+        TypeCode.UInt16 => (T)(object)unchecked((ushort)bits),
+        TypeCode.UInt32 => (T)(object)unchecked((uint)bits),
+        TypeCode.UInt64 => (T)(object)bits,
+        _ => (T)Enum.ToObject(typeof(T), bits)
+    };
 
     private static ulong BoxedToUInt64(object value, TypeCode code) => code switch
     {
@@ -319,7 +316,7 @@ internal static class DataContractFastEnum
             finally
             {
                 if (rented is not null)
-                    ArrayPool<int>.Shared.Return(rented);
+                    ArrayPool<int>.Shared.Return(rented, clearArray: true);
             }
         }
 

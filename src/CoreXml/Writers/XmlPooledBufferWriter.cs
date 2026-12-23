@@ -26,9 +26,9 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     /// <param name="initialCapacity">Requested minimum initial buffer capacity in bytes (floored at 256).</param>
     /// <param name="zeroBuffersOnDispose">
     /// When <see langword="true"/>, zeroes all written and scratch-recorded bytes with a non-elidable clear
-    /// before returning buffers to <see cref="ArrayPool{T}.Shared"/> on growth, <see cref="Reset"/>, and <see cref="Dispose"/>.
+    /// before returning buffers to <see cref="ArrayPool{T}.Shared"/> on growth, <see cref="Reset"/>, and <see cref="Dispose"/>. Defaults to <see langword="true"/>.
     /// </param>
-    public XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = false)
+    public XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = true)
         : this(initialCapacity, zeroBuffersOnDispose, int.MaxValue)
     {
     }
@@ -245,7 +245,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         {
             if (_zeroBuffersOnDispose)
                 ZeroMemory(probe.AsSpan(0, 1));
-            ArrayPool<byte>.Shared.Return(probe);
+            ArrayPool<byte>.Shared.Return(probe, clearArray: _zeroBuffersOnDispose);
         }
     }
 
@@ -607,7 +607,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         current.AsSpan(0, _written).CopyTo(grown);
         if (_zeroBuffersOnDispose)
             ZeroMemory(current.AsSpan(0, Math.Min(_highWaterMark, current.Length)));
-        ArrayPool<byte>.Shared.Return(current);
+        ArrayPool<byte>.Shared.Return(current, clearArray: _zeroBuffersOnDispose);
         _buffer = grown;
         _highWaterMark = _written;
     }
@@ -621,7 +621,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             _buffer = null;
             if (_zeroBuffersOnDispose)
                 ZeroMemory(buf.AsSpan(0, Math.Min(_highWaterMark, buf.Length)));
-            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(buf, clearArray: _zeroBuffersOnDispose);
             _written = 0;
             _highWaterMark = 0;
         }

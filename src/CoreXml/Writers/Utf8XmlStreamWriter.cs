@@ -576,7 +576,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
             int target = Math.Min(_capacity, Math.Max(4096, Math.Max(_bytes.Length * 2, Count + needed)));
             byte[] next = ArrayPool<byte>.Shared.Rent(target);
             if (Count > 0) _bytes.AsSpan(0, Count).CopyTo(next);
-            if (_pooled) ArrayPool<byte>.Shared.Return(_bytes);
+            if (_pooled) ArrayPool<byte>.Shared.Return(_bytes, clearArray: true);
             _bytes = next;
             _pooled = true;
         }
@@ -588,7 +588,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
                 _bytes = Array.Empty<byte>();
                 _pooled = false;
                 Count = 0;
-                ArrayPool<byte>.Shared.Return(bytes);
+                ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
             }
         }
     }

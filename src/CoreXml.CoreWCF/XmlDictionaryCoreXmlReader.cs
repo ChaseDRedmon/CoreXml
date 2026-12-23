@@ -349,7 +349,7 @@ namespace CoreXml.CoreWCF
                             char[] grown = ArrayPool<char>.Shared.Rent(rented.Length * 2);
                             rented.AsSpan(0, used).CopyTo(grown);
                             rented.AsSpan(0, used).Clear();
-                            ArrayPool<char>.Shared.Return(rented);
+                            ArrayPool<char>.Shared.Return(rented, clearArray: true);
                             rented = grown;
                         }
                     }
@@ -384,7 +384,7 @@ namespace CoreXml.CoreWCF
                         char[] grown = ArrayPool<char>.Shared.Rent(total);
                         rented.AsSpan(0, used).CopyTo(grown);
                         rented.AsSpan(0, used).Clear();
-                        ArrayPool<char>.Shared.Return(rented);
+                        ArrayPool<char>.Shared.Return(rented, clearArray: true);
                         rented = grown;
                     }
                     tail.CopyTo(rented.AsSpan(used));
@@ -398,7 +398,7 @@ namespace CoreXml.CoreWCF
                 if (rented is not null)
                 {
                     rented.AsSpan().Clear();
-                    ArrayPool<char>.Shared.Return(rented);
+                    ArrayPool<char>.Shared.Return(rented, clearArray: true);
                 }
             }
         }

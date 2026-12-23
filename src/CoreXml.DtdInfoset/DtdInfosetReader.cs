@@ -303,7 +303,7 @@ public static class DtdInfosetReader
 
     private static DtdInfosetDocument Materialize(CoreXmlReader reader, DtdInfosetOptions options)
     {
-        using var bufferWriter = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: false, maxBytes: options.MaxOutputBytes);
+        using var bufferWriter = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: true, maxBytes: options.MaxOutputBytes);
         XmlDocument? document = null;
         try
         {
@@ -352,7 +352,7 @@ public static class DtdInfosetReader
         DtdInfosetOptions options,
         CancellationToken cancellationToken)
     {
-        using var bufferWriter = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: false, maxBytes: options.MaxOutputBytes);
+        using var bufferWriter = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: true, maxBytes: options.MaxOutputBytes);
         XmlDocument? document = null;
         try
         {

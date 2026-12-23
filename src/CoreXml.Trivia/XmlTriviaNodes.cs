@@ -383,7 +383,7 @@ public sealed class XmlTriviaElement : XmlTriviaNode
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -508,7 +508,7 @@ public sealed class XmlTriviaElement : XmlTriviaNode
         {
             if (rented is not null)
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -634,7 +634,7 @@ public sealed class XmlTriviaElement : XmlTriviaNode
         {
             if (rented is not null)
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -683,7 +683,7 @@ public sealed class XmlTriviaElement : XmlTriviaNode
         {
             if (rented is not null)
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }

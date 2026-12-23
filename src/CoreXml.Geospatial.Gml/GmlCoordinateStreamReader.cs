@@ -485,7 +485,7 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         _streamBuffer.Dispose();
         if (_unescapedScratch is not null)
         {
-            ArrayPool<byte>.Shared.Return(_unescapedScratch);
+            ArrayPool<byte>.Shared.Return(_unescapedScratch, clearArray: true);
             _unescapedScratch = null;
         }
     }
@@ -731,7 +731,7 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         if (_unescapedScratch is null || _unescapedScratch.Length < size)
         {
             if (_unescapedScratch is not null)
-                ArrayPool<byte>.Shared.Return(_unescapedScratch);
+                ArrayPool<byte>.Shared.Return(_unescapedScratch, clearArray: true);
             _unescapedScratch = ArrayPool<byte>.Shared.Rent(size);
             UpdatePeakRented();
         }
@@ -749,7 +749,7 @@ public sealed class GmlCoordinateStreamReader : IDisposable
             }
 
             byte[] grown = ArrayPool<byte>.Shared.Rent(checked(_unescapedScratch.Length * 2));
-            ArrayPool<byte>.Shared.Return(_unescapedScratch);
+            ArrayPool<byte>.Shared.Return(_unescapedScratch, clearArray: true);
             _unescapedScratch = grown;
             UpdatePeakRented();
         }

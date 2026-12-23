@@ -103,7 +103,7 @@ internal static class ProblemXml
         }
         finally
         {
-            if (scratch is not null) ArrayPool<byte>.Shared.Return(scratch);
+            if (scratch is not null) ArrayPool<byte>.Shared.Return(scratch, clearArray: true);
         }
     }
 

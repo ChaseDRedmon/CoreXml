@@ -653,7 +653,7 @@ public sealed class XuaSamlAssertionValidator
                 finally
                 {
                     CryptographicOperations.ZeroMemory(rentedEnv.AsSpan(0, sliceLen));
-                    ArrayPool<byte>.Shared.Return(rentedEnv);
+                    ArrayPool<byte>.Shared.Return(rentedEnv, clearArray: true);
                 }
             }
             else
@@ -1083,7 +1083,7 @@ public sealed class XuaSamlAssertionValidator
         finally
         {
             CryptographicOperations.ZeroMemory(nsBuf.AsSpan(0, nsHighWater));
-            ArrayPool<byte>.Shared.Return(nsBuf);
+            ArrayPool<byte>.Shared.Return(nsBuf, clearArray: true);
         }
 
         if (keyInfoCount == 0)
@@ -1108,7 +1108,7 @@ public sealed class XuaSamlAssertionValidator
             byte[] grown = ArrayPool<byte>.Shared.Rent(newSize);
             buf.AsSpan(0, used).CopyTo(grown);
             CryptographicOperations.ZeroMemory(buf.AsSpan(0, highWater));
-            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
             buf = grown;
             highWater = used;
         }
@@ -1210,7 +1210,7 @@ public sealed class XuaSamlAssertionValidator
                         if (rentedName is not null)
                         {
                             CryptographicOperations.ZeroMemory(rentedName.AsSpan(0, nameByteLen));
-                            ArrayPool<byte>.Shared.Return(rentedName);
+                            ArrayPool<byte>.Shared.Return(rentedName, clearArray: true);
                         }
                     }
                 }
@@ -1517,7 +1517,7 @@ public sealed class XuaSamlAssertionValidator
                     {
                         XuaFrame[] grown = ArrayPool<XuaFrame>.Shared.Rent(stack.Length * 2);
                         stack.AsSpan(0, stackDepth).CopyTo(grown);
-                        ArrayPool<XuaFrame>.Shared.Return(stack, clearArray: false);
+                        ArrayPool<XuaFrame>.Shared.Return(stack, clearArray: true);
                         stack = grown;
                     }
                     stack[stackDepth++] = new XuaFrame(slot, elemStart);
@@ -1561,7 +1561,7 @@ public sealed class XuaSamlAssertionValidator
         }
         finally
         {
-            ArrayPool<XuaFrame>.Shared.Return(stack, clearArray: false);
+            ArrayPool<XuaFrame>.Shared.Return(stack, clearArray: true);
         }
 
         if (headerCount != 1 || bodyCount != 1 || securityCount != 1 || totalAssertionCount != 1 || validDirectAssertionCount != 1 ||

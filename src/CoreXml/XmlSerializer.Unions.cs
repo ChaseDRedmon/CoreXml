@@ -1116,7 +1116,7 @@ public static partial class XmlSerializer
         {
             if (maxRead > 0)
                 CryptographicOperations.ZeroMemory(rented.AsSpan(0, maxRead));
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
 
         ms.Position = 0;

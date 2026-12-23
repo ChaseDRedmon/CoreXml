@@ -36,7 +36,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
         _memory = memory;
         _maxBufferBytes = Math.Max(1, memory.Length);
         _leaveOpen = true;
-        _zeroBuffersOnDispose = false;
+        _zeroBuffersOnDispose = true;
         _count = memory.Length;
         _eof = true;
         _bytesRead = memory.Length;
@@ -60,7 +60,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     /// </param>
     /// <param name="zeroBuffersOnDispose">
     /// When <see langword="true"/>, clears rented buffers before returning them to
-    /// <see cref="ArrayPool{T}.Shared"/> on growth or disposal. Defaults to <see langword="false"/>.
+    /// <see cref="ArrayPool{T}.Shared"/> on growth or disposal. Defaults to <see langword="true"/>.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="stream"/> is not readable.</exception>
@@ -71,7 +71,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
         int initialBufferSize = 65536,
         int maxBufferBytes = 16 * 1024 * 1024,
         bool leaveOpen = true,
-        bool zeroBuffersOnDispose = false)
+        bool zeroBuffersOnDispose = true)
         : this(stream, ArrayPool<byte>.Shared, initialBufferSize, maxBufferBytes, leaveOpen, zeroBuffersOnDispose)
     {
     }
@@ -82,7 +82,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
         int initialBufferSize = 65536,
         int maxBufferBytes = 16 * 1024 * 1024,
         bool leaveOpen = true,
-        bool zeroBuffersOnDispose = false)
+        bool zeroBuffersOnDispose = true)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(pool);

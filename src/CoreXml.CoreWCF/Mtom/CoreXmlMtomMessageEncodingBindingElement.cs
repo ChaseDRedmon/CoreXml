@@ -302,7 +302,7 @@ namespace CoreXml.CoreWCF
             int initialCapacity = stream.CanSeek
                 ? (int)Math.Min(Math.Max(stream.Length - stream.Position, 0), maxBytes)
                 : 4096;
-            var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes);
+            var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes);
             bool ownershipTransferred = false;
             try
             {
@@ -349,7 +349,7 @@ namespace CoreXml.CoreWCF
 
             using var buffer = new XmlPooledBufferWriter(
                 Math.Min(Math.Max(maxMessageSize, 256), 16 * 1024),
-                zeroBuffersOnDispose: false,
+                zeroBuffersOnDispose: true,
                 maxBytes: maxMessageSize);
             using var bufferStream = new OverflowTrackingStream(buffer.AsWriteStream(leaveOpen: true));
             try
@@ -392,7 +392,7 @@ namespace CoreXml.CoreWCF
                     // and all queued binary attachments asynchronously.
                     using var rootWriter = new XmlPooledBufferWriter(
                         Math.Min(Math.Max(_limits.MaxRootXmlBytes, 256), 16 * 1024),
-                        zeroBuffersOnDispose: false,
+                        zeroBuffersOnDispose: true,
                         maxBytes: _limits.MaxRootXmlBytes);
                     using (Stream rootBuffer = rootWriter.AsWriteStream(leaveOpen: true))
                     using (XmlDictionaryWriter innerWriter = XmlDictionaryWriter.CreateTextWriter(rootBuffer, _writeEncoding, ownsStream: false))

@@ -168,7 +168,7 @@ public ref partial struct Utf8XmlReader
             if (rented is not null)
             {
                 CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }

@@ -271,7 +271,7 @@ public static partial class XmlSerializer
         finally
         {
             CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -361,7 +361,7 @@ public static partial class XmlSerializer
         finally
         {
             CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

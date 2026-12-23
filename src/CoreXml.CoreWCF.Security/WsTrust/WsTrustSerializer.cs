@@ -647,7 +647,7 @@ public static class WsTrustSerializer
                     {
                         ExtractFrame[] grown = ArrayPool<ExtractFrame>.Shared.Rent(stack.Length * 2);
                         stack.AsSpan(0, stackDepth).CopyTo(grown);
-                        ArrayPool<ExtractFrame>.Shared.Return(stack, clearArray: false);
+                        ArrayPool<ExtractFrame>.Shared.Return(stack, clearArray: true);
                         stack = grown;
                     }
                     stack[stackDepth++] = new ExtractFrame(slot, start);
@@ -688,7 +688,7 @@ public static class WsTrustSerializer
         }
         finally
         {
-            ArrayPool<ExtractFrame>.Shared.Return(stack, clearArray: false);
+            ArrayPool<ExtractFrame>.Shared.Return(stack, clearArray: true);
         }
 
         if (assertionCount != 1 || assertionStart < 0 || assertionEnd <= assertionStart)
@@ -1363,7 +1363,7 @@ public static class WsTrustSerializer
                         if (rentedName is not null)
                         {
                             CryptographicOperations.ZeroMemory(rentedName.AsSpan(0, nameByteLen));
-                            ArrayPool<byte>.Shared.Return(rentedName);
+                            ArrayPool<byte>.Shared.Return(rentedName, clearArray: true);
                         }
                     }
                 }

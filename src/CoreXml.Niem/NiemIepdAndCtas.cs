@@ -330,7 +330,7 @@ public static class NiemIepdReader
 
         int pooledMax = (int)Math.Min(effectiveMax, Array.MaxLength);
         int initialCapacity = (int)Math.Min(declared, pooledMax);
-        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: pooledMax);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: pooledMax);
         if (!pooled.TryReadFrom(fs))
             throw CreateBoundedReadLimitException(path, maxEntryBytes, remainingTotalBudget, maxTotalBytes, exceededBufferCap: effectiveMax > Array.MaxLength);
 
