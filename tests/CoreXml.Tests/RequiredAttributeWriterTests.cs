@@ -177,14 +177,19 @@ public sealed class RequiredAttributeWriterTests
     }
 
     [Fact]
-    public void Required_elements_and_qualified_attributes_keep_the_general_path()
+    public void Required_elements_override_when_writing_null_and_qualified_attributes_keep_the_general_path()
     {
         var defaultOptions = new XmlSerializerOptions();
         var whenNullOptions = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
-        // Non-unwrapped required elements may use ReflectionFastWrite under DefaultIgnoreCondition.Never,
-        // but keep the general path whenever omission options (WhenWritingNull/WhenWritingDefault/IgnoreNullValues) are active.
+        var generalWhenNull = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull, IgnoreReferenceCycles = true };
         Assert.True(ReflectionFastWrite.TryGetStreamingPlan(new RequiredElement(), typeof(RequiredElement), defaultOptions, null, out _));
-        Assert.False(ReflectionFastWrite.TryGetStreamingPlan(new RequiredElement(), typeof(RequiredElement), whenNullOptions, null, out _));
+        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(new RequiredElement(), typeof(RequiredElement), whenNullOptions, null, out _));
+        for (int i = 0; i < 4; i++)
+        {
+            Assert.Equal(
+                XmlSerializer.SerializeToUtf8Bytes(new RequiredElement(), generalWhenNull),
+                XmlSerializer.SerializeToUtf8Bytes(new RequiredElement(), whenNullOptions));
+        }
         Assert.False(ReflectionFastWrite.TryGetStreamingPlan(new Qualified(), typeof(Qualified), defaultOptions, null, out _));
         Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(new Qualified(), defaultOptions));
     }

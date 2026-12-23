@@ -395,12 +395,15 @@ public sealed class DataContractFastPathTests
         DcRefHolder roundHolder = XmlSerializer.Deserialize<DcRefHolder>(refBytes.AsSpan(), options)!;
         Assert.Same(roundHolder.First, roundHolder.Second);
 
-        // 4. [DataMember(EmitDefaultValue = false)] omits default 0 on write.
+        // 4. [DataMember(EmitDefaultValue = false)] omits default 0 on write via ReflectionFastWrite.
         var emitFalse = new DcEmitDefaultFalse { Count = 0, Title = "ok" };
-        Assert.False(ReflectionFastWrite.TryGetEligiblePlan(emitFalse, typeof(DcEmitDefaultFalse), options, rootInfo: null, out _));
-        string emitXml = XmlSerializer.Serialize(emitFalse, options);
-        Assert.DoesNotContain("<Count>", emitXml, StringComparison.Ordinal);
-        Assert.Contains("<Title>ok</Title>", emitXml, StringComparison.Ordinal);
+        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(emitFalse, typeof(DcEmitDefaultFalse), options, rootInfo: null, out _));
+        for (int i = 0; i < 4; i++)
+        {
+            string emitXml = XmlSerializer.Serialize(emitFalse, options);
+            Assert.DoesNotContain("<Count>", emitXml, StringComparison.Ordinal);
+            Assert.Contains("<Title>ok</Title>", emitXml, StringComparison.Ordinal);
+        }
 
         // 5. Incoming XML with z:Id / z:Ref or xsi:type on a non-IsReference / non-polymorphic type
         //    must decline ReflectionFastRead so the general reader validates them.
@@ -439,11 +442,14 @@ public sealed class DataContractFastPathTests
         string neverXml = XmlSerializer.Serialize(item, neverOpts);
         Assert.Contains("xsi:nil=\"true\"", neverXml, StringComparison.Ordinal);
 
-        // DataMember(EmitDefaultValue = true) maps to IgnoreCondition.Never, which overrides DefaultIgnoreCondition.WhenWritingNull.
-        // FastWritePlan must NOT be reused under whenNullOpts.
-        Assert.False(ReflectionFastWrite.TryGetEligiblePlan(item, typeof(DcFastItem), whenNullOpts, rootInfo: null, out _));
-        string whenNullXml = XmlSerializer.Serialize(item, whenNullOpts);
-        Assert.Contains("xsi:nil=\"true\"", whenNullXml, StringComparison.Ordinal);
+        // DataMember(EmitDefaultValue = true) maps to IgnoreCondition.Never, which overrides DefaultIgnoreCondition.WhenWritingNull
+        // per member inside FastWritePlan without poisoning shared XmlTypeInfo metadata across different options.
+        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(item, typeof(DcFastItem), whenNullOpts, rootInfo: null, out _));
+        for (int i = 0; i < 4; i++)
+        {
+            string whenNullXml = XmlSerializer.Serialize(item, whenNullOpts);
+            Assert.Contains("xsi:nil=\"true\"", whenNullXml, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

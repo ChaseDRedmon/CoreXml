@@ -55,6 +55,15 @@ internal enum FastPropKind : byte
     NestedList
 }
 
+internal enum FastMemberIgnoreMode : byte
+{
+    InheritOptions = 0,     // !IsRequired && IgnoreCondition is null
+    NeverIgnore = 1,        // IsRequired || IgnoreCondition is XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenReading
+    WhenWritingNull = 2,    // !IsRequired && IgnoreCondition == XmlIgnoreCondition.WhenWritingNull
+    WhenWritingDefault = 3, // !IsRequired && IgnoreCondition == XmlIgnoreCondition.WhenWritingDefault
+    AlwaysOmit = 4,         // !IsRequired && IgnoreCondition == XmlIgnoreCondition.WhenWriting
+}
+
 internal static class ReflectionFastCommon
 {
     internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
@@ -221,9 +230,6 @@ internal static class ReflectionFastCommon
         if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.ReferenceHandler is not null && plan.HasIsReference) return false;
-        if (plan.HasExplicitNeverIgnoreCondition &&
-            (options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never))
-            return false;
         if (options.MaxDepth < extraDepth + plan.RequiredMaxDepth) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
         return true;

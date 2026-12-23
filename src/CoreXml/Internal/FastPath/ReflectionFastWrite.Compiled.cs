@@ -78,12 +78,12 @@ internal static partial class ReflectionFastWrite
         if (Interlocked.CompareExchange(ref plan.CompilationState, 1, 0) != 0)
             return plan.CompiledBody;
 
-        // Only compile when all elements are auto-properties of fast-supported shapes (including mixed namespaces, nullable value types, and eligible enums).
-        if (plan.Elements.Length == 0 || plan.HasTextProp) return null;
+        // Only compile when all elements are pure auto-properties or fields of fast-supported shapes (including mixed namespaces, nullable value types, eligible enums, and nested [XmlText] children).
+        if (plan.Elements.Length == 0) return null;
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
-            if (p.AutoProp?.GetMethod is null) return null;
+            if (p.AutoProp?.GetMethod is null && p.ClrField is null) return null;
             if (p.Kind == FastPropKind.ScalarElement)
             {
                 if (p.Scalar == FastScalarKind.None) return null;
@@ -151,7 +151,8 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
-            MethodInfo getter = p.AutoProp!.GetMethod!;
+            if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+                continue;
             int litBase = p.LiteralBase;
 
             if (p.Kind == FastPropKind.ScalarElement)
@@ -162,13 +163,12 @@ internal static partial class ReflectionFastWrite
                         ? s_writeNullableDataContractEnumElem
                         : s_writeNullableScalarElem).MakeGenericMethod(p.ActualType);
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    il.Emit(OpCodes.Ldloc, typedLocal);
-                    il.Emit(OpCodes.Callvirt, getter);
+                    EmitLoadPropMember(il, typedLocal, p);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 3); // NilTag / NilWithNsTag
-                    il.Emit(OpCodes.Ldarg, 4); // ignoreNull
+                    EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 4);
                     il.Emit(OpCodes.Call, helper);
                 }
                 else
@@ -182,25 +182,24 @@ internal static partial class ReflectionFastWrite
                         _ => GetCompiledScalarHelper(p.Scalar)!
                     };
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    il.Emit(OpCodes.Ldloc, typedLocal);
-                    il.Emit(OpCodes.Callvirt, getter);
+                    EmitLoadPropMember(il, typedLocal, p);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
                     if (ReflectionFastCommon.IsReferenceScalar(p.Scalar))
                     {
                         EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
                         EmitLoadLiteral(il, literalsLocal, litBase + 3); // NilTag / NilWithNsTag
-                        il.Emit(OpCodes.Ldarg, 4); // ignoreNull
+                        EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 4);
                     }
                     else if (p.Scalar is FastScalarKind.XmlHexBinary or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte
                         or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum)
                     {
                         EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
-                        il.Emit(OpCodes.Ldarg, 5); // ignoreDefault
+                        EmitEffectiveIgnoreDefault(il, p.IgnoreMode, optIgnoreDefaultArg: 5);
                     }
                     else
                     {
-                        il.Emit(OpCodes.Ldarg, 5); // ignoreDefault
+                        EmitEffectiveIgnoreDefault(il, p.IgnoreMode, optIgnoreDefaultArg: 5);
                     }
                     il.Emit(OpCodes.Call, helper);
                 }
@@ -242,21 +241,19 @@ internal static partial class ReflectionFastWrite
                     }
                 }
                 il.Emit(OpCodes.Ldarg_2); // ref sb
-                il.Emit(OpCodes.Ldloc, typedLocal);
-                il.Emit(OpCodes.Callvirt, getter);
+                EmitLoadPropMember(il, typedLocal, p);
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldfld, s_elementsField);
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
                 il.Emit(OpCodes.Ldarg_3); // parentNs
-                il.Emit(OpCodes.Ldarg, 4); // ignoreNull
+                EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 4);
                 il.Emit(OpCodes.Call, helper);
             }
             else if (p.Kind == FastPropKind.NestedElement)
             {
                 il.Emit(OpCodes.Ldarg_2); // ref sb
-                il.Emit(OpCodes.Ldloc, typedLocal);
-                il.Emit(OpCodes.Callvirt, getter);
+                EmitLoadPropMember(il, typedLocal, p);
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldfld, s_elementsField);
                 il.Emit(OpCodes.Ldc_I4, i);
@@ -266,8 +263,8 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
                 il.Emit(OpCodes.Ldarg_3); // parentNs
-                il.Emit(OpCodes.Ldarg, 4); // ignoreNull
-                il.Emit(OpCodes.Ldarg, 5); // ignoreDefault
+                il.Emit(OpCodes.Ldarg, 4); // optIgnoreNull (evaluated per-parent via p.EffectiveIgnoreNull on null, passed unaltered into child)
+                il.Emit(OpCodes.Ldarg, 5); // optIgnoreDefault
                 il.Emit(OpCodes.Call, s_writeNestedElem);
             }
             else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
@@ -275,8 +272,7 @@ internal static partial class ReflectionFastWrite
                 MethodInfo genericHelper = (p.Kind == FastPropKind.NestedList ? s_writeNestedListElem : s_writeNestedArrayElem)
                     .MakeGenericMethod(p.ChildPlan!.Type);
                 il.Emit(OpCodes.Ldarg_2); // ref sb
-                il.Emit(OpCodes.Ldloc, typedLocal);
-                il.Emit(OpCodes.Callvirt, getter);
+                EmitLoadPropMember(il, typedLocal, p);
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldfld, s_elementsField);
                 il.Emit(OpCodes.Ldc_I4, i);
@@ -286,8 +282,8 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
                 il.Emit(OpCodes.Ldarg_3); // parentNs
-                il.Emit(OpCodes.Ldarg, 4); // ignoreNull
-                il.Emit(OpCodes.Ldarg, 5); // ignoreDefault
+                il.Emit(OpCodes.Ldarg, 4); // optIgnoreNull
+                il.Emit(OpCodes.Ldarg, 5); // optIgnoreDefault
                 il.Emit(OpCodes.Call, genericHelper);
             }
         }
@@ -296,6 +292,49 @@ internal static partial class ReflectionFastWrite
         var compiled = dm.CreateDelegate<CompiledBodyWriter>();
         plan.CompiledBody = compiled;
         return compiled;
+    }
+
+    private static void EmitLoadPropMember(ILGenerator il, LocalBuilder typedLocal, FastWriteProp p)
+    {
+        il.Emit(OpCodes.Ldloc, typedLocal);
+        if (p.ClrField is not null)
+            il.Emit(OpCodes.Ldfld, p.ClrField);
+        else
+            il.Emit(OpCodes.Callvirt, p.AutoProp!.GetMethod!);
+    }
+
+    private static void EmitEffectiveIgnoreNull(ILGenerator il, FastMemberIgnoreMode mode, int optIgnoreNullArg)
+    {
+        switch (mode)
+        {
+            case FastMemberIgnoreMode.WhenWritingNull:
+            case FastMemberIgnoreMode.WhenWritingDefault:
+                il.Emit(OpCodes.Ldc_I4_1);
+                break;
+            case FastMemberIgnoreMode.NeverIgnore:
+                il.Emit(OpCodes.Ldc_I4_0);
+                break;
+            default:
+                il.Emit(OpCodes.Ldarg, optIgnoreNullArg);
+                break;
+        }
+    }
+
+    private static void EmitEffectiveIgnoreDefault(ILGenerator il, FastMemberIgnoreMode mode, int optIgnoreDefaultArg)
+    {
+        switch (mode)
+        {
+            case FastMemberIgnoreMode.WhenWritingDefault:
+                il.Emit(OpCodes.Ldc_I4_1);
+                break;
+            case FastMemberIgnoreMode.NeverIgnore:
+            case FastMemberIgnoreMode.WhenWritingNull:
+                il.Emit(OpCodes.Ldc_I4_0);
+                break;
+            default:
+                il.Emit(OpCodes.Ldarg, optIgnoreDefaultArg);
+                break;
+        }
     }
 
     private static void EmitLoadLiteral(ILGenerator il, LocalBuilder literalsLocal, int index)
@@ -1169,7 +1208,7 @@ internal static partial class ReflectionFastWrite
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (value is null)
         {
-            if (!ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            if (!p.EffectiveIgnoreNull(ignoreNull)) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
             return;
         }
         string childDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
@@ -1181,6 +1220,12 @@ internal static partial class ReflectionFastWrite
             sb.WriteBytes(p.OpenPrefix);
             WriteAttributes(childPlan, value, ref sb, ignoreDefault);
             if (!sameNs) sb.WriteBytes(p.NsDecl);
+            if (childPlan.TextProp is { } childTp)
+            {
+                if (WriteTextPropOrSelfClose(childTp, value, ref sb))
+                    sb.WriteBytes(p.CloseTag);
+                return;
+            }
             if (childPlan.Elements.Length == 0)
             {
                 sb.Write(" />"u8);
@@ -1194,6 +1239,15 @@ internal static partial class ReflectionFastWrite
                 WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
             if (sb.Length > tagEnd + 1) sb.WriteBytes(p.CloseTag);
             else { sb.Length = tagEnd; sb.Write(" />"u8); }
+            return;
+        }
+        if (childPlan.TextProp is { } childTpNoAttr)
+        {
+            if (value.GetType() != childPlan.Type) ThrowPolymorphism();
+            sb.WriteBytes(p.OpenPrefix);
+            if (!sameNs) sb.WriteBytes(p.NsDecl);
+            if (WriteTextPropOrSelfClose(childTpNoAttr, value, ref sb))
+                sb.WriteBytes(p.CloseTag);
             return;
         }
         sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
@@ -1216,7 +1270,7 @@ internal static partial class ReflectionFastWrite
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (list is null)
         {
-            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            if (!p.IsUnwrapped && !p.EffectiveIgnoreNull(ignoreNull)) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
             return;
         }
         if (p.IsDerivedList(list))
@@ -1239,7 +1293,7 @@ internal static partial class ReflectionFastWrite
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (array is null)
         {
-            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            if (!p.IsUnwrapped && !p.EffectiveIgnoreNull(ignoreNull)) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
             return;
         }
         if (array.Length == 0)
@@ -1266,6 +1320,7 @@ internal static partial class ReflectionFastWrite
 
         if (childPlan.HasAttributes)
         {
+            FastWriteAttr? itemTextProp = childPlan.TextProp;
             bool hasElements = childPlan.Elements.Length > 0;
             for (int i = 0; i < span.Length; i++)
             {
@@ -1275,6 +1330,12 @@ internal static partial class ReflectionFastWrite
                 sb.WriteBytes(itemOpenPrefix);
                 WriteAttributes(childPlan, item, ref sb, ignoreDefault);
                 if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
+                if (itemTextProp is not null)
+                {
+                    if (WriteTextPropOrSelfClose(itemTextProp, item, ref sb))
+                        sb.WriteBytes(itemClose);
+                    continue;
+                }
                 if (!hasElements)
                 {
                     sb.Write(" />"u8);
@@ -1286,6 +1347,19 @@ internal static partial class ReflectionFastWrite
                 else WriteBodyInterpreted(childPlan, item, ref sb, itemDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
                 if (sb.Length > tagEnd + 1) sb.WriteBytes(itemClose);
                 else { sb.Length = tagEnd; sb.Write(" />"u8); }
+            }
+        }
+        else if (childPlan.TextProp is { } itemTpNoAttr)
+        {
+            for (int i = 0; i < span.Length; i++)
+            {
+                TItem? item = span[i];
+                if (item is null) { sb.WriteBytes(itemNil); continue; }
+                if (item.GetType() != childPlan.Type) ThrowPolymorphism();
+                sb.WriteBytes(itemOpenPrefix);
+                if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
+                if (WriteTextPropOrSelfClose(itemTpNoAttr, item, ref sb))
+                    sb.WriteBytes(itemClose);
             }
         }
         else if (useCompiled)
