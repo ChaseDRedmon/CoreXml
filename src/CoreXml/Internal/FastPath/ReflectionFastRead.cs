@@ -45,8 +45,11 @@ internal static partial class ReflectionFastRead
         internal readonly ulong RequiredMask;
         internal readonly FastReadAttr? TextProp;
         internal readonly FastReadAttr[] Attributes;
+        internal readonly byte[][] AttributeNames;
         internal readonly FastReadProp[] Elements;
         internal readonly byte[][] ElementNames;
+        internal readonly string[] ElementNamespaces;
+        internal readonly bool AllEmptyElementNamespaces;
         internal readonly FastReadPlan?[] ChildPlans;
         internal int HitCount;
         internal volatile CompiledObjectReader? CompiledReader;
@@ -78,20 +81,30 @@ internal static partial class ReflectionFastRead
             RequiredMask = requiredMask;
             TextProp = textProp;
             Attributes = attributes;
+            AttributeNames = new byte[attributes.Length][];
+            for (int i = 0; i < attributes.Length; i++)
+                AttributeNames[i] = attributes[i].NameUtf8;
             Elements = elements;
             ElementNames = new byte[elements.Length][];
+            ElementNamespaces = new string[elements.Length];
             ChildPlans = new FastReadPlan?[elements.Length];
+            bool allEmptyNs = true;
             for (int i = 0; i < elements.Length; i++)
             {
                 ElementNames[i] = elements[i].NameUtf8;
+                string ns = elements[i].NamespaceUri;
+                ElementNamespaces[i] = ns;
+                if (ns.Length != 0) allEmptyNs = false;
                 ChildPlans[i] = elements[i].ChildPlan;
             }
+            AllEmptyElementNamespaces = allEmptyNs;
         }
     }
 
     internal sealed class FastReadAttr
     {
         internal readonly string Name;
+        internal readonly byte[] NameUtf8;
         internal readonly FastScalarKind Scalar;
         internal readonly bool IsNullableValueType;
         internal readonly Type ActualType;
@@ -102,6 +115,7 @@ internal static partial class ReflectionFastRead
         internal FastReadAttr(string name, FastScalarKind scalar, bool isNullable, Type actualType, Action<object, object?> setter, PropertyInfo autoProp, int propIndex)
         {
             Name = name;
+            NameUtf8 = Encoding.UTF8.GetBytes(name);
             Scalar = scalar;
             IsNullableValueType = isNullable;
             ActualType = actualType;

@@ -36,16 +36,22 @@ internal static partial class ReflectionFastRead
         if (plan.HasAttributes && r.HasAttributes)
         {
             FastReadAttr[] attrs = plan.Attributes;
-            for (int i = 0; i < attrs.Length; i++)
+            int attrCursor = r.AttributeStart;
+            int nextAttr = 0;
+            while (r.TryReadNextUnqualifiedAttribute(ref attrCursor, out ReadOnlySpan<byte> attrName, out ReadOnlySpan<byte> rawVal))
             {
-                FastReadAttr a = attrs[i];
-                string? raw = r.ReadAttribute(a.Name);
+                int matchedAttr = MatchAttributeIndex(attrs, attrName, ref nextAttr);
+                if (matchedAttr < 0) continue;
+                FastReadAttr a = attrs[matchedAttr];
+                ulong bit = 1UL << a.PropIndex;
+                if ((seenMask & bit) != 0) return false;
+                string raw = r.DecodeAttributeValue(rawVal);
                 if (r.StructuralError) return false;
-                if (raw is null) continue;
                 if (!TryParseScalarText(a.Scalar, a.ActualType, raw, out object? parsed)) return false;
                 a.Setter(obj, parsed);
-                seenMask |= 1UL << a.PropIndex;
+                seenMask |= bit;
             }
+            if (r.StructuralError) return false;
         }
 
         if (plan.TextProp is { } textProp)
@@ -56,6 +62,7 @@ internal static partial class ReflectionFastRead
         {
             FastReadProp[] elems = plan.Elements;
             object?[]? unwrappedBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
+            int nextElem = 0;
             while (true)
             {
                 if (!r.NextTag(out ReadOnlySpan<byte> tagName))
@@ -64,7 +71,7 @@ internal static partial class ReflectionFastRead
                     break;
                 }
                 if (!r.TryResolveElementTag(tagName, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
-                int matchedIndex = MatchElementIndex(elems, localName, elemNs);
+                int matchedIndex = MatchElementIndex(elems, localName, elemNs, ref nextElem);
                 if (matchedIndex < 0)
                 {
                     if (!r.TrySkipElement(tagName)) return false;
@@ -102,13 +109,41 @@ internal static partial class ReflectionFastRead
         return true;
     }
 
-    private static int MatchElementIndex(FastReadProp[] elems, ReadOnlySpan<byte> tagName, string? currentNs)
+    private static int MatchAttributeIndex(FastReadAttr[] attrs, ReadOnlySpan<byte> attrName, ref int nextExpected)
     {
+        if ((uint)nextExpected < (uint)attrs.Length && attrName.SequenceEqual(attrs[nextExpected].NameUtf8))
+            return nextExpected++;
+        for (int i = 0; i < attrs.Length; i++)
+        {
+            if (attrName.SequenceEqual(attrs[i].NameUtf8))
+            {
+                nextExpected = i + 1;
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static int MatchElementIndex(FastReadProp[] elems, ReadOnlySpan<byte> tagName, string? currentNs, ref int nextExpected)
+    {
+        if ((uint)nextExpected < (uint)elems.Length)
+        {
+            FastReadProp hint = elems[nextExpected];
+            if (tagName.SequenceEqual(hint.NameUtf8) && NamespaceEquals(currentNs, hint.NamespaceUri))
+            {
+                int hit = nextExpected;
+                if (!hint.IsUnwrapped) nextExpected = hit + 1;
+                return hit;
+            }
+        }
         for (int i = 0; i < elems.Length; i++)
         {
             FastReadProp p = elems[i];
             if (tagName.SequenceEqual(p.NameUtf8) && NamespaceEquals(currentNs, p.NamespaceUri))
+            {
+                nextExpected = p.IsUnwrapped ? i : i + 1;
                 return i;
+            }
         }
         return -1;
     }

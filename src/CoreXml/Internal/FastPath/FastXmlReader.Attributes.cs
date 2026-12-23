@@ -64,7 +64,48 @@ public ref partial struct FastXmlReader
         return null;
     }
 
-    private string DecodeAttributeValue(ReadOnlySpan<byte> raw)
+    internal readonly int AttributeStart => _attrStart;
+
+    internal readonly bool TryReadNextUnqualifiedAttribute(ref int cursor, out ReadOnlySpan<byte> nameUtf8, out ReadOnlySpan<byte> rawValueUtf8)
+    {
+        if (StructuralError)
+        {
+            cursor = _attrEnd;
+            nameUtf8 = default;
+            rawValueUtf8 = default;
+            return false;
+        }
+        int i = cursor;
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0) continue;
+            if (name.Contains((byte)':') || name.SequenceEqual("xmlns"u8))
+                continue;
+            int v = SkipWhitespace(equals + 1, _attrEnd);
+            if (v < _attrEnd && (_bytes[v] == (byte)'\'' || _bytes[v] == (byte)'"'))
+            {
+                byte quote = _bytes[v];
+                int valEnd = IndexOf(quote, v + 1);
+                if (valEnd >= 0 && valEnd <= _attrEnd)
+                {
+                    cursor = i;
+                    nameUtf8 = name;
+                    rawValueUtf8 = _bytes.Slice(v + 1, valEnd - v - 1);
+                    return true;
+                }
+            }
+        }
+        cursor = _attrEnd;
+        nameUtf8 = default;
+        rawValueUtf8 = default;
+        return false;
+    }
+
+    internal string DecodeAttributeValue(scoped ReadOnlySpan<byte> raw)
     {
         if (XmlByteScan.IndexOfAttributeSpecial(raw) < 0)
             return TryDecodeValue(raw, out var decoded) ? decoded : "";
