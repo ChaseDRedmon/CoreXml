@@ -1770,9 +1770,17 @@ public sealed class GeneratorTests
             "IDictionary<string, Growing<int>>", "IEnumerable<Growing<int>>", "List<Growing<int>[]>" })
             Reject(growing + "public class Model { public " + shape + " Value { get; set; } = null!; }", "Model", shape);
         Reject("public class Outer<T> { public class Nested { public Outer<List<T>>.Nested Next { get; set; } = null!; } }", "Outer<int>.Nested", identifier: "Nested");
-        const string finite = "public class Growing<T> { public Growing<T>? Next { get; set; } }";
-        Reject(finite, "Growing<int>");
-        Reject(finite + "public class Model { public Growing<int> Value { get; set; } = null!; }", "Model", "Growing<int>");
+        // Regular (non-growing) closed generic types are admitted and terminate cleanly during discovery.
+        const string finite = "public class FiniteGeneric<T> { public T Value { get; set; } = default!; public FiniteGeneric<T>? Next { get; set; } }";
+        var (finiteOut, finiteRun) = Generate(finite, "FiniteGeneric<int>");
+        Assert.Empty(finiteRun.Diagnostics);
+        Assert.Null(Assert.Single(finiteRun.Results).Exception);
+        Assert.NotEmpty(Assert.Single(finiteRun.Results).GeneratedSources);
+        using (var finitePe = new MemoryStream()) Assert.True(finiteOut.Emit(finitePe).Success);
+        var (finitePropOut, finitePropRun) = Generate(finite + "public class Model { public FiniteGeneric<int> Value { get; set; } = null!; }", "Model");
+        Assert.Empty(finitePropRun.Diagnostics);
+        Assert.Null(Assert.Single(finitePropRun.Results).Exception);
+        using (var finitePropPe = new MemoryStream()) Assert.True(finitePropOut.Emit(finitePropPe).Success);
 
         const string positive = """
             public class GenericBase<T> { public T Value { get; set; } = default!; }

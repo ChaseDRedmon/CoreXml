@@ -35,11 +35,20 @@ public sealed partial class XmlSerializerGenerator
         bool isPolymorphic = IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed);
         if (isPolymorphic)
         {
-            if (model.IsGenericType && !IsOpenGeneric(model))
+            if (model.IsGenericType)
+            {
+                if (IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model) || IsNonRegularGeneric(coreAssembly, module, model))
+                    return;
                 closedGenericAllowed.Add(model);
+            }
             AddPolymorphicDerivedModels(coreAssembly, module, compilation, model, contextInferClosed, models, collections, closedGenericAllowed);
         }
-        if (model.IsGenericType && !closedGenericAllowed.Contains(model)) return;
+        if (model.IsGenericType && !closedGenericAllowed.Contains(model))
+        {
+            if (IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model) || IsNonRegularGeneric(coreAssembly, module, model))
+                return;
+            closedGenericAllowed.Add(model);
+        }
         foreach (var property in ReadableProperties(coreAssembly, model))
             if (GetKind(coreAssembly, property) is not null && FindDirectAttributeOrSubclass(coreAssembly, property, ConverterAttr) is null)
             {
@@ -203,7 +212,9 @@ public sealed partial class XmlSerializerGenerator
                 "polymorphic base and derived contracts cannot own XML wildcards", model);
             return false;
         }
-        bool allowClosedGeneric = model.IsGenericType && !IsOpenGeneric(model) && (isPoly || (closedGenericAllowed?.Contains(model) ?? false));
+        bool allowClosedGeneric = model.IsGenericType && !IsOpenGeneric(model) &&
+            !IsNonRegularGeneric(coreAssembly, module, model) &&
+            (isPoly || (closedGenericAllowed?.Contains(model) ?? false));
         bool allowAbstractOrInterface = isPoly && (model.IsAbstract || model.TypeKind == TypeKind.Interface);
         string? reason = structural ? ValidateStructuralStruct(coreAssembly, module, binding, model) : null;
         var parameterized = structural || allowAbstractOrInterface ? null : ScalarConstructor(coreAssembly, module, model, out reason, preserveInitOnly);
@@ -222,8 +233,7 @@ public sealed partial class XmlSerializerGenerator
         else if (!structural && ((model.TypeKind != TypeKind.Class && !allowAbstractOrInterface) ||
             (model.IsAbstract && !allowAbstractOrInterface) ||
             (model.IsGenericType && !allowClosedGeneric) ||
-            model.ContainingType is not null ||
-            model.DeclaredAccessibility != Accessibility.Public))
+            !IsPubliclyVisibleTypeTree(model)))
             reason = "only public, nonnested, nongeneric concrete classes are supported";
         else if (!structural && !allowAbstractOrInterface && parameterized is null && directCtor is null)
             reason = model.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public && IsErrorObsolete(c))

@@ -28,12 +28,15 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         List<INamedTypeSymbol> writeModels,
         string editionCheck,
-        string writeInteropCheck)
+        string writeInteropCheck,
+        bool contextPreserveInitOnly)
     {
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
+        var coreWriteEnums = CollectFastEnums(coreAssembly, module, writeModels);
+        EmitCoreWriteEnumHelpers(b, coreWriteEnums);
         foreach (var m in writeModels)
         {
-            EmitCoreWriteModelMethod(b, coreAssembly, module, m, writeSet);
+            EmitCoreWriteModelMethod(b, coreAssembly, module, m, writeSet, contextPreserveInitOnly);
         }
 
         var w = new SourceWriter(b);
@@ -50,7 +53,7 @@ public sealed partial class XmlSerializerGenerator
             foreach (var m in writeModels)
             {
                 var full = ModelSymbolCache.Get(m).FullyQualifiedName;
-                var rootName = GetRoot(coreAssembly, m);
+                var rootName = GetFastRoot(coreAssembly, m);
                 var rootNs = GetRootNamespace(coreAssembly, m);
                 using (w.If($"type == typeof({full})"))
                 {
@@ -72,7 +75,8 @@ public sealed partial class XmlSerializerGenerator
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol m,
-        HashSet<INamedTypeSymbol> writeSet)
+        HashSet<INamedTypeSymbol> writeSet,
+        bool contextPreserveInitOnly)
     {
         var full = ModelSymbolCache.Get(m).FullyQualifiedName;
         b.Append("private static void __WriteCore_").Append(FastMethodName(m))
@@ -85,12 +89,12 @@ public sealed partial class XmlSerializerGenerator
         foreach (var p in attrProps)
         {
             var pf = PropertyFactsCache.Get(p, coreAssembly);
-            var propExpr = "v." + Escape(p.Name);
+            var propExpr = FormatFastPropertyAccess(m, p, "v");
             var xmlName = pf.MemberName;
             var attrName = Literal(xmlName);
             var t = UnwrapNullable(coreAssembly, p.Type);
             bool nullableVal = IsNullableValueType(p.Type);
-            bool isRequired = pf.IsRequiredAttr;
+            bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
             bool neverIgnore = isRequired || pf.IgnoreCondition == 0;
 
             if (t.SpecialType == SpecialType.System_String)
@@ -143,7 +147,7 @@ public sealed partial class XmlSerializerGenerator
         var textMember = GetTextMember(coreAssembly, m);
         if (textMember is not null)
         {
-            var propExpr = "v." + Escape(textMember.Name);
+            var propExpr = FormatFastPropertyAccess(m, textMember, "v");
             var tt = UnwrapNullable(coreAssembly, textMember.Type);
             bool nullableVal = IsNullableValueType(textMember.Type);
             if (tt.SpecialType == SpecialType.System_String)
@@ -161,6 +165,8 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
                 EmitCoreWriteTextFormatted(b, tt, "__tx");
                 b.AppendLine();
+                if (IsEffectivelyRequired(coreAssembly, module, m, textMember, contextPreserveInitOnly))
+                    b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
             }
             else if (!tt.IsValueType)
             {
@@ -186,12 +192,12 @@ public sealed partial class XmlSerializerGenerator
         foreach (var p in elemProps)
         {
             idx++;
-            string propExpr = "v." + Escape(p.Name);
+            string propExpr = FormatFastPropertyAccess(m, p, "v");
             string xmlName = GetMemberName(coreAssembly, p);
             string elemName = Literal(xmlName);
             string elemNs = Literal(GetNamespace(coreAssembly, p));
             bool isUnwrapped = IsUnwrappedElement(coreAssembly, p);
-            bool isRequired = Find(coreAssembly, p, Required) is not null;
+            bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
             bool neverIgnore = isRequired || GetIgnoreCondition(coreAssembly, p) == 0;
             string suffix = idx.ToString(CultureInfo.InvariantCulture);
 
@@ -219,7 +225,7 @@ public sealed partial class XmlSerializerGenerator
         var type = p.Type;
         var unwrapped = UnwrapNullable(coreAssembly, type);
         bool nullableVal = IsNullableValueType(type);
-        bool omitNull = GetIgnoreCondition(coreAssembly, p) == 3;
+        bool omitNull = GetIgnoreCondition(coreAssembly, p) == 3 && !isRequired;
         string ignoreNullArg = neverIgnore ? "false" : omitNull ? "true" : "ignoreNull";
 
         // Scalar element
@@ -233,7 +239,7 @@ public sealed partial class XmlSerializerGenerator
             b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(propExpr).Append(", ").Append(ignoreNullArg).AppendLine(");");
             return;
         }
-        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalar(coreAssembly, namedScalar, extendedWriteScalars: true))
+        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true))
         {
             EmitCoreWriteScalarValue(b, namedScalar, nullableVal, propExpr, elemName, elemNs, suffix, emitNilWhenNull: true, checkIgnoreDefault: !neverIgnore && !nullableVal && namedScalar.IsValueType, alwaysEmitNil: neverIgnore);
             return;
@@ -363,7 +369,7 @@ public sealed partial class XmlSerializerGenerator
             b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine(", ignoreNull: false);");
             return;
         }
-        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalar(coreAssembly, namedScalar, extendedWriteScalars: true))
+        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true))
         {
             EmitCoreWriteScalarValue(b, namedScalar, nullableVal, itemExpr, itemName, itemNs, suffix + "i", emitNilWhenNull: true, checkIgnoreDefault: false, alwaysEmitNil: true);
             return;
@@ -425,6 +431,12 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitCoreWriteDirectScalar(StringBuilder b, INamedTypeSymbol namedScalar, string valExpr, string elemName, string elemNs, string full)
     {
+        if (namedScalar.TypeKind == TypeKind.Enum)
+        {
+            b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs).Append("); w.WriteString(__FormatEnum_")
+                .Append(FastMethodName(namedScalar)).Append('(').Append(valExpr).AppendLine(")); w.WriteEndElement();");
+            return;
+        }
         switch (namedScalar.SpecialType)
         {
             case SpecialType.System_Int32:
@@ -481,7 +493,12 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitCoreWriteFormattedAttribute(StringBuilder b, ITypeSymbol scalarType, string attrName, string valExpr)
     {
-        if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
+        if (scalarType is INamedTypeSymbol enumAttr && enumAttr.TypeKind == TypeKind.Enum)
+        {
+            b.Append("w.WriteAttributeString(null, ").Append(attrName).Append(", string.Empty, __FormatEnum_")
+                .Append(FastMethodName(enumAttr)).Append('(').Append(valExpr).Append("));");
+        }
+        else if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
         {
             b.Append("w.WriteAttributeString(null, ").Append(attrName).Append(", string.Empty, ").Append(formattedExpr).Append(");");
         }
@@ -495,7 +512,11 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitCoreWriteTextFormatted(StringBuilder b, ITypeSymbol scalarType, string valExpr)
     {
-        if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
+        if (scalarType is INamedTypeSymbol enumText && enumText.TypeKind == TypeKind.Enum)
+        {
+            b.Append("w.WriteString(__FormatEnum_").Append(FastMethodName(enumText)).Append('(').Append(valExpr).Append("));");
+        }
+        else if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
         {
             b.Append("w.WriteString(").Append(formattedExpr).Append(");");
         }

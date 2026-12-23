@@ -493,7 +493,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
     {
         foreach (var m in models)
         {
-            if (!XmlNameCharacters.IsFourthEditionNCName(GetRoot(coreAssembly, m))) return true;
+            if (!XmlNameCharacters.IsFourthEditionNCName(GetFastRoot(coreAssembly, m))) return true;
             foreach (var p in Properties(m))
             {
                 var kind = GetKind(coreAssembly, p);
