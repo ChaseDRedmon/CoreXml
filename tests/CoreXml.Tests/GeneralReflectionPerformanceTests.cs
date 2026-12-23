@@ -17,6 +17,8 @@ public sealed class GeneralReflectionPerformanceTests
         Active = 1,
         [XmlEnum("custom-draining")]
         Draining = 2,
+        [XmlEnum("a & \"b\" < c")]
+        SpecialChars = 3,
     }
 
     [Flags]
@@ -196,6 +198,65 @@ public sealed class GeneralReflectionPerformanceTests
     }
 
     [Fact]
+    public void TypedScalarSlots_XmlEnumWithSpecialCharacters_EscapesExactlyOnceOnElementsAttributesAndDictionaries()
+    {
+        var dto = new WildcardForcedGeneralScalarDto
+        {
+            ModeAttr = GeneralSlotMode.SpecialChars,
+            Mode = GeneralSlotMode.SpecialChars,
+            Grade = 'A',
+        };
+        var options = new XmlSerializerOptions
+        {
+            TypeInfoResolver = new ReflectionXmlTypeInfoResolver(),
+        };
+
+        string xml = XmlSerializer.Serialize(dto, options);
+        Assert.Contains("mode=\"a &amp; &quot;b&quot; &lt; c\"", xml, StringComparison.Ordinal);
+        Assert.Contains("<Mode>a &amp; \"b\" &lt; c</Mode>", xml, StringComparison.Ordinal);
+        Assert.DoesNotContain("&amp;amp;", xml, StringComparison.Ordinal);
+        Assert.DoesNotContain("&amp;quot;", xml, StringComparison.Ordinal);
+
+        var parsed = XmlSerializer.Deserialize<WildcardForcedGeneralScalarDto>(Encoding.UTF8.GetBytes(xml), options);
+        Assert.NotNull(parsed);
+        Assert.Equal(GeneralSlotMode.SpecialChars, parsed!.ModeAttr);
+        Assert.Equal(GeneralSlotMode.SpecialChars, parsed.Mode);
+
+        var dictDto = new StringKeyedDictionariesDto
+        {
+            Modes = { ["sp"] = GeneralSlotMode.SpecialChars },
+        };
+        string dictXml = XmlSerializer.Serialize(dictDto);
+        Assert.Contains("<Entry key=\"sp\"><Value>a &amp; \"b\" &lt; c</Value></Entry>", dictXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("&amp;amp;", dictXml, StringComparison.Ordinal);
+        var parsedDict = XmlSerializer.Deserialize<StringKeyedDictionariesDto>(Encoding.UTF8.GetBytes(dictXml));
+        Assert.Equal(GeneralSlotMode.SpecialChars, parsedDict!.Modes["sp"]);
+    }
+
+    [Theory]
+    [InlineData("<WildcardForcedGeneralScalarDto><Description>foo]]>bar</Description></WildcardForcedGeneralScalarDto>")]
+    [InlineData("<WildcardForcedGeneralScalarDto><Description>foo]]>bar &amp; baz</Description></WildcardForcedGeneralScalarDto>")]
+    [InlineData("<WildcardForcedGeneralScalarDto><Description>foo]]>é</Description></WildcardForcedGeneralScalarDto>")]
+    public void TypedScalarSlots_StringSlotRejectsLiteralCdataCloseSequence(string invalidXml)
+    {
+        var options = new XmlSerializerOptions
+        {
+            TypeInfoResolver = new ReflectionXmlTypeInfoResolver(),
+        };
+        Assert.Throws<XmlProcessingException>(() =>
+            XmlSerializer.Deserialize<WildcardForcedGeneralScalarDto>(Encoding.UTF8.GetBytes(invalidXml), options));
+    }
+
+    [Theory]
+    [InlineData("<StringKeyedDictionariesDto><Labels><Entry key=\"k\"><Value>foo]]>bar</Value></Entry></Labels></StringKeyedDictionariesDto>")]
+    [InlineData("<StringKeyedDictionariesDto><Labels><Entry key=\"k\"><Value>foo]]>bar &amp; baz</Value></Entry></Labels></StringKeyedDictionariesDto>")]
+    public void StringKeyedDictionaries_RejectLiteralCdataCloseSequenceInElementText(string invalidXml)
+    {
+        Assert.Throws<XmlProcessingException>(() =>
+            XmlSerializer.Deserialize<StringKeyedDictionariesDto>(Encoding.UTF8.GetBytes(invalidXml)));
+    }
+
+    [Fact]
     public void TypedScalarSlots_DataContractGeneralPath_PreservesEnumMemberAndDateTimeOffsetAdapter()
     {
         // ExtensionDataObject forces general WriteObjectBody / ReadObject while DataContract options
@@ -282,13 +343,20 @@ public sealed class GeneralReflectionPerformanceTests
         dto.Blobs["data"] = [0x01, 0x02, 0xFE, 0xFF];
         dto.Modes["m0"] = GeneralSlotMode.Idle;
         dto.Modes["m2"] = GeneralSlotMode.Draining;
+        dto.Modes["m3"] = GeneralSlotMode.SpecialChars;
         dto.Hashes["hEmpty"] = new XmlHexBinary(Array.Empty<byte>());
         dto.Hashes["hVal"] = new XmlHexBinary(new byte[] { 0xCA, 0xFE });
         dto.Codes["cA"] = 'A';
         dto.Codes["cNull"] = '\0';
 
-        // Compare compact raw UTF-8 fast path against general TextWriter path.
+        // Compare compact raw UTF-8 fast path byte-for-byte against general WriteDictionaryEntry oracle
+        // (adding a non-matching dummy converter sets hasConverters = true, bypassing rawDictWriter!).
         byte[] fastUtf8 = XmlSerializer.SerializeToUtf8Bytes(dto);
+        var generalOracleOpts = new XmlSerializerOptions();
+        generalOracleOpts.Converters.Add(new DummyUnmatchedConverter());
+        byte[] generalOracleUtf8 = XmlSerializer.SerializeToUtf8Bytes(dto, generalOracleOpts);
+        Assert.Equal(Encoding.UTF8.GetString(generalOracleUtf8), Encoding.UTF8.GetString(fastUtf8));
+
         var sb = new StringBuilder();
         var defaultOpts = XmlSerializer.PrepareOptions(null);
         using (var sw = new StringWriter(sb))
@@ -368,5 +436,11 @@ public sealed class GeneralReflectionPerformanceTests
         };
         string camelXml = XmlSerializer.Serialize(dto, camelPolicyOptions);
         Assert.Contains("<Entry key=\"firstName\"><Value>10</Value></Entry>", camelXml, StringComparison.Ordinal);
+    }
+
+    private sealed class DummyUnmatchedConverter : XmlConverter<Uri>
+    {
+        public override Uri? Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(CoreXmlWriter writer, Uri value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
 }

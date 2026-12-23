@@ -239,6 +239,52 @@ internal static class Scalar
         WriteAllEnumBitsUtf8(ref sb, contract, bits, value, isAttribute);
     }
 
+    internal static string FormatUnboxedEnumForWriter<T>(T value, out ReadOnlySpan<byte> safeAsciiUtf8) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = ToEnumInt64(value, FastEnumCache<T>.UnderlyingCode);
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        string[] names = contract.Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits)
+            {
+                safeAsciiUtf8 = safeAscii[i] is { } utf8 ? utf8 : default;
+                return names[i];
+            }
+        }
+
+        safeAsciiUtf8 = default;
+        if (!contract.IsFlags)
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+
+        long covered = 0;
+        for (int i = 0; i < values.Length; i++)
+        {
+            long bit = values[i];
+            if (bit != 0 && (bits & bit) == bit)
+                covered |= bit;
+        }
+        if (covered != bits)
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+        if (bits == 0)
+            return string.Empty;
+
+        var builder = new StringBuilder();
+        for (int i = 0; i < values.Length; i++)
+        {
+            long bit = values[i];
+            if (bit != 0 && (bits & bit) == bit)
+            {
+                if (builder.Length > 0) builder.Append(' ');
+                builder.Append(names[i]);
+            }
+        }
+        return builder.ToString();
+    }
+
     internal static void WriteAllEnumBoxedUtf8(ref Internal.FastUtf8Buffer sb, Type enumType, object value, bool isAttribute = false)
     {
         EnumContract contract = ContractFor(enumType);

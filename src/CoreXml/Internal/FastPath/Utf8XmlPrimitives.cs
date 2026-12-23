@@ -353,7 +353,7 @@ internal static class Utf8XmlPrimitives
             value = string.Empty;
             return true;
         }
-        int firstSpecial = utf8.IndexOfAnyExcept(SafeElementAscii);
+        int firstSpecial = utf8.IndexOfAnyExcept(SafeElementNoCdataAscii);
         if (firstSpecial < 0)
         {
             value = Encoding.Latin1.GetString(utf8);

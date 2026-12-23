@@ -327,9 +327,21 @@ internal abstract class TypedScalarSlot
 
     private static void WriteScalarContent<TValue>(CoreXmlWriter writer, TValue value) where TValue : struct
     {
+        if (typeof(TValue).IsEnum)
+        {
+            string unescaped = Scalar.FormatUnboxedEnumForWriter(value, out ReadOnlySpan<byte> safeAsciiUtf8);
+            if (!safeAsciiUtf8.IsEmpty && writer is CoreUtf8XmlWriter feEnumWriter)
+            {
+                feEnumWriter.WriteValidatedAscii(safeAsciiUtf8);
+                return;
+            }
+            if (unescaped.Length > 0)
+                writer.WriteString(unescaped);
+            return;
+        }
+
         if (writer is CoreUtf8XmlWriter feWriter &&
-            typeof(TValue) != typeof(XmlHexBinary) &&
-            !typeof(TValue).IsEnum)
+            typeof(TValue) != typeof(XmlHexBinary))
         {
             Span<byte> buf = stackalloc byte[64];
             int written = FormatAsciiUtf8(value, buf);
@@ -366,8 +378,13 @@ internal abstract class TypedScalarSlot
             writer.WriteAttributeString(prop.Name, prop.NamespaceUri, Unsafe.As<TValue, bool>(ref value) ? "true" : "false");
             return;
         }
-        if (typeof(TValue) != typeof(XmlHexBinary) &&
-            !typeof(TValue).IsEnum)
+        if (typeof(TValue).IsEnum)
+        {
+            string unescaped = Scalar.FormatUnboxedEnumForWriter(value, out _);
+            writer.WriteAttributeString(prop.Name, prop.NamespaceUri, unescaped);
+            return;
+        }
+        if (typeof(TValue) != typeof(XmlHexBinary))
         {
             Span<byte> buf = stackalloc byte[64];
             int written = FormatAsciiUtf8(value, buf);
@@ -382,10 +399,7 @@ internal abstract class TypedScalarSlot
         var sb = new FastUtf8Buffer(sbInit);
         try
         {
-            if (typeof(TValue).IsEnum)
-                Scalar.WriteAllEnumUtf8(ref sb, value, isAttribute: true);
-            else
-                WriteScalarUtf8ToBuffer(ref sb, value);
+            WriteScalarUtf8ToBuffer(ref sb, value);
             string formatted = sb.ToUtf16String();
             writer.WriteAttributeString(prop.Name, prop.NamespaceUri, formatted);
         }

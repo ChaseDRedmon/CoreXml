@@ -30,10 +30,10 @@ internal sealed partial class CoreUtf8XmlWriter
     }
 
     internal bool CanWriteRawUnqualifiedChildContent(int additionalLevels) =>
-        !_busy && !_xml11 && !_asyncStage && !_namespacesActive && !_base64Active &&
+        _namespaceAware && !_busy && !_xml11 && !_asyncStage && !_namespacesActive && !_base64Active &&
         _attribute is null && !_closed && !_failed && !_completed &&
         _depth > 0 && (_startOpen || _state == CoreXmlWriteState.Content) &&
-        _writer.SpaceBeforeEmptyClose && _maxAttributes >= 2 && _maxNameLength >= 5 &&
+        _writer.SpaceBeforeEmptyClose && _maxAttributes >= 2 && _maxNameLength >= 9 &&
         _depth + additionalLevels < _writer.MaxDepth && _maxDocumentBytes == long.MaxValue;
 
     internal void CommitRawValidatedChildContent(ReadOnlySpan<byte> payload)

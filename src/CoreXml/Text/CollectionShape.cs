@@ -18,6 +18,17 @@ internal sealed class CollectionShape
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
     private static readonly byte[] s_nilValueCloseBytes =
         "\"><Value xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></Entry>"u8.ToArray();
+    private static readonly MethodInfo s_buildArrayShape = typeof(CollectionShape).GetMethod(nameof(BuildArrayShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildImmutableArrayShape = typeof(CollectionShape).GetMethod(nameof(BuildImmutableArrayShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildListShape = typeof(CollectionShape).GetMethod(nameof(BuildListShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildObjectModelCollectionShape = typeof(CollectionShape).GetMethod(nameof(BuildObjectModelCollectionShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildHashSetShape = typeof(CollectionShape).GetMethod(nameof(BuildHashSetShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildSortedSetShape = typeof(CollectionShape).GetMethod(nameof(BuildSortedSetShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildQueueShape = typeof(CollectionShape).GetMethod(nameof(BuildQueueShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildStackShape = typeof(CollectionShape).GetMethod(nameof(BuildStackShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildConcurrentQueueShape = typeof(CollectionShape).GetMethod(nameof(BuildConcurrentQueueShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildConcurrentStackShape = typeof(CollectionShape).GetMethod(nameof(BuildConcurrentStackShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildLinkedListShape = typeof(CollectionShape).GetMethod(nameof(BuildLinkedListShape), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     internal delegate bool RawStringDictionaryWriter(CoreUtf8XmlWriter writer, object value, out bool wroteChild);
     internal delegate bool TypedStringDictionaryEntryReader(
@@ -62,7 +73,7 @@ internal sealed class CollectionShape
             if (type.GetArrayRank() != 1 || !type.IsSZArray) throw new NotSupportedException("Only zero-based, one-dimensional arrays are supported.");
             var itemType = type.GetElementType()!;
             if (RuntimeFeature.IsDynamicCodeSupported)
-                return InvokeGenericShapeBuilder(nameof(BuildArrayShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildArrayShape, itemType);
 
             var listType = typeof(List<>).MakeGenericType(itemType);
             var toArray = MethodInvoker.Create(listType.GetMethod(nameof(List<int>.ToArray))!);
@@ -82,7 +93,7 @@ internal sealed class CollectionShape
             var definition = type.GetGenericTypeDefinition();
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported && definition == typeof(ImmutableArray<>))
-                return InvokeGenericShapeBuilder(nameof(BuildImmutableArrayShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildImmutableArrayShape, itemType);
 
             var factoryType = definition == typeof(ImmutableSortedSet<>) ? typeof(ImmutableSortedSet) :
                 definition == typeof(ImmutableArray<>) ? typeof(ImmutableArray) :
@@ -138,7 +149,7 @@ internal sealed class CollectionShape
         {
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
-                return InvokeGenericShapeBuilder(nameof(BuildLinkedListShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildLinkedListShape, itemType);
             var add = MethodInvoker.Create(type.GetMethod(nameof(LinkedList<int>.AddLast), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => add.Invoke(target, item) };
         }
@@ -180,7 +191,7 @@ internal sealed class CollectionShape
             if (RuntimeFeature.IsDynamicCodeSupported)
             {
                 return InvokeGenericShapeBuilder(
-                    type.GetGenericTypeDefinition() == typeof(HashSet<>) ? nameof(BuildHashSetShape) : nameof(BuildSortedSetShape),
+                    type.GetGenericTypeDefinition() == typeof(HashSet<>) ? s_buildHashSetShape : s_buildSortedSetShape,
                     itemType);
             }
             return SetShape(type, itemType);
@@ -189,14 +200,14 @@ internal sealed class CollectionShape
         {
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
-                return InvokeGenericShapeBuilder(nameof(BuildHashSetShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildHashSetShape, itemType);
             return SetShape(typeof(HashSet<>).MakeGenericType(type.GetGenericArguments()), itemType);
         }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Queue<>))
         {
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
-                return InvokeGenericShapeBuilder(nameof(BuildQueueShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildQueueShape, itemType);
             var enqueue = MethodInvoker.Create(type.GetMethod(nameof(Queue<int>.Enqueue), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => enqueue.Invoke(target, item) };
         }
@@ -204,7 +215,7 @@ internal sealed class CollectionShape
         {
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
-                return InvokeGenericShapeBuilder(nameof(BuildStackShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildStackShape, itemType);
             var push = MethodInvoker.Create(type.GetMethod(nameof(Stack<int>.Push), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => push.Invoke(target, item) };
         }
@@ -212,7 +223,7 @@ internal sealed class CollectionShape
         {
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
-                return InvokeGenericShapeBuilder(nameof(BuildConcurrentQueueShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildConcurrentQueueShape, itemType);
             var enqueue = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentQueue<int>.Enqueue), [itemType])!);
             return new() { ItemType = itemType, IsConcurrentQueue = true, Create = Factory(type), Add = (target, item) => enqueue.Invoke(target, item) };
         }
@@ -220,7 +231,7 @@ internal sealed class CollectionShape
         {
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
-                return InvokeGenericShapeBuilder(nameof(BuildConcurrentStackShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildConcurrentStackShape, itemType);
             var push = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentStack<int>.Push), [itemType])!);
             return new() { ItemType = itemType, IsConcurrentStack = true, Create = Factory(type), Add = (target, item) => push.Invoke(target, item) };
         }
@@ -235,13 +246,13 @@ internal sealed class CollectionShape
                 concrete.IsGenericType &&
                 concrete.GetGenericTypeDefinition() == typeof(List<>))
             {
-                return InvokeGenericShapeBuilder(nameof(BuildListShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildListShape, itemType);
             }
             if (RuntimeFeature.IsDynamicCodeSupported &&
                 concrete.IsGenericType &&
                 concrete.GetGenericTypeDefinition() == typeof(System.Collections.ObjectModel.Collection<>))
             {
-                return InvokeGenericShapeBuilder(nameof(BuildObjectModelCollectionShape), itemType);
+                return InvokeGenericShapeBuilder(s_buildObjectModelCollectionShape, itemType);
             }
             return new() { ItemType = itemType, Create = Factory(concrete) };
         }
@@ -258,13 +269,9 @@ internal sealed class CollectionShape
     }
 
     [RequiresDynamicCode("Instantiates closed generic collection shape helper.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported inside [RequiresUnreferencedCode] Inspect.")]
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Target Build*Shape generic methods have no DynamicallyAccessedMembers constraints.")]
-    private static CollectionShape InvokeGenericShapeBuilder(string methodName, Type itemType) =>
-        (CollectionShape)typeof(CollectionShape)
-            .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(itemType)
-            .Invoke(null, null)!;
+    private static CollectionShape InvokeGenericShapeBuilder(MethodInfo genericBuilder, Type itemType) =>
+        (CollectionShape)genericBuilder.MakeGenericMethod(itemType).Invoke(null, null)!;
 
     private static CollectionShape BuildArrayShape<TItem>() => new()
     {
@@ -527,24 +534,31 @@ internal sealed class CollectionShape
         var sb = new FastUtf8Buffer(init);
         try
         {
-            foreach (KeyValuePair<string, byte[]?> kvp in (IEnumerable<KeyValuePair<string, byte[]?>>)value)
+            if (value is Dictionary<string, byte[]?> exact)
             {
-                WriteRawKeyPrefix(ref sb, kvp.Key);
-                if (kvp.Value is null)
-                    sb.WriteBytes(s_nilValueCloseBytes);
-                else if (kvp.Value.Length == 0)
-                    sb.Write("\"><Value /></Entry>"u8);
-                else
+                if (exact.Count == 0) return true;
+                foreach (KeyValuePair<string, byte[]?> kvp in exact)
                 {
-                    sb.Write("\"><Value>"u8);
-                    sb.WriteBase64(kvp.Value);
-                    sb.Write("</Value></Entry>"u8);
+                    WriteRawByteArrayEntry(ref sb, kvp.Key, kvp.Value);
+                    wroteChild = true;
+                    if (sb.Length >= 16384)
+                    {
+                        writer.CommitRawValidatedChildContent(sb.WrittenSpan);
+                        sb.Length = 0;
+                    }
                 }
-                wroteChild = true;
-                if (sb.Length >= 16384)
+            }
+            else
+            {
+                foreach (KeyValuePair<string, byte[]?> kvp in (IEnumerable<KeyValuePair<string, byte[]?>>)value)
                 {
-                    writer.CommitRawValidatedChildContent(sb.WrittenSpan);
-                    sb.Length = 0;
+                    WriteRawByteArrayEntry(ref sb, kvp.Key, kvp.Value);
+                    wroteChild = true;
+                    if (sb.Length >= 16384)
+                    {
+                        writer.CommitRawValidatedChildContent(sb.WrittenSpan);
+                        sb.Length = 0;
+                    }
                 }
             }
             if (sb.Length > 0)
@@ -554,6 +568,22 @@ internal sealed class CollectionShape
         finally
         {
             sb.Dispose();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteRawByteArrayEntry(ref FastUtf8Buffer sb, string key, byte[]? val)
+    {
+        WriteRawKeyPrefix(ref sb, key);
+        if (val is null)
+            sb.WriteBytes(s_nilValueCloseBytes);
+        else if (val.Length == 0)
+            sb.Write("\"><Value /></Entry>"u8);
+        else
+        {
+            sb.Write("\"><Value>"u8);
+            sb.WriteBase64(val);
+            sb.Write("</Value></Entry>"u8);
         }
     }
 
