@@ -149,7 +149,9 @@ public sealed class XmlPropertyInfo
         bool? isCollectionNullable = null,
         XmlCollectionItemRule[]? collectionItemRules = null,
         XmlChoiceInfo? choiceInfo = null,
-        CollectionShape? asyncReadShape = null)
+        CollectionShape? asyncReadShape = null,
+        string? namespaceUri = null,
+        int? order = null)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
@@ -159,9 +161,9 @@ public sealed class XmlPropertyInfo
         Get = source.Get;
         Set = source.Set;
         Kind = source.Kind;
-        NamespaceUri = source.NamespaceUri;
+        NamespaceUri = namespaceUri ?? source.NamespaceUri;
         IsRequired = source.IsRequired;
-        Order = source.Order;
+        Order = order ?? source.Order;
         ShouldSerialize = source.ShouldSerialize;
         IsGetNullable = source.IsGetNullable;
         IsSetNullable = source.IsSetNullable;
@@ -181,6 +183,31 @@ public sealed class XmlPropertyInfo
         AsyncEnumeratorFactory = asyncEnumeratorFactory ?? source.AsyncEnumeratorFactory;
         AsyncReadShape = asyncReadShape ?? source.AsyncReadShape;
     }
+
+    /// <summary>Returns an immutable copy with an updated XML namespace URI while preserving all member metadata.</summary>
+    public XmlPropertyInfo WithNamespace(string namespaceUri)
+    {
+        ArgumentNullException.ThrowIfNull(namespaceUri);
+        if (string.Equals(namespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
+            throw new ArgumentException("Namespace declarations are not object members.", nameof(namespaceUri));
+        if (Kind == XmlMemberKind.Attribute && string.Equals(Name, "nil", StringComparison.Ordinal) &&
+            string.Equals(namespaceUri, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal))
+            throw new ArgumentException("The xsi:nil attribute is reserved for null values.", nameof(namespaceUri));
+        if (Kind == XmlMemberKind.Attribute &&
+            (((string.Equals(Name, "id", StringComparison.Ordinal) || string.Equals(Name, "ref", StringComparison.Ordinal)) &&
+              string.Equals(namespaceUri, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal)) ||
+             ((string.Equals(Name, "Id", StringComparison.Ordinal) || string.Equals(Name, "Ref", StringComparison.Ordinal)) &&
+              string.Equals(namespaceUri, XmlReferenceHandler.DataContractReferenceNamespace, StringComparison.Ordinal))))
+            throw new ArgumentException("Reference id and ref attributes are reserved for reference preservation.", nameof(namespaceUri));
+        if (string.Equals(NamespaceUri, namespaceUri, StringComparison.Ordinal))
+            return this;
+        return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter, namespaceUri: namespaceUri);
+    }
+
+    internal XmlPropertyInfo WithOrder(int order) =>
+        order == Order
+            ? this
+            : new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter, order: order);
 
     /// <summary>Returns an immutable copy configured with an explicit default value used by <see cref="XmlIgnoreCondition.WhenWritingDefault"/> and <see cref="XmlSerializerOptions.ApplyDefaultValuesOnRead"/>.</summary>
     public XmlPropertyInfo WithDefaultValue(object? defaultValue)

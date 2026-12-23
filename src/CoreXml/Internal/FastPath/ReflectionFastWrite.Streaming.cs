@@ -231,6 +231,7 @@ internal static partial class ReflectionFastWrite
         if (childInfo is null) return false;
         FastWritePlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null);
         if (cp is null || cp.HasTextProp) return false;
+        if (cp.HasExplicitNeverIgnoreCondition && (options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never)) return false;
         if (options.MaxDepth < 1 + cp.RequiredMaxDepth) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !cp.ValidForFourthEdition) return false;
 

@@ -14,8 +14,7 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_nextTag = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.NextTag))!;
     private static readonly MethodInfo s_getIsSelfClosing = typeof(FastXmlReader).GetProperty(nameof(FastXmlReader.IsSelfClosing))!.GetMethod!;
     private static readonly MethodInfo s_getStructuralError = typeof(FastXmlReader).GetProperty(nameof(FastXmlReader.StructuralError))!.GetMethod!;
-    private static readonly MethodInfo s_getHasNamespacePrefix = typeof(FastXmlReader).GetProperty(nameof(FastXmlReader.HasNamespacePrefix))!.GetMethod!;
-    private static readonly MethodInfo s_getNamespaceUri = typeof(FastXmlReader).GetProperty(nameof(FastXmlReader.NamespaceUri))!.GetMethod!;
+    private static readonly MethodInfo s_tryResolveElementTag = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.TryResolveElementTag), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly MethodInfo s_trySkipElement = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.TrySkipElement))!;
     private static readonly MethodInfo s_spanSeqEqual = typeof(ReflectionFastRead).GetMethod(nameof(SpanEqualsBytes), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_spanIsEmpty = typeof(ReadOnlySpan<byte>).GetProperty(nameof(ReadOnlySpan<byte>.IsEmpty))!.GetMethod!;
@@ -99,6 +98,8 @@ internal static partial class ReflectionFastRead
         LocalBuilder objLocal = il.DeclareLocal(plan.Type);
         LocalBuilder seenLocal = il.DeclareLocal(typeof(ulong));
         LocalBuilder tagLocal = il.DeclareLocal(typeof(ReadOnlySpan<byte>));
+        LocalBuilder localNameLocal = il.DeclareLocal(typeof(ReadOnlySpan<byte>));
+        LocalBuilder elemNsLocal = il.DeclareLocal(typeof(string));
         LocalBuilder namesLocal = il.DeclareLocal(typeof(byte[][]));
 
         Label failLabel = il.DefineLabel();
@@ -174,13 +175,13 @@ internal static partial class ReflectionFastRead
             il.Emit(OpCodes.Call, s_nextTag);
             il.Emit(OpCodes.Brfalse, loopClosed);
 
-            // if (r.StructuralError || r.HasNamespacePrefix) goto failLabel;
+            // if (!r.TryResolveElementTag(tagLocal, out localNameLocal, out elemNsLocal)) goto failLabel;
             il.Emit(OpCodes.Ldarg_1);
-            il.Emit(OpCodes.Call, s_getStructuralError);
-            il.Emit(OpCodes.Brtrue, failLabel);
-            il.Emit(OpCodes.Ldarg_1);
-            il.Emit(OpCodes.Call, s_getHasNamespacePrefix);
-            il.Emit(OpCodes.Brtrue, failLabel);
+            il.Emit(OpCodes.Ldloc, tagLocal);
+            il.Emit(OpCodes.Ldloca, localNameLocal);
+            il.Emit(OpCodes.Ldloca, elemNsLocal);
+            il.Emit(OpCodes.Call, s_tryResolveElementTag);
+            il.Emit(OpCodes.Brfalse, failLabel);
 
             // Linear match across plan.Elements (fast for typical DTO member counts; zero allocations).
             for (int i = 0; i < plan.Elements.Length; i++)
@@ -188,17 +189,16 @@ internal static partial class ReflectionFastRead
                 FastReadProp p = plan.Elements[i];
                 Label nextProp = il.DefineLabel();
 
-                // if (!SpanEqualsBytes(tagLocal, namesLocal[i])) goto nextProp;
-                il.Emit(OpCodes.Ldloc, tagLocal);
+                // if (!SpanEqualsBytes(localNameLocal, namesLocal[i])) goto nextProp;
+                il.Emit(OpCodes.Ldloc, localNameLocal);
                 il.Emit(OpCodes.Ldloc, namesLocal);
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
                 il.Emit(OpCodes.Call, s_spanSeqEqual);
                 il.Emit(OpCodes.Brfalse, nextProp);
 
-                // if (!NamespaceEquals(r.NamespaceUri, p.NamespaceUri)) goto nextProp;
-                il.Emit(OpCodes.Ldarg_1);
-                il.Emit(OpCodes.Call, s_getNamespaceUri);
+                // if (!NamespaceEquals(elemNsLocal, p.NamespaceUri)) goto nextProp;
+                il.Emit(OpCodes.Ldloc, elemNsLocal);
                 il.Emit(OpCodes.Ldstr, p.NamespaceUri);
                 il.Emit(OpCodes.Call, s_nsEquals);
                 il.Emit(OpCodes.Brfalse, nextProp);
@@ -654,8 +654,8 @@ internal static partial class ReflectionFastRead
                     if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
                     break;
                 }
-                if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
-                if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+                if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+                if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
                 {
                     if (!r.TrySkipElement(tag)) { result = null; return false; }
                     continue;
@@ -715,8 +715,8 @@ internal static partial class ReflectionFastRead
                 if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
                 break;
             }
-            if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
-            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
                 if (!r.TrySkipElement(tag)) { result = null; return false; }
                 continue;
@@ -793,8 +793,8 @@ internal static partial class ReflectionFastRead
                 if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
                 break;
             }
-            if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
-            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
                 if (!r.TrySkipElement(tag)) { result = null; return false; }
                 continue;
@@ -876,8 +876,8 @@ internal static partial class ReflectionFastRead
                     if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
                     break;
                 }
-                if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
-                if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+                if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+                if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
                 {
                     if (!r.TrySkipElement(tag)) { result = null; return false; }
                     continue;
@@ -914,8 +914,8 @@ internal static partial class ReflectionFastRead
                 if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
                 break;
             }
-            if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
-            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
                 if (!r.TrySkipElement(tag)) { result = null; return false; }
                 continue;
@@ -950,8 +950,8 @@ internal static partial class ReflectionFastRead
                     if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
                     break;
                 }
-                if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
-                if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+                if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+                if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
                 {
                     if (!r.TrySkipElement(tag)) { result = null; return false; }
                     continue;
@@ -989,8 +989,8 @@ internal static partial class ReflectionFastRead
                 if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
                 break;
             }
-            if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
-            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
                 if (!r.TrySkipElement(tag)) { result = null; return false; }
                 continue;
@@ -1025,8 +1025,8 @@ internal static partial class ReflectionFastRead
                     if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
                     break;
                 }
-                if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
-                if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+                if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+                if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
                 {
                     if (!r.TrySkipElement(tag)) { result = null; return false; }
                     continue;
@@ -1070,8 +1070,8 @@ internal static partial class ReflectionFastRead
                 if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
                 break;
             }
-            if (r.StructuralError || r.HasNamespacePrefix) { result = null; return false; }
-            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
                 if (!r.TrySkipElement(tag)) { result = null; return false; }
                 continue;
