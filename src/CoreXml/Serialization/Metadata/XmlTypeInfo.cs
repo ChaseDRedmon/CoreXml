@@ -128,6 +128,18 @@ public sealed class XmlPropertyInfo
     internal readonly bool IsNullableValueType;
     internal readonly bool IsScalar;
     internal PropertyInfo? ClrProperty;
+    private object? _typedSlot;
+    private static readonly object s_noTypedSlot = new();
+
+    internal TypedScalarSlot? GetOrCreateTypedScalarSlot()
+    {
+        object? cached = Volatile.Read(ref _typedSlot);
+        if (cached is TypedScalarSlot slot) return slot;
+        if (ReferenceEquals(cached, s_noTypedSlot)) return null;
+        TypedScalarSlot? created = TypedScalarSlot.TryCreate(this);
+        Volatile.Write(ref _typedSlot, (object?)created ?? s_noTypedSlot);
+        return created;
+    }
     internal XmlCollectionItemRule[]? CollectionItemRules { get; }
     internal XmlChoiceInfo? ChoiceInfo { get; }
     public IReadOnlyList<XmlChoiceBranch>? ChoiceBranches => ChoiceInfo?.BranchesReadOnly;
@@ -1067,10 +1079,11 @@ public partial class XmlTypeInfo
 
 internal sealed class Utf8MemberLookup
 {
-    internal readonly struct Entry(byte[] localNameUtf8, byte[] namespaceUtf8, int propertyIndex, uint hash)
+    internal readonly struct Entry(byte[] localNameUtf8, byte[] namespaceUtf8, string namespaceUri, int propertyIndex, uint hash)
     {
         public readonly byte[] LocalNameUtf8 = localNameUtf8;
         public readonly byte[] NamespaceUtf8 = namespaceUtf8;
+        public readonly string NamespaceUri = namespaceUri;
         public readonly int PropertyIndex = propertyIndex;
         public readonly uint Hash = hash;
     }
@@ -1116,7 +1129,7 @@ internal sealed class Utf8MemberLookup
                     byte[] bNsBytes = branch.NamespaceUri.Length == 0 ? [] : Encoding.UTF8.GetBytes(branch.NamespaceUri);
                     if (caseInsensitive && !Ascii.IsValid(bNameBytes)) allAscii = false;
                     uint bHash = ComputeHash(bNameBytes, caseInsensitive);
-                    _elements[ei++] = new Entry(bNameBytes, bNsBytes, i, bHash);
+                    _elements[ei++] = new Entry(bNameBytes, bNsBytes, branch.NamespaceUri, i, bHash);
                 }
                 continue;
             }
@@ -1124,7 +1137,7 @@ internal sealed class Utf8MemberLookup
             byte[] nsBytes = p.NamespaceUri.Length == 0 ? [] : Encoding.UTF8.GetBytes(p.NamespaceUri);
             if (caseInsensitive && !Ascii.IsValid(nameBytes)) allAscii = false;
             uint hash = ComputeHash(nameBytes, caseInsensitive);
-            var entry = new Entry(nameBytes, nsBytes, i, hash);
+            var entry = new Entry(nameBytes, nsBytes, p.NamespaceUri, i, hash);
             if (p.Kind == XmlMemberKind.Element) _elements[ei++] = entry;
             else _attributes[ai++] = entry;
         }
@@ -1204,6 +1217,94 @@ internal sealed class Utf8MemberLookup
             }
             slot = (slot + 1) & _elementMask;
         }
+    }
+
+    public bool TryGetElement(ReadOnlySpan<byte> localUtf8, string namespaceUri, out int propertyIndex, out bool needsStringFallback)
+    {
+        if (_elements.Length == 0)
+        {
+            propertyIndex = -1;
+            needsStringFallback = false;
+            return false;
+        }
+        if (_caseInsensitive && (!_allAscii || !Ascii.IsValid(localUtf8)))
+        {
+            propertyIndex = -1;
+            needsStringFallback = true;
+            return false;
+        }
+        needsStringFallback = false;
+        if (_elementBuckets is null)
+        {
+            Entry[] elems = _elements;
+            for (int i = 0; i < elems.Length; i++)
+            {
+                ref readonly Entry e = ref elems[i];
+                if (e.LocalNameUtf8.Length == localUtf8.Length &&
+                    string.Equals(e.NamespaceUri, namespaceUri, StringComparison.Ordinal) &&
+                    MatchesName(e.LocalNameUtf8, localUtf8, _caseInsensitive))
+                {
+                    propertyIndex = e.PropertyIndex;
+                    return true;
+                }
+            }
+            propertyIndex = -1;
+            return false;
+        }
+
+        uint hash = ComputeHash(localUtf8, _caseInsensitive);
+        int slot = (int)(hash & (uint)_elementMask);
+        int[] buckets = _elementBuckets;
+        while (true)
+        {
+            int stored = buckets[slot];
+            if (stored == 0)
+            {
+                propertyIndex = -1;
+                return false;
+            }
+            ref readonly Entry e = ref _elements[stored - 1];
+            if (e.Hash == hash &&
+                e.LocalNameUtf8.Length == localUtf8.Length &&
+                string.Equals(e.NamespaceUri, namespaceUri, StringComparison.Ordinal) &&
+                MatchesName(e.LocalNameUtf8, localUtf8, _caseInsensitive))
+            {
+                propertyIndex = e.PropertyIndex;
+                return true;
+            }
+            slot = (slot + 1) & _elementMask;
+        }
+    }
+
+    public bool TryGetAttribute(ReadOnlySpan<byte> localUtf8, string namespaceUri, out int propertyIndex, out bool needsStringFallback)
+    {
+        if (_attributes.Length == 0)
+        {
+            propertyIndex = -1;
+            needsStringFallback = false;
+            return false;
+        }
+        if (_caseInsensitive && (!_allAscii || !Ascii.IsValid(localUtf8)))
+        {
+            propertyIndex = -1;
+            needsStringFallback = true;
+            return false;
+        }
+        needsStringFallback = false;
+        Entry[] attrs = _attributes;
+        for (int i = 0; i < attrs.Length; i++)
+        {
+            ref readonly Entry e = ref attrs[i];
+            if (e.LocalNameUtf8.Length == localUtf8.Length &&
+                string.Equals(e.NamespaceUri, namespaceUri, StringComparison.Ordinal) &&
+                MatchesName(e.LocalNameUtf8, localUtf8, _caseInsensitive))
+            {
+                propertyIndex = e.PropertyIndex;
+                return true;
+            }
+        }
+        propertyIndex = -1;
+        return false;
     }
 
     public bool TryGetAttribute(ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8, out int propertyIndex, out bool needsStringFallback)

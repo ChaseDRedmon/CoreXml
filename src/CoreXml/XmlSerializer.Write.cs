@@ -398,6 +398,10 @@ public static partial class XmlSerializer
             {
                 var p = properties[i];
                 if (p.Kind != XmlMemberKind.Attribute) continue;
+                if (p.ShouldSerialize is null && !p.HasDefaultValue &&
+                    p.GetOrCreateTypedScalarSlot() is { } attrSlot &&
+                    attrSlot.TryWriteAttribute(writer, value, p, options))
+                    continue;
                 var member = p.Get(value);
                 if (!ShouldWriteMember(p, value, member, options)) continue;
                 if (member is null)
@@ -419,10 +423,29 @@ public static partial class XmlSerializer
         }
         info.ExtensionData?.WriteAttributes(writer, value, info);
         if (info.Wildcards is not null) WriteWildcardAttributes(writer, value, info, options);
+        bool canUseScalarSlots = !hasConverters || Internal.ReflectionFastCommon.AreConvertersFastPathCompatible(options, out _, out _);
+        bool allowDateTimeOffsetSlot = !hasConverters;
         for (int i = 0; i < properties.Length; i++)
         {
             var p = properties[i];
             if (p.Kind == XmlMemberKind.Attribute) continue;
+            if (p.Kind == XmlMemberKind.Element &&
+                canUseScalarSlots &&
+                p.Converter is null &&
+                p.ChoiceInfo is null &&
+                !p.IsUnwrappedCollection &&
+                p.ShouldSerialize is null &&
+                !p.HasDefaultValue &&
+                (allowDateTimeOffsetSlot || p.ActualType != typeof(DateTimeOffset)) &&
+                p.GetOrCreateTypedScalarSlot() is { } elemSlot)
+            {
+                string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
+                if (elemSlot.TryWriteElement(writer, value, p, memberNs, options, depth, layoutContent, out bool elemWroteChild))
+                {
+                    if (elemWroteChild) wroteChild = true;
+                    continue;
+                }
+            }
             var member = p.Get(value);
             if (!ShouldWriteMember(p, value, member, options)) continue;
             if (p.Kind == XmlMemberKind.Text)
@@ -1126,6 +1149,12 @@ public static partial class XmlSerializer
 
     internal static void WriteLayoutForExtension(CoreXmlWriter writer, int depth, XmlSerializerOptions options) =>
         WriteLayout(writer, depth, options);
+
+    internal static void WriteLayoutForSlot(CoreXmlWriter writer, int depth, XmlSerializerOptions options) =>
+        WriteLayout(writer, depth, options);
+
+    internal static void VerifySelectedEditionNameForSlot(string name, XmlSerializerOptions options) =>
+        VerifySelectedEditionName(name, options);
 
     private static string NormalizeAttributeText(string name, string ns, string text)
     {
