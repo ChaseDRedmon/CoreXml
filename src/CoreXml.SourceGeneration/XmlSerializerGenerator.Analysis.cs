@@ -32,7 +32,10 @@ public sealed partial class XmlSerializerGenerator
                 closedGenericAllowed.Add(model);
             return;
         }
-        bool isPolymorphic = IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed);
+        bool isEnumerableModel = model.SpecialType == SpecialType.System_Collections_IEnumerable ||
+            model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+            TryAsyncEnumerable(module, model, out _);
+        bool isPolymorphic = !isEnumerableModel && IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed);
         if (isPolymorphic)
         {
             if (model.IsGenericType)
@@ -45,7 +48,7 @@ public sealed partial class XmlSerializerGenerator
         }
         if (model.IsGenericType && !closedGenericAllowed.Contains(model))
         {
-            if (IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model) || IsNonRegularGeneric(coreAssembly, module, model))
+            if (isEnumerableModel || IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model) || IsNonRegularGeneric(coreAssembly, module, model))
                 return;
             closedGenericAllowed.Add(model);
         }
