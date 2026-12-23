@@ -130,7 +130,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                 : failure;
         }
 
-        if (length - startPos > _documentLimit && Encoding.UTF8.GetCharCount(payload) > _documentLimit)
+        if (length - startPos > _documentLimit && XmlEncoding.CountUtf16Chars(payload) > _documentLimit)
         {
             var failure = new ParserFailure(ParserErrorCode.DocumentLimit, "XML document character limit exceeded.", Location);
             throw normalizeParserFailures
@@ -1081,13 +1081,34 @@ internal sealed class XmlByteReader : CoreXmlReader
         int start = _pos;
         bool hasReferences = ScanValue((byte)'<', inAttribute: false);
         ReadOnlySpan<byte> rawSpan = _bytes.AsSpan(start, _pos - start);
-        if (rawSpan.IndexOf("]]>"u8) >= 0)
-            RequireFallback("']]>' is forbidden in character data.");
-        string value = hasReferences || rawSpan.Contains((byte)'\r')
-            ? DecodeAndUnescapeUtf8(rawSpan, isAttribute: false)
-            : Encoding.UTF8.GetString(rawSpan);
-        if (!HasOnlyValidXmlChars(value.AsSpan()))
-            RequireFallback("Invalid XML character in text.");
+        string value;
+        if (!hasReferences)
+        {
+            int firstSpecial = rawSpan.IndexOfAnyExcept(Utf8XmlPrimitives.SafeElementNoCdataAscii);
+            if (firstSpecial < 0)
+            {
+                value = rawSpan.IsEmpty ? string.Empty : Encoding.Latin1.GetString(rawSpan);
+            }
+            else
+            {
+                ReadOnlySpan<byte> tail = rawSpan.Slice(firstSpecial);
+                if (tail.IndexOf("]]>"u8) >= 0)
+                    RequireFallback("']]>' is forbidden in character data.");
+                if (!XmlByteScan.HasNoForbiddenXmlBytes(tail))
+                    RequireFallback("Invalid XML character in text.");
+                value = tail.Contains((byte)'\r')
+                    ? DecodeAndUnescapeUtf8(rawSpan, isAttribute: false)
+                    : Utf8XmlPrimitives.DecodeValidatedUtf8(rawSpan, firstSpecial);
+            }
+        }
+        else
+        {
+            if (rawSpan.IndexOf("]]>"u8) >= 0)
+                RequireFallback("']]>' is forbidden in character data.");
+            if (!XmlByteScan.HasNoForbiddenXmlBytes(rawSpan))
+                RequireFallback("Invalid XML character in text.");
+            value = DecodeAndUnescapeUtf8(rawSpan, isAttribute: false);
+        }
         if (_elementStack.Count == 0 && !IsAllWhitespace(value))
             RequireFallback("Only whitespace is allowed outside the document element.");
         _depth = _elementStack.Count;

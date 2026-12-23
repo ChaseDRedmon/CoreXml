@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Text;
@@ -27,7 +28,41 @@ internal static class Utf8XmlPrimitives
     internal static readonly SearchValues<byte> XmlWhitespaceBytes = SearchValues.Create(" \t\r\n"u8);
     internal static readonly SearchValues<char> XmlWhitespaceChars = SearchValues.Create(" \t\r\n");
     internal static readonly SearchValues<byte> AttrSpecialBytes = SearchValues.Create([(byte)'&', (byte)'\r', (byte)'\n', (byte)'\t']);
+    internal static readonly SearchValues<byte> SafeElementNoCdataAscii = CreateSafeAscii(allowTabAndLf: true, excludeRightBracket: true);
+    internal static readonly SearchValues<byte> SafeElementAscii = CreateSafeAscii(allowTabAndLf: true, excludeRightBracket: false);
+    internal static readonly SearchValues<byte> SafeAttributeAscii = CreateSafeAscii(allowTabAndLf: false, excludeRightBracket: false);
+    internal static readonly SearchValues<byte> PlainXmlAscii = CreatePlainXmlAscii();
     internal static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    private static SearchValues<byte> CreateSafeAscii(bool allowTabAndLf, bool excludeRightBracket)
+    {
+        Span<byte> buf = stackalloc byte[128];
+        int n = 0;
+        if (allowTabAndLf)
+        {
+            buf[n++] = (byte)'\t';
+            buf[n++] = (byte)'\n';
+        }
+        for (int b = 0x20; b <= 0x7F; b++)
+        {
+            if (b == '&') continue;
+            if (excludeRightBracket && b == ']') continue;
+            buf[n++] = (byte)b;
+        }
+        return SearchValues.Create(buf[..n]);
+    }
+
+    private static SearchValues<byte> CreatePlainXmlAscii()
+    {
+        Span<byte> buf = stackalloc byte[128];
+        int n = 0;
+        buf[n++] = (byte)'\t';
+        buf[n++] = (byte)'\n';
+        buf[n++] = (byte)'\r';
+        for (int b = 0x20; b <= 0x7F; b++)
+            buf[n++] = (byte)b;
+        return SearchValues.Create(buf[..n]);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsXmlSpace(byte b) =>
@@ -139,22 +174,60 @@ internal static class Utf8XmlPrimitives
 
     internal static bool TryDecodeXmlUtf8(ReadOnlySpan<byte> bytes, out string text)
     {
-        int firstNonFast = bytes.IndexOfAnyExceptInRange((byte)0x20, (byte)0x7F);
+        if (bytes.IsEmpty)
+        {
+            text = string.Empty;
+            return true;
+        }
+        int firstNonFast = bytes.IndexOfAnyExcept(PlainXmlAscii);
         if (firstNonFast < 0)
         {
-            // The range check proved every byte is ASCII. Widen one byte per
-            // character without asking the UTF-8 decoder to count them again.
+            // Every byte is validated XML 1.0 ASCII. Widen one byte per
+            // character without asking the UTF-8 decoder to count or re-validate.
             text = Encoding.Latin1.GetString(bytes);
             return true;
         }
         ReadOnlySpan<byte> tail = bytes.Slice(firstNonFast);
-        if (!Utf8.IsValid(tail) || !HasNoForbiddenXmlBytes(tail))
+        if (!HasNoForbiddenXmlBytes(tail))
         {
             text = string.Empty;
             return false;
         }
-        text = Encoding.UTF8.GetString(bytes);
-        return true;
+        return TryTranscodeUtf8WithAsciiPrefix(bytes, firstNonFast, out text);
+    }
+
+    internal static string DecodeValidatedUtf8(ReadOnlySpan<byte> validUtf8, int asciiPrefixLength = 0)
+    {
+        if (validUtf8.IsEmpty)
+            return string.Empty;
+        if (asciiPrefixLength >= validUtf8.Length)
+            return Encoding.Latin1.GetString(validUtf8);
+        _ = TryTranscodeUtf8WithAsciiPrefix(validUtf8, asciiPrefixLength, out string text);
+        return text;
+    }
+
+    private static bool TryTranscodeUtf8WithAsciiPrefix(ReadOnlySpan<byte> bytes, int asciiPrefixLength, out string text)
+    {
+        char[]? rented = bytes.Length > 512 ? ArrayPool<char>.Shared.Rent(bytes.Length) : null;
+        Span<char> dst = rented is not null ? rented.AsSpan(0, bytes.Length) : stackalloc char[512];
+        try
+        {
+            if (asciiPrefixLength > 0)
+                Ascii.ToUtf16(bytes.Slice(0, asciiPrefixLength), dst, out _);
+            if (Utf8.ToUtf16(bytes.Slice(asciiPrefixLength), dst.Slice(asciiPrefixLength), out _, out int tailChars, replaceInvalidSequences: false) != OperationStatus.Done)
+            {
+                text = string.Empty;
+                return false;
+            }
+            int totalChars = asciiPrefixLength + tailChars;
+            text = totalChars == 0 ? string.Empty : new string(dst.Slice(0, totalChars));
+            return true;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
     internal static bool TryDecodePredefinedEntity(ReadOnlySpan<byte> body, out char ch)
@@ -286,62 +359,233 @@ internal static class Utf8XmlPrimitives
             value = string.Empty;
             return true;
         }
-        int firstSpecial = isAttribute
-            ? XmlByteScan.IndexOfAttributeSpecial(utf8)
-            : utf8.IndexOfAny((byte)'&', (byte)'\r');
+        int firstSpecial = utf8.IndexOfAnyExcept(isAttribute ? SafeAttributeAscii : SafeElementAscii);
         if (firstSpecial < 0)
         {
-            value = Encoding.UTF8.GetString(utf8);
+            value = Encoding.Latin1.GetString(utf8);
+            return true;
+        }
+        return TryDecodeAndUnescapeXmlUtf8(utf8, firstSpecial, isAttribute, rejectCdataClose: false, out value);
+    }
+
+    /// <summary>
+    /// Fused single-pass XML 1.0 UTF-8 validation, optional <c>]]&gt;</c> rejection, line-ending / attribute-whitespace
+    /// normalization, and predefined/numeric entity expansion starting at <paramref name="firstSpecial"/> (where
+    /// <c>utf8[..firstSpecial]</c> is already verified safe ASCII).
+    /// </summary>
+    internal static bool TryDecodeAndUnescapeXmlUtf8(
+        ReadOnlySpan<byte> utf8,
+        int firstSpecial,
+        bool isAttribute,
+        bool rejectCdataClose,
+        out string value)
+    {
+        if ((uint)firstSpecial >= (uint)utf8.Length)
+        {
+            value = utf8.IsEmpty ? string.Empty : Encoding.Latin1.GetString(utf8);
             return true;
         }
 
+        byte stopByte = utf8[firstSpecial];
+        if (stopByte < 0x20 && stopByte is not ((byte)'\r' or (byte)'\n' or (byte)'\t'))
+        {
+            value = string.Empty;
+            return false;
+        }
+
+        // Fast non-ASCII path when there are no entities, CRs, attribute whitespace, or CDATA ']]>' triggers.
+        if (stopByte >= 0x80)
+        {
+            ReadOnlySpan<byte> tail = utf8.Slice(firstSpecial);
+            bool hasUnescapeTrigger = isAttribute
+                ? XmlByteScan.IndexOfAttributeSpecial(tail) >= 0
+                : (rejectCdataClose
+                    ? tail.IndexOfAny((byte)'&', (byte)'\r', (byte)']') >= 0
+                    : tail.IndexOfAny((byte)'&', (byte)'\r') >= 0);
+            if (!hasUnescapeTrigger)
+            {
+                if (!HasNoForbiddenXmlBytes(tail))
+                {
+                    value = string.Empty;
+                    return false;
+                }
+                return TryTranscodeUtf8WithAsciiPrefix(utf8, firstSpecial, out value);
+            }
+        }
+
         char[]? rented = utf8.Length > 256 ? ArrayPool<char>.Shared.Rent(utf8.Length) : null;
-        Span<char> dest = rented is not null ? rented.AsSpan(0, utf8.Length) : stackalloc char[utf8.Length];
+        Span<char> dest = rented is not null ? rented.AsSpan(0, utf8.Length) : stackalloc char[256];
         try
         {
-            int written = 0;
-            int i = 0;
+            if (firstSpecial > 0)
+                Ascii.ToUtf16(utf8.Slice(0, firstSpecial), dest, out _);
+            int written = firstSpecial;
+            int i = firstSpecial;
+            SearchValues<byte> safeSet = isAttribute
+                ? SafeAttributeAscii
+                : (rejectCdataClose ? SafeElementNoCdataAscii : SafeElementAscii);
+
             while (i < utf8.Length)
             {
-                int rel = i == 0
-                    ? firstSpecial
-                    : (isAttribute
-                        ? XmlByteScan.IndexOfAttributeSpecial(utf8[i..])
-                        : utf8.Slice(i).IndexOfAny((byte)'&', (byte)'\r'));
-                int segEnd = rel < 0 ? utf8.Length : i + rel;
-                if (segEnd > i)
+                // Inline up to 16 safe ASCII bytes so dense entity runs avoid per-entity SearchValues/Ascii.ToUtf16 overhead.
+                int asciiRun = 0;
+                if (!isAttribute)
                 {
-                    ReadOnlySpan<byte> seg = utf8.Slice(i, segEnd - i);
-                    if (Ascii.ToUtf16(seg, dest.Slice(written), out int asciiWritten) == OperationStatus.Done)
-                        written += asciiWritten;
-                    else
-                        written += Encoding.UTF8.GetChars(seg, dest.Slice(written));
-                    i = segEnd;
-                }
-                if (i >= utf8.Length) break;
-
-                byte b = utf8[i];
-                if (b == (byte)'\r')
-                {
-                    dest[written++] = isAttribute ? ' ' : '\n';
-                    i += (i + 1 < utf8.Length && utf8[i + 1] == (byte)'\n') ? 2 : 1;
-                }
-                else if (isAttribute && b is (byte)'\n' or (byte)'\t')
-                {
-                    dest[written++] = ' ';
-                    i++;
+                    while (i < utf8.Length && asciiRun < 16)
+                    {
+                        byte c = utf8[i];
+                        if (c >= 0x20 && c <= 0x7F)
+                        {
+                            if (c == (byte)'&') break;
+                            if (rejectCdataClose && c == (byte)']' && i + 2 < utf8.Length && utf8[i + 1] == (byte)']' && utf8[i + 2] == (byte)'>')
+                            {
+                                value = string.Empty;
+                                return false;
+                            }
+                            dest[written++] = (char)c;
+                            i++;
+                            asciiRun++;
+                            continue;
+                        }
+                        if (c is (byte)'\n' or (byte)'\t')
+                        {
+                            dest[written++] = (char)c;
+                            i++;
+                            asciiRun++;
+                            continue;
+                        }
+                        break;
+                    }
                 }
                 else
                 {
-                    int semiRel = utf8.Slice(i + 1).IndexOf((byte)';');
-                    if (semiRel < 0 || !TryAppendEntity(utf8.Slice(i + 1, semiRel), dest, ref written))
+                    while (i < utf8.Length && asciiRun < 16)
+                    {
+                        byte c = utf8[i];
+                        if (c >= 0x20 && c <= 0x7F && c != (byte)'&')
+                        {
+                            dest[written++] = (char)c;
+                            i++;
+                            asciiRun++;
+                            continue;
+                        }
+                        break;
+                    }
+                }
+
+                if (asciiRun == 16)
+                {
+                    if (utf8.Length - i < 16)
+                        continue;
+                    ReadOnlySpan<byte> rest = utf8.Slice(i);
+                    int bulk = rest.IndexOfAnyExcept(safeSet);
+                    if (bulk < 0) bulk = rest.Length;
+                    if (bulk > 0)
+                    {
+                        Ascii.ToUtf16(rest.Slice(0, bulk), dest.Slice(written), out _);
+                        written += bulk;
+                        i += bulk;
+                    }
+                }
+
+                if (i >= utf8.Length) break;
+
+                byte b = utf8[i];
+                if (b == (byte)'&')
+                {
+                    ReadOnlySpan<byte> rem = utf8.Slice(i + 1);
+                    if (rem.Length >= 4)
+                    {
+                        uint u32 = BinaryPrimitives.ReadUInt32LittleEndian(rem);
+                        if (u32 == 0x3B706D61u) // "amp;"
+                        {
+                            dest[written++] = '&';
+                            i += 5;
+                            continue;
+                        }
+                        if ((u32 & 0x00FFFFFFu) == 0x003B746Cu) // "lt;"
+                        {
+                            dest[written++] = '<';
+                            i += 4;
+                            continue;
+                        }
+                        if ((u32 & 0x00FFFFFFu) == 0x003B7467u) // "gt;"
+                        {
+                            dest[written++] = '>';
+                            i += 4;
+                            continue;
+                        }
+                        if (rem.Length >= 5 && rem[4] == (byte)';')
+                        {
+                            if (u32 == 0x746F7571u) // "quot;"
+                            {
+                                dest[written++] = '"';
+                                i += 6;
+                                continue;
+                            }
+                            if (u32 == 0x736F7061u) // "apos;"
+                            {
+                                dest[written++] = '\'';
+                                i += 6;
+                                continue;
+                            }
+                        }
+                    }
+                    else if (rem.Length == 3 && rem[2] == (byte)';' && rem[1] == (byte)'t')
+                    {
+                        if (rem[0] == (byte)'l') { dest[written++] = '<'; i += 4; continue; }
+                        if (rem[0] == (byte)'g') { dest[written++] = '>'; i += 4; continue; }
+                    }
+
+                    int semiRel = rem.IndexOf((byte)';');
+                    if (semiRel < 0 || !TryAppendEntity(rem.Slice(0, semiRel), dest, ref written))
                     {
                         value = string.Empty;
                         return false;
                     }
-                    i = i + 1 + semiRel + 1;
+                    i += 2 + semiRel;
+                }
+                else if (b == (byte)']')
+                {
+                    if (rejectCdataClose && i + 2 < utf8.Length && utf8[i + 1] == (byte)']' && utf8[i + 2] == (byte)'>')
+                    {
+                        value = string.Empty;
+                        return false;
+                    }
+                    dest[written++] = ']';
+                    i++;
+                }
+                else if (b == (byte)'\r')
+                {
+                    dest[written++] = isAttribute ? ' ' : '\n';
+                    i += (i + 1 < utf8.Length && utf8[i + 1] == (byte)'\n') ? 2 : 1;
+                }
+                else if (b is (byte)'\n' or (byte)'\t')
+                {
+                    dest[written++] = isAttribute ? ' ' : (char)b;
+                    i++;
+                }
+                else if (b >= 0x80)
+                {
+                    if (Rune.DecodeFromUtf8(utf8.Slice(i), out Rune rune, out int consumed) != OperationStatus.Done ||
+                        !IsXmlChar(rune.Value))
+                    {
+                        value = string.Empty;
+                        return false;
+                    }
+                    if (rune.Value <= 0xFFFF)
+                        dest[written++] = (char)rune.Value;
+                    else
+                        written += rune.EncodeToUtf16(dest.Slice(written));
+                    i += consumed;
+                }
+                else
+                {
+                    value = string.Empty;
+                    return false;
                 }
             }
+
             value = written == 0 ? string.Empty : new string(dest.Slice(0, written));
             return true;
         }

@@ -57,14 +57,15 @@ public static partial class XmlSerializer
         }
 
         ReadOnlySpan<byte> payload = utf8Bom ? bytes.Slice(3) : bytes;
-        if (payload.IsEmpty) return false;
-        if (payload.Length > options.MaxCharactersInDocument &&
-            Encoding.UTF8.GetCharCount(payload) > options.MaxCharactersInDocument)
+        if (payload.IsEmpty || (options.MaxCharactersInDocument < int.MaxValue && payload.Length > options.MaxCharactersInDocument * 3L))
             return false;
 
         // Validate UTF-8 once via SIMD (XmlByteReader skips repeating Utf8.IsValid via validatedUtf8: true)
         // so invalid UTF-8 defers to StandardXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
         if (!System.Text.Unicode.Utf8.IsValid(payload))
+            return false;
+        if (payload.Length > options.MaxCharactersInDocument &&
+            XmlEncoding.CountUtf16Chars(payload) > options.MaxCharactersInDocument)
             return false;
 
         // Defer DTDs (and any DTD-declared named entities) and xml:space handling to StandardXmlReader.

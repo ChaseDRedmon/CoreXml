@@ -384,12 +384,11 @@ public ref partial struct FastXmlReader
     /// <summary>Decodes one run of literal character data: validates literal XML chars, rejects ']]&gt;', normalizes line endings, and expands references.</summary>
     private string DecodeLiteral(scoped ReadOnlySpan<byte> raw)
     {
-        // A closing CDATA delimiter requires ']'. Check for that, references
-        // and line-ending normalization in one scan of ordinary character data.
-        if (raw.IndexOfAny((byte)'&', (byte)'\r', (byte)']') < 0)
-            return TryDecodeValue(raw, out var decoded) ? decoded : "";
-        if (raw.IndexOf("]]>"u8) >= 0 || !IsValidXmlUtf8(raw) ||
-            !Utf8XmlPrimitives.TryDecodeAndUnescapeUtf8(raw, isAttribute: false, out string result))
+        if (raw.IsEmpty) return string.Empty;
+        int firstSpecial = raw.IndexOfAnyExcept(Utf8XmlPrimitives.SafeElementNoCdataAscii);
+        if (firstSpecial < 0)
+            return Encoding.Latin1.GetString(raw);
+        if (!Utf8XmlPrimitives.TryDecodeAndUnescapeXmlUtf8(raw, firstSpecial, isAttribute: false, rejectCdataClose: true, out string result))
         {
             StructuralError = true;
             return "";
