@@ -42,7 +42,7 @@ internal static partial class ReflectionFastRead
                 string? raw = r.ReadAttribute(a.Name);
                 if (r.StructuralError) return false;
                 if (raw is null) continue;
-                if (!TryParseScalarText(a.Scalar, raw, out object? parsed)) return false;
+                if (!TryParseScalarText(a.Scalar, a.ActualType, raw, out object? parsed)) return false;
                 a.Setter(obj, parsed);
                 seenMask |= 1UL << a.PropIndex;
             }
@@ -133,7 +133,7 @@ internal static partial class ReflectionFastRead
         }
         else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
         {
-            if (!TryReadScalarElementBoxed(p.Scalar, ref r, out item)) return false;
+            if (!TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out item)) return false;
         }
         else
         {
@@ -184,7 +184,7 @@ internal static partial class ReflectionFastRead
 
         if (p.Kind == FastPropKind.ScalarElement)
         {
-            if (!TryReadScalarElementBoxed(p.Scalar, ref r, out object? val)) return false;
+            if (!TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out object? val)) return false;
             p.Setter(target, val);
             return true;
         }
@@ -227,7 +227,7 @@ internal static partial class ReflectionFastRead
     // Interpreted Boxed Collection & Scalar Helpers
     // -------------------------------------------------------------------------
 
-    private static bool TryReadScalarElementBoxed(FastScalarKind kind, ref FastXmlReader r, out object? value)
+    private static bool TryReadScalarElementBoxed(FastScalarKind kind, Type actualType, ref FastXmlReader r, out object? value)
     {
         value = null;
         if (kind == FastScalarKind.String)
@@ -253,18 +253,26 @@ internal static partial class ReflectionFastRead
         switch (kind)
         {
             case FastScalarKind.Boolean: if (r.TryReadBoolean(out bool b)) { value = b; return true; } return false;
+            case FastScalarKind.Byte: if (r.TryReadByte(out byte u8)) { value = u8; return true; } return false;
+            case FastScalarKind.SByte: if (r.TryReadSByte(out sbyte i8)) { value = i8; return true; } return false;
+            case FastScalarKind.Int16: if (r.TryReadInt16(out short i16)) { value = i16; return true; } return false;
+            case FastScalarKind.UInt16: if (r.TryReadUInt16(out ushort u16)) { value = u16; return true; } return false;
             case FastScalarKind.Int32: if (r.TryReadInt32(out int i32)) { value = i32; return true; } return false;
+            case FastScalarKind.UInt32: if (r.TryReadUInt32(out uint u32)) { value = u32; return true; } return false;
             case FastScalarKind.Int64: if (r.TryReadInt64(out long i64)) { value = i64; return true; } return false;
+            case FastScalarKind.UInt64: if (r.TryReadUInt64(out ulong u64)) { value = u64; return true; } return false;
             case FastScalarKind.Double: if (r.TryReadDouble(out double d)) { value = d; return true; } return false;
             case FastScalarKind.Single: if (r.TryReadFloat(out float f)) { value = f; return true; } return false;
             case FastScalarKind.Decimal: if (r.TryReadDecimal(out decimal dec)) { value = dec; return true; } return false;
             case FastScalarKind.Guid: if (r.TryReadGuid(out Guid g)) { value = g; return true; } return false;
             case FastScalarKind.DateTime: if (r.TryReadDateTime(out DateTime dt)) { value = dt; return true; } return false;
             case FastScalarKind.DateTimeOffset: if (r.TryReadDateTimeOffset(out DateTimeOffset dto)) { value = dto; return true; } return false;
+            case FastScalarKind.TimeSpan: if (r.TryReadTimeSpan(out TimeSpan ts)) { value = ts; return true; } return false;
+            case FastScalarKind.Enum: return r.TryReadEnumBoxed(actualType, out value);
             default:
                 string text = r.ReadText();
                 if (r.StructuralError) return false;
-                return TryParseScalarText(kind, text, out value);
+                return TryParseScalarText(kind, actualType, text, out value);
         }
     }
 
@@ -302,7 +310,7 @@ internal static partial class ReflectionFastRead
                 items.Add(null);
                 continue;
             }
-            if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, ref r, out object? item)) return false;
+            if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out object? item)) return false;
             items.Add(item);
         }
         Array arr = Array.CreateInstance(p.ItemType, items.Count);
@@ -341,7 +349,7 @@ internal static partial class ReflectionFastRead
                 list.Add(null);
                 continue;
             }
-            if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, ref r, out object? item)) return false;
+            if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out object? item)) return false;
             list.Add(item);
         }
         result = list;
@@ -422,7 +430,7 @@ internal static partial class ReflectionFastRead
         return true;
     }
 
-    private static bool TryParseScalarText(FastScalarKind kind, string text, out object? value)
+    private static bool TryParseScalarText(FastScalarKind kind, Type actualType, string text, out object? value)
     {
         value = null;
         switch (kind)
@@ -457,6 +465,8 @@ internal static partial class ReflectionFastRead
             case FastScalarKind.ByteArray:
                 try { value = Convert.FromBase64String(text); return true; }
                 catch (FormatException) { return false; }
+            case FastScalarKind.Enum:
+                return Scalar.TryParseEnumText(text, actualType, out value);
             default:
                 return false;
         }

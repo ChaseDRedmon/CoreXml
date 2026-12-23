@@ -69,6 +69,7 @@ internal static partial class ReflectionFastWrite
             else if (typeof(T) == typeof(DateTime)) output.WriteFormat((DateTime)(object)value);
             else if (typeof(T) == typeof(DateTimeOffset)) output.WriteFormat((DateTimeOffset)(object)value);
             else if (typeof(T) == typeof(TimeSpan)) output.WriteFormat((TimeSpan)(object)value);
+            else if (typeof(T).IsEnum) Scalar.WriteFastEnumUtf8(ref output, value);
             else throw new InvalidOperationException("Unsupported XML attribute scalar.");
             output.WriteByte((byte)'"');
         };

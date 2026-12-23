@@ -25,7 +25,8 @@ internal enum FastScalarKind : byte
     DateTime,
     DateTimeOffset,
     TimeSpan,
-    ByteArray
+    ByteArray,
+    Enum
 }
 
 internal enum FastPropKind : byte
@@ -81,9 +82,13 @@ internal static class ReflectionFastCommon
         return null;
     }
 
-    internal static bool AreConvertersFastPathCompatible(XmlSerializerOptions options, out bool hasDataContractDateTimeOffsetConverter)
+    internal static bool AreConvertersFastPathCompatible(
+        XmlSerializerOptions options,
+        out bool hasDataContractDateTimeOffsetConverter,
+        out bool hasDataContractEnumConverter)
     {
         hasDataContractDateTimeOffsetConverter = false;
+        hasDataContractEnumConverter = false;
         IList<XmlConverter> converters = options.Converters;
         int count = converters.Count;
         if (count == 0)
@@ -96,8 +101,11 @@ internal static class ReflectionFastCommon
             {
                 hasDataContractDateTimeOffsetConverter = true;
             }
-            else if (!ReferenceEquals(c, DataContractEnumConverterFactory.Instance) &&
-                     !ReferenceEquals(c, DataContractDictionaryConverterFactory.Instance))
+            else if (ReferenceEquals(c, DataContractEnumConverterFactory.Instance))
+            {
+                hasDataContractEnumConverter = true;
+            }
+            else if (!ReferenceEquals(c, DataContractDictionaryConverterFactory.Instance))
             {
                 return false;
             }
@@ -154,9 +162,11 @@ internal static class ReflectionFastCommon
         XmlSerializerOptions options,
         bool allowDataContractModes,
         bool rejectNamespacePrefixes,
-        out bool hasDataContractDateTimeOffsetConverter)
+        out bool hasDataContractDateTimeOffsetConverter,
+        out bool hasDataContractEnumConverter)
     {
         hasDataContractDateTimeOffsetConverter = false;
+        hasDataContractEnumConverter = false;
         if (options.IsXml11 ||
             (rejectNamespacePrefixes && options.HasNamespacePrefixes) ||
             options.IgnoreReferenceCycles ||
@@ -171,7 +181,7 @@ internal static class ReflectionFastCommon
 
         if (allowDataContractModes)
         {
-            if (!AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter))
+            if (!AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter))
                 return false;
             if (options.ReferenceHandler is not null && !IsPreserveDataContractIsReference(options))
                 return false;
@@ -188,10 +198,12 @@ internal static class ReflectionFastCommon
         XmlSerializerOptions options,
         bool allowNested,
         bool hasDataContractDateTimeOffsetConverter,
+        bool hasDataContractEnumConverter,
         int extraDepth = 0)
     {
         if (plan.HasNestedChildren && !allowNested) return false;
         if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
+        if (hasDataContractEnumConverter && plan.HasEnums) return false;
         if (options.ReferenceHandler is not null && plan.HasIsReference) return false;
         if (plan.HasExplicitNeverIgnoreCondition &&
             (options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never))
@@ -203,11 +215,13 @@ internal static class ReflectionFastCommon
 
     internal static bool CanUseFastReadOptions(
         XmlSerializerOptions options,
-        out bool hasDataContractDateTimeOffsetConverter)
+        out bool hasDataContractDateTimeOffsetConverter,
+        out bool hasDataContractEnumConverter)
     {
         hasDataContractDateTimeOffsetConverter = false;
+        hasDataContractEnumConverter = false;
         if (options.IsXml11 ||
-            !AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter) ||
+            !AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter) ||
             (options.PreservesReferences && !IsPreserveDataContractIsReference(options)) ||
             options.XopResolver is not null ||
             options.ApplyDefaultValuesOnRead ||
@@ -228,10 +242,12 @@ internal static class ReflectionFastCommon
         ReflectionFastRead.FastReadPlan plan,
         XmlSerializerOptions options,
         bool allowNested,
-        bool hasDataContractDateTimeOffsetConverter)
+        bool hasDataContractDateTimeOffsetConverter,
+        bool hasDataContractEnumConverter)
     {
         if (plan.HasNestedChildren && !allowNested) return false;
         if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
+        if (hasDataContractEnumConverter && plan.HasEnums) return false;
         if (options.PreservesReferences && plan.HasIsReference) return false;
         if (options.MaxDepth < plan.RequiredMaxDepth) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
@@ -258,6 +274,8 @@ internal static class ReflectionFastCommon
         if (type == typeof(DateTimeOffset)) return FastScalarKind.DateTimeOffset;
         if (type == typeof(TimeSpan)) return FastScalarKind.TimeSpan;
         if (type == typeof(byte[])) return FastScalarKind.ByteArray;
+        if (type.IsEnum && !type.IsDefined(typeof(XmlConverterAttribute), inherit: false) && Scalar.TryIsFastPathEligibleEnum(type))
+            return FastScalarKind.Enum;
         return FastScalarKind.None;
     }
 

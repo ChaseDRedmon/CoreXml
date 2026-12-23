@@ -40,6 +40,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool HasRequiredAttributes;
         internal readonly bool HasExplicitNeverIgnoreCondition;
         internal readonly bool HasDateTimeOffset;
+        internal readonly bool HasEnums;
         internal readonly bool HasIsReference;
         internal bool CanPrecompute => AllAutoProperties && !HasRequiredAttributes;
         internal readonly WeakReference<XmlSerializerOptions>? ContextOptions;
@@ -64,7 +65,7 @@ internal static partial class ReflectionFastWrite
         internal FastWritePlan(
             Type type, string rootName, string rootNamespace, bool valid4e, int requiredMaxDepth,
             bool hasNamespaces, bool hasNestedChildren, bool hasCollections, bool hasTextProp, bool allAutoProperties,
-            bool hasRequiredAttributes, bool hasExplicitNeverIgnoreCondition, bool hasDateTimeOffset, bool hasIsReference,
+            bool hasRequiredAttributes, bool hasExplicitNeverIgnoreCondition, bool hasDateTimeOffset, bool hasEnums, bool hasIsReference,
             XmlSerializerOptions options,
             FastWriteAttr? textProp, FastWriteAttr[] attributes, FastWriteProp[] elements, FastWriteProp[] stringElements,
             byte[][] literals, FastWritePlan?[] childPlans)
@@ -83,6 +84,7 @@ internal static partial class ReflectionFastWrite
             HasRequiredAttributes = hasRequiredAttributes;
             HasExplicitNeverIgnoreCondition = hasExplicitNeverIgnoreCondition;
             HasDateTimeOffset = hasDateTimeOffset;
+            HasEnums = hasEnums;
             HasIsReference = hasIsReference;
             if (hasNestedChildren && options.TypeInfoResolver is XmlSerializerContext)
                 ContextOptions = new WeakReference<XmlSerializerOptions>(options);
@@ -158,6 +160,7 @@ internal static partial class ReflectionFastWrite
         internal readonly string NamespaceUri;
         internal readonly FastWritePlan? ChildPlan;
         internal readonly byte[] OpenTag;           // "<Name>"
+        internal readonly byte[] OpenWithNsTag;     // "<Name xmlns=\"...\">"
         internal readonly byte[] OpenPrefix;        // "<Name"
         internal readonly byte[] CloseTag;          // "</Name>"
         internal readonly byte[] EmptyTag;          // "<Name />"
@@ -166,9 +169,11 @@ internal static partial class ReflectionFastWrite
         internal readonly byte[] NilWithNsTag;      // "<Name xsi:nil=\"true\" xmlns:xsi=\"...\" xmlns=\"...\" />"
         internal readonly byte[] EmptyWithNsTag;    // "<Name xmlns=\"...\" />"
         internal readonly byte[] ItemOpenTag;       // "<Item>"
+        internal readonly byte[] ItemOpenWithNsTag; // "<Item xmlns=\"...\">"
         internal readonly byte[] ItemOpenPrefix;    // "<Item"
         internal readonly byte[] ItemCloseTag;      // "</Item>"
         internal readonly byte[] ItemEmptyTag;      // "<Item />"
+        internal readonly byte[] ItemEmptyWithNsTag;// "<Item xmlns=\"...\" />"
         internal readonly byte[] ItemNilTag;        // "<Item xsi:nil=\"true\" xmlns:xsi=\"...\" />"
         internal readonly byte[] ItemNilWithNsTag;  // "<Item xsi:nil=\"true\" xmlns:xsi=\"...\" xmlns=\"...\" />"
         internal readonly string ItemNamespace;
@@ -203,6 +208,7 @@ internal static partial class ReflectionFastWrite
 
             string nsAttr = " xmlns=\"" + EscapeAttr(namespaceUri) + "\"";
             OpenTag = Encoding.UTF8.GetBytes("<" + name + ">");
+            OpenWithNsTag = Encoding.UTF8.GetBytes("<" + name + nsAttr + ">");
             OpenPrefix = Encoding.UTF8.GetBytes("<" + name);
             CloseTag = Encoding.UTF8.GetBytes("</" + name + ">");
             EmptyTag = Encoding.UTF8.GetBytes("<" + name + " />");
@@ -213,9 +219,11 @@ internal static partial class ReflectionFastWrite
 
             string itemNsAttr = " xmlns=\"" + EscapeAttr(itemNs) + "\"";
             ItemOpenTag = Encoding.UTF8.GetBytes("<" + itemName + ">");
+            ItemOpenWithNsTag = Encoding.UTF8.GetBytes("<" + itemName + itemNsAttr + ">");
             ItemOpenPrefix = Encoding.UTF8.GetBytes("<" + itemName);
             ItemCloseTag = Encoding.UTF8.GetBytes("</" + itemName + ">");
             ItemEmptyTag = Encoding.UTF8.GetBytes("<" + itemName + " />");
+            ItemEmptyWithNsTag = Encoding.UTF8.GetBytes("<" + itemName + itemNsAttr + " />");
             ItemNilTag = Encoding.UTF8.GetBytes("<" + itemName + " xsi:nil=\"true\" xmlns:xsi=\"" + XsiNamespace + "\" />");
             ItemNilWithNsTag = Encoding.UTF8.GetBytes("<" + itemName + " xsi:nil=\"true\" xmlns:xsi=\"" + XsiNamespace + "\"" + itemNsAttr + " />");
             ItemNsDecl = Encoding.UTF8.GetBytes(itemNsAttr);
@@ -539,7 +547,7 @@ internal static partial class ReflectionFastWrite
     {
         plan = null;
         if (value is null ||
-            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: true, rejectNamespacePrefixes: true, out bool hasDataContractDateTimeOffsetConverter))
+            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: true, rejectNamespacePrefixes: true, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter))
             return false;
 
         if (value.GetType() != type || !ReflectionFastCommon.IsEligibleFastObjectType(type, options))
@@ -552,7 +560,7 @@ internal static partial class ReflectionFastWrite
         bool allowNested = ReflectionFastCommon.AllowsNestedFastResolution(rootInfo, options, allowDataContractResolver: true);
         plan = GetOrBuildPlan(info, options, allowNested, visiting: null);
         if (plan is null) return false;
-        return ReflectionFastCommon.CanUseFastWritePlan(plan, options, allowNested, hasDataContractDateTimeOffsetConverter);
+        return ReflectionFastCommon.CanUseFastWritePlan(plan, options, allowNested, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -613,6 +621,7 @@ internal static partial class ReflectionFastWrite
             bool hasRequiredAttributes = false;
             bool hasExplicitNeverIgnoreCondition = false;
             bool hasDateTimeOffset = false;
+            bool hasEnums = false;
             bool hasIsReference = info.IsReference;
             int requiredMaxDepth = 1;
             FastWriteAttr? textProp = null;
@@ -660,6 +669,7 @@ internal static partial class ReflectionFastWrite
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
+                    if (sk == FastScalarKind.Enum) hasEnums = true;
                     attrs.Add(new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired)
                     {
                         WriteDirect = !p.IsRequired && RuntimeFeature.IsDynamicCodeSupported && p.PropertyType.IsValueType && !p.IsNullableValueType
@@ -675,6 +685,7 @@ internal static partial class ReflectionFastWrite
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
+                    if (sk == FastScalarKind.Enum) hasEnums = true;
                     hasTextProp = true;
                     textProp = new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name);
                     continue;
@@ -691,10 +702,11 @@ internal static partial class ReflectionFastWrite
                 {
                     if (p.IsUnwrappedCollection) return null;
                     if (scalarKind == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
+                    if (scalarKind == FastScalarKind.Enum) hasEnums = true;
                     if (requiredMaxDepth < 2) requiredMaxDepth = 2;
                     var fp = new FastWriteProp(FastPropKind.ScalarElement, scalarKind, p.IsNullableValueType,
                         p.Get, autoProp, p.ActualType, p.PropertyType, p.Name, p.NamespaceUri, null, "Item", "", litBase);
-                    AddPropLiterals(literals, fp);
+                    AddPropLiterals(literals, fp, rootNs);
                     childPlans.Add(null);
                     elems.Add(fp);
                     if (scalarKind is FastScalarKind.String or FastScalarKind.ByteArray) stringElems.Add(fp);
@@ -702,7 +714,7 @@ internal static partial class ReflectionFastWrite
                 }
 
                 Type propType = p.PropertyType;
-                // Built-in scalars outside FastScalarKind (Uri, DateOnly, TimeOnly, Half, Memory<byte>, enums)
+                // Built-in scalars outside FastScalarKind (Uri, DateOnly, TimeOnly, Half, Memory<byte>, [Flags]/custom enums)
                 // must never be misclassified as arrays or nested POCO objects.
                 if (Scalar.IsSupported(propType) || Scalar.IsSupported(p.ActualType))
                     return null;
@@ -723,12 +735,13 @@ internal static partial class ReflectionFastWrite
                     if (itemScalar != FastScalarKind.None)
                     {
                         if (itemScalar == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
+                        if (itemScalar == FastScalarKind.Enum) hasEnums = true;
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         hasCollections = true;
                         var fp = new FastWriteProp(FastPropKind.ScalarArray, itemScalar, nullableItem,
                             p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase, isUnwrapped);
-                        AddPropLiterals(literals, fp);
+                        AddPropLiterals(literals, fp, rootNs);
                         childPlans.Add(null);
                         elems.Add(fp);
                         continue;
@@ -749,12 +762,13 @@ internal static partial class ReflectionFastWrite
                         hasRequiredAttributes |= cp.HasRequiredAttributes;
                         hasExplicitNeverIgnoreCondition |= cp.HasExplicitNeverIgnoreCondition;
                         hasDateTimeOffset |= cp.HasDateTimeOffset;
+                        hasEnums |= cp.HasEnums;
                         hasIsReference |= cp.HasIsReference;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(FastPropKind.NestedArray, FastScalarKind.None, false,
                             p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped);
-                        AddPropLiterals(literals, fp);
+                        AddPropLiterals(literals, fp, rootNs);
                         childPlans.Add(cp);
                         elems.Add(fp);
                         continue;
@@ -778,12 +792,13 @@ internal static partial class ReflectionFastWrite
                     if (itemScalar != FastScalarKind.None)
                     {
                         if (itemScalar == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
+                        if (itemScalar == FastScalarKind.Enum) hasEnums = true;
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         hasCollections = true;
                         var fp = new FastWriteProp(FastPropKind.ScalarList, itemScalar, nullableItem,
                             p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase, isUnwrapped);
-                        AddPropLiterals(literals, fp);
+                        AddPropLiterals(literals, fp, rootNs);
                         childPlans.Add(null);
                         elems.Add(fp);
                         continue;
@@ -804,12 +819,13 @@ internal static partial class ReflectionFastWrite
                         hasRequiredAttributes |= cp.HasRequiredAttributes;
                         hasExplicitNeverIgnoreCondition |= cp.HasExplicitNeverIgnoreCondition;
                         hasDateTimeOffset |= cp.HasDateTimeOffset;
+                        hasEnums |= cp.HasEnums;
                         hasIsReference |= cp.HasIsReference;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(FastPropKind.NestedList, FastScalarKind.None, false,
                             p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped);
-                        AddPropLiterals(literals, fp);
+                        AddPropLiterals(literals, fp, rootNs);
                         childPlans.Add(cp);
                         elems.Add(fp);
                         continue;
@@ -835,12 +851,13 @@ internal static partial class ReflectionFastWrite
                     hasRequiredAttributes |= cp.HasRequiredAttributes;
                     hasExplicitNeverIgnoreCondition |= cp.HasExplicitNeverIgnoreCondition;
                     hasDateTimeOffset |= cp.HasDateTimeOffset;
+                    hasEnums |= cp.HasEnums;
                     hasIsReference |= cp.HasIsReference;
                     int depthNeeded = 1 + cp.RequiredMaxDepth;
                     if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                     var fp = new FastWriteProp(FastPropKind.NestedElement, FastScalarKind.None, false,
                         p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, "Item", "", litBase);
-                    AddPropLiterals(literals, fp);
+                    AddPropLiterals(literals, fp, rootNs);
                     childPlans.Add(cp);
                     elems.Add(fp);
                     continue;
@@ -856,7 +873,7 @@ internal static partial class ReflectionFastWrite
 
             return new FastWritePlan(type, rootName, rootNs, valid4e, requiredMaxDepth, hasNamespaces,
                 hasNestedChildren, hasCollections, hasTextProp, allAutoProps, hasRequiredAttributes,
-                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, hasIsReference, options,
+                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, hasEnums, hasIsReference, options,
                 textProp, attrs.ToArray(), elems.ToArray(),
                 stringElems.Count == 0 ? [] : stringElems.ToArray(), literals.ToArray(), childPlans.ToArray());
         }
@@ -880,12 +897,13 @@ internal static partial class ReflectionFastWrite
         }
     }
 
-    private static void AddPropLiterals(List<byte[]> literals, FastWriteProp fp)
+    private static void AddPropLiterals(List<byte[]> literals, FastWriteProp fp, string rootNs)
     {
-        literals.Add(fp.OpenTag);       // +0
-        literals.Add(fp.CloseTag);      // +1
-        literals.Add(fp.EmptyTag);      // +2
-        literals.Add(fp.NilTag);        // +3
+        bool sameNs = string.Equals(fp.NamespaceUri, rootNs, StringComparison.Ordinal);
+        literals.Add(sameNs ? fp.OpenTag : fp.OpenWithNsTag);       // +0
+        literals.Add(fp.CloseTag);                                  // +1
+        literals.Add(sameNs ? fp.EmptyTag : fp.EmptyWithNsTag);     // +2
+        literals.Add(sameNs ? fp.NilTag : fp.NilWithNsTag);         // +3
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without IL inspection.")]

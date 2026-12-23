@@ -169,7 +169,7 @@ internal static partial class ReflectionFastWrite
         plan = default;
         if (value is null ||
             value.GetType() != type ||
-            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: false, rejectNamespacePrefixes: false, out bool hasDataContractDateTimeOffsetConverter))
+            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: false, rejectNamespacePrefixes: false, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter))
             return false;
 
         if (rootInfo is not null && (rootInfo.PolymorphicBase is not null || rootInfo.IsUnion || rootInfo.SerializeHandler is not null || rootInfo.Converter is not null))
@@ -220,7 +220,7 @@ internal static partial class ReflectionFastWrite
         if (childInfo is null) return false;
         FastWritePlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null);
         if (cp is null || cp.HasTextProp) return false;
-        if (!ReflectionFastCommon.CanUseFastWritePlan(cp, options, allowNested: true, hasDataContractDateTimeOffsetConverter, extraDepth: 1))
+        if (!ReflectionFastCommon.CanUseFastWritePlan(cp, options, allowNested: true, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter, extraDepth: 1))
             return false;
 
         plan = new StreamingCollectionPlan(isArray, FastScalarKind.None, cp, rootName, rootNs);
