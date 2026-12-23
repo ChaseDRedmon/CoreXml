@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using CoreXml.Internal.Platform;
 
 namespace CoreXml.Internal;
 
@@ -15,7 +16,6 @@ internal static partial class ReflectionFastWrite
     private static readonly MethodInfo s_getTypeMethod = typeof(object).GetMethod(nameof(object.GetType))!;
     private static readonly MethodInfo s_getTypeFromHandle = typeof(Type).GetMethod(nameof(Type.GetTypeFromHandle))!;
     private static readonly MethodInfo s_throwPoly = typeof(ReflectionFastWrite).GetMethod(nameof(ThrowPolymorphism), BindingFlags.NonPublic | BindingFlags.Static)!;
-    private static readonly MethodInfo s_writeBytes = typeof(FastUtf8Buffer).GetMethod(nameof(FastUtf8Buffer.WriteBytes), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly MethodInfo s_writeStringElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeBoolElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteBoolElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeByteElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -34,12 +34,31 @@ internal static partial class ReflectionFastWrite
     private static readonly MethodInfo s_writeTimeSpanElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteTimeSpanElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeGuidElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteGuidElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeByteArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeCharElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteCharElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeHalfElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteHalfElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeInt128Elem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteInt128ElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeUInt128Elem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteUInt128ElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeDateOnlyElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteDateOnlyElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeTimeOnlyElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteTimeOnlyElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeHexBinaryElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteHexBinaryElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeMemoryByteElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteMemoryByteElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeReadOnlyMemoryByteElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteReadOnlyMemoryByteElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeUriElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteUriElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeVersionElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteVersionElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeEnumElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteEnumElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeExtendedEnumElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteExtendedEnumElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeDataContractEnumElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteDataContractEnumElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeExtendedNumericElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteExtendedNumericElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNullableScalarElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNullableDataContractEnumElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableDataContractEnumElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeStringArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeStringListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeByteArrayArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteArrayArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeByteArrayListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteArrayListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeUriArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteUriArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeUriListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteUriListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeVersionArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteVersionArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeVersionListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteVersionListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeScalarArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteScalarArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeScalarListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteScalarListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNullableScalarArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -68,7 +87,10 @@ internal static partial class ReflectionFastWrite
             if (p.Kind == FastPropKind.ScalarElement)
             {
                 if (p.Scalar == FastScalarKind.None) return null;
-                if (!p.IsNullableValueType && p.Scalar != FastScalarKind.Enum && GetCompiledScalarHelper(p.Scalar) is null) return null;
+                if (!p.IsNullableValueType &&
+                    p.Scalar is not (FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.ExtendedNumeric) &&
+                    GetCompiledScalarHelper(p.Scalar) is null)
+                    return null;
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             {
@@ -136,31 +158,45 @@ internal static partial class ReflectionFastWrite
             {
                 if (p.IsNullableValueType)
                 {
-                    MethodInfo helper = s_writeNullableScalarElem.MakeGenericMethod(p.ActualType);
+                    MethodInfo helper = (p.Scalar == FastScalarKind.DataContractEnum
+                        ? s_writeNullableDataContractEnumElem
+                        : s_writeNullableScalarElem).MakeGenericMethod(p.ActualType);
                     il.Emit(OpCodes.Ldarg_2); // ref sb
                     il.Emit(OpCodes.Ldloc, typedLocal);
                     il.Emit(OpCodes.Callvirt, getter);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
+                    EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 3); // NilTag / NilWithNsTag
                     il.Emit(OpCodes.Ldarg, 4); // ignoreNull
                     il.Emit(OpCodes.Call, helper);
                 }
                 else
                 {
-                    MethodInfo helper = p.Scalar == FastScalarKind.Enum
-                        ? s_writeEnumElem.MakeGenericMethod(p.ActualType)
-                        : GetCompiledScalarHelper(p.Scalar)!;
+                    MethodInfo helper = p.Scalar switch
+                    {
+                        FastScalarKind.Enum => s_writeEnumElem.MakeGenericMethod(p.ActualType),
+                        FastScalarKind.ExtendedEnum => s_writeExtendedEnumElem.MakeGenericMethod(p.ActualType),
+                        FastScalarKind.DataContractEnum => s_writeDataContractEnumElem.MakeGenericMethod(p.ActualType),
+                        FastScalarKind.ExtendedNumeric => s_writeExtendedNumericElem.MakeGenericMethod(p.ActualType),
+                        _ => GetCompiledScalarHelper(p.Scalar)!
+                    };
                     il.Emit(OpCodes.Ldarg_2); // ref sb
                     il.Emit(OpCodes.Ldloc, typedLocal);
                     il.Emit(OpCodes.Callvirt, getter);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
-                    if (p.Scalar is FastScalarKind.String or FastScalarKind.ByteArray)
+                    if (ReflectionFastCommon.IsReferenceScalar(p.Scalar))
                     {
                         EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
                         EmitLoadLiteral(il, literalsLocal, litBase + 3); // NilTag / NilWithNsTag
                         il.Emit(OpCodes.Ldarg, 4); // ignoreNull
+                    }
+                    else if (p.Scalar is FastScalarKind.XmlHexBinary or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte
+                        or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum)
+                    {
+                        EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
+                        il.Emit(OpCodes.Ldarg, 5); // ignoreDefault
                     }
                     else
                     {
@@ -179,6 +215,14 @@ internal static partial class ReflectionFastWrite
                 else if (p.Scalar == FastScalarKind.ByteArray)
                 {
                     helper = p.Kind == FastPropKind.ScalarArray ? s_writeByteArrayArrayElem : s_writeByteArrayListElem;
+                }
+                else if (p.Scalar == FastScalarKind.Uri)
+                {
+                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeUriArrayElem : s_writeUriListElem;
+                }
+                else if (p.Scalar == FastScalarKind.Version)
+                {
+                    helper = p.Kind == FastPropKind.ScalarArray ? s_writeVersionArrayElem : s_writeVersionListElem;
                 }
                 else
                 {
@@ -281,6 +325,17 @@ internal static partial class ReflectionFastWrite
         FastScalarKind.TimeSpan => s_writeTimeSpanElem,
         FastScalarKind.Guid => s_writeGuidElem,
         FastScalarKind.ByteArray => s_writeByteArrayElem,
+        FastScalarKind.Char => s_writeCharElem,
+        FastScalarKind.Half => s_writeHalfElem,
+        FastScalarKind.Int128 => s_writeInt128Elem,
+        FastScalarKind.UInt128 => s_writeUInt128Elem,
+        FastScalarKind.DateOnly => s_writeDateOnlyElem,
+        FastScalarKind.TimeOnly => s_writeTimeOnlyElem,
+        FastScalarKind.XmlHexBinary => s_writeHexBinaryElem,
+        FastScalarKind.MemoryByte => s_writeMemoryByteElem,
+        FastScalarKind.ReadOnlyMemoryByte => s_writeReadOnlyMemoryByteElem,
+        FastScalarKind.Uri => s_writeUriElem,
+        FastScalarKind.Version => s_writeVersionElem,
         _ => null
     };
 
@@ -452,6 +507,134 @@ internal static partial class ReflectionFastWrite
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteCharElementHelper(ref FastUtf8Buffer sb, char value, byte[] openTag, byte[] closeTag, bool ignoreDefault)
+    {
+        if (ignoreDefault && value == '\0') return;
+        sb.WriteBytes(openTag);
+        sb.WriteFormat(value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteHalfElementHelper(ref FastUtf8Buffer sb, Half value, byte[] openTag, byte[] closeTag, bool ignoreDefault)
+    {
+        if (ignoreDefault && value == default(Half)) return;
+        sb.WriteBytes(openTag);
+        sb.WriteFormat(value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteInt128ElementHelper(ref FastUtf8Buffer sb, Int128 value, byte[] openTag, byte[] closeTag, bool ignoreDefault)
+    {
+        if (ignoreDefault && value == Int128.Zero) return;
+        sb.WriteBytes(openTag);
+        sb.WriteFormat(value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteUInt128ElementHelper(ref FastUtf8Buffer sb, UInt128 value, byte[] openTag, byte[] closeTag, bool ignoreDefault)
+    {
+        if (ignoreDefault && value == UInt128.Zero) return;
+        sb.WriteBytes(openTag);
+        sb.WriteFormat(value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteDateOnlyElementHelper(ref FastUtf8Buffer sb, DateOnly value, byte[] openTag, byte[] closeTag, bool ignoreDefault)
+    {
+        if (ignoreDefault && value == default) return;
+        sb.WriteBytes(openTag);
+        sb.WriteFormat(value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteTimeOnlyElementHelper(ref FastUtf8Buffer sb, TimeOnly value, byte[] openTag, byte[] closeTag, bool ignoreDefault)
+    {
+        if (ignoreDefault && value == default) return;
+        sb.WriteBytes(openTag);
+        sb.WriteFormat(value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteHexBinaryElementHelper(ref FastUtf8Buffer sb, XmlHexBinary value, byte[] openTag, byte[] closeTag, byte[] emptyTag, bool ignoreDefault)
+    {
+        if (value.Bytes.IsEmpty)
+        {
+            if (!ignoreDefault) sb.WriteBytes(emptyTag);
+            return;
+        }
+        sb.WriteBytes(openTag);
+        sb.WriteHex(value.Bytes);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteMemoryByteElementHelper(ref FastUtf8Buffer sb, Memory<byte> value, byte[] openTag, byte[] closeTag, byte[] emptyTag, bool ignoreDefault)
+    {
+        if (ignoreDefault && value.Equals(default)) return;
+        if (value.IsEmpty)
+        {
+            sb.WriteBytes(emptyTag);
+            return;
+        }
+        sb.WriteBytes(openTag);
+        sb.WriteBase64((ReadOnlyMemory<byte>)value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteReadOnlyMemoryByteElementHelper(ref FastUtf8Buffer sb, ReadOnlyMemory<byte> value, byte[] openTag, byte[] closeTag, byte[] emptyTag, bool ignoreDefault)
+    {
+        if (ignoreDefault && value.Equals(default)) return;
+        if (value.IsEmpty)
+        {
+            sb.WriteBytes(emptyTag);
+            return;
+        }
+        sb.WriteBytes(openTag);
+        sb.WriteBase64(value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteUriElementHelper(ref FastUtf8Buffer sb, Uri? value, byte[] openTag, byte[] closeTag, byte[] emptyTag, byte[] nilTag, bool ignoreNull)
+    {
+        if (value is null)
+        {
+            if (!ignoreNull) sb.WriteBytes(nilTag);
+            return;
+        }
+        string s = value.OriginalString;
+        if (s.Length == 0)
+        {
+            sb.WriteBytes(emptyTag);
+            return;
+        }
+        sb.WriteBytes(openTag);
+        FastXmlEscape.WriteValidatedText(ref sb, s);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteVersionElementHelper(ref FastUtf8Buffer sb, Version? value, byte[] openTag, byte[] closeTag, byte[] emptyTag, byte[] nilTag, bool ignoreNull)
+    {
+        _ = emptyTag;
+        if (value is null)
+        {
+            if (!ignoreNull) sb.WriteBytes(nilTag);
+            return;
+        }
+        sb.WriteBytes(openTag);
+        sb.WriteFormat(value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void WriteEnumElementHelper<T>(ref FastUtf8Buffer sb, T value, byte[] openTag, byte[] closeTag, bool ignoreDefault)
         where T : struct
     {
@@ -462,7 +645,43 @@ internal static partial class ReflectionFastWrite
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void WriteNullableScalarElementHelper<T>(ref FastUtf8Buffer sb, T? value, byte[] openTag, byte[] closeTag, byte[] nilTag, bool ignoreNull)
+    private static void WriteExtendedEnumElementHelper<T>(ref FastUtf8Buffer sb, T value, byte[] openTag, byte[] closeTag, byte[] emptyTag, bool ignoreDefault)
+        where T : struct
+    {
+        if (ignoreDefault && EqualityComparer<T>.Default.Equals(value, default)) return;
+        int before = sb.Length;
+        sb.WriteBytes(openTag);
+        int bodyPos = sb.Length;
+        Scalar.WriteAllEnumUtf8(ref sb, value);
+        if (sb.Length > bodyPos) sb.WriteBytes(closeTag);
+        else { sb.Length = before; sb.WriteBytes(emptyTag); }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteDataContractEnumElementHelper<T>(ref FastUtf8Buffer sb, T value, byte[] openTag, byte[] closeTag, byte[] emptyTag, bool ignoreDefault)
+        where T : struct
+    {
+        if (ignoreDefault && DataContractFastEnum.IsDefault(value)) return;
+        int before = sb.Length;
+        sb.WriteBytes(openTag);
+        int bodyPos = sb.Length;
+        DataContractFastEnum.WriteUtf8(ref sb, value);
+        if (sb.Length > bodyPos) sb.WriteBytes(closeTag);
+        else { sb.Length = before; sb.WriteBytes(emptyTag); }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteExtendedNumericElementHelper<T>(ref FastUtf8Buffer sb, T value, byte[] openTag, byte[] closeTag, bool ignoreDefault)
+        where T : struct
+    {
+        if (ignoreDefault && NumericCompat.IsDefaultValue(value)) return;
+        sb.WriteBytes(openTag);
+        NumericCompat.TryWriteUtf8(ref sb, value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteNullableScalarElementHelper<T>(ref FastUtf8Buffer sb, T? value, byte[] openTag, byte[] closeTag, byte[] emptyTag, byte[] nilTag, bool ignoreNull)
         where T : struct
     {
         if (!value.HasValue)
@@ -470,9 +689,29 @@ internal static partial class ReflectionFastWrite
             if (!ignoreNull) sb.WriteBytes(nilTag);
             return;
         }
+        int before = sb.Length;
         sb.WriteBytes(openTag);
+        int bodyPos = sb.Length;
         WriteScalarValue(ref sb, value.Value);
-        sb.WriteBytes(closeTag);
+        if (sb.Length > bodyPos) sb.WriteBytes(closeTag);
+        else { sb.Length = before; sb.WriteBytes(emptyTag); }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteNullableDataContractEnumElementHelper<T>(ref FastUtf8Buffer sb, T? value, byte[] openTag, byte[] closeTag, byte[] emptyTag, byte[] nilTag, bool ignoreNull)
+        where T : struct
+    {
+        if (!value.HasValue)
+        {
+            if (!ignoreNull) sb.WriteBytes(nilTag);
+            return;
+        }
+        int before = sb.Length;
+        sb.WriteBytes(openTag);
+        int bodyPos = sb.Length;
+        DataContractFastEnum.WriteUtf8(ref sb, value.Value);
+        if (sb.Length > bodyPos) sb.WriteBytes(closeTag);
+        else { sb.Length = before; sb.WriteBytes(emptyTag); }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -633,6 +872,128 @@ internal static partial class ReflectionFastWrite
         WriteScalarItemsSpan(ref sb, span, p, parentNs, sameNs);
     }
 
+    private static void WriteUriArrayElementHelper(ref FastUtf8Buffer sb, Uri?[]? array, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (array is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        if (array.Length == 0)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteUriItemsSpan(ref sb, array.AsSpan(), p, parentNs, sameNs);
+    }
+
+    private static void WriteUriListElementHelper(ref FastUtf8Buffer sb, List<Uri?>? list, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (list is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        if (p.IsDerivedList(list))
+        {
+            WriteCollectionProperty(p, list, ref sb, parentNs, 0, null, false, ignoreNull, false);
+            return;
+        }
+        ReadOnlySpan<Uri?> span = CollectionsMarshal.AsSpan(list);
+        if (span.Length == 0)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteUriItemsSpan(ref sb, span, p, parentNs, sameNs);
+    }
+
+    private static void WriteUriItemsSpan(ref FastUtf8Buffer sb, ReadOnlySpan<Uri?> span, FastWriteProp p, string parentNs, bool sameNs)
+    {
+        if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+        byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
+        byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
+        byte[] itemClose = p.ItemCloseTag;
+        for (int i = 0; i < span.Length; i++)
+        {
+            Uri? item = span[i];
+            if (item is null) sb.WriteBytes(itemNil);
+            else if (item.OriginalString.Length == 0) sb.WriteBytes(itemEmpty);
+            else
+            {
+                sb.WriteBytes(itemOpen);
+                FastXmlEscape.WriteValidatedText(ref sb, item.OriginalString);
+                sb.WriteBytes(itemClose);
+            }
+        }
+        if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+    }
+
+    private static void WriteVersionArrayElementHelper(ref FastUtf8Buffer sb, Version?[]? array, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (array is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        if (array.Length == 0)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteVersionItemsSpan(ref sb, array.AsSpan(), p, parentNs, sameNs);
+    }
+
+    private static void WriteVersionListElementHelper(ref FastUtf8Buffer sb, List<Version?>? list, FastWriteProp p, string parentNs, bool ignoreNull)
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (list is null)
+        {
+            if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+            return;
+        }
+        if (p.IsDerivedList(list))
+        {
+            WriteCollectionProperty(p, list, ref sb, parentNs, 0, null, false, ignoreNull, false);
+            return;
+        }
+        ReadOnlySpan<Version?> span = CollectionsMarshal.AsSpan(list);
+        if (span.Length == 0)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteVersionItemsSpan(ref sb, span, p, parentNs, sameNs);
+    }
+
+    private static void WriteVersionItemsSpan(ref FastUtf8Buffer sb, ReadOnlySpan<Version?> span, FastWriteProp p, string parentNs, bool sameNs)
+    {
+        if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+        byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
+        byte[] itemClose = p.ItemCloseTag;
+        for (int i = 0; i < span.Length; i++)
+        {
+            Version? item = span[i];
+            if (item is null) sb.WriteBytes(itemNil);
+            else
+            {
+                sb.WriteBytes(itemOpen);
+                sb.WriteFormat(item);
+                sb.WriteBytes(itemClose);
+            }
+        }
+        if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+    }
+
     private static void WriteScalarItemsSpan<T>(ref FastUtf8Buffer sb, ReadOnlySpan<T> span, FastWriteProp p, string parentNs, bool sameNs)
         where T : struct
     {
@@ -640,12 +1001,28 @@ internal static partial class ReflectionFastWrite
         string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
         bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
         byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+        byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
         byte[] itemClose = p.ItemCloseTag;
+        bool useDcEnum = p.Scalar == FastScalarKind.DataContractEnum;
+        bool mayBeEmpty = ReflectionFastCommon.IsVariableLengthScalar(p.Scalar);
         for (int i = 0; i < span.Length; i++)
         {
-            sb.WriteBytes(itemOpen);
-            WriteScalarValue(ref sb, span[i]);
-            sb.WriteBytes(itemClose);
+            if (!mayBeEmpty)
+            {
+                sb.WriteBytes(itemOpen);
+                WriteScalarValue(ref sb, span[i]);
+                sb.WriteBytes(itemClose);
+            }
+            else
+            {
+                int before = sb.Length;
+                sb.WriteBytes(itemOpen);
+                int bodyPos = sb.Length;
+                if (useDcEnum) DataContractFastEnum.WriteUtf8(ref sb, span[i]);
+                else WriteScalarValue(ref sb, span[i]);
+                if (sb.Length > bodyPos) sb.WriteBytes(itemClose);
+                else { sb.Length = before; sb.WriteBytes(itemEmpty); }
+            }
         }
         if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
     }
@@ -697,8 +1074,11 @@ internal static partial class ReflectionFastWrite
         string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
         bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
         byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+        byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
         byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
         byte[] itemClose = p.ItemCloseTag;
+        bool useDcEnum = p.Scalar == FastScalarKind.DataContractEnum;
+        bool mayBeEmpty = ReflectionFastCommon.IsVariableLengthScalar(p.Scalar);
         for (int i = 0; i < span.Length; i++)
         {
             T? item = span[i];
@@ -706,11 +1086,21 @@ internal static partial class ReflectionFastWrite
             {
                 sb.WriteBytes(itemNil);
             }
-            else
+            else if (!mayBeEmpty)
             {
                 sb.WriteBytes(itemOpen);
                 WriteScalarValue(ref sb, item.Value);
                 sb.WriteBytes(itemClose);
+            }
+            else
+            {
+                int before = sb.Length;
+                sb.WriteBytes(itemOpen);
+                int bodyPos = sb.Length;
+                if (useDcEnum) DataContractFastEnum.WriteUtf8(ref sb, item.Value);
+                else WriteScalarValue(ref sb, item.Value);
+                if (sb.Length > bodyPos) sb.WriteBytes(itemClose);
+                else { sb.Length = before; sb.WriteBytes(itemEmpty); }
             }
         }
         if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
@@ -736,7 +1126,17 @@ internal static partial class ReflectionFastWrite
         else if (typeof(T) == typeof(DateTime)) sb.WriteFormat(Unsafe.As<T, DateTime>(ref value));
         else if (typeof(T) == typeof(DateTimeOffset)) sb.WriteFormat(Unsafe.As<T, DateTimeOffset>(ref value));
         else if (typeof(T) == typeof(TimeSpan)) sb.WriteFormat(Unsafe.As<T, TimeSpan>(ref value));
-        else if (typeof(T).IsEnum) Scalar.WriteFastEnumUtf8(ref sb, value);
+        else if (typeof(T) == typeof(char)) sb.WriteFormat(Unsafe.As<T, char>(ref value));
+        else if (typeof(T) == typeof(Half)) sb.WriteFormat(Unsafe.As<T, Half>(ref value));
+        else if (typeof(T) == typeof(Int128)) sb.WriteFormat(Unsafe.As<T, Int128>(ref value));
+        else if (typeof(T) == typeof(UInt128)) sb.WriteFormat(Unsafe.As<T, UInt128>(ref value));
+        else if (typeof(T) == typeof(DateOnly)) sb.WriteFormat(Unsafe.As<T, DateOnly>(ref value));
+        else if (typeof(T) == typeof(TimeOnly)) sb.WriteFormat(Unsafe.As<T, TimeOnly>(ref value));
+        else if (typeof(T) == typeof(XmlHexBinary)) sb.WriteHex(Unsafe.As<T, XmlHexBinary>(ref value).Bytes);
+        else if (typeof(T) == typeof(Memory<byte>)) sb.WriteBase64((ReadOnlyMemory<byte>)Unsafe.As<T, Memory<byte>>(ref value));
+        else if (typeof(T) == typeof(ReadOnlyMemory<byte>)) sb.WriteBase64(Unsafe.As<T, ReadOnlyMemory<byte>>(ref value));
+        else if (typeof(T).IsEnum) Scalar.WriteAllEnumUtf8(ref sb, value);
+        else NumericCompat.TryWriteUtf8(ref sb, value);
     }
 
     private static void WriteStringItemsSpan(ref FastUtf8Buffer sb, ReadOnlySpan<string?> span, FastWriteProp p, string parentNs, bool sameNs)

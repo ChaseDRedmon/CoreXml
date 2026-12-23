@@ -110,6 +110,14 @@ internal static partial class ReflectionFastRead
             {
                 textVal = CoreXmlFastHelper.ReadTextElementBase64(reader);
             }
+            else if (tp.Scalar == FastScalarKind.MemoryByte && !tp.IsNullableValueType)
+            {
+                textVal = new Memory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader));
+            }
+            else if (tp.Scalar == FastScalarKind.ReadOnlyMemoryByte && !tp.IsNullableValueType)
+            {
+                textVal = new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader));
+            }
             else
             {
                 string raw = CoreXmlFastHelper.ReadTextElementString(reader);
@@ -345,10 +353,32 @@ internal static partial class ReflectionFastRead
         FastScalarKind.Boolean => CoreXmlFastHelper.ReadElementBoolean(reader),
         FastScalarKind.Decimal => CoreXmlFastHelper.ReadElementDecimal(reader),
         FastScalarKind.ByteArray => CoreXmlFastHelper.ReadElementBase64(reader),
+        FastScalarKind.MemoryByte => new Memory<byte>(CoreXmlFastHelper.ReadElementBase64(reader)),
+        FastScalarKind.ReadOnlyMemoryByte => new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadElementBase64(reader)),
+        FastScalarKind.DataContractEnum => ParseDataContractEnumFromCoreReader(reader, CoreXmlFastHelper.ReadElementString(reader), targetType),
         _ => CoreXmlFastHelper.ReadElementScalar(reader, targetType),
     };
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static object ParseScalarFromString(string text, FastScalarKind kind, Type targetType) =>
-        kind == FastScalarKind.String ? text : Scalar.Parse(text, targetType);
+        kind == FastScalarKind.String ? text
+        : kind == FastScalarKind.DataContractEnum ? ParseDataContractEnumString(text, targetType)
+        : Scalar.Parse(text, targetType);
+
+    private static object ParseDataContractEnumFromCoreReader(CoreXmlReader reader, string text, Type targetType)
+    {
+        Type enumType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (DataContractFastEnum.TryParseBoxedText(text, enumType, out object? parsed))
+            return parsed;
+        CoreXmlFastHelper.ThrowError(reader, $"Invalid enum value '{text}' for '{enumType}'.");
+        return null!;
+    }
+
+    private static object ParseDataContractEnumString(string text, Type targetType)
+    {
+        Type enumType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (DataContractFastEnum.TryParseBoxedText(text, enumType, out object? parsed))
+            return parsed;
+        throw new XmlProcessingException($"Invalid enum value '{text}' for '{enumType}'.");
+    }
 }

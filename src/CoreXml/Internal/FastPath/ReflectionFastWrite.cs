@@ -207,6 +207,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool HasExplicitNeverIgnoreCondition;
         internal readonly bool HasDateTimeOffset;
         internal readonly bool HasEnums;
+        internal readonly bool UseDataContractEnums;
         internal readonly bool HasIsReference;
         internal bool CanPrecompute => AllAutoProperties && !HasRequiredAttributes;
         internal readonly WeakReference<XmlSerializerOptions>? ContextOptions;
@@ -232,7 +233,7 @@ internal static partial class ReflectionFastWrite
         internal FastWritePlan(
             Type type, string rootName, string rootNamespace, string bodyDefaultNamespace, bool valid4e, int requiredMaxDepth,
             bool hasNamespaces, bool hasNestedChildren, bool hasCollections, bool hasTextProp, bool allAutoProperties,
-            bool hasRequiredAttributes, bool hasExplicitNeverIgnoreCondition, bool hasDateTimeOffset, bool hasEnums, bool hasIsReference,
+            bool hasRequiredAttributes, bool hasExplicitNeverIgnoreCondition, bool hasDateTimeOffset, bool hasEnums, bool useDataContractEnums, bool hasIsReference,
             XmlSerializerOptions options,
             FastWriteAttr? textProp, FastWriteAttr[] attributes, FastWriteProp[] elements, FastWriteProp[] stringElements,
             byte[][] literals, FastWritePlan?[] childPlans,
@@ -254,6 +255,7 @@ internal static partial class ReflectionFastWrite
             HasExplicitNeverIgnoreCondition = hasExplicitNeverIgnoreCondition;
             HasDateTimeOffset = hasDateTimeOffset;
             HasEnums = hasEnums;
+            UseDataContractEnums = useDataContractEnums;
             HasIsReference = hasIsReference;
             if (hasNestedChildren && options.TypeInfoResolver is XmlSerializerContext)
                 ContextOptions = new WeakReference<XmlSerializerOptions>(options);
@@ -660,6 +662,86 @@ internal static partial class ReflectionFastWrite
         return EstimateWithinBudget(plan, value!, ref remaining);
     }
 
+    private static bool TryEstimateScalarMaxBytes(FastScalarKind kind, Type actualType, object? val, bool isAttribute, ref int remaining)
+    {
+        if (val is null) return true;
+        int escapeFactor = isAttribute ? 6 : 5;
+        switch (kind)
+        {
+            case FastScalarKind.String:
+            {
+                string s = (string)val;
+                if (s.Length > remaining / escapeFactor) return false;
+                remaining -= s.Length * escapeFactor;
+                return true;
+            }
+            case FastScalarKind.Uri:
+            {
+                string s = ((Uri)val).OriginalString;
+                if (s.Length > remaining / escapeFactor) return false;
+                remaining -= s.Length * escapeFactor;
+                return true;
+            }
+            case FastScalarKind.ByteArray:
+            {
+                byte[] b = (byte[])val;
+                if (b.Length > 0)
+                {
+                    if (b.Length > (remaining / 4) * 3) return false;
+                    remaining -= Base64.GetMaxEncodedToUtf8Length(b.Length);
+                }
+                return true;
+            }
+            case FastScalarKind.MemoryByte:
+            {
+                int len = ((Memory<byte>)val).Length;
+                if (len > 0)
+                {
+                    if (len > (remaining / 4) * 3) return false;
+                    remaining -= Base64.GetMaxEncodedToUtf8Length(len);
+                }
+                return true;
+            }
+            case FastScalarKind.ReadOnlyMemoryByte:
+            {
+                int len = ((ReadOnlyMemory<byte>)val).Length;
+                if (len > 0)
+                {
+                    if (len > (remaining / 4) * 3) return false;
+                    remaining -= Base64.GetMaxEncodedToUtf8Length(len);
+                }
+                return true;
+            }
+            case FastScalarKind.XmlHexBinary:
+            {
+                int len = ((XmlHexBinary)val).Bytes.Length;
+                if (len > remaining / 2) return false;
+                remaining -= len * 2;
+                return true;
+            }
+            case FastScalarKind.ExtendedEnum:
+            {
+                int bound = Scalar.GetMaxEnumFormattedUtf8Bytes(actualType);
+                if (bound > remaining) return false;
+                remaining -= bound;
+                return true;
+            }
+            case FastScalarKind.DataContractEnum:
+            {
+                int bound = DataContractFastEnum.GetContract(actualType).MaxFormattedUtf8Bytes;
+                if (bound > remaining) return false;
+                remaining -= bound;
+                return true;
+            }
+            default:
+            {
+                if (64 > remaining) return false;
+                remaining -= 64;
+                return true;
+            }
+        }
+    }
+
     private static bool EstimateWithinBudget(FastWritePlan plan, object instance, ref int remaining)
     {
         int rootOverhead = Math.Max(plan.RootOpenTag.Length + plan.RootCloseTag.Length, plan.RootSelfCloseTag.Length);
@@ -673,22 +755,10 @@ internal static partial class ReflectionFastWrite
             int attrOverhead = a.Prefix.Length + 1;
             if (attrOverhead > remaining) return false;
             remaining -= attrOverhead;
-            if (a.Scalar == FastScalarKind.String)
+            if (ReflectionFastCommon.IsVariableLengthScalar(a.Scalar))
             {
-                if (a.Getter(instance) is string s)
-                {
-                    // Worst-case attribute escaping: '"' -> "&quot;" (6 UTF-8 bytes per UTF-16 char).
-                    if (s.Length > remaining / 6) return false;
-                    remaining -= s.Length * 6;
-                }
-            }
-            else if (a.Scalar == FastScalarKind.ByteArray)
-            {
-                if (a.Getter(instance) is byte[] b && b.Length > 0)
-                {
-                    if (b.Length > (remaining / 4) * 3) return false;
-                    remaining -= Base64.GetMaxEncodedToUtf8Length(b.Length);
-                }
+                if (!TryEstimateScalarMaxBytes(a.Scalar, a.ActualType, a.Getter(instance), isAttribute: true, ref remaining))
+                    return false;
             }
             else
             {
@@ -699,23 +769,7 @@ internal static partial class ReflectionFastWrite
 
         if (plan.TextProp is { } tp)
         {
-            object? tval = tp.Getter(instance);
-            if (tval is string ts)
-            {
-                if (ts.Length > remaining / 5) return false;
-                remaining -= ts.Length * 5;
-            }
-            else if (tval is byte[] tb && tb.Length > 0)
-            {
-                if (tb.Length > (remaining / 4) * 3) return false;
-                remaining -= Base64.GetMaxEncodedToUtf8Length(tb.Length);
-            }
-            else if (tval is not null)
-            {
-                if (64 > remaining) return false;
-                remaining -= 64;
-            }
-            return true;
+            return TryEstimateScalarMaxBytes(tp.Scalar, tp.ActualType, tp.Getter(instance), isAttribute: false, ref remaining);
         }
 
         FastWriteProp[] elems = plan.Elements;
@@ -731,22 +785,10 @@ internal static partial class ReflectionFastWrite
             switch (p.Kind)
             {
                 case FastPropKind.ScalarElement:
-                    if (p.Scalar == FastScalarKind.String)
+                    if (ReflectionFastCommon.IsVariableLengthScalar(p.Scalar))
                     {
-                        if (p.Getter(instance) is string s)
-                        {
-                            // Worst-case element text escaping: '&' -> "&amp;" / '\r' -> "&#xD;" (5 bytes per char).
-                            if (s.Length > remaining / 5) return false;
-                            remaining -= s.Length * 5;
-                        }
-                    }
-                    else if (p.Scalar == FastScalarKind.ByteArray)
-                    {
-                        if (p.Getter(instance) is byte[] b && b.Length > 0)
-                        {
-                            if (b.Length > (remaining / 4) * 3) return false;
-                            remaining -= Base64.GetMaxEncodedToUtf8Length(b.Length);
-                        }
+                        if (!TryEstimateScalarMaxBytes(p.Scalar, p.ActualType, p.Getter(instance), isAttribute: false, ref remaining))
+                            return false;
                     }
                     else
                     {
@@ -772,30 +814,18 @@ internal static partial class ReflectionFastWrite
                         int itemOverhead = Math.Max(
                             Math.Max(p.ItemOpenTag.Length, p.ItemOpenPrefix.Length + p.ItemNsDecl.Length + 1) + p.ItemCloseTag.Length,
                             Math.Max(p.ItemNilTag.Length, p.ItemNilWithNsTag.Length));
-                        if (p.Scalar == FastScalarKind.String)
+                        if (ReflectionFastCommon.IsVariableLengthScalar(p.Scalar))
                         {
+                            Type elemType = p.Kind == FastPropKind.ScalarArray
+                                ? p.MemberType.GetElementType()!
+                                : p.MemberType.GetGenericArguments()[0];
+                            Type itemActual = Nullable.GetUnderlyingType(elemType) ?? elemType;
                             foreach (object? item in scalarCol)
                             {
                                 if (itemOverhead > remaining) return false;
                                 remaining -= itemOverhead;
-                                if (item is string s)
-                                {
-                                    if (s.Length > remaining / 5) return false;
-                                    remaining -= s.Length * 5;
-                                }
-                            }
-                        }
-                        else if (p.Scalar == FastScalarKind.ByteArray)
-                        {
-                            foreach (object? item in scalarCol)
-                            {
-                                if (itemOverhead > remaining) return false;
-                                remaining -= itemOverhead;
-                                if (item is byte[] b && b.Length > 0)
-                                {
-                                    if (b.Length > (remaining / 4) * 3) return false;
-                                    remaining -= Base64.GetMaxEncodedToUtf8Length(b.Length);
-                                }
+                                if (!TryEstimateScalarMaxBytes(p.Scalar, itemActual, item, isAttribute: false, ref remaining))
+                                    return false;
                             }
                         }
                         else
@@ -853,11 +883,11 @@ internal static partial class ReflectionFastWrite
                 return false;
             bool allowOptionsCache = rootInfo is null ||
                 (options.TryGetCachedTypeInfo(type, out XmlTypeInfo? cachedInfo) && ReferenceEquals(cachedInfo, info));
-            plan = GetOrBuildPrefixedPlan(info, options, frozenNs, allowNested, allowOptionsCache);
+            plan = GetOrBuildPrefixedPlan(info, options, frozenNs, allowNested, allowOptionsCache, hasDataContractEnumConverter);
         }
         else
         {
-            plan = GetOrBuildPlan(info, options, allowNested, visiting: null);
+            plan = GetOrBuildPlan(info, options, allowNested, visiting: null, hasDataContractEnumConverter);
         }
         if (plan is null) return false;
         return ReflectionFastCommon.CanUseFastWritePlan(plan, options, allowNested, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter);
@@ -866,14 +896,14 @@ internal static partial class ReflectionFastWrite
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static FastWritePlan? GetOrBuildPrefixedPlan(
-        XmlTypeInfo info, XmlSerializerOptions options, XmlSerializerNamespaces frozenNs, bool allowNested, bool allowOptionsCache)
+        XmlTypeInfo info, XmlSerializerOptions options, XmlSerializerNamespaces frozenNs, bool allowNested, bool allowOptionsCache, bool useDataContractEnums)
     {
         if (!allowOptionsCache)
         {
             PrefixBindingTable? ephemeralPrefixes = PrefixBindingTable.TryCreate(frozenNs, info.RootName.Namespace);
             if (ephemeralPrefixes is null) return null;
             var ephemeralMemo = new Dictionary<(XmlTypeInfo, string), FastWritePlan>();
-            return BuildPlan(info, options, allowNested, new HashSet<Type>(), ephemeralPrefixes, ephemeralPrefixes.RootDefaultNamespace, isRoot: true, ephemeralMemo);
+            return BuildPlan(info, options, allowNested, new HashSet<Type>(), ephemeralPrefixes, ephemeralPrefixes.RootDefaultNamespace, isRoot: true, ephemeralMemo, useDataContractEnums);
         }
 
         var cache = Volatile.Read(ref options.PrefixedFastWritePlans);
@@ -897,7 +927,7 @@ internal static partial class ReflectionFastWrite
         var memo = new Dictionary<(XmlTypeInfo, string), FastWritePlan>();
         FastWritePlan? built = prefixes is null
             ? null
-            : BuildPlan(info, options, allowNested, new HashSet<Type>(), prefixes, prefixes.RootDefaultNamespace, isRoot: true, memo);
+            : BuildPlan(info, options, allowNested, new HashSet<Type>(), prefixes, prefixes.RootDefaultNamespace, isRoot: true, memo, useDataContractEnums);
         if (built is not null)
         {
             if (!cache.TryAdd(info, built) && cache.TryGetValue(info, out object? winner))
@@ -912,7 +942,7 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    private static FastWritePlan? GetOrBuildPlan(XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, HashSet<Type>? visiting)
+    private static FastWritePlan? GetOrBuildPlan(XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, HashSet<Type>? visiting, bool useDataContractEnums = false)
     {
         object? cached = Volatile.Read(ref info.FastWritePlan);
         if (cached is FastWritePlan existing)
@@ -926,11 +956,13 @@ internal static partial class ReflectionFastWrite
             else if (existing.HasNestedChildren && options.TypeInfoResolver is XmlSerializerContext) return null;
             if (existing.HasRequiredAttributes && options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver))
                 return null;
+            if (existing.HasEnums && existing.UseDataContractEnums != useDataContractEnums)
+                return BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), prefixes: null, bodyDefaultNs: info.RootName.Namespace, isRoot: true, prefixedMemo: null, useDataContractEnums);
             return existing;
         }
         if (ReferenceEquals(cached, s_ineligibleSentinel)) return null;
 
-        FastWritePlan? built = BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), prefixes: null, bodyDefaultNs: info.RootName.Namespace, isRoot: true, prefixedMemo: null);
+        FastWritePlan? built = BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), prefixes: null, bodyDefaultNs: info.RootName.Namespace, isRoot: true, prefixedMemo: null, useDataContractEnums);
         // Only cache negative results when not mid-cycle detection and not restricted by operation-local rootInfo.
         if (built is not null)
         {
@@ -948,7 +980,8 @@ internal static partial class ReflectionFastWrite
     private static FastWritePlan? BuildPlan(
         XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, HashSet<Type> visiting,
         PrefixBindingTable? prefixes, string bodyDefaultNs, bool isRoot,
-        Dictionary<(XmlTypeInfo, string), FastWritePlan>? prefixedMemo)
+        Dictionary<(XmlTypeInfo, string), FastWritePlan>? prefixedMemo,
+        bool useDataContractEnums)
     {
         if (!isRoot && prefixedMemo is not null && prefixedMemo.TryGetValue((info, bodyDefaultNs), out FastWritePlan? memoized))
             return memoized;
@@ -1022,14 +1055,15 @@ internal static partial class ReflectionFastWrite
                     if (p.NamespaceUri.Length != 0) return null;
                     if (!ReflectionFastCommon.IsSafeName(p.Name, out bool attr4e)) return null;
                     valid4e &= attr4e;
-                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
+                    // XmlConverters (including DataContractEnumConverterFactory) apply only to XML elements;
+                    // attributes and [XmlText] always use the standard Scalar codec.
+                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums: false);
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                    if (sk == FastScalarKind.Enum) hasEnums = true;
                     attrs.Add(new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired)
                     {
                         WriteDirect = !p.IsRequired && RuntimeFeature.IsDynamicCodeSupported && p.PropertyType.IsValueType && !p.IsNullableValueType
-                            ? TryCreateAttributeWriter(type, p, autoProp)
+                            ? TryCreateAttributeWriter(type, p, autoProp, useDataContractEnums: false)
                             : null
                     });
                     continue;
@@ -1038,10 +1072,9 @@ internal static partial class ReflectionFastWrite
                 if (p.Kind == XmlMemberKind.Text)
                 {
                     if (textProp is not null || p.NamespaceUri.Length != 0) return null;
-                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
+                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums: false);
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                    if (sk == FastScalarKind.Enum) hasEnums = true;
                     hasTextProp = true;
                     textProp = new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name);
                     continue;
@@ -1056,12 +1089,12 @@ internal static partial class ReflectionFastWrite
                 string propChildDefaultNs = propPrefix.Length != 0 ? bodyDefaultNs : p.NamespaceUri;
 
                 int litBase = literals.Count;
-                FastScalarKind scalarKind = ReflectionFastCommon.GetScalarKind(p.ActualType);
+                FastScalarKind scalarKind = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums);
                 if (scalarKind != FastScalarKind.None)
                 {
                     if (p.IsUnwrappedCollection) return null;
                     if (scalarKind == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                    if (scalarKind == FastScalarKind.Enum) hasEnums = true;
+                    if (scalarKind is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum) hasEnums = true;
                     if (requiredMaxDepth < 2) requiredMaxDepth = 2;
                     var fp = new FastWriteProp(FastPropKind.ScalarElement, scalarKind, p.IsNullableValueType,
                         p.Get, autoProp, p.ActualType, p.PropertyType, p.Name, p.NamespaceUri, null, "Item", "", litBase,
@@ -1069,12 +1102,12 @@ internal static partial class ReflectionFastWrite
                     AddPropLiterals(literals, fp, bodyDefaultNs);
                     childPlans.Add(null);
                     elems.Add(fp);
-                    if (scalarKind is FastScalarKind.String or FastScalarKind.ByteArray) stringElems.Add(fp);
+                    if (ReflectionFastCommon.IsVariableLengthScalar(scalarKind)) stringElems.Add(fp);
                     continue;
                 }
 
                 Type propType = p.PropertyType;
-                // Built-in scalars outside FastScalarKind (Uri, DateOnly, TimeOnly, Half, Memory<byte>, [Flags]/custom enums)
+                // Context-dependent scalars outside FastScalarKind (XmlQualifiedName, XmlExpandedName, custom-converter enums)
                 // must never be misclassified as arrays or nested POCO objects.
                 if (Scalar.IsSupported(propType) || Scalar.IsSupported(p.ActualType))
                     return null;
@@ -1094,11 +1127,11 @@ internal static partial class ReflectionFastWrite
 
                     Type actualItem = Nullable.GetUnderlyingType(elemType) ?? elemType;
                     bool nullableItem = Nullable.GetUnderlyingType(elemType) is not null;
-                    FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
+                    FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, useDataContractEnums);
                     if (itemScalar != FastScalarKind.None)
                     {
                         if (itemScalar == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                        if (itemScalar == FastScalarKind.Enum) hasEnums = true;
+                        if (itemScalar is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum) hasEnums = true;
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         hasCollections = true;
@@ -1116,8 +1149,8 @@ internal static partial class ReflectionFastWrite
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
                         FastWritePlan? cp = prefixes is not null
-                            ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, itemChildDefaultNs, isRoot: false, prefixedMemo)
-                            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting);
+                            ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, itemChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums)
+                            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums);
                         if (cp is null) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNamespaces |= cp.HasNamespaces;
@@ -1158,11 +1191,11 @@ internal static partial class ReflectionFastWrite
 
                     Type actualItem = Nullable.GetUnderlyingType(elemType) ?? elemType;
                     bool nullableItem = Nullable.GetUnderlyingType(elemType) is not null;
-                    FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
+                    FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, useDataContractEnums);
                     if (itemScalar != FastScalarKind.None)
                     {
                         if (itemScalar == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                        if (itemScalar == FastScalarKind.Enum) hasEnums = true;
+                        if (itemScalar is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum) hasEnums = true;
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         hasCollections = true;
@@ -1180,8 +1213,8 @@ internal static partial class ReflectionFastWrite
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
                         FastWritePlan? cp = prefixes is not null
-                            ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, itemChildDefaultNs, isRoot: false, prefixedMemo)
-                            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting);
+                            ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, itemChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums)
+                            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums);
                         if (cp is null) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNamespaces |= cp.HasNamespaces;
@@ -1215,8 +1248,8 @@ internal static partial class ReflectionFastWrite
                     XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(propType, options);
                     if (childInfo is null) return null;
                     FastWritePlan? cp = prefixes is not null
-                        ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, propChildDefaultNs, isRoot: false, prefixedMemo)
-                        : GetOrBuildPlan(childInfo, options, allowNested: true, visiting);
+                        ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, propChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums)
+                        : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums);
                     if (cp is null) return null;
                     valid4e &= cp.ValidForFourthEdition;
                     hasNamespaces |= cp.HasNamespaces;
@@ -1250,7 +1283,7 @@ internal static partial class ReflectionFastWrite
 
             var result = new FastWritePlan(type, rootName, rootNs, bodyDefaultNs, valid4e, requiredMaxDepth, hasNamespaces,
                 hasNestedChildren, hasCollections, hasTextProp, allAutoProps, hasRequiredAttributes,
-                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, hasEnums, hasIsReference, options,
+                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, options,
                 textProp, attrs.ToArray(), elems.ToArray(),
                 stringElems.Count == 0 ? [] : stringElems.ToArray(), literals.ToArray(), childPlans.ToArray(),
                 isRoot ? prefixes : null);

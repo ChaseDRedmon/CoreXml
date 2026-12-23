@@ -363,9 +363,9 @@ internal static partial class ReflectionFastWrite
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
                 bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-                if (p.Scalar == FastScalarKind.String)
+                if (p.Scalar is FastScalarKind.String or FastScalarKind.Uri)
                 {
-                    string str = (string)member;
+                    string str = p.Scalar == FastScalarKind.String ? (string)member : ((Uri)member).OriginalString;
                     if (str.Length == 0)
                     {
                         stage.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
@@ -381,22 +381,26 @@ internal static partial class ReflectionFastWrite
                         WriteShortStringElementToStage(stage, p, sameNs, str);
                     }
                 }
-                else if (p.Scalar == FastScalarKind.ByteArray)
+                else if (p.Scalar is FastScalarKind.ByteArray or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte)
                 {
-                    byte[] bytes = (byte[])member;
-                    if (bytes.Length == 0)
+                    ReadOnlyMemory<byte> rom = p.Scalar == FastScalarKind.ByteArray
+                        ? (byte[])member
+                        : p.Scalar == FastScalarKind.MemoryByte
+                            ? (Memory<byte>)member
+                            : (ReadOnlyMemory<byte>)member;
+                    if (rom.IsEmpty)
                     {
                         stage.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
                     }
-                    else if (bytes.Length > StreamingBase64ChunkBytes)
+                    else if (rom.Length > StreamingBase64ChunkBytes)
                     {
                         await WriteLargeBase64ElementAsync(
-                            stage, p.OpenTag, p.OpenPrefix, p.NsDecl, p.CloseTag, sameNs, bytes, cancellationToken).ConfigureAwait(false);
+                            stage, p.OpenTag, p.OpenPrefix, p.NsDecl, p.CloseTag, sameNs, rom, cancellationToken).ConfigureAwait(false);
                         if (stage.Sink.IsCompleted) return wrote;
                     }
                     else
                     {
-                        WriteScalarElementToStage(stage, p, sameNs, bytes);
+                        WriteScalarElementToStage(stage, p, sameNs, member);
                     }
                 }
                 else
@@ -638,10 +642,11 @@ internal static partial class ReflectionFastWrite
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
-            if (index < count && scalar == FastScalarKind.String)
+            if (index < count && scalar is FastScalarKind.String or FastScalarKind.Uri)
             {
                 object? nextItem = arr is not null ? arr.GetValue(index) : list![index];
-                if (nextItem is string largeStr && largeStr.Length > StreamingStringChunkChars)
+                string? largeStr = nextItem is string s ? s : (nextItem as Uri)?.OriginalString;
+                if (largeStr is not null && largeStr.Length > StreamingStringChunkChars)
                 {
                     if (indented) WriteLayoutToStage(stage, options, itemDepth);
                     await WriteLargeStringElementAsync(
@@ -655,10 +660,14 @@ internal static partial class ReflectionFastWrite
                     }
                 }
             }
-            else if (index < count && scalar == FastScalarKind.ByteArray)
+            else if (index < count && scalar is FastScalarKind.ByteArray or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte)
             {
                 object? nextItem = arr is not null ? arr.GetValue(index) : list![index];
-                if (nextItem is byte[] largeBytes && largeBytes.Length > StreamingBase64ChunkBytes)
+                ReadOnlyMemory<byte> largeBytes = nextItem is byte[] b ? b
+                    : nextItem is Memory<byte> m ? m
+                    : nextItem is ReadOnlyMemory<byte> rm ? rm
+                    : default;
+                if (largeBytes.Length > StreamingBase64ChunkBytes)
                 {
                     if (indented) WriteLayoutToStage(stage, options, itemDepth);
                     await WriteLargeBase64ElementAsync(
@@ -685,59 +694,56 @@ internal static partial class ReflectionFastWrite
         int basePos = stage.Pos;
         var sb = new FastUtf8Buffer(stage.RemainingSpan);
         int i = startIndex;
+        bool mayBeEmpty = ReflectionFastCommon.IsVariableLengthScalar(scalar);
         try
         {
             for (; i < count; i++)
             {
                 object? item = arr is not null ? arr.GetValue(i) : list![i];
-                if (scalar == FastScalarKind.String && item is string largeStr && largeStr.Length > StreamingStringChunkChars)
-                    break;
-                if (scalar == FastScalarKind.ByteArray && item is byte[] largeBytes && largeBytes.Length > StreamingBase64ChunkBytes)
-                    break;
+                if (scalar is FastScalarKind.String or FastScalarKind.Uri)
+                {
+                    string? strCheck = item is string sc ? sc : (item as Uri)?.OriginalString;
+                    if (strCheck is not null && strCheck.Length > StreamingStringChunkChars)
+                        break;
+                }
+                else if (scalar is FastScalarKind.ByteArray or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte)
+                {
+                    int byteLen = item is byte[] bc ? bc.Length
+                        : item is Memory<byte> mc ? mc.Length
+                        : item is ReadOnlyMemory<byte> rmc ? rmc.Length : 0;
+                    if (byteLen > StreamingBase64ChunkBytes)
+                        break;
+                }
 
                 if (indented) AppendLayout(ref sb, options, itemDepth);
                 if (item is null)
                 {
                     sb.WriteBytes(itemSameNs ? itemNilTag : itemNilWithNsTag);
                 }
-                else if (scalar == FastScalarKind.String)
-                {
-                    string s = (string)item;
-                    if (s.Length == 0)
-                    {
-                        if (itemSameNs) sb.WriteBytes(itemEmptyTag);
-                        else { sb.WriteBytes(itemOpenPrefix); sb.WriteBytes(itemNsDecl); sb.Write(" />"u8); }
-                    }
-                    else
-                    {
-                        if (itemSameNs) sb.WriteBytes(itemOpenTag);
-                        else { sb.WriteBytes(itemOpenPrefix); sb.WriteBytes(itemNsDecl); sb.WriteByte((byte)'>'); }
-                        FastXmlEscape.WriteValidatedText(ref sb, s.AsSpan());
-                        sb.WriteBytes(itemCloseTag);
-                    }
-                }
-                else if (scalar == FastScalarKind.ByteArray)
-                {
-                    byte[] b = (byte[])item;
-                    if (b.Length == 0)
-                    {
-                        if (itemSameNs) sb.WriteBytes(itemEmptyTag);
-                        else { sb.WriteBytes(itemOpenPrefix); sb.WriteBytes(itemNsDecl); sb.Write(" />"u8); }
-                    }
-                    else
-                    {
-                        if (itemSameNs) sb.WriteBytes(itemOpenTag);
-                        else { sb.WriteBytes(itemOpenPrefix); sb.WriteBytes(itemNsDecl); sb.WriteByte((byte)'>'); }
-                        sb.WriteBase64(b);
-                        sb.WriteBytes(itemCloseTag);
-                    }
-                }
-                else
+                else if (!mayBeEmpty)
                 {
                     if (itemSameNs) sb.WriteBytes(itemOpenTag);
                     else { sb.WriteBytes(itemOpenPrefix); sb.WriteBytes(itemNsDecl); sb.WriteByte((byte)'>'); }
                     WriteScalarValue(scalar, item, ref sb);
                     sb.WriteBytes(itemCloseTag);
+                }
+                else
+                {
+                    int before = sb.Length;
+                    if (itemSameNs) sb.WriteBytes(itemOpenTag);
+                    else { sb.WriteBytes(itemOpenPrefix); sb.WriteBytes(itemNsDecl); sb.WriteByte((byte)'>'); }
+                    int bodyPos = sb.Length;
+                    WriteScalarValue(scalar, item, ref sb);
+                    if (sb.Length > bodyPos)
+                    {
+                        sb.WriteBytes(itemCloseTag);
+                    }
+                    else
+                    {
+                        sb.Length = before;
+                        if (itemSameNs) sb.WriteBytes(itemEmptyTag);
+                        else { sb.WriteBytes(itemOpenPrefix); sb.WriteBytes(itemNsDecl); sb.Write(" />"u8); }
+                    }
                 }
 
                 if (basePos + sb.Length >= threshold)
@@ -907,7 +913,11 @@ internal static partial class ReflectionFastWrite
         {
             object? val = stringElems[i].Getter(instance);
             if ((val is string s && s.Length > StreamingStringChunkChars) ||
-                (val is byte[] b && b.Length > StreamingBase64ChunkBytes))
+                (val is Uri u && u.OriginalString.Length > StreamingStringChunkChars) ||
+                (val is byte[] b && b.Length > StreamingBase64ChunkBytes) ||
+                (val is Memory<byte> m && m.Length > StreamingBase64ChunkBytes) ||
+                (val is ReadOnlyMemory<byte> rm && rm.Length > StreamingBase64ChunkBytes) ||
+                (val is XmlHexBinary hx && hx.Bytes.Length > StreamingBase64ChunkBytes))
                 return true;
         }
         return false;
@@ -915,7 +925,7 @@ internal static partial class ReflectionFastWrite
 
     private static async ValueTask WriteLargeBase64ElementAsync(
         StreamingStage stage, byte[] openTag, byte[] openPrefix, byte[] nsDecl, byte[] closeTag,
-        bool sameNs, byte[] bytes, CancellationToken cancellationToken)
+        bool sameNs, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
     {
         if (sameNs)
         {
@@ -934,7 +944,7 @@ internal static partial class ReflectionFastWrite
             if (stage.Sink.IsCompleted) return;
             cancellationToken.ThrowIfCancellationRequested();
             int chunkCount = Math.Min(StreamingBase64ChunkBytes, bytes.Length - offset);
-            WriteBase64ChunkToStage(stage, bytes.AsSpan(offset, chunkCount));
+            WriteBase64ChunkToStage(stage, bytes.Span.Slice(offset, chunkCount));
             offset += chunkCount;
             if (stage.ShouldFlush)
             {
@@ -942,6 +952,7 @@ internal static partial class ReflectionFastWrite
                 if (stage.Sink.IsCompleted) return;
             }
         }
+        GC.KeepAlive(bytes);
         stage.WriteBytes(closeTag);
     }
 
@@ -1048,9 +1059,16 @@ internal static partial class ReflectionFastWrite
         var sb = new FastUtf8Buffer(stage.RemainingSpan);
         try
         {
-            WriteOpenTag(ref sb, p, sameNs);
-            WriteScalarValue(p.Scalar, member, ref sb);
-            sb.WriteBytes(p.CloseTag);
+            if (!ReflectionFastCommon.IsVariableLengthScalar(p.Scalar))
+            {
+                WriteOpenTag(ref sb, p, sameNs);
+                WriteScalarValue(p.Scalar, member, ref sb);
+                sb.WriteBytes(p.CloseTag);
+            }
+            else
+            {
+                WriteScalarElementInterpreted(p, sameNs, member, ref sb);
+            }
             stage.CommitFrom(ref sb);
         }
         finally

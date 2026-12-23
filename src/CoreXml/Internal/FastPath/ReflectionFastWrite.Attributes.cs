@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using CoreXml.Internal.Platform;
 using CoreXml.Serialization.Metadata;
 
 namespace CoreXml.Internal;
@@ -13,7 +14,7 @@ internal static partial class ReflectionFastWrite
     // bind the same accessor once, so repeated primitive wrappers need no boxes.
     [RequiresDynamicCode("Binds a closed getter for a known non-nullable value type.")]
     [RequiresUnreferencedCode("Reads the direct property getter from XML metadata.")]
-    private static AttributeWriter? TryCreateAttributeWriter(Type owner, XmlPropertyInfo member, PropertyInfo? autoProperty)
+    private static AttributeWriter? TryCreateAttributeWriter(Type owner, XmlPropertyInfo member, PropertyInfo? autoProperty, bool useDataContractEnums)
     {
         MethodInfo? getter = autoProperty?.GetMethod;
         if (member.ClrProperty is null)
@@ -37,18 +38,28 @@ internal static partial class ReflectionFastWrite
         var bind = typeof(ReflectionFastWrite)
             .GetMethod(nameof(BindAttributeWriter), BindingFlags.Static | BindingFlags.NonPublic)!
             .MakeGenericMethod(declaring, member.PropertyType)
-            .CreateDelegate<Func<MethodInfo, AttributeWriter>>();
-        return bind(getter);
+            .CreateDelegate<Func<MethodInfo, bool, AttributeWriter>>();
+        return bind(getter, useDataContractEnums);
     }
 
-    private static AttributeWriter BindAttributeWriter<TOwner, T>(MethodInfo method)
+    private static AttributeWriter BindAttributeWriter<TOwner, T>(MethodInfo method, bool useDataContractEnums)
         where TOwner : class where T : struct
     {
         var read = method.CreateDelegate<Func<TOwner, T>>();
         return (object instance, byte[] prefix, ref FastUtf8Buffer output, bool ignoreDefault) =>
         {
             T value = read((TOwner)instance);
-            if (ignoreDefault && EqualityComparer<T>.Default.Equals(value, default)) return;
+            if (ignoreDefault)
+            {
+                bool isDef = typeof(T).IsEnum && useDataContractEnums
+                    ? DataContractFastEnum.IsDefault(value)
+                    : typeof(T) == typeof(Half)
+                        ? (Half)(object)value == default(Half)
+                        : NumericCompat.IsExtendedNumeric(typeof(T))
+                            ? NumericCompat.IsDefaultValue(value)
+                            : EqualityComparer<T>.Default.Equals(value, default);
+                if (isDef) return;
+            }
 
             output.WriteBytes(prefix);
             // T is a closed value type here. The JIT folds the type checks and
@@ -69,8 +80,26 @@ internal static partial class ReflectionFastWrite
             else if (typeof(T) == typeof(DateTime)) output.WriteFormat((DateTime)(object)value);
             else if (typeof(T) == typeof(DateTimeOffset)) output.WriteFormat((DateTimeOffset)(object)value);
             else if (typeof(T) == typeof(TimeSpan)) output.WriteFormat((TimeSpan)(object)value);
-            else if (typeof(T).IsEnum) Scalar.WriteFastEnumUtf8(ref output, value);
-            else throw new InvalidOperationException("Unsupported XML attribute scalar.");
+            else if (typeof(T) == typeof(char)) output.WriteFormat((char)(object)value);
+            else if (typeof(T) == typeof(Half)) output.WriteFormat((Half)(object)value);
+            else if (typeof(T) == typeof(Int128)) output.WriteFormat((Int128)(object)value);
+            else if (typeof(T) == typeof(UInt128)) output.WriteFormat((UInt128)(object)value);
+            else if (typeof(T) == typeof(DateOnly)) output.WriteFormat((DateOnly)(object)value);
+            else if (typeof(T) == typeof(TimeOnly)) output.WriteFormat((TimeOnly)(object)value);
+            else if (typeof(T) == typeof(XmlHexBinary)) output.WriteHex(((XmlHexBinary)(object)value).Bytes);
+            else if (typeof(T) == typeof(Memory<byte>)) output.WriteBase64((ReadOnlyMemory<byte>)(Memory<byte>)(object)value);
+            else if (typeof(T) == typeof(ReadOnlyMemory<byte>)) output.WriteBase64((ReadOnlyMemory<byte>)(object)value);
+            else if (typeof(T).IsEnum)
+            {
+                if (useDataContractEnums)
+                    DataContractFastEnum.WriteUtf8(ref output, value, isAttribute: true);
+                else
+                    Scalar.WriteAllEnumUtf8(ref output, value, isAttribute: true);
+            }
+            else if (!NumericCompat.TryWriteUtf8(ref output, value))
+            {
+                throw new InvalidOperationException("Unsupported XML attribute scalar.");
+            }
             output.WriteByte((byte)'"');
         };
     }
