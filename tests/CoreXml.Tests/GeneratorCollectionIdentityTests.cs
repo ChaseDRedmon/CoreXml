@@ -3945,7 +3945,7 @@ public class GeneratorCollectionIdentityTests
         Generate(Payload + model + "namespace System.Collections.Generic { public class List<T> {} }", true);
         var unusedList = Foreign("namespace System.Collections.Generic { public class List<T> {} }", "UnusedList");
         Generate(Payload + model, true, References.Append(unusedList.Reference));
-        Generate("public class Generic<T> { public global::System.Collections.ObjectModel.ObservableCollection<T> Value {get;set;} = null!; }", false, root: "Generic<int>");
+        Generate("public class Generic<T> { public global::System.Collections.ObjectModel.ObservableCollection<T> Value {get;set;} = null!; }", true, root: "Generic<int>");
         Generate("public class CustomList : global::System.Collections.Generic.List<int> {} public class Model { public CustomList Value {get;set;} = null!; }", false);
         Generate("", false, root: "global::System.Collections.ObjectModel.ObservableCollection<int>");
 
@@ -4080,7 +4080,7 @@ public class GeneratorCollectionIdentityTests
         foreach (string type in new[] { "global::System.Collections.ObjectModel.ReadOnlyCollection<int>", "global::System.Collections.ObjectModel.ReadOnlyObservableCollection<int>" })
             Generate("public class Model { public " + type + " Value {get;set;} = null!; }", false);
         Generate("", false, root: "global::System.Collections.Generic.SortedSet<int>");
-        Generate("public class Model<T> {}", false, root: "Model<int>");
+        Generate("public class Model<T> {}", true, root: "Model<int>");
 
         static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, string root = "Model")
         {

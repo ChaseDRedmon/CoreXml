@@ -1084,12 +1084,12 @@ public sealed partial class XmlSerializerGenerator
             for (int i = 0; i < attrProps.Length; i++)
             {
                 var ap = attrProps[i];
-                var force = IsNullableValueType(ap.Type) || (ap.Type.IsReferenceType && ap.Type.NullableAnnotation == NullableAnnotation.Annotated && !MemberNullable(ap, ap.Type, output: false)) ? "!" : "";
+                var force = IsNullableValueType(ap.Type) || ap.Type.IsReferenceType ? "!" : "";
                 pendingLookup[ap] = (string.Create(CultureInfo.InvariantCulture, $"p.A{i}{force}"), string.Create(CultureInfo.InvariantCulture, $"p.A{i}Seen"));
             }
             if (textMember is not null)
             {
-                var force = IsNullableValueType(textMember.Type) || (textMember.Type.IsReferenceType && textMember.Type.NullableAnnotation == NullableAnnotation.Annotated && !MemberNullable(textMember, textMember.Type, output: false)) ? "!" : "";
+                var force = IsNullableValueType(textMember.Type) || textMember.Type.IsReferenceType ? "!" : "";
                 pendingLookup[textMember] = ("p.B0" + force, null);
             }
             else
@@ -1097,7 +1097,7 @@ public sealed partial class XmlSerializerGenerator
                 for (int i = 0; i < elemProps.Length; i++)
                 {
                     var ep = elemProps[i];
-                    var force = IsNullableValueType(ep.Type) || (ep.Type.IsReferenceType && ep.Type.NullableAnnotation == NullableAnnotation.Annotated && !MemberNullable(ep, ep.Type, output: false)) ? "!" : "";
+                    var force = IsNullableValueType(ep.Type) || ep.Type.IsReferenceType ? "!" : "";
                     pendingLookup[ep] = (string.Create(CultureInfo.InvariantCulture, $"p.B{i}{force}"), string.Create(CultureInfo.InvariantCulture, $"p.B{i}Seen"));
                 }
             }
@@ -1177,7 +1177,7 @@ public sealed partial class XmlSerializerGenerator
             var p = attrProps[i];
             if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(p))
                 continue;
-            var force = IsNullableValueType(p.Type) || (p.Type.IsReferenceType && p.Type.NullableAnnotation == NullableAnnotation.Annotated && !MemberNullable(p, p.Type, output: false)) ? "!" : "";
+            var force = IsNullableValueType(p.Type) || p.Type.IsReferenceType ? "!" : "";
             string assign = FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"p.A{i}{force}"));
             b.Append("    if (p.A").Append(i).Append("Seen) ").Append(assign);
             b.AppendLine();
@@ -1186,7 +1186,7 @@ public sealed partial class XmlSerializerGenerator
         {
             if (handledByCtorOrInit is null || !handledByCtorOrInit.Contains(textMember))
             {
-                var force = IsNullableValueType(textMember.Type) || (textMember.Type.IsReferenceType && textMember.Type.NullableAnnotation == NullableAnnotation.Annotated && !MemberNullable(textMember, textMember.Type, output: false)) ? "!" : "";
+                var force = IsNullableValueType(textMember.Type) || textMember.Type.IsReferenceType ? "!" : "";
                 b.Append("    ").Append(FormatFastMaterializeAssign(model, textMember, modelIndex, plan, metaProps, "p.B0" + force));
                 b.AppendLine();
             }
@@ -1247,7 +1247,7 @@ public sealed partial class XmlSerializerGenerator
         var t = UnwrapNullable(coreAssembly, p.Type);
         if ((t is INamedTypeSymbol named && IsReadSupportedScalarOrEnum(coreAssembly, named)) || IsByteArray(t))
         {
-            var force = IsNullableValueType(p.Type) || (p.Type.IsReferenceType && p.Type.NullableAnnotation == NullableAnnotation.Annotated && !MemberNullable(p, p.Type, output: false)) ? "!" : "";
+            var force = IsNullableValueType(p.Type) || p.Type.IsReferenceType ? "!" : "";
             string assign = FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"p.B{i}{force}"));
             b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assign);
             b.AppendLine();
@@ -1374,7 +1374,7 @@ public sealed partial class XmlSerializerGenerator
         else
         {
             if (isList)
-                b.Append("    if (p.B").Append(i).Append("Seen) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"p.B{i}")));
+                b.Append("    if (p.B").Append(i).Append("Seen) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"p.B{i}!")));
             else
                 b.Append("    if (p.B").Append(i).Append("Seen) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"p.B{i} is null ? null! : p.B{i}.ToArray()")));
             b.AppendLine();
