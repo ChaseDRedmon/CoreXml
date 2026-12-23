@@ -464,9 +464,25 @@ internal sealed class CollectionShape
             FastXmlEscape.WriteValidatedAttribute(ref sb, key);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsKnownGenuineBclGenericDictionary(Type runtimeType)
+    {
+        if (!runtimeType.IsGenericType)
+            return false;
+        Type def = runtimeType.GetGenericTypeDefinition();
+        return def == typeof(Dictionary<,>) ||
+               def == typeof(SortedDictionary<,>) ||
+               def == typeof(SortedList<,>) ||
+               def == typeof(ConcurrentDictionary<,>) ||
+               def == typeof(ImmutableDictionary<,>) ||
+               def == typeof(ImmutableSortedDictionary<,>);
+    }
+
     private static bool WriteRawStringStringDictionary(CoreUtf8XmlWriter writer, object value, out bool wroteChild)
     {
         wroteChild = false;
+        if (!IsKnownGenuineBclGenericDictionary(value.GetType()))
+            return false;
         Span<byte> init = stackalloc byte[512];
         var sb = new FastUtf8Buffer(init);
         try
@@ -530,6 +546,8 @@ internal sealed class CollectionShape
     private static bool WriteRawStringByteArrayDictionary(CoreUtf8XmlWriter writer, object value, out bool wroteChild)
     {
         wroteChild = false;
+        if (!IsKnownGenuineBclGenericDictionary(value.GetType()))
+            return false;
         Span<byte> init = stackalloc byte[512];
         var sb = new FastUtf8Buffer(init);
         try
@@ -591,6 +609,8 @@ internal sealed class CollectionShape
         where TValue : struct
     {
         wroteChild = false;
+        if (!IsKnownGenuineBclGenericDictionary(value.GetType()))
+            return false;
         Span<byte> init = stackalloc byte[512];
         var sb = new FastUtf8Buffer(init);
         try
@@ -638,6 +658,8 @@ internal sealed class CollectionShape
         where TValue : struct
     {
         wroteChild = false;
+        if (!IsKnownGenuineBclGenericDictionary(value.GetType()))
+            return false;
         Span<byte> init = stackalloc byte[512];
         var sb = new FastUtf8Buffer(init);
         try

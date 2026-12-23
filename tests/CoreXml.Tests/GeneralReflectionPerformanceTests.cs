@@ -436,6 +436,40 @@ public sealed class GeneralReflectionPerformanceTests
         };
         string camelXml = XmlSerializer.Serialize(dto, camelPolicyOptions);
         Assert.Contains("<Entry key=\"firstName\"><Value>10</Value></Entry>", camelXml, StringComparison.Ordinal);
+
+        // Custom user dictionary implementations implementing non-generic IDictionary must fall back to the
+        // non-generic IDictionary enumerator bridge rather than calling IEnumerable<KeyValuePair<string, int>>.
+        IReadOnlyDictionary<string, int> bridgeDict = new CustomIDictionaryBridge();
+        string bridgeXml = XmlSerializer.Serialize(bridgeDict);
+        Assert.Contains("<Entry key=\"bridged\"><Value>42</Value></Entry>", bridgeXml, StringComparison.Ordinal);
+    }
+
+    private sealed class CustomIDictionaryBridge : IReadOnlyDictionary<string, int>, System.Collections.IDictionary
+    {
+        public int this[string key] => throw new NotSupportedException();
+        public IEnumerable<string> Keys => throw new NotSupportedException();
+        public IEnumerable<int> Values => throw new NotSupportedException();
+        public int Count => 1;
+        public bool ContainsKey(string key) => throw new NotSupportedException();
+        public bool TryGetValue(string key, out int value) => throw new NotSupportedException();
+        public IEnumerator<KeyValuePair<string, int>> GetEnumerator() =>
+            throw new InvalidOperationException("Generic GetEnumerator must not be called when IDictionary is implemented.");
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        object? System.Collections.IDictionary.this[object key] { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        System.Collections.ICollection System.Collections.IDictionary.Keys => throw new NotSupportedException();
+        System.Collections.ICollection System.Collections.IDictionary.Values => throw new NotSupportedException();
+        bool System.Collections.IDictionary.IsReadOnly => true;
+        bool System.Collections.IDictionary.IsFixedSize => true;
+        bool System.Collections.ICollection.IsSynchronized => false;
+        object System.Collections.ICollection.SyncRoot => this;
+        void System.Collections.ICollection.CopyTo(Array array, int index) => throw new NotSupportedException();
+        bool System.Collections.IDictionary.Contains(object key) => throw new NotSupportedException();
+        void System.Collections.IDictionary.Add(object key, object? value) => throw new NotSupportedException();
+        void System.Collections.IDictionary.Clear() => throw new NotSupportedException();
+        void System.Collections.IDictionary.Remove(object key) => throw new NotSupportedException();
+        System.Collections.IDictionaryEnumerator System.Collections.IDictionary.GetEnumerator() =>
+            new System.Collections.Hashtable { ["bridged"] = 42 }.GetEnumerator();
     }
 
     private sealed class DummyUnmatchedConverter : XmlConverter<Uri>
