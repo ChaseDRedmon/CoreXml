@@ -495,7 +495,7 @@ internal static partial class ReflectionFastWrite
 
     private static void WriteStringArrayElementHelper(ref FastUtf8Buffer sb, string?[]? array, FastWriteProp p, string parentNs, bool ignoreNull)
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (array is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -506,12 +506,12 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteStringItemsSpan(ref sb, array.AsSpan(), p, sameNs);
+        WriteStringItemsSpan(ref sb, array.AsSpan(), p, parentNs, sameNs);
     }
 
     private static void WriteStringListElementHelper(ref FastUtf8Buffer sb, List<string?>? list, FastWriteProp p, string parentNs, bool ignoreNull)
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (list is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -528,12 +528,12 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteStringItemsSpan(ref sb, span, p, sameNs);
+        WriteStringItemsSpan(ref sb, span, p, parentNs, sameNs);
     }
 
     private static void WriteByteArrayArrayElementHelper(ref FastUtf8Buffer sb, byte[]?[]? array, FastWriteProp p, string parentNs, bool ignoreNull)
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (array is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -544,12 +544,12 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteByteArrayItemsSpan(ref sb, array.AsSpan(), p, sameNs);
+        WriteByteArrayItemsSpan(ref sb, array.AsSpan(), p, parentNs, sameNs);
     }
 
     private static void WriteByteArrayListElementHelper(ref FastUtf8Buffer sb, List<byte[]?>? list, FastWriteProp p, string parentNs, bool ignoreNull)
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (list is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -566,13 +566,14 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteByteArrayItemsSpan(ref sb, span, p, sameNs);
+        WriteByteArrayItemsSpan(ref sb, span, p, parentNs, sameNs);
     }
 
-    private static void WriteByteArrayItemsSpan(ref FastUtf8Buffer sb, ReadOnlySpan<byte[]?> span, FastWriteProp p, bool sameNs)
+    private static void WriteByteArrayItemsSpan(ref FastUtf8Buffer sb, ReadOnlySpan<byte[]?> span, FastWriteProp p, string parentNs, bool sameNs)
     {
         if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-        bool itemSameNs = p.IsUnwrapped ? sameNs : string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
         byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
         byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
         byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
@@ -595,7 +596,7 @@ internal static partial class ReflectionFastWrite
     private static void WriteScalarArrayElementHelper<T>(ref FastUtf8Buffer sb, T[]? array, FastWriteProp p, string parentNs, bool ignoreNull)
         where T : struct
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (array is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -606,13 +607,13 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteScalarItemsSpan<T>(ref sb, array.AsSpan(), p, sameNs);
+        WriteScalarItemsSpan<T>(ref sb, array.AsSpan(), p, parentNs, sameNs);
     }
 
     private static void WriteScalarListElementHelper<T>(ref FastUtf8Buffer sb, List<T>? list, FastWriteProp p, string parentNs, bool ignoreNull)
         where T : struct
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (list is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -629,14 +630,15 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteScalarItemsSpan(ref sb, span, p, sameNs);
+        WriteScalarItemsSpan(ref sb, span, p, parentNs, sameNs);
     }
 
-    private static void WriteScalarItemsSpan<T>(ref FastUtf8Buffer sb, ReadOnlySpan<T> span, FastWriteProp p, bool sameNs)
+    private static void WriteScalarItemsSpan<T>(ref FastUtf8Buffer sb, ReadOnlySpan<T> span, FastWriteProp p, string parentNs, bool sameNs)
         where T : struct
     {
         if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-        bool itemSameNs = p.IsUnwrapped ? sameNs : string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
         byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
         byte[] itemClose = p.ItemCloseTag;
         for (int i = 0; i < span.Length; i++)
@@ -651,7 +653,7 @@ internal static partial class ReflectionFastWrite
     private static void WriteNullableScalarArrayElementHelper<T>(ref FastUtf8Buffer sb, T?[]? array, FastWriteProp p, string parentNs, bool ignoreNull)
         where T : struct
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (array is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -662,13 +664,13 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteNullableScalarItemsSpan<T>(ref sb, array.AsSpan(), p, sameNs);
+        WriteNullableScalarItemsSpan<T>(ref sb, array.AsSpan(), p, parentNs, sameNs);
     }
 
     private static void WriteNullableScalarListElementHelper<T>(ref FastUtf8Buffer sb, List<T?>? list, FastWriteProp p, string parentNs, bool ignoreNull)
         where T : struct
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (list is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -685,14 +687,15 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteNullableScalarItemsSpan(ref sb, span, p, sameNs);
+        WriteNullableScalarItemsSpan(ref sb, span, p, parentNs, sameNs);
     }
 
-    private static void WriteNullableScalarItemsSpan<T>(ref FastUtf8Buffer sb, ReadOnlySpan<T?> span, FastWriteProp p, bool sameNs)
+    private static void WriteNullableScalarItemsSpan<T>(ref FastUtf8Buffer sb, ReadOnlySpan<T?> span, FastWriteProp p, string parentNs, bool sameNs)
         where T : struct
     {
         if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-        bool itemSameNs = p.IsUnwrapped ? sameNs : string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
         byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
         byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
         byte[] itemClose = p.ItemCloseTag;
@@ -736,10 +739,11 @@ internal static partial class ReflectionFastWrite
         else if (typeof(T).IsEnum) Scalar.WriteFastEnumUtf8(ref sb, value);
     }
 
-    private static void WriteStringItemsSpan(ref FastUtf8Buffer sb, ReadOnlySpan<string?> span, FastWriteProp p, bool sameNs)
+    private static void WriteStringItemsSpan(ref FastUtf8Buffer sb, ReadOnlySpan<string?> span, FastWriteProp p, string parentNs, bool sameNs)
     {
         if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-        bool itemSameNs = p.IsUnwrapped ? sameNs : string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
         byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
         byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
         byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
@@ -762,15 +766,15 @@ internal static partial class ReflectionFastWrite
     private static void WriteNestedElementHelper(ref FastUtf8Buffer sb, object? value, FastWriteProp p,
         FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault)
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (value is null)
         {
             if (!ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
             return;
         }
-        string childNs = p.NamespaceUri;
+        string childDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
         CompiledBodyWriter? childCompiled = childPlan.CompiledBody;
-        bool useCompiled = childCompiled is not null && string.Equals(childNs, childPlan.RootNamespace, StringComparison.Ordinal);
+        bool useCompiled = childCompiled is not null && string.Equals(childDefaultNs, childPlan.BodyDefaultNamespace, StringComparison.Ordinal);
         if (childPlan.HasAttributes)
         {
             if (value.GetType() != childPlan.Type) ThrowPolymorphism();
@@ -785,9 +789,9 @@ internal static partial class ReflectionFastWrite
             int tagEnd = sb.Length;
             sb.WriteByte((byte)'>');
             if (useCompiled)
-                childCompiled!(childPlan, value, ref sb, childNs, ignoreNull, ignoreDefault);
+                childCompiled!(childPlan, value, ref sb, childDefaultNs, ignoreNull, ignoreDefault);
             else
-                WriteBodyInterpreted(childPlan, value, ref sb, childNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
+                WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
             if (sb.Length > tagEnd + 1) sb.WriteBytes(p.CloseTag);
             else { sb.Length = tagEnd; sb.Write(" />"u8); }
             return;
@@ -796,11 +800,11 @@ internal static partial class ReflectionFastWrite
         int bodyStart = sb.Length;
         if (useCompiled)
         {
-            childCompiled!(childPlan, value, ref sb, childNs, ignoreNull, ignoreDefault);
+            childCompiled!(childPlan, value, ref sb, childDefaultNs, ignoreNull, ignoreDefault);
         }
         else
         {
-            WriteBodyInterpreted(childPlan, value, ref sb, childNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
+            WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
         }
         if (sb.Length > bodyStart) sb.WriteBytes(p.CloseTag);
         else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
@@ -809,7 +813,7 @@ internal static partial class ReflectionFastWrite
     private static void WriteNestedListElementHelper<TItem>(ref FastUtf8Buffer sb, List<TItem>? list, FastWriteProp p,
         FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault) where TItem : class
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (list is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -826,13 +830,13 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteNestedItemsSpan(ref sb, span, p, childPlan, sameNs, ignoreNull, ignoreDefault);
+        WriteNestedItemsSpan(ref sb, span, p, childPlan, parentNs, sameNs, ignoreNull, ignoreDefault);
     }
 
     private static void WriteNestedArrayElementHelper<TItem>(ref FastUtf8Buffer sb, TItem?[]? array, FastWriteProp p,
         FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault) where TItem : class
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (array is null)
         {
             if (!p.IsUnwrapped && !ignoreNull) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
@@ -843,21 +847,22 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteNestedItemsSpan(ref sb, array.AsSpan(), p, childPlan, sameNs, ignoreNull, ignoreDefault);
+        WriteNestedItemsSpan(ref sb, array.AsSpan(), p, childPlan, parentNs, sameNs, ignoreNull, ignoreDefault);
     }
 
     private static void WriteNestedItemsSpan<TItem>(ref FastUtf8Buffer sb, ReadOnlySpan<TItem?> span, FastWriteProp p,
-        FastWritePlan childPlan, bool sameNs, bool ignoreNull, bool ignoreDefault) where TItem : class
+        FastWritePlan childPlan, string parentNs, bool sameNs, bool ignoreNull, bool ignoreDefault) where TItem : class
     {
         if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-        bool itemSameNs = p.IsUnwrapped ? sameNs : string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
         byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
         byte[] itemOpenPrefix = p.ItemOpenPrefix;
         byte[] itemClose = p.ItemCloseTag;
         byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
-        string itemNs = p.ItemNamespace;
+        string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
         CompiledBodyWriter? childCompiled = childPlan.CompiledBody;
-        bool useCompiled = childCompiled is not null && string.Equals(itemNs, childPlan.RootNamespace, StringComparison.Ordinal);
+        bool useCompiled = childCompiled is not null && string.Equals(itemDefaultNs, childPlan.BodyDefaultNamespace, StringComparison.Ordinal);
 
         if (childPlan.HasAttributes)
         {
@@ -877,8 +882,8 @@ internal static partial class ReflectionFastWrite
                 }
                 int tagEnd = sb.Length;
                 sb.WriteByte((byte)'>');
-                if (useCompiled) childCompiled!(childPlan, item, ref sb, itemNs, ignoreNull, ignoreDefault);
-                else WriteBodyInterpreted(childPlan, item, ref sb, itemNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
+                if (useCompiled) childCompiled!(childPlan, item, ref sb, itemDefaultNs, ignoreNull, ignoreDefault);
+                else WriteBodyInterpreted(childPlan, item, ref sb, itemDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
                 if (sb.Length > tagEnd + 1) sb.WriteBytes(itemClose);
                 else { sb.Length = tagEnd; sb.Write(" />"u8); }
             }
@@ -891,7 +896,7 @@ internal static partial class ReflectionFastWrite
                 if (item is null) { sb.WriteBytes(itemNil); continue; }
                 sb.WriteBytes(itemOpen);
                 int bodyStart = sb.Length;
-                childCompiled!(childPlan, item, ref sb, itemNs, ignoreNull, ignoreDefault);
+                childCompiled!(childPlan, item, ref sb, itemDefaultNs, ignoreNull, ignoreDefault);
                 if (sb.Length > bodyStart) sb.WriteBytes(itemClose);
                 else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
             }
@@ -904,7 +909,7 @@ internal static partial class ReflectionFastWrite
                 if (item is null) { sb.WriteBytes(itemNil); continue; }
                 sb.WriteBytes(itemOpen);
                 int bodyStart = sb.Length;
-                WriteBodyInterpreted(childPlan, item, ref sb, itemNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
+                WriteBodyInterpreted(childPlan, item, ref sb, itemDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
                 if (sb.Length > bodyStart) sb.WriteBytes(itemClose);
                 else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
             }

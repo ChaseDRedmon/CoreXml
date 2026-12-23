@@ -169,7 +169,7 @@ internal static partial class ReflectionFastWrite
         plan = default;
         if (value is null ||
             value.GetType() != type ||
-            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: false, rejectNamespacePrefixes: false, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter))
+            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: false, rejectNamespacePrefixes: true, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter))
             return false;
 
         if (rootInfo is not null && (rootInfo.PolymorphicBase is not null || rootInfo.IsUnion || rootInfo.SerializeHandler is not null || rootInfo.Converter is not null))
@@ -238,16 +238,17 @@ internal static partial class ReflectionFastWrite
         using var stage = new StreamingStage(sink, options.DefaultBufferSize);
         if (plan.HasAttributes)
         {
-            WriteStartPrefixWithAttributesToStage(stage, plan, value, plan.RootOpenPrefix, plan.RootNsSuffix, includeNs: plan.RootNsSuffix.Length != 0, ignoreDefault);
+            WriteStartPrefixWithAttributesToStage(stage, plan, value, plan.RootOpenPrefix, plan.RootHoistedNsPrefix, plan.RootNsSuffix, includeNs: plan.RootNsSuffix.Length != 0, ignoreDefault);
         }
         else
         {
             stage.WriteBytes(plan.RootOpenPrefix);
+            if (plan.RootHoistedNsPrefix.Length != 0) stage.WriteBytes(plan.RootHoistedNsPrefix);
             if (plan.RootNsSuffix.Length != 0) stage.WriteBytes(plan.RootNsSuffix);
         }
 
         bool wrote = await WriteBodyStreamingAsync(
-            stage, plan, value, plan.RootNamespace, depth: 0, options, indented, ignoreNull, ignoreDefault, cancellationToken).ConfigureAwait(false);
+            stage, plan, value, plan.BodyDefaultNamespace, depth: 0, options, indented, ignoreNull, ignoreDefault, cancellationToken).ConfigureAwait(false);
         if (stage.Sink.IsCompleted) return;
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -343,7 +344,7 @@ internal static partial class ReflectionFastWrite
                 if (ignoreNull) continue;
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
-                stage.WriteBytes(string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal) ? p.NilTag : p.NilWithNsTag);
+                stage.WriteBytes(p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal) ? p.NilTag : p.NilWithNsTag);
                 if (stage.ShouldFlush)
                 {
                     await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
@@ -361,7 +362,7 @@ internal static partial class ReflectionFastWrite
                 if (ignoreDefault && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
-                bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
                 if (p.Scalar == FastScalarKind.String)
                 {
                     string str = (string)member;
@@ -419,15 +420,16 @@ internal static partial class ReflectionFastWrite
                     XmlThrowHelper.ThrowPolymorphismNotSupported();
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
-                bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                string childDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
                 if (CanWriteFlatSynchronously(child, member))
                 {
-                    WriteFlatNestedElementToStage(stage, child, member, p.OpenPrefix, p.NsDecl, p.CloseTag, p.NamespaceUri, sameNs, depth + 1, options, indented, ignoreNull, ignoreDefault);
+                    WriteFlatNestedElementToStage(stage, child, member, p.OpenPrefix, p.NsDecl, p.CloseTag, childDefaultNs, sameNs, depth + 1, options, indented, ignoreNull, ignoreDefault);
                 }
                 else
                 {
                     await WriteNestedElementStreamingAsync(
-                        stage, child, member, p.OpenPrefix, p.NsDecl, p.CloseTag, p.NamespaceUri, sameNs,
+                        stage, child, member, p.OpenPrefix, p.NsDecl, p.CloseTag, childDefaultNs, sameNs,
                         depth + 1, options, indented, ignoreNull, ignoreDefault, cancellationToken).ConfigureAwait(false);
                     if (stage.Sink.IsCompleted) return wrote;
                 }
@@ -477,7 +479,7 @@ internal static partial class ReflectionFastWrite
     {
         if (child.HasAttributes)
         {
-            WriteStartPrefixWithAttributesToStage(stage, child, member, openPrefix, nsDecl, includeNs: !sameNs, ignoreDefault);
+            WriteStartPrefixWithAttributesToStage(stage, child, member, openPrefix, [], nsDecl, includeNs: !sameNs, ignoreDefault);
         }
         else
         {
@@ -504,8 +506,10 @@ internal static partial class ReflectionFastWrite
         int depth, XmlSerializerOptions options, bool indented, bool ignoreNull, bool ignoreDefault,
         CancellationToken cancellationToken)
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-        bool itemSameNs = p.IsUnwrapped ? sameNs : string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
 
         bool isArray = p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray;
         int count = isArray ? ((Array)collectionObj).Length : ((IList)collectionObj).Count;
@@ -518,7 +522,7 @@ internal static partial class ReflectionFastWrite
         }
 
         WriteCollectionStart(stage, p, sameNs, depth, options, indented);
-        await WriteCollectionItemsAsync(stage, p, isArray, collectionObj, count, itemSameNs, depth,
+        await WriteCollectionItemsAsync(stage, p, isArray, collectionObj, count, itemSameNs, itemDefaultNs, depth,
             options, indented, ignoreNull, ignoreDefault, cancellationToken).ConfigureAwait(false);
 
         if (stage.Sink.IsCompleted) return;
@@ -550,7 +554,7 @@ internal static partial class ReflectionFastWrite
 
     private static ValueTask WriteCollectionItemsAsync(
         StreamingStage stage, FastWriteProp p, bool isArray, object collectionObj, int count,
-        bool itemSameNs, int depth, XmlSerializerOptions options, bool indented, bool ignoreNull, bool ignoreDefault,
+        bool itemSameNs, string itemDefaultNs, int depth, XmlSerializerOptions options, bool indented, bool ignoreNull, bool ignoreDefault,
         CancellationToken cancellationToken)
     {
         int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
@@ -567,7 +571,7 @@ internal static partial class ReflectionFastWrite
             stage, isArray, collectionObj, count, p.ChildPlan!,
             p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag,
             p.ItemNilTag, p.ItemNilWithNsTag,
-            p.ItemNamespace, itemSameNs, itemDepth, options, indented, ignoreNull, ignoreDefault, cancellationToken);
+            itemDefaultNs, itemSameNs, itemDepth, options, indented, ignoreNull, ignoreDefault, cancellationToken);
     }
 
     private static async ValueTask<bool> WriteDerivedListStreamingAsync(
@@ -575,8 +579,10 @@ internal static partial class ReflectionFastWrite
         XmlSerializerOptions options, bool indented, bool ignoreNull, bool ignoreDefault, bool wrote,
         CancellationToken cancellationToken)
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-        bool itemSameNs = p.IsUnwrapped ? sameNs : string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
         Type itemType = p.MemberType.GetGenericArguments()[0];
         // One slot lets the normal item writers handle chunking and backpressure.
         // Never enumerate ahead of the current item or retry a side-effecting source.
@@ -592,7 +598,7 @@ internal static partial class ReflectionFastWrite
                 slot = new object?[1];
             }
             slot[0] = item;
-            await WriteCollectionItemsAsync(stage, p, true, slot, 1, itemSameNs, depth,
+            await WriteCollectionItemsAsync(stage, p, true, slot, 1, itemSameNs, itemDefaultNs, depth,
                 options, indented, ignoreNull, ignoreDefault, cancellationToken).ConfigureAwait(false);
             if (stage.Sink.IsCompleted) return wrote;
         }
@@ -1004,12 +1010,13 @@ internal static partial class ReflectionFastWrite
 
     private static void WriteStartPrefixWithAttributesToStage(
         StreamingStage stage, FastWritePlan plan, object instance,
-        byte[] openPrefix, byte[] nsDecl, bool includeNs, bool ignoreDefault)
+        byte[] openPrefix, byte[] hoistedNsPrefix, byte[] nsDecl, bool includeNs, bool ignoreDefault)
     {
         var sb = new FastUtf8Buffer(stage.RemainingSpan);
         try
         {
             sb.WriteBytes(openPrefix);
+            if (hoistedNsPrefix.Length != 0) sb.WriteBytes(hoistedNsPrefix);
             WriteAttributes(plan, instance, ref sb, ignoreDefault);
             if (includeNs) sb.WriteBytes(nsDecl);
             stage.CommitFrom(ref sb);
