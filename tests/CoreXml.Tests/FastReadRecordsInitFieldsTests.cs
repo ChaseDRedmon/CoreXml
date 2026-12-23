@@ -128,6 +128,17 @@ public sealed class FastReadDepthChild2
     public int Level { get; set; }
 }
 
+public sealed class FastReadAliasedUnboundDto
+{
+    public int Id { get; }
+    public int Shared { get; set; }
+
+    public FastReadAliasedUnboundDto(int id)
+    {
+        Id = id;
+    }
+}
+
 public class FastReadVirtualSetterBase
 {
     public virtual int Value { get; set; }
@@ -366,7 +377,7 @@ public sealed class FastReadRecordsInitFieldsTests
         maxDepth128.MakeReadOnly();
 
         byte[] depth2Xml = "<FastReadDepthNode><Level>1</Level><Child /></FastReadDepthNode>"u8.ToArray();
-        byte[] depth3Xml = "<FastReadDepthNode><Level>1</Level><Child><Level>2</Level></Child></FastReadDepthNode>"u8.ToArray();
+        byte[] depth3Xml = "<FastReadDepthNode><Level>1</Level><Child><Level>2</Level><Child><Level>3</Level></Child></Child></FastReadDepthNode>"u8.ToArray();
 
         for (int iter = 0; iter < 4; iter++)
         {
@@ -374,9 +385,14 @@ public sealed class FastReadRecordsInitFieldsTests
             Assert.True(ReflectionFastRead.TryDeserializeSpan(depth2Xml, typeof(FastReadDepthNode), maxDepth2, rootInfo: null, out object? ok2));
             Assert.Equal(1, Assert.IsType<FastReadDepthNode>(ok2).Level);
 
-            // Depth 3 declines FastRead under MaxDepth = 2 and throws XmlProcessingException on Deserialize.
+            // Depth > 2 declines FastRead under MaxDepth = 2 and throws XmlProcessingException on Deserialize(ReadOnlySpan<byte>).
             Assert.False(ReflectionFastRead.TryDeserializeSpan(depth3Xml, typeof(FastReadDepthNode), maxDepth2, rootInfo: null, out _));
             Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FastReadDepthNode>(depth3Xml, maxDepth2));
+
+            // Caller-owned CoreXmlReader configured with MaxDepth = 64 remains the sole depth authority even when Deserialize options specify MaxDepth = 2.
+            using CoreXmlReader reader64 = new XmlSerializerOptions { MaxDepth = 64 }.CreateReader(new StringReader(Encoding.UTF8.GetString(depth3Xml)));
+            FastReadDepthNode fromReader = XmlSerializer.Deserialize<FastReadDepthNode>(reader64, maxDepth2)!;
+            Assert.Equal(3, fromReader.Child?.Child?.Level);
 
             // Deep unknown subtree of depth 70 succeeds on FastRead under MaxDepth = 128!
             var sb = new StringBuilder("<FastReadDepthNode><Level>7</Level>");
@@ -388,6 +404,38 @@ public sealed class FastReadRecordsInitFieldsTests
 
             Assert.True(ReflectionFastRead.TryDeserializeSpan(deep72Xml, typeof(FastReadDepthNode), maxDepth128, rootInfo: null, out object? ok128));
             Assert.Equal(7, Assert.IsType<FastReadDepthNode>(ok128).Level);
+        }
+    }
+
+    [Fact]
+    public void ParameterizedManualMetadata_WithAliasedUnboundTarget_PreservesXmlEncounterOrder()
+    {
+        var idProp = new XmlPropertyInfo("Id", typeof(int), static o => ((FastReadAliasedUnboundDto)o).Id, null);
+        var firstProp = new XmlPropertyInfo("First", typeof(int), static o => ((FastReadAliasedUnboundDto)o).Shared, static (o, v) => ((FastReadAliasedUnboundDto)o).Shared = (int)v!);
+        var secondProp = new XmlPropertyInfo("Second", typeof(int), static o => ((FastReadAliasedUnboundDto)o).Shared, static (o, v) => ((FastReadAliasedUnboundDto)o).Shared = (int)v!);
+        var info = new XmlTypeInfo<FastReadAliasedUnboundDto>(
+            "FastReadAliasedUnboundDto",
+            createObject: null,
+            properties: [idProp, firstProp, secondProp],
+            namespaceUri: "",
+            onSerializing: null,
+            onSerialized: null,
+            onDeserializing: null,
+            onDeserialized: null,
+            unmappedMemberHandling: null,
+            createObjectWithArgs: static __args => new FastReadAliasedUnboundDto((int)__args[0]!),
+            constructorParameters: [idProp],
+            constructorParameterDefaults: [0]);
+
+        var opts = new XmlSerializerOptions();
+        opts.MakeReadOnly();
+        string xml = "<FastReadAliasedUnboundDto><Id>5</Id><Second>20</Second><First>10</First></FastReadAliasedUnboundDto>";
+
+        for (int iter = 0; iter < 4; iter++)
+        {
+            FastReadAliasedUnboundDto parsed = XmlSerializer.Deserialize(xml, opts, info)!;
+            Assert.Equal(5, parsed.Id);
+            Assert.Equal(10, parsed.Shared);
         }
     }
 

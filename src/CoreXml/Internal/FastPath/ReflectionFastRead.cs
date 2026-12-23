@@ -552,6 +552,7 @@ internal static partial class ReflectionFastRead
             var attrs = new List<FastReadAttr>();
             var elems = new List<FastReadProp>();
             FastReadAttr? textProp = null;
+            HashSet<MemberInfo>? seenUnboundTargets = isParameterized ? new HashSet<MemberInfo>() : null;
 
             for (int i = 0; i < props.Length; i++)
             {
@@ -583,6 +584,10 @@ internal static partial class ReflectionFastRead
                 else
                 {
                     if (p.Set is null || !TryResolvePureMemberTarget(type, p, out autoProp, out clrField))
+                        return null;
+                    // Compiled parameterized readers buffer unbound members into per-property locals and apply
+                    // them after construction; reject aliased targets so XML encounter order is always preserved.
+                    if (seenUnboundTargets is not null && !seenUnboundTargets.Add((MemberInfo?)autoProp ?? clrField!))
                         return null;
                 }
 
