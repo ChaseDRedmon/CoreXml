@@ -335,13 +335,15 @@ internal static partial class ReflectionFastWrite
 
             FastWriteProp p = elems[i];
             object? member = p.Getter(value);
+            if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+                continue;
             if (member is null)
             {
                 if (p.IsUnwrapped) continue;
-                if (options.IgnoreNullValues) continue;
+                if (p.EffectiveLegacyIgnoreNull(options.IgnoreNullValues)) continue;
                 if (p.MemberType.IsValueType && !p.IsNullableValueType)
                     ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
-                if (ignoreNull) continue;
+                if (p.EffectiveIgnoreNull(ignoreNull)) continue;
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
                 stage.WriteBytes(p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal) ? p.NilTag : p.NilWithNsTag);
@@ -355,11 +357,11 @@ internal static partial class ReflectionFastWrite
 
             if (p.Kind == FastPropKind.ScalarElement)
             {
-                if (p.AutoProp is null && !p.ActualType.IsInstanceOfType(member))
+                if (!p.IsPureDirect && !p.ActualType.IsInstanceOfType(member))
                 {
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType);
                 }
-                if (ignoreDefault && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
+                if (p.EffectiveIgnoreDefault(ignoreDefault) && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
                 bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
@@ -418,7 +420,7 @@ internal static partial class ReflectionFastWrite
             if (p.Kind == FastPropKind.NestedElement)
             {
                 FastWritePlan child = p.ChildPlan!;
-                if (p.AutoProp is null && !child.Type.IsInstanceOfType(member))
+                if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
                 if (member.GetType() != child.Type)
                     XmlThrowHelper.ThrowPolymorphismNotSupported();
@@ -446,7 +448,7 @@ internal static partial class ReflectionFastWrite
             }
 
             // Collections: ScalarArray, ScalarList, NestedArray, NestedList
-            if (p.AutoProp is null && !p.MemberType.IsInstanceOfType(member))
+            if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
             if (p.IsDerivedList(member))
             {

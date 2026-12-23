@@ -210,7 +210,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool UseDataContractEnums;
         internal readonly bool HasIsReference;
         internal bool CanPrecompute => AllAutoProperties && !HasRequiredAttributes;
-        internal readonly WeakReference<XmlSerializerOptions>? ContextOptions;
+        internal readonly WeakReference<XmlSerializerContext>? ContextOwner;
         internal readonly FastWriteAttr? TextProp;
         internal readonly FastWriteProp[] StringElements;
         internal readonly byte[] RootOpenTag;         // "<Root>" or "<a:Root xmlns:b=\"...\" xmlns:a=\"...\">"
@@ -257,8 +257,8 @@ internal static partial class ReflectionFastWrite
             HasEnums = hasEnums;
             UseDataContractEnums = useDataContractEnums;
             HasIsReference = hasIsReference;
-            if (hasNestedChildren && options.TypeInfoResolver is XmlSerializerContext)
-                ContextOptions = new WeakReference<XmlSerializerOptions>(options);
+            if (hasNestedChildren && options.TypeInfoResolver is XmlSerializerContext ctxOwner)
+                ContextOwner = new WeakReference<XmlSerializerContext>(ctxOwner);
             TextProp = textProp;
             Attributes = attributes;
             Elements = elements;
@@ -287,38 +287,65 @@ internal static partial class ReflectionFastWrite
         internal readonly string Name;
         internal readonly Func<object, object?> Getter;
         internal readonly PropertyInfo? AutoProp;
+        internal readonly FieldInfo? ClrField;
         internal readonly Type ActualType;
         internal readonly Type PropertyType;
         internal readonly FastScalarKind Scalar;
         internal readonly bool IsNullableValueType;
+        internal readonly FastMemberIgnoreMode IgnoreMode;
+        internal readonly bool IsRequired;
         internal AttributeWriter? WriteDirect { get; init; }
-        private readonly bool _isRequired;
+        internal TextContentWriter? WriteTextDirect { get; init; }
         internal readonly byte[] Prefix; // " name=\""
 
-        internal FastWriteAttr(Func<object, object?> getter, PropertyInfo? autoProp, Type actualType, Type propertyType, FastScalarKind scalar, bool isNullable, string name, bool isRequired = false)
+        internal bool IsPureDirect => AutoProp is not null || ClrField is not null;
+
+        internal FastWriteAttr(
+            Func<object, object?> getter,
+            PropertyInfo? autoProp,
+            FieldInfo? clrField,
+            Type actualType,
+            Type propertyType,
+            FastScalarKind scalar,
+            bool isNullable,
+            string name,
+            bool isRequired = false,
+            FastMemberIgnoreMode ignoreMode = FastMemberIgnoreMode.InheritOptions)
         {
             Name = name;
             Getter = getter;
             AutoProp = autoProp;
+            ClrField = clrField;
             ActualType = actualType;
             PropertyType = propertyType;
             Scalar = scalar;
             IsNullableValueType = isNullable;
-            _isRequired = isRequired;
+            IsRequired = isRequired;
+            IgnoreMode = ignoreMode;
             Prefix = Encoding.UTF8.GetBytes(" " + name + "=\"");
         }
 
-        internal object? GetAttributeValue(object instance, bool ignoreDefault)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool EffectiveIgnoreDefault(bool optIgnoreDefault) => IgnoreMode switch
+        {
+            FastMemberIgnoreMode.WhenWritingDefault => true,
+            FastMemberIgnoreMode.InheritOptions => optIgnoreDefault,
+            _ => false,
+        };
+
+        internal object? GetAttributeValue(object instance, bool optIgnoreDefault)
         {
             object? value = Getter(instance);
+            if (IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+                return null;
             if (value is null)
             {
-                if (_isRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{Name}' is null.");
+                if (IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{Name}' is null.");
                 return null;
             }
-            if (AutoProp is null && !ActualType.IsInstanceOfType(value))
+            if (!IsPureDirect && !ActualType.IsInstanceOfType(value))
                 ThrowHelper.ThrowValueNotAssignable(PropertyType);
-            return ignoreDefault && !_isRequired && !IsNullableValueType && IsDefaultScalar(Scalar, value)
+            return EffectiveIgnoreDefault(optIgnoreDefault) && !IsNullableValueType && IsDefaultScalar(Scalar, value)
                 ? null : value;
         }
     }
@@ -333,8 +360,10 @@ internal static partial class ReflectionFastWrite
         internal readonly bool IsUnwrapped;
         internal readonly bool HasPrefix;
         internal readonly bool ItemHasPrefix;
+        internal readonly FastMemberIgnoreMode IgnoreMode;
         internal readonly Func<object, object?> Getter;
         internal readonly PropertyInfo? AutoProp;
+        internal readonly FieldInfo? ClrField;
         internal readonly Type ActualType;
         internal readonly Type MemberType;
         internal readonly string NamespaceUri;
@@ -360,6 +389,28 @@ internal static partial class ReflectionFastWrite
         internal readonly byte[] ItemNsDecl;
         internal readonly int LiteralBase;          // Index into FastWritePlan.Literals for DynamicMethod
 
+        internal bool IsPureDirect => AutoProp is not null || ClrField is not null;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool EffectiveIgnoreNull(bool optIgnoreNull) => IgnoreMode switch
+        {
+            FastMemberIgnoreMode.WhenWritingNull or FastMemberIgnoreMode.WhenWritingDefault => true,
+            FastMemberIgnoreMode.NeverIgnore => false,
+            _ => optIgnoreNull,
+        };
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool EffectiveIgnoreDefault(bool optIgnoreDefault) => IgnoreMode switch
+        {
+            FastMemberIgnoreMode.WhenWritingDefault => true,
+            FastMemberIgnoreMode.InheritOptions => optIgnoreDefault,
+            _ => false,
+        };
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool EffectiveLegacyIgnoreNull(bool optLegacyIgnoreNull) =>
+            IgnoreMode == FastMemberIgnoreMode.InheritOptions && optLegacyIgnoreNull;
+
         // Only exact List<T> guarantees that indexing or borrowing the backing
         // span yields the same items as the non-generic IEnumerable contract.
         internal bool IsDerivedList(object value) =>
@@ -367,10 +418,11 @@ internal static partial class ReflectionFastWrite
 
         internal FastWriteProp(
             FastPropKind kind, FastScalarKind scalar, bool isNullable,
-            Func<object, object?> getter, PropertyInfo? autoProp, Type actualType, Type memberType,
+            Func<object, object?> getter, PropertyInfo? autoProp, FieldInfo? clrField, Type actualType, Type memberType,
             string name, string namespaceUri, FastWritePlan? childPlan,
             string itemName, string itemNs, int literalBase, bool isUnwrapped = false,
-            string propPrefix = "", string itemPrefix = "", bool xsiPrebound = false)
+            string propPrefix = "", string itemPrefix = "", bool xsiPrebound = false,
+            FastMemberIgnoreMode ignoreMode = FastMemberIgnoreMode.InheritOptions)
         {
             Name = name;
             ItemName = itemName;
@@ -380,8 +432,10 @@ internal static partial class ReflectionFastWrite
             IsUnwrapped = isUnwrapped;
             HasPrefix = propPrefix.Length != 0;
             ItemHasPrefix = itemPrefix.Length != 0;
+            IgnoreMode = ignoreMode;
             Getter = getter;
             AutoProp = autoProp;
+            ClrField = clrField;
             ActualType = actualType;
             MemberType = memberType;
             NamespaceUri = namespaceUri;
@@ -605,7 +659,7 @@ internal static partial class ReflectionFastWrite
 
         if (plan.TextProp is not null)
         {
-            if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb, ignoreNull, ignoreDefault))
+            if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb))
             {
                 sb.Write("</"u8);
                 WriteUtf8String(ref sb, rootName);
@@ -752,6 +806,7 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < attrs.Length; i++)
         {
             FastWriteAttr a = attrs[i];
+            if (a.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) continue;
             int attrOverhead = a.Prefix.Length + 1;
             if (attrOverhead > remaining) return false;
             remaining -= attrOverhead;
@@ -769,6 +824,7 @@ internal static partial class ReflectionFastWrite
 
         if (plan.TextProp is { } tp)
         {
+            if (tp.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) return true;
             return TryEstimateScalarMaxBytes(tp.Scalar, tp.ActualType, tp.Getter(instance), isAttribute: false, ref remaining);
         }
 
@@ -776,6 +832,7 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < elems.Length; i++)
         {
             FastWriteProp p = elems[i];
+            if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) continue;
             int elemOpenClose = Math.Max(p.OpenTag.Length, p.OpenPrefix.Length + p.NsDecl.Length + 1) + p.CloseTag.Length;
             int elemNil = Math.Max(p.NilTag.Length, p.NilWithNsTag.Length);
             int elemOverhead = Math.Max(elemOpenClose, elemNil);
@@ -949,9 +1006,14 @@ internal static partial class ReflectionFastWrite
         {
             // Two contexts can share the same root definition and map its children
             // differently. Never inherit another context's nested member rules.
-            if (existing.ContextOptions is { } owner)
+            if (existing.ContextOwner is { } owner)
             {
-                if (!owner.TryGetTarget(out var source) || !ReferenceEquals(source, options)) return null;
+                if (options.TypeInfoResolver is not XmlSerializerContext currentCtx ||
+                    !owner.TryGetTarget(out var sourceCtx) ||
+                    !ReferenceEquals(sourceCtx, currentCtx))
+                {
+                    return null;
+                }
             }
             else if (existing.HasNestedChildren && options.TypeInfoResolver is XmlSerializerContext) return null;
             if (existing.HasRequiredAttributes && options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver))
@@ -1026,14 +1088,12 @@ internal static partial class ReflectionFastWrite
                 XmlPropertyInfo p = props[i];
                 if (p.ShouldSerialize is not null || p.DefaultValueTest is not null || p.HasDefaultValue ||
                     !p.IsCollectionNullable || p.CollectionItemRules is not null || p.Converter is not null) return null;
-                if (p.IgnoreCondition is not (null or XmlIgnoreCondition.Never)) return null;
-                if (p.IgnoreCondition == XmlIgnoreCondition.Never)
-                    hasExplicitNeverIgnoreCondition = true;
+
                 if (p.IsRequired)
                 {
-                    if (p.Kind == XmlMemberKind.Attribute)
+                    if (p.Kind is XmlMemberKind.Attribute or XmlMemberKind.Text)
                     {
-                        if (p.ClrProperty is null || options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver))
+                        if ((p.ClrProperty is null && p.ClrField is null) || options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver))
                             return null;
                         hasRequiredAttributes = true;
                     }
@@ -1046,9 +1106,22 @@ internal static partial class ReflectionFastWrite
                         return null;
                     }
                 }
+                else if (p.IgnoreCondition is XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenReading)
+                {
+                    hasExplicitNeverIgnoreCondition = true;
+                }
+                else if (p.IgnoreCondition is not (null or XmlIgnoreCondition.WhenWriting or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault))
+                {
+                    return null;
+                }
 
-                PropertyInfo? autoProp = RuntimeFeature.IsDynamicCodeSupported ? ResolveAutoProperty(type, p) : null;
-                if (autoProp is null) allAutoProps = false;
+                FastMemberIgnoreMode ignoreMode = ResolveMemberIgnoreMode(p);
+
+                PropertyInfo? autoProp = null;
+                FieldInfo? clrField = null;
+                if (RuntimeFeature.IsDynamicCodeSupported)
+                    ResolvePureMemberGetter(type, p, out autoProp, out clrField);
+                if (autoProp is null && clrField is null) allAutoProps = false;
 
                 if (p.Kind == XmlMemberKind.Attribute)
                 {
@@ -1060,10 +1133,10 @@ internal static partial class ReflectionFastWrite
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums: false);
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                    attrs.Add(new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired)
+                    attrs.Add(new FastWriteAttr(p.Get, autoProp, clrField, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired, ignoreMode)
                     {
-                        WriteDirect = !p.IsRequired && RuntimeFeature.IsDynamicCodeSupported && p.PropertyType.IsValueType && !p.IsNullableValueType
-                            ? TryCreateAttributeWriter(type, p, autoProp, useDataContractEnums: false)
+                        WriteDirect = !p.IsRequired && RuntimeFeature.IsDynamicCodeSupported
+                            ? TryCreateAttributeWriter(type, autoProp, clrField, p.PropertyType, p.ActualType, p.IsNullableValueType, ignoreMode)
                             : null
                     });
                     continue;
@@ -1076,7 +1149,15 @@ internal static partial class ReflectionFastWrite
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
                     hasTextProp = true;
-                    textProp = new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name);
+                    FastMemberIgnoreMode textIgnoreMode = !p.IsRequired && p.IgnoreCondition == XmlIgnoreCondition.WhenWriting
+                        ? FastMemberIgnoreMode.AlwaysOmit
+                        : FastMemberIgnoreMode.NeverIgnore;
+                    textProp = new FastWriteAttr(p.Get, autoProp, clrField, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired, textIgnoreMode)
+                    {
+                        WriteTextDirect = RuntimeFeature.IsDynamicCodeSupported
+                            ? TryCreateTextWriter(type, autoProp, clrField, p.PropertyType, p.ActualType, p.IsNullableValueType, p.Name, p.IsRequired, textIgnoreMode)
+                            : null
+                    };
                     continue;
                 }
 
@@ -1097,12 +1178,13 @@ internal static partial class ReflectionFastWrite
                     if (scalarKind is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum) hasEnums = true;
                     if (requiredMaxDepth < 2) requiredMaxDepth = 2;
                     var fp = new FastWriteProp(FastPropKind.ScalarElement, scalarKind, p.IsNullableValueType,
-                        p.Get, autoProp, p.ActualType, p.PropertyType, p.Name, p.NamespaceUri, null, "Item", "", litBase,
-                        isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound);
+                        p.Get, autoProp, clrField, p.ActualType, p.PropertyType, p.Name, p.NamespaceUri, null, "Item", "", litBase,
+                        isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound, ignoreMode: ignoreMode);
                     AddPropLiterals(literals, fp, bodyDefaultNs);
                     childPlans.Add(null);
                     elems.Add(fp);
-                    if (ReflectionFastCommon.IsVariableLengthScalar(scalarKind)) stringElems.Add(fp);
+                    if (ignoreMode != FastMemberIgnoreMode.AlwaysOmit && ReflectionFastCommon.IsVariableLengthScalar(scalarKind))
+                        stringElems.Add(fp);
                     continue;
                 }
 
@@ -1136,8 +1218,8 @@ internal static partial class ReflectionFastWrite
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         hasCollections = true;
                         var fp = new FastWriteProp(FastPropKind.ScalarArray, itemScalar, nullableItem,
-                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase, isUnwrapped,
-                            propPrefix, itemPrefix, xsiPrebound);
+                            p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase, isUnwrapped,
+                            propPrefix, itemPrefix, xsiPrebound, ignoreMode);
                         AddPropLiterals(literals, fp, bodyDefaultNs);
                         childPlans.Add(null);
                         elems.Add(fp);
@@ -1166,8 +1248,8 @@ internal static partial class ReflectionFastWrite
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(FastPropKind.NestedArray, FastScalarKind.None, false,
-                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped,
-                            propPrefix, itemPrefix, xsiPrebound);
+                            p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped,
+                            propPrefix, itemPrefix, xsiPrebound, ignoreMode);
                         AddPropLiterals(literals, fp, bodyDefaultNs);
                         childPlans.Add(cp);
                         elems.Add(fp);
@@ -1200,8 +1282,8 @@ internal static partial class ReflectionFastWrite
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         hasCollections = true;
                         var fp = new FastWriteProp(FastPropKind.ScalarList, itemScalar, nullableItem,
-                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase, isUnwrapped,
-                            propPrefix, itemPrefix, xsiPrebound);
+                            p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase, isUnwrapped,
+                            propPrefix, itemPrefix, xsiPrebound, ignoreMode);
                         AddPropLiterals(literals, fp, bodyDefaultNs);
                         childPlans.Add(null);
                         elems.Add(fp);
@@ -1230,8 +1312,8 @@ internal static partial class ReflectionFastWrite
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(FastPropKind.NestedList, FastScalarKind.None, false,
-                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped,
-                            propPrefix, itemPrefix, xsiPrebound);
+                            p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped,
+                            propPrefix, itemPrefix, xsiPrebound, ignoreMode);
                         AddPropLiterals(literals, fp, bodyDefaultNs);
                         childPlans.Add(cp);
                         elems.Add(fp);
@@ -1265,8 +1347,8 @@ internal static partial class ReflectionFastWrite
                     int depthNeeded = 1 + cp.RequiredMaxDepth;
                     if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                     var fp = new FastWriteProp(FastPropKind.NestedElement, FastScalarKind.None, false,
-                        p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, "Item", "", litBase,
-                        isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound);
+                        p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, cp, "Item", "", litBase,
+                        isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound, ignoreMode: ignoreMode);
                     AddPropLiterals(literals, fp, bodyDefaultNs);
                     childPlans.Add(cp);
                     elems.Add(fp);
@@ -1320,31 +1402,100 @@ internal static partial class ReflectionFastWrite
         literals.Add(sameNs ? fp.NilTag : fp.NilWithNsTag);         // +3
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without IL inspection.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without property reflection.")]
-    private static PropertyInfo? ResolveAutoProperty(Type ownerType, XmlPropertyInfo p)
+    private static FastMemberIgnoreMode ResolveMemberIgnoreMode(XmlPropertyInfo p)
     {
-        if (p.ClrProperty is { GetMethod: { } gm } direct)
+        if (p.IsRequired)
+            return FastMemberIgnoreMode.NeverIgnore;
+        return p.IgnoreCondition switch
         {
-            return gm.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) ? direct : null;
-        }
-        // For source-generated MetadataContext (no ClrProperty), extract the exact target getter MethodInfo
-        // directly from the static delegate's IL (`static o => ((T)o).Prop`) so hand-written XmlSerializerContext
-        // custom lambdas and [XmlIgnore]/shadowed properties can never be bypassed or misbound.
-        if (p.Get.Target is not null && !IsStatelessCompilerLambdaTarget(p.Get.Target)) return null;
-        if (p.Get.Method.IsStatic != (p.Get.Target is null) || p.Get.GetInvocationList().Length != 1) return null;
-        MethodInfo? calledGetter = TryExtractDirectAutoGetter(p.Get.Method, ownerType, p.PropertyType);
-        if (calledGetter is null || !calledGetter.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
-            return null;
-        foreach (PropertyInfo candidate in ownerType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-        {
-            if (candidate.GetMethod == calledGetter)
-                return candidate;
-        }
-        return null;
+            null => FastMemberIgnoreMode.InheritOptions,
+            XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenReading => FastMemberIgnoreMode.NeverIgnore,
+            XmlIgnoreCondition.WhenWritingNull => FastMemberIgnoreMode.WhenWritingNull,
+            XmlIgnoreCondition.WhenWritingDefault => FastMemberIgnoreMode.WhenWritingDefault,
+            XmlIgnoreCondition.WhenWriting => FastMemberIgnoreMode.AlwaysOmit,
+            _ => FastMemberIgnoreMode.InheritOptions,
+        };
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolveAutoProperty.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without method reflection.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without base-type method reflection.")]
+    private static bool IsPureAutoPropertyGetterOnOwner(Type ownerType, MethodInfo getter)
+    {
+        if (!getter.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
+            return false;
+        if (!getter.IsVirtual || getter.IsFinal || (ownerType.IsSealed && getter.DeclaringType == ownerType))
+            return true;
+
+        // Guard against a derived class overriding a virtual auto-property with a custom getter.
+        MethodInfo baseDef = getter.GetBaseDefinition();
+        for (Type? cur = ownerType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            foreach (MethodInfo m in cur.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            {
+                if (m.GetBaseDefinition() == baseDef)
+                    return m.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false);
+            }
+        }
+        return false;
+    }
+
+    private static PropertyInfo? ResolveAutoProperty(Type ownerType, XmlPropertyInfo p)
+    {
+        ResolvePureMemberGetter(ownerType, p, out PropertyInfo? autoProp, out _);
+        return autoProp;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without IL inspection.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without property reflection.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without base-type property reflection.")]
+    private static void ResolvePureMemberGetter(Type ownerType, XmlPropertyInfo p, out PropertyInfo? autoProp, out FieldInfo? clrField)
+    {
+        autoProp = null;
+        clrField = null;
+
+        if (p.ClrField is { IsStatic: false, IsLiteral: false } directField &&
+            directField.DeclaringType is { IsValueType: false } fieldDecl &&
+            fieldDecl.IsAssignableFrom(ownerType))
+        {
+            clrField = directField;
+            return;
+        }
+
+        if (p.ClrProperty is { GetMethod: { } gm } directProp)
+        {
+            if (IsPureAutoPropertyGetterOnOwner(ownerType, gm))
+                autoProp = directProp;
+            return;
+        }
+
+        // For source-generated MetadataContext (no ClrProperty/ClrField), extract the exact target getter MethodInfo
+        // or FieldInfo directly from the static delegate's IL (`static o => ((T)o).Member`) so hand-written
+        // XmlSerializerContext custom lambdas and [XmlIgnore]/shadowed members can never be bypassed or misbound.
+        if (p.Get.Target is not null && !IsStatelessCompilerLambdaTarget(p.Get.Target)) return;
+        if (p.Get.Method.IsStatic != (p.Get.Target is null) || p.Get.GetInvocationList().Length != 1) return;
+        if (!TryExtractDirectAutoGetterOrField(p.Get.Method, ownerType, p.PropertyType, out MethodInfo? calledGetter, out FieldInfo? extractedField))
+            return;
+        if (extractedField is not null)
+        {
+            clrField = extractedField;
+            return;
+        }
+        if (calledGetter is null || !IsPureAutoPropertyGetterOnOwner(ownerType, calledGetter))
+            return;
+        for (Type? cur = ownerType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            foreach (PropertyInfo candidate in cur.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (candidate.GetMethod == calledGetter)
+                {
+                    autoProp = candidate;
+                    return;
+                }
+            }
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolvePureMemberGetter.")]
     private static bool IsStatelessCompilerLambdaTarget(object target)
     {
         Type t = target.GetType();
@@ -1352,44 +1503,79 @@ internal static partial class ReflectionFastWrite
                t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length == 0;
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolveAutoProperty.")]
-    private static MethodInfo? TryExtractDirectAutoGetter(MethodInfo delMethod, Type ownerType, Type propType, bool valueAttribute = false)
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolvePureMemberGetter.")]
+    private static bool TryExtractDirectAutoGetterOrField(
+        MethodInfo delMethod,
+        Type ownerType,
+        Type propType,
+        out MethodInfo? getter,
+        out FieldInfo? field)
     {
+        getter = null;
+        field = null;
         byte[]? il = delMethod.GetMethodBody()?.GetILAsByteArray();
-        if (il is null || il.Length < 11) return null;
+        if (il is null || il.Length < 11) return false;
         Module module = delMethod.Module;
         int i = 0;
         while (i < il.Length && il[i] == 0x00) i++; // nop
         // Static lambdas can be emitted as cached methods on the compiler's singleton.
         byte argument = !delMethod.IsStatic ? (byte)0x03 : (byte)0x02;
-        if (i >= il.Length || il[i++] != argument) return null;
-        if (i + 5 > il.Length || il[i++] != 0x74) return null; // castclass T
+        if (i >= il.Length || il[i++] != argument) return false;
+        if (i + 5 > il.Length || il[i++] != 0x74) return false; // castclass TDeclaring
         int castToken = BitConverter.ToInt32(il, i); i += 4;
-        try { if (module.ResolveType(castToken) != ownerType) return null; }
-        catch { return null; }
-        if (i + 5 > il.Length || (il[i] != 0x6F && (valueAttribute || il[i] != 0x28))) return null; // callvirt or call
-        i++;
-        int callToken = BitConverter.ToInt32(il, i); i += 4;
-        MethodBase? target;
-        try { target = module.ResolveMethod(callToken); }
-        catch { return null; }
-        if (target is not MethodInfo getter || getter.IsStatic || getter.GetParameters().Length != 0 ||
-            getter.ReturnType != propType || getter.DeclaringType is null || !getter.DeclaringType.IsAssignableFrom(ownerType))
-            return null;
-        if (valueAttribute)
+        Type? receiverType;
+        try { receiverType = module.ResolveType(castToken); }
+        catch { return false; }
+        if (receiverType is null || receiverType.IsValueType || !receiverType.IsAssignableFrom(ownerType))
+            return false;
+
+        if (i + 5 > il.Length) return false;
+        byte loadOp = il[i++];
+        int memberToken = BitConverter.ToInt32(il, i); i += 4;
+
+        if (loadOp == 0x6F || loadOp == 0x28) // callvirt or call
         {
-            if (i + 5 > il.Length || il[i] != 0x8C) return null;
-            try { if (module.ResolveType(BitConverter.ToInt32(il, i + 1)) != propType) return null; }
-            catch { return null; }
+            MethodBase? target;
+            try { target = module.ResolveMethod(memberToken); }
+            catch { return false; }
+            if (target is not MethodInfo m || m.IsStatic || m.GetParameters().Length != 0 ||
+                m.ReturnType != propType || m.DeclaringType is null || !m.DeclaringType.IsAssignableFrom(ownerType))
+            {
+                return false;
+            }
+            if (i < il.Length && il[i] == 0x8C) // optional box (value type)
+            {
+                if (i + 5 > il.Length) return false;
+                i += 5;
+            }
+            while (i < il.Length && il[i] == 0x00) i++; // nop
+            if (i + 1 != il.Length || il[i] != 0x2A) return false; // ret
+            getter = m;
+            return true;
         }
-        if (i < il.Length && il[i] == 0x8C) // optional box (value type)
+
+        if (loadOp == 0x7B) // ldfld
         {
-            if (i + 5 > il.Length) return null;
-            i += 5;
+            FieldInfo? f;
+            try { f = module.ResolveField(memberToken); }
+            catch { return false; }
+            if (f is null || f.IsStatic || f.IsLiteral || f.FieldType != propType ||
+                f.DeclaringType is null || f.DeclaringType.IsValueType || !f.DeclaringType.IsAssignableFrom(ownerType))
+            {
+                return false;
+            }
+            if (i < il.Length && il[i] == 0x8C) // optional box (value type)
+            {
+                if (i + 5 > il.Length) return false;
+                i += 5;
+            }
+            while (i < il.Length && il[i] == 0x00) i++; // nop
+            if (i + 1 != il.Length || il[i] != 0x2A) return false; // ret
+            field = f;
+            return true;
         }
-        while (i < il.Length && il[i] == 0x00) i++; // nop
-        if (i + 1 != il.Length || il[i] != 0x2A) return null; // ret
-        return getter;
+
+        return false;
     }
 
     private static readonly SearchValues<char> s_attrEscapeChars = SearchValues.Create("&\"<>");

@@ -61,24 +61,27 @@ internal static partial class ReflectionFastWrite
 
         writer.WriteStartElement(elemName, elemNs);
 
-        CompiledCoreBodyWriter? compiled = plan.CompiledCoreWriter;
-        if (compiled is not null)
+        if (!legacyIgnoreNull || plan.AllAutoProperties)
         {
-            compiled(plan, value, writer, ignoreNull, ignoreDefault);
-            writer.WriteEndElement();
-            return;
-        }
-
-        if (Volatile.Read(ref plan.CoreWriterCompilationState) == 0 &&
-            RuntimeFeature.IsDynamicCodeSupported &&
-            Interlocked.Increment(ref plan.CoreWriterHitCount) >= 2)
-        {
-            compiled = TryEnsureCompiledCoreWriter(plan);
+            CompiledCoreBodyWriter? compiled = plan.CompiledCoreWriter;
             if (compiled is not null)
             {
                 compiled(plan, value, writer, ignoreNull, ignoreDefault);
                 writer.WriteEndElement();
                 return;
+            }
+
+            if (Volatile.Read(ref plan.CoreWriterCompilationState) == 0 &&
+                RuntimeFeature.IsDynamicCodeSupported &&
+                Interlocked.Increment(ref plan.CoreWriterHitCount) >= 2)
+            {
+                compiled = TryEnsureCompiledCoreWriter(plan);
+                if (compiled is not null)
+                {
+                    compiled(plan, value, writer, ignoreNull, ignoreDefault);
+                    writer.WriteEndElement();
+                    return;
+                }
             }
         }
 
@@ -115,12 +118,13 @@ internal static partial class ReflectionFastWrite
         if (plan.TextProp is { } tp)
         {
             object? val = tp.Getter(value);
+            if (tp.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) return;
             if (val is null)
             {
-                if (tp.IsNullableValueType) return;
+                if (tp.IsNullableValueType && !tp.IsRequired) return;
                 XmlThrowHelper.ThrowNullTextMember(tp.Name);
             }
-            if (tp.AutoProp is null && !tp.ActualType.IsInstanceOfType(val))
+            if (!tp.IsPureDirect && !tp.ActualType.IsInstanceOfType(val))
             {
                 ThrowHelper.ThrowValueNotAssignable(tp.PropertyType);
             }
@@ -170,24 +174,25 @@ internal static partial class ReflectionFastWrite
         {
             FastWriteProp p = elems[i];
             object? member = p.Getter(value);
+            if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) continue;
             if (member is null)
             {
                 if (p.IsUnwrapped) continue;
-                if (legacyIgnoreNull) continue;
+                if (p.EffectiveLegacyIgnoreNull(legacyIgnoreNull)) continue;
                 if (p.MemberType.IsValueType && !p.IsNullableValueType)
                     ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
-                if (ignoreNull) continue;
+                if (p.EffectiveIgnoreNull(ignoreNull)) continue;
                 CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
                 continue;
             }
 
             if (p.Kind == FastPropKind.ScalarElement)
             {
-                if (p.AutoProp is null && !p.ActualType.IsInstanceOfType(member))
+                if (!p.IsPureDirect && !p.ActualType.IsInstanceOfType(member))
                 {
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType);
                 }
-                if (ignoreDefault && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
+                if (p.EffectiveIgnoreDefault(ignoreDefault) && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
                 WriteScalarElementToCoreWriter(writer, p.Name, p.NamespaceUri, p.Scalar, p.ActualType, member);
                 continue;
             }
@@ -195,13 +200,13 @@ internal static partial class ReflectionFastWrite
             if (p.Kind == FastPropKind.NestedElement)
             {
                 FastWritePlan child = p.ChildPlan!;
-                if (p.AutoProp is null && !child.Type.IsInstanceOfType(member))
+                if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
                 WriteObjectToCoreWriter(child, p.Name, p.NamespaceUri, member, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
                 continue;
             }
 
-            if (p.AutoProp is null && !p.MemberType.IsInstanceOfType(member))
+            if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
             WriteCollectionToCoreWriter(p, member, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
         }
@@ -400,13 +405,13 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < plan.Attributes.Length; i++)
         {
             FastWriteAttr a = plan.Attributes[i];
-            if (a.AutoProp?.GetMethod is null || a.Scalar != FastScalarKind.String) return null;
+            if ((a.AutoProp?.GetMethod is null && a.ClrField is null) || a.Scalar != FastScalarKind.String || a.IsRequired) return null;
         }
 
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
-            if (p.AutoProp?.GetMethod is null) return null;
+            if (p.AutoProp?.GetMethod is null && p.ClrField is null) return null;
             if (p.Kind == FastPropKind.ScalarElement)
             {
                 if (p.IsNullableValueType) return null;
@@ -444,10 +449,15 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < plan.Attributes.Length; i++)
         {
             FastWriteAttr a = plan.Attributes[i];
+            if (a.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+                continue;
             LocalBuilder attrVal = il.DeclareLocal(typeof(string));
             Label skipAttr = il.DefineLabel();
             il.Emit(OpCodes.Ldloc, typed);
-            il.Emit(OpCodes.Callvirt, a.AutoProp!.GetMethod!);
+            if (a.ClrField is not null)
+                il.Emit(OpCodes.Ldfld, a.ClrField);
+            else
+                il.Emit(OpCodes.Callvirt, a.AutoProp!.GetMethod!);
             il.Emit(OpCodes.Dup);
             il.Emit(OpCodes.Stloc, attrVal);
             il.Emit(OpCodes.Brfalse, skipAttr);
@@ -479,7 +489,8 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
-            MethodInfo getter = p.AutoProp!.GetMethod!;
+            if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+                continue;
 
             if (p.Kind == FastPropKind.ScalarElement)
             {
@@ -488,9 +499,8 @@ internal static partial class ReflectionFastWrite
                     il.Emit(OpCodes.Ldarg_2); // writer
                     il.Emit(OpCodes.Ldstr, p.Name);
                     il.Emit(OpCodes.Ldstr, p.NamespaceUri);
-                    il.Emit(OpCodes.Ldloc, typed);
-                    il.Emit(OpCodes.Callvirt, getter);
-                    il.Emit(OpCodes.Ldarg_3); // ignoreNull
+                    EmitLoadPropMember(il, typed, p);
+                    EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 3);
                     il.Emit(OpCodes.Call, s_cwWriteStringElem);
                 }
                 else if (p.Scalar == FastScalarKind.ByteArray)
@@ -498,9 +508,8 @@ internal static partial class ReflectionFastWrite
                     il.Emit(OpCodes.Ldarg_2);
                     il.Emit(OpCodes.Ldstr, p.Name);
                     il.Emit(OpCodes.Ldstr, p.NamespaceUri);
-                    il.Emit(OpCodes.Ldloc, typed);
-                    il.Emit(OpCodes.Callvirt, getter);
-                    il.Emit(OpCodes.Ldarg_3); // ignoreNull
+                    EmitLoadPropMember(il, typed, p);
+                    EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 3);
                     il.Emit(OpCodes.Call, s_cwWriteBase64Elem);
                 }
                 else if (p.Scalar is FastScalarKind.Int32 or FastScalarKind.Boolean)
@@ -508,13 +517,20 @@ internal static partial class ReflectionFastWrite
                     LocalBuilder vLoc = il.DeclareLocal(p.ActualType);
                     Label skip = il.DefineLabel();
                     Label write = il.DefineLabel();
-                    il.Emit(OpCodes.Ldloc, typed);
-                    il.Emit(OpCodes.Callvirt, getter);
+                    EmitLoadPropMember(il, typed, p);
                     il.Emit(OpCodes.Stloc, vLoc);
-                    il.Emit(OpCodes.Ldarg_S, (byte)4); // ignoreDefault
-                    il.Emit(OpCodes.Brfalse_S, write);
-                    il.Emit(OpCodes.Ldloc, vLoc);
-                    il.Emit(OpCodes.Brfalse_S, skip);
+                    if (p.IgnoreMode == FastMemberIgnoreMode.WhenWritingDefault)
+                    {
+                        il.Emit(OpCodes.Ldloc, vLoc);
+                        il.Emit(OpCodes.Brfalse_S, skip);
+                    }
+                    else if (p.IgnoreMode == FastMemberIgnoreMode.InheritOptions)
+                    {
+                        il.Emit(OpCodes.Ldarg_S, (byte)4); // ignoreDefault
+                        il.Emit(OpCodes.Brfalse_S, write);
+                        il.Emit(OpCodes.Ldloc, vLoc);
+                        il.Emit(OpCodes.Brfalse_S, skip);
+                    }
                     il.MarkLabel(write);
                     il.Emit(OpCodes.Ldarg_2);
                     il.Emit(OpCodes.Ldstr, p.Name);
@@ -528,15 +544,24 @@ internal static partial class ReflectionFastWrite
                     LocalBuilder vLoc = il.DeclareLocal(typeof(long));
                     Label skip = il.DefineLabel();
                     Label write = il.DefineLabel();
-                    il.Emit(OpCodes.Ldloc, typed);
-                    il.Emit(OpCodes.Callvirt, getter);
+                    EmitLoadPropMember(il, typed, p);
                     il.Emit(OpCodes.Stloc, vLoc);
-                    il.Emit(OpCodes.Ldarg_S, (byte)4);
-                    il.Emit(OpCodes.Brfalse_S, write);
-                    il.Emit(OpCodes.Ldloc, vLoc);
-                    il.Emit(OpCodes.Ldc_I4_0);
-                    il.Emit(OpCodes.Conv_I8);
-                    il.Emit(OpCodes.Beq_S, skip);
+                    if (p.IgnoreMode == FastMemberIgnoreMode.WhenWritingDefault)
+                    {
+                        il.Emit(OpCodes.Ldloc, vLoc);
+                        il.Emit(OpCodes.Ldc_I4_0);
+                        il.Emit(OpCodes.Conv_I8);
+                        il.Emit(OpCodes.Beq_S, skip);
+                    }
+                    else if (p.IgnoreMode == FastMemberIgnoreMode.InheritOptions)
+                    {
+                        il.Emit(OpCodes.Ldarg_S, (byte)4);
+                        il.Emit(OpCodes.Brfalse_S, write);
+                        il.Emit(OpCodes.Ldloc, vLoc);
+                        il.Emit(OpCodes.Ldc_I4_0);
+                        il.Emit(OpCodes.Conv_I8);
+                        il.Emit(OpCodes.Beq_S, skip);
+                    }
                     il.MarkLabel(write);
                     il.Emit(OpCodes.Ldarg_2);
                     il.Emit(OpCodes.Ldstr, p.Name);
@@ -550,15 +575,24 @@ internal static partial class ReflectionFastWrite
                     LocalBuilder vLoc = il.DeclareLocal(typeof(decimal));
                     Label skip = il.DefineLabel();
                     Label write = il.DefineLabel();
-                    il.Emit(OpCodes.Ldloc, typed);
-                    il.Emit(OpCodes.Callvirt, getter);
+                    EmitLoadPropMember(il, typed, p);
                     il.Emit(OpCodes.Stloc, vLoc);
-                    il.Emit(OpCodes.Ldarg_S, (byte)4);
-                    il.Emit(OpCodes.Brfalse_S, write);
-                    il.Emit(OpCodes.Ldloc, vLoc);
-                    il.Emit(OpCodes.Ldsfld, typeof(decimal).GetField(nameof(decimal.Zero))!);
-                    il.Emit(OpCodes.Call, typeof(decimal).GetMethod("op_Equality", [typeof(decimal), typeof(decimal)])!);
-                    il.Emit(OpCodes.Brtrue_S, skip);
+                    if (p.IgnoreMode == FastMemberIgnoreMode.WhenWritingDefault)
+                    {
+                        il.Emit(OpCodes.Ldloc, vLoc);
+                        il.Emit(OpCodes.Ldsfld, typeof(decimal).GetField(nameof(decimal.Zero))!);
+                        il.Emit(OpCodes.Call, typeof(decimal).GetMethod("op_Equality", [typeof(decimal), typeof(decimal)])!);
+                        il.Emit(OpCodes.Brtrue_S, skip);
+                    }
+                    else if (p.IgnoreMode == FastMemberIgnoreMode.InheritOptions)
+                    {
+                        il.Emit(OpCodes.Ldarg_S, (byte)4);
+                        il.Emit(OpCodes.Brfalse_S, write);
+                        il.Emit(OpCodes.Ldloc, vLoc);
+                        il.Emit(OpCodes.Ldsfld, typeof(decimal).GetField(nameof(decimal.Zero))!);
+                        il.Emit(OpCodes.Call, typeof(decimal).GetMethod("op_Equality", [typeof(decimal), typeof(decimal)])!);
+                        il.Emit(OpCodes.Brtrue_S, skip);
+                    }
                     il.MarkLabel(write);
                     il.Emit(OpCodes.Ldarg_2);
                     il.Emit(OpCodes.Ldstr, p.Name);
@@ -576,8 +610,7 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldloc, elemsLocal!);
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
-                il.Emit(OpCodes.Ldloc, typed);
-                il.Emit(OpCodes.Callvirt, getter);
+                EmitLoadPropMember(il, typed, p);
                 il.Emit(OpCodes.Ldarg_2); // writer
                 il.Emit(OpCodes.Ldarg_3); // ignoreNull
                 il.Emit(OpCodes.Ldarg_S, (byte)4); // ignoreDefault
@@ -591,8 +624,7 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldloc, elemsLocal!);
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
-                il.Emit(OpCodes.Ldloc, typed);
-                il.Emit(OpCodes.Callvirt, getter);
+                EmitLoadPropMember(il, typed, p);
                 il.Emit(OpCodes.Ldarg_2);
                 il.Emit(OpCodes.Ldarg_3);
                 il.Emit(OpCodes.Ldarg_S, (byte)4);
@@ -606,8 +638,7 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldloc, elemsLocal!);
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
-                il.Emit(OpCodes.Ldloc, typed);
-                il.Emit(OpCodes.Callvirt, getter);
+                EmitLoadPropMember(il, typed, p);
                 il.Emit(OpCodes.Ldarg_2);
                 il.Emit(OpCodes.Ldarg_3);
                 il.Emit(OpCodes.Ldarg_S, (byte)4);
@@ -644,10 +675,9 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldloc, elemsLocal!);
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
-                il.Emit(OpCodes.Ldloc, typed);
-                il.Emit(OpCodes.Callvirt, getter);
+                EmitLoadPropMember(il, typed, p);
                 il.Emit(OpCodes.Ldarg_2);
-                il.Emit(OpCodes.Ldarg_3);
+                EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 3);
                 il.Emit(OpCodes.Call, helper);
             }
         }
@@ -663,7 +693,7 @@ internal static partial class ReflectionFastWrite
     {
         if (val is null)
         {
-            if (!ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            if (!p.EffectiveIgnoreNull(ignoreNull)) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
             return;
         }
         WriteObjectToCoreWriter(child, p.Name, p.NamespaceUri, val, writer, ignoreNull, ignoreDefault, legacyIgnoreNull: false);
@@ -674,7 +704,7 @@ internal static partial class ReflectionFastWrite
     {
         if (listObj is null)
         {
-            if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            if (!p.IsUnwrapped && !p.EffectiveIgnoreNull(ignoreNull)) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
             return;
         }
         if (p.IsDerivedList(listObj))
@@ -710,7 +740,7 @@ internal static partial class ReflectionFastWrite
     {
         if (arrObj is null)
         {
-            if (!p.IsUnwrapped && !ignoreNull) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+            if (!p.IsUnwrapped && !p.EffectiveIgnoreNull(ignoreNull)) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
             return;
         }
         var arr = (object?[])arrObj;
