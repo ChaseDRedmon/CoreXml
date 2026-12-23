@@ -130,12 +130,15 @@ public sealed partial class XmlSerializerGenerator
             return IsOpenGeneric(array.ElementType);
         if (type is INamedTypeSymbol named)
         {
-            if (named.IsUnboundGenericType)
-                return true;
-            for (int i = 0; i < named.TypeArguments.Length; i++)
+            for (INamedTypeSymbol? cur = named; cur is not null; cur = cur.ContainingType)
             {
-                if (IsOpenGeneric(named.TypeArguments[i]))
+                if (cur.IsUnboundGenericType)
                     return true;
+                for (int i = 0; i < cur.TypeArguments.Length; i++)
+                {
+                    if (IsOpenGeneric(cur.TypeArguments[i]))
+                        return true;
+                }
             }
         }
         return false;
