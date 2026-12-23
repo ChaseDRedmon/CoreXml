@@ -40,6 +40,8 @@ internal static partial class ReflectionFastRead
         internal readonly bool HasAttributes;
         internal readonly bool HasNestedChildren;
         internal readonly bool HasUnwrappedCollections;
+        internal readonly bool HasDateTimeOffset;
+        internal readonly bool HasIsReference;
         internal readonly ulong RequiredMask;
         internal readonly FastReadAttr? TextProp;
         internal readonly FastReadAttr[] Attributes;
@@ -53,7 +55,8 @@ internal static partial class ReflectionFastRead
         internal FastReadPlan(
             Type type, ConstructorInfo ctor, Func<object> createObject,
             string rootName, string rootNamespace, bool valid4e, int requiredMaxDepth,
-            bool hasNestedChildren, ulong requiredMask, FastReadAttr? textProp, FastReadAttr[] attributes, FastReadProp[] elements)
+            bool hasNestedChildren, bool hasDateTimeOffset, bool hasIsReference,
+            ulong requiredMask, FastReadAttr? textProp, FastReadAttr[] attributes, FastReadProp[] elements)
         {
             Type = type;
             Ctor = ctor;
@@ -65,6 +68,8 @@ internal static partial class ReflectionFastRead
             RequiredMaxDepth = requiredMaxDepth;
             HasAttributes = attributes.Length > 0;
             HasNestedChildren = hasNestedChildren;
+            HasDateTimeOffset = hasDateTimeOffset;
+            HasIsReference = hasIsReference;
             bool hasUnwrapped = false;
             for (int i = 0; i < elements.Length; i++)
                 if (elements[i].IsUnwrapped) { hasUnwrapped = true; break; }
@@ -260,7 +265,12 @@ internal static partial class ReflectionFastRead
     private static bool TryDeserializeSpanWithPlan(ReadOnlySpan<byte> utf8Xml, FastReadPlan plan, XmlSerializerOptions options, out object? value)
     {
         value = null;
-        if (options.UsesNestedDiscriminator && utf8Xml.IndexOf(":nil"u8) >= 0)
+        if (options.TypeDiscriminatorAttribute is not null && utf8Xml.IndexOf(":nil"u8) >= 0)
+            return false;
+        if (options.UseXsiTypeDiscriminator && ContainsPrefixedAttributeName(utf8Xml, ":type"u8))
+            return false;
+        if (options.PreservesReferences &&
+            (ContainsPrefixedAttributeName(utf8Xml, ":Id"u8) || ContainsPrefixedAttributeName(utf8Xml, ":Ref"u8)))
             return false;
         if (utf8Xml is [0xEF, 0xBB, 0xBF, ..])
             utf8Xml = utf8Xml[3..];
@@ -269,10 +279,10 @@ internal static partial class ReflectionFastRead
             return false;
 
         var r = new FastXmlReader(utf8Xml);
-        ReadOnlySpan<byte> rootName = r.SkipRootOpenTag();
-        if (r.StructuralError || r.HasNamespacePrefix ||
+        ReadOnlySpan<byte> rawRootName = r.SkipRootOpenTag();
+        if (!r.TryResolveElementTag(rawRootName, out ReadOnlySpan<byte> rootName, out string? rootNs) ||
             !rootName.SequenceEqual(plan.RootNameUtf8) ||
-            !NamespaceEquals(r.NamespaceUri, plan.RootNamespace))
+            !NamespaceEquals(rootNs, plan.RootNamespace))
             return false;
 
         if (r.HasAttributes && r.IsNilElement())
@@ -291,18 +301,35 @@ internal static partial class ReflectionFastRead
         return true;
     }
 
+    private static bool ContainsPrefixedAttributeName(ReadOnlySpan<byte> utf8Xml, ReadOnlySpan<byte> colonLocalName)
+    {
+        int offset = 0;
+        while (offset < utf8Xml.Length)
+        {
+            int rel = utf8Xml.Slice(offset).IndexOf(colonLocalName);
+            if (rel < 0)
+                return false;
+            int after = offset + rel + colonLocalName.Length;
+            while (after < utf8Xml.Length && Utf8XmlPrimitives.IsXmlSpace(utf8Xml[after]))
+                after++;
+            if (after < utf8Xml.Length && utf8Xml[after] == (byte)'=')
+                return true;
+            offset = after;
+        }
+        return false;
+    }
+
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static bool TryGetEligiblePlan(Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastReadPlan? plan, bool requireCachedPlan = false)
     {
         plan = null;
         if (options.IsXml11 ||
-            options.Converters.Count != 0 ||
-            options.PreservesReferences ||
+            !ReflectionFastCommon.AreConvertersFastPathCompatible(options, out bool hasDataContractDateTimeOffsetConverter) ||
+            (options.PreservesReferences && !ReferenceEquals(options.ReferenceHandler, XmlReferenceHandler.PreserveDataContractIsReference)) ||
             options.XopResolver is not null ||
             options.ApplyDefaultValuesOnRead ||
             options.PropertyNameCaseInsensitive ||
-            options.UseXsiTypeDiscriminator ||
             options.UseCollectionPropertyNameAsItemName ||
             options.RespectNullableAnnotations ||
             options.RespectRequiredConstructorParameters ||
@@ -337,10 +364,12 @@ internal static partial class ReflectionFastRead
             info.HasChoiceProperties || info.HasMixedContent || options.FindConverter(returnType, rootInfo) is not null) return false;
 
         bool allowNested = rootInfo is null &&
-            options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
+            options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext;
         plan = GetOrBuildPlan(info, options, allowNested, visiting: null);
         if (plan is null) return false;
         if (plan.HasNestedChildren && !allowNested) return false;
+        if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
+        if (options.PreservesReferences && plan.HasIsReference) return false;
         if (options.MaxDepth < plan.RequiredMaxDepth) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
         return true;
@@ -404,6 +433,8 @@ internal static partial class ReflectionFastRead
 
             int requiredMaxDepth = 1;
             bool hasNestedChildren = false;
+            bool hasDateTimeOffset = false;
+            bool hasIsReference = info.IsReference;
             ulong requiredMask = 0;
             var attrs = new List<FastReadAttr>();
             var elems = new List<FastReadProp>();
@@ -429,6 +460,7 @@ internal static partial class ReflectionFastRead
                     valid4e &= attr4e;
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
                     if (sk == FastScalarKind.None) return null;
+                    if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
                     attrs.Add(new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.Set, autoProp, i));
                     continue;
                 }
@@ -438,6 +470,7 @@ internal static partial class ReflectionFastRead
                     if (textProp is not null || p.NamespaceUri.Length != 0 || p.IsRequired) return null;
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
                     if (sk == FastScalarKind.None) return null;
+                    if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
                     textProp = new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.Set, autoProp, i);
                     continue;
                 }
@@ -450,6 +483,7 @@ internal static partial class ReflectionFastRead
                 if (scalarKind != FastScalarKind.None)
                 {
                     if (p.IsUnwrappedCollection) return null;
+                    if (scalarKind == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
                     if (requiredMaxDepth < 2) requiredMaxDepth = 2;
                     elems.Add(new FastReadProp(FastPropKind.ScalarElement, scalarKind, p.IsNullableValueType,
                         p.Name, p.NamespaceUri, p.Set, autoProp, p.PropertyType, null, "Item", "", i));
@@ -476,6 +510,7 @@ internal static partial class ReflectionFastRead
                     FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
                     if (itemScalar != FastScalarKind.None)
                     {
+                        if (itemScalar == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.ScalarArray, itemScalar, nullableItem,
@@ -492,6 +527,8 @@ internal static partial class ReflectionFastRead
                         if (cp is null) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNestedChildren = true;
+                        hasDateTimeOffset |= cp.HasDateTimeOffset;
+                        hasIsReference |= cp.HasIsReference;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.NestedArray, FastScalarKind.None, false,
@@ -515,6 +552,7 @@ internal static partial class ReflectionFastRead
                     FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
                     if (itemScalar != FastScalarKind.None)
                     {
+                        if (itemScalar == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.ScalarList, itemScalar, nullableItem,
@@ -531,6 +569,8 @@ internal static partial class ReflectionFastRead
                         if (cp is null) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNestedChildren = true;
+                        hasDateTimeOffset |= cp.HasDateTimeOffset;
+                        hasIsReference |= cp.HasIsReference;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.NestedList, FastScalarKind.None, false,
@@ -552,6 +592,8 @@ internal static partial class ReflectionFastRead
                     if (cp is null) return null;
                     valid4e &= cp.ValidForFourthEdition;
                     hasNestedChildren = true;
+                    hasDateTimeOffset |= cp.HasDateTimeOffset;
+                    hasIsReference |= cp.HasIsReference;
                     int depthNeeded = 1 + cp.RequiredMaxDepth;
                     if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                     elems.Add(new FastReadProp(FastPropKind.NestedElement, FastScalarKind.None, false,
@@ -565,7 +607,7 @@ internal static partial class ReflectionFastRead
             if (textProp is not null && elems.Count > 0) return null;
 
             return new FastReadPlan(type, ctor, info.CreateObject, rootName, rootNs, valid4e, requiredMaxDepth,
-                hasNestedChildren, requiredMask, textProp, attrs.ToArray(), elems.ToArray());
+                hasNestedChildren, hasDateTimeOffset, hasIsReference, requiredMask, textProp, attrs.ToArray(), elems.ToArray());
         }
         finally
         {

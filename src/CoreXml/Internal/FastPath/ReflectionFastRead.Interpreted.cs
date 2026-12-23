@@ -63,8 +63,8 @@ internal static partial class ReflectionFastRead
                     if (tagName.Length == 0 || r.StructuralError) return false;
                     break;
                 }
-                if (r.StructuralError || r.HasNamespacePrefix) return false;
-                int matchedIndex = MatchElementIndex(elems, tagName, r.NamespaceUri);
+                if (!r.TryResolveElementTag(tagName, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
+                int matchedIndex = MatchElementIndex(elems, localName, elemNs);
                 if (matchedIndex < 0)
                 {
                     if (!r.TrySkipElement(tagName)) return false;
@@ -289,8 +289,8 @@ internal static partial class ReflectionFastRead
                 if (tag.Length == 0 || r.StructuralError) return false;
                 break;
             }
-            if (r.StructuralError || r.HasNamespacePrefix) return false;
-            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
                 if (!r.TrySkipElement(tag)) return false;
                 continue;
@@ -328,8 +328,8 @@ internal static partial class ReflectionFastRead
                 if (tag.Length == 0 || r.StructuralError) return false;
                 break;
             }
-            if (r.StructuralError || r.HasNamespacePrefix) return false;
-            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
                 if (!r.TrySkipElement(tag)) return false;
                 continue;
@@ -364,8 +364,8 @@ internal static partial class ReflectionFastRead
                 if (tag.Length == 0 || r.StructuralError) return false;
                 break;
             }
-            if (r.StructuralError || r.HasNamespacePrefix) return false;
-            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
                 if (!r.TrySkipElement(tag)) return false;
                 continue;
@@ -403,8 +403,8 @@ internal static partial class ReflectionFastRead
                 if (tag.Length == 0 || r.StructuralError) return false;
                 break;
             }
-            if (r.StructuralError || r.HasNamespacePrefix) return false;
-            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
             {
                 if (!r.TrySkipElement(tag)) return false;
                 continue;

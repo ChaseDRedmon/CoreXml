@@ -57,6 +57,11 @@ internal static class ReflectionFastCommon
             }
             catch { return null; }
         }
+        if (options.TypeInfoResolver is DataContractXmlTypeInfoResolver dc)
+        {
+            try { return dc.TryGetTypeInfoNoSideEffects(childType); }
+            catch { return null; }
+        }
         // An unconfigured cold reflection lookup cannot reproduce option-specific
         // contracts. Let normal resolution populate the cache without probing user policies.
         if (options.PropertyNamingPolicy is not null || options.InferClosedTypePolymorphism ||
@@ -73,6 +78,30 @@ internal static class ReflectionFastCommon
             catch { return null; }
         }
         return null;
+    }
+
+    internal static bool AreConvertersFastPathCompatible(XmlSerializerOptions options, out bool hasDataContractDateTimeOffsetConverter)
+    {
+        hasDataContractDateTimeOffsetConverter = false;
+        IList<XmlConverter> converters = options.Converters;
+        int count = converters.Count;
+        if (count == 0)
+            return true;
+        for (int i = 0; i < count; i++)
+        {
+            XmlConverter c = converters[i];
+            if (ReferenceEquals(c, DataContractDateTimeOffsetConverter.Instance) ||
+                ReferenceEquals(c, DataContractNullableDateTimeOffsetConverter.Instance))
+            {
+                hasDataContractDateTimeOffsetConverter = true;
+            }
+            else if (!ReferenceEquals(c, DataContractEnumConverterFactory.Instance) &&
+                     !ReferenceEquals(c, DataContractDictionaryConverterFactory.Instance))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     internal static FastScalarKind GetScalarKind(Type type)

@@ -392,6 +392,7 @@ CoreXml.Serialization.Metadata.XmlPropertyInfo.WithCollectionItem(string? elemen
 CoreXml.Serialization.Metadata.XmlPropertyInfo.WithCollectionItem(string? elementName, string? namespaceUri, System.Type? itemType, bool isNullable = true, int nestingLevel = 0) -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
 CoreXml.Serialization.Metadata.XmlPropertyInfo.WithCollectionNullability(bool isNullable) -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
 CoreXml.Serialization.Metadata.XmlPropertyInfo.WithDefaultValue(object? defaultValue) -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
+CoreXml.Serialization.Metadata.XmlPropertyInfo.WithNamespace(string! namespaceUri) -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
 CoreXml.Serialization.Metadata.XmlPropertyInfo.WithUnwrappedCollection() -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
 CoreXml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, CoreXml.Serialization.Metadata.XmlMemberKind kind = CoreXml.Serialization.Metadata.XmlMemberKind.Element, string! namespaceUri = "", bool isRequired = false) -> void
 CoreXml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, CoreXml.Serialization.Metadata.XmlMemberKind kind, string! namespaceUri, bool isRequired, int order) -> void
