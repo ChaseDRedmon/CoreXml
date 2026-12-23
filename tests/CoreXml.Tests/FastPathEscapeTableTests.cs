@@ -108,8 +108,8 @@ public sealed class FastPathEscapeTableTests
         Assert.DoesNotContain("(char)38", generated);
         Assert.DoesNotContain("else if (__c ==", generated);
         string normalized = generated.Replace("\r\n", "\n");
-        Assert.Equal(1, CountOccurrences(normalized, "global::CoreXml.Internal.FastWriteValidation.Validate(value);\nglobal::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, value);"));
-        Assert.Equal(1, CountOccurrences(normalized, "global::CoreXml.Internal.FastWriteValidation.Validate(value);\nglobal::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, value);"));
+        Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref sb, value);"));
+        Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);"));
     }
 
     /// <summary>The pre-#273 per-character decision of Utf8XmlWriter's switch, re-expressed independently.</summary>
