@@ -8,7 +8,7 @@
 
 ## Default XML Security Posture
 
-`CoreXml` is designed to be secure by default against common XML parsing attacks across core serialization, DOM, and companion security packages ([Cryptography & SOAP Security](docs/CRYPTOGRAPHY.md), [Fuzzing Runbook](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook)):
+`CoreXml` adopts a security-focused default posture against common XML parsing risks across core serialization, DOM, and companion security packages ([Cryptography & SOAP Security](docs/CRYPTOGRAPHY.md), [Fuzzing Runbook](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook)):
 - **DTD processing is disabled by default** (`XmlSerializerOptions.AllowDtd == false`), preventing XXE and DTD entity expansion attacks unless explicitly enabled. `Utf8XmlReader` always fails closed with `XmlProcessingFailureKind.DtdProhibited`.
 - **External DTDs and external entities are refused** by the owned XML reader even when `AllowDtd = true`, unless an explicit bounded `ExternalDtdResolver` (`IXmlExternalResourceResolver` + `XmlExternalDtdLimits`) is configured.
 - **Bounded depth and entity expansion quotas** (`MaxDepth`, character expansion limits, `MaxNamespaceDeclarations`, and typed `Dom.XmlDocument` quota exceptions via `XmlProcessingException` / `XmlProcessingFailureKind`) stop recursive entity and billion-laughs payloads.
