@@ -106,6 +106,67 @@ public ref partial struct FastXmlReader
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool HasDisallowedRoutineElementAttributes() =>
+        DisallowUnmappedOptions && HasAttributes && HasDisallowedScalarAttribute();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool HasDisallowedObjectPrefixedAttributes() =>
+        DisallowUnmappedOptions && HasDisallowedPrefixedAttribute(allowXsiType: false);
+
+    internal readonly bool HasDisallowedPrefixedAttribute(bool allowXsiType)
+    {
+        if (StructuralError) return true;
+        int i = _attrStart;
+        var prefixLookup = _xsiPrefixMap?.GetAlternateLookup<ReadOnlySpan<char>>();
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0) continue;
+            int colon = name.IndexOf((byte)':');
+            if (colon < 0) continue;
+            if (Utf8XmlLexical.IsPrefixedNamespaceDeclarationName(name)) continue;
+            ReadOnlySpan<byte> prefix = name.Slice(0, colon);
+            ReadOnlySpan<byte> local = name.Slice(colon + 1);
+            if (_activeXsiCount > 0 && prefixLookup is { } lookup && IsXsiPrefix(lookup, prefix))
+            {
+                if (local.SequenceEqual("nil"u8)) continue;
+                if (allowXsiType && local.SequenceEqual("type"u8)) continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    internal readonly bool HasDisallowedScalarAttribute()
+    {
+        if (StructuralError) return true;
+        int i = _attrStart;
+        var prefixLookup = _xsiPrefixMap?.GetAlternateLookup<ReadOnlySpan<char>>();
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0) continue;
+            if (name.SequenceEqual("xmlns"u8) || Utf8XmlLexical.IsPrefixedNamespaceDeclarationName(name))
+                continue;
+            int colon = name.IndexOf((byte)':');
+            if (colon > 0 && _activeXsiCount > 0 && prefixLookup is { } lookup &&
+                name.Slice(colon + 1).SequenceEqual("nil"u8) &&
+                IsXsiPrefix(lookup, name.Slice(0, colon)))
+            {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
     internal string DecodeAttributeValue(scoped ReadOnlySpan<byte> raw)
     {
         if (raw.IsEmpty) return string.Empty;
@@ -304,7 +365,9 @@ public ref partial struct FastXmlReader
         _attrStart = pos;
         _attrEnd = selfClosing ? gt - 1 : gt;
         _i = gt + 1;
-        _scopeDepth++;
+        int maxDepth = _maxDepth > 0 ? _maxDepth : 64;
+        if (++_scopeDepth > maxDepth)
+            return TruncatedOpenTag();
         bool hasDefaultNs = false;
         bool hasPrefixedNs = false;
         bool hasAttrs = _attrEnd > _attrStart && ValidateAttributeRegion(out hasDefaultNs, out hasPrefixedNs);

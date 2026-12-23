@@ -128,6 +128,7 @@ public sealed class XmlPropertyInfo
     internal readonly bool IsNullableValueType;
     internal readonly bool IsScalar;
     internal PropertyInfo? ClrProperty;
+    internal FieldInfo? ClrField;
     private object? _typedSlot;
     private static readonly object s_noTypedSlot = new();
 
@@ -185,6 +186,7 @@ public sealed class XmlPropertyInfo
         DefaultValue = hasDefaultValue.HasValue ? defaultValue : source.DefaultValue;
         DefaultValueTest = defaultValueTest ?? source.DefaultValueTest;
         ClrProperty = source.ClrProperty;
+        ClrField = source.ClrField;
         CollectionItemName = collectionItemName;
         CollectionItemNamespace = collectionItemNamespace;
         IsCollectionNullable = isCollectionNullable ?? source.IsCollectionNullable;
@@ -655,6 +657,10 @@ public partial class XmlTypeInfo
         RequiredConstructorParameters = source.RequiredConstructorParameters;
         ConstructorParameterIndices = source.ConstructorParameterIndices;
         RequiredConstructorParameterIndices = source.RequiredConstructorParameterIndices;
+        ClrParameterizedCtor = source.ClrParameterizedCtor;
+        ClrInitializerProperties = source.ClrInitializerProperties;
+        UnwrappedCreateObject = source.UnwrappedCreateObject;
+        UnwrappedCreateObjectWithArgs = source.UnwrappedCreateObjectWithArgs;
         Properties = source.Properties;
         PropertyArray = source.PropertyArray;
         Lookup = source.Lookup;
@@ -713,6 +719,7 @@ public partial class XmlTypeInfo
         Type = definition.Type;
         RootName = definition.RootName;
         CreateObject = definition.CreateObject;
+        UnwrappedCreateObject = definition.UnwrappedCreateObject;
         Properties = definition.Properties;
         PropertyArray = definition.PropertyArray;
         Lookup = definition.Lookup;
@@ -759,6 +766,10 @@ public partial class XmlTypeInfo
     internal readonly int TextIndex = -1;
     internal readonly int[]? ConstructorParameterIndices;
     internal readonly int[] RequiredConstructorParameterIndices = [];
+    internal ConstructorInfo? ClrParameterizedCtor;
+    internal PropertyInfo[]? ClrInitializerProperties;
+    internal Delegate? UnwrappedCreateObject;
+    internal Delegate? UnwrappedCreateObjectWithArgs;
 
     private static TItem[] ConstructorSequence<TItem>(IEnumerable<TItem> items, string name)
     {
@@ -1408,7 +1419,10 @@ public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
     public new XmlTypeInfo<T> WithDerivedTypes(IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes) => new(this, derivedTypes);
 
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri = "")
-        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri) { }
+        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri)
+    {
+        UnwrappedCreateObject = createObject;
+    }
 
     /// <summary>Constructs immutable metadata with a trusted synchronous UTF-8 document handler.</summary>
     /// <remarks>The definition must describe a public sealed nonnested nongeneric class directly based on object,
@@ -1440,18 +1454,27 @@ public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<Utf8XmlWriter, T> serializeHandler)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
-            serializeHandler is null ? null! : (writer, value) => serializeHandler(writer, (T)value)) { }
+            serializeHandler is null ? null! : (writer, value) => serializeHandler(writer, (T)value))
+    {
+        UnwrappedCreateObject = createObject;
+    }
 
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
-            onSerializing, onSerialized, onDeserializing, onDeserialized) { }
+            onSerializing, onSerialized, onDeserializing, onDeserialized)
+    {
+        UnwrappedCreateObject = createObject;
+    }
 
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized,
         XmlUnmappedMemberHandling? unmappedMemberHandling)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
-            onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling) { }
+            onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling)
+    {
+        UnwrappedCreateObject = createObject;
+    }
 
     /// <summary>Constructs a scalar root constructor definition with typed creation.</summary>
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
@@ -1460,7 +1483,11 @@ public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
         IEnumerable<XmlPropertyInfo> constructorParameters, IEnumerable<object?> constructorParameterDefaults)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
             onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling,
-            createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults) { }
+            createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults)
+    {
+        UnwrappedCreateObject = createObject;
+        UnwrappedCreateObjectWithArgs = createObjectWithArgs;
+    }
 
     /// <summary>Constructs typed scalar root metadata with an explicit input-presence argument subset.</summary>
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
@@ -1471,7 +1498,11 @@ public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
             onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling,
             createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults,
-            requiredConstructorParameters) { }
+            requiredConstructorParameters)
+    {
+        UnwrappedCreateObject = createObject;
+        UnwrappedCreateObjectWithArgs = createObjectWithArgs;
+    }
 
     /// <summary>Returns a strongly typed immutable copy bound to a type-level custom <see cref="XmlConverter"/>.</summary>
     public new XmlTypeInfo<T> WithConverter(XmlConverter converter) => new(base.WithConverter(converter));

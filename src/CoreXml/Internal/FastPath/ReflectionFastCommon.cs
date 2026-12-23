@@ -245,8 +245,7 @@ internal static class ReflectionFastCommon
             options.UseCollectionPropertyNameAsItemName ||
             options.RespectNullableAnnotations ||
             options.RespectRequiredConstructorParameters ||
-            options.UnmappedMemberHandling != XmlUnmappedMemberHandling.Skip ||
-            options.MaxDepth != 64 ||
+            options.UnmappedMemberHandling is not (XmlUnmappedMemberHandling.Skip or XmlUnmappedMemberHandling.Disallow) ||
             options.AllowDtd)
         {
             return false;
@@ -262,10 +261,10 @@ internal static class ReflectionFastCommon
         bool hasDataContractEnumConverter)
     {
         if (plan.HasNestedChildren && !allowNested) return false;
+        if (plan.IsParameterized && options.PreserveInitOnlyPropertyDefaults) return false;
         if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.PreservesReferences && plan.HasIsReference) return false;
-        if (options.MaxDepth < plan.RequiredMaxDepth) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
         return true;
     }

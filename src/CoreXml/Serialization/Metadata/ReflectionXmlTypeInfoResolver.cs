@@ -432,6 +432,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 fieldCanBeNull && nullable?.ReadState != NullabilityState.NotNull,
                 fieldCanBeNull && nullable?.WriteState != NullabilityState.NotNull,
                 fieldIgnoreCondition);
+            fieldProp.ClrField = field;
             var fieldStxArrayItems = field.GetCustomAttributes<XmlArrayItemAttribute>().ToArray();
             var fieldBclArrayItems = field.GetCustomAttributes<System.Xml.Serialization.XmlArrayItemAttribute>().ToArray();
             if (fieldIsChoice)
@@ -592,6 +593,11 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 return value;
             }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
                 .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));
+        if (!hasByRefParam && !preserveInitOnlyPropertyDefaults)
+        {
+            paramInfo.ClrParameterizedCtor = parameterized;
+            paramInfo.ClrInitializerProperties = initializers;
+        }
         return AttachMixedContent(
             AttachWildcards(
                 AttachNamespaceDeclarations(

@@ -30,7 +30,15 @@ internal static partial class ReflectionFastRead
     {
         internal readonly Type Type;
         internal readonly ConstructorInfo Ctor;
-        internal readonly Func<object> CreateObject;
+        internal readonly Func<object>? CreateObject;
+        internal readonly bool IsParameterized;
+        internal readonly int CtorParamCount;
+        internal readonly object?[]? ParamDefaults;
+        internal readonly PropertyInfo[]? InitializerProps;
+        internal readonly Func<object?[], object>? CreateObjectWithArgs;
+        internal readonly int TotalPropertyCount;
+        internal readonly XmlUnmappedMemberHandling? UnmappedMemberHandling;
+        internal readonly bool HasDisallowInGraph;
         internal readonly string RootName;
         internal readonly byte[] RootNameUtf8;
         internal readonly string RootNamespace;
@@ -57,7 +65,9 @@ internal static partial class ReflectionFastRead
         internal int CompilationState;
 
         internal FastReadPlan(
-            Type type, ConstructorInfo ctor, Func<object> createObject,
+            Type type, ConstructorInfo ctor, Func<object>? createObject,
+            bool isParameterized, int ctorParamCount, object?[]? paramDefaults, PropertyInfo[]? initializerProps, Func<object?[], object>? createObjectWithArgs,
+            int totalPropertyCount, XmlUnmappedMemberHandling? unmappedMemberHandling, bool hasDisallowInGraph,
             string rootName, string rootNamespace, bool valid4e, int requiredMaxDepth,
             bool hasNestedChildren, bool hasDateTimeOffset, bool hasEnums, bool useDataContractEnums, bool hasIsReference,
             ulong requiredMask, FastReadAttr? textProp, FastReadAttr[] attributes, FastReadProp[] elements)
@@ -65,6 +75,14 @@ internal static partial class ReflectionFastRead
             Type = type;
             Ctor = ctor;
             CreateObject = createObject;
+            IsParameterized = isParameterized;
+            CtorParamCount = ctorParamCount;
+            ParamDefaults = paramDefaults;
+            InitializerProps = initializerProps;
+            CreateObjectWithArgs = createObjectWithArgs;
+            TotalPropertyCount = totalPropertyCount;
+            UnmappedMemberHandling = unmappedMemberHandling;
+            HasDisallowInGraph = hasDisallowInGraph;
             RootName = rootName;
             RootNameUtf8 = Encoding.UTF8.GetBytes(rootName);
             RootNamespace = rootNamespace;
@@ -101,6 +119,12 @@ internal static partial class ReflectionFastRead
             }
             AllEmptyElementNamespaces = allEmptyNs;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool EffectiveDisallow(in FastXmlReader r) =>
+            UnmappedMemberHandling.HasValue
+                ? UnmappedMemberHandling.Value == XmlUnmappedMemberHandling.Disallow
+                : r.DisallowUnmappedOptions;
     }
 
     internal sealed class FastReadAttr
@@ -110,20 +134,28 @@ internal static partial class ReflectionFastRead
         internal readonly FastScalarKind Scalar;
         internal readonly bool IsNullableValueType;
         internal readonly Type ActualType;
-        internal readonly Action<object, object?> Setter;
-        internal readonly PropertyInfo AutoProp;
+        internal readonly Type MemberType;
+        internal readonly Action<object, object?>? Setter;
+        internal readonly PropertyInfo? AutoProp;
+        internal readonly FieldInfo? ClrField;
         internal readonly int PropIndex;
+        internal readonly int ParamSlot;
 
-        internal FastReadAttr(string name, FastScalarKind scalar, bool isNullable, Type actualType, Action<object, object?> setter, PropertyInfo autoProp, int propIndex)
+        internal FastReadAttr(
+            string name, FastScalarKind scalar, bool isNullable, Type actualType, Type memberType,
+            Action<object, object?>? setter, PropertyInfo? autoProp, FieldInfo? clrField, int propIndex, int paramSlot = -1)
         {
             Name = name;
             NameUtf8 = Encoding.UTF8.GetBytes(name);
             Scalar = scalar;
             IsNullableValueType = isNullable;
             ActualType = actualType;
+            MemberType = memberType;
             Setter = setter;
             AutoProp = autoProp;
+            ClrField = clrField;
             PropIndex = propIndex;
+            ParamSlot = paramSlot;
         }
     }
 
@@ -136,8 +168,10 @@ internal static partial class ReflectionFastRead
         internal readonly string Name;
         internal readonly byte[] NameUtf8;
         internal readonly string NamespaceUri;
-        internal readonly Action<object, object?> Setter;
-        internal readonly PropertyInfo AutoProp;
+        internal readonly Action<object, object?>? Setter;
+        internal readonly PropertyInfo? AutoProp;
+        internal readonly FieldInfo? ClrField;
+        internal readonly Type MemberType;
         internal readonly Type ItemType;
         internal readonly Type ActualType;
         internal readonly FastReadPlan? ChildPlan;
@@ -145,13 +179,14 @@ internal static partial class ReflectionFastRead
         internal readonly byte[] ItemNameUtf8;
         internal readonly string ItemNamespace;
         internal readonly int PropIndex;
+        internal readonly int ParamSlot;
 
         internal FastReadProp(
             FastPropKind kind, FastScalarKind scalar, bool isNullable,
             string name, string namespaceUri,
-            Action<object, object?> setter, PropertyInfo autoProp,
+            Action<object, object?>? setter, PropertyInfo? autoProp, FieldInfo? clrField, Type memberType,
             Type itemType, FastReadPlan? childPlan,
-            string itemName, string itemNamespace, int propIndex, bool isUnwrapped = false)
+            string itemName, string itemNamespace, int propIndex, bool isUnwrapped = false, int paramSlot = -1)
         {
             Kind = kind;
             Scalar = scalar;
@@ -162,6 +197,8 @@ internal static partial class ReflectionFastRead
             NamespaceUri = namespaceUri;
             Setter = setter;
             AutoProp = autoProp;
+            ClrField = clrField;
+            MemberType = memberType;
             ItemType = itemType;
             ActualType = Nullable.GetUnderlyingType(itemType) ?? itemType;
             ChildPlan = childPlan;
@@ -169,6 +206,7 @@ internal static partial class ReflectionFastRead
             ItemNameUtf8 = Encoding.UTF8.GetBytes(itemName);
             ItemNamespace = itemNamespace;
             PropIndex = propIndex;
+            ParamSlot = paramSlot;
         }
     }
 
@@ -331,7 +369,10 @@ internal static partial class ReflectionFastRead
         if (utf8Xml.IsEmpty || utf8Xml[0] != (byte)'<')
             return false;
 
-        var r = new FastXmlReader(utf8Xml);
+        var r = new FastXmlReader(
+            utf8Xml,
+            options.MaxDepth,
+            disallowUnmappedOptions: options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow);
         ReadOnlySpan<byte> rawRootName = r.SkipRootOpenTag();
         if (!r.TryResolveElementTag(rawRootName, out ReadOnlySpan<byte> rootName, out string? rootNs))
             return false;
@@ -343,7 +384,7 @@ internal static partial class ReflectionFastRead
 
         if (r.HasAttributes && r.IsNilElement())
         {
-            if (r.StructuralError || !r.TryConsumeNilElementBody() || !r.AtDocumentEnd())
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody() || !r.AtDocumentEnd())
                 return false;
             value = null;
             return true;
@@ -418,18 +459,22 @@ internal static partial class ReflectionFastRead
         object? cached = Volatile.Read(ref info.FastReadPlan);
         if (cached is FastReadPlan existing)
         {
+            if (visiting is { Count: > 0 } && existing.IsParameterized)
+                return null;
             if (existing.HasEnums && existing.UseDataContractEnums != useDataContractEnums)
                 return BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), useDataContractEnums);
             return existing;
         }
         if (ReferenceEquals(cached, s_ineligibleSentinel)) return null;
 
-        FastReadPlan? built = BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), useDataContractEnums);
+        HashSet<Type> activeVisiting = visiting ?? new HashSet<Type>();
+        bool isRootBuild = activeVisiting.Count == 0;
+        FastReadPlan? built = BuildPlan(info, options, allowNested, activeVisiting, useDataContractEnums);
         if (built is not null)
         {
             Volatile.Write(ref info.FastReadPlan, built);
         }
-        else if (visiting is null && allowNested)
+        else if (isRootBuild && allowNested)
         {
             Volatile.Write(ref info.FastReadPlan, s_ineligibleSentinel);
         }
@@ -443,19 +488,47 @@ internal static partial class ReflectionFastRead
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
         Type type = info.Type;
         if (!ReflectionFastCommon.IsEligibleFastObjectType(type, options) ||
-            !ReflectionFastCommon.IsEligibleFastTypeInfo(info, type, options, info, checkCallbacks: true) ||
-            info.ConstructorParameterIndices is not null || info.UnmappedMemberHandling is not null ||
-            info.CreateObject is null)
+            !ReflectionFastCommon.IsEligibleFastTypeInfo(info, type, options, info, checkCallbacks: true))
             return null;
 
-        ConstructorInfo? ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance, binder: null, Type.EmptyTypes, modifiers: null);
-        if (ctor is null || !IsDirectConstructorDelegate(info.CreateObject, ctor)) return null;
-        foreach (ConstructorInfo candidate in type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        if (info.UnmappedMemberHandling is not (null or XmlUnmappedMemberHandling.Skip or XmlUnmappedMemberHandling.Disallow))
+            return null;
+
+        bool isParameterized = info.ConstructorParameterIndices is not null;
+        ConstructorInfo? ctor;
+        int ctorParamCount = 0;
+        object?[]? paramDefaults = null;
+        PropertyInfo[]? initializerProps = null;
+        Func<object?[], object>? createObjectWithArgs = null;
+
+        if (isParameterized)
         {
-            if (candidate != ctor && candidate.IsDefined(typeof(XmlConstructorAttribute), inherit: false))
+            // Parameterized creation is supported only at the document root (matching XmlSerializer.Read.cs:623).
+            if (visiting.Count > 0 || info.CreateObjectWithArgs is null)
                 return null;
+            if (!TryResolvePureParameterizedCreator(info, out ctor, out ctorParamCount, out initializerProps))
+                return null;
+            createObjectWithArgs = info.CreateObjectWithArgs;
+            int paramSlotCount = info.ConstructorParameterIndices!.Length;
+            if (info.ConstructorParameterDefaults.Count != paramSlotCount)
+                return null;
+            paramDefaults = new object?[paramSlotCount];
+            for (int d = 0; d < paramSlotCount; d++)
+                paramDefaults[d] = info.ConstructorParameterDefaults[d];
         }
-        if (!IsPureConstructor(ctor, new HashSet<Type>())) return null;
+        else
+        {
+            if (info.CreateObject is null)
+                return null;
+            ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance, binder: null, Type.EmptyTypes, modifiers: null);
+            if (ctor is null || !IsDirectConstructorDelegate(info.UnwrappedCreateObject ?? info.CreateObject, ctor)) return null;
+            foreach (ConstructorInfo candidate in type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (candidate != ctor && candidate.IsDefined(typeof(XmlConstructorAttribute), inherit: false))
+                    return null;
+            }
+            if (!IsPureConstructor(ctor, new HashSet<Type>())) return null;
+        }
 
         if (!visiting.Add(type)) return null;
         try
@@ -468,15 +541,18 @@ internal static partial class ReflectionFastRead
             XmlPropertyInfo[] props = info.PropertyArray;
             if (props.Length > 64) return null;
 
+            int[]? paramIndices = info.ConstructorParameterIndices;
             int requiredMaxDepth = 1;
             bool hasNestedChildren = false;
             bool hasDateTimeOffset = false;
             bool hasEnums = false;
             bool hasIsReference = info.IsReference;
+            bool hasDisallowInGraph = info.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow;
             ulong requiredMask = 0;
             var attrs = new List<FastReadAttr>();
             var elems = new List<FastReadProp>();
             FastReadAttr? textProp = null;
+            HashSet<MemberInfo>? seenUnboundTargets = isParameterized ? new HashSet<MemberInfo>() : null;
 
             for (int i = 0; i < props.Length; i++)
             {
@@ -484,10 +560,36 @@ internal static partial class ReflectionFastRead
                 if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading) return null;
                 if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) return null;
                 if (p.Converter is not null || !p.IsCollectionNullable || p.CollectionItemRules is not null) return null;
-                if (p.Set is null) return null;
 
-                PropertyInfo? autoProp = ResolvePureAutoSetter(type, p);
-                if (autoProp is null) return null;
+                int paramSlot = -1;
+                if (paramIndices is not null)
+                {
+                    for (int s = 0; s < paramIndices.Length; s++)
+                    {
+                        if (paramIndices[s] == i)
+                        {
+                            paramSlot = s;
+                            break;
+                        }
+                    }
+                }
+
+                PropertyInfo? autoProp = null;
+                FieldInfo? clrField = null;
+                if (paramSlot >= 0)
+                {
+                    if (paramSlot >= ctorParamCount)
+                        autoProp = initializerProps![paramSlot - ctorParamCount];
+                }
+                else
+                {
+                    if (p.Set is null || !TryResolvePureMemberTarget(type, p, out autoProp, out clrField))
+                        return null;
+                    // Compiled parameterized readers buffer unbound members into per-property locals and apply
+                    // them after construction; reject aliased targets so XML encounter order is always preserved.
+                    if (seenUnboundTargets is not null && !seenUnboundTargets.Add((MemberInfo?)autoProp ?? clrField!))
+                        return null;
+                }
 
                 if (p.IsRequired) requiredMask |= 1UL << i;
 
@@ -501,17 +603,17 @@ internal static partial class ReflectionFastRead
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums: false);
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                    attrs.Add(new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.ActualType, p.Set, autoProp, i));
+                    attrs.Add(new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.ActualType, p.PropertyType, p.Set, autoProp, clrField, i, paramSlot));
                     continue;
                 }
 
                 if (p.Kind == XmlMemberKind.Text)
                 {
-                    if (textProp is not null || p.NamespaceUri.Length != 0 || p.IsRequired) return null;
+                    if (textProp is not null || p.NamespaceUri.Length != 0) return null;
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums: false);
                     if (sk == FastScalarKind.None) return null;
                     if (sk == FastScalarKind.DateTimeOffset) hasDateTimeOffset = true;
-                    textProp = new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.ActualType, p.Set, autoProp, i);
+                    textProp = new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.ActualType, p.PropertyType, p.Set, autoProp, clrField, i, paramSlot);
                     continue;
                 }
 
@@ -527,9 +629,11 @@ internal static partial class ReflectionFastRead
                     if (scalarKind is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum) hasEnums = true;
                     if (requiredMaxDepth < 2) requiredMaxDepth = 2;
                     elems.Add(new FastReadProp(FastPropKind.ScalarElement, scalarKind, p.IsNullableValueType,
-                        p.Name, p.NamespaceUri, p.Set, autoProp, p.PropertyType, null, "Item", "", i));
+                        p.Name, p.NamespaceUri, p.Set, autoProp, clrField, p.PropertyType, p.PropertyType, null, "Item", "", i, paramSlot: paramSlot));
                     continue;
                 }
+
+                if (paramSlot >= 0) return null;
 
                 Type propType = p.PropertyType;
                 // Context-dependent scalars outside FastScalarKind (XmlQualifiedName, XmlExpandedName, custom-converter enums)
@@ -556,7 +660,7 @@ internal static partial class ReflectionFastRead
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.ScalarArray, itemScalar, nullableItem,
-                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, null, itemName, itemNs, i, isUnwrapped));
+                            p.Name, p.NamespaceUri, p.Set, autoProp, clrField, propType, elemType, null, itemName, itemNs, i, isUnwrapped));
                         continue;
                     }
                     if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem)) return null;
@@ -565,16 +669,17 @@ internal static partial class ReflectionFastRead
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
                         FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums);
-                        if (cp is null) return null;
+                        if (cp is null || cp.IsParameterized) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNestedChildren = true;
                         hasDateTimeOffset |= cp.HasDateTimeOffset;
                         hasEnums |= cp.HasEnums;
                         hasIsReference |= cp.HasIsReference;
+                        hasDisallowInGraph |= cp.HasDisallowInGraph;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.NestedArray, FastScalarKind.None, false,
-                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, cp, itemName, itemNs, i, isUnwrapped));
+                            p.Name, p.NamespaceUri, p.Set, autoProp, clrField, propType, elemType, cp, itemName, itemNs, i, isUnwrapped));
                         continue;
                     }
                     return null;
@@ -599,7 +704,7 @@ internal static partial class ReflectionFastRead
                         int depthNeeded = isUnwrapped ? 2 : 3;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.ScalarList, itemScalar, nullableItem,
-                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, null, itemName, itemNs, i, isUnwrapped));
+                            p.Name, p.NamespaceUri, p.Set, autoProp, clrField, propType, elemType, null, itemName, itemNs, i, isUnwrapped));
                         continue;
                     }
                     if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem)) return null;
@@ -608,16 +713,17 @@ internal static partial class ReflectionFastRead
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
                         FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums);
-                        if (cp is null) return null;
+                        if (cp is null || cp.IsParameterized) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNestedChildren = true;
                         hasDateTimeOffset |= cp.HasDateTimeOffset;
                         hasEnums |= cp.HasEnums;
                         hasIsReference |= cp.HasIsReference;
+                        hasDisallowInGraph |= cp.HasDisallowInGraph;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.NestedList, FastScalarKind.None, false,
-                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, cp, itemName, itemNs, i, isUnwrapped));
+                            p.Name, p.NamespaceUri, p.Set, autoProp, clrField, propType, elemType, cp, itemName, itemNs, i, isUnwrapped));
                         continue;
                     }
                     return null;
@@ -631,16 +737,17 @@ internal static partial class ReflectionFastRead
                     XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(propType, options);
                     if (childInfo is null) return null;
                     FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums);
-                    if (cp is null) return null;
+                    if (cp is null || cp.IsParameterized) return null;
                     valid4e &= cp.ValidForFourthEdition;
                     hasNestedChildren = true;
                     hasDateTimeOffset |= cp.HasDateTimeOffset;
                     hasEnums |= cp.HasEnums;
                     hasIsReference |= cp.HasIsReference;
+                    hasDisallowInGraph |= cp.HasDisallowInGraph;
                     int depthNeeded = 1 + cp.RequiredMaxDepth;
                     if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                     elems.Add(new FastReadProp(FastPropKind.NestedElement, FastScalarKind.None, false,
-                        p.Name, p.NamespaceUri, p.Set, autoProp, propType, cp, "Item", "", i));
+                        p.Name, p.NamespaceUri, p.Set, autoProp, clrField, propType, propType, cp, "Item", "", i));
                     continue;
                 }
 
@@ -649,8 +756,13 @@ internal static partial class ReflectionFastRead
 
             if (textProp is not null && elems.Count > 0) return null;
 
-            return new FastReadPlan(type, ctor, info.CreateObject, rootName, rootNs, valid4e, requiredMaxDepth,
-                hasNestedChildren, hasDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, requiredMask, textProp, attrs.ToArray(), elems.ToArray());
+            return new FastReadPlan(
+                type, ctor!, info.CreateObject,
+                isParameterized, ctorParamCount, paramDefaults, initializerProps, createObjectWithArgs,
+                props.Length, info.UnmappedMemberHandling, hasDisallowInGraph,
+                rootName, rootNs, valid4e, requiredMaxDepth,
+                hasNestedChildren, hasDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference,
+                requiredMask, textProp, attrs.ToArray(), elems.ToArray());
         }
         finally
         {
