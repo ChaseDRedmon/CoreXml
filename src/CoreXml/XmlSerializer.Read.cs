@@ -524,6 +524,69 @@ public static partial class XmlSerializer
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryLookupAttribute(
+        Utf8MemberLookup? utf8Lookup,
+        XmlByteReader? byteReader,
+        Dictionary<(string, string, XmlMemberKind), int> lookup,
+        CoreXmlReader reader,
+        out int index)
+    {
+        if (utf8Lookup is not null && byteReader!.TryGetAttributeLocalNameUtf8(out ReadOnlySpan<byte> attrLocalUtf8))
+        {
+            if (utf8Lookup.TryGetAttribute(attrLocalUtf8, reader.NamespaceURI, out index, out bool needsFallback))
+                return true;
+            if (!needsFallback)
+                return false;
+        }
+        return lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out index);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryLookupElementFast(
+        Utf8MemberLookup? utf8Lookup,
+        XmlByteReader? byteReader,
+        Dictionary<(string, string, XmlMemberKind), int> lookup,
+        CoreXmlReader reader,
+        string? defaultElementNamespace,
+        out int index)
+    {
+        if (utf8Lookup is not null && byteReader!.TryGetElementLocalNameUtf8(out ReadOnlySpan<byte> localUtf8))
+        {
+            string ns = reader.NamespaceURI;
+            if (!string.IsNullOrEmpty(defaultElementNamespace))
+            {
+                if (string.Equals(ns, defaultElementNamespace, StringComparison.Ordinal))
+                {
+                    if (utf8Lookup.TryGetElement(localUtf8, ns, out index, out bool needsFallback))
+                        return true;
+                    if (!needsFallback)
+                        return utf8Lookup.TryGetElement(localUtf8, string.Empty, out index, out _);
+                }
+                else if (ns.Length == 0)
+                {
+                    index = -1;
+                    return false;
+                }
+                else
+                {
+                    if (utf8Lookup.TryGetElement(localUtf8, ns, out index, out bool needsFallback))
+                        return true;
+                    if (!needsFallback)
+                        return false;
+                }
+            }
+            else
+            {
+                if (utf8Lookup.TryGetElement(localUtf8, ns, out index, out bool needsFallback))
+                    return true;
+                if (!needsFallback)
+                    return false;
+            }
+        }
+        return TryLookupElement(lookup, reader.LocalName, reader.NamespaceURI, defaultElementNamespace, out index);
+    }
+
     private static bool TryLookupElement(
         Dictionary<(string, string, XmlMemberKind), int> lookup,
         string localName,
@@ -566,6 +629,10 @@ public static partial class XmlSerializer
                     ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
         }
         var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
+        var byteReader = reader as XmlByteReader;
+        Utf8MemberLookup? utf8Lookup = byteReader is not null
+            ? info.GetUtf8MemberLookup(options.PropertyNameCaseInsensitive)
+            : null;
         var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
         var extensionData = info.ExtensionData;
         var wildcards = info.Wildcards;
@@ -583,6 +650,9 @@ public static partial class XmlSerializer
             AddReferenceChecked(reader, refResolver, refId, value);
             info.OnDeserializing?.Invoke(value);
         }
+        bool canUseScalarSlots = gathered is null &&
+            (options.Converters.Count == 0 || Internal.ReflectionFastCommon.AreConvertersFastPathCompatible(options, out _, out _));
+        bool allowDateTimeOffsetSlot = options.Converters.Count == 0;
         var assignmentOrder = gathered is null ? null : new List<int>(info.Properties.Count);
         var seen = new MemberPresence(info.PropertyArray.Length);
         int activeUnwrappedAsyncIndex = -1;
@@ -619,12 +689,18 @@ public static partial class XmlSerializer
                     string.Equals(reader.LocalName, GetReferenceIdLocalName(options), StringComparison.Ordinal)) continue;
                 if (participatingRoot && string.Equals(reader.NamespaceURI, GetDiscriminatorNamespace(options), StringComparison.Ordinal) && string.Equals(reader.LocalName, GetDiscriminatorLocalName(options), StringComparison.Ordinal)) continue;
                 if (ignoredAttributeName is not null && string.Equals(reader.LocalName, ignoredAttributeName, StringComparison.Ordinal) && string.Equals(reader.NamespaceURI, ignoredAttributeNs ?? string.Empty, StringComparison.Ordinal)) continue;
-                if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
+                if (TryLookupAttribute(utf8Lookup, byteReader, lookup, reader, out int index))
                 {
-                    var p = info.Properties[index];
+                    var p = info.PropertyArray[index];
                     if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
                     {
                         if (seen[index]) ThrowError(reader, $"Duplicate member '{reader.Name}'.");
+                        seen.Mark(index);
+                    }
+                    else if (gathered is null && p.Set is not null && !seen[index] &&
+                             p.GetOrCreateTypedScalarSlot() is { } attrSlot &&
+                             attrSlot.TryReadAttribute(reader, value!, p))
+                    {
                         seen.Mark(index);
                     }
                     else
@@ -741,9 +817,9 @@ public static partial class XmlSerializer
                             xopTextValue = ReadXopIncludeElementValue(reader, textActual, options);
                             continue;
                         }
-                        if (TryLookupElement(lookup, reader.LocalName, reader.NamespaceURI, defaultElementNamespace, out int index))
+                        if (TryLookupElementFast(utf8Lookup, byteReader, lookup, reader, defaultElementNamespace, out int index))
                         {
-                            var p = info.Properties[index];
+                            var p = info.PropertyArray[index];
                             if (p.IsUnwrappedCollection)
                             {
                                 if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
@@ -859,6 +935,13 @@ public static partial class XmlSerializer
                                 Assign(value, p, choiceVal, reader, options, ref seen, index, gathered, assignmentOrder);
                                 if (value is not null && scalarChoice.Identifier is { Set: not null } idInfo)
                                     idInfo.Set(value, branch.IdentifierValue!);
+                            }
+                            else if (canUseScalarSlots && p.IsScalar && p.Converter is null && p.Set is not null &&
+                                     (allowDateTimeOffsetSlot || p.ActualType != typeof(DateTimeOffset)) &&
+                                     p.GetOrCreateTypedScalarSlot() is { } elemSlot &&
+                                     elemSlot.TryReadElement(reader, value!, p, options))
+                            {
+                                seen.Mark(index);
                             }
                             else
                             {
@@ -1406,6 +1489,9 @@ public static partial class XmlSerializer
         }
         return target;
     }
+
+    internal static void ValidateScalarElementAttributes(CoreXmlReader reader, XmlSerializerOptions options) =>
+        ValidateAttributes(reader, options, allowKey: false, allowNil: true);
 
     private static void ValidateAttributes(CoreXmlReader reader, XmlSerializerOptions options, bool allowKey, bool allowNil, bool allowRefId = false)
     {
