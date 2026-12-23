@@ -28,6 +28,7 @@ public static class PositiveConsumer
         string xml = XmlSerializer.Serialize(new GeneratedModel { Value = 1 }, context);
         var buffer = new System.Buffers.ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(buffer, new GeneratedModel { Value = 2 }, context);
+        XmlSerializer.Serialize(buffer, new GeneratedModel { Value = 2 }, overrideRoot, context);
         _ = XmlSerializer.CanSerialize(typeof(GeneratedModel), context);
         _ = XmlSerializer.CanDeserialize(typeof(GeneratedModel), context);
         _ = XmlSerializer.CanDeserializeAsync(typeof(GeneratedModel), context);
@@ -35,6 +36,10 @@ public static class PositiveConsumer
         _ = XmlSerializer.SerializeToNode(new GeneratedModel { Value = 4 }, overrideRoot, context);
         _ = XmlSerializer.Serialize(new GeneratedModel { Value = 5 }, overrideRoot, context);
         _ = XmlSerializer.Deserialize<GeneratedModel>(xml, context);
+        byte[] overrideUtf8 = System.Text.Encoding.UTF8.GetBytes("<override><Value>6</Value></override>");
+        _ = XmlSerializer.Deserialize<GeneratedModel>(overrideUtf8.AsSpan(), overrideRoot, context);
+        _ = XmlSerializer.Deserialize<GeneratedModel>(new System.Buffers.ReadOnlySequence<byte>(overrideUtf8), overrideRoot, context);
+        _ = XmlSerializer.Deserialize<GeneratedModel>(new System.Buffers.ReadOnlySequence<byte>(System.Text.Encoding.UTF8.GetBytes(xml)), context);
         return XmlSerializer.Deserialize<GeneratedModel>("<override><Value>6</Value></override>", overrideRoot, context);
     }
     public static void ReaderAndFreeze()

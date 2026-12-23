@@ -214,7 +214,7 @@ public sealed class ContextSerializerOverloadsTests
         var methods = output.GetTypeByMetadataName("CoreXml.XmlSerializer")!.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public).ToArray();
         string prefix = "M:CoreXml.XmlSerializer.";
         var allContextOverloads = methods.Where(m => string.Equals(m.Parameters.LastOrDefault()?.Type.ToDisplayString(), "CoreXml.Serialization.XmlSerializerContext", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(33, allContextOverloads.Length);
+        Assert.Equal(41, allContextOverloads.Length);
         string[] addedPostP7ContextIds = [
             "Serialize``1(System.Buffers.IBufferWriter{System.Byte},``0,CoreXml.Serialization.XmlSerializerContext)",
             "Serialize(System.Buffers.IBufferWriter{System.Byte},System.Object,System.Type,CoreXml.Serialization.XmlSerializerContext)",
@@ -227,10 +227,18 @@ public sealed class ContextSerializerOverloadsTests
             "SerializeToNode``1(``0,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
             "Serialize``1(CoreXml.CoreXmlWriter,``0,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
             "Serialize(CoreXml.CoreXmlWriter,System.Object,System.Type,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
+            "Serialize``1(System.Buffers.IBufferWriter{System.Byte},``0,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
+            "Serialize(System.Buffers.IBufferWriter{System.Byte},System.Object,System.Type,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
             "Serialize``1(``0,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
             "Deserialize``1(CoreXml.CoreXmlReader,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
             "Deserialize(CoreXml.CoreXmlReader,System.Type,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
-            "Deserialize``1(System.String,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)"
+            "Deserialize``1(System.ReadOnlySpan{System.Byte},CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
+            "Deserialize(System.ReadOnlySpan{System.Byte},System.Type,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
+            "Deserialize``1(System.String,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
+            "Deserialize``1(System.Buffers.ReadOnlySequence{System.Byte},CoreXml.Serialization.XmlSerializerContext)",
+            "Deserialize(System.Buffers.ReadOnlySequence{System.Byte},System.Type,CoreXml.Serialization.XmlSerializerContext)",
+            "Deserialize``1(System.Buffers.ReadOnlySequence{System.Byte},CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)",
+            "Deserialize(System.Buffers.ReadOnlySequence{System.Byte},System.Type,CoreXml.XmlRootOverride,CoreXml.Serialization.XmlSerializerContext)"
         ];
         foreach (string addedId in addedPostP7ContextIds)
         {
@@ -315,7 +323,7 @@ public sealed class ContextSerializerOverloadsTests
             "Deserialize``1(System.IO.Stream,CoreXml.Serialization.XmlSerializerContext)", "Deserialize``1(System.ReadOnlySpan{System.Byte},CoreXml.Serialization.XmlSerializerContext)"];
         Assert.Equal(ids.Select(id => prefix + id).Order(StringComparer.Ordinal), contexts.Select(m => m.GetDocumentationCommentId()).Order(StringComparer.Ordinal));
         var allOptionsOverloads = methods.Where(m => string.Equals(m.Parameters.LastOrDefault()?.Name, "options", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(33, allOptionsOverloads.Length);
+        Assert.Equal(41, allOptionsOverloads.Length);
         foreach (string addedId in addedPostP7ContextIds)
         {
             string optId = prefix + addedId.Replace("CoreXml.Serialization.XmlSerializerContext", "CoreXml.XmlSerializerOptions", StringComparison.Ordinal);

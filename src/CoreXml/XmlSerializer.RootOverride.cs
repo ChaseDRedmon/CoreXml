@@ -80,6 +80,84 @@ public static partial class XmlSerializer
     }
 
     /// <summary>
+    /// Writes UTF-8 XML without a BOM directly to <paramref name="utf8Xml"/> using per-call root and
+    /// inherited-namespace overrides. Errors may leave partial output.
+    /// </summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        Serialize(utf8Xml, value, typeof(T), rootOverride, options);
+    }
+
+    /// <summary>
+    /// Writes UTF-8 XML without a BOM using the declared <paramref name="inputType"/> and per-call root and
+    /// inherited-namespace overrides directly to <paramref name="utf8Xml"/>. Errors may leave partial output.
+    /// </summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        _ = ValidateRootType(inputType);
+        options = Prepare(options);
+        ValidateRootOverride(rootOverride, options, allowOmitRootElement: false);
+        if (rootOverride.IsDefault)
+        {
+            if (Internal.ReflectionFastWrite.TrySerializeToBufferWriterBounded(value, inputType, options, rootInfo: null, utf8Xml, int.MaxValue))
+                return;
+            WriteRoot(CreateOwnedWriter(utf8Xml, options), value, inputType, options);
+            return;
+        }
+        if (Internal.ReflectionFastWrite.TrySerializeRootOverrideToBufferWriter(value, inputType, rootOverride, options, utf8Xml))
+            return;
+        if (options.TypeInfoResolver is XmlSerializerContext ctx &&
+            Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx))
+        {
+            using CoreXmlWriter writer = CreateOwnedWriter(utf8Xml, options);
+            if (!TrySerializeWithContextFastPath(writer, value, inputType, rootOverride, options))
+                WriteRoot(writer, value, inputType, options, rootInfo: null, disposeWriter: false, rootOverride: rootOverride);
+            writer.Flush();
+            return;
+        }
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, inputType, options, rootInfo: null, disposeWriter: true, rootOverride: rootOverride);
+    }
+
+    /// <summary>
+    /// Writes UTF-8 XML without a BOM directly to <paramref name="utf8Xml"/> using the context's metadata
+    /// and per-call root and inherited-namespace overrides. Errors may leave partial output.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlRootOverride rootOverride, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(context);
+        if (rootOverride.IsDefault && context.TrySerialize(typeof(T), value, utf8Xml))
+            return;
+        Serialize(utf8Xml, value, rootOverride, context.Options);
+    }
+
+    /// <summary>
+    /// Writes UTF-8 XML without a BOM using the declared <paramref name="inputType"/>, context metadata, and
+    /// per-call root and inherited-namespace overrides directly to <paramref name="utf8Xml"/>.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(inputType);
+        if (rootOverride.IsDefault && context.TrySerialize(inputType, value, utf8Xml))
+            return;
+        Serialize(utf8Xml, value, inputType, rootOverride, context.Options);
+    }
+
+    /// <summary>
     /// Serializes <paramref name="value"/> to an XML string using per-call root and inherited-namespace overrides.
     /// </summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -184,6 +262,93 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(returnType);
         return Deserialize(reader, returnType, rootOverride, context.Options);
+    }
+
+    /// <summary>
+    /// Deserializes UTF-8 XML bytes into <typeparamref name="T"/> using per-call root and inherited-namespace overrides.
+    /// </summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerOptions? options = null) =>
+        (T?)Deserialize(utf8Xml, typeof(T), rootOverride, options);
+
+    /// <summary>
+    /// Deserializes UTF-8 XML bytes into <paramref name="returnType"/> using per-call root and inherited-namespace overrides.
+    /// </summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(returnType);
+        _ = ValidateRootType(returnType);
+        options = Prepare(options);
+        ValidateRootOverride(rootOverride, options, allowOmitRootElement: false);
+        if (rootOverride.IsDefault) return Deserialize(utf8Xml, returnType, options);
+
+        if (Internal.ReflectionFastRead.TryDeserializeSpanWithRootOverride(utf8Xml, returnType, rootOverride, options, out object? fastValue))
+            return fastValue;
+
+        if (ByteReaderEligible(utf8Xml, options))
+        {
+            byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+            try
+            {
+                utf8Xml.CopyTo(rented);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                if (options.TypeInfoResolver is XmlSerializerContext ctx &&
+                    Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx) &&
+                    TryDeserializeWithContextFastPath(byteReader, returnType, rootOverride, options, ctx, out object? contextFastValue))
+                {
+                    return contextFastValue;
+                }
+                return ReadRootCore(byteReader, returnType, options, rootInfo: null, rootOverride: rootOverride);
+            }
+            finally { ArrayPool<byte>.Shared.Return(rented); }
+        }
+
+        byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+        try
+        {
+            utf8Xml.CopyTo(fallbackRented);
+            using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
+            using var reader = options.CreateReader(stream);
+            if (options.TypeInfoResolver is XmlSerializerContext ctx &&
+                Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx) &&
+                TryDeserializeWithContextFastPath(reader, returnType, rootOverride, options, ctx, out object? contextFastValue))
+            {
+                return contextFastValue;
+            }
+            return ReadRootCore(reader, returnType, options, rootInfo: null, rootOverride: rootOverride);
+        }
+        finally { ArrayPool<byte>.Shared.Return(fallbackRented); }
+    }
+
+    /// <summary>
+    /// Deserializes UTF-8 XML bytes into <typeparamref name="T"/> using the context's metadata and per-call
+    /// root and inherited-namespace overrides.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (rootOverride.IsDefault) return Deserialize<T>(utf8Xml, context);
+        return Deserialize<T>(utf8Xml, rootOverride, context.Options);
+    }
+
+    /// <summary>
+    /// Deserializes UTF-8 XML bytes into <paramref name="returnType"/> using the context's metadata and per-call
+    /// root and inherited-namespace overrides.
+    /// </summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(returnType);
+        if (rootOverride.IsDefault) return Deserialize(utf8Xml, returnType, context);
+        return Deserialize(utf8Xml, returnType, rootOverride, context.Options);
     }
 
     /// <summary>

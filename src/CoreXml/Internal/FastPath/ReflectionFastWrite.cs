@@ -514,21 +514,125 @@ internal static partial class ReflectionFastWrite
 
     internal static bool TrySerializePlanToBufferWriterBounded(FastWritePlan plan, object value, XmlSerializerOptions options, IBufferWriter<byte> destination, int maxBytes)
     {
-        Span<byte> init = stackalloc byte[512];
-        var sb = new FastUtf8Buffer(init);
+        int initialHint = destination is ArrayBufferWriter<byte> { Capacity: 0 } ? Math.Min(4096, maxBytes) : 0;
+        Span<byte> destSpan = destination.GetSpan(initialHint);
+        bool directDest = !destSpan.IsEmpty;
+        if (directDest && destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
+            pooled.RecordScratchExtent(destSpan.Length);
+        Span<byte> fallbackStack = directDest ? default : stackalloc byte[512];
+        var sb = new FastUtf8Buffer(directDest ? destSpan : fallbackStack);
         try
         {
             WriteRoot(plan, value, options, ref sb);
             int len = sb.Length;
             if (len > maxBytes)
                 return false;
-            sb.CopyTo(destination);
+            if (directDest && !sb.HasGrown)
+                destination.Advance(len);
+            else
+                sb.CopyTo(destination);
             return true;
         }
         finally
         {
             sb.Dispose();
         }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TrySerializeRootOverrideToBufferWriter(
+        object? value, Type type, XmlRootOverride rootOverride, XmlSerializerOptions options, IBufferWriter<byte> destination)
+    {
+        if (rootOverride.IsDefault)
+            return TrySerializeToBufferWriterBounded(value, type, options, rootInfo: null, destination, int.MaxValue);
+        if (rootOverride.OmitRootElement ||
+            rootOverride.DefaultElementNamespace is not null ||
+            rootOverride.Namespaces is { Count: > 0 } ||
+            options.WriteIndented ||
+            options.HasNamespacePrefixes)
+            return false;
+        if (!TryGetEligiblePlan(value, type, options, rootInfo: null, out FastWritePlan? plan) || !plan!.CanPrecompute)
+            return false;
+
+        string rootName = rootOverride.RootName ?? plan.RootName;
+        string rootNs = rootOverride.RootNamespace ?? plan.RootNamespace;
+        if (!ReflectionFastCommon.IsSafeName(rootName, out bool valid4e) || !ReflectionFastCommon.IsSafeNamespace(rootNs))
+            return false;
+        if (options.XmlEdition == Xml10Edition.Fourth && !valid4e)
+            return false;
+
+        int initialHint = destination is ArrayBufferWriter<byte> { Capacity: 0 } ? 4096 : 0;
+        Span<byte> destSpan = destination.GetSpan(initialHint);
+        bool directDest = !destSpan.IsEmpty;
+        if (directDest && destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
+            pooled.RecordScratchExtent(destSpan.Length);
+        Span<byte> fallbackStack = directDest ? default : stackalloc byte[512];
+        var sb = new FastUtf8Buffer(directDest ? destSpan : fallbackStack);
+        try
+        {
+            WriteRootWithOverride(plan, value!, rootName, rootNs, options, ref sb);
+            if (directDest && !sb.HasGrown)
+                destination.Advance(sb.Length);
+            else
+                sb.CopyTo(destination);
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    private static void WriteRootWithOverride(
+        FastWritePlan plan, object value, string rootName, string rootNs, XmlSerializerOptions options, ref FastUtf8Buffer sb)
+    {
+        bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
+        bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
+
+        sb.WriteByte((byte)'<');
+        WriteUtf8String(ref sb, rootName);
+        if (plan.HasAttributes)
+            WriteAttributes(plan, value, ref sb, ignoreDefault);
+        if (rootNs.Length != 0)
+        {
+            sb.Write(" xmlns=\""u8);
+            WriteUtf8String(ref sb, EscapeAttr(rootNs));
+            sb.WriteByte((byte)'"');
+        }
+
+        if (plan.TextProp is not null)
+        {
+            if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb, ignoreNull, ignoreDefault))
+            {
+                sb.Write("</"u8);
+                WriteUtf8String(ref sb, rootName);
+                sb.WriteByte((byte)'>');
+            }
+            return;
+        }
+
+        int tagEnd = sb.Length;
+        sb.WriteByte((byte)'>');
+        WriteBodyDispatch(plan, value, ref sb, rootNs, depth: 0, options, indented: false, ignoreNull, ignoreDefault);
+        if (sb.Length > tagEnd + 1)
+        {
+            sb.Write("</"u8);
+            WriteUtf8String(ref sb, rootName);
+            sb.WriteByte((byte)'>');
+        }
+        else
+        {
+            sb.Length = tagEnd;
+            sb.Write(" />"u8);
+        }
+    }
+
+    private static void WriteUtf8String(ref FastUtf8Buffer sb, string text)
+    {
+        int byteCount = Encoding.UTF8.GetByteCount(text);
+        Span<byte> dst = sb.GetSpan(byteCount);
+        sb.Advance(Encoding.UTF8.GetBytes(text, dst));
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]

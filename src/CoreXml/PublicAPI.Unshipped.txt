@@ -1709,6 +1709,22 @@ static CoreXml.XmlRootOverride.operator !=(CoreXml.XmlRootOverride left, CoreXml
 static CoreXml.XmlRootOverride.operator ==(CoreXml.XmlRootOverride left, CoreXml.XmlRootOverride right) -> bool
 static CoreXml.XmlSerializer.Deserialize(CoreXml.CoreXmlReader! reader, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> object?
 static CoreXml.XmlSerializer.Deserialize(CoreXml.CoreXmlReader! reader, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Type! returnType, CoreXml.Serialization.XmlSerializerContext! context) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Type! returnType, CoreXml.XmlSerializerOptions? options = null) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.ReadOnlySpan<byte> utf8Xml, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.ReadOnlySpan<byte> utf8Xml, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> object?
+static CoreXml.XmlSerializer.Deserialize<T>(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.Serialization.XmlSerializerContext! context) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.XmlSerializerOptions? options = null) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<byte> utf8Xml, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<byte> utf8Xml, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> T?
+static CoreXml.XmlSerializer.Serialize(System.Buffers.IBufferWriter<byte>! utf8Xml, object? value, System.Type! inputType, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> void
+static CoreXml.XmlSerializer.Serialize(System.Buffers.IBufferWriter<byte>! utf8Xml, object? value, System.Type! inputType, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> void
+static CoreXml.XmlSerializer.Serialize<T>(System.Buffers.IBufferWriter<byte>! utf8Xml, T value, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> void
+static CoreXml.XmlSerializer.Serialize<T>(System.Buffers.IBufferWriter<byte>! utf8Xml, T value, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> void
 static CoreXml.XmlSerializer.Deserialize<T>(CoreXml.CoreXmlReader! reader, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> T?
 static CoreXml.XmlSerializer.Deserialize<T>(CoreXml.CoreXmlReader! reader, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> T?
 static CoreXml.XmlSerializer.Deserialize<T>(string! xml, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> T?
