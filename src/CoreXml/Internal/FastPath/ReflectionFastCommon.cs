@@ -326,6 +326,7 @@ internal static class ReflectionFastCommon
         if (rootInfo is not null)
         {
             if (rootInfo.Type != type ||
+                rootInfo.IsReference ||
                 rootInfo.PolymorphicBase is not null ||
                 rootInfo.DerivedTypes is not null ||
                 rootInfo.IsUnion ||
@@ -344,7 +345,7 @@ internal static class ReflectionFastCommon
         {
             if (options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext))
                 return false;
-            if (options.FindConverter(type) is not null)
+            if (options.FindConverter(type, rootInfo: null) is not null)
                 return false;
             if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider)
             {
@@ -363,11 +364,7 @@ internal static class ReflectionFastCommon
             }
         }
 
-        if (!IsSafeName(rootName, out valid4e) || !IsSafeNamespace(rootNs))
-            return false;
-        if (options.XmlEdition == Xml10Edition.Fourth && !valid4e)
-            return false;
-        return true;
+        return IsSafeName(rootName, out valid4e) && IsSafeNamespace(rootNs);
     }
 
     internal static bool CanUseFastReadOptions(

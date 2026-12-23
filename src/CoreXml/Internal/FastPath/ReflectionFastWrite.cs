@@ -431,13 +431,11 @@ internal static partial class ReflectionFastWrite
         {
             FastCollectionKind.Array => true,
             FastCollectionKind.ExactList => value.GetType() == MemberType,
-            FastCollectionKind.ObjectModelCollection => value.GetType() == MemberType,
             FastCollectionKind.HashSet => value.GetType().IsGenericType && value.GetType().GetGenericTypeDefinition() == typeof(HashSet<>),
             FastCollectionKind.ImmutableArray => true,
             FastCollectionKind.ListInterface => value.GetType().IsSZArray ||
                 (value.GetType().IsGenericType &&
                  (value.GetType().GetGenericTypeDefinition() == typeof(List<>) ||
-                  value.GetType().GetGenericTypeDefinition() == typeof(Collection<>) ||
                   value.GetType().GetGenericTypeDefinition() == typeof(HashSet<>))),
             _ => false,
         };

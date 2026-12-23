@@ -61,8 +61,29 @@ internal static partial class ReflectionFastWrite
     }
 
     private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums), FastRootWriteEntry?> s_rootScalarWriteCache = new();
-    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<Type, object>> s_contextRootCollectionWriteCache = new();
-    private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums), object> s_globalRootCollectionWriteCache = new();
+    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums), object>> s_contextRootCollectionWriteCache = new();
+    private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums), object>> s_dcRootCollectionWriteCache = new();
+    private static readonly ConcurrentDictionary<(Type Type, bool UseDcEnums), object> s_globalRootCollectionWriteCache = new();
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static FastRootWriteEntry? GetOrBuildCachedRootCollectionWriteEntry(
+        ConcurrentDictionary<(Type Type, bool UseDcEnums), object> cache,
+        Type type,
+        FastCollectionKind colKind,
+        Type elemType,
+        XmlSerializerOptions options,
+        bool hasDcEnum)
+    {
+        var key = (type, hasDcEnum);
+        if (cache.TryGetValue(key, out object? cached))
+            return ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootWriteEntry)cached;
+
+        FastRootWriteEntry? built = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, out bool cacheable);
+        if (cacheable)
+            cache.TryAdd(key, (object?)built ?? s_ineligibleSentinel);
+        return built;
+    }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -232,6 +253,10 @@ internal static partial class ReflectionFastWrite
             FastRootWriteEntry? resolvedScalar;
             if (rootInfo is null)
             {
+                if (options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext))
+                    return false;
+                if (options.FindConverter(type, rootInfo: null) is not null)
+                    return false;
                 bool isDc = options.TypeInfoResolver is IDataContractMetadataProvider;
                 resolvedScalar = s_rootScalarWriteCache.GetOrAdd(
                     (type, isDc, hasDcEnum),
@@ -264,16 +289,16 @@ internal static partial class ReflectionFastWrite
                 return false;
             if (requireCountableForStreaming)
             {
+                if (colKind == FastCollectionKind.ObjectModelCollection)
+                    return false;
                 if (colKind == FastCollectionKind.ImmutableArray)
                 {
                     try { _ = ((ICollection)value).Count; }
                     catch (InvalidOperationException) { return false; }
                 }
-                else if (value.GetType() != type &&
-                         !value.GetType().IsSZArray &&
+                else if (!value.GetType().IsSZArray &&
                          !(value.GetType().IsGenericType &&
                            (value.GetType().GetGenericTypeDefinition() == typeof(List<>) ||
-                            value.GetType().GetGenericTypeDefinition() == typeof(Collection<>) ||
                             value.GetType().GetGenericTypeDefinition() == typeof(HashSet<>))))
                 {
                     return false;
@@ -284,28 +309,28 @@ internal static partial class ReflectionFastWrite
         bool canCacheRootCol = rootInfo is null &&
             options.PropertyNamingPolicy is null &&
             !options.InferClosedTypePolymorphism &&
-            !options.PreserveInitOnlyPropertyDefaults;
+            !options.PreserveInitOnlyPropertyDefaults &&
+            options.FindConverter(type, rootInfo: null) is null;
 
         FastRootWriteEntry? resolvedCol;
         if (canCacheRootCol && options.TypeInfoResolver is XmlSerializerContext ctx)
         {
-            ConcurrentDictionary<Type, object> ctxCache = s_contextRootCollectionWriteCache.GetOrCreateValue(ctx);
-            object cached = ctxCache.GetOrAdd(
-                type,
-                t => (object?)BuildRootCollectionWriteEntry(t, colKind, elemType, options, rootInfo: null, hasDcEnum) ?? s_ineligibleSentinel);
-            resolvedCol = ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootWriteEntry)cached;
+            resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
+                s_contextRootCollectionWriteCache.GetOrCreateValue(ctx), type, colKind, elemType, options, hasDcEnum);
         }
-        else if (canCacheRootCol && options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver)
+        else if (canCacheRootCol && options.TypeInfoResolver is DataContractXmlTypeInfoResolver dcResolver)
         {
-            bool isDc = options.TypeInfoResolver is IDataContractMetadataProvider;
-            object cached = s_globalRootCollectionWriteCache.GetOrAdd(
-                (type, isDc, hasDcEnum),
-                _ => (object?)BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum) ?? s_ineligibleSentinel);
-            resolvedCol = ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootWriteEntry)cached;
+            resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
+                s_dcRootCollectionWriteCache.GetOrCreateValue(dcResolver), type, colKind, elemType, options, hasDcEnum);
+        }
+        else if (canCacheRootCol && options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver)
+        {
+            resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
+                s_globalRootCollectionWriteCache, type, colKind, elemType, options, hasDcEnum);
         }
         else
         {
-            resolvedCol = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo, hasDcEnum);
+            resolvedCol = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo, hasDcEnum, out _);
         }
 
         if (resolvedCol is null)
@@ -386,8 +411,10 @@ internal static partial class ReflectionFastWrite
         Type elemType,
         XmlSerializerOptions options,
         XmlTypeInfo? rootInfo,
-        bool useDcEnums)
+        bool useDcEnums,
+        out bool cacheable)
     {
+        cacheable = true;
         if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
                 type, options, rootInfo, isWrite: true, out string rootName, out string rootNs, out bool valid4e))
         {
@@ -462,8 +489,12 @@ internal static partial class ReflectionFastWrite
         if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
             return null;
 
-        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options)
-            ?? options.GetTypeInfoCore(elemType);
+        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
+        if (childInfo is null)
+        {
+            cacheable = false;
+            return null;
+        }
         FastWritePlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums);
         if (cp is null)
             return null;

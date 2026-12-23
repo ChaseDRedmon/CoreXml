@@ -52,9 +52,75 @@ public sealed class DcCollectionOrderItem
     public decimal Price { get; set; }
 }
 
+[DataContract(Name = "DcBaseKnownItem", Namespace = "urn:corexml:dc:known:1227")]
+public class DcBaseKnownItem
+{
+    [DataMember(Order = 1)]
+    public int Id { get; set; }
+}
+
+[DataContract(Name = "DcDerivedKnownItem", Namespace = "urn:corexml:dc:known:1227")]
+public sealed class DcDerivedKnownItem : DcBaseKnownItem
+{
+    [DataMember(Order = 2)]
+    public string? Extra { get; set; }
+}
+
+public enum FastRootCacheEnum
+{
+    Alpha = 0,
+    Beta = 1,
+}
+
+internal sealed class UpperPrefixEnumConverter : XmlConverter<FastRootCacheEnum>
+{
+    public override FastRootCacheEnum Read(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        string text = reader.ReadElementContentAsString();
+        return Enum.Parse<FastRootCacheEnum>(text.AsSpan("CUSTOM:".Length));
+    }
+
+    public override void Write(CoreXmlWriter writer, FastRootCacheEnum value, XmlSerializerOptions options) =>
+        writer.WriteString("CUSTOM:" + value);
+}
+
+internal sealed class CountingBackingList<T> : IList<T>
+{
+    private readonly List<T> _inner;
+    public int EnumerationCount { get; private set; }
+    public int IndexerReads { get; private set; }
+
+    public CountingBackingList(IEnumerable<T> items) => _inner = new List<T>(items);
+
+    public T this[int index]
+    {
+        get { IndexerReads++; return _inner[index]; }
+        set => _inner[index] = value;
+    }
+
+    public int Count => _inner.Count;
+    public bool IsReadOnly => false;
+    public void Add(T item) => _inner.Add(item);
+    public void Clear() => _inner.Clear();
+    public bool Contains(T item) => _inner.Contains(item);
+    public void CopyTo(T[] array, int arrayIndex) => _inner.CopyTo(array, arrayIndex);
+    public IEnumerator<T> GetEnumerator() { EnumerationCount++; return _inner.GetEnumerator(); }
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    public int IndexOf(T item) => _inner.IndexOf(item);
+    public void Insert(int index, T item) => _inner.Insert(index, item);
+    public bool Remove(T item) => _inner.Remove(item);
+    public void RemoveAt(int index) => _inner.RemoveAt(index);
+}
+
+public sealed class FifthEditionPropChild
+{
+    [XmlElement("Fifth\u037FProp")]
+    public int X { get; set; }
+}
+
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 [XmlSerializable(typeof(FastCollectionsMemberDto))]
-[XmlSerializable(typeof(List<FastCollectionChildItem>))]
+[XmlSerializable(typeof(FastCollectionChildItem))]
 public partial class FastPathCollectionsMetadataContext : XmlSerializerContext;
 
 public sealed class FastPathCollectionsAndRootsTests
@@ -144,7 +210,16 @@ public sealed class FastPathCollectionsAndRootsTests
             ImmutableScores = default, // IsDefault == true
         };
 
+        // Cold (interpreted) and warmed (compiled DynamicMethod + root compact writers) must throw InvalidOperationException, not NullReferenceException.
         Assert.Throws<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(uninitializedDto));
+        for (int i = 0; i < 4; i++)
+            _ = XmlSerializer.SerializeToUtf8Bytes(new FastCollectionsMemberDto { ImmutableScores = [1, 2] });
+        Assert.Throws<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(uninitializedDto));
+
+        ImmutableArray<int> defaultIntRoot = default;
+        ImmutableArray<string?> defaultStrRoot = default;
+        Assert.Throws<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(defaultIntRoot));
+        Assert.Throws<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(defaultStrRoot));
 
         var whenWritingDefaultOpts = new XmlSerializerOptions
         {
@@ -154,6 +229,57 @@ public sealed class FastPathCollectionsAndRootsTests
 
         byte[] nilImmutableXml = "<FastCollectionsMemberDto><ImmutableScores xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></FastCollectionsMemberDto>"u8.ToArray();
         Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FastCollectionsMemberDto>(nilImmutableXml));
+    }
+
+    [Fact]
+    public async Task RootCaches_IsolateDataContractResolverOptions_CustomResolvers_AndInvalidXmlSpace()
+    {
+        // Invalid xml:space on root scalar must decline FastXmlReader and surface XmlProcessingException.
+        Assert.Throws<XmlProcessingException>(() =>
+            XmlSerializer.Deserialize<string>("<String xml:space='invalid'>a</String>"u8));
+        Assert.Equal("a", XmlSerializer.Deserialize<string>("<String xml:space='preserve'>a</String>"u8));
+
+        // Two DataContractXmlTypeInfoResolver instances with distinct KnownTypes must not share root collection cache entries.
+        var dcNoKnown = DataContractXmlTypeInfoResolver.CreateOptions();
+        var dcWithKnown = DataContractXmlTypeInfoResolver.CreateOptions(new XmlDataContractOptions
+        {
+            KnownTypes = { typeof(DcDerivedKnownItem) },
+        });
+        _ = XmlSerializer.SerializeToUtf8Bytes(new List<DcBaseKnownItem> { new() { Id = 1 } }, dcNoKnown);
+        byte[] polyBytes = XmlSerializer.SerializeToUtf8Bytes(
+            new List<DcBaseKnownItem> { new DcDerivedKnownItem { Id = 2, Extra = "ok" } },
+            dcWithKnown);
+        List<DcBaseKnownItem>? roundTripped = XmlSerializer.Deserialize<List<DcBaseKnownItem>>(polyBytes.AsSpan(), dcWithKnown);
+        Assert.NotNull(roundTripped);
+        var derived = Assert.IsType<DcDerivedKnownItem>(Assert.Single(roundTripped!));
+        Assert.Equal("ok", derived.Extra);
+
+        // Caching a scalar root under default options must not bypass a later custom converter,
+        // and rejecting under XmlEdition.Fourth must not poison later XmlEdition.Fifth calls.
+        _ = XmlSerializer.Serialize(FastRootCacheEnum.Alpha);
+        var modifiedOpts = new XmlSerializerOptions
+        {
+            Converters = { new UpperPrefixEnumConverter() },
+        };
+        string customXml = XmlSerializer.Serialize(FastRootCacheEnum.Alpha, modifiedOpts);
+        Assert.Contains("CUSTOM:Alpha", customXml, StringComparison.Ordinal);
+        Assert.Equal(FastRootCacheEnum.Alpha, XmlSerializer.Deserialize<FastRootCacheEnum>(customXml, modifiedOpts));
+
+        var fourthOpts = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
+        var fifthItems = new List<FifthEditionPropChild> { new() { X = 7 } };
+        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(fifthItems, fourthOpts));
+        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<List<FifthEditionPropChild>>("<List><Item><Fifth\u037FProp>7</Fifth\u037FProp></Item></List>"u8, fourthOpts));
+        List<FifthEditionPropChild>? fifthRoundTripped = XmlSerializer.Deserialize<List<FifthEditionPropChild>>(XmlSerializer.Serialize(fifthItems));
+        Assert.NotNull(fifthRoundTripped);
+        Assert.Equal(7, Assert.Single(fifthRoundTripped!).X);
+
+        // Collection<T> wrapping a caller-supplied IList<T> must enumerate once rather than double-enumerating for budget estimation.
+        var backing = new CountingBackingList<long>([10L, 20L, 30L]);
+        var wrappedCol = new Collection<long>(backing);
+        using var asyncStream = new MemoryStream();
+        await XmlSerializer.SerializeAsync(asyncStream, new FastCollectionsMemberDto { ObjectModelLongs = wrappedCol });
+        Assert.Equal(1, backing.EnumerationCount);
+        Assert.Equal(0, backing.IndexerReads);
     }
 
     [Fact]

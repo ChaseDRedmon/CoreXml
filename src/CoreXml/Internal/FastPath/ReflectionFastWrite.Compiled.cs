@@ -1421,7 +1421,7 @@ internal static partial class ReflectionFastWrite
         if (imm.IsDefault)
         {
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-            _ = imm.GetEnumerator();
+            _ = ((System.Collections.IEnumerable)imm).GetEnumerator();
             return;
         }
         if (imm.IsEmpty)
@@ -1451,7 +1451,7 @@ internal static partial class ReflectionFastWrite
         if (imm.IsDefault)
         {
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-            _ = imm.GetEnumerator();
+            _ = ((System.Collections.IEnumerable)imm).GetEnumerator();
             return;
         }
         if (imm.IsEmpty)
@@ -1481,7 +1481,7 @@ internal static partial class ReflectionFastWrite
         if (imm.IsDefault)
         {
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-            _ = imm.GetEnumerator();
+            _ = ((System.Collections.IEnumerable)imm).GetEnumerator();
             return;
         }
         if (imm.IsEmpty)
@@ -1511,7 +1511,7 @@ internal static partial class ReflectionFastWrite
         if (imm.IsDefault)
         {
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-            _ = imm.GetEnumerator();
+            _ = ((System.Collections.IEnumerable)imm).GetEnumerator();
             return;
         }
         if (imm.IsEmpty)
@@ -1542,7 +1542,7 @@ internal static partial class ReflectionFastWrite
         if (imm.IsDefault)
         {
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-            _ = imm.GetEnumerator();
+            _ = ((System.Collections.IEnumerable)imm).GetEnumerator();
             return;
         }
         if (imm.IsEmpty)
@@ -1583,21 +1583,6 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
             foreach (T item in hs)
                 WriteSingleScalarSeqItem(ref sb, item, itemOpen, itemEmpty, itemClose, useDcEnum, mayBeEmpty);
-            if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
-            return;
-        }
-
-        if (seq is Collection<T> col && col.GetType() == typeof(Collection<T>))
-        {
-            int count = col.Count;
-            if (count == 0)
-            {
-                if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
-                return;
-            }
-            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-            for (int i = 0; i < count; i++)
-                WriteSingleScalarSeqItem(ref sb, col[i], itemOpen, itemEmpty, itemClose, useDcEnum, mayBeEmpty);
             if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
             return;
         }
@@ -1643,7 +1628,7 @@ internal static partial class ReflectionFastWrite
         if (imm.IsDefault)
         {
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-            _ = imm.GetEnumerator();
+            _ = ((System.Collections.IEnumerable)imm).GetEnumerator();
             return;
         }
         if (imm.IsEmpty)
@@ -1676,7 +1661,7 @@ internal static partial class ReflectionFastWrite
         if (imm.IsDefault)
         {
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
-            _ = imm.GetEnumerator();
+            _ = ((System.Collections.IEnumerable)imm).GetEnumerator();
             return;
         }
         if (imm.IsEmpty)

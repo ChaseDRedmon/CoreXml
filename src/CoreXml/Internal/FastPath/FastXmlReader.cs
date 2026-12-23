@@ -74,7 +74,7 @@ public ref partial struct FastXmlReader
     {
         ArgumentNullException.ThrowIfNull(bytes);
         _bytes = bytes;
-        _maxDepth = 64;
+        _maxDepth = 1024;
     }
 
     public FastXmlReader(ReadOnlySpan<byte> bytes)
