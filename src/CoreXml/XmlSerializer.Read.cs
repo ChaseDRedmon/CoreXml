@@ -651,9 +651,12 @@ public static partial class XmlSerializer
             AddReferenceChecked(reader, refResolver, refId, value);
             info.OnDeserializing?.Invoke(value);
         }
+        bool hasDcDto = false;
+        bool hasDcEnum = false;
         bool canUseScalarSlots = gathered is null &&
-            (options.Converters.Count == 0 || Internal.ReflectionFastCommon.AreConvertersFastPathCompatible(options, out _, out _));
-        bool allowDateTimeOffsetSlot = options.Converters.Count == 0;
+            (options.Converters.Count == 0 || Internal.ReflectionFastCommon.AreConvertersFastPathCompatible(options, out hasDcDto, out hasDcEnum));
+        bool allowDateTimeOffsetSlot = options.Converters.Count == 0 || !hasDcDto;
+        bool allowEnumSlot = options.Converters.Count == 0 || !hasDcEnum;
         var assignmentOrder = gathered is null ? null : new List<int>(info.Properties.Count);
         var seen = new MemberPresence(info.PropertyArray.Length);
         int activeUnwrappedAsyncIndex = -1;
@@ -939,6 +942,7 @@ public static partial class XmlSerializer
                             }
                             else if (canUseScalarSlots && p.IsScalar && p.Converter is null && p.Set is not null &&
                                      (allowDateTimeOffsetSlot || p.ActualType != typeof(DateTimeOffset)) &&
+                                     (allowEnumSlot || !p.ActualType.IsEnum) &&
                                      p.GetOrCreateTypedScalarSlot() is { } elemSlot &&
                                      elemSlot.TryReadElement(reader, value!, p, options))
                             {
@@ -1416,6 +1420,21 @@ public static partial class XmlSerializer
         if (shape.Complete is null)
             AddReferenceChecked(reader, refResolver, refId, target);
         bool empty = reader.IsEmptyElement;
+        bool canUseFastStringDictReader =
+            !empty &&
+            shape.IsDictionary &&
+            defaultElementNamespace is null &&
+            refResolver is null &&
+            !options.PreservesReferences &&
+            options.FindConverter(shape.ItemType!) is null &&
+            (shape.ItemType != typeof(byte[]) || (options.XopResolver is null && reader.XopResolver is null));
+        if (canUseFastStringDictReader &&
+            shape.ReadRawStringKeyedDictionaryEntries is { } rawDictReader &&
+            reader is XmlByteReader rawByteReader &&
+            rawByteReader.CanReadRawUnqualifiedDictionaryEntries)
+        {
+            rawDictReader(rawByteReader, target);
+        }
         reader.ReadStartElement();
         ThrowIfReaderFailed(reader);
         if (!empty)
@@ -1437,7 +1456,14 @@ public static partial class XmlSerializer
                         continue;
                     }
                     var key = reader.GetAttribute("key") ?? throw Error(reader, "A dictionary entry needs a key attribute.");
-                    ValidateAttributes(reader, options, allowKey: true, allowNil: false);
+                    if (reader.AttributeCount != 1 || options.PreservesReferences)
+                        ValidateAttributes(reader, options, allowKey: true, allowNil: false);
+                    if (canUseFastStringDictReader &&
+                        shape.TryReadTypedStringDictionaryEntry is { } typedEntryReader &&
+                        typedEntryReader(reader, target, key, options))
+                    {
+                        continue;
+                    }
                     Type keyType = shape.KeyType ?? typeof(string);
                     object parsedKey = keyType == typeof(string)
                         ? key
@@ -1493,6 +1519,16 @@ public static partial class XmlSerializer
 
     internal static void ValidateScalarElementAttributes(CoreXmlReader reader, XmlSerializerOptions options) =>
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
+
+    internal static void ConsumeValidatedNilValueElement(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        RejectAlternativeDiscriminator(reader, options);
+        if (options.UsesNestedDiscriminator && reader.GetAttribute(GetDiscriminatorLocalName(options), GetDiscriminatorNamespace(options)) is not null)
+            ThrowError(reader, "A nil element cannot carry a discriminator.");
+        ValidateAttributes(reader, options, allowKey: false, allowNil: true);
+        if (!ReadNilContentIsXmlWhitespace(reader))
+            ThrowError(reader, "A nil element must not contain text.");
+    }
 
     private static void ValidateAttributes(CoreXmlReader reader, XmlSerializerOptions options, bool allowKey, bool allowNil, bool allowRefId = false)
     {

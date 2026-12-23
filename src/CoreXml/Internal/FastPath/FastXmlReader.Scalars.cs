@@ -465,8 +465,13 @@ public ref partial struct FastXmlReader
         return true;
     }
 
-    private static bool TryDecodeCompactBase64Utf8(ReadOnlySpan<byte> utf8, out byte[] value)
+    internal static bool TryDecodeCompactBase64Utf8(ReadOnlySpan<byte> utf8, out byte[] value)
     {
+        if (utf8.IsEmpty)
+        {
+            value = [];
+            return true;
+        }
         if ((utf8.Length & 3) != 0)
         {
             value = [];
