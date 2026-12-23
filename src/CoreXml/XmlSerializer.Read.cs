@@ -57,7 +57,8 @@ public static partial class XmlSerializer
         }
 
         ReadOnlySpan<byte> payload = utf8Bom ? bytes.Slice(3) : bytes;
-        if (payload.IsEmpty || payload.Length > options.MaxCharactersInDocument * 3L) return false;
+        if (payload.IsEmpty || (options.MaxCharactersInDocument < int.MaxValue && payload.Length > options.MaxCharactersInDocument * 3L))
+            return false;
 
         // Validate UTF-8 once via SIMD (XmlByteReader skips repeating Utf8.IsValid via validatedUtf8: true)
         // so invalid UTF-8 defers to StandardXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
