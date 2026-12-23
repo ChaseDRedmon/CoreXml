@@ -19,7 +19,7 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_getAttributeStart = typeof(FastXmlReader).GetProperty(nameof(FastXmlReader.AttributeStart), BindingFlags.NonPublic | BindingFlags.Instance)!.GetMethod!;
     private static readonly MethodInfo s_tryReadNextUnqualifiedAttr = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.TryReadNextUnqualifiedAttribute), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly MethodInfo s_getStructuralError = typeof(FastXmlReader).GetProperty(nameof(FastXmlReader.StructuralError))!.GetMethod!;
-    private static readonly MethodInfo s_tryResolveElementTag = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.TryResolveElementTag), BindingFlags.NonPublic | BindingFlags.Instance)!;
+    private static readonly MethodInfo s_tryResolveElementTag = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.TryResolveElementTag), BindingFlags.Public | BindingFlags.Instance)!;
     private static readonly MethodInfo s_trySkipElement = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.TrySkipElement))!;
     private static readonly MethodInfo s_spanSeqEqual = typeof(ReflectionFastRead).GetMethod(nameof(SpanEqualsBytes), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_spanIsEmpty = typeof(ReadOnlySpan<byte>).GetProperty(nameof(ReadOnlySpan<byte>.IsEmpty))!.GetMethod!;

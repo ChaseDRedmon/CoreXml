@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -437,8 +438,10 @@ public ref partial struct FastXmlReader
         return false;
     }
 
+    /// <summary>Resolves an element's raw UTF-8 tag name (possibly prefixed) into its local name bytes and bound namespace URI (or <see langword="null"/> for the empty namespace).</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal readonly bool TryResolveElementTag(ReadOnlySpan<byte> rawTagName, out ReadOnlySpan<byte> localName, out string? namespaceUri)
+    public readonly bool TryResolveElementTag(ReadOnlySpan<byte> rawTagName, out ReadOnlySpan<byte> localName, out string? namespaceUri)
     {
         if (StructuralError)
         {

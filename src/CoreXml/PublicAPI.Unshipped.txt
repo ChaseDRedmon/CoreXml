@@ -290,6 +290,7 @@ CoreXml.Internal.FastXmlReader.TryReadFloat(out float value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadGuid(out System.Guid value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadInt32(out int value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadInt64(out long value) -> bool
+CoreXml.Internal.FastXmlReader.TryResolveElementTag(System.ReadOnlySpan<byte> rawTagName, out System.ReadOnlySpan<byte> localName, out string? namespaceUri) -> bool
 CoreXml.Internal.FastXmlReader.TrySkipElement(System.ReadOnlySpan<byte> tagName) -> bool
 CoreXml.Internal.PendingBuffer<T>
 CoreXml.Internal.PendingBuffer<T>.AddSlot() -> T

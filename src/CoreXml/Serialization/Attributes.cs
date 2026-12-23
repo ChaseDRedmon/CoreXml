@@ -447,7 +447,10 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     internal bool TryDeserializeFast(Type type, ReadOnlySpan<byte> xml, out object? value)
     {
-        if (Options.IsXml11 || Options.PreservesReferences || Options.XopResolver is not null || (Options.UsesNestedDiscriminator && xml.IndexOf(":nil"u8) >= 0))
+        if (Options.IsXml11 ||
+            (Options.PreservesReferences && !Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(Options)) ||
+            Options.XopResolver is not null ||
+            (Options.TypeDiscriminatorAttribute is not null && xml.IndexOf(":nil"u8) >= 0))
         {
             value = null;
             return false;
