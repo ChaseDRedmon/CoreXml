@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
@@ -1078,11 +1079,16 @@ public static partial class XmlSerializer
         }
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static async ValueTask<object?> DeserializeUnionFromStreamAsync(
         Stream xml,
         Type returnType,
         XmlSerializerOptions options,
         XmlTypeInfo? rootInfo,
+        bool hasExplicitTypeInfo,
+        XmlSerializerContext? context,
+        bool allowFastDataContractRead,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -1122,30 +1128,74 @@ public static partial class XmlSerializer
             using CoreXmlReader decoded = options.CreateReader(text);
             return ReadRootCore(decoded, returnType, options, rootInfo, allowAsyncEnumerable: true);
         }
+        if (allowFastDataContractRead && !options.IsXml11 &&
+            ms.Length > 0 && ms.Length <= options.MaxCharactersInDocument &&
+            ms.TryGetBuffer(out ArraySegment<byte> fastSeg) &&
+            TryDeserializeContiguousUtf8Fast(fastSeg.AsSpan(0, (int)ms.Length), returnType, options, rootInfo, hasExplicitTypeInfo, context, out object? fastValue))
+        {
+            return fastValue;
+        }
         using var utf8 = xml is XmlUtf8TransportStream ? XmlUtf8TransportStream.Borrow(ms) : null;
         using CoreXmlReader reader = options.CreateReader((Stream?)utf8 ?? ms);
         return ReadRootCore(reader, returnType, options, rootInfo, allowAsyncEnumerable: true);
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static async ValueTask<object?> DeserializeUnionFromPipeAsync(
         PipeReader pipeReader,
         Type returnType,
         XmlSerializerOptions options,
         XmlTypeInfo? rootInfo,
+        bool hasExplicitTypeInfo,
+        XmlSerializerContext? context,
         bool utf8Transport,
+        bool allowFastDataContractRead,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         long maxBytes = options.MaxCharactersInDocument >= int.MaxValue / 4
             ? int.MaxValue
             : options.MaxCharactersInDocument * 4L;
+
+        ReadResult first = await pipeReader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        ReadOnlySequence<byte> firstBuffer = first.Buffer;
+        if (first.IsCanceled)
+        {
+            pipeReader.AdvanceTo(firstBuffer.Start);
+            ThrowHelper.ThrowOperationCanceledException(cancellationToken);
+        }
+
+        bool attemptedFastOnFirst = false;
+        if (allowFastDataContractRead && !options.IsXml11 && first.IsCompleted && !firstBuffer.IsEmpty)
+        {
+            bool fastHandled;
+            object? fastValue;
+            try
+            {
+                fastHandled = TryDeserializeCompletedPipeBufferFast(
+                    in firstBuffer, returnType, options, rootInfo, hasExplicitTypeInfo, context, out fastValue, out attemptedFastOnFirst);
+            }
+            catch
+            {
+                pipeReader.AdvanceTo(firstBuffer.Start);
+                throw;
+            }
+            if (fastHandled)
+            {
+                pipeReader.AdvanceTo(firstBuffer.End);
+                cancellationToken.ThrowIfCancellationRequested();
+                return fastValue;
+            }
+        }
+
         using var ms = new MemoryStream();
         long total = 0;
+        ReadResult current = first;
         while (true)
         {
-            ReadResult result = await pipeReader.ReadAsync(cancellationToken).ConfigureAwait(false);
-            ReadOnlySequence<byte> buffer = result.Buffer;
-            if (result.IsCanceled)
+            ReadOnlySequence<byte> buffer = current.Buffer;
+            if (current.IsCanceled)
             {
                 pipeReader.AdvanceTo(buffer.Start);
                 ThrowHelper.ThrowOperationCanceledException(cancellationToken);
@@ -1163,12 +1213,21 @@ public static partial class XmlSerializer
             }
 
             pipeReader.AdvanceTo(buffer.End);
-            if (result.IsCompleted)
+            if (current.IsCompleted)
                 break;
+
+            current = await pipeReader.ReadAsync(cancellationToken).ConfigureAwait(false);
         }
 
         ms.Position = 0;
         cancellationToken.ThrowIfCancellationRequested();
+        if (allowFastDataContractRead && !attemptedFastOnFirst && !options.IsXml11 &&
+            ms.Length > 0 && ms.Length <= options.MaxCharactersInDocument &&
+            ms.TryGetBuffer(out ArraySegment<byte> fastSeg) &&
+            TryDeserializeContiguousUtf8Fast(fastSeg.AsSpan(0, (int)ms.Length), returnType, options, rootInfo, hasExplicitTypeInfo, context, out object? fastAfterDrain))
+        {
+            return fastAfterDrain;
+        }
         using var utf8 = utf8Transport ? XmlUtf8TransportStream.Borrow(ms) : null;
         using CoreXmlReader reader = options.CreateReader((Stream?)utf8 ?? ms);
         return ReadRootCore(reader, returnType, options, rootInfo, allowAsyncEnumerable: true);

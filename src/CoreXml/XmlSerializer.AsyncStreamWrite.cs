@@ -174,9 +174,12 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
+        bool allowContextFastWrite = options.ReferenceHandler is null;
+        bool allowReflectionFastWrite = allowContextFastWrite || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
+        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && allowReflectionFastWrite)
         {
-            if (rootInfo is null &&
+            if (allowContextFastWrite &&
+                rootInfo is null &&
                 options.TypeInfoResolver is XmlSerializerContext streamingContext &&
                 ReferenceEquals(options, streamingContext.Options) &&
                 streamingContext.TrySerializeAsync(type, value, utf8Xml, cancellationToken, out Task? contextStreamingTask))
@@ -191,7 +194,8 @@ public static partial class XmlSerializer
                     {
                         if (Internal.ReflectionFastWrite.IsPlanWithinBudget(fastPlan, value, options.DefaultBufferSize))
                         {
-                            if (rootInfo is null &&
+                            if (allowContextFastWrite &&
+                                rootInfo is null &&
                                 options.TypeInfoResolver is XmlSerializerContext context &&
                                 ReferenceEquals(options, context.Options) &&
                                 context.TrySerialize(type, value, utf8Xml))
@@ -215,8 +219,9 @@ public static partial class XmlSerializer
                         fastPlan!, value, options, new PipeWriterSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
                 }
             }
-            if (Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
-                value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
+            if (allowContextFastWrite &&
+                Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
+                    value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
             {
                 return Internal.ReflectionFastWrite.WriteStreamingCollectionAsync(
                     colPlan, value, options, new PipeWriterSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
@@ -252,13 +257,16 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
+        bool allowContextFastWrite = options.ReferenceHandler is null;
+        bool allowReflectionFastWrite = allowContextFastWrite || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
+        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && allowReflectionFastWrite)
         {
             if (Internal.Platform.StreamCompat.IsDirectMemoryWriteStream(utf8Xml))
             {
                 try
                 {
-                    if (rootInfo is null &&
+                    if (allowContextFastWrite &&
+                        rootInfo is null &&
                         options.TypeInfoResolver is XmlSerializerContext context &&
                         ReferenceEquals(options, context.Options) &&
                         context.TrySerialize(type, value, utf8Xml))
@@ -288,7 +296,8 @@ public static partial class XmlSerializer
                             bool wroteFast = false;
                             try
                             {
-                                if (rootInfo is null &&
+                                if (allowContextFastWrite &&
+                                    rootInfo is null &&
                                     options.TypeInfoResolver is XmlSerializerContext context &&
                                     ReferenceEquals(options, context.Options) &&
                                     context.TrySerialize(type, value, sink))
@@ -315,7 +324,8 @@ public static partial class XmlSerializer
                         return Task.FromException(ex);
                     }
                 }
-                if (rootInfo is null &&
+                if (allowContextFastWrite &&
+                    rootInfo is null &&
                     options.TypeInfoResolver is XmlSerializerContext streamingContext &&
                     ReferenceEquals(options, streamingContext.Options))
                 {
@@ -329,15 +339,17 @@ public static partial class XmlSerializer
                 }
                 return WriteRootStreamingAsync(new PooledStreamSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
             }
-            if (rootInfo is null &&
+            if (allowContextFastWrite &&
+                rootInfo is null &&
                 options.TypeInfoResolver is XmlSerializerContext collectionContext &&
                 ReferenceEquals(options, collectionContext.Options))
             {
                 if (TryStartContextPipeStreamAsync(collectionContext, type, value, utf8Xml, cancellationToken, out Task? contextTask))
                     return contextTask!;
             }
-            if (Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
-                value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
+            if (allowContextFastWrite &&
+                Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
+                    value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
             {
                 return Internal.ReflectionFastWrite.WriteStreamingCollectionAsync(
                     colPlan, value, options, new PooledStreamSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
