@@ -62,6 +62,125 @@ public sealed class MemorySafetyInvariantsTests
     }
 
     [Fact]
+    public void BannedSymbols_and_msbuild_guards_cover_all_unsafe_bcl_overloads_and_src_projects()
+    {
+        string? repoRoot = FindRepoRoot();
+        Assert.NotNull(repoRoot);
+
+        string propsText = File.ReadAllText(Path.Combine(repoRoot, "Directory.Build.props"));
+        Assert.Contains("<AllowUnsafeBlocks Condition=\"'$(_StxIsSrcProject)' == 'true'\">false</AllowUnsafeBlocks>", propsText, StringComparison.Ordinal);
+
+        string targetsText = File.ReadAllText(Path.Combine(repoRoot, "Directory.Build.targets"));
+        Assert.Contains("Microsoft.CodeAnalysis.BannedApiAnalyzers", targetsText, StringComparison.Ordinal);
+        Assert.Contains("src/BannedSymbols.txt", targetsText, StringComparison.Ordinal);
+        Assert.Contains("VerifyNoUnsafeBlocksInSrc", targetsText, StringComparison.Ordinal);
+
+        string srcRoot = Path.Combine(repoRoot, "src");
+        string[] srcProjects = Directory.GetFiles(srcRoot, "*.csproj", SearchOption.AllDirectories);
+        Assert.True(srcProjects.Length >= 52, $"Expected at least 52 src csproj files, found {srcProjects.Length}.");
+        foreach (string csproj in srcProjects)
+        {
+            string xml = File.ReadAllText(csproj);
+            Assert.DoesNotContain("<AllowUnsafeBlocks>true</AllowUnsafeBlocks>", xml, StringComparison.OrdinalIgnoreCase);
+        }
+
+        string bannedPath = Path.Combine(srcRoot, "BannedSymbols.txt");
+        Assert.True(File.Exists(bannedPath), $"Expected '{bannedPath}' to exist.");
+
+        var bannedIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string rawLine in File.ReadLines(bannedPath))
+        {
+            string trimmedRaw = rawLine.TrimStart();
+            Assert.False(
+                trimmedRaw.StartsWith('#'),
+                $"BannedSymbols.txt uses '//' comments, not '#' ('{rawLine}').");
+
+            int commentIndex = rawLine.IndexOf("//", StringComparison.Ordinal);
+            string withoutComment = commentIndex >= 0 ? rawLine[..commentIndex] : rawLine;
+            string line = withoutComment.Trim();
+            if (line.Length == 0)
+                continue;
+            int semi = line.IndexOf(';');
+            string docId = (semi >= 0 ? line[..semi] : line).Trim();
+            Assert.True(bannedIds.Add(docId), $"Duplicate DocId '{docId}' in src/BannedSymbols.txt.");
+        }
+
+        string[] requiredBannedTypes =
+        [
+            "T:System.Runtime.CompilerServices.Unsafe",
+            "T:System.Runtime.CompilerServices.SkipLocalsInitAttribute",
+            "T:System.Runtime.InteropServices.Marshal",
+            "T:System.Runtime.InteropServices.GCHandle",
+            "T:System.Runtime.InteropServices.NativeMemory",
+        ];
+        foreach (string typeId in requiredBannedTypes)
+        {
+            Assert.Contains(typeId, bannedIds);
+        }
+
+        string[] trustedPaths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var compilation = CSharpCompilation.Create(
+            "BannedDocIdAudit",
+            references: trustedPaths.Distinct(StringComparer.Ordinal).Select(static p => MetadataReference.CreateFromFile(p)));
+
+        var unresolvedIds = new List<string>();
+        foreach (string bannedId in bannedIds)
+        {
+            var resolved = DocumentationCommentId.GetSymbolsForDeclarationId(bannedId, compilation);
+            if (resolved.IsDefaultOrEmpty)
+            {
+                unresolvedIds.Add(bannedId);
+            }
+        }
+
+        Assert.True(
+            unresolvedIds.Count == 0,
+            "src/BannedSymbols.txt contains unresolved/typoed DocIds on this TFM:" +
+            Environment.NewLine + string.Join(Environment.NewLine, unresolvedIds));
+
+        (string MetadataName, string[] ForbiddenMethods)[] auditedTypes =
+        [
+            ("System.GC", ["AllocateUninitializedArray"]),
+            ("System.Runtime.InteropServices.CollectionsMarshal", ["SetCount", "GetValueRefOrNullRef"]),
+            ("System.Runtime.InteropServices.MemoryMarshal", [.. s_forbiddenMemoryMarshalMembers, "CreateReadOnlySpanFromNullTerminated", "CreateFromPinnedArray"]),
+            ("System.Numerics.Vector", ["LoadUnsafe", "StoreUnsafe", "CreateScalarUnsafe", "AsVector3Unsafe", "AsVector4Unsafe"]),
+            ("System.Numerics.Vector2", ["LoadUnsafe", "CreateScalarUnsafe"]),
+            ("System.Numerics.Vector3", ["LoadUnsafe", "CreateScalarUnsafe"]),
+            ("System.Numerics.Vector4", ["LoadUnsafe", "CreateScalarUnsafe"]),
+            ("System.Runtime.Intrinsics.Vector64", ["LoadUnsafe", "StoreUnsafe", "CreateScalarUnsafe", "ToVector128Unsafe"]),
+            ("System.Runtime.Intrinsics.Vector128", ["LoadUnsafe", "StoreUnsafe", "CreateScalarUnsafe", "ToVector256Unsafe", "AsVector128Unsafe"]),
+            ("System.Runtime.Intrinsics.Vector256", ["LoadUnsafe", "StoreUnsafe", "CreateScalarUnsafe", "ToVector512Unsafe"]),
+            ("System.Runtime.Intrinsics.Vector512", ["LoadUnsafe", "StoreUnsafe", "CreateScalarUnsafe"]),
+        ];
+
+        var missingDocIds = new List<string>();
+        foreach ((string metadataName, string[] forbiddenMethods) in auditedTypes)
+        {
+            INamedTypeSymbol? typeSymbol = compilation.GetTypeByMetadataName(metadataName);
+            Assert.NotNull(typeSymbol);
+            var methodSet = new HashSet<string>(forbiddenMethods, StringComparer.Ordinal);
+            foreach (IMethodSymbol method in typeSymbol.GetMembers().OfType<IMethodSymbol>())
+            {
+                if (method.DeclaredAccessibility == Accessibility.Public && methodSet.Contains(method.Name))
+                {
+                    string? docId = method.GetDocumentationCommentId();
+                    Assert.NotNull(docId);
+                    if (!bannedIds.Contains(docId))
+                    {
+                        missingDocIds.Add(docId);
+                    }
+                }
+            }
+        }
+
+        Assert.True(
+            missingDocIds.Count == 0,
+            "src/BannedSymbols.txt is missing BCL overloads on this TFM:" +
+            Environment.NewLine + string.Join(Environment.NewLine, missingDocIds));
+    }
+
+    [Fact]
     public void Source_libraries_contain_no_unsafe_code_or_uninitialized_or_unzeroed_array_pools()
     {
         string? repoRoot = FindRepoRoot();
@@ -211,6 +330,14 @@ public sealed class MemorySafetyInvariantsTests
 
     private static string? FindRepoRoot()
     {
+        string? envRoot = Environment.GetEnvironmentVariable("STX_XML_TEST_SOURCE_ROOT");
+        if (!string.IsNullOrWhiteSpace(envRoot) &&
+            File.Exists(Path.Combine(envRoot, "CoreXml.slnx")) &&
+            Directory.Exists(Path.Combine(envRoot, "src")))
+        {
+            return envRoot;
+        }
+
         for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             if (File.Exists(Path.Combine(dir.FullName, "CoreXml.slnx")) &&
