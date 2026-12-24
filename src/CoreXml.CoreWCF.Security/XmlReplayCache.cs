@@ -142,9 +142,10 @@ public sealed class BoundedMemoryReplayCache : IXmlReplayCache
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(buf[..written]);
             if (rented is not null)
                 ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            else
+                CryptographicOperations.ZeroMemory(buf[..written]);
         }
     }
 }

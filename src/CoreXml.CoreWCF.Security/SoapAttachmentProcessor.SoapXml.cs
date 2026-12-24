@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Internal;
@@ -63,7 +62,6 @@ public static partial class SoapAttachmentProcessor
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         MtomStackFrame[] stack = ArrayPool<MtomStackFrame>.Shared.Rent(16);
         int stackDepth = 0;
-        int maxStackUsed = 0;
         StackBuffer256<byte> textBufStorage = default;
         Span<byte> textBuf = textBufStorage.AsSpan();
 
@@ -126,8 +124,6 @@ public static partial class SoapAttachmentProcessor
                         stack = grown;
                     }
                     stack[stackDepth++] = new MtomStackFrame(curDocId, isXop);
-                    if (stackDepth > maxStackUsed)
-                        maxStackUsed = stackDepth;
                     continue;
                 }
 
@@ -171,8 +167,6 @@ public static partial class SoapAttachmentProcessor
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML", ex); }
         finally
         {
-            if (maxStackUsed > 0)
-                stack.AsSpan(0, maxStackUsed).Clear();
             ArrayPool<MtomStackFrame>.Shared.Return(stack, clearArray: true);
         }
 
@@ -203,7 +197,6 @@ public static partial class SoapAttachmentProcessor
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         SoapSignStackFrame[] stack = ArrayPool<SoapSignStackFrame>.Shared.Rent(16);
         int stackDepth = 0;
-        int maxStackUsed = 0;
         HashSet<string>? envPrefixes = null;
 
         string envPrefix = string.Empty;
@@ -299,8 +292,6 @@ public static partial class SoapAttachmentProcessor
                         stack = grown;
                     }
                     stack[stackDepth++] = new SoapSignStackFrame(startOff, nameEnd, rawQName, wsuId, slot);
-                    if (stackDepth > maxStackUsed)
-                        maxStackUsed = stackDepth;
                     continue;
                 }
 
@@ -340,8 +331,6 @@ public static partial class SoapAttachmentProcessor
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML", ex); }
         finally
         {
-            if (maxStackUsed > 0)
-                stack.AsSpan(0, maxStackUsed).Clear();
             ArrayPool<SoapSignStackFrame>.Shared.Return(stack, clearArray: true);
         }
 

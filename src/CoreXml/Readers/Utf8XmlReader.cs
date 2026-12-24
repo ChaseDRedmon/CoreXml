@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using CoreXml.Internal;
 using System.Text;
 
@@ -1983,7 +1982,6 @@ public ref partial struct Utf8XmlReader
                 }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, iLen));
                     ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
@@ -2607,7 +2605,6 @@ public ref partial struct Utf8XmlReader
                 }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, tLen));
                     ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
@@ -2731,7 +2728,6 @@ public ref partial struct Utf8XmlReader
                 }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, dLen));
                     ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
@@ -3065,7 +3061,6 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
             ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
@@ -3136,7 +3131,6 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
             ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }

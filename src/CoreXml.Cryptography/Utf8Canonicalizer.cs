@@ -1437,16 +1437,14 @@ public static class Utf8Canonicalizer
 
         int len = checked((int)rawLen);
         byte[] rented = ArrayPool<byte>.Shared.Rent(len);
-        int copied = 0;
         try
         {
-            if (!reader.TryCopyValueTo(rented.AsSpan(0, len), out copied))
+            if (!reader.TryCopyValueTo(rented.AsSpan(0, len), out int copied))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
             WriteCanonicalTextSpan(rented.AsSpan(0, copied), ref sink);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, copied));
             ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
@@ -1579,16 +1577,14 @@ public static class Utf8Canonicalizer
 
         int len = checked((int)rawLen);
         byte[] rented = ArrayPool<byte>.Shared.Rent(len);
-        int copied = 0;
         try
         {
-            if (!reader.TryCopyValueTo(rented.AsSpan(0, len), out copied))
+            if (!reader.TryCopyValueTo(rented.AsSpan(0, len), out int copied))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
             sink.WriteRaw(rented.AsSpan(0, copied));
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, copied));
             ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
@@ -1864,7 +1860,6 @@ public static class Utf8Canonicalizer
             if (chunk is not null)
             {
                 _chunk = null;
-                CryptographicOperations.ZeroMemory(chunk.AsSpan(0, Math.Min(ChunkSize, chunk.Length)));
                 ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
                 _pos = 0;
             }

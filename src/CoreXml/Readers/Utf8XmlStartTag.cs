@@ -76,7 +76,7 @@ public sealed class Utf8XmlStartTag : IDisposable
             _attrs = ArrayPool<StagedAttr>.Shared.Rent(initialAttributeCapacity);
     }
 
-    /// <summary>Gets whether internal byte buffers are cryptographically zeroed on growth, <see cref="Clear"/>, and <see cref="Dispose"/>.</summary>
+    /// <summary>Gets whether internal byte buffers are zeroed on growth, <see cref="Clear"/>, and <see cref="Dispose"/>.</summary>
     public bool ZeroBuffersOnDispose => _zeroBuffersOnDispose;
 
     /// <summary>Gets the configured maximum byte capacity for staged start-tag data.</summary>
@@ -434,10 +434,10 @@ public sealed class Utf8XmlStartTag : IDisposable
         }
         finally
         {
-            if (_zeroBuffersOnDispose)
-                CryptographicOperations.ZeroMemory(scratch);
             if (rentedScratch is not null)
                 ArrayPool<byte>.Shared.Return(rentedScratch, clearArray: _zeroBuffersOnDispose);
+            else if (_zeroBuffersOnDispose)
+                CryptographicOperations.ZeroMemory(scratch);
         }
     }
 
@@ -728,8 +728,6 @@ public sealed class Utf8XmlStartTag : IDisposable
 
         if (_bytes is not null)
         {
-            if (_zeroBuffersOnDispose && _highWaterMark > 0)
-                CryptographicOperations.ZeroMemory(_bytes.AsSpan(0, Math.Min(_highWaterMark, _bytes.Length)));
             ArrayPool<byte>.Shared.Return(_bytes, clearArray: _zeroBuffersOnDispose);
             _bytes = null;
         }
@@ -775,10 +773,10 @@ public sealed class Utf8XmlStartTag : IDisposable
         }
         finally
         {
-            if (_zeroBuffersOnDispose)
-                CryptographicOperations.ZeroMemory(localBuf);
             if (rented is not null)
                 ArrayPool<byte>.Shared.Return(rented, clearArray: _zeroBuffersOnDispose);
+            else if (_zeroBuffersOnDispose)
+                CryptographicOperations.ZeroMemory(localBuf);
         }
     }
 
@@ -828,8 +826,6 @@ public sealed class Utf8XmlStartTag : IDisposable
         {
             if (_bytesUsed > 0)
                 current.AsSpan(0, _bytesUsed).CopyTo(grown);
-            if (_zeroBuffersOnDispose && _highWaterMark > 0)
-                CryptographicOperations.ZeroMemory(current.AsSpan(0, Math.Min(_highWaterMark, current.Length)));
             ArrayPool<byte>.Shared.Return(current, clearArray: _zeroBuffersOnDispose);
         }
         _bytes = grown;

@@ -253,7 +253,6 @@ public static partial class SoapAttachmentProcessor
                     }
                     finally
                     {
-                        CryptographicOperations.ZeroMemory(probe.AsSpan(0, 1));
                         ArrayPool<byte>.Shared.Return(probe, clearArray: true);
                     }
                     break;
@@ -312,7 +311,6 @@ public static partial class SoapAttachmentProcessor
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(readBuf.AsSpan(0, 16 * 1024));
             ArrayPool<byte>.Shared.Return(readBuf, clearArray: true);
         }
     }
@@ -540,7 +538,6 @@ public static partial class SoapAttachmentProcessor
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(readBuf.AsSpan(0, 16 * 1024));
             ArrayPool<byte>.Shared.Return(readBuf, clearArray: true);
         }
     }
@@ -627,9 +624,7 @@ public static partial class SoapAttachmentProcessor
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(inBuf.AsSpan(0, 12 * 1024));
                 ArrayPool<byte>.Shared.Return(inBuf, clearArray: true);
-                CryptographicOperations.ZeroMemory(outBuf);
                 ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
             }
         }
@@ -647,7 +642,6 @@ public static partial class SoapAttachmentProcessor
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(buf.AsSpan(0, 16 * 1024));
                 ArrayPool<byte>.Shared.Return(buf, clearArray: true);
             }
         }

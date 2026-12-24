@@ -954,9 +954,10 @@ internal static class XadesXmlHelpers
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(buffer);
             if (rented is not null)
                 ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            else
+                CryptographicOperations.ZeroMemory(buffer);
         }
     }
 

@@ -524,8 +524,6 @@ public static class XmlKeyInfoMatcher
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(rentedLeft.AsSpan(0, byteLen));
-            CryptographicOperations.ZeroMemory(rentedRight.AsSpan(0, byteLen));
             ArrayPool<byte>.Shared.Return(rentedLeft, clearArray: true);
             ArrayPool<byte>.Shared.Return(rentedRight, clearArray: true);
         }
@@ -620,14 +618,9 @@ public static class XmlKeyInfoMatcher
         finally
         {
             if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(rented);
                 ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-            }
             else
-            {
                 CryptographicOperations.ZeroMemory(textScratch[..len]);
-            }
         }
     }
 
@@ -695,10 +688,7 @@ public static class XmlKeyInfoMatcher
         finally
         {
             if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(rented);
                 ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-            }
         }
     }
 
@@ -730,10 +720,9 @@ public static class XmlKeyInfoMatcher
         // Strip strictly XML 1.0 whitespace (SP, HT, CR, LF) in-place before decoding.
         int maxUtf8Len = Encoding.UTF8.GetMaxByteCount(text.Length);
         byte[] utf8Buf = ArrayPool<byte>.Shared.Rent(maxUtf8Len);
-        int utf8Len = 0;
         try
         {
-            utf8Len = Encoding.UTF8.GetBytes(text, utf8Buf);
+            int utf8Len = Encoding.UTF8.GetBytes(text, utf8Buf);
             int compactLen = XmlEncoding.RemoveXmlWhitespace(utf8Buf.AsSpan(0, utf8Len), utf8Buf);
             if (compactLen == 0 || (compactLen & 3) != 0)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_BASE64");
@@ -758,7 +747,6 @@ public static class XmlKeyInfoMatcher
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(utf8Buf.AsSpan(0, utf8Len));
             ArrayPool<byte>.Shared.Return(utf8Buf, clearArray: true);
         }
     }

@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 
 namespace CoreXml.Cryptography;
 
@@ -154,8 +153,6 @@ internal struct Utf8ByteArena : IDisposable
         if (buf is not null)
         {
             _buffer = null;
-            int toZero = Math.Min(Math.Max(_written, _highWater), buf.Length);
-            CryptographicOperations.ZeroMemory(buf.AsSpan(0, toZero));
             ArrayPool<byte>.Shared.Return(buf, clearArray: true);
             _written = 0;
             _highWater = 0;
@@ -177,8 +174,6 @@ internal struct Utf8ByteArena : IDisposable
         int nextSize = (int)Math.Min(doubled, _maxBytes);
         byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
         current.AsSpan(0, _written).CopyTo(grown);
-        int toZero = Math.Min(Math.Max(_written, _highWater), current.Length);
-        CryptographicOperations.ZeroMemory(current.AsSpan(0, toZero));
         ArrayPool<byte>.Shared.Return(current, clearArray: true);
         _buffer = grown;
         _highWater = _written;

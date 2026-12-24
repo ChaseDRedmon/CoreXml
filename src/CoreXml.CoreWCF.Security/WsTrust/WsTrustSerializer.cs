@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using CoreXml.CoreWCF;
 using CoreXml.Cryptography;
@@ -1361,10 +1360,7 @@ public static class WsTrustSerializer
                     finally
                     {
                         if (rentedName is not null)
-                        {
-                            CryptographicOperations.ZeroMemory(rentedName.AsSpan(0, nameByteLen));
                             ArrayPool<byte>.Shared.Return(rentedName, clearArray: true);
-                        }
                     }
                 }
             }

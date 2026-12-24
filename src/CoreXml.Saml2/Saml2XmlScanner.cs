@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Internal;
@@ -447,7 +446,6 @@ internal static class Saml2XmlScanner
                 {
                     if (_arenaUsed > 0)
                         _arena.AsSpan(0, _arenaUsed).CopyTo(next);
-                    CryptographicOperations.ZeroMemory(_arena.AsSpan(0, _arenaUsed));
                     ArrayPool<byte>.Shared.Return(_arena, clearArray: true);
                 }
                 _arena = next;
@@ -484,8 +482,6 @@ internal static class Saml2XmlScanner
         {
             if (_arena is not null)
             {
-                if (_arenaUsed > 0)
-                    CryptographicOperations.ZeroMemory(_arena.AsSpan(0, _arenaUsed));
                 ArrayPool<byte>.Shared.Return(_arena, clearArray: true);
                 _arena = null;
             }

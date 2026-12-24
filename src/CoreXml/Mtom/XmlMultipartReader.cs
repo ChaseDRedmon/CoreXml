@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Security.Cryptography;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -137,7 +136,6 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
     private byte[]? _buffer;
     private int _pos;
     private int _filled;
-    private int _highWaterMark;
     private bool _eof;
     private bool _foundFirstBoundary;
     private bool _reachedFinalBoundary;
@@ -288,12 +286,9 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         if (buf is not null)
         {
             _buffer = null;
-            if (_options.ZeroBuffersOnDispose && _highWaterMark > 0)
-                XmlPooledBufferWriter.ZeroMemory(buf.AsSpan(0, Math.Min(_highWaterMark, buf.Length)));
             ArrayPool<byte>.Shared.Return(buf, clearArray: _options.ZeroBuffersOnDispose);
             _pos = 0;
             _filled = 0;
-            _highWaterMark = 0;
         }
     }
 
@@ -338,8 +333,6 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             else
             {
                 _filled += n;
-                if (_filled > _highWaterMark)
-                    _highWaterMark = _filled;
             }
         }
         return Available;
@@ -363,8 +356,6 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             else
             {
                 _filled += n;
-                if (_filled > _highWaterMark)
-                    _highWaterMark = _filled;
             }
         }
         return Available;
@@ -818,7 +809,6 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
 
         byte[]? foldBuf = null;
         int foldLen = 0;
-        int foldHighWater = 0;
         int currentStart = -1;
         int currentLen = 0;
         int headerCount = 0;
@@ -848,7 +838,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                         int needed = currentLen + 1 + trimmedCont.Length;
                         foldBuf ??= ArrayPool<byte>.Shared.Rent(Math.Max(256, needed));
                         if (needed > foldBuf.Length)
-                            GrowFoldBuffer(ref foldBuf, foldLen, ref foldHighWater, needed, zeroBuffersOnDispose);
+                            GrowFoldBuffer(ref foldBuf, foldLen, needed, zeroBuffersOnDispose);
                         headerBytes.Slice(currentStart, currentLen).CopyTo(foldBuf);
                         foldLen = currentLen;
                         currentStart = -1;
@@ -858,13 +848,11 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                     {
                         int needed = foldLen + 1 + trimmedCont.Length;
                         if (needed > foldBuf!.Length)
-                            GrowFoldBuffer(ref foldBuf, foldLen, ref foldHighWater, needed, zeroBuffersOnDispose);
+                            GrowFoldBuffer(ref foldBuf, foldLen, needed, zeroBuffersOnDispose);
                     }
                     foldBuf[foldLen++] = (byte)' ';
                     trimmedCont.CopyTo(foldBuf.AsSpan(foldLen));
                     foldLen += trimmedCont.Length;
-                    if (foldLen > foldHighWater)
-                        foldHighWater = foldLen;
                 }
                 else
                 {
@@ -901,24 +889,17 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         finally
         {
             if (foldBuf is not null)
-            {
-                if (zeroBuffersOnDispose && foldHighWater > 0)
-                    CryptographicOperations.ZeroMemory(foldBuf.AsSpan(0, Math.Min(foldHighWater, foldBuf.Length)));
                 ArrayPool<byte>.Shared.Return(foldBuf, clearArray: zeroBuffersOnDispose);
-            }
         }
 
         return headers;
 
-        static void GrowFoldBuffer(ref byte[] buf, int used, ref int highWater, int needed, bool zero)
+        static void GrowFoldBuffer(ref byte[] buf, int used, int needed, bool zero)
         {
             byte[] next = ArrayPool<byte>.Shared.Rent(Math.Max(buf.Length * 2, needed));
             if (used > 0) buf.AsSpan(0, used).CopyTo(next);
-            if (zero && highWater > 0)
-                CryptographicOperations.ZeroMemory(buf.AsSpan(0, Math.Min(highWater, buf.Length)));
             ArrayPool<byte>.Shared.Return(buf, clearArray: zero);
             buf = next;
-            highWater = used;
         }
 
         static ReadOnlySpan<byte> TrimHeaderValueBytes(ReadOnlySpan<byte> span)

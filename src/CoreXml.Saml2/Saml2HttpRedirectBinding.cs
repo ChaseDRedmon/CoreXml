@@ -126,7 +126,6 @@ public static class Saml2HttpRedirectBinding
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(chunk);
             ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
 

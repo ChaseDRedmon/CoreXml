@@ -578,7 +578,6 @@ public sealed class XmlDetachedResource
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(chunk);
             ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
     }
@@ -659,7 +658,6 @@ public sealed class XmlDetachedResource
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(chunk);
             ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
     }
@@ -732,7 +730,6 @@ public sealed class XmlDetachedResource
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(chunk);
             ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
     }
@@ -763,7 +760,6 @@ public sealed class XmlDetachedResource
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(chunk);
             ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
     }

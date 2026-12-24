@@ -388,8 +388,6 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         if (q is not null)
         {
             _quartetBuf = null;
-            if (_zeroBuffersOnDispose)
-                CryptographicOperations.ZeroMemory(q.AsSpan(0, Math.Min(QuartetBufferSize, q.Length)));
             ArrayPool<byte>.Shared.Return(q, clearArray: _zeroBuffersOnDispose);
         }
 
@@ -397,8 +395,6 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         if (d is not null)
         {
             _decodedBuf = null;
-            if (_zeroBuffersOnDispose)
-                CryptographicOperations.ZeroMemory(d.AsSpan(0, Math.Min(DecodedBufferSize, d.Length)));
             ArrayPool<byte>.Shared.Return(d, clearArray: _zeroBuffersOnDispose);
         }
 

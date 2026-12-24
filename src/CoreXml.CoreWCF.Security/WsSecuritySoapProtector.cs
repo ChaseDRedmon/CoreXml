@@ -838,7 +838,6 @@ public static class WsSecuritySoapProtector
                 }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(rentedWithout.AsSpan(0, withoutLen));
                     ArrayPool<byte>.Shared.Return(rentedWithout, clearArray: true);
                 }
             }
@@ -964,7 +963,6 @@ public static class WsSecuritySoapProtector
                     }
                     finally
                     {
-                        CryptographicOperations.ZeroMemory(rentedWithoutMsgSig.AsSpan(0, withoutMsgSigLen));
                         ArrayPool<byte>.Shared.Return(rentedWithoutMsgSig, clearArray: true);
                     }
                 }
@@ -1144,7 +1142,6 @@ public static class WsSecuritySoapProtector
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         FrameInfo[] stack = ArrayPool<FrameInfo>.Shared.Rent(16);
         int stackDepth = 0;
-        int maxStackUsed = 0;
         var seenWsuIds = default(SmallOrdinalSet);
         HashSet<string>? seenSamlIds = null;
 
@@ -1606,8 +1603,6 @@ public static class WsSecuritySoapProtector
                         stack = grown;
                     }
                     stack[stackDepth++] = new FrameInfo(elemStart, elemNameEnd, rawQName, wsuId, slot, insideAssertion, refParamName);
-                    if (stackDepth > maxStackUsed)
-                        maxStackUsed = stackDepth;
                     continue;
                 }
 
@@ -1689,8 +1684,6 @@ public static class WsSecuritySoapProtector
         }
         finally
         {
-            if (maxStackUsed > 0)
-                stack.AsSpan(0, maxStackUsed).Clear();
             ArrayPool<FrameInfo>.Shared.Return(stack, clearArray: true);
         }
 
@@ -1885,14 +1878,9 @@ public static class WsSecuritySoapProtector
                 ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
             overflowText?.Dispose();
             if (rentedBytes is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, span.Length));
                 ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
-            }
             else
-            {
                 CryptographicOperations.ZeroMemory(stackBytes[..span.Length]);
-            }
         }
     }
 
