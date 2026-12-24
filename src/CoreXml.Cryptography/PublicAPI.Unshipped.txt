@@ -96,6 +96,8 @@ CoreXml.Cryptography.XmlSecurityLimits.MaxAggregateWorkUnits.get -> long
 CoreXml.Cryptography.XmlSecurityLimits.MaxAggregateWorkUnits.init -> void
 CoreXml.Cryptography.XmlSecurityLimits.MaxAttributesPerElement.get -> int
 CoreXml.Cryptography.XmlSecurityLimits.MaxAttributesPerElement.init -> void
+CoreXml.Cryptography.XmlSecurityLimits.MaxCandidateVerificationAttempts.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxCandidateVerificationAttempts.init -> void
 CoreXml.Cryptography.XmlSecurityLimits.MaxCertificatesInKeyInfo.get -> int
 CoreXml.Cryptography.XmlSecurityLimits.MaxCertificatesInKeyInfo.init -> void
 CoreXml.Cryptography.XmlSecurityLimits.MaxDecodedBase64Bytes.get -> int

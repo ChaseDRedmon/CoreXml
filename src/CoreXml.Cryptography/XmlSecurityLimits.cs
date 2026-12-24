@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CoreXml.Cryptography;
 
 /// <summary>Immutable bounded resource limits enforced before large allocations or cryptographic operations.</summary>
@@ -19,6 +21,7 @@ public sealed record XmlSecurityLimits
     private readonly int _maxEncryptedNodes = 8;
     private readonly int _maxExpandedCanonicalBytes = 2 * 1024 * 1024;
     private readonly long _maxAggregateWorkUnits = 500_000;
+    private readonly int _maxCandidateVerificationAttempts = 16;
 
     /// <summary>Gets the maximum permitted input byte length (default 1 MiB).</summary>
     public int MaxInputBytes
@@ -34,11 +37,11 @@ public sealed record XmlSecurityLimits
         init => _maxDecodedCharacters = RequirePositive(value, nameof(MaxDecodedCharacters));
     }
 
-    /// <summary>Gets the maximum permitted element nesting depth (default 64).</summary>
+    /// <summary>Gets the maximum permitted element nesting depth (1..1024, default 64).</summary>
     public int MaxDepth
     {
         get => _maxDepth;
-        init => _maxDepth = RequirePositive(value, nameof(MaxDepth));
+        init => _maxDepth = RequireInRange(value, 1, 1024, nameof(MaxDepth));
     }
 
     /// <summary>Gets the maximum permitted attributes per element (default 64).</summary>
@@ -48,11 +51,11 @@ public sealed record XmlSecurityLimits
         init => _maxAttributesPerElement = RequirePositive(value, nameof(MaxAttributesPerElement));
     }
 
-    /// <summary>Gets the maximum permitted active namespace declarations in scope (default 64).</summary>
+    /// <summary>Gets the maximum permitted active namespace declarations in scope (1..1024, default 64).</summary>
     public int MaxNamespaceBindings
     {
         get => _maxNamespaceBindings;
-        init => _maxNamespaceBindings = RequirePositive(value, nameof(MaxNamespaceBindings));
+        init => _maxNamespaceBindings = RequireInRange(value, 1, 1024, nameof(MaxNamespaceBindings));
     }
 
     /// <summary>Gets the maximum permitted profile-recognized ID attributes in a single document (default 256).</summary>
@@ -109,6 +112,20 @@ public sealed record XmlSecurityLimits
     {
         get => _maxAggregateWorkUnits;
         init => _maxAggregateWorkUnits = RequirePositive(value, nameof(MaxAggregateWorkUnits));
+    }
+
+    /// <summary>Gets the maximum permitted candidate public-key signature verification attempts when verifying a signature (1..256, default 16).</summary>
+    public int MaxCandidateVerificationAttempts
+    {
+        get => _maxCandidateVerificationAttempts;
+        init => _maxCandidateVerificationAttempts = RequireInRange(value, 1, 256, nameof(MaxCandidateVerificationAttempts));
+    }
+
+    private static int RequireInRange(int value, int min, int max, string name)
+    {
+        if (value < min || value > max)
+            throw new ArgumentOutOfRangeException(name, string.Create(CultureInfo.InvariantCulture, $"Resource limit must be between {min} and {max}."));
+        return value;
     }
 
     private static int RequirePositive(int value, string name)

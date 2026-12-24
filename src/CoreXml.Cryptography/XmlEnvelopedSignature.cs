@@ -358,10 +358,16 @@ public static class XmlEnvelopedSignature
                     ReadOnlySpan<byte> canonicalSignedInfo = signedInfoWriter.WrittenSpan;
                     ReadOnlySpan<byte> sigValueBytes = extraction.SignatureValueBytes!;
 
+                    int verificationAttempts = 0;
                     for (int i = 0; i < trustedCandidates.Count; i++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         (X509Certificate2 cert, XmlTrustDecision decision) = trustedCandidates[i];
+                        if (!XmlSignatureCrypto.IsCertificateKeyCompatibleWithBuiltInAlgorithm(cert, builtInSigAlg))
+                            continue;
+                        if (verificationAttempts >= limits.MaxCandidateVerificationAttempts)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_CANDIDATE_KEY_LIMIT");
+                        verificationAttempts++;
                         if (XmlSignatureCrypto.VerifyByUri(
                             canonicalSignedInfo,
                             sigValueBytes,

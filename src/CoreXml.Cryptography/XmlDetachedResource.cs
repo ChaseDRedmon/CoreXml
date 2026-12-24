@@ -249,6 +249,25 @@ public sealed class XmlDetachedResource
         IReadOnlyList<string>? overrideInclusivePrefixes = null,
         XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
         IReadOnlyList<IncrementalHash>? teeHashers = null,
+        CancellationToken cancellationToken = default) =>
+        ComputeDigestByUri(
+            digestAlgorithmUri,
+            providers,
+            limits,
+            overrideInclusivePrefixes,
+            canonicalizationAlgorithm,
+            teeHashers,
+            sharedBudget: null,
+            cancellationToken);
+
+    internal XmlDetachedDigestResult ComputeDigestByUri(
+        string digestAlgorithmUri,
+        XmlCryptoProviderSet? providers,
+        XmlSecurityLimits? limits,
+        IReadOnlyList<string>? overrideInclusivePrefixes,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm,
+        IReadOnlyList<IncrementalHash>? teeHashers,
+        CanonicalBudget? sharedBudget,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(digestAlgorithmUri);
@@ -322,18 +341,18 @@ public sealed class XmlDetachedResource
             long consumed;
             if (_hasSequence)
             {
-                _ = Utf8Canonicalizer.Canonicalize(_sequence, teeWriter, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.Canonicalize(_sequence, teeWriter, c14nOpts, sharedBudget, cancellationToken);
                 consumed = _sequence.Length;
             }
             else if (_stream is not null)
             {
                 using XmlPooledBufferWriter staged = ReadBoundedStream(_stream, effectiveLimits.MaxInputBytes, cancellationToken);
-                _ = Utf8Canonicalizer.Canonicalize(staged.WrittenSpan, teeWriter, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.Canonicalize(staged.WrittenSpan, teeWriter, c14nOpts, sharedBudget, cancellationToken);
                 consumed = staged.WrittenCount;
             }
             else
             {
-                _ = Utf8Canonicalizer.Canonicalize(_memory.Span, teeWriter, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.Canonicalize(_memory.Span, teeWriter, c14nOpts, sharedBudget, cancellationToken);
                 consumed = _memory.Length;
             }
             return new XmlDetachedDigestResult(hasher.GetHashAndReset(), consumed);
@@ -351,18 +370,18 @@ public sealed class XmlDetachedResource
                     cancellationToken.ThrowIfCancellationRequested();
                     stagedSeq.Write(seg.Span);
                 }
-                _ = Utf8Canonicalizer.ComputeDigestByUri(stagedSeq.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(stagedSeq.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, sharedBudget, cancellationToken);
                 consumed = _sequence.Length;
             }
             else if (_stream is not null)
             {
                 using XmlPooledBufferWriter staged = ReadBoundedStream(_stream, effectiveLimits.MaxInputBytes, cancellationToken);
-                _ = Utf8Canonicalizer.ComputeDigestByUri(staged.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(staged.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, sharedBudget, cancellationToken);
                 consumed = staged.WrittenCount;
             }
             else
             {
-                _ = Utf8Canonicalizer.ComputeDigestByUri(_memory.Span, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(_memory.Span, digestAlgorithmUri, providers, digestBuf, c14nOpts, sharedBudget, cancellationToken);
                 consumed = _memory.Length;
             }
             return new XmlDetachedDigestResult(digestBuf, consumed);
@@ -393,13 +412,32 @@ public sealed class XmlDetachedResource
     /// Asynchronously computes the XMLDSig digest for this detached resource using an explicit digest algorithm URI
     /// and optional per-profile provider set, optionally teeing octets into <paramref name="teeHashers"/>.
     /// </summary>
-    public async ValueTask<XmlDetachedDigestResult> ComputeDigestByUriAsync(
+    public ValueTask<XmlDetachedDigestResult> ComputeDigestByUriAsync(
         string digestAlgorithmUri,
         XmlCryptoProviderSet? providers = null,
         XmlSecurityLimits? limits = null,
         IReadOnlyList<string>? overrideInclusivePrefixes = null,
         XmlCanonicalizationAlgorithm canonicalizationAlgorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
         IReadOnlyList<IncrementalHash>? teeHashers = null,
+        CancellationToken cancellationToken = default) =>
+        ComputeDigestByUriAsync(
+            digestAlgorithmUri,
+            providers,
+            limits,
+            overrideInclusivePrefixes,
+            canonicalizationAlgorithm,
+            teeHashers,
+            sharedBudget: null,
+            cancellationToken);
+
+    internal async ValueTask<XmlDetachedDigestResult> ComputeDigestByUriAsync(
+        string digestAlgorithmUri,
+        XmlCryptoProviderSet? providers,
+        XmlSecurityLimits? limits,
+        IReadOnlyList<string>? overrideInclusivePrefixes,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm,
+        IReadOnlyList<IncrementalHash>? teeHashers,
+        CanonicalBudget? sharedBudget,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(digestAlgorithmUri);
@@ -478,24 +516,24 @@ public sealed class XmlDetachedResource
             long consumed;
             if (_hasSequence)
             {
-                _ = Utf8Canonicalizer.Canonicalize(_sequence, teeWriter, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.Canonicalize(_sequence, teeWriter, c14nOpts, sharedBudget, cancellationToken);
                 consumed = _sequence.Length;
             }
             else if (_stream is not null)
             {
                 using XmlPooledBufferWriter staged = await ReadBoundedStreamAsync(_stream, effectiveLimits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-                _ = Utf8Canonicalizer.Canonicalize(staged.WrittenSpan, teeWriter, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.Canonicalize(staged.WrittenSpan, teeWriter, c14nOpts, sharedBudget, cancellationToken);
                 consumed = staged.WrittenCount;
             }
             else if (_pipeReader is not null)
             {
                 using XmlPooledBufferWriter staged = await ReadBoundedPipeAsync(_pipeReader, effectiveLimits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-                _ = Utf8Canonicalizer.Canonicalize(staged.WrittenSpan, teeWriter, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.Canonicalize(staged.WrittenSpan, teeWriter, c14nOpts, sharedBudget, cancellationToken);
                 consumed = staged.WrittenCount;
             }
             else
             {
-                _ = Utf8Canonicalizer.Canonicalize(_memory.Span, teeWriter, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.Canonicalize(_memory.Span, teeWriter, c14nOpts, sharedBudget, cancellationToken);
                 consumed = _memory.Length;
             }
             return new XmlDetachedDigestResult(hasher.GetHashAndReset(), consumed);
@@ -510,24 +548,24 @@ public sealed class XmlDetachedResource
                 using XmlPooledBufferWriter stagedSeq = new(Math.Min(effectiveLimits.MaxInputBytes, (int)Math.Min(_sequence.Length, int.MaxValue)), zeroBuffersOnDispose: true, effectiveLimits.MaxInputBytes);
                 foreach (ReadOnlyMemory<byte> seg in _sequence)
                     stagedSeq.Write(seg.Span);
-                _ = Utf8Canonicalizer.ComputeDigestByUri(stagedSeq.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(stagedSeq.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, sharedBudget, cancellationToken);
                 consumed = _sequence.Length;
             }
             else if (_stream is not null)
             {
                 using XmlPooledBufferWriter staged = await ReadBoundedStreamAsync(_stream, effectiveLimits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-                _ = Utf8Canonicalizer.ComputeDigestByUri(staged.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(staged.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, sharedBudget, cancellationToken);
                 consumed = staged.WrittenCount;
             }
             else if (_pipeReader is not null)
             {
                 using XmlPooledBufferWriter staged = await ReadBoundedPipeAsync(_pipeReader, effectiveLimits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-                _ = Utf8Canonicalizer.ComputeDigestByUri(staged.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(staged.WrittenSpan, digestAlgorithmUri, providers, digestBuf, c14nOpts, sharedBudget, cancellationToken);
                 consumed = staged.WrittenCount;
             }
             else
             {
-                _ = Utf8Canonicalizer.ComputeDigestByUri(_memory.Span, digestAlgorithmUri, providers, digestBuf, c14nOpts, cancellationToken);
+                _ = Utf8Canonicalizer.ComputeDigestByUri(_memory.Span, digestAlgorithmUri, providers, digestBuf, c14nOpts, sharedBudget, cancellationToken);
                 consumed = _memory.Length;
             }
             return new XmlDetachedDigestResult(digestBuf, consumed);
