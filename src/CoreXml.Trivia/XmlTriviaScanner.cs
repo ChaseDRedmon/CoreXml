@@ -122,9 +122,7 @@ internal static class XmlTriviaScanner
         int maxDepth = options.MaxDepth;
         ElementFrame[]? rentedStack = null;
         StackBuffer64<ElementFrame> stackStorage = default;
-        Span<ElementFrame> stack = maxDepth <= 64
-            ? stackStorage.AsSpan()
-            : (rentedStack = ArrayPool<ElementFrame>.Shared.Rent(maxDepth));
+        Span<ElementFrame> stack = stackStorage.AsSpan();
 
         try
         {
@@ -166,6 +164,17 @@ internal static class XmlTriviaScanner
                         }
 
                         bool openTagPending = (consumedEnd - openStart) == 1 + nameLen;
+                        if (stackDepth >= stack.Length)
+                        {
+                            int nextCap = Math.Min(maxDepth, checked(stack.Length * 2));
+                            ElementFrame[] grown = ArrayPool<ElementFrame>.Shared.Rent(nextCap);
+                            stack[..stackDepth].CopyTo(grown);
+                            if (rentedStack is not null)
+                                ArrayPool<ElementFrame>.Shared.Return(rentedStack, clearArray: true);
+                            rentedStack = grown;
+                            stack = rentedStack;
+                        }
+
                         stack[stackDepth++] = new ElementFrame
                         {
                             ElementIndex = elemIdx,

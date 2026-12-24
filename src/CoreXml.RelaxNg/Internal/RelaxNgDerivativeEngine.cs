@@ -36,6 +36,7 @@ internal sealed class RelaxNgDerivativeContext
     private HashSet<int>? _textSensitivityVisited;
     private List<int>? _choiceScratchList;
     private HashSet<int>? _choiceScratchVisited;
+    private Stack<int>? _choiceScratchStack;
     private long _memoKeyBytes;
     private readonly long _maxMemoKeyBytes;
     private int _steps;
@@ -610,19 +611,31 @@ internal sealed class RelaxNgDerivativeContext
         return Intern(PatternNodeKind.Choice, a, b, 0, -1, IsNullable(a) || IsNullable(b));
     }
 
-    private void CollectChoiceItems(int id, List<int> items, HashSet<int> visited)
+    private void CollectChoiceItems(int rootId, List<int> items, HashSet<int> visited)
     {
-        if (!Tick() || !visited.Add(id))
-            return;
-        PatternNode n = GetNode(id);
-        if (n.Kind == PatternNodeKind.Choice)
+        Stack<int> work = _choiceScratchStack ??= new Stack<int>(16);
+        work.Clear();
+        work.Push(rootId);
+        while (work.Count > 0)
         {
-            CollectChoiceItems(n.Child1, items, visited);
-            CollectChoiceItems(n.Child2, items, visited);
-        }
-        else if (id != CompiledRelaxNgGrammar.NotAllowedId)
-        {
-            items.Add(id);
+            int id = work.Pop();
+            if (!Tick())
+            {
+                work.Clear();
+                return;
+            }
+            if (!visited.Add(id))
+                continue;
+            PatternNode n = GetNode(id);
+            if (n.Kind == PatternNodeKind.Choice)
+            {
+                work.Push(n.Child2);
+                work.Push(n.Child1);
+            }
+            else if (id != CompiledRelaxNgGrammar.NotAllowedId)
+            {
+                items.Add(id);
+            }
         }
     }
 

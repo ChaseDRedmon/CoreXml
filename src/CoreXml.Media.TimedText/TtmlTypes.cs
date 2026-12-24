@@ -208,14 +208,26 @@ public sealed record TtmlTimecodeContext
 /// <summary>Resource limits for TTML and SMPTE-TT parsing.</summary>
 public sealed record TtmlOptions
 {
+    private readonly int _maxDepth = 64;
+    private readonly int _maxStyleChainDepth = 32;
+
     /// <summary>Shared default parsing options.</summary>
     public static TtmlOptions Default { get; } = new();
 
     /// <summary>Maximum UTF-8 XML input size in bytes. Defaults to 32 MiB.</summary>
     public int MaxDocumentBytes { get; init; } = 32 * 1024 * 1024;
 
-    /// <summary>Maximum XML element nesting depth. Defaults to 64.</summary>
-    public int MaxDepth { get; init; } = 64;
+    /// <summary>Maximum XML element nesting depth (1..1024). Defaults to 64.</summary>
+    public int MaxDepth
+    {
+        get => _maxDepth;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1024);
+            _maxDepth = value;
+        }
+    }
 
     /// <summary>Maximum attributes per element. Defaults to 128.</summary>
     public int MaxAttributesPerElement { get; init; } = 128;
@@ -229,8 +241,17 @@ public sealed record TtmlOptions
     /// <summary>Maximum number of <c>&lt;region&gt;</c> definitions. Defaults to 1,024.</summary>
     public int MaxRegions { get; init; } = 1_024;
 
-    /// <summary>Maximum style inheritance chain depth. Defaults to 32.</summary>
-    public int MaxStyleChainDepth { get; init; } = 32;
+    /// <summary>Maximum style inheritance chain depth (1..1024). Defaults to 32.</summary>
+    public int MaxStyleChainDepth
+    {
+        get => _maxStyleChainDepth;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1024);
+            _maxStyleChainDepth = value;
+        }
+    }
 
     /// <summary>Maximum decoded bytes per <c>&lt;smpte:image&gt;</c> and in aggregate. Defaults to 2 MiB.</summary>
     public int MaxBase64Bytes { get; init; } = 2 * 1024 * 1024;

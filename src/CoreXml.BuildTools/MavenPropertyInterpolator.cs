@@ -73,6 +73,7 @@ public readonly record struct MavenInterpolationOptions
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1024);
             _maxDepth = value;
         }
     }

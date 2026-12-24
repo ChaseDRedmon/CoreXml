@@ -76,6 +76,7 @@ public struct XmlWriterOptions
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 4096);
             _maxDepth = value;
         }
     }

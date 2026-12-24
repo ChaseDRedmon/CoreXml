@@ -342,10 +342,10 @@ public sealed class RelaxNgCompilationOptions
     internal RelaxNgCompilationOptions ValidateAndClone()
     {
         if (MaxSchemaBytes < 1) throw new InvalidOperationException("MaxSchemaBytes must be at least 1.");
-        if (MaxIncludeDepth < 0) throw new InvalidOperationException("MaxIncludeDepth cannot be negative.");
+        if (MaxIncludeDepth is < 0 or > 1024) throw new InvalidOperationException("MaxIncludeDepth must be between 0 and 1024.");
         if (MaxIncludeDocuments < 1) throw new InvalidOperationException("MaxIncludeDocuments must be at least 1.");
         if (MaxPatterns < 1) throw new InvalidOperationException("MaxPatterns must be at least 1.");
-        if (MaxRecursionDepth < 1) throw new InvalidOperationException("MaxRecursionDepth must be at least 1.");
+        if (MaxRecursionDepth is < 1 or > 1024) throw new InvalidOperationException("MaxRecursionDepth must be between 1 and 1024.");
         if (MaxPatternExpansionSteps < 1) throw new InvalidOperationException("MaxPatternExpansionSteps must be at least 1.");
         if (MaxRegexPatternLength < 1) throw new InvalidOperationException("MaxRegexPatternLength must be at least 1.");
         if (RegexMatchTimeout <= TimeSpan.Zero) throw new InvalidOperationException("RegexMatchTimeout must be positive.");
@@ -403,7 +403,7 @@ public sealed class RelaxNgValidationOptions
     internal RelaxNgValidationOptions ValidateAndClone()
     {
         if (MaxDocumentBytes < 1) throw new InvalidOperationException("MaxDocumentBytes must be at least 1.");
-        if (MaxDepth < 1) throw new InvalidOperationException("MaxDepth must be at least 1.");
+        if (MaxDepth is < 1 or > 1024) throw new InvalidOperationException("MaxDepth must be between 1 and 1024.");
         if (MaxDiagnostics < 1) throw new InvalidOperationException("MaxDiagnostics must be at least 1.");
         if (MaxActiveDerivativeStates < 1) throw new InvalidOperationException("MaxActiveDerivativeStates must be at least 1.");
         if (MaxDerivativeSteps < 1) throw new InvalidOperationException("MaxDerivativeSteps must be at least 1.");

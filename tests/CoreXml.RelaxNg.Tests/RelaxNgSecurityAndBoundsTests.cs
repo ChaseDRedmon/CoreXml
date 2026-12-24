@@ -221,6 +221,38 @@ public sealed class RelaxNgSecurityAndBoundsTests
         Assert.True(swPipe.ElapsedMilliseconds < 2_000, $"RelaxNg PipeReader drip took {swPipe.ElapsedMilliseconds} ms");
     }
 
+    [Fact]
+    public void Issue1278_DepthClamps_AndIterativeMakeChoice_PreventStackOverflow()
+    {
+        const string simpleRng = "<element name='r' xmlns='http://relaxng.org/ns/structure/1.0'><empty/></element>";
+        Assert.Throws<InvalidOperationException>(() =>
+            RelaxNgSchema.CompileXml(simpleRng, new RelaxNgCompilationOptions { MaxRecursionDepth = 1025 }));
+        Assert.Throws<InvalidOperationException>(() =>
+            RelaxNgSchema.CompileXml(simpleRng, new RelaxNgCompilationOptions { MaxIncludeDepth = 1025 }));
+
+        RelaxNgSchema compiled = RelaxNgSchema.CompileXml(simpleRng, new RelaxNgCompilationOptions { MaxRecursionDepth = 1024, MaxIncludeDepth = 1024 });
+        Assert.Throws<InvalidOperationException>(() =>
+            compiled.Validate("<r/>", new RelaxNgValidationOptions { MaxDepth = 1025 }));
+        Assert.True(compiled.Validate("<r/>", new RelaxNgValidationOptions { MaxDepth = 1024 }).IsValid);
+
+        // Build a wide 400-branch ambiguous choice whose derivative chains through MakeChoice/CollectChoiceItems.
+        var sb = new StringBuilder("<element name='r' xmlns='http://relaxng.org/ns/structure/1.0'><choice>");
+        for (int i = 0; i < 400; i++)
+        {
+            sb.Append("<group><element name='a'><empty/></element><element name='b")
+              .Append(i)
+              .Append("'><empty/></element></group>");
+        }
+        sb.Append("</choice></element>");
+
+        RelaxNgSchema wideChoice = RelaxNgSchema.CompileXml(sb.ToString(), new RelaxNgCompilationOptions { DetectAmbiguity = false });
+        var wideOpts = new RelaxNgValidationOptions { MaxActiveDerivativeStates = 8_192 };
+        RelaxNgValidationResult valid = wideChoice.Validate("<r><a/><b399/></r>", wideOpts);
+        Assert.True(valid.IsValid);
+        RelaxNgValidationResult invalid = wideChoice.Validate("<r><a/><missing/></r>", wideOpts);
+        Assert.False(invalid.IsValid);
+    }
+
     private sealed class DripStream(byte[] data, int chunk) : Stream
     {
         private int _pos;

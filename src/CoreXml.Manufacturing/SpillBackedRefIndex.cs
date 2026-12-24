@@ -225,6 +225,7 @@ public sealed class StepXmlIndex : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrEmpty(rootId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxDepth, 1024);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxVisits);
 
         var activePath = new HashSet<string>(StringComparer.Ordinal);

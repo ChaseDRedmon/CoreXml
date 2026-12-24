@@ -42,6 +42,7 @@ public readonly record struct XmlTriviaOptions
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 4096);
             _maxDepth = value;
         }
     }
