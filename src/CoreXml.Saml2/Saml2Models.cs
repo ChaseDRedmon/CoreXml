@@ -206,6 +206,7 @@ public sealed class Saml2TrustedEntity : IDisposable
 {
     private readonly X509Certificate2[] _signingCertificates;
     private readonly X509Certificate2[] _encryptionCertificates;
+    private readonly X509Certificate2[] _ownedCertificates;
     private bool _disposed;
 
     /// <summary>Gets the entity ID URI.</summary>
@@ -246,12 +247,14 @@ public sealed class Saml2TrustedEntity : IDisposable
         X509Certificate2[] signingCertificates,
         X509Certificate2[] encryptionCertificates,
         IReadOnlyList<Saml2Endpoint> singleSignOnServices,
-        IReadOnlyList<Saml2IndexedEndpoint> assertionConsumerServices)
+        IReadOnlyList<Saml2IndexedEndpoint> assertionConsumerServices,
+        X509Certificate2[]? ownedCertificates = null)
     {
         EntityId = entityId;
         ValidUntil = validUntil;
         _signingCertificates = signingCertificates;
         _encryptionCertificates = encryptionCertificates;
+        _ownedCertificates = ownedCertificates ?? CombineDistinct(signingCertificates, encryptionCertificates);
         SingleSignOnServices = singleSignOnServices;
         AssertionConsumerServices = assertionConsumerServices;
     }
@@ -282,10 +285,34 @@ public sealed class Saml2TrustedEntity : IDisposable
         if (_disposed)
             return;
         _disposed = true;
-        foreach (X509Certificate2 cert in _signingCertificates)
+        foreach (X509Certificate2 cert in _ownedCertificates)
             cert.Dispose();
-        foreach (X509Certificate2 cert in _encryptionCertificates)
-            cert.Dispose();
+    }
+
+    private static X509Certificate2[] CombineDistinct(X509Certificate2[] signing, X509Certificate2[] encryption)
+    {
+        var owned = new List<X509Certificate2>(signing.Length + encryption.Length);
+        for (int i = 0; i < signing.Length; i++)
+        {
+            if (!ContainsReference(owned, signing[i]))
+                owned.Add(signing[i]);
+        }
+        for (int i = 0; i < encryption.Length; i++)
+        {
+            if (!ContainsReference(owned, encryption[i]))
+                owned.Add(encryption[i]);
+        }
+        return [.. owned];
+    }
+
+    private static bool ContainsReference(List<X509Certificate2> list, X509Certificate2 target)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (ReferenceEquals(list[i], target))
+                return true;
+        }
+        return false;
     }
 }
 

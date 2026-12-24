@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using CoreXml.Cryptography;
 
 namespace CoreXml.As4;
@@ -22,6 +23,12 @@ public enum As4Mep
 /// <summary>Resource, MIME, compression, and replay bounds enforced during AS4 processing.</summary>
 public sealed class As4Limits
 {
+    private const int MaxAllowedXmlDepth = 1024;
+    private const int MaxAllowedCandidateVerificationAttempts = 256;
+
+    private readonly int _maxXmlDepth = 32;
+    private readonly int _maxCandidateVerificationAttempts = 16;
+
     /// <summary>Gets a default <see cref="As4Limits"/> instance.</summary>
     public static As4Limits Default { get; } = new();
 
@@ -49,8 +56,29 @@ public sealed class As4Limits
     /// <summary>Gets or initializes the in-memory threshold in bytes before an attachment spills to a private temp file (<c>0600</c> on Unix). Defaults to 1 MiB.</summary>
     public int InMemoryThresholdBytes { get; init; } = 1024 * 1024;
 
-    /// <summary>Gets or initializes the maximum XML element nesting depth for SOAP and ebMS headers. Defaults to 32.</summary>
-    public int MaxXmlDepth { get; init; } = 32;
+    /// <summary>Gets or initializes the maximum XML element nesting depth for SOAP and ebMS headers (default 32, range 1..1024).</summary>
+    public int MaxXmlDepth
+    {
+        get => _maxXmlDepth;
+        init
+        {
+            if (value < 1 || value > MaxAllowedXmlDepth)
+                throw new ArgumentOutOfRangeException(nameof(value), string.Create(CultureInfo.InvariantCulture, $"MaxXmlDepth must be between 1 and {MaxAllowedXmlDepth}."));
+            _maxXmlDepth = value;
+        }
+    }
+
+    /// <summary>Gets or initializes the maximum permitted candidate public-key signature verification attempts (default 16, range 1..256).</summary>
+    public int MaxCandidateVerificationAttempts
+    {
+        get => _maxCandidateVerificationAttempts;
+        init
+        {
+            if (value < 1 || value > MaxAllowedCandidateVerificationAttempts)
+                throw new ArgumentOutOfRangeException(nameof(value), string.Create(CultureInfo.InvariantCulture, $"MaxCandidateVerificationAttempts must be between 1 and {MaxAllowedCandidateVerificationAttempts}."));
+            _maxCandidateVerificationAttempts = value;
+        }
+    }
 
     /// <summary>Gets or initializes the maximum attributes permitted per XML element. Defaults to 32.</summary>
     public int MaxXmlAttributes { get; init; } = 32;
@@ -77,8 +105,10 @@ public sealed class As4Limits
             throw new InvalidOperationException("MaxCompressionRatio must be a finite positive value.");
         if (InMemoryThresholdBytes < 0)
             throw new InvalidOperationException("InMemoryThresholdBytes cannot be negative.");
-        if (MaxXmlDepth <= 0)
-            throw new InvalidOperationException("MaxXmlDepth must be positive.");
+        if (MaxXmlDepth <= 0 || MaxXmlDepth > MaxAllowedXmlDepth)
+            throw new InvalidOperationException("MaxXmlDepth must be between 1 and 1024.");
+        if (MaxCandidateVerificationAttempts <= 0 || MaxCandidateVerificationAttempts > MaxAllowedCandidateVerificationAttempts)
+            throw new InvalidOperationException("MaxCandidateVerificationAttempts must be between 1 and 256.");
         if (MaxXmlAttributes <= 0)
             throw new InvalidOperationException("MaxXmlAttributes must be positive.");
         if (MaxCryptoInputBytes <= 0)
@@ -93,6 +123,7 @@ public sealed class As4Limits
         MaxReferences = (int)Math.Min(int.MaxValue, Math.Max(16L, (long)MaxAttachments + 4L)),
         MaxEncryptedNodes = (int)Math.Min(int.MaxValue, Math.Max(16L, (long)MaxAttachments + 2L)),
         MaxExpandedCanonicalBytes = (int)Math.Min(int.MaxValue, Math.Max((long)MaxEnvelopeBytes * 2L, 1024L * 1024L)),
+        MaxCandidateVerificationAttempts = MaxCandidateVerificationAttempts,
     };
 }
 

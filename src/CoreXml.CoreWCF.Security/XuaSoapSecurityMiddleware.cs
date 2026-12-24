@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using CoreXml.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -52,6 +53,7 @@ public sealed class XuaSoapSecurityMiddleware
             maxBytes: _options.Limits.MaxInputBytes);
 
         AuthenticatedXuaContext authenticated;
+        byte[] dispatchEnvelopeUtf8;
         string stage = "preflight";
         string? replayKeyHash = null;
         try
@@ -63,11 +65,12 @@ public sealed class XuaSoapSecurityMiddleware
                 ? new XuaProofOfPossession { TlsClientCertificate = tlsClientCert }
                 : null;
 
-            authenticated = _validator.ValidateCore(
+            authenticated = _validator.ValidateCoreForDispatch(
                 bodyBuffer.WrittenSpan,
                 proof,
                 out stage,
                 out replayKeyHash,
+                out dispatchEnvelopeUtf8,
                 context.RequestAborted);
         }
         catch (XmlSecurityException ex)
@@ -77,24 +80,27 @@ public sealed class XuaSoapSecurityMiddleware
             return;
         }
 
-        EmitAudit(
-            true,
-            "accepted",
-            null,
-            null,
-            endpointPath,
-            authenticated.ReplayKeyHashSha256,
-            authenticated.Signer.ThumbprintSha256,
-            startTs);
-
-        // Rewind exact original wire bytes for CoreWCF (preserving whitespace & namespace context).
+        // Forward sanitized SOAP envelope (with wsse:Security stripped by default or replaced by canonical verified
+        // assertion bytes when StripVerifiedSecurityHeader is false) rather than replaying raw wire security headers.
         // Downstream middleware/service exceptions intentionally propagate out of XUA without
         // emitting a spurious second XUA audit or attempting to write a fault over a started response.
         Stream originalBody = context.Request.Body;
-        using Stream replayStream = bodyBuffer.AsReadStream(leaveOpen: true);
+        long? originalContentLength = context.Request.ContentLength;
         try
         {
+            EmitAudit(
+                true,
+                "accepted",
+                null,
+                null,
+                endpointPath,
+                authenticated.ReplayKeyHashSha256,
+                authenticated.Signer.ThumbprintSha256,
+                startTs);
+
+            using var replayStream = new MemoryStream(dispatchEnvelopeUtf8, 0, dispatchEnvelopeUtf8.Length, writable: false);
             context.Request.Body = replayStream;
+            context.Request.ContentLength = dispatchEnvelopeUtf8.Length;
             context.User = authenticated.Principal;
             context.Features.Set(authenticated);
             await _next(context).ConfigureAwait(ConfigureAwaitOptions.None);
@@ -102,6 +108,8 @@ public sealed class XuaSoapSecurityMiddleware
         finally
         {
             context.Request.Body = originalBody;
+            context.Request.ContentLength = originalContentLength;
+            CryptographicOperations.ZeroMemory(dispatchEnvelopeUtf8);
         }
     }
 

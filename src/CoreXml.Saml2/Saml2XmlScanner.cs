@@ -133,6 +133,8 @@ internal static class Saml2XmlScanner
                                 ReadOnlySpan<byte> attrVal = tag.GetAttributeValueUtf8(i);
                                 if (IsWhiteSpaceOnlyUtf8(attrVal))
                                     throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_EMPTY_ID");
+                                if (!XmlName.IsValidNCName(attrVal))
+                                    throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_ID");
                                 if (seenIds.Count >= limits.MaxIdsInDocument)
                                     throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_IDS");
                                 if (!seenIds.TryAdd(attrVal))

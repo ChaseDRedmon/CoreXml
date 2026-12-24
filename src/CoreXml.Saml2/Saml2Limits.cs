@@ -1,3 +1,4 @@
+using System.Globalization;
 using CoreXml.Cryptography;
 
 namespace CoreXml.Saml2;
@@ -5,6 +6,10 @@ namespace CoreXml.Saml2;
 /// <summary>Immutable bounded resource limits enforced across SAML 2.0 protocol, metadata, and binding processing.</summary>
 public sealed record Saml2Limits
 {
+    private const int MaxAllowedDepth = 1024;
+    private const int MaxAllowedNamespaceBindings = 1024;
+    private const int MaxAllowedCertificatesPerEntity = 256;
+    private const int MaxAllowedCandidateVerificationAttempts = 256;
     /// <summary>Gets conservative default limits suitable for WebSSO protocol messages and single-entity metadata.</summary>
     public static Saml2Limits Default { get; } = new();
 
@@ -32,6 +37,8 @@ public sealed record Saml2Limits
     private readonly int _maxAttributeValuesPerAttribute = 64;
     private readonly int _maxKeyDescriptorsPerRole = 16;
     private readonly int _maxCertificatesInKeyInfo = 16;
+    private readonly int _maxCertificatesPerEntity = 16;
+    private readonly int _maxCandidateVerificationAttempts = 16;
     private readonly int _maxEndpointsPerRole = 32;
     private readonly int _maxDecompressedBytes = 256 * 1024;
     private readonly int _maxCompressionRatio = 100;
@@ -47,14 +54,14 @@ public sealed record Saml2Limits
     /// <summary>Gets the maximum permitted decoded XML character count for crypto preflight.</summary>
     public int MaxDecodedCharacters { get => _maxDecodedCharacters; init => _maxDecodedCharacters = RequirePositive(value, nameof(MaxDecodedCharacters)); }
 
-    /// <summary>Gets the maximum permitted XML element nesting depth.</summary>
-    public int MaxDepth { get => _maxDepth; init => _maxDepth = RequirePositive(value, nameof(MaxDepth)); }
+    /// <summary>Gets the maximum permitted XML element nesting depth (default 32, range 1..1024).</summary>
+    public int MaxDepth { get => _maxDepth; init => _maxDepth = RequireInRange(value, 1, MaxAllowedDepth, nameof(MaxDepth)); }
 
     /// <summary>Gets the maximum permitted attributes per XML element.</summary>
     public int MaxAttributesPerElement { get => _maxAttributesPerElement; init => _maxAttributesPerElement = RequirePositive(value, nameof(MaxAttributesPerElement)); }
 
-    /// <summary>Gets the maximum permitted active XML namespace bindings.</summary>
-    public int MaxNamespaceBindings { get => _maxNamespaceBindings; init => _maxNamespaceBindings = RequirePositive(value, nameof(MaxNamespaceBindings)); }
+    /// <summary>Gets the maximum permitted active XML namespace bindings (default 64, range 1..1024).</summary>
+    public int MaxNamespaceBindings { get => _maxNamespaceBindings; init => _maxNamespaceBindings = RequireInRange(value, 1, MaxAllowedNamespaceBindings, nameof(MaxNamespaceBindings)); }
 
     /// <summary>Gets the maximum permitted <c>ID</c> attributes in a single document.</summary>
     public int MaxIdsInDocument { get => _maxIdsInDocument; init => _maxIdsInDocument = RequirePositive(value, nameof(MaxIdsInDocument)); }
@@ -73,6 +80,12 @@ public sealed record Saml2Limits
 
     /// <summary>Gets the maximum permitted <c>ds:X509Certificate</c> elements permitted during XMLDSig preflight.</summary>
     public int MaxCertificatesInKeyInfo { get => _maxCertificatesInKeyInfo; init => _maxCertificatesInKeyInfo = RequirePositive(value, nameof(MaxCertificatesInKeyInfo)); }
+
+    /// <summary>Gets the maximum permitted <c>ds:X509Certificate</c> elements per <c>md:EntityDescriptor</c> (default 16, range 1..256).</summary>
+    public int MaxCertificatesPerEntity { get => _maxCertificatesPerEntity; init => _maxCertificatesPerEntity = RequireInRange(value, 1, MaxAllowedCertificatesPerEntity, nameof(MaxCertificatesPerEntity)); }
+
+    /// <summary>Gets the maximum permitted candidate public-key signature verification attempts (default 16, range 1..256).</summary>
+    public int MaxCandidateVerificationAttempts { get => _maxCandidateVerificationAttempts; init => _maxCandidateVerificationAttempts = RequireInRange(value, 1, MaxAllowedCandidateVerificationAttempts, nameof(MaxCandidateVerificationAttempts)); }
 
     /// <summary>Gets the maximum permitted endpoint elements per SSO role descriptor.</summary>
     public int MaxEndpointsPerRole { get => _maxEndpointsPerRole; init => _maxEndpointsPerRole = RequirePositive(value, nameof(MaxEndpointsPerRole)); }
@@ -111,7 +124,15 @@ public sealed record Saml2Limits
         MaxDecodedBase64Bytes = MaxDecodedBase64Bytes,
         MaxExpandedCanonicalBytes = MaxExpandedCanonicalBytes,
         MaxAggregateWorkUnits = MaxAggregateWorkUnits,
+        MaxCandidateVerificationAttempts = MaxCandidateVerificationAttempts,
     };
+
+    private static int RequireInRange(int value, int min, int max, string name)
+    {
+        if (value < min || value > max)
+            throw new ArgumentOutOfRangeException(name, string.Create(CultureInfo.InvariantCulture, $"Limit must be between {min} and {max}."));
+        return value;
+    }
 
     private static int RequirePositive(int value, string name)
     {

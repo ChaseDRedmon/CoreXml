@@ -85,6 +85,8 @@ CoreXml.Cryptography.XAdES.XadesLimits.MaxAggregateWorkUnits.get -> long
 CoreXml.Cryptography.XAdES.XadesLimits.MaxAggregateWorkUnits.init -> void
 CoreXml.Cryptography.XAdES.XadesLimits.MaxAttributesPerElement.get -> int
 CoreXml.Cryptography.XAdES.XadesLimits.MaxAttributesPerElement.init -> void
+CoreXml.Cryptography.XAdES.XadesLimits.MaxCandidateVerificationAttempts.get -> int
+CoreXml.Cryptography.XAdES.XadesLimits.MaxCandidateVerificationAttempts.init -> void
 CoreXml.Cryptography.XAdES.XadesLimits.MaxCertificateCount.get -> int
 CoreXml.Cryptography.XAdES.XadesLimits.MaxCertificateCount.init -> void
 CoreXml.Cryptography.XAdES.XadesLimits.MaxCertificateDerBytes.get -> int
@@ -121,6 +123,8 @@ CoreXml.Cryptography.XAdES.XadesLimits.MaxTimestampCount.get -> int
 CoreXml.Cryptography.XAdES.XadesLimits.MaxTimestampCount.init -> void
 CoreXml.Cryptography.XAdES.XadesLimits.MaxTimestampDerBytes.get -> int
 CoreXml.Cryptography.XAdES.XadesLimits.MaxTimestampDerBytes.init -> void
+CoreXml.Cryptography.XAdES.XadesLimits.MaxUnsignedProperties.get -> int
+CoreXml.Cryptography.XAdES.XadesLimits.MaxUnsignedProperties.init -> void
 CoreXml.Cryptography.XAdES.XadesLimits.XadesLimits() -> void
 CoreXml.Cryptography.XAdES.XadesPackaging
 CoreXml.Cryptography.XAdES.XadesPackaging.Detached = 1 -> CoreXml.Cryptography.XAdES.XadesPackaging
@@ -237,7 +241,9 @@ CoreXml.Cryptography.XAdES.XadesVerificationResult.Signer.get -> CoreXml.Cryptog
 CoreXml.Cryptography.XAdES.XadesVerificationResult.TargetReferenceUri.get -> string!
 CoreXml.Cryptography.XAdES.XadesVerificationResult.VerifiedLevel.get -> CoreXml.Cryptography.XAdES.XadesLevel
 CoreXml.Cryptography.XAdES.XadesVerificationResult.VerifiedReferenceUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Cryptography.XAdES.XadesVerificationResult.VerifiedTargetXmlUtf8.get -> System.ReadOnlyMemory<byte>
 CoreXml.Cryptography.XAdES.XadesVerificationResult.XadesVerificationResult(CoreXml.Cryptography.XAdES.XadesLevel verifiedLevel, CoreXml.Cryptography.XAdES.XadesPackaging packaging, string! signatureId, string? signatureValueId, string! signedPropertiesId, CoreXml.Cryptography.XmlSignatureAlgorithm signatureAlgorithm, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm, CoreXml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm, CoreXml.Cryptography.XmlVerifiedSigner! signer, System.DateTimeOffset? claimedSigningTimeUtc, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XAdES.XadesTimestampInfo!>! signatureTimestamps, int certificateValueCount, int crlValueCount, int ocspValueCount, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XAdES.XadesTimestampInfo!>! archiveTimestamps, string! targetReferenceUri, System.Collections.Generic.IReadOnlyList<string!>! verifiedReferenceUris) -> void
+CoreXml.Cryptography.XAdES.XadesVerificationResult.XadesVerificationResult(CoreXml.Cryptography.XAdES.XadesLevel verifiedLevel, CoreXml.Cryptography.XAdES.XadesPackaging packaging, string! signatureId, string? signatureValueId, string! signedPropertiesId, CoreXml.Cryptography.XmlSignatureAlgorithm signatureAlgorithm, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm, CoreXml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm, CoreXml.Cryptography.XmlVerifiedSigner! signer, System.DateTimeOffset? claimedSigningTimeUtc, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XAdES.XadesTimestampInfo!>! signatureTimestamps, int certificateValueCount, int crlValueCount, int ocspValueCount, System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XAdES.XadesTimestampInfo!>! archiveTimestamps, string! targetReferenceUri, System.Collections.Generic.IReadOnlyList<string!>! verifiedReferenceUris, System.ReadOnlyMemory<byte> verifiedTargetXmlUtf8) -> void
 CoreXml.Cryptography.XAdES.XadesVerifier
 CoreXml.Cryptography.XAdES.XadesSigningOptions.AllowedEcCurves.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlEcCurve>!
 CoreXml.Cryptography.XAdES.XadesSigningOptions.AllowedEcCurves.init -> void
