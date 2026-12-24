@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace CoreXml.Svg.Sanitizer;
 
@@ -92,6 +93,20 @@ internal sealed class SvgUseGraphValidator
             map[key] = 1;
     }
 
+    [StructLayout(LayoutKind.Auto)]
+    private struct DfsFrame
+    {
+        public string NodeId;
+        public int CurrentUseDepth;
+        public int BestDepth;
+        public long TotalExpansion;
+        public bool HasEdges;
+        public Dictionary<EdgeKey, int>.Enumerator Enumerator;
+        public bool HasPendingEdge;
+        public EdgeKey PendingEdge;
+        public int PendingEdgeCount;
+    }
+
     public void Validate(
         int maxUseDepth,
         int maxExpandedUseInstances,
@@ -108,10 +123,11 @@ internal sealed class SvgUseGraphValidator
         var state = new Dictionary<string, byte>(StringComparer.Ordinal);
         var memoDepth = new Dictionary<string, int>(StringComparer.Ordinal);
         var memoExpansion = new Dictionary<string, long>(StringComparer.Ordinal);
+        var stack = new List<DfsFrame>(16);
 
         // First validate from root scope so reported counts represent document expansion,
         // then check every other node so unreferenced bombs/cycles inside <defs> also fail closed.
-        EvaluateNode(RootScopeId, maxUseDepth, maxExpandedUseInstances, state, memoDepth, memoExpansion,
+        EvaluateNode(RootScopeId, maxUseDepth, maxExpandedUseInstances, state, memoDepth, memoExpansion, stack,
             out int rootDepth, out long rootExpansion);
         maxObservedUseDepth = rootDepth;
         expandedUseInstanceCount = rootExpansion > int.MaxValue ? int.MaxValue : (int)rootExpansion;
@@ -121,7 +137,7 @@ internal sealed class SvgUseGraphValidator
             if (state.TryGetValue(node, out byte s) && s == 2)
                 continue;
 
-            EvaluateNode(node, maxUseDepth, maxExpandedUseInstances, state, memoDepth, memoExpansion,
+            EvaluateNode(node, maxUseDepth, maxExpandedUseInstances, state, memoDepth, memoExpansion, stack,
                 out int nodeDepth, out _);
             if (nodeDepth > maxObservedUseDepth)
                 maxObservedUseDepth = nodeDepth;
@@ -129,83 +145,180 @@ internal sealed class SvgUseGraphValidator
     }
 
     private void EvaluateNode(
-        string nodeId,
+        string startNodeId,
         int maxUseDepth,
         int maxExpandedUseInstances,
         Dictionary<string, byte> state,
         Dictionary<string, int> memoDepth,
         Dictionary<string, long> memoExpansion,
+        List<DfsFrame> stack,
         out int depth,
         out long expansion)
     {
-        if (state.TryGetValue(nodeId, out byte existingState))
+        if (state.TryGetValue(startNodeId, out byte existingState))
         {
             if (existingState == 1)
             {
                 throw new SvgSanitizationException(
                     SvgSanitizationFailureKind.UseCycleDetected,
-                    $"Cyclic <use> reference detected involving id '{nodeId}'.");
+                    $"Cyclic <use> reference detected involving id '{startNodeId}'.");
             }
 
-            depth = memoDepth[nodeId];
-            expansion = memoExpansion[nodeId];
+            depth = memoDepth[startNodeId];
+            expansion = memoExpansion[startNodeId];
             return;
         }
 
-        state[nodeId] = 1;
-        int bestDepth = 0;
-        long totalExpansion = 0;
         long limit = maxExpandedUseInstances;
+        stack.Clear();
+        PushFrame(startNodeId, currentUseDepth: 0, state, stack);
 
-        if (_edges is not null && _edges.TryGetValue(nodeId, out Dictionary<EdgeKey, int>? map))
+        while (stack.Count > 0)
         {
-            foreach (KeyValuePair<EdgeKey, int> entry in map)
+            int top = stack.Count - 1;
+            DfsFrame frame = stack[top];
+
+            if (frame.HasPendingEdge)
             {
+                int targetDepth = memoDepth[frame.PendingEdge.TargetId];
+                long targetExpansion = memoExpansion[frame.PendingEdge.TargetId];
+                AccumulateEdgeResult(
+                    ref frame,
+                    frame.PendingEdge,
+                    frame.PendingEdgeCount,
+                    targetDepth,
+                    targetExpansion,
+                    maxUseDepth,
+                    maxExpandedUseInstances,
+                    limit);
+                frame.HasPendingEdge = false;
+            }
+
+            bool pushedChild = false;
+            while (frame.HasEdges && frame.Enumerator.MoveNext())
+            {
+                KeyValuePair<EdgeKey, int> entry = frame.Enumerator.Current;
                 EdgeKey edge = entry.Key;
                 int edgeCount = entry.Value;
-                EvaluateNode(edge.TargetId, maxUseDepth, maxExpandedUseInstances, state, memoDepth, memoExpansion,
-                    out int targetDepth, out long targetExpansion);
 
-                int candidateDepth = edge.IsUseEdge ? checked(targetDepth + 1) : targetDepth;
-                if (candidateDepth > bestDepth)
-                    bestDepth = candidateDepth;
+                if (state.TryGetValue(edge.TargetId, out byte targetState))
+                {
+                    if (targetState == 1)
+                    {
+                        throw new SvgSanitizationException(
+                            SvgSanitizationFailureKind.UseCycleDetected,
+                            $"Cyclic <use> reference detected involving id '{edge.TargetId}'.");
+                    }
 
-                if (bestDepth > maxUseDepth)
+                    AccumulateEdgeResult(
+                        ref frame,
+                        edge,
+                        edgeCount,
+                        memoDepth[edge.TargetId],
+                        memoExpansion[edge.TargetId],
+                        maxUseDepth,
+                        maxExpandedUseInstances,
+                        limit);
+                    continue;
+                }
+
+                int nextUseDepth = edge.IsUseEdge ? checked(frame.CurrentUseDepth + 1) : frame.CurrentUseDepth;
+                if (nextUseDepth > maxUseDepth)
                 {
                     throw new SvgSanitizationException(
                         SvgSanitizationFailureKind.UseExpansionLimitExceeded,
                         string.Create(CultureInfo.InvariantCulture,
-                            $"<use> reference depth {bestDepth} exceeds maximum allowed depth {maxUseDepth}."));
+                            $"<use> reference depth {nextUseDepth} exceeds maximum allowed depth {maxUseDepth}."));
                 }
 
-                long contribution;
-                if (edge.IsUseEdge)
-                {
-                    // Saturating multiply to avoid overflow on adversarial DAG bombs.
-                    long perInstance = targetExpansion == long.MaxValue ? long.MaxValue : targetExpansion + 1;
-                    contribution = SaturatingMultiply(edgeCount, perInstance, limit + 1);
-                }
-                else
-                {
-                    contribution = targetExpansion;
-                }
+                frame.HasPendingEdge = true;
+                frame.PendingEdge = edge;
+                frame.PendingEdgeCount = edgeCount;
+                stack[top] = frame;
 
-                totalExpansion = SaturatingAdd(totalExpansion, contribution, limit + 1);
-                if (totalExpansion > limit)
-                {
-                    throw new SvgSanitizationException(
-                        SvgSanitizationFailureKind.UseExpansionLimitExceeded,
-                        string.Create(CultureInfo.InvariantCulture,
-                            $"Expanded <use> instance count exceeds maximum allowed limit {maxExpandedUseInstances}."));
-                }
+                PushFrame(edge.TargetId, nextUseDepth, state, stack);
+                pushedChild = true;
+                break;
             }
+
+            if (pushedChild)
+                continue;
+
+            if (frame.HasEdges)
+                frame.Enumerator.Dispose();
+
+            state[frame.NodeId] = 2;
+            memoDepth[frame.NodeId] = frame.BestDepth;
+            memoExpansion[frame.NodeId] = frame.TotalExpansion;
+            stack.RemoveAt(top);
         }
 
-        state[nodeId] = 2;
-        memoDepth[nodeId] = bestDepth;
-        memoExpansion[nodeId] = totalExpansion;
-        depth = bestDepth;
-        expansion = totalExpansion;
+        depth = memoDepth[startNodeId];
+        expansion = memoExpansion[startNodeId];
+    }
+
+    private void PushFrame(
+        string nodeId,
+        int currentUseDepth,
+        Dictionary<string, byte> state,
+        List<DfsFrame> stack)
+    {
+        state[nodeId] = 1;
+        Dictionary<EdgeKey, int>? map = null;
+        bool hasEdges = _edges is not null && _edges.TryGetValue(nodeId, out map);
+        stack.Add(new DfsFrame
+        {
+            NodeId = nodeId,
+            CurrentUseDepth = currentUseDepth,
+            HasEdges = hasEdges,
+            Enumerator = hasEdges ? map!.GetEnumerator() : default,
+        });
+    }
+
+    private static void AccumulateEdgeResult(
+        ref DfsFrame frame,
+        EdgeKey edge,
+        int edgeCount,
+        int targetDepth,
+        long targetExpansion,
+        int maxUseDepth,
+        int maxExpandedUseInstances,
+        long limit)
+    {
+        int candidateDepth = edge.IsUseEdge ? checked(targetDepth + 1) : targetDepth;
+        if (candidateDepth > frame.BestDepth)
+            frame.BestDepth = candidateDepth;
+
+        int effectiveDepth = checked(frame.CurrentUseDepth + candidateDepth);
+        if (frame.BestDepth > maxUseDepth || effectiveDepth > maxUseDepth)
+        {
+            int reportedDepth = Math.Max(frame.BestDepth, effectiveDepth);
+            throw new SvgSanitizationException(
+                SvgSanitizationFailureKind.UseExpansionLimitExceeded,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"<use> reference depth {reportedDepth} exceeds maximum allowed depth {maxUseDepth}."));
+        }
+
+        long contribution;
+        if (edge.IsUseEdge)
+        {
+            // Saturating multiply to avoid overflow on adversarial DAG bombs.
+            long perInstance = targetExpansion == long.MaxValue ? long.MaxValue : targetExpansion + 1;
+            contribution = SaturatingMultiply(edgeCount, perInstance, limit + 1);
+        }
+        else
+        {
+            contribution = targetExpansion;
+        }
+
+        frame.TotalExpansion = SaturatingAdd(frame.TotalExpansion, contribution, limit + 1);
+        if (frame.TotalExpansion > limit)
+        {
+            throw new SvgSanitizationException(
+                SvgSanitizationFailureKind.UseExpansionLimitExceeded,
+                string.Create(CultureInfo.InvariantCulture,
+                    $"Expanded <use> instance count exceeds maximum allowed limit {maxExpandedUseInstances}."));
+        }
     }
 
     private static long SaturatingAdd(long a, long b, long cap)

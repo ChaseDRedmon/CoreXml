@@ -374,7 +374,8 @@ internal static class StreamingTaxScanner
             _options = options;
             Diagnostics = diagnostics;
             _handler = handler;
-            _ns = new Utf8XmlNamespaceResolver(maxBindings: Math.Max(64, options.MaxDepth * 16));
+            int maxBindings = (int)Math.Min(int.MaxValue, Math.Max(64L, 16L * options.MaxDepth));
+            _ns = new Utf8XmlNamespaceResolver(maxBindings: maxBindings);
             _arena = ArrayPool<byte>.Shared.Rent(4096);
             _rawAttrs = new RawAttrSlot[Math.Min(16, options.MaxAttributes)];
             _resolvedAttrs = new StreamingAttributeSlot[Math.Min(16, options.MaxAttributes)];

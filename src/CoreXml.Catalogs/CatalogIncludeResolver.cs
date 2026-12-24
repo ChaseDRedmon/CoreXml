@@ -47,7 +47,7 @@ public sealed class CatalogIncludeResolver : IXmlIncludeResolver
 
         if (!string.IsNullOrEmpty(request.ResolvedUri))
         {
-            CatalogResolutionStatus status = _resolver.ResolveUriBytes(request.ResolvedUri, out ReadOnlyMemory<byte> bytes, out string? resolvedUri);
+            CatalogResolutionStatus status = _resolver.ResolveUriBytesLogical(request.ResolvedUri, out ReadOnlyMemory<byte> bytes, out string? resolvedUri);
             if (status == CatalogResolutionStatus.Resolved && resolvedUri is not null)
             {
                 return XmlIncludeResource.FromBytes(bytes, resolvedUri);
@@ -61,7 +61,8 @@ public sealed class CatalogIncludeResolver : IXmlIncludeResolver
 
         if (!string.IsNullOrEmpty(request.Href) &&
             !string.Equals(request.Href, request.ResolvedUri, StringComparison.Ordinal) &&
-            _resolver.TryResolveUriBytes(request.Href, out ReadOnlyMemory<byte> hrefBytes, out string? hrefResolvedUri))
+            _resolver.ResolveUriBytesLogical(request.Href, out ReadOnlyMemory<byte> hrefBytes, out string? hrefResolvedUri) == CatalogResolutionStatus.Resolved &&
+            hrefResolvedUri is not null)
         {
             return XmlIncludeResource.FromBytes(hrefBytes, hrefResolvedUri);
         }

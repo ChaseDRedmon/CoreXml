@@ -643,6 +643,44 @@ public sealed class SvgSanitizerTests
         AssertXmlReaderEquivalentStructure(output);
     }
 
+    [Fact]
+    public void FlatUseChain20000Nodes_FailsClosedWithoutStackOverflow()
+    {
+        const int chainLength = 20_000;
+        var sb = new StringBuilder(chainLength * 36);
+        sb.Append("""<svg xmlns="http://www.w3.org/2000/svg">""");
+        for (int i = 0; i < chainLength; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"<use id=\"u{i}\" href=\"#u{i + 1}\"/>");
+        }
+        sb.Append(CultureInfo.InvariantCulture, $"<circle id=\"u{chainLength}\" r=\"1\"/></svg>");
+
+        string payload = sb.ToString();
+
+        SvgSanitizationException defaultEx = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(payload, out _));
+        Assert.Equal(SvgSanitizationFailureKind.UseExpansionLimitExceeded, defaultEx.FailureKind);
+
+        var maxDepthSanitizer = new SvgSanitizer(new SvgSanitizerOptions { MaxUseDepth = 128 });
+        SvgSanitizationException maxEx = Assert.Throws<SvgSanitizationException>(() => maxDepthSanitizer.Sanitize(payload, out _));
+        Assert.Equal(SvgSanitizationFailureKind.UseExpansionLimitExceeded, maxEx.FailureKind);
+    }
+
+    [Fact]
+    public void Options_MaxDepthAndMaxUseDepth_EnforceUpperClamps()
+    {
+        var opts = new SvgSanitizerOptions();
+        opts.MaxDepth = 1;
+        opts.MaxDepth = 1024;
+        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = -1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = 1025);
+
+        opts.MaxUseDepth = 0;
+        opts.MaxUseDepth = 128;
+        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxUseDepth = -1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxUseDepth = 129);
+    }
+
     private static void AssertXmlReaderEquivalentStructure(string sanitizedSvg)
     {
         var settings = new XmlReaderSettings

@@ -246,6 +246,43 @@ public sealed class ZipSecurityAndLimitsTests
         Assert.Equal(XmlZipPackageFailureKind.CompressionRatioExceeded, ex.FailureKind);
     }
 
+    [Fact]
+    public void XmlZipXmlPartReader_ThrowsObjectDisposedExceptionAcrossAllPostDisposeAccessors()
+    {
+        using var ms = new MemoryStream();
+        using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            writer.AddEntry("part.xml", "<ns:root xmlns:ns='urn:test' attr='val'>text</ns:root>"u8);
+        }
+
+        ms.Position = 0;
+        using XmlZipPackageReader pkg = XmlZipPackageReader.Open(ms, leaveOpen: true);
+        XmlZipXmlPartReader xmlReader = pkg.OpenXmlReader("part.xml");
+        Assert.True(xmlReader.Read());
+        Assert.Equal(XmlTokenType.StartElement, xmlReader.TokenType);
+        Assert.Equal("ns:root", xmlReader.GetName());
+        Assert.Equal("root", xmlReader.GetLocalName());
+        Assert.Equal("ns", xmlReader.GetPrefix());
+
+        xmlReader.Dispose();
+
+        Assert.Equal(XmlTokenType.None, xmlReader.TokenType);
+        Assert.Equal(0, xmlReader.CurrentDepth);
+        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.NameSpan.Length; });
+        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.LocalNameSpan.Length; });
+        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.PrefixSpan.Length; });
+        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.ValueSpan.Length; });
+        Assert.Throws<ObjectDisposedException>(() => xmlReader.GetName());
+        Assert.Throws<ObjectDisposedException>(() => xmlReader.GetLocalName());
+        Assert.Throws<ObjectDisposedException>(() => xmlReader.GetPrefix());
+        Assert.Throws<ObjectDisposedException>(() => xmlReader.GetString());
+        Assert.Throws<ObjectDisposedException>(() => xmlReader.LocalNameEquals("root"u8));
+        Assert.Throws<ObjectDisposedException>(() => xmlReader.NameEquals("ns:root"u8));
+        Assert.Throws<ObjectDisposedException>(() => xmlReader.Read());
+        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.GetBufferedChunk(out _, out _).Length; });
+        Assert.Throws<ObjectDisposedException>(() => xmlReader.AdvanceAndRefill(0, default));
+    }
+
     private static byte[] Deflate(byte[] raw)
     {
         using var ms = new MemoryStream();
