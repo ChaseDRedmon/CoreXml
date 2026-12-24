@@ -14,6 +14,8 @@ CXML1009 | CoreXml.Usage | Warning | Complete CoreXml streaming writer before di
 CXML1010 | CoreXml.Usage | Warning | Unsafe Utf8XmlReader span access on segmented or escaped input
 CXML1011 | CoreXml.Usage | Warning | Do not enumerate DeserializeAsyncEnumerable more than once
 CXML1012 | CoreXml.AOT | Warning | Use XmlSerializableConverterFactory.CreateAotSafe in AOT or trimmed projects
+CXML1013 | CoreXml.Security | Warning | Review unbounded or excessive CoreXml resource quota
+CXML1014 | CoreXml.Security | Warning | Review disabled pooled buffer zeroing opt-out
 CXML2001 | CoreXml.Performance | Warning | Cache and reuse XmlSerializerOptions instances
 CXML2002 | CoreXml.AOT | Info | Prefer XmlSerializerContext overload over reflection serialization
 CXML2003 | CoreXml.AOT | Warning | Pass XmlSerializerContext directly instead of wrapping in XmlSerializerOptions.TypeInfoResolver

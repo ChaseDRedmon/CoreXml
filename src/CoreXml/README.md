@@ -38,7 +38,7 @@ Order? copy = Serializer.Deserialize<Order>(xml, OrderContext.Default);
 
 - **Low-allocation UTF-8 Token & Buffer Primitives:** `Utf8XmlReader` (with `LocalNameByteLength`/`NameByteLength`/`PrefixByteLength`, `TryCopyLocalNameTo`/`TryCopyNameTo`/`TryCopyPrefixTo`/`TryCopyValueTo`, and `Utf8XmlReaderOptions.FragmentMode`), `Utf8XmlStartTag` for reusable start-tag/attribute inspection, `Utf8XmlWriter` / `Utf8XmlStreamWriter` (`XmlWriterOptions.FragmentMode`, `MaxNamespaceDeclarations`, and `AddInheritedNamespace`/`AddInheritedNamespaceUtf8`), `XmlPooledBufferWriter` (`MaxBytes`, `TryReadFrom`/`TryReadFromAsync`), `XmlPrefixedReadStream`, `XmlWhitespace` (`CharSearchValues`, `Utf8SearchValues`, `IsAllXmlWhitespace`), and SIMD `XmlEncoding.CountUtf16Chars` (`24.6×–25.9×` vs. `Encoding.UTF8.GetCharCount` in microbenchmarks).
 - **Consolidated .NET 10/11 BCL Foundations:** Targets `net10.0;net11.0` with zero `#if NET*` blocks in `src/` (using `.net10.cs`/`.net11.cs` suffix routing) and zero runtime delegation to `System.Xml` or `SignedXml`.
-- **Bundled Roslyn Analyzers:** Automatically bundles `CoreXml.Analyzers.dll` and `CoreXml.CodeFixes.dll` (`143` `CXML*` diagnostics and `86` automated code fixes — `81` `CXML*`, `5` `CXMLG*` — covering correctness, security, performance, NativeAOT, and `System.Xml` migration).
+- **Bundled Roslyn Analyzers:** Automatically bundles `CoreXml.Analyzers.dll` and `CoreXml.CodeFixes.dll` (`145` `CXML*` diagnostics and `86` automated code fixes — `81` `CXML*`, `5` `CXMLG*` — covering correctness, security, performance, NativeAOT, and `System.Xml` migration).
 
 ## Security Defaults
 

@@ -455,4 +455,44 @@ public sealed class CoreOptionsAnalyzerTests
 
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
+
+    [Fact]
+    public async Task CXML1004_DetectsDisabledMultipartRejectDuplicateHeaders_AndAllowsEnabledOrDynamic()
+    {
+        const string Source = """
+            using CoreXml.Mtom;
+
+            public sealed class Holder
+            {
+                public XmlMultipartReaderOptions Multipart { get; } = new();
+            }
+
+            public static class Demo
+            {
+                public static void Configure(bool dynamicFlag)
+                {
+                    var badInit = new XmlMultipartReaderOptions { RejectDuplicateHeaders = false };
+                    var badDefault = new XmlMultipartReaderOptions { RejectDuplicateHeaders = default };
+                    var badNested = new Holder { Multipart = { RejectDuplicateHeaders = false } };
+                    var badStandalone = new XmlMultipartReaderOptions();
+                    badStandalone.RejectDuplicateHeaders = false;
+
+                    var goodDefault = new XmlMultipartReaderOptions();
+                    var goodTrue = new XmlMultipartReaderOptions { RejectDuplicateHeaders = true };
+                    var goodDynamic = new XmlMultipartReaderOptions { RejectDuplicateHeaders = dynamicFlag };
+                    _ = (badInit, badDefault, badNested, goodDefault, goodTrue, goodDynamic);
+                }
+            }
+            """;
+
+        ExpectedDiagnostic[] expected =
+        [
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 12, MessageContains: "RejectDuplicateHeaders"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 13, MessageContains: "RejectDuplicateHeaders"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 14, MessageContains: "RejectDuplicateHeaders"),
+            new(DiagnosticIds.UnsafeDtdOrExternalResourceOptIn, Line: 16, MessageContains: "RejectDuplicateHeaders"),
+        ];
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
+    }
 }

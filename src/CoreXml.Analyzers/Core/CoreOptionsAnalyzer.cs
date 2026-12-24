@@ -86,6 +86,7 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? writerOptionsType = startContext.Compilation.GetTypeByMetadataName("CoreXml.XmlWriterOptions");
             INamedTypeSymbol? documentOptionsType = startContext.Compilation.GetTypeByMetadataName("CoreXml.Dom.XmlDocumentOptions");
             INamedTypeSymbol? includeOptionsType = startContext.Compilation.GetTypeByMetadataName("CoreXml.XInclude.XmlIncludeOptions");
+            INamedTypeSymbol? multipartOptionsType = startContext.Compilation.GetTypeByMetadataName("CoreXml.Mtom.XmlMultipartReaderOptions");
             INamedTypeSymbol? serializableFactoryType = startContext.Compilation.GetTypeByMetadataName("CoreXml.Serialization.XmlSerializableConverterFactory");
             INamedTypeSymbol? pathConfinementOptionsType = startContext.Compilation.GetTypeByMetadataName("CoreXml.XmlPathConfinementOptions");
             INamedTypeSymbol? pathConfinementResultType = startContext.Compilation.GetTypeByMetadataName("CoreXml.XmlPathConfinementResult");
@@ -113,7 +114,7 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
             }
 
             startContext.RegisterOperationAction(
-                ctx => AnalyzePropertyAssignment(ctx, symbols, readerOptionsType, documentOptionsType, pathConfinementOptionsType),
+                ctx => AnalyzePropertyAssignment(ctx, symbols, readerOptionsType, documentOptionsType, multipartOptionsType, pathConfinementOptionsType),
                 OperationKind.SimpleAssignment);
 
             startContext.RegisterOperationAction(
@@ -489,21 +490,37 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
         WellKnownSymbols symbols,
         INamedTypeSymbol? readerOptionsType,
         INamedTypeSymbol? documentOptionsType,
+        INamedTypeSymbol? multipartOptionsType,
         INamedTypeSymbol? pathConfinementOptionsType)
     {
         var assignment = (ISimpleAssignmentOperation)context.Operation;
-        // Skip object initializer assignments (already analyzed in AnalyzeObjectCreation / AnalyzeWithPathConfinementOptions)
-        if (assignment.Parent is IObjectOrCollectionInitializerOperation)
-        {
-            return;
-        }
-
         if (assignment.Target is not IPropertyReferenceOperation propRef)
         {
             return;
         }
 
         INamedTypeSymbol? containingType = propRef.Property.ContainingType;
+
+        // XmlMultipartReaderOptions.RejectDuplicateHeaders = false (CXML1004) —
+        // evaluated before the initializer early-return so direct initializers, nested member initializers,
+        // and standalone assignments are all covered uniformly.
+        if (multipartOptionsType is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, multipartOptionsType)
+            && string.Equals(propRef.Property.Name, "RejectDuplicateHeaders", StringComparison.Ordinal)
+            && CoreSecurityQuotaAnalyzer.IsConstantFalse(assignment.Value))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_unsafeDtdOrExternalResourceRule,
+                assignment.Syntax.GetLocation(),
+                "Disabling 'XmlMultipartReaderOptions.RejectDuplicateHeaders' allows duplicate MIME headers and increases header-smuggling risk; keep it true unless required by trusted legacy senders"));
+            return;
+        }
+
+        // Skip object initializer assignments for remaining option types (already analyzed in AnalyzeObjectCreation / AnalyzeWithPathConfinementOptions)
+        if (assignment.Parent is IObjectOrCollectionInitializerOperation)
+        {
+            return;
+        }
 
         // Standalone XmlPathConfinementOptions weakened security opt-in assignment (CXML1004)
         if (pathConfinementOptionsType is not null
