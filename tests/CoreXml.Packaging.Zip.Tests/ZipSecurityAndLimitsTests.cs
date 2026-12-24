@@ -473,6 +473,210 @@ public sealed class ZipSecurityAndLimitsTests
         }
     }
 
+    [Fact]
+    public void Reader_RejectsInvalidUtf8EntryNames_EvenWhenBit11IsCleared()
+    {
+        // 1. Invalid standalone byte 0xFF in both CD and LFH with General Purpose Bit 11 cleared (0x0000).
+        byte[] invalidRawName = [0x62, 0x61, 0x64, 0xFF, 0x2E, 0x78, 0x6D, 0x6C]; // "bad\xFF.xml"
+        byte[] zipInvalidBoth = BuildRawZipWithRawNameBytes(invalidRawName, invalidRawName, "<a/>"u8.ToArray(), cdFlags: 0x0000, localFlags: 0x0000);
+        using (var ms = new MemoryStream(zipInvalidBoth))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidPath, ex.FailureKind);
+            Assert.IsType<DecoderFallbackException>(ex.InnerException);
+        }
+
+        // 2. Overlong UTF-8 slash (0xC0 0xAF) with Bit 11 cleared (0x0000).
+        byte[] overlongSlash = [0x61, 0xC0, 0xAF, 0x62, 0x2E, 0x78, 0x6D, 0x6C];
+        byte[] zipOverlong = BuildRawZipWithRawNameBytes(overlongSlash, overlongSlash, "<a/>"u8.ToArray(), cdFlags: 0x0000, localFlags: 0x0000);
+        using (var ms = new MemoryStream(zipOverlong))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidPath, ex.FailureKind);
+            Assert.IsType<DecoderFallbackException>(ex.InnerException);
+        }
+
+        // 3. Valid UTF-8 in CD ("good.xml"), invalid UTF-8 of equal byte length in LFH with Bit 11 cleared.
+        byte[] validCdName = "good.xml"u8.ToArray();
+        byte[] invalidLocalName = [0x67, 0x6F, 0x6F, 0xFE, 0x2E, 0x78, 0x6D, 0x6C];
+        byte[] zipInvalidLocal = BuildRawZipWithRawNameBytes(validCdName, invalidLocalName, "<a/>"u8.ToArray(), cdFlags: 0x0000, localFlags: 0x0000);
+        using (var ms = new MemoryStream(zipInvalidLocal))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidPath, ex.FailureKind);
+            Assert.IsType<DecoderFallbackException>(ex.InnerException);
+        }
+    }
+
+    [Theory]
+    [InlineData((ushort)0x0800, (ushort)0x0801)]
+    [InlineData((ushort)0x0000, (ushort)0x0001)]
+    public void Reader_RejectsLocalFileHeaderEncryptionBit_WhenCentralDirectoryClearsEncryptionBit(ushort cdFlags, ushort localFlags)
+    {
+        byte[] name = "secret.xml"u8.ToArray();
+        byte[] zipBytes = BuildRawZipWithRawNameBytes(name, name, "<secret/>"u8.ToArray(), cdFlags, localFlags);
+        using var ms = new MemoryStream(zipBytes);
+        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+        Assert.Equal(XmlZipPackageFailureKind.UnsupportedFeature, ex.FailureKind);
+    }
+
+    [Fact]
+    public void Reader_RejectsOverlappingLocalFileHeaderAndPayloadRanges_WhileAllowingDisjointOutOfOrderEntries()
+    {
+        // Build a polyglot stored outer entry whose payload embeds a completely valid LFH + payload for "inner.xml".
+        byte[] innerName = "inner.xml"u8.ToArray();
+        byte[] innerData = "<inner/>"u8.ToArray();
+        byte[] embeddedInnerLfhAndData = new byte[30 + innerName.Length + innerData.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(embeddedInnerLfhAndData.AsSpan(0, 4), 0x04034B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(embeddedInnerLfhAndData.AsSpan(4, 2), 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(embeddedInnerLfhAndData.AsSpan(6, 2), 0x0800);
+        BinaryPrimitives.WriteUInt32LittleEndian(embeddedInnerLfhAndData.AsSpan(18, 4), (uint)innerData.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(embeddedInnerLfhAndData.AsSpan(22, 4), (uint)innerData.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(embeddedInnerLfhAndData.AsSpan(26, 2), (ushort)innerName.Length);
+        innerName.CopyTo(embeddedInnerLfhAndData.AsSpan(30));
+        innerData.CopyTo(embeddedInnerLfhAndData.AsSpan(30 + innerName.Length));
+
+        byte[] outerName = "outer.bin"u8.ToArray();
+        uint innerOffset = (uint)(30 + outerName.Length); // inside outer.bin's stored payload!
+
+        // 1. Forward CD order: outer [0, outerEnd) overlaps inner [innerOffset, outerEnd).
+        byte[] forwardOverlap = BuildCustomOffsetTwoEntryZip(
+            localSection: BuildSingleLfhBlock(outerName, embeddedInnerLfhAndData),
+            cd1: (outerName, 0u, (uint)embeddedInnerLfhAndData.Length),
+            cd2: (innerName, innerOffset, (uint)innerData.Length));
+        using (var ms = new MemoryStream(forwardOverlap))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        }
+
+        // 2. Reverse CD order: inner listed first in CD, outer listed second in CD.
+        byte[] reverseOverlap = BuildCustomOffsetTwoEntryZip(
+            localSection: BuildSingleLfhBlock(outerName, embeddedInnerLfhAndData),
+            cd1: (innerName, innerOffset, (uint)innerData.Length),
+            cd2: (outerName, 0u, (uint)embeddedInnerLfhAndData.Length));
+        using (var ms = new MemoryStream(reverseOverlap))
+        {
+            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        }
+
+        // 3. Disjoint out-of-order CD entries remain valid.
+        byte[] firstBlock = BuildSingleLfhBlock("first.xml"u8.ToArray(), "<a/>"u8.ToArray());
+        byte[] secondBlock = BuildSingleLfhBlock("second.xml"u8.ToArray(), "<bb/>"u8.ToArray());
+        byte[] combinedLocal = new byte[firstBlock.Length + secondBlock.Length];
+        firstBlock.CopyTo(combinedLocal, 0);
+        secondBlock.CopyTo(combinedLocal, firstBlock.Length);
+
+        byte[] disjointReverseCd = BuildCustomOffsetTwoEntryZip(
+            localSection: combinedLocal,
+            cd1: ("second.xml"u8.ToArray(), (uint)firstBlock.Length, 5u),
+            cd2: ("first.xml"u8.ToArray(), 0u, 4u));
+        using (var ms = new MemoryStream(disjointReverseCd))
+        {
+            using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
+            Assert.Equal("<a/>", Encoding.UTF8.GetString(reader.ReadEntryBytes("first.xml")));
+            Assert.Equal("<bb/>", Encoding.UTF8.GetString(reader.ReadEntryBytes("second.xml")));
+        }
+    }
+
+    private static byte[] BuildSingleLfhBlock(byte[] nameBytes, byte[] payload)
+    {
+        byte[] block = new byte[30 + nameBytes.Length + payload.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(0, 4), 0x04034B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(4, 2), 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(6, 2), 0x0800);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(18, 4), (uint)payload.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(block.AsSpan(22, 4), (uint)payload.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(block.AsSpan(26, 2), (ushort)nameBytes.Length);
+        nameBytes.CopyTo(block.AsSpan(30));
+        payload.CopyTo(block.AsSpan(30 + nameBytes.Length));
+        return block;
+    }
+
+    private static byte[] BuildCustomOffsetTwoEntryZip(
+        byte[] localSection,
+        (byte[] Name, uint Offset, uint Size) cd1,
+        (byte[] Name, uint Offset, uint Size) cd2)
+    {
+        using var ms = new MemoryStream();
+        ms.Write(localSection);
+        long cdOffset = ms.Position;
+
+        Span<byte> cd = stackalloc byte[46];
+        foreach ((byte[] name, uint offset, uint size) in new[] { cd1, cd2 })
+        {
+            cd.Clear();
+            BinaryPrimitives.WriteUInt32LittleEndian(cd[0..], 0x02014B50u);
+            BinaryPrimitives.WriteUInt16LittleEndian(cd[4..], 20);
+            BinaryPrimitives.WriteUInt16LittleEndian(cd[6..], 20);
+            BinaryPrimitives.WriteUInt16LittleEndian(cd[8..], 0x0800);
+            BinaryPrimitives.WriteUInt32LittleEndian(cd[20..], size);
+            BinaryPrimitives.WriteUInt32LittleEndian(cd[24..], size);
+            BinaryPrimitives.WriteUInt16LittleEndian(cd[28..], (ushort)name.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(cd[42..], offset);
+            ms.Write(cd);
+            ms.Write(name);
+        }
+
+        long cdSize = ms.Position - cdOffset;
+        Span<byte> eocd = stackalloc byte[22];
+        eocd.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[0..], 0x06054B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(eocd[8..], 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(eocd[10..], 2);
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[12..], (uint)cdSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[16..], (uint)cdOffset);
+        ms.Write(eocd);
+        return ms.ToArray();
+    }
+
+    private static byte[] BuildRawZipWithRawNameBytes(
+        byte[] cdNameBytes,
+        byte[] localNameBytes,
+        byte[] payload,
+        ushort cdFlags,
+        ushort localFlags)
+    {
+        using var ms = new MemoryStream();
+        Span<byte> lfh = stackalloc byte[30];
+        lfh.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(lfh[0..], 0x04034B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(lfh[4..], 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(lfh[6..], localFlags);
+        BinaryPrimitives.WriteUInt32LittleEndian(lfh[18..], (uint)payload.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(lfh[22..], (uint)payload.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(lfh[26..], (ushort)localNameBytes.Length);
+        ms.Write(lfh);
+        ms.Write(localNameBytes);
+        ms.Write(payload);
+
+        long cdOffset = ms.Position;
+        Span<byte> cd = stackalloc byte[46];
+        cd.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(cd[0..], 0x02014B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd[4..], 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd[6..], 20);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd[8..], cdFlags);
+        BinaryPrimitives.WriteUInt32LittleEndian(cd[20..], (uint)payload.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(cd[24..], (uint)payload.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(cd[28..], (ushort)cdNameBytes.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(cd[42..], 0);
+        ms.Write(cd);
+        ms.Write(cdNameBytes);
+
+        long cdSize = ms.Position - cdOffset;
+        Span<byte> eocd = stackalloc byte[22];
+        eocd.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[0..], 0x06054B50u);
+        BinaryPrimitives.WriteUInt16LittleEndian(eocd[8..], 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(eocd[10..], 1);
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[12..], (uint)cdSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(eocd[16..], (uint)cdOffset);
+        ms.Write(eocd);
+        return ms.ToArray();
+    }
+
     private static byte[] BuildRawZipWithDirectoryCustom(
         string name,
         byte[] payload,

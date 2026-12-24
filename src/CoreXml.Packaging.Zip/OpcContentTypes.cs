@@ -62,78 +62,187 @@ public sealed class OpcContentTypes
         return null;
     }
 
+    private static ReadOnlySpan<byte> ContentTypesNamespaceUtf8 =>
+        "http://schemas.openxmlformats.org/package/2006/content-types"u8;
+
+    private enum ContentTypesElement : byte
+    {
+        None = 0,
+        Default = 1,
+        Override = 2,
+    }
+
     /// <summary>Parses a <c>[Content_Types].xml</c> payload natively using <see cref="Utf8XmlReader"/> (DTD prohibited).</summary>
     public static OpcContentTypes Parse(ReadOnlySpan<byte> utf8Xml, Utf8XmlReaderOptions options = default)
     {
         var result = new OpcContentTypes();
+        var resolver = new Utf8XmlNamespaceResolver(int.MaxValue, options.Version);
         try
         {
             var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(options));
+            int depth = 0;
             bool sawRoot = false;
-            string? currentElement = null;
+            bool pendingStartTag = false;
+            int pendingPrefixStart = 0;
+            int pendingPrefixLength = 0;
+            ContentTypesElement currentElement = ContentTypesElement.None;
             string? attrExt = null;
             string? attrPartName = null;
             string? attrContentType = null;
 
             while (reader.Read())
             {
+                if (pendingStartTag && reader.TokenType != XmlTokenType.Attribute)
+                {
+                    ReadOnlySpan<byte> pendingElemPrefix = pendingPrefixLength == 0
+                        ? default
+                        : utf8Xml.Slice(pendingPrefixStart, pendingPrefixLength);
+                    ReadOnlySpan<byte> elemNs = resolver.LookupNamespace(pendingElemPrefix, isAttribute: false);
+                    if (!elemNs.SequenceEqual(ContentTypesNamespaceUtf8))
+                    {
+                        throw new XmlZipPackageException(
+                            XmlZipPackageFailureKind.InvalidContentTypes,
+                            $"Element in [Content_Types].xml must be in the '{NamespaceUri}' namespace.",
+                            PartPath);
+                    }
+                    pendingStartTag = false;
+                }
+
                 switch (reader.TokenType)
                 {
                     case XmlTokenType.StartElement:
-                        if (!sawRoot)
+                        depth++;
+                        resolver.PushScope();
+                        _ = reader.TryGetPrefixRange(out pendingPrefixStart, out pendingPrefixLength);
+                        pendingStartTag = true;
+
+                        if (depth == 1)
                         {
-                            if (!reader.LocalNameEquals("Types"u8))
-                                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidContentTypes, "Root element of [Content_Types].xml must be 'Types'.", PartPath);
+                            if (sawRoot || !reader.LocalNameEquals("Types"u8))
+                            {
+                                throw new XmlZipPackageException(
+                                    XmlZipPackageFailureKind.InvalidContentTypes,
+                                    "Root element of [Content_Types].xml must be 'Types'.",
+                                    PartPath);
+                            }
                             sawRoot = true;
-                            currentElement = "Types";
+                            currentElement = ContentTypesElement.None;
                         }
-                        else if (reader.LocalNameEquals("Default"u8))
+                        else if (depth == 2 && reader.LocalNameEquals("Default"u8))
                         {
-                            currentElement = "Default";
+                            currentElement = ContentTypesElement.Default;
                             attrExt = null;
                             attrContentType = null;
                         }
-                        else if (reader.LocalNameEquals("Override"u8))
+                        else if (depth == 2 && reader.LocalNameEquals("Override"u8))
                         {
-                            currentElement = "Override";
+                            currentElement = ContentTypesElement.Override;
                             attrPartName = null;
                             attrContentType = null;
                         }
                         else
                         {
-                            currentElement = null;
+                            throw new XmlZipPackageException(
+                                XmlZipPackageFailureKind.InvalidContentTypes,
+                                $"Unexpected element '{reader.GetName()}' in [Content_Types].xml.",
+                                PartPath);
                         }
                         break;
 
                     case XmlTokenType.Attribute:
-                        if (string.Equals(currentElement, "Default", StringComparison.Ordinal))
+                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> declaredPrefix))
                         {
+                            _ = resolver.DeclareAttributeValue(declaredPrefix, ref reader);
+                            break;
+                        }
+
+                        if (depth == 2 && currentElement == ContentTypesElement.Default)
+                        {
+                            if (reader.PrefixByteLength != 0)
+                            {
+                                throw new XmlZipPackageException(
+                                    XmlZipPackageFailureKind.InvalidContentTypes,
+                                    $"Prefixed attribute '{reader.GetName()}' is not permitted on Default in [Content_Types].xml.",
+                                    PartPath);
+                            }
+
                             if (reader.LocalNameEquals("Extension"u8)) attrExt = reader.GetString();
                             else if (reader.LocalNameEquals("ContentType"u8)) attrContentType = reader.GetString();
+                            else
+                            {
+                                throw new XmlZipPackageException(
+                                    XmlZipPackageFailureKind.InvalidContentTypes,
+                                    $"Unexpected attribute '{reader.GetName()}' on Default in [Content_Types].xml.",
+                                    PartPath);
+                            }
                         }
-                        else if (string.Equals(currentElement, "Override", StringComparison.Ordinal))
+                        else if (depth == 2 && currentElement == ContentTypesElement.Override)
                         {
+                            if (reader.PrefixByteLength != 0)
+                            {
+                                throw new XmlZipPackageException(
+                                    XmlZipPackageFailureKind.InvalidContentTypes,
+                                    $"Prefixed attribute '{reader.GetName()}' is not permitted on Override in [Content_Types].xml.",
+                                    PartPath);
+                            }
+
                             if (reader.LocalNameEquals("PartName"u8)) attrPartName = reader.GetString();
                             else if (reader.LocalNameEquals("ContentType"u8)) attrContentType = reader.GetString();
+                            else
+                            {
+                                throw new XmlZipPackageException(
+                                    XmlZipPackageFailureKind.InvalidContentTypes,
+                                    $"Unexpected attribute '{reader.GetName()}' on Override in [Content_Types].xml.",
+                                    PartPath);
+                            }
+                        }
+                        else
+                        {
+                            throw new XmlZipPackageException(
+                                XmlZipPackageFailureKind.InvalidContentTypes,
+                                $"Unexpected attribute '{reader.GetName()}' on Types in [Content_Types].xml.",
+                                PartPath);
+                        }
+                        break;
+
+                    case XmlTokenType.CData:
+                        throw new XmlZipPackageException(
+                            XmlZipPackageFailureKind.InvalidContentTypes,
+                            "CDATA sections are not permitted in [Content_Types].xml.",
+                            PartPath);
+
+                    case XmlTokenType.Text:
+                        if (!IsAllXmlWhitespace(in reader))
+                        {
+                            throw new XmlZipPackageException(
+                                XmlZipPackageFailureKind.InvalidContentTypes,
+                                "Unexpected character data in [Content_Types].xml.",
+                                PartPath);
                         }
                         break;
 
                     case XmlTokenType.EndElement:
-                        if (string.Equals(currentElement, "Default", StringComparison.Ordinal))
+                        if (depth == 2)
                         {
-                            if (string.IsNullOrEmpty(attrExt) || string.IsNullOrEmpty(attrContentType))
-                                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidContentTypes, "Default element in [Content_Types].xml requires Extension and ContentType attributes.", PartPath);
-                            result._defaults[attrExt] = attrContentType;
-                            currentElement = null;
+                            if (currentElement == ContentTypesElement.Default)
+                            {
+                                if (string.IsNullOrEmpty(attrExt) || string.IsNullOrEmpty(attrContentType))
+                                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidContentTypes, "Default element in [Content_Types].xml requires Extension and ContentType attributes.", PartPath);
+                                result._defaults[attrExt] = attrContentType;
+                                currentElement = ContentTypesElement.None;
+                            }
+                            else if (currentElement == ContentTypesElement.Override)
+                            {
+                                if (string.IsNullOrEmpty(attrPartName) || string.IsNullOrEmpty(attrContentType))
+                                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidContentTypes, "Override element in [Content_Types].xml requires PartName and ContentType attributes.", PartPath);
+                                string key = attrPartName[0] == '/' ? attrPartName : "/" + attrPartName;
+                                result._overrides[key] = attrContentType;
+                                currentElement = ContentTypesElement.None;
+                            }
                         }
-                        else if (string.Equals(currentElement, "Override", StringComparison.Ordinal))
-                        {
-                            if (string.IsNullOrEmpty(attrPartName) || string.IsNullOrEmpty(attrContentType))
-                                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidContentTypes, "Override element in [Content_Types].xml requires PartName and ContentType attributes.", PartPath);
-                            string key = attrPartName[0] == '/' ? attrPartName : "/" + attrPartName;
-                            result._overrides[key] = attrContentType;
-                            currentElement = null;
-                        }
+
+                        resolver.PopScope();
+                        depth--;
                         break;
                 }
             }
@@ -149,9 +258,17 @@ public sealed class OpcContentTypes
         {
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, PartPath, ex);
         }
+        finally
+        {
+            resolver.Dispose();
+        }
 
         return result;
     }
+
+    private static bool IsAllXmlWhitespace(ref readonly Utf8XmlReader reader) =>
+        XmlWhitespace.IsAllXmlWhitespace(reader.ValueSpan) ||
+        (reader.ValueIsEscaped && XmlWhitespace.IsAllXmlWhitespace(reader.GetString().AsSpan()));
 
     /// <summary>Serializes this instance as UTF-8 <c>[Content_Types].xml</c> using <see cref="Utf8XmlWriter"/>.</summary>
     public byte[] ToUtf8Bytes(XmlWriterOptions options = default)
