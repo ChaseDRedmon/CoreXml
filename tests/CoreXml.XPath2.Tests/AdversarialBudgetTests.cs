@@ -367,4 +367,202 @@ public sealed class AdversarialBudgetTests
         public XmlXPathDocument? ResolveDocument(string uri, string? baseUri) =>
             throw new XmlXPathException(XmlXPathFailureKind.LimitExceeded, "STX_TEST_LIMIT", "simulated parse quota exceeded");
     }
+
+    private sealed class MapVariableResolver(IReadOnlyDictionary<(string Ns, string Local), XdmSequence> vars) : IXmlXPath2VariableResolver
+    {
+        public bool TryResolveVariable(string namespaceUri, string localName, out XdmSequence value) =>
+            vars.TryGetValue((namespaceUri, localName), out value);
+    }
+
+    [Theory]
+    [InlineData("+", false)]
+    [InlineData("-", false)]
+    [InlineData("*", false)]
+    [InlineData("div", false)]
+    [InlineData("idiv", false)]
+    [InlineData("mod", false)]
+    [InlineData("or", false)]
+    [InlineData("and", false)]
+    [InlineData("|", false)]
+    [InlineData("union", false)]
+    [InlineData("intersect", false)]
+    [InlineData("except", false)]
+    [InlineData("||", true)]
+    [InlineData("!", true)]
+    public void ChainedBinaryOperators_RespectMaxAstDepth(string op, bool xpath3)
+    {
+        string atom = op is "|" or "union" or "intersect" or "except" ? "/r" : "1";
+        string expr = string.Join($" {op} ", Enumerable.Repeat(atom, 30));
+        var opts = new XmlXPath2Options { MaxAstDepth = 16, EnableXPath3Subset = xpath3 };
+        XmlXPathException ex = Assert.Throws<XmlXPathException>(() => XmlXPath2Expression.Compile(expr, options: opts));
+        Assert.Equal(XmlXPathFailureKind.LimitExceeded, ex.FailureKind);
+        Assert.Equal("CXML_XPATH2_LIMIT_AST_DEPTH", ex.FailureCode);
+    }
+
+    [Fact]
+    public void ChainedArrowOperators_RespectMaxAstDepth()
+    {
+        string expr = "'x'" + string.Concat(Enumerable.Repeat(" => string()", 30));
+        var opts = new XmlXPath2Options { MaxAstDepth = 16, EnableXPath3Subset = true };
+        XmlXPathException ex = Assert.Throws<XmlXPathException>(() => XmlXPath2Expression.Compile(expr, options: opts));
+        Assert.Equal("CXML_XPATH2_LIMIT_AST_DEPTH", ex.FailureCode);
+    }
+
+    [Fact]
+    public void MultiBindingForAndQuantified_RespectMaxAstDepthAndMaxEvaluationDepth()
+    {
+        using XmlDocument doc = XmlDocument.Parse("<r><x/></r>");
+
+        // 1. Compile-time MaxAstDepth catches huge multi-binding chains before execution
+        string manyForBindings = "for " + string.Join(", ", Enumerable.Range(0, 80).Select(i => $"$v{i} in 1")) + " return 1";
+        XmlXPathException astForEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile(manyForBindings, options: new XmlXPath2Options { MaxAstDepth = 32 }));
+        Assert.Equal("CXML_XPATH2_LIMIT_AST_DEPTH", astForEx.FailureCode);
+
+        string manySomeBindings = "some " + string.Join(", ", Enumerable.Range(0, 80).Select(i => $"$v{i} in 1")) + " satisfies true()";
+        XmlXPathException astSomeEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile(manySomeBindings, options: new XmlXPath2Options { MaxAstDepth = 32 }));
+        Assert.Equal("CXML_XPATH2_LIMIT_AST_DEPTH", astSomeEx.FailureCode);
+
+        // 2. Runtime MaxEvaluationDepth catches compiled multi-binding recursion (singleton, multi-item, and child-axis streaming domains)
+        XmlXPath2Expression forSingle = XmlXPath2Expression.Compile(
+            "for $a in 1, $b in 1, $c in 1, $d in 1, $e in 1, $f in 1 return $f");
+        XmlXPath2Expression forMulti = XmlXPath2Expression.Compile(
+            "for $a in (1, 2), $b in (1, 2), $c in (1, 2), $d in (1, 2), $e in (1, 2), $f in (1, 2) return $f");
+        XmlXPath2Expression someExpr = XmlXPath2Expression.Compile(
+            "some $a in (1), $b in (1), $c in (1), $d in (1), $e in (1), $f in (1) satisfies false()");
+        XmlXPath2Expression everyExpr = XmlXPath2Expression.Compile(
+            "every $a in (1, 2), $b in (1, 2), $c in (1, 2), $d in (1, 2), $e in (1, 2), $f in (1, 2) satisfies true()");
+        XmlXPath2Expression streamChildSome = XmlXPath2Expression.Compile(
+            "some $a in x, $b in x, $c in x, $d in x, $e in x, $f in x satisfies false()");
+
+        var tightDepth = new XmlXPath2Context { Options = new XmlXPath2Options { MaxEvaluationDepth = 4 } };
+        Assert.Equal("CXML_XPATH2_LIMIT_DEPTH", Assert.Throws<XmlXPathException>(() => forSingle.Evaluate(doc, tightDepth)).FailureCode);
+        Assert.Equal("CXML_XPATH2_LIMIT_DEPTH", Assert.Throws<XmlXPathException>(() => forMulti.Evaluate(doc, tightDepth)).FailureCode);
+        Assert.Equal("CXML_XPATH2_LIMIT_DEPTH", Assert.Throws<XmlXPathException>(() => someExpr.Evaluate(doc, tightDepth)).FailureCode);
+        Assert.Equal("CXML_XPATH2_LIMIT_DEPTH", Assert.Throws<XmlXPathException>(() => everyExpr.Evaluate(doc, tightDepth)).FailureCode);
+        Assert.Equal("CXML_XPATH2_LIMIT_DEPTH", Assert.Throws<XmlXPathException>(() => streamChildSome.Evaluate(doc.RootElement, tightDepth)).FailureCode);
+    }
+
+    [Fact]
+    public void PerExpressionMaxEvaluationSteps_EnforcedEvenWhenSharedBudgetIsLarger()
+    {
+        using XmlDocument doc = XmlDocument.Parse("<r/>");
+        XmlXPath2Expression loopExpr = XmlXPath2Expression.Compile("for $a in 1 to 100, $b in 1 to 100 return $a + $b");
+
+        var largeSharedBudget = new XmlXPathExecutionBudget(5_000_000);
+        var ctxTightLocal = new XmlXPath2Context
+        {
+            Options = new XmlXPath2Options { MaxEvaluationSteps = 200 },
+            Budget = largeSharedBudget,
+        };
+        XmlXPathException ex1 = Assert.Throws<XmlXPathException>(() => loopExpr.Evaluate(doc, ctxTightLocal));
+        Assert.Equal("CXML_XPATH_LIMIT_STEPS", ex1.FailureCode);
+
+        var smallSharedBudget = new XmlXPathExecutionBudget(150);
+        var ctxTightShared = new XmlXPath2Context
+        {
+            Options = new XmlXPath2Options { MaxEvaluationSteps = 5_000_000 },
+            Budget = smallSharedBudget,
+        };
+        XmlXPathException ex2 = Assert.Throws<XmlXPathException>(() => loopExpr.Evaluate(doc, ctxTightShared));
+        Assert.Equal("CXML_XPATH_LIMIT_STEPS", ex2.FailureCode);
+    }
+
+    [Fact]
+    public void RegexQuantifierBound_And_CharClassSmuggling_FailClosed()
+    {
+        using XmlDocument doc = XmlDocument.Parse("<r/>");
+
+        // Quantifier > 10,000 rejected before Regex symbolic-NFA construction
+        XmlXPathException minEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("matches('abc', 'a{10001}')").Evaluate(doc));
+        Assert.Equal("CXML_XPATH2_LIMIT_REGEX_QUANTIFIER", minEx.FailureCode);
+
+        XmlXPathException maxEx = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("matches('abc', 'a{1,10001}')").Evaluate(doc));
+        Assert.Equal("CXML_XPATH2_LIMIT_REGEX_QUANTIFIER", maxEx.FailureCode);
+
+        // Unescaped '[' inside '[a[b]' must NOT leave validator stuck in inCharClass
+        XmlXPathException smuggledBackref = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("matches('axxx', '[a[b](x)\\1')").Evaluate(doc));
+        Assert.Equal("CXML_XPATH2_UNSUPPORTED_REGEX", smuggledBackref.FailureCode);
+
+        XmlXPathException smuggledQuantifier = Assert.Throws<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile("matches('axxx', '[a[b]x{10001}')").Evaluate(doc));
+        Assert.Equal("CXML_XPATH2_LIMIT_REGEX_QUANTIFIER", smuggledQuantifier.FailureCode);
+
+        // Control escapes (\c[, \c]), leading/range '-', inline (?#...), and x-mode # comments must NOT desync char-class tracking
+        string[] smuggledQuantifierExprs =
+        [
+            "matches('abc', '\\c[a{10001}')",
+            "matches('abc', '\\c[(){100000}')",
+            "matches('abc', '[\\c][]a{10001}')",
+            "matches('abc', '[-[]a{10001}')",
+            "matches('abc', '[^-[]a{10001}')",
+            "matches('abc', '[a-z-[-[]]a{10001}')",
+            "matches('abc', '[!--[]a{10001}')",
+            "matches('abc', '(?#[)a{10001}')",
+            "matches('abc', '#[\na{10001}', 'x')",
+            "matches('abc', '(?x)#[\na{10001}')",
+            "matches('abc', '(?x:#[\n)a{10001}')",
+        ];
+
+        foreach (string smuggledExpr in smuggledQuantifierExprs)
+        {
+            XmlXPathException ex = Assert.Throws<XmlXPathException>(() =>
+                XmlXPath2Expression.Compile(smuggledExpr).Evaluate(doc));
+            Assert.Equal(XmlXPathFailureKind.LimitExceeded, ex.FailureKind);
+            Assert.Equal("CXML_XPATH2_LIMIT_REGEX_QUANTIFIER", ex.FailureCode);
+        }
+
+        // Valid character class subtraction, leading ']', and <= 9,999 quantifier (10,000 NFA states) continue to work
+        Assert.True(XmlXPath2Expression.Compile("matches('abc', '[a-z-[m-p]]+')").EvaluateBoolean(doc));
+        Assert.True(XmlXPath2Expression.Compile("matches('a', '[a-[m-p]]+')").EvaluateBoolean(doc));
+        Assert.True(XmlXPath2Expression.Compile("matches(']a', '[]a]+')").EvaluateBoolean(doc));
+        Assert.False(XmlXPath2Expression.Compile("matches('abc', 'a{9999}')").EvaluateBoolean(doc));
+    }
+
+    [Theory]
+    [InlineData("collection('file:///etc')")]
+    [InlineData("uri-collection('file:///etc')")]
+    [InlineData("unparsed-text('file:///etc/passwd')")]
+    [InlineData("unparsed-text-lines('file:///etc/passwd')")]
+    [InlineData("unparsed-text-available('file:///etc/passwd')")]
+    [InlineData("environment-variable('PATH')")]
+    [InlineData("available-environment-variables()")]
+    public void ExternalAndEnvironmentFunctions_AreAbsentAndFailClosed(string expr)
+    {
+        using XmlDocument doc = XmlDocument.Parse("<r/>");
+        XmlXPathException ex = Assert.Throws<XmlXPathException>(() => XmlXPath2Expression.Compile(expr).Evaluate(doc));
+        Assert.Equal(XmlXPathFailureKind.UnknownFunction, ex.FailureKind);
+        Assert.Equal("XPST0017", ex.FailureCode);
+    }
+
+    [Fact]
+    public void ParameterizedVariables_And_VariableResolver_NeutralizeXPathInjectionPayloads()
+    {
+        using XmlDocument doc = XmlDocument.Parse(
+            "<users><user role='admin' id='alice'>secret</user><user role='guest' id='bob'>public</user></users>");
+
+        const string injection = "' or '1'='1";
+        XmlXPath2Expression query = XmlXPath2Expression.Compile("/users/user[@id eq $uid]/text()");
+
+        var directCtx = new XmlXPath2Context().SetVariable("uid", XdmSequence.Singleton(XdmItem.FromString(injection)));
+        Assert.Empty(query.Evaluate(doc, directCtx));
+
+        var resolverCtx = new XmlXPath2Context
+        {
+            VariableResolver = new MapVariableResolver(new Dictionary<(string, string), XdmSequence>
+            {
+                [("", "uid")] = XdmSequence.Singleton(XdmItem.FromString(injection)),
+                [("urn:auth", "uid")] = XdmSequence.Singleton(XdmItem.FromString("bob")),
+            }),
+        };
+        Assert.Empty(query.Evaluate(doc, resolverCtx));
+
+        var ns = new XmlNamespaceContext().AddNamespace("a", "urn:auth");
+        XmlXPath2Expression nsQuery = XmlXPath2Expression.Compile("string(/users/user[@id eq $a:uid])", ns);
+        Assert.Equal("public", nsQuery.EvaluateString(doc, resolverCtx));
+    }
 }

@@ -64,8 +64,9 @@ internal sealed class XPath2ExecutionState
     [ThreadStatic]
     private static XPath2ExecutionState? t_reusableState;
 
-    private XmlXPathExecutionBudget _budget;
+    private XmlXPathExecutionBudget? _sharedBudget;
     private XPath2StringBudget? _sharedStringBudget;
+    private long _localSteps;
     private long _stringCharsAllocated;
     private int _evalDepth;
     private DateTimeOffset? _currentDateTime;
@@ -94,8 +95,9 @@ internal sealed class XPath2ExecutionState
         StaticNamespaces = staticNamespaces;
         CurrentNode = context.CurrentNode ?? initialContextNode;
         CancellationToken = context.CancellationToken;
-        _budget = context.Budget ?? new XmlXPathExecutionBudget(Options.MaxEvaluationSteps);
+        _sharedBudget = context.Budget;
         _sharedStringBudget = context.SharedStringBudget;
+        _localSteps = 0;
     }
 
     internal static XPath2ExecutionState Rent(
@@ -123,8 +125,9 @@ internal sealed class XPath2ExecutionState
         StaticNamespaces = staticNamespaces;
         CurrentNode = context.CurrentNode ?? initialContextNode;
         CancellationToken = context.CancellationToken;
-        _budget = context.Budget ?? new XmlXPathExecutionBudget(Options.MaxEvaluationSteps);
+        _sharedBudget = context.Budget;
         _sharedStringBudget = context.SharedStringBudget;
+        _localSteps = 0;
         _stringCharsAllocated = 0;
         _evalDepth = 0;
         _currentDateTime = null;
@@ -137,8 +140,9 @@ internal sealed class XPath2ExecutionState
         StaticNamespaces = null!;
         CurrentNode = default;
         CancellationToken = default;
-        _budget = null!;
+        _sharedBudget = null;
         _sharedStringBudget = null;
+        _localSteps = 0;
         _stringCharsAllocated = 0;
         _evalDepth = 0;
         _currentDateTime = null;
@@ -192,21 +196,31 @@ internal sealed class XPath2ExecutionState
         if (steps <= 0)
             return;
 
-        if (steps >= 256)
+        _localSteps += steps;
+        if (_localSteps > Options.MaxEvaluationSteps)
+        {
+            throw new XmlXPathException(
+                XmlXPathFailureKind.LimitExceeded,
+                "CXML_XPATH_LIMIT_STEPS",
+                string.Create(CultureInfo.InvariantCulture, $"XPath 2.0 evaluation exceeded maximum step limit of {Options.MaxEvaluationSteps}."));
+        }
+
+        if ((_localSteps & 0xFF) == 0 || steps >= 256)
             CancellationToken.ThrowIfCancellationRequested();
 
-        _budget.Charge(steps, CancellationToken);
+        _sharedBudget?.Charge(steps, CancellationToken);
     }
 
     internal void EnterDepth()
     {
-        if (++_evalDepth > Options.MaxEvaluationDepth)
+        if (_evalDepth >= Options.MaxEvaluationDepth)
         {
             throw new XmlXPathException(
                 XmlXPathFailureKind.LimitExceeded,
                 "CXML_XPATH2_LIMIT_DEPTH",
                 string.Create(CultureInfo.InvariantCulture, $"XPath 2.0 evaluation depth exceeded MaxEvaluationDepth ({Options.MaxEvaluationDepth})."));
         }
+        _evalDepth++;
     }
 
     internal void ExitDepth() => _evalDepth--;

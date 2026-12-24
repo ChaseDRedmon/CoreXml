@@ -1008,7 +1008,7 @@ internal static class XPath2Functions
 
         // Reject backreferences, lookarounds, atomic groups, and conditional constructs explicitly
         // before passing to RegexOptions.NonBacktracking (fail closed, never fall back to backtracking).
-        ValidatePatternNoBackreferencesOrLookarounds(pattern);
+        ValidatePatternNoBackreferencesOrLookarounds(pattern, rxOpts);
 
         Regex compiled;
         try
@@ -1037,59 +1037,285 @@ internal static class XPath2Functions
         return compiled;
     }
 
-    private static void ValidatePatternNoBackreferencesOrLookarounds(string pattern)
+    private const int MaxQuantifierBound = 10_000;
+
+    private static void ValidatePatternNoBackreferencesOrLookarounds(string pattern, RegexOptions options)
     {
-        bool inCharClass = false;
-        for (int i = 0; i < pattern.Length; i++)
+        bool ignoreWs = options.HasFlag(RegexOptions.IgnorePatternWhitespace);
+        List<bool>? optionsStack = null;
+        int pos = 0;
+        while (pos < pattern.Length)
         {
-            char c = pattern[i];
+            char c = pattern[pos++];
             if (c == '\\')
             {
-                if (i + 1 >= pattern.Length)
+                if (pos >= pattern.Length)
                     break;
-                char next = pattern[i + 1];
-                if (!inCharClass && ((uint)(next - '1') <= 8 || next == 'k'))
+                char next = pattern[pos++];
+                if ((uint)(next - '1') <= 8 || next == 'k')
                 {
                     throw new XmlXPathException(
                         XmlXPathFailureKind.InvalidExpression,
                         "CXML_XPATH2_UNSUPPORTED_REGEX",
                         "Regex backreferences are forbidden in linear-time NonBacktracking mode.");
                 }
-                i++; // skip escaped char
-                continue;
-            }
-            if (c == '[' && !inCharClass)
-            {
-                inCharClass = true;
-                continue;
-            }
-            if (c == ']' && inCharClass)
-            {
-                inCharClass = false;
-                continue;
-            }
-            if (!inCharClass && c == '(' && i + 1 < pattern.Length && pattern[i + 1] == '?')
-            {
-                if (i + 2 < pattern.Length)
+                if (next == 'c')
                 {
-                    char kind = pattern[i + 2];
-                    if (kind is '=' or '!' or '>')
+                    if (pos < pattern.Length)
+                        pos++;
+                }
+                else if (next is 'p' or 'P' && pos < pattern.Length && pattern[pos] == '{')
+                {
+                    int closeBrace = pattern.AsSpan(pos + 1).IndexOf('}');
+                    pos = closeBrace >= 0 ? pos + 1 + closeBrace + 1 : pattern.Length;
+                }
+                continue;
+            }
+
+            if (c == '#' && ignoreWs)
+            {
+                int nl = pattern.AsSpan(pos).IndexOf('\n');
+                pos = nl >= 0 ? pos + nl + 1 : pattern.Length;
+                continue;
+            }
+
+            if (c == '[')
+            {
+                SkipCharClass(pattern, ref pos);
+                continue;
+            }
+
+            if (c == ')')
+            {
+                if (optionsStack is { Count: > 0 })
+                {
+                    ignoreWs = optionsStack[^1];
+                    optionsStack.RemoveAt(optionsStack.Count - 1);
+                }
+                continue;
+            }
+
+            if (c == '(')
+            {
+                if (pos + 1 < pattern.Length && pattern[pos] == '?' && pattern[pos + 1] == '#')
+                {
+                    int closeComment = pattern.AsSpan(pos + 2).IndexOf(')');
+                    pos = closeComment >= 0 ? pos + 2 + closeComment + 1 : pattern.Length;
+                    continue;
+                }
+
+                (optionsStack ??= new List<bool>(4)).Add(ignoreWs);
+                if (pos < pattern.Length && pattern[pos] == '?')
+                {
+                    pos++;
+                    if (pos < pattern.Length)
                     {
-                        throw new XmlXPathException(
-                            XmlXPathFailureKind.InvalidExpression,
-                            "CXML_XPATH2_UNSUPPORTED_REGEX",
-                            "Regex lookarounds and atomic groups are forbidden in linear-time NonBacktracking mode.");
+                        char kind = pattern[pos];
+                        if (kind is '=' or '!' or '>' or '(')
+                        {
+                            throw new XmlXPathException(
+                                XmlXPathFailureKind.InvalidExpression,
+                                "CXML_XPATH2_UNSUPPORTED_REGEX",
+                                "Regex lookarounds, atomic groups, and conditional constructs are forbidden in linear-time NonBacktracking mode.");
+                        }
+                        if (kind == '<')
+                        {
+                            if (pos + 1 < pattern.Length && pattern[pos + 1] is '=' or '!')
+                            {
+                                throw new XmlXPathException(
+                                    XmlXPathFailureKind.InvalidExpression,
+                                    "CXML_XPATH2_UNSUPPORTED_REGEX",
+                                    "Regex lookbehinds are forbidden in linear-time NonBacktracking mode.");
+                            }
+                        }
+                        else if (kind != '\'')
+                        {
+                            ScanInlineOptions(pattern, ref pos, ref ignoreWs);
+                            if (pos < pattern.Length)
+                            {
+                                if (pattern[pos] == ')')
+                                {
+                                    pos++;
+                                    optionsStack.RemoveAt(optionsStack.Count - 1);
+                                }
+                                else if (pattern[pos] == '(')
+                                {
+                                    throw new XmlXPathException(
+                                        XmlXPathFailureKind.InvalidExpression,
+                                        "CXML_XPATH2_UNSUPPORTED_REGEX",
+                                        "Regex conditional constructs are forbidden in linear-time NonBacktracking mode.");
+                                }
+                            }
+                        }
                     }
-                    if (kind == '<' && i + 3 < pattern.Length && pattern[i + 3] is '=' or '!')
+                }
+                continue;
+            }
+
+            if (c == '{')
+            {
+                int qPos = pos;
+                if (TryParseQuantifierBound(pattern, ref qPos, out long minBound))
+                {
+                    bool exceeded = minBound > MaxQuantifierBound;
+                    if (qPos < pattern.Length && pattern[qPos] == ',')
                     {
-                        throw new XmlXPathException(
-                            XmlXPathFailureKind.InvalidExpression,
-                            "CXML_XPATH2_UNSUPPORTED_REGEX",
-                            "Regex lookbehinds are forbidden in linear-time NonBacktracking mode.");
+                        qPos++;
+                        if (qPos < pattern.Length && pattern[qPos] != '}')
+                        {
+                            if (!TryParseQuantifierBound(pattern, ref qPos, out long maxBound))
+                                continue;
+                            if (maxBound > MaxQuantifierBound)
+                                exceeded = true;
+                        }
+                    }
+
+                    if (qPos < pattern.Length && pattern[qPos] == '}')
+                    {
+                        if (exceeded)
+                        {
+                            throw new XmlXPathException(
+                                XmlXPathFailureKind.LimitExceeded,
+                                "CXML_XPATH2_LIMIT_REGEX_QUANTIFIER",
+                                string.Create(CultureInfo.InvariantCulture, $"Regex quantifier bound exceeds maximum ({MaxQuantifierBound})."));
+                        }
+                        pos = qPos + 1;
                     }
                 }
             }
         }
+    }
+
+    private static void ScanInlineOptions(string pattern, ref int pos, ref bool ignoreWs)
+    {
+        bool negate = false;
+        while (pos < pattern.Length)
+        {
+            char c = pattern[pos];
+            if (c == '-')
+            {
+                negate = true;
+            }
+            else if (c == '+')
+            {
+                negate = false;
+            }
+            else
+            {
+                char lower = (char)(c | 0x20);
+                if (lower is not ('i' or 'm' or 'n' or 's' or 'x'))
+                    return;
+                if (lower == 'x')
+                    ignoreWs = !negate;
+            }
+            pos++;
+        }
+    }
+
+    private static void SkipCharClass(string pattern, ref int pos)
+    {
+        int depth = 1;
+        bool isFirst = true;
+        bool inRange = false;
+        if (pos < pattern.Length && pattern[pos] == '^')
+            pos++;
+
+        while (pos < pattern.Length && depth > 0)
+        {
+            bool wasEscape = false;
+            char ch = pattern[pos++];
+            if (ch == ']')
+            {
+                if (!isFirst)
+                {
+                    depth--;
+                    isFirst = false;
+                    inRange = false;
+                    continue;
+                }
+            }
+            else if (ch == '\\' && pos < pattern.Length)
+            {
+                char esc = pattern[pos++];
+                switch (esc)
+                {
+                    case 'D':
+                    case 'd':
+                    case 'S':
+                    case 's':
+                    case 'W':
+                    case 'w':
+                        isFirst = false;
+                        continue;
+                    case 'P':
+                    case 'p':
+                        if (pos < pattern.Length && pattern[pos] == '{')
+                        {
+                            int closeBrace = pattern.AsSpan(pos + 1).IndexOf('}');
+                            pos = closeBrace >= 0 ? pos + 1 + closeBrace + 1 : pattern.Length;
+                        }
+                        isFirst = false;
+                        continue;
+                    case '-':
+                        inRange = false;
+                        isFirst = false;
+                        continue;
+                    case 'c':
+                        if (pos < pattern.Length)
+                            pos++;
+                        wasEscape = true;
+                        break;
+                    default:
+                        wasEscape = true;
+                        break;
+                }
+            }
+
+            if (inRange)
+            {
+                inRange = false;
+                if (ch == '[' && !wasEscape && !isFirst)
+                {
+                    depth++;
+                    if (pos < pattern.Length && pattern[pos] == '^')
+                        pos++;
+                    isFirst = true;
+                    inRange = false;
+                    continue;
+                }
+            }
+            else if (pos + 1 < pattern.Length && pattern[pos] == '-' && pattern[pos + 1] != ']')
+            {
+                inRange = true;
+                pos++;
+            }
+            else if (pos < pattern.Length && ch == '-' && !wasEscape && pattern[pos] == '[' && !isFirst)
+            {
+                pos++;
+                depth++;
+                if (pos < pattern.Length && pattern[pos] == '^')
+                    pos++;
+                isFirst = true;
+                inRange = false;
+                continue;
+            }
+
+            isFirst = false;
+        }
+    }
+
+    private static bool TryParseQuantifierBound(string pattern, ref int pos, out long value)
+    {
+        value = 0;
+        int start = pos;
+        while (pos < pattern.Length && pattern[pos] is >= '0' and <= '9')
+        {
+            int digit = pattern[pos] - '0';
+            if (value <= MaxQuantifierBound)
+                value = (value * 10) + digit;
+            pos++;
+        }
+        return pos > start;
     }
 
     private static string EvalRegexReplace(string input, string pattern, string replacement, string flags, XPath2ExecutionState state)

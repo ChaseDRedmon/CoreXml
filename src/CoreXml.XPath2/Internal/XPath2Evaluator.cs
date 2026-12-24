@@ -306,10 +306,19 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
         if (domain.Count == 1)
         {
             state.ChargeSteps();
-            childLocals.SetValue(XdmSequence.Singleton(domain[0]));
-            return EvalFor(expr, bindingIdx + 1, in childFrame);
+            state.EnterDepth();
+            try
+            {
+                childLocals.SetValue(XdmSequence.Singleton(domain[0]));
+                return EvalFor(expr, bindingIdx + 1, in childFrame);
+            }
+            finally
+            {
+                state.ExitDepth();
+            }
         }
 
+        state.EnterDepth();
         List<XdmItem> results = state.RentItemList();
         try
         {
@@ -327,6 +336,7 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
         finally
         {
             state.ReturnItemList(results);
+            state.ExitDepth();
         }
     }
 
@@ -395,17 +405,25 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
 
         var childLocals = new XPath2ScopeFrame(frame.Locals, binding.Name.NamespaceUri, binding.Name.LocalName, XdmSequence.Empty);
         XPath2EvalFrame childFrame = frame.WithLocals(childLocals);
-        for (int i = 0; i < domain.Count; i++)
+        state.EnterDepth();
+        try
         {
-            state.ChargeSteps();
-            childLocals.SetValue(XdmSequence.Singleton(domain[i]));
-            bool res = EvalQuantified(expr, bindingIdx + 1, in childFrame);
-            if (expr.IsEvery && !res)
-                return false;
-            if (!expr.IsEvery && res)
-                return true;
+            for (int i = 0; i < domain.Count; i++)
+            {
+                state.ChargeSteps();
+                childLocals.SetValue(XdmSequence.Singleton(domain[i]));
+                bool res = EvalQuantified(expr, bindingIdx + 1, in childFrame);
+                if (expr.IsEvery && !res)
+                    return false;
+                if (!expr.IsEvery && res)
+                    return true;
+            }
+            return expr.IsEvery;
         }
-        return expr.IsEvery;
+        finally
+        {
+            state.ExitDepth();
+        }
     }
 
     private XdmSequence EvalTreatAs(XPath2TreatAsExpr treat, in XPath2EvalFrame frame)

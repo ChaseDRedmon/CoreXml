@@ -152,7 +152,7 @@ internal ref struct XPath2Parser
 
     private void EnterDepth()
     {
-        if (++_depth > _maxDepth)
+        if (_depth >= _maxDepth)
         {
             throw new XmlXPathException(
                 XmlXPathFailureKind.LimitExceeded,
@@ -160,6 +160,7 @@ internal ref struct XPath2Parser
                 string.Create(CultureInfo.InvariantCulture, $"XPath 2.0 expression nesting exceeded MaxAstDepth ({_maxDepth})."),
                 Current.Position);
         }
+        _depth++;
     }
 
     private void ExitDepth() => _depth--;
@@ -210,19 +211,30 @@ internal ref struct XPath2Parser
     {
         Advance(); // for
         var bindings = new List<XPath2Binding>(2);
-        do
+        int extraDepth = 0;
+        try
         {
-            Expect(XPath2TokenKind.Dollar, "'$'");
-            XPath2QNameRef varName = ParseVarName();
-            ExpectKeyword("in");
-            XPath2Expr seqExpr = ParseExprSingle();
-            bindings.Add(new XPath2Binding(varName, seqExpr));
-        }
-        while (Match(XPath2TokenKind.Comma));
+            while (true)
+            {
+                Expect(XPath2TokenKind.Dollar, "'$'");
+                XPath2QNameRef varName = ParseVarName();
+                ExpectKeyword("in");
+                XPath2Expr seqExpr = ParseExprSingle();
+                bindings.Add(new XPath2Binding(varName, seqExpr));
+                if (!Match(XPath2TokenKind.Comma))
+                    break;
+                EnterDepth();
+                extraDepth++;
+            }
 
-        ExpectKeyword("return");
-        XPath2Expr returnExpr = ParseExprSingle();
-        return new XPath2ForExpr(bindings.ToArray(), returnExpr);
+            ExpectKeyword("return");
+            XPath2Expr returnExpr = ParseExprSingle();
+            return new XPath2ForExpr(bindings.ToArray(), returnExpr);
+        }
+        finally
+        {
+            _depth -= extraDepth;
+        }
     }
 
     private XPath2LetExpr ParseLetExpr()
@@ -251,19 +263,30 @@ internal ref struct XPath2Parser
             ExpectKeyword("some");
 
         var bindings = new List<XPath2Binding>(2);
-        do
+        int extraDepth = 0;
+        try
         {
-            Expect(XPath2TokenKind.Dollar, "'$'");
-            XPath2QNameRef varName = ParseVarName();
-            ExpectKeyword("in");
-            XPath2Expr seqExpr = ParseExprSingle();
-            bindings.Add(new XPath2Binding(varName, seqExpr));
-        }
-        while (Match(XPath2TokenKind.Comma));
+            while (true)
+            {
+                Expect(XPath2TokenKind.Dollar, "'$'");
+                XPath2QNameRef varName = ParseVarName();
+                ExpectKeyword("in");
+                XPath2Expr seqExpr = ParseExprSingle();
+                bindings.Add(new XPath2Binding(varName, seqExpr));
+                if (!Match(XPath2TokenKind.Comma))
+                    break;
+                EnterDepth();
+                extraDepth++;
+            }
 
-        ExpectKeyword("satisfies");
-        XPath2Expr satisfiesExpr = ParseExprSingle();
-        return new XPath2QuantifiedExpr(isEvery, bindings.ToArray(), satisfiesExpr);
+            ExpectKeyword("satisfies");
+            XPath2Expr satisfiesExpr = ParseExprSingle();
+            return new XPath2QuantifiedExpr(isEvery, bindings.ToArray(), satisfiesExpr);
+        }
+        finally
+        {
+            _depth -= extraDepth;
+        }
     }
 
     private XPath2IfExpr ParseIfExpr()
@@ -281,18 +304,42 @@ internal ref struct XPath2Parser
 
     private XPath2Expr ParseOrExpr()
     {
-        XPath2Expr left = ParseAndExpr();
-        while (MatchKeyword("or"))
-            left = new XPath2BinaryExpr(XPath2BinaryOp.Or, left, ParseAndExpr());
-        return left;
+        int chainDepth = 0;
+        try
+        {
+            XPath2Expr left = ParseAndExpr();
+            while (MatchKeyword("or"))
+            {
+                EnterDepth();
+                chainDepth++;
+                left = new XPath2BinaryExpr(XPath2BinaryOp.Or, left, ParseAndExpr());
+            }
+            return left;
+        }
+        finally
+        {
+            _depth -= chainDepth;
+        }
     }
 
     private XPath2Expr ParseAndExpr()
     {
-        XPath2Expr left = ParseComparisonExpr();
-        while (MatchKeyword("and"))
-            left = new XPath2BinaryExpr(XPath2BinaryOp.And, left, ParseComparisonExpr());
-        return left;
+        int chainDepth = 0;
+        try
+        {
+            XPath2Expr left = ParseComparisonExpr();
+            while (MatchKeyword("and"))
+            {
+                EnterDepth();
+                chainDepth++;
+                left = new XPath2BinaryExpr(XPath2BinaryOp.And, left, ParseComparisonExpr());
+            }
+            return left;
+        }
+        finally
+        {
+            _depth -= chainDepth;
+        }
     }
 
     private XPath2Expr ParseComparisonExpr()
@@ -331,21 +378,31 @@ internal ref struct XPath2Parser
 
     private XPath2Expr ParseStringConcatExpr()
     {
-        XPath2Expr left = ParseRangeExpr();
-        while (Current.Kind == XPath2TokenKind.PipePipe)
+        int chainDepth = 0;
+        try
         {
-            if (!_enableXPath3)
+            XPath2Expr left = ParseRangeExpr();
+            while (Current.Kind == XPath2TokenKind.PipePipe)
             {
-                throw new XmlXPathException(
-                    XmlXPathFailureKind.InvalidExpression,
-                    "XPST0003",
-                    "The '||' operator requires EnableXPath3Subset = true.",
-                    Current.Position);
+                if (!_enableXPath3)
+                {
+                    throw new XmlXPathException(
+                        XmlXPathFailureKind.InvalidExpression,
+                        "XPST0003",
+                        "The '||' operator requires EnableXPath3Subset = true.",
+                        Current.Position);
+                }
+                EnterDepth();
+                chainDepth++;
+                Advance();
+                left = new XPath2BinaryExpr(XPath2BinaryOp.StringConcat, left, ParseRangeExpr());
             }
-            Advance();
-            left = new XPath2BinaryExpr(XPath2BinaryOp.StringConcat, left, ParseRangeExpr());
+            return left;
         }
-        return left;
+        finally
+        {
+            _depth -= chainDepth;
+        }
     }
 
     private XPath2Expr ParseRangeExpr()
@@ -358,55 +415,129 @@ internal ref struct XPath2Parser
 
     private XPath2Expr ParseAdditiveExpr()
     {
-        XPath2Expr left = ParseMultiplicativeExpr();
-        while (true)
+        int chainDepth = 0;
+        try
         {
-            if (Match(XPath2TokenKind.Plus))
-                left = new XPath2BinaryExpr(XPath2BinaryOp.Add, left, ParseMultiplicativeExpr());
-            else if (Match(XPath2TokenKind.Minus))
-                left = new XPath2BinaryExpr(XPath2BinaryOp.Sub, left, ParseMultiplicativeExpr());
-            else
-                return left;
+            XPath2Expr left = ParseMultiplicativeExpr();
+            while (true)
+            {
+                if (Match(XPath2TokenKind.Plus))
+                {
+                    EnterDepth();
+                    chainDepth++;
+                    left = new XPath2BinaryExpr(XPath2BinaryOp.Add, left, ParseMultiplicativeExpr());
+                }
+                else if (Match(XPath2TokenKind.Minus))
+                {
+                    EnterDepth();
+                    chainDepth++;
+                    left = new XPath2BinaryExpr(XPath2BinaryOp.Sub, left, ParseMultiplicativeExpr());
+                }
+                else
+                {
+                    return left;
+                }
+            }
+        }
+        finally
+        {
+            _depth -= chainDepth;
         }
     }
 
     private XPath2Expr ParseMultiplicativeExpr()
     {
-        XPath2Expr left = ParseUnionExpr();
-        while (true)
+        int chainDepth = 0;
+        try
         {
-            if (Match(XPath2TokenKind.Star))
-                left = new XPath2BinaryExpr(XPath2BinaryOp.Mul, left, ParseUnionExpr());
-            else if (MatchKeyword("div"))
-                left = new XPath2BinaryExpr(XPath2BinaryOp.Div, left, ParseUnionExpr());
-            else if (MatchKeyword("idiv"))
-                left = new XPath2BinaryExpr(XPath2BinaryOp.IDiv, left, ParseUnionExpr());
-            else if (MatchKeyword("mod"))
-                left = new XPath2BinaryExpr(XPath2BinaryOp.Mod, left, ParseUnionExpr());
-            else
-                return left;
+            XPath2Expr left = ParseUnionExpr();
+            while (true)
+            {
+                if (Match(XPath2TokenKind.Star))
+                {
+                    EnterDepth();
+                    chainDepth++;
+                    left = new XPath2BinaryExpr(XPath2BinaryOp.Mul, left, ParseUnionExpr());
+                }
+                else if (MatchKeyword("div"))
+                {
+                    EnterDepth();
+                    chainDepth++;
+                    left = new XPath2BinaryExpr(XPath2BinaryOp.Div, left, ParseUnionExpr());
+                }
+                else if (MatchKeyword("idiv"))
+                {
+                    EnterDepth();
+                    chainDepth++;
+                    left = new XPath2BinaryExpr(XPath2BinaryOp.IDiv, left, ParseUnionExpr());
+                }
+                else if (MatchKeyword("mod"))
+                {
+                    EnterDepth();
+                    chainDepth++;
+                    left = new XPath2BinaryExpr(XPath2BinaryOp.Mod, left, ParseUnionExpr());
+                }
+                else
+                {
+                    return left;
+                }
+            }
+        }
+        finally
+        {
+            _depth -= chainDepth;
         }
     }
 
     private XPath2Expr ParseUnionExpr()
     {
-        XPath2Expr left = ParseIntersectExceptExpr();
-        while (Match(XPath2TokenKind.Pipe) || MatchKeyword("union"))
-            left = new XPath2BinaryExpr(XPath2BinaryOp.Union, left, ParseIntersectExceptExpr());
-        return left;
+        int chainDepth = 0;
+        try
+        {
+            XPath2Expr left = ParseIntersectExceptExpr();
+            while (Match(XPath2TokenKind.Pipe) || MatchKeyword("union"))
+            {
+                EnterDepth();
+                chainDepth++;
+                left = new XPath2BinaryExpr(XPath2BinaryOp.Union, left, ParseIntersectExceptExpr());
+            }
+            return left;
+        }
+        finally
+        {
+            _depth -= chainDepth;
+        }
     }
 
     private XPath2Expr ParseIntersectExceptExpr()
     {
-        XPath2Expr left = ParseInstanceOfExpr();
-        while (true)
+        int chainDepth = 0;
+        try
         {
-            if (MatchKeyword("intersect"))
-                left = new XPath2BinaryExpr(XPath2BinaryOp.Intersect, left, ParseInstanceOfExpr());
-            else if (MatchKeyword("except"))
-                left = new XPath2BinaryExpr(XPath2BinaryOp.Except, left, ParseInstanceOfExpr());
-            else
-                return left;
+            XPath2Expr left = ParseInstanceOfExpr();
+            while (true)
+            {
+                if (MatchKeyword("intersect"))
+                {
+                    EnterDepth();
+                    chainDepth++;
+                    left = new XPath2BinaryExpr(XPath2BinaryOp.Intersect, left, ParseInstanceOfExpr());
+                }
+                else if (MatchKeyword("except"))
+                {
+                    EnterDepth();
+                    chainDepth++;
+                    left = new XPath2BinaryExpr(XPath2BinaryOp.Except, left, ParseInstanceOfExpr());
+                }
+                else
+                {
+                    return left;
+                }
+            }
+        }
+        finally
+        {
+            _depth -= chainDepth;
         }
     }
 
@@ -460,26 +591,36 @@ internal ref struct XPath2Parser
 
     private XPath2Expr ParseArrowExpr()
     {
-        XPath2Expr expr = ParseUnaryExpr();
-        while (Current.Kind == XPath2TokenKind.Arrow)
+        int chainDepth = 0;
+        try
         {
-            if (!_enableXPath3)
+            XPath2Expr expr = ParseUnaryExpr();
+            while (Current.Kind == XPath2TokenKind.Arrow)
             {
-                throw new XmlXPathException(
-                    XmlXPathFailureKind.InvalidExpression,
-                    "XPST0003",
-                    "The '=>' arrow operator requires EnableXPath3Subset = true.",
-                    Current.Position);
+                if (!_enableXPath3)
+                {
+                    throw new XmlXPathException(
+                        XmlXPathFailureKind.InvalidExpression,
+                        "XPST0003",
+                        "The '=>' arrow operator requires EnableXPath3Subset = true.",
+                        Current.Position);
+                }
+                EnterDepth();
+                chainDepth++;
+                Advance(); // =>
+                XPath2QNameRef fnName = ParseFunctionName();
+                XPath2Expr[] restArgs = ParseArgumentList();
+                var allArgs = new XPath2Expr[restArgs.Length + 1];
+                allArgs[0] = expr;
+                Array.Copy(restArgs, 0, allArgs, 1, restArgs.Length);
+                expr = new XPath2FunctionCallExpr(fnName, allArgs);
             }
-            Advance(); // =>
-            XPath2QNameRef fnName = ParseFunctionName();
-            XPath2Expr[] restArgs = ParseArgumentList();
-            var allArgs = new XPath2Expr[restArgs.Length + 1];
-            allArgs[0] = expr;
-            Array.Copy(restArgs, 0, allArgs, 1, restArgs.Length);
-            expr = new XPath2FunctionCallExpr(fnName, allArgs);
+            return expr;
         }
-        return expr;
+        finally
+        {
+            _depth -= chainDepth;
+        }
     }
 
     private XPath2Expr ParseUnaryExpr()
@@ -496,21 +637,31 @@ internal ref struct XPath2Parser
 
     private XPath2Expr ParseSimpleMapExpr()
     {
-        XPath2Expr left = ParsePathExpr();
-        while (Current.Kind == XPath2TokenKind.Bang)
+        int chainDepth = 0;
+        try
         {
-            if (!_enableXPath3)
+            XPath2Expr left = ParsePathExpr();
+            while (Current.Kind == XPath2TokenKind.Bang)
             {
-                throw new XmlXPathException(
-                    XmlXPathFailureKind.InvalidExpression,
-                    "XPST0003",
-                    "The '!' simple map operator requires EnableXPath3Subset = true.",
-                    Current.Position);
+                if (!_enableXPath3)
+                {
+                    throw new XmlXPathException(
+                        XmlXPathFailureKind.InvalidExpression,
+                        "XPST0003",
+                        "The '!' simple map operator requires EnableXPath3Subset = true.",
+                        Current.Position);
+                }
+                EnterDepth();
+                chainDepth++;
+                Advance();
+                left = new XPath2BinaryExpr(XPath2BinaryOp.SimpleMap, left, ParsePathExpr());
             }
-            Advance();
-            left = new XPath2BinaryExpr(XPath2BinaryOp.SimpleMap, left, ParsePathExpr());
+            return left;
         }
-        return left;
+        finally
+        {
+            _depth -= chainDepth;
+        }
     }
 
     private XPath2Expr ParsePathExpr()
