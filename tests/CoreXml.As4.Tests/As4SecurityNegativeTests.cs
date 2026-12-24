@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -620,5 +621,124 @@ public sealed class As4SecurityNegativeTests
 
         Assert.NotEmpty(pkg.SoapEnvelopeUtf8);
         Assert.Empty(pkg.AttachmentsByCid);
+    }
+
+    [Fact]
+    public async Task Issue1260_SignedBodyElementUtf8_ReturnsVerifiedCanonicalBytesWithoutUntrustedComments_AndUnsignedInvalidWsuIdFailsClosed()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using RSA senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = As4TestFixtures.CreateRsaCert("CN=as4-1260-tx.example.invalid", senderRsa, now);
+
+        As4PMode signedNoEncMode = new(
+            "as4-1260-signed",
+            As4Mep.OneWayPush,
+            As4SecurityProfile.EDelivery115,
+            XmlSignatureAlgorithm.RsaSha256,
+            XmlDigestAlgorithm.Sha256,
+            XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
+            XmlContentEncryptionAlgorithm.Aes256Gcm,
+            XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256)
+        {
+            RequireSignature = true,
+            RequireEncryption = false,
+        };
+
+        using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = As4TestFixtures.CreateUserMessaging("as4-1260-1@tx.example.invalid", timestamp: now),
+            PMode = signedNoEncMode,
+            BodyInnerXmlUtf8 = "<Payload xmlns=\"urn:example:as4\">trusted-body</Payload>"u8.ToArray(),
+            SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+            TimeProvider = clock,
+        });
+
+        // Inject an unauthenticated XML comment inside the signed <s:Body> on the wire
+        // (Exc-C14N without comments strips comments during digest verification, so BodyElementUtf8 MUST expose verified Exc-C14N bytes, NOT raw wire bytes).
+        string rawSoap = Encoding.UTF8.GetString(sent.SoapEnvelopeUtf8.Span);
+        string injectedSoap = rawSoap.Replace(
+            "<Payload xmlns=\"urn:example:as4\">",
+            "<!--untrusted--><Payload xmlns=\"urn:example:as4\">",
+            StringComparison.Ordinal);
+        Assert.Contains("<!--untrusted-->", injectedSoap, StringComparison.Ordinal);
+
+        using As4ValidatedMessage validated = await As4MessageValidator.ValidateEnvelopeAsync(
+            Encoding.UTF8.GetBytes(injectedSoap),
+            new As4ValidationOptions
+            {
+                PMode = signedNoEncMode,
+                TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+                TimeProvider = clock,
+            });
+
+        string verifiedBodyXml = Encoding.UTF8.GetString(validated.BodyElementUtf8.Span);
+        Assert.DoesNotContain("untrusted", verifiedBodyXml, StringComparison.Ordinal);
+        Assert.Contains("<Payload xmlns=\"urn:example:as4\">trusted-body</Payload>", verifiedBodyXml, StringComparison.Ordinal);
+
+        // Exact Exc-C14N bytes of BodyElementUtf8 must hash directly to the verified ds:Reference digest for #Body!
+        byte[] actualBodyHash = SHA256.HashData(validated.BodyElementUtf8.Span);
+        Assert.Contains(
+            validated.VerifiedReferences,
+            r => CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(r.DigestValueBase64), actualBodyHash));
+
+        // Unsigned AS4 envelopes carrying invalid-NCName wsu:Id values must fail closed in As4SoapEnvelopeReader / As4MessageValidator!
+        As4PMode unsignedMode = new("as4-1260-unsigned", As4Mep.OneWayPull, As4SecurityProfile.EDelivery115)
+        {
+            RequireSignature = false,
+            RequireEncryption = false,
+            RequireTimestamp = false,
+        };
+
+        foreach (string badWsuId in new[] { "123-starts-with-digit", "has:colon", "has space" })
+        {
+            string unsignedBadIdXml = $"""
+                <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
+                  <s:Header>
+                    <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
+                      <eb:SignalMessage>
+                        <eb:MessageInfo><eb:Timestamp>2026-12-19T04:00:00Z</eb:Timestamp><eb:MessageId>m-bad-id</eb:MessageId></eb:MessageInfo>
+                        <eb:PullRequest/>
+                      </eb:SignalMessage>
+                    </eb:Messaging>
+                  </s:Header>
+                  <s:Body wsu:Id="{badWsuId}"/>
+                </s:Envelope>
+                """;
+
+            As4Exception badIdEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+                await As4MessageValidator.ValidateEnvelopeAsync(
+                    Encoding.UTF8.GetBytes(unsignedBadIdXml),
+                    new As4ValidationOptions { PMode = unsignedMode, TimeProvider = clock }));
+            Assert.Equal(As4FailureKind.InvalidMessage, badIdEx.FailureKind);
+            Assert.Equal("AS4_INVALID_WSU_ID", badIdEx.FailureCode);
+        }
+
+        // Unsigned AS4 envelope exceeding MaxIdsInDocument (256) must fail closed with LimitExceeded / AS4_LIMIT_WSU_IDS.
+        var manyIdsSb = new StringBuilder(16 * 1024);
+        manyIdsSb.Append("""
+            <s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
+              <s:Header>
+                <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
+                  <eb:SignalMessage>
+                    <eb:MessageInfo><eb:Timestamp>2026-12-19T04:00:00Z</eb:Timestamp><eb:MessageId>m-many-ids</eb:MessageId></eb:MessageInfo>
+                    <eb:PullRequest/>
+                  </eb:SignalMessage>
+                </eb:Messaging>
+              </s:Header>
+              <s:Body>
+            """);
+        for (int i = 0; i <= XmlSecurityLimits.Default.MaxIdsInDocument; i++)
+        {
+            manyIdsSb.Append(CultureInfo.InvariantCulture, $"<Item wsu:Id=\"id_{i}\"/>");
+        }
+        manyIdsSb.Append("</s:Body></s:Envelope>");
+
+        As4Exception manyIdsEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+            await As4MessageValidator.ValidateEnvelopeAsync(
+                Encoding.UTF8.GetBytes(manyIdsSb.ToString()),
+                new As4ValidationOptions { PMode = unsignedMode, TimeProvider = clock }));
+        Assert.Equal(As4FailureKind.LimitExceeded, manyIdsEx.FailureKind);
+        Assert.Equal("AS4_LIMIT_WSU_IDS", manyIdsEx.FailureCode);
     }
 }

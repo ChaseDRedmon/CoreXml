@@ -131,7 +131,7 @@ internal static class As4ReceiptSignatureHelper
         return SpliceIntoSecurity(soapEnvelopeUtf8, sigXml);
     }
 
-    internal static (XmlVerifiedSigner Signer, List<EbMs3NonRepudiationReference> VerifiedRefs) VerifyReceiptEnvelope(
+    internal static (XmlVerifiedSigner Signer, List<EbMs3NonRepudiationReference> VerifiedRefs, byte[] VerifiedBodyUtf8) VerifyReceiptEnvelope(
         byte[] soapEnvelopeUtf8,
         As4SoapEnvelopeInfo envInfo,
         As4PMode pMode,
@@ -262,6 +262,8 @@ internal static class As4ReceiptSignatureHelper
             throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNATURE_INVALID");
 
         // Verify every referenced target digest and declared transform strictly before returning.
+        string expectedBodyRefUri = "#" + envInfo.BodyWsuId;
+        byte[]? verifiedBodyUtf8 = null;
         var seen = new Dictionary<string, bool>(declaredRefs.Count, StringComparer.Ordinal);
         for (int i = 0; i < declaredRefs.Count; i++)
         {
@@ -294,19 +296,39 @@ internal static class As4ReceiptSignatureHelper
 
             byte[] expectedDigest = DecodeStrictBase64(r.DigestValueBase64, "AS4_INVALID_DIGEST_BASE64");
             byte[] actualDigest;
+            byte[]? candidateBodyUtf8 = null;
+            bool isBodyRef = string.Equals(r.Uri, expectedBodyRefUri, StringComparison.Ordinal);
+            var c14nOptions = new XmlCanonicalizationOptions
+            {
+                Algorithm = refC14nAlg,
+                InclusiveNamespacePrefixes = inclusivePrefixes,
+                TargetSelector = selector,
+                Limits = xmlLimits,
+            };
             try
             {
-                actualDigest = Utf8Canonicalizer.ComputeDigest(
-                    soapEnvelopeUtf8,
-                    dAlg,
-                    new XmlCanonicalizationOptions
+                if (isBodyRef)
+                {
+                    candidateBodyUtf8 = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+                        soapEnvelopeUtf8,
+                        c14nOptions,
+                        cancellationToken);
+                    actualDigest = dAlg switch
                     {
-                        Algorithm = refC14nAlg,
-                        InclusiveNamespacePrefixes = inclusivePrefixes,
-                        TargetSelector = selector,
-                        Limits = xmlLimits,
-                    },
-                    cancellationToken);
+                        XmlDigestAlgorithm.Sha256 => SHA256.HashData(candidateBodyUtf8),
+                        XmlDigestAlgorithm.Sha384 => SHA384.HashData(candidateBodyUtf8),
+                        XmlDigestAlgorithm.Sha512 => SHA512.HashData(candidateBodyUtf8),
+                        _ => throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_DIGEST_ALG"),
+                    };
+                }
+                else
+                {
+                    actualDigest = Utf8Canonicalizer.ComputeDigest(
+                        soapEnvelopeUtf8,
+                        dAlg,
+                        c14nOptions,
+                        cancellationToken);
+                }
             }
             catch (XmlSecurityException ex)
             {
@@ -315,9 +337,12 @@ internal static class As4ReceiptSignatureHelper
 
             if (expectedDigest.Length != actualDigest.Length || !CryptographicOperations.FixedTimeEquals(expectedDigest, actualDigest))
                 throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_REFERENCE_DIGEST_MISMATCH");
+
+            if (isBodyRef)
+                verifiedBodyUtf8 = candidateBodyUtf8;
         }
 
-        return (verifiedSigner, declaredRefs);
+        return (verifiedSigner, declaredRefs, verifiedBodyUtf8 ?? envInfo.BodyElementUtf8);
     }
 
     private static byte[] BuildSignedInfoUtf8(

@@ -111,11 +111,11 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
     {
         int expectedKeyLen = GetKeyByteLength(algorithmUri);
         if (key.Length != expectedKeyLen)
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
 
         // Minimum wire size: 16-byte IV + at least one 16-byte padded block.
         if (ciphertext.Length < BlockSizeBytes * 2 || (ciphertext.Length & (BlockSizeBytes - 1)) != 0)
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
 
         int bodyLen = ciphertext.Length - BlockSizeBytes;
         byte[] keyCopy = key.ToArray();
@@ -140,14 +140,14 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
             int ok = validMask & fitsDest;
 
             if (ok == 0)
-                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+                throw CreateUniformFailure();
 
             decrypted.AsSpan(0, plainLen).CopyTo(plaintextDestination);
             return plainLen;
         }
         catch (CryptographicException)
         {
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
         }
         finally
         {
@@ -155,6 +155,9 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
             ArrayPool<byte>.Shared.Return(decrypted, clearArray: true);
         }
     }
+
+    private static XmlSecurityException CreateUniformFailure() =>
+        new(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "XML cryptographic authentication failed.");
 
     private static int GetKeyLengthOrZero(string? uri)
     {
@@ -247,11 +250,11 @@ public sealed class XmlStage2Aes128GcmEncryptionProvider : IXmlContentEncryption
     public int Decrypt(ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> key, string algorithmUri, Span<byte> plaintextDestination)
     {
         if (!Supports(algorithmUri) || key.Length != KeyBytes || ciphertext.Length < NonceBytes + TagBytes)
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
 
         int plainLen = ciphertext.Length - NonceBytes - TagBytes;
         if (plaintextDestination.Length < plainLen)
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
 
         try
         {
@@ -266,7 +269,10 @@ public sealed class XmlStage2Aes128GcmEncryptionProvider : IXmlContentEncryption
         catch (CryptographicException)
         {
             CryptographicOperations.ZeroMemory(plaintextDestination[..plainLen]);
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
         }
     }
+
+    private static XmlSecurityException CreateUniformFailure() =>
+        new(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "XML cryptographic authentication failed.");
 }

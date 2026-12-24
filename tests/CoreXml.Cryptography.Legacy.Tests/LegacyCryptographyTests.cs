@@ -547,6 +547,146 @@ public sealed class LegacyCryptographyTests
     }
 
     [Fact]
+    public void Issue1252_LegacyAes256Cbc_All256PenultimateBlockMutations_And_AllFailureModes_CollapseToIdenticalUniformError()
+    {
+        using X509Certificate2 recCert = CreateRsaCert("CN=rec-1252.example.invalid", 2048);
+        using X509Certificate2 wrongCert = CreateRsaCert("CN=wrong-1252.example.invalid", 2048);
+        using RSA recRsa = recCert.GetRSAPrivateKey()!;
+
+        byte[] xml = "<Doc xmlns=\"urn:leg1252\"><Secret>sensitive-carequality-phi-payload-block-aligned-test</Secret></Doc>"u8.ToArray();
+        var secretSel = XmlTargetSelector.ForElement(new XmlExpandedName("Secret", "urn:leg1252"), [new XmlExpandedName("Doc", "urn:leg1252")]);
+        var encDataSel = XmlTargetSelector.ForElement(new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace), [new XmlExpandedName("Doc", "urn:leg1252")]);
+        var decOpts = new XmlDecryptionOptions
+        {
+            Profile = XmlLegacyProfiles.CarequalityAes256CbcRsa15Encryption,
+            Limits = new XmlSecurityLimits { MaxDepth = 10 },
+        };
+        IXmlKeyMaterialResolver validResolver = StaticKeyMaterialResolver.FromCertificate(recCert, "leg-1252");
+
+        byte[] encrypted = StxXmlEnc.Encrypt(
+            xml,
+            secretSel,
+            XmlEncryptionMode.Element,
+            XmlEncryptionRecipient.FromCertificate(recCert, "leg-1252"),
+            new XmlEncryptionOptions
+            {
+                Profile = XmlLegacyProfiles.CarequalityAes256CbcRsa15Encryption,
+                KeyManagementAlgorithmUri = XmlLegacyAlgorithmUris.Rsa15,
+            });
+
+        string encXml = Encoding.UTF8.GetString(encrypted);
+        int firstCv = encXml.IndexOf("<xenc:CipherValue>", StringComparison.Ordinal);
+        int secondCvStart = encXml.IndexOf("<xenc:CipherValue>", firstCv + 18, StringComparison.Ordinal) + 18;
+        int secondCvEnd = encXml.IndexOf("</xenc:CipherValue>", secondCvStart, StringComparison.Ordinal);
+        byte[] wireCipher = Convert.FromBase64String(encXml[secondCvStart..secondCvEnd]);
+        Assert.True(wireCipher.Length >= 48); // 16B IV + >= 2 ciphertext blocks
+
+        const string expectedCode = "CXML_SEC_DECRYPTION_FAILED";
+        const string expectedMessage = "XML cryptographic authentication failed.";
+
+        // Sweep all 256 byte values (0x00..0xFF) in the last byte of the penultimate block (bijectively sweeping
+        // decrypted padLen across 0x00..0xFF so 16 mutations pass ISO 10126 padding and hit post-decrypt XML checks,
+        // while IV[0] ^= 0xFF guarantees even the original penultimate byte produces invalid UTF-8/malformed XML).
+        int penultimateLastByteIdx = wireCipher.Length - 17;
+        for (int b = 0; b < 256; b++)
+        {
+            byte[] mutatedCipher = (byte[])wireCipher.Clone();
+            mutatedCipher[0] ^= 0xFF;
+            mutatedCipher[penultimateLastByteIdx] = (byte)b;
+
+            byte[] mutatedDoc = Encoding.UTF8.GetBytes(string.Concat(
+                encXml.AsSpan(0, secondCvStart),
+                Convert.ToBase64String(mutatedCipher),
+                encXml.AsSpan(secondCvEnd)));
+
+            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+                StxXmlEnc.Decrypt(mutatedDoc, encDataSel, validResolver, decOpts));
+            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, ex.FailureKind);
+            Assert.Equal(expectedCode, ex.FailureCode);
+            Assert.Equal(expectedMessage, ex.Message);
+            Assert.Null(ex.InnerException);
+        }
+
+        // Also craft validly padded unauthenticated AES-256-CBC ciphertexts carrying invalid UTF-8, NUL, DTD, malformed XML, and > MaxDepth
+        // and verify 100% identical FailureKind, FailureCode, and Message across key-not-found, RSA-1.5/OAEP unwrap failure, and CBC padding failure.
+        byte[][] craftedPostPadPayloads =
+        [
+            [0x3C, 0x41, 0x3E, 0xFF, 0xFE, 0x80, 0x3C, 0x2F, 0x41, 0x3E], // invalid UTF-8
+            "<Secret>nul\0byte</Secret>"u8.ToArray(),                      // NUL byte
+            "<!DOCTYPE evil><Secret/>"u8.ToArray(),                       // prohibited DTD
+            "<Secret><Unclosed></Secret>"u8.ToArray(),                    // malformed XML
+            "<a><b><c><d><e><f><g><h><i><j><k/></j></i></h></g></f></e></d></c></b></a>"u8.ToArray(), // > MaxDepth (10)
+            [0xEF, 0xBB, 0xBF, .. "<Secret/>"u8],                         // mid-document BOM
+            "<?xml version=\"1.0\"?><Secret/>"u8.ToArray(),               // mid-document XML declaration
+        ];
+
+        byte[] cek = RandomNumberGenerator.GetBytes(32);
+        byte[] wrappedRsa15 = recRsa.Encrypt(cek, RSAEncryptionPadding.Pkcs1);
+        foreach (byte[] badPlaintext in craftedPostPadPayloads)
+        {
+            byte[] cbcWire = XmlLegacyCbcEncryptionProvider.Aes256Only.Encrypt(badPlaintext, cek, XmlLegacyAlgorithmUris.Aes256Cbc);
+            byte[] forgedDoc = Encoding.UTF8.GetBytes(
+                "<Doc xmlns=\"urn:leg1252\">" +
+                "<xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\" Type=\"http://www.w3.org/2001/04/xmlenc#Element\">" +
+                $"<xenc:EncryptionMethod Algorithm=\"{XmlLegacyAlgorithmUris.Aes256Cbc}\"/>" +
+                "<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><xenc:EncryptedKey>" +
+                $"<xenc:EncryptionMethod Algorithm=\"{XmlLegacyAlgorithmUris.Rsa15}\"/>" +
+                "<ds:KeyInfo><ds:KeyName>leg-1252</ds:KeyName></ds:KeyInfo>" +
+                $"<xenc:CipherData><xenc:CipherValue>{Convert.ToBase64String(wrappedRsa15)}</xenc:CipherValue></xenc:CipherData>" +
+                "</xenc:EncryptedKey></ds:KeyInfo>" +
+                $"<xenc:CipherData><xenc:CipherValue>{Convert.ToBase64String(cbcWire)}</xenc:CipherValue></xenc:CipherData>" +
+                "</xenc:EncryptedData></Doc>");
+
+            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+                StxXmlEnc.Decrypt(forgedDoc, encDataSel, validResolver, decOpts));
+            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, ex.FailureKind);
+            Assert.Equal(expectedCode, ex.FailureCode);
+            Assert.Equal(expectedMessage, ex.Message);
+            Assert.Null(ex.InnerException);
+        }
+
+        // Compare directly against key-not-found, RSA-1.5 unwrap failure, RSA-OAEP-MGF1P unwrap failure, and direct CBC padding failure.
+        byte[] encryptedOaep10 = StxXmlEnc.Encrypt(
+            xml,
+            secretSel,
+            XmlEncryptionMode.Element,
+            XmlEncryptionRecipient.FromCertificate(recCert, "leg-1252"),
+            new XmlEncryptionOptions
+            {
+                Profile = XmlLegacyProfiles.CarequalityAes256CbcRsa15Encryption,
+                KeyManagementAlgorithmUri = XmlLegacyAlgorithmUris.RsaOaepMgf1p,
+            });
+
+        IXmlKeyMaterialResolver missingKeyResolver = new EmptyKeyResolver();
+        IXmlKeyMaterialResolver wrongKeyResolver = StaticKeyMaterialResolver.FromCertificate(wrongCert, "leg-1252");
+
+        XmlSecurityException[] referenceFailures =
+        [
+            Assert.Throws<XmlSecurityException>(() => StxXmlEnc.Decrypt(encrypted, encDataSel, missingKeyResolver, decOpts)),
+            Assert.Throws<XmlSecurityException>(() => StxXmlEnc.Decrypt(encrypted, encDataSel, wrongKeyResolver, decOpts)),
+            Assert.Throws<XmlSecurityException>(() => StxXmlEnc.Decrypt(encryptedOaep10, encDataSel, wrongKeyResolver, decOpts)),
+            Assert.Throws<XmlSecurityException>(() => XmlLegacyCbcEncryptionProvider.Aes256Only.Decrypt(new byte[16], cek, XmlLegacyAlgorithmUris.Aes256Cbc, new byte[16])),
+        ];
+
+        foreach (XmlSecurityException ex in referenceFailures)
+        {
+            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, ex.FailureKind);
+            Assert.Equal(expectedCode, ex.FailureCode);
+            Assert.Equal(expectedMessage, ex.Message);
+            Assert.Null(ex.InnerException);
+        }
+    }
+
+    private sealed class EmptyKeyResolver : IXmlKeyMaterialResolver
+    {
+        public bool TryResolveKey(XmlEncryptedKeyHint hint, string algorithmUri, out XmlResolvedKeyMaterial resolvedKey)
+        {
+            resolvedKey = default;
+            return false;
+        }
+    }
+
+    [Fact]
     public void Legacy_evicted_and_stage2_mirror_apis_carry_lifecycle_metadata()
     {
         string[] evictedProps =

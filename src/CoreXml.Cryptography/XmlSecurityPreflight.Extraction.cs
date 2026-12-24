@@ -88,6 +88,7 @@ internal ref struct PreflightExtractionState
     public int EncDataStart;
     public int EncDataEnd;
     public int EncDataDepth;
+    public int ResolvedEncDataDepth;
     public int EncDataKeyInfoDepth;
     public int EncKeyDepth;
     public int EncKeyCount;
@@ -182,6 +183,7 @@ internal ref struct PreflightExtractionState
         EncDataStart = -1;
         EncDataEnd = -1;
         EncDataDepth = -1;
+        ResolvedEncDataDepth = -1;
         EncDataKeyInfoDepth = -1;
         EncKeyDepth = -1;
         EncKeyMethodDepth = -1;
@@ -365,6 +367,7 @@ public static partial class XmlSecurityPreflight
             {
                 ex.EncDataStart = elemStart;
                 ex.EncDataDepth = depth;
+                ex.ResolvedEncDataDepth = depth;
                 ex.EncryptionMode = ParseEncryptionModeUtf8(hasTypeAttr, typeSpan, profile);
                 if (ex.EncryptionMode == XmlEncryptionMode.Content && depth == 1)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_ENC_TYPE_MISMATCH");
@@ -389,6 +392,7 @@ public static partial class XmlSecurityPreflight
 
             ex.EncDataStart = elemStart;
             ex.EncDataDepth = depth;
+            ex.ResolvedEncDataDepth = depth;
             ex.EncryptionMode = ParseEncryptionModeUtf8(hasTypeAttr, typeSpan, profile);
             if (ex.EncryptionMode != XmlEncryptionMode.Content)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_ENC_TYPE_MISMATCH");
@@ -1239,7 +1243,7 @@ public static partial class XmlSecurityPreflight
             case PreflightMode.EncryptionDecrypt:
                 if (ex.DeferredStructureFailureCode is not null)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, ex.DeferredStructureFailureCode);
-                if (ex.EncDataStart < 0 || ex.EncDataEnd <= ex.EncDataStart)
+                if (ex.EncDataStart < 0 || ex.EncDataEnd <= ex.EncDataStart || ex.ResolvedEncDataDepth <= 0)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "CXML_SEC_TARGET_NOT_FOUND");
                 if (!ex.HasContentAlg || !ex.HasKeyMgmtAlg || ex.EncKeyCount != 1 ||
                     ex.ContentCipherBytes is null || ex.WrappedKeyBytes is null)

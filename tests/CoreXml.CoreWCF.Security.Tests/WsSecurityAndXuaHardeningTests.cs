@@ -1218,6 +1218,71 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         Assert.Contains("hello-ste", Encoding.UTF8.GetString(validated.VerifiedBodyUtf8.Span), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(XuaVerificationMode.SingleVerify)]
+    [InlineData(XuaVerificationMode.DualVerify)]
+    public void Issue1260_XuaCommentOrProcessingInstructionInsideNameIdIssuerOrAudience_RejectedFailClosed(
+        XuaVerificationMode verificationMode)
+    {
+        var validator = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        {
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([_idpCert], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
+            ValidIssuers = [Issuer],
+            ValidAudiences = [Audience],
+            ReplayCache = new AlwaysAcceptReplayCache(),
+            TimeProvider = new FixedTimeProvider(FixedNow),
+            VerificationMode = verificationMode,
+        });
+
+        string nb = IsoUtc(FixedNow.AddMinutes(-5));
+        string noa = IsoUtc(FixedNow.AddMinutes(10));
+        string issued = IsoUtc(FixedNow.AddMinutes(-1));
+
+        foreach (string injection in new[] { "<!--evil-->", "<?pi evil?>" })
+        {
+            // 1. Inside <saml:NameID>
+            string nameIdAssertion =
+                $"<saml:Assertion xmlns:saml=\"{Saml2Ns}\" Version=\"2.0\" ID=\"_inj_nid\" IssueInstant=\"{issued}\">" +
+                $"<saml:Issuer>{Issuer}</saml:Issuer>" +
+                $"<saml:Subject><saml:NameID>dr.jane{injection}@hospital.invalid</saml:NameID>" +
+                "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"/></saml:Subject>" +
+                $"<saml:Conditions NotBefore=\"{nb}\" NotOnOrAfter=\"{noa}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>" +
+                "</saml:Assertion>";
+            byte[] signedNameIdSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(nameIdAssertion)));
+            XmlSecurityException nidEx = Assert.Throws<XmlSecurityException>(() => validator.Validate(signedNameIdSoap));
+            Assert.Equal(XmlSecurityFailureKind.InvalidInput, nidEx.FailureKind);
+            Assert.Equal("CXML_XUA_COMMENT_INJECTION", nidEx.FailureCode);
+
+            // 2. Inside <saml:Issuer>
+            string injectedIssuer = Issuer.Insert(12, injection);
+            string issuerAssertion =
+                $"<saml:Assertion xmlns:saml=\"{Saml2Ns}\" Version=\"2.0\" ID=\"_inj_iss\" IssueInstant=\"{issued}\">" +
+                $"<saml:Issuer>{injectedIssuer}</saml:Issuer>" +
+                "<saml:Subject><saml:NameID>dr.jane@hospital.invalid</saml:NameID>" +
+                "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"/></saml:Subject>" +
+                $"<saml:Conditions NotBefore=\"{nb}\" NotOnOrAfter=\"{noa}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>" +
+                "</saml:Assertion>";
+            byte[] signedIssuerSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(issuerAssertion)));
+            XmlSecurityException issEx = Assert.Throws<XmlSecurityException>(() => validator.Validate(signedIssuerSoap));
+            Assert.Equal(XmlSecurityFailureKind.InvalidInput, issEx.FailureKind);
+            Assert.Equal("CXML_XUA_COMMENT_INJECTION", issEx.FailureCode);
+
+            // 3. Inside <saml:Audience>
+            string injectedAudience = Audience.Insert(11, injection);
+            string audienceAssertion =
+                $"<saml:Assertion xmlns:saml=\"{Saml2Ns}\" Version=\"2.0\" ID=\"_inj_aud\" IssueInstant=\"{issued}\">" +
+                $"<saml:Issuer>{Issuer}</saml:Issuer>" +
+                "<saml:Subject><saml:NameID>dr.jane@hospital.invalid</saml:NameID>" +
+                "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"/></saml:Subject>" +
+                $"<saml:Conditions NotBefore=\"{nb}\" NotOnOrAfter=\"{noa}\"><saml:AudienceRestriction><saml:Audience>{injectedAudience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>" +
+                "</saml:Assertion>";
+            byte[] signedAudienceSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(audienceAssertion)));
+            XmlSecurityException audEx = Assert.Throws<XmlSecurityException>(() => validator.Validate(signedAudienceSoap));
+            Assert.Equal(XmlSecurityFailureKind.InvalidInput, audEx.FailureKind);
+            Assert.Equal("CXML_XUA_COMMENT_INJECTION", audEx.FailureCode);
+        }
+    }
+
     private sealed class RecordingSignerTrustPolicy(IEnumerable<X509Certificate2> trustedCerts, DateTimeOffset nowUtc) : IXmlSignerTrustPolicy
     {
         private readonly PinnedCertificateTrustPolicy _inner = new(trustedCerts, enforceValidityWindow: true, timeProvider: new FixedTimeProvider(nowUtc));
