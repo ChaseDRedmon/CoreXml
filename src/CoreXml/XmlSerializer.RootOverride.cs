@@ -311,7 +311,7 @@ public static partial class XmlSerializer
         {
             utf8Xml.CopyTo(fallbackRented);
             using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
-            using var reader = options.CreateReader(stream);
+            using var reader = options.CreateSerializerReader(stream);
             if (options.TypeInfoResolver is XmlSerializerContext ctx &&
                 Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx) &&
                 TryDeserializeWithContextFastPath(reader, returnType, rootOverride, options, ctx, out object? contextFastValue))
@@ -363,7 +363,7 @@ public static partial class XmlSerializer
         ValidateRootOverride(rootOverride, options, allowOmitRootElement: false);
         if (rootOverride.IsDefault) return Deserialize<T>(xml, options);
         using var text = new StringReader(xml);
-        using var reader = options.CreateReader(text);
+        using var reader = options.CreateSerializerReader(text);
         if (options.TypeInfoResolver is XmlSerializerContext ctx &&
             Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx) &&
             TryDeserializeWithContextFastPath(reader, typeof(T), rootOverride, options, ctx, out object? contextFastValue))

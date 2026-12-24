@@ -21,6 +21,9 @@ public sealed class ParserFailureKindTests
                 ParserErrorCode.DocumentLimit or
                 ParserErrorCode.EntityLimit or
                 ParserErrorCode.ValueChunkCapacity => XmlProcessingFailureKind.MaxSizeExceeded,
+                ParserErrorCode.AttributeCountLimit => XmlProcessingFailureKind.MaxAttributesExceeded,
+                ParserErrorCode.NameLengthLimit => XmlProcessingFailureKind.MaxNameLengthExceeded,
+                ParserErrorCode.NamespaceDeclarationLimit => XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded,
                 _ => XmlProcessingFailureKind.Unspecified,
             };
 
