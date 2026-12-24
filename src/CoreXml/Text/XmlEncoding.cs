@@ -632,10 +632,17 @@ public static class XmlEncoding
 
         if (TryExtractXmlDeclarationEncoding(declBuf[..declLen], out ReadOnlySpan<char> declared) &&
             !declared.Equals("utf-8", StringComparison.OrdinalIgnoreCase) &&
-            !declared.Equals("utf8", StringComparison.OrdinalIgnoreCase) &&
-            !declared.Equals("us-ascii", StringComparison.OrdinalIgnoreCase) &&
-            !declared.Equals("ascii", StringComparison.OrdinalIgnoreCase))
+            !declared.Equals("utf8", StringComparison.OrdinalIgnoreCase))
         {
+            if (declared.Equals("us-ascii", StringComparison.OrdinalIgnoreCase) ||
+                declared.Equals("ascii", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Ascii.IsValid(xmlBytes))
+                    throw new DecoderFallbackException("Invalid non-ASCII byte sequence in XML document declared as US-ASCII.");
+                string asciiDecoded = Encoding.ASCII.GetString(xmlBytes);
+                return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(asciiDecoded, "UTF-8", out _));
+            }
+
             string declaredName = declared.ToString();
             Encoding? enc = ResolveXmlEncoding(declaredName, encodingProvider);
             if (enc is null)

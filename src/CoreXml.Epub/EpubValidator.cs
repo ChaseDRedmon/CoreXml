@@ -161,7 +161,9 @@ public static class EpubValidator
             diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OCF_INVALID_MIMETYPE", ex.Message, EpubConstants.MimetypePath));
         }
 
-        // 2. Validate OPF 3.x package document, manifest, fallbacks, spine.
+        // 2. Validate OPF 3.x package document, manifest, fallbacks, spine, and container/OPF stylesheet PIs.
+        ValidateEntryXmlStylesheetInstructions(package, EpubConstants.ContainerPath, opts.LinkPolicy, diagnostics);
+        ValidateEntryXmlStylesheetInstructions(package, package.RootfilePath, opts.LinkPolicy, diagnostics);
         (Dictionary<string, EpubManifestItem> manifestById, EpubManifestItem? navItem) =
             ValidateOpf(package, opts, diagnostics);
 
@@ -173,7 +175,7 @@ public static class EpubValidator
         ValidateMediaOverlays(package, manifestById, opts, diagnostics);
 
         // 5. Validate META-INF/encryption.xml (fail-closed legacy DRM & forbidden target protection).
-        ValidateEncryptionXml(package, manifestById, diagnostics);
+        ValidateEncryptionXml(package, manifestById, opts.LinkPolicy, diagnostics);
 
         return (diagnostics, manifestById, hasValidNavToc, hasNavTitle);
     }
@@ -492,6 +494,7 @@ public static class EpubValidator
 
         using (doc)
         {
+            ValidateXmlStylesheetInstructions(doc, navItem.ResolvedPath, package, opts.LinkPolicy, diagnostics);
             XmlElementView root = doc.RootElement;
             if (!root.LocalNameEquals("html"u8) || !root.NamespaceUriEquals(EpubConstants.XhtmlNamespace))
             {
@@ -598,6 +601,7 @@ public static class EpubValidator
 
             using (doc)
             {
+                ValidateXmlStylesheetInstructions(doc, item.ResolvedPath, package, opts.LinkPolicy, diagnostics);
                 XmlElementView root = doc.RootElement;
                 if (!root.LocalNameEquals("smil"u8) || !root.NamespaceUriEquals(EpubConstants.SmilNamespace))
                 {
@@ -664,6 +668,7 @@ public static class EpubValidator
     private static void ValidateEncryptionXml(
         EpubPackage package,
         Dictionary<string, EpubManifestItem> manifestById,
+        AllowlistedLinkResolverPolicy? linkPolicy,
         List<EpubDiagnostic> diagnostics)
     {
         if (!package.EntryExists(EpubConstants.EncryptionPath))
@@ -682,6 +687,7 @@ public static class EpubValidator
 
         using (doc)
         {
+            ValidateXmlStylesheetInstructions(doc, EpubConstants.EncryptionPath, package, linkPolicy, diagnostics);
             XmlElementView root = doc.RootElement;
             if (!root.LocalNameEquals("encryption"u8) || !root.NamespaceUriEquals(EpubConstants.ContainerNamespace))
             {
@@ -886,6 +892,7 @@ public static class EpubValidator
 
         using (doc!)
         {
+            ValidateXmlStylesheetInstructions(doc!, EpubConstants.SignaturesPath, package, opts.LinkPolicy, diagnostics);
             XmlSignatureProfile profile = opts.SignatureProfile ?? DefaultSignatureProfile;
             int sigCount = 0;
             int verifiedCount = 0;
@@ -939,6 +946,7 @@ public static class EpubValidator
 
         using (doc!)
         {
+            ValidateXmlStylesheetInstructions(doc!, EpubConstants.SignaturesPath, package, opts.LinkPolicy, diagnostics);
             XmlSignatureProfile profile = opts.SignatureProfile ?? DefaultSignatureProfile;
             int sigCount = 0;
             int verifiedCount = 0;
@@ -1378,6 +1386,7 @@ public static class EpubValidator
                 {
                     SanitizeSvgBytes(sanitizer, svgBytes, item.ResolvedPath, sanitizedSvgs, diagnostics);
                 }
+                ValidateEntryXmlStylesheetInstructions(package, item.ResolvedPath, opts.LinkPolicy, diagnostics);
             }
             else if (string.Equals(item.MediaType, "application/mathml+xml", StringComparison.OrdinalIgnoreCase))
             {
@@ -1385,6 +1394,7 @@ public static class EpubValidator
                 try
                 {
                     using XmlDocument mathDoc = package.ReadXmlDocument(item.ResolvedPath);
+                    ValidateXmlStylesheetInstructions(mathDoc, item.ResolvedPath, package, opts.LinkPolicy, diagnostics);
                 }
                 catch (EpubException ex)
                 {
@@ -1407,6 +1417,8 @@ public static class EpubValidator
 
                 using (doc)
                 {
+                    if (!item.HasProperty("nav"))
+                        ValidateXmlStylesheetInstructions(doc, item.ResolvedPath, package, opts.LinkPolicy, diagnostics);
                     int inlineSvgIndex = 0;
                     foreach (XmlElementView el in doc.RootElement.EnumerateDescendants(includeSelf: true))
                     {
@@ -1504,6 +1516,258 @@ public static class EpubValidator
                 $"SVG sanitization rejected '{key}' ({ex.FailureKind}): {ex.Message}",
                 key));
         }
+    }
+
+    private static void ValidateEntryXmlStylesheetInstructions(
+        EpubPackage package,
+        string entryPath,
+        AllowlistedLinkResolverPolicy? linkPolicy,
+        List<EpubDiagnostic> diagnostics)
+    {
+        if (string.IsNullOrEmpty(entryPath) || !package.EntryExists(entryPath))
+            return;
+
+        try
+        {
+            using XmlDocument doc = package.ReadXmlDocument(entryPath);
+            ValidateXmlStylesheetInstructions(doc, entryPath, package, linkPolicy, diagnostics);
+        }
+        catch (EpubException)
+        {
+            // Malformed XML is reported by the dedicated document parser.
+        }
+    }
+
+    private static void ValidateXmlStylesheetInstructions(
+        XmlDocument doc,
+        string sourcePath,
+        EpubPackage package,
+        AllowlistedLinkResolverPolicy? linkPolicy,
+        List<EpubDiagnostic> diagnostics)
+    {
+        string baseDir = EpubPathGuard.GetDirectory(sourcePath);
+        foreach (XmlNodeView node in doc.EnumerateDocumentNodes())
+        {
+            if (node.Kind == XmlDomNodeKind.ProcessingInstruction)
+                InspectStylesheetPiNode(node, baseDir, sourcePath, package, linkPolicy, diagnostics);
+        }
+
+        foreach (XmlElementView el in doc.RootElement.EnumerateDescendants(includeSelf: true))
+        {
+            foreach (XmlNodeView child in el.EnumerateNodes())
+            {
+                if (child.Kind == XmlDomNodeKind.ProcessingInstruction)
+                    InspectStylesheetPiNode(child, baseDir, sourcePath, package, linkPolicy, diagnostics);
+            }
+        }
+    }
+
+    private static void InspectStylesheetPiNode(
+        XmlNodeView node,
+        string baseDir,
+        string sourcePath,
+        EpubPackage package,
+        AllowlistedLinkResolverPolicy? linkPolicy,
+        List<EpubDiagnostic> diagnostics)
+    {
+        if (!string.Equals(node.Target, "xml-stylesheet", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (!TryParseStylesheetPiPseudoAttributes(node.Value, out string? typeAttr, out string? hrefAttr) ||
+            string.IsNullOrWhiteSpace(hrefAttr))
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_PROHIBITED_XML_STYLESHEET",
+                "Malformed or incomplete '<?xml-stylesheet?>' processing instruction is rejected fail-closed.",
+                sourcePath));
+            return;
+        }
+
+        bool isProhibitedType = false;
+        if (typeAttr is not null)
+        {
+            ReadOnlySpan<char> media = typeAttr.AsSpan().Trim();
+            int semi = media.IndexOf(';');
+            if (semi >= 0)
+                media = media[..semi].Trim();
+            if (!media.Equals("text/css", StringComparison.OrdinalIgnoreCase))
+                isProhibitedType = true;
+        }
+        else
+        {
+            ReadOnlySpan<char> pathOnly = hrefAttr.AsSpan().Trim();
+            int qIdx = pathOnly.IndexOfAny('?', '#');
+            if (qIdx >= 0)
+                pathOnly = pathOnly[..qIdx];
+            if (pathOnly.EndsWith(".xsl", StringComparison.OrdinalIgnoreCase) ||
+                pathOnly.EndsWith(".xslt", StringComparison.OrdinalIgnoreCase) ||
+                pathOnly.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
+                pathOnly.EndsWith("+xml", StringComparison.OrdinalIgnoreCase))
+            {
+                isProhibitedType = true;
+            }
+        }
+
+        if (isProhibitedType)
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_PROHIBITED_XML_STYLESHEET",
+                $"Prohibited non-CSS '<?xml-stylesheet?>' processing instruction (type='{typeAttr ?? string.Empty}', href='{hrefAttr}') is rejected fail-closed.",
+                sourcePath));
+        }
+
+        ValidateReferenceLink("xml-stylesheet href", hrefAttr, baseDir, allowFragmentOnly: false, package, linkPolicy, sourcePath, diagnostics);
+    }
+
+    private static bool TryParseStylesheetPiPseudoAttributes(string data, out string? typeValue, out string? hrefValue)
+    {
+        typeValue = null;
+        hrefValue = null;
+        ReadOnlySpan<char> span = data.AsSpan();
+        int i = 0;
+        int seenMask = 0;
+        bool first = true;
+
+        while (i < span.Length)
+        {
+            int wsStart = i;
+            while (i < span.Length && span[i] is ' ' or '\t' or '\r' or '\n')
+                i++;
+            if (i >= span.Length)
+                break;
+            if (!first && i == wsStart)
+                return false;
+            first = false;
+
+            int nameStart = i;
+            while (i < span.Length && span[i] is >= 'a' and <= 'z')
+                i++;
+            ReadOnlySpan<char> name = span[nameStart..i];
+            int attrBit = name switch
+            {
+                "href" => 1,
+                "type" => 2,
+                "title" => 4,
+                "media" => 8,
+                "charset" => 16,
+                "alternate" => 32,
+                _ => 0,
+            };
+            if (attrBit == 0 || (seenMask & attrBit) != 0)
+                return false;
+            seenMask |= attrBit;
+
+            while (i < span.Length && span[i] is ' ' or '\t' or '\r' or '\n')
+                i++;
+            if (i >= span.Length || span[i] != '=')
+                return false;
+            i++;
+
+            while (i < span.Length && span[i] is ' ' or '\t' or '\r' or '\n')
+                i++;
+            if (i >= span.Length || span[i] is not ('"' or '\''))
+                return false;
+
+            char quote = span[i++];
+            int valStart = i;
+            int closeRel = span[valStart..].IndexOf(quote);
+            if (closeRel < 0)
+                return false;
+
+            ReadOnlySpan<char> rawVal = span.Slice(valStart, closeRel);
+            i = valStart + closeRel + 1;
+
+            if (!TryUnescapePseudoAttributeValue(rawVal, out string unescaped))
+                return false;
+
+            if (attrBit == 1)
+                hrefValue = unescaped;
+            else if (attrBit == 2)
+                typeValue = unescaped;
+        }
+
+        return (seenMask & 1) != 0;
+    }
+
+    private static bool TryUnescapePseudoAttributeValue(ReadOnlySpan<char> raw, out string value)
+    {
+        value = string.Empty;
+        if (raw.IndexOf('<') >= 0)
+            return false;
+
+        if (raw.IndexOf('&') < 0)
+        {
+            value = raw.ToString();
+            return true;
+        }
+
+        var sb = new System.Text.StringBuilder(raw.Length);
+        int i = 0;
+        while (i < raw.Length)
+        {
+            char c = raw[i++];
+            if (c != '&')
+            {
+                sb.Append(c);
+                continue;
+            }
+
+            int semiRel = raw[i..].IndexOf(';');
+            if (semiRel <= 0)
+                return false;
+
+            ReadOnlySpan<char> entity = raw.Slice(i, semiRel);
+            i += semiRel + 1;
+
+            if (entity[0] == '#')
+            {
+                uint codePoint;
+                if (entity.Length >= 2 && entity[1] == 'x')
+                {
+                    if (entity.Length == 2 || !uint.TryParse(entity[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out codePoint))
+                        return false;
+                }
+                else
+                {
+                    if (entity.Length == 1 || !uint.TryParse(entity[1..], NumberStyles.None, CultureInfo.InvariantCulture, out codePoint))
+                        return false;
+                }
+
+                bool validXmlChar = codePoint is 0x9 or 0xA or 0xD
+                    || (codePoint >= 0x20 && codePoint <= 0xD7FF)
+                    || (codePoint >= 0xE000 && codePoint <= 0xFFFD)
+                    || (codePoint >= 0x10000 && codePoint <= 0x10FFFF);
+                if (!validXmlChar || !System.Text.Rune.TryCreate(codePoint, out System.Text.Rune rune))
+                    return false;
+                if (rune.IsBmp)
+                {
+                    sb.Append((char)rune.Value);
+                }
+                else
+                {
+                    int offset = rune.Value - 0x10000;
+                    sb.Append((char)(0xD800 + (offset >> 10)));
+                    sb.Append((char)(0xDC00 + (offset & 0x3FF)));
+                }
+            }
+            else if (entity is "amp")
+                sb.Append('&');
+            else if (entity is "lt")
+                sb.Append('<');
+            else if (entity is "gt")
+                sb.Append('>');
+            else if (entity is "quot")
+                sb.Append('"');
+            else if (entity is "apos")
+                sb.Append('\'');
+            else
+                return false;
+        }
+
+        value = sb.ToString();
+        return true;
     }
 
     private static void ValidateReferenceLink(

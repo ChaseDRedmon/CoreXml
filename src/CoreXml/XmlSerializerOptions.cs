@@ -850,7 +850,8 @@ public sealed class XmlSerializerOptions
             contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
             eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
             allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
-            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits);
+            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits,
+            maxAttributes: 256, maxNameLength: 4096);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
     }
 
@@ -879,7 +880,8 @@ public sealed class XmlSerializerOptions
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             xml11: IsXml11,
-            contentModelDepthLimit: CandidateContentModelDepthLimit, fourthEdition: FourthEdition);
+            contentModelDepthLimit: CandidateContentModelDepthLimit, fourthEdition: FourthEdition,
+            maxAttributes: 256, maxNameLength: 4096);
         return new DepthLimitedXmlReader(candidate, this);
     }
 
@@ -900,7 +902,8 @@ public sealed class XmlSerializerOptions
             eventObservation: eventObservation, fourthEdition: FourthEdition,
             strictUtf8Utf16: true, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
             allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
-            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits);
+            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits,
+            maxAttributes: 256, maxNameLength: 4096);
 
     // Finite synchronous candidate transport; owned-output selection lives in XmlSerializer.
     internal CoreXmlWriter CreateCandidateWriter(Stream output)

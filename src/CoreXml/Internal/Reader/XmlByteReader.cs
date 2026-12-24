@@ -24,6 +24,8 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private const string XmlNsUri = "http://www.w3.org/2000/xmlns/";
     private const string XmlNamespaceUri = "http://www.w3.org/XML/1998/namespace";
+    private const int MaxOrdinaryAttributes = 256;
+    private const int MaxNameBytes = 4096;
 
     private CoreXmlNodeType _nodeType;
     private CoreXmlReadState _readState;
@@ -694,6 +696,8 @@ internal sealed class XmlByteReader : CoreXmlReader
         while (pos < _length && IsNameByte(_bytes[pos])) pos++;
         ReadOnlySpan<byte> nameSpan = _bytes.AsSpan(nameStart, pos - nameStart);
         _pos = pos;
+        if (nameSpan.Length > MaxNameBytes)
+            ThrowHelper.ThrowParserFailure(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", Location);
         if (!XmlNameCharacters.TryValidateUtf8QName(nameSpan, _fourthEdition, out int nameColon))
             RequireFallback("Invalid XML name.");
         string fullName = _nameTable.AddUtf8(nameSpan);
@@ -763,6 +767,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         bool selfClosing = false;
         bool firstAttr = true;
         int prefixedNonXmlnsCount = 0;
+        int ordinaryAttrCount = 0;
 
         while (true)
         {
@@ -806,8 +811,12 @@ internal sealed class XmlByteReader : CoreXmlReader
             {
                 while (_pos < _length && IsNameByte(_bytes[_pos])) _pos++;
                 attrNameSpan = _bytes.AsSpan(anStart, _pos - anStart);
+                if (attrNameSpan.Length > MaxNameBytes)
+                    ThrowHelper.ThrowParserFailure(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", Location);
                 ValidateAttributeNameFallback(attrNameSpan, out attrColonIndex);
             }
+            if (attrNameSpan.Length > MaxNameBytes)
+                ThrowHelper.ThrowParserFailure(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", Location);
             bool attrHasColon = attrColonIndex >= 0;
             int attrLocalUtf8Start = attrHasColon ? anStart + attrColonIndex + 1 : anStart;
             int attrLocalUtf8Len = attrNameSpan.Length - (attrHasColon ? attrColonIndex + 1 : 0);
@@ -890,11 +899,16 @@ internal sealed class XmlByteReader : CoreXmlReader
                     RequireFallback("Invalid namespace declaration: the xmlns namespace is reserved for the 'xmlns' prefix.");
                 if (nsName.Length > 0 && value.Length == 0)
                     RequireFallback("Invalid namespace declaration: prefix unbinding is not allowed in XML 1.0.");
-                (_declarations ??= new List<(string, string)>(2)).Add((nsName, value));
+                var decls = _declarations ??= new List<(string, string)>(2);
+                if (_namespaces.ExplicitDeclarationCount + decls.Count >= ReaderNamespaceContext.DefaultMaxActiveBindings)
+                    ThrowHelper.ThrowParserFailure(ParserErrorCode.NamespaceDeclarationLimit, "XML namespace declaration quota exceeded.", Location);
+                decls.Add((nsName, value));
                 rawAttrs.Add(new RawAttribute(attrFullName, valStart, valLen, value, needsUnescape, isAscii, IsXmlns: true, (char)quote, anStart, attrLocalUtf8Start, attrLocalUtf8Len));
             }
             else
             {
+                if (++ordinaryAttrCount > MaxOrdinaryAttributes)
+                    ThrowHelper.ThrowParserFailure(ParserErrorCode.AttributeCountLimit, "Attribute quota exceeded.", Location);
                 if (attrHasColon) prefixedNonXmlnsCount++;
                 rawAttrs.Add(new RawAttribute(attrFullName, valStart, valLen, valLen == 0 ? string.Empty : null, needsUnescape, isAscii, IsXmlns: false, (char)quote, anStart, attrLocalUtf8Start, attrLocalUtf8Len));
             }
@@ -1038,6 +1052,8 @@ internal sealed class XmlByteReader : CoreXmlReader
         while (pos < _length && IsNameByte(_bytes[pos])) pos++;
         ReadOnlySpan<byte> nameSpan = _bytes.AsSpan(nameStart, pos - nameStart);
         _pos = pos;
+        if (nameSpan.Length > MaxNameBytes)
+            ThrowHelper.ThrowParserFailure(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", Location);
 
         if (_elementStack.Count > 0 && FastXmlReader.IsName(nameSpan, _elementStack.Peek().FullName))
         {
@@ -1086,6 +1102,8 @@ internal sealed class XmlByteReader : CoreXmlReader
         _pos = gt + 2;
         int ws = FirstWhitespace(content);
         string target = ws >= 0 ? content[..ws] : content;
+        if (Encoding.UTF8.GetByteCount(target) > MaxNameBytes)
+            ThrowHelper.ThrowParserFailure(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", Location);
         if (target.Length == 0 || target.Contains(':', StringComparison.Ordinal) || !XmlNameCharacters.IsNCName(target, _fourthEdition))
             RequireFallback("Invalid processing instruction target.");
 

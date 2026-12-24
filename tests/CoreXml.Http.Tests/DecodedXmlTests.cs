@@ -113,6 +113,16 @@ public sealed class DecodedXmlTests
     }
 
     [Theory]
+    [InlineData("utf-16le")]
+    [InlineData("utf-16be")]
+    public async Task Explicit_endian_utf16_transport_charset_rejects_conflicting_utf8_bom(string charset)
+    {
+        byte[] utf8WithBom = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(Order("Alice"))];
+        using var content = Content(new FragmentedStream(utf8WithBom, 2), charset);
+        await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
+    }
+
+    [Theory]
     [InlineData("utf-16", true)]
     [InlineData("utf-16le", false)]
     [InlineData("utf-16be", false)]

@@ -141,18 +141,48 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         string? startInfo = null;
         string? typeParam = null;
 
-        int pos = semi >= 0 ? semi + 1 : span.Length;
+        if (semi >= 0)
+        {
+            ParseMediaTypeParameters(span[(semi + 1)..], (key, val) =>
+            {
+                if (string.Equals(key, "boundary", StringComparison.OrdinalIgnoreCase)) boundary = val;
+                else if (string.Equals(key, "start", StringComparison.OrdinalIgnoreCase)) start = val;
+                else if (string.Equals(key, "start-info", StringComparison.OrdinalIgnoreCase)) startInfo = val;
+                else if (string.Equals(key, "type", StringComparison.OrdinalIgnoreCase)) typeParam = val;
+            });
+        }
+
+        if (!XmlMultipartReader.IsValidBoundary(boundary))
+            throw new XmlProcessingException("MTOM Content-Type header requires a valid 'boundary' parameter.");
+
+        if (typeParam is not null && !string.Equals(typeParam, XmlXopConstants.XopMediaType, StringComparison.OrdinalIgnoreCase))
+            throw new XmlProcessingException($"MTOM Content-Type 'type' parameter must be '{XmlXopConstants.XopMediaType}'; found '{typeParam}'.");
+
+        string? normalizedStart = start is not null ? XmlXopCid.NormalizeHeaderContentId(start) : null;
+        return new ParsedContentType(boundary, normalizedStart, startInfo);
+    }
+
+    private static void ParseMediaTypeParameters(ReadOnlySpan<char> span, Action<string, string> onParameter)
+    {
+        int pos = 0;
         while (pos < span.Length)
         {
             while (pos < span.Length && (char.IsWhiteSpace(span[pos]) || span[pos] == ';')) pos++;
             if (pos >= span.Length) break;
 
+            int nextSemi = span[pos..].IndexOf(';');
             int eq = span[pos..].IndexOf('=');
-            if (eq < 0) break;
-            ReadOnlySpan<char> key = span.Slice(pos, eq).Trim();
+            if (eq <= 0 || (nextSemi >= 0 && nextSemi < eq))
+                throw new XmlProcessingException("Malformed parameter in MTOM Content-Type header.");
+
+            string key = span.Slice(pos, eq).Trim().ToString();
+            if (key.Length == 0)
+                throw new XmlProcessingException("Empty parameter name in MTOM Content-Type header.");
+
             pos += eq + 1;
             while (pos < span.Length && char.IsWhiteSpace(span[pos])) pos++;
-            if (pos >= span.Length) break;
+            if (pos >= span.Length || span[pos] == ';')
+                throw new XmlProcessingException($"Empty value for parameter '{key}' in MTOM Content-Type header.");
 
             string val;
             if (span[pos] == '"')
@@ -179,30 +209,23 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 }
                 if (!closed)
                     throw new XmlProcessingException("Unterminated quoted parameter in MTOM Content-Type header.");
+                while (pos < span.Length && char.IsWhiteSpace(span[pos])) pos++;
+                if (pos < span.Length && span[pos] != ';')
+                    throw new XmlProcessingException("Unexpected trailing characters after quoted parameter in MTOM Content-Type header.");
                 val = sb.ToString();
             }
             else
             {
-                int nextSemi = span[pos..].IndexOf(';');
-                ReadOnlySpan<char> rawVal = nextSemi >= 0 ? span.Slice(pos, nextSemi) : span[pos..];
+                int valSemi = span[pos..].IndexOf(';');
+                ReadOnlySpan<char> rawVal = valSemi >= 0 ? span.Slice(pos, valSemi) : span[pos..];
                 val = rawVal.Trim().ToString();
-                pos += nextSemi >= 0 ? nextSemi + 1 : span.Length - pos;
+                if (val.Length == 0)
+                    throw new XmlProcessingException($"Empty value for parameter '{key}' in MTOM Content-Type header.");
+                pos += valSemi >= 0 ? valSemi + 1 : span.Length - pos;
             }
 
-            if (key.Equals("boundary", StringComparison.OrdinalIgnoreCase)) boundary = val;
-            else if (key.Equals("start", StringComparison.OrdinalIgnoreCase)) start = val;
-            else if (key.Equals("start-info", StringComparison.OrdinalIgnoreCase)) startInfo = val;
-            else if (key.Equals("type", StringComparison.OrdinalIgnoreCase)) typeParam = val;
+            onParameter(key, val);
         }
-
-        if (!XmlMultipartReader.IsValidBoundary(boundary))
-            throw new XmlProcessingException("MTOM Content-Type header requires a valid 'boundary' parameter.");
-
-        if (typeParam is not null && !string.Equals(typeParam, XmlXopConstants.XopMediaType, StringComparison.OrdinalIgnoreCase))
-            throw new XmlProcessingException($"MTOM Content-Type 'type' parameter must be '{XmlXopConstants.XopMediaType}'; found '{typeParam}'.");
-
-        string? normalizedStart = start is not null ? XmlXopCid.NormalizeHeaderContentId(start) : null;
-        return new ParsedContentType(boundary, normalizedStart, startInfo);
     }
 
     private static XmlMultipartReaderOptions CreateMultipartOptions(XmlXopLimits limits)
@@ -244,6 +267,46 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         return new PartHeaders(contentId, transferEncoding);
     }
 
+    private static void ValidateRootPartContentType(string? contentType) =>
+        ValidateRootPartContentTypeCore(contentType, allowNestedTypeParam: true);
+
+    private static void ValidateRootPartContentTypeCore(string? contentType, bool allowNestedTypeParam)
+    {
+        if (string.IsNullOrWhiteSpace(contentType))
+            return;
+
+        ReadOnlySpan<char> span = contentType.AsSpan().Trim();
+        int semi = span.IndexOf(';');
+        ReadOnlySpan<char> mediaType = (semi >= 0 ? span[..semi] : span).Trim();
+        bool isXopMedia = allowNestedTypeParam && mediaType.Equals(XmlXopConstants.XopMediaType, StringComparison.OrdinalIgnoreCase);
+        bool isXmlMediaType = isXopMedia
+            || mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase)
+            || mediaType.Equals("text/xml", StringComparison.OrdinalIgnoreCase)
+            || mediaType.Equals("application/soap+xml", StringComparison.OrdinalIgnoreCase)
+            || mediaType.EndsWith("+xml", StringComparison.OrdinalIgnoreCase);
+
+        if (!isXmlMediaType)
+            throw new XmlProcessingException($"MTOM root XOP part has incompatible non-XML Content-Type '{mediaType.ToString()}'.");
+
+        if (semi < 0)
+            return;
+
+        ParseMediaTypeParameters(span[(semi + 1)..], (key, val) =>
+        {
+            if (string.Equals(key, "charset", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(val, "utf-8", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(val, "utf8", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new XmlProcessingException($"MTOM root XOP part declares unsupported non-UTF-8 charset '{val}'.");
+            }
+
+            if (isXopMedia && string.Equals(key, "type", StringComparison.OrdinalIgnoreCase))
+            {
+                ValidateRootPartContentTypeCore(val, allowNestedTypeParam: false);
+            }
+        });
+    }
+
     private static XmlMtomPackageReader ParseParts(Stream input, ParsedContentType ct, XmlXopLimits limits)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
@@ -253,15 +316,24 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
             byte[]? rootXml = null;
             string? rootCid = null;
+            var seenContentIds = new HashSet<string>(StringComparer.Ordinal);
             long totalAttachmentBytes = 0;
 
             XmlMultipartSection? section;
             while ((section = multipart.ReadNextSection()) is not null)
             {
                 PartHeaders headers = ExtractMtomPartHeaders(section);
+                if (headers.ContentId is not null && !seenContentIds.Add(headers.ContentId))
+                    throw new XmlProcessingException($"Duplicate MTOM MIME part Content-ID '<{headers.ContentId}>'.");
 
                 bool isRootPart = rootXml is null &&
                     (ct.StartContentId is null || string.Equals(headers.ContentId, ct.StartContentId, StringComparison.Ordinal));
+                if (isRootPart)
+                {
+                    ValidateRootPartContentType(section.ContentType);
+                    if (headers.ContentId is null && ct.StartContentId is not null && !seenContentIds.Add(ct.StartContentId))
+                        throw new XmlProcessingException($"Duplicate MTOM MIME part Content-ID '<{ct.StartContentId}>'.");
+                }
 
                 PartAccumulator acc = isRootPart
                     ? PartAccumulator.ForRoot(limits.MaxRootXmlBytes)
@@ -361,15 +433,24 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
             byte[]? rootXml = null;
             string? rootCid = null;
+            var seenContentIds = new HashSet<string>(StringComparer.Ordinal);
             long totalAttachmentBytes = 0;
 
             XmlMultipartSection? section;
             while ((section = await multipart.ReadNextSectionAsync(cancellationToken).ConfigureAwait(false)) is not null)
             {
                 PartHeaders headers = ExtractMtomPartHeaders(section);
+                if (headers.ContentId is not null && !seenContentIds.Add(headers.ContentId))
+                    throw new XmlProcessingException($"Duplicate MTOM MIME part Content-ID '<{headers.ContentId}>'.");
 
                 bool isRootPart = rootXml is null &&
                     (ct.StartContentId is null || string.Equals(headers.ContentId, ct.StartContentId, StringComparison.Ordinal));
+                if (isRootPart)
+                {
+                    ValidateRootPartContentType(section.ContentType);
+                    if (headers.ContentId is null && ct.StartContentId is not null && !seenContentIds.Add(ct.StartContentId))
+                        throw new XmlProcessingException($"Duplicate MTOM MIME part Content-ID '<{ct.StartContentId}>'.");
+                }
 
                 PartAccumulator acc = isRootPart
                     ? PartAccumulator.ForRoot(limits.MaxRootXmlBytes)

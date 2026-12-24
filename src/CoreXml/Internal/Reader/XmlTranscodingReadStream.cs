@@ -190,6 +190,11 @@ internal sealed class XmlTranscodingReadStream : Stream
         if (Utf8XmlPrimitives.UnsupportedByteSignature(bytes)) throw new XmlProcessingException("Unsupported XML byte signature/order.");
         if (bytes.StartsWith("\uFEFF"u8))
         {
+            if (_explicitEndian)
+            {
+                string label = _encoding.CodePage == 1200 ? "utf-16le" : "utf-16be";
+                throw new XmlProcessingException($"UTF-8 BOM conflicts with Content-Type charset '{label}'.");
+            }
             _encoding = s_utf8;
             return 3;
         }

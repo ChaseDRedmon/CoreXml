@@ -725,7 +725,7 @@ CoreXml.Utf8XmlNamespaceResolver.TryAddExpandedAttribute(System.ReadOnlySpan<byt
 CoreXml.Utf8XmlNamespaceResolver.TryDeclare(System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<byte> localNameUtf8, System.ReadOnlySpan<byte> valueUtf8) -> bool
 CoreXml.Utf8XmlNamespaceResolver.TryLookupNamespace(System.ReadOnlySpan<byte> prefixUtf8, bool isAttribute, out System.ReadOnlySpan<byte> namespaceUriUtf8) -> bool
 CoreXml.Utf8XmlNamespaceResolver.TryLookupPrefix(System.ReadOnlySpan<byte> namespaceUriUtf8, out System.ReadOnlySpan<byte> prefixUtf8) -> bool
-CoreXml.Utf8XmlNamespaceResolver.Utf8XmlNamespaceResolver(int maxBindings = 2147483647) -> void
+CoreXml.Utf8XmlNamespaceResolver.Utf8XmlNamespaceResolver(int maxBindings = 65536) -> void
 static CoreXml.Utf8XmlNamespaceResolver.IsNamespaceDeclaration(System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<byte> localNameUtf8, out System.ReadOnlySpan<byte> declaredPrefixUtf8) -> bool
 static CoreXml.Utf8XmlNamespaceResolver.XmlNamespaceUtf8.get -> System.ReadOnlySpan<byte>
 static CoreXml.Utf8XmlNamespaceResolver.XmlPrefixUtf8.get -> System.ReadOnlySpan<byte>
