@@ -22,6 +22,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     private bool _eof;
     private bool _limitReached;
     private bool _disposed;
+    private bool _advancedSinceLastFill = true;
     private long _bytesRead;
 
     /// <summary>
@@ -187,11 +188,15 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
 
         _offset += consumed;
         _count -= consumed;
+        if (consumed > 0)
+            _advancedSinceLastFill = true;
     }
 
     /// <summary>
     /// Compacts unread bytes, doubles the buffer up to <see cref="MaxBufferBytes"/> if full,
-    /// and performs a single <see cref="Stream.Read(byte[], int, int)"/> call into the free tail.
+    /// and reads from the underlying stream into the free tail (performing a single
+    /// <see cref="Stream.Read(byte[], int, int)"/> call unless coalescing reads during
+    /// incomplete-token retry backoff).
     /// </summary>
     /// <returns>
     /// <see langword="true"/> if at least one byte was read from the stream;
@@ -207,7 +212,8 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     /// </summary>
     /// <param name="minBytes">
     /// Target minimum unread byte count before returning. <c>0</c> performs a single
-    /// <see cref="Stream.Read(byte[], int, int)"/> call; <see cref="int.MaxValue"/> fills all free space.
+    /// <see cref="Stream.Read(byte[], int, int)"/> call (unless coalescing reads during
+    /// incomplete-token retry backoff); <see cref="int.MaxValue"/> fills all free space.
     /// </param>
     /// <returns>
     /// <see langword="true"/> if at least one byte was read from the stream;
@@ -261,7 +267,17 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
         }
 
         _limitReached = false;
-        int target = Math.Min(minBytes, capacity);
+        int initialCount = _count;
+        int minRequired = Math.Min(minBytes, capacity);
+        bool useBackoff = !_advancedSinceLastFill && initialCount >= Internal.XmlStreamingRetryState.MinBackoffBytes;
+        _advancedSinceLastFill = false;
+
+        Internal.XmlIncompleteWaitKind waitKind = useBackoff
+            ? Internal.XmlStreamingRetryGuard.ClassifyIncompleteToken(buf.AsSpan(0, initialCount))
+            : Internal.XmlIncompleteWaitKind.None;
+        int target = useBackoff
+            ? (int)Math.Min(capacity, Math.Max((long)minRequired, (long)initialCount * 2L))
+            : minRequired;
         int totalRead = 0;
         while (_count < capacity)
         {
@@ -272,10 +288,13 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
                 break;
             }
 
+            int prevCount = _count;
             _count += read;
             _bytesRead += read;
             totalRead += read;
             if (_count >= target)
+                break;
+            if (useBackoff && _count >= minRequired && Internal.XmlStreamingRetryGuard.HasClosingDelimiter(buf.AsSpan(0, _count), prevCount, waitKind))
                 break;
         }
 

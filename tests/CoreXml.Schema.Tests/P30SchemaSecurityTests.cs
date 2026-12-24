@@ -1158,6 +1158,86 @@ public sealed class P30SchemaSecurityTests
         Assert.Equal(0, resolverCalls);
     }
 
+    [Fact]
+    public async Task Issue1253_StreamingSchemaValidation_DripIncompleteComment_RunsInLinearTime()
+    {
+        const string xsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:element name="Order" type="xs:string"/>
+            </xs:schema>
+            """;
+        XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
+
+        const int bodyLen = 1_024 * 1024;
+        var sb = new StringBuilder(bodyLen);
+        while (sb.Length < bodyLen)
+            sb.Append("a > ' \" < / b ");
+        string commentBody = sb.ToString(0, bodyLen);
+
+        byte[] validBytes = Encoding.UTF8.GetBytes($"<Order><!--{commentBody}-->ok</Order>");
+        byte[] unclosedBytes = Encoding.UTF8.GetBytes($"<Order><!--{commentBody}");
+
+        using (var syncDrip = new DripStream(validBytes, 128))
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            XmlSchemaValidationResult r = schema.Validate(syncDrip);
+            sw.Stop();
+            Assert.True(r.IsValid);
+            Assert.True(sw.ElapsedMilliseconds < 2_000, $"Schema sync drip took {sw.ElapsedMilliseconds} ms");
+        }
+
+        await using (var asyncDrip = new DripStream(unclosedBytes, 128))
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            XmlSchemaValidationResult r = await schema.ValidateAsync(asyncDrip);
+            sw.Stop();
+            Assert.False(r.IsValid);
+            Assert.Contains(r.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError);
+            Assert.True(sw.ElapsedMilliseconds < 2_000, $"Schema async drip took {sw.ElapsedMilliseconds} ms");
+        }
+
+        var pipe = new System.IO.Pipelines.Pipe(new System.IO.Pipelines.PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
+        var swPipe = System.Diagnostics.Stopwatch.StartNew();
+        ValueTask<XmlSchemaValidationResult> pipeTask = schema.ValidateAsync(pipe.Reader);
+        for (int off = 0; off < validBytes.Length; off += 128)
+            await pipe.Writer.WriteAsync(validBytes.AsMemory(off, Math.Min(128, validBytes.Length - off)));
+        await pipe.Writer.CompleteAsync();
+        XmlSchemaValidationResult pipeRes = await pipeTask;
+        swPipe.Stop();
+        Assert.True(pipeRes.IsValid);
+        Assert.True(swPipe.ElapsedMilliseconds < 2_000, $"Schema PipeReader drip took {swPipe.ElapsedMilliseconds} ms");
+    }
+
+    private sealed class DripStream(byte[] data, int chunk) : Stream
+    {
+        private int _pos;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_pos >= data.Length) return 0;
+            int n = Math.Min(Math.Min(count, chunk), data.Length - _pos);
+            data.AsSpan(_pos, n).CopyTo(buffer.AsSpan(offset, n));
+            _pos += n;
+            return n;
+        }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_pos >= data.Length) return ValueTask.FromResult(0);
+            int n = Math.Min(Math.Min(buffer.Length, chunk), data.Length - _pos);
+            data.AsMemory(_pos, n).CopyTo(buffer);
+            _pos += n;
+            return ValueTask.FromResult(n);
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
     private sealed class CountingSchemaResolver(Action onCall) : IXmlSchemaResolver
     {
         public ReadOnlyMemory<byte>? ResolveSchema(string? targetNamespace, string? schemaLocation)

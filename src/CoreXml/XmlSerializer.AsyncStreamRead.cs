@@ -504,10 +504,12 @@ public static partial class XmlSerializer
         bool allowLegacy = declarationMode == ByteDeclarationMode.None && options.AllowLatin1AndWindows1252;
         bool allowAdditional = declarationMode == ByteDeclarationMode.None && options.EffectiveAllowAdditionalEncodings;
         bool firstRead = true;
+        long declScannedBytes = 0;
         var state = CreateStreamingState(options, isTranscoded ? declarationMode :
             allowAdditional ? ByteDeclarationMode.Utf8DocumentWithAdditional :
             allowLegacy ? ByteDeclarationMode.Utf8DocumentWithLegacy : ByteDeclarationMode.Utf8Document);
         StreamingDeserializer.ReadWorkspace? workspace = null;
+        Internal.XmlStreamingRetryState retryState = default;
         try
         {
             while (true)
@@ -542,7 +544,7 @@ public static partial class XmlSerializer
                         bool needMoreBytes;
                         try
                         {
-                            encoding = DetectEncoding(buffer, result.IsCompleted, options, allowLegacy, allowAdditional, out detected, out needMoreBytes);
+                            encoding = DetectEncoding(buffer, result.IsCompleted, options, allowLegacy, allowAdditional, ref declScannedBytes, out detected, out needMoreBytes);
                             if (declarationMode == ByteDeclarationMode.Utf8Document &&
                                 detected is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be or ByteDeclarationMode.BomlessUtf32Le or ByteDeclarationMode.BomlessUtf32Be)
                                 ThrowHelper.ThrowXmlProcessingException("UTF-16 without a BOM conflicts with the UTF-8 transport charset.");
@@ -605,6 +607,21 @@ public static partial class XmlSerializer
                 }
 
                 workspace ??= StreamingDeserializer.ReadWorkspace.Rent(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options);
+                if (retryState.ShouldDefer(in buffer, result.IsCompleted))
+                {
+                    try
+                    {
+                        workspace.Parser.CheckBufferedByteLowerBound(buffer.Length);
+                    }
+                    catch
+                    {
+                        reader.AdvanceTo(buffer.Start);
+                        throw;
+                    }
+                    reader.AdvanceTo(buffer.Start, buffer.End);
+                    continue;
+                }
+
                 SequencePosition consumed;
                 SequencePosition examined;
                 try
@@ -616,6 +633,10 @@ public static partial class XmlSerializer
                     reader.AdvanceTo(buffer.Start);
                     throw;
                 }
+
+                bool madeProgress = !consumed.Equals(buffer.Start);
+                ReadOnlySequence<byte> remaining = madeProgress ? buffer.Slice(consumed) : buffer;
+                retryState.UpdateAfterPass(in remaining, madeProgress, result.IsCompleted);
 
                 reader.AdvanceTo(consumed, examined);
                 if (result.IsCompleted)
@@ -661,6 +682,7 @@ public static partial class XmlSerializer
         using var workspace = StreamingDeserializer.ReadWorkspace.Rent(returnType, root, rootInfo,
             hasExplicitTypeInfo ? rootInfo : null, options);
         Pipe pipe = workspace.DecodedInput ??= new Pipe(DecodedInputOptions.Instance);
+        Internal.XmlStreamingRetryState retryState = default;
         bool completed = false;
         try
         {
@@ -695,6 +717,19 @@ public static partial class XmlSerializer
                 var buffer = result.Buffer;
                 if (buffer.Length > 8 * StreamReaderOptions.DefaultSize)
                     workspace.DecodedInput = null;
+                if (retryState.ShouldDefer(in buffer, completed))
+                {
+                    try
+                    {
+                        workspace.Parser.CheckBufferedByteLowerBound(buffer.Length);
+                    }
+                    finally
+                    {
+                        pipe.Reader.AdvanceTo(buffer.Start, buffer.End);
+                    }
+                    continue;
+                }
+
                 var consumed = buffer.Start;
                 try
                 {
@@ -704,6 +739,9 @@ public static partial class XmlSerializer
                 {
                     pipe.Reader.AdvanceTo(consumed, buffer.End);
                 }
+                bool madeProgress = !consumed.Equals(buffer.Start);
+                ReadOnlySequence<byte> remaining = madeProgress ? buffer.Slice(consumed) : buffer;
+                retryState.UpdateAfterPass(in remaining, madeProgress, completed);
                 if (completed)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -722,7 +760,7 @@ public static partial class XmlSerializer
     }
 
     private static Encoding? DetectEncoding(ReadOnlySequence<byte> buffer, bool completed, XmlSerializerOptions options, bool allowLegacy,
-        bool allowAdditional, out ByteDeclarationMode mode, out bool needMoreBytes)
+        bool allowAdditional, ref long declScannedBytes, out ByteDeclarationMode mode, out bool needMoreBytes)
     {
         mode = ByteDeclarationMode.None;
         needMoreBytes = false;
@@ -795,16 +833,21 @@ public static partial class XmlSerializer
         if (!prefix.StartsWith("<?xml"u8) || prefix[5] is not (0x20 or 9 or 10 or 13)) return null;
 
         // An encoding declaration for an ASCII-compatible code page is itself ASCII.
-        // Probe the original segments without concatenating or changing the markup.
+        // Probe the original segments without concatenating or changing the markup,
+        // scanning only newly arrived bytes across incremental pipe reads.
         // The tokenizer still checks the full grammar and declaration against the decoder.
-        var cursor = new SequenceReader<byte>(buffer);
-        if (!cursor.TryReadTo(out ReadOnlySequence<byte> declaration, (byte)'>'))
+        SequencePosition? closePos = declScannedBytes <= 0
+            ? buffer.PositionOf((byte)'>')
+            : (declScannedBytes < buffer.Length ? buffer.Slice(declScannedBytes).PositionOf((byte)'>') : null);
+        if (!closePos.HasValue)
         {
             if (buffer.Length > options.MaxCharactersInDocument)
                 ThrowHelper.ThrowXmlProcessingException("XML document exceeds maximum character limit.");
+            declScannedBytes = buffer.Length;
             needMoreBytes = !completed;
             return null;
         }
+        ReadOnlySequence<byte> declaration = buffer.Slice(0, closePos.Value);
 
         var attributes = new SequenceReader<byte>(declaration);
         if (!attributes.TryReadTo(out ReadOnlySequence<byte> _, "encoding"u8)) return null;
@@ -857,9 +900,14 @@ public static partial class XmlSerializer
         if (ebcdic is null || !XmlEncoding.IsEbcdicCompatibleForXmlDecl(ebcdic))
             ThrowHelper.ThrowXmlProcessingException("Unsupported XML byte signature/order.");
         // Locate EBCDIC '>' (0x6E) to inspect the declared encoding name.
-        var ebcdicCursor = new SequenceReader<byte>(buffer);
+        // Valid EBCDIC XML declarations cannot exceed 256 bytes; bound the probe window so an
+        // unclosed 0x4C 0x6F 0xA7 0x94 prefix fails closed in O(1) without rescanning across drips.
+        ReadOnlySequence<byte> ebcdicWindow = buffer.Length > 257 ? buffer.Slice(0, 257) : buffer;
+        var ebcdicCursor = new SequenceReader<byte>(ebcdicWindow);
         if (!ebcdicCursor.TryReadTo(out ReadOnlySequence<byte> ebcdicDecl, (byte)0x6E))
         {
+            if (buffer.Length > 256)
+                ThrowHelper.ThrowXmlProcessingException("Invalid XML declaration.");
             if (buffer.Length > options.MaxCharactersInDocument)
                 ThrowHelper.ThrowXmlProcessingException("XML document exceeds maximum character limit.");
             needMoreBytes = !completed;
