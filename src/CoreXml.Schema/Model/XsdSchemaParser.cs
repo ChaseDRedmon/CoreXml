@@ -151,7 +151,12 @@ internal static class XsdSchemaParser
                 case "annotation":
                     SkipCurrentElementBody(ref stream);
                     break;
-                case "import" or "include" or "redefine":
+                case "redefine":
+                    throw new XmlSchemaException(
+                        "W3C XML Schema <xs:redefine> is not supported; fail-closed rejection prevents dropping restriction redefinitions.",
+                        XmlSchemaErrorCode.SchemaCompileError,
+                        doc.SchemaLocation);
+                case "import" or "include":
                     doc.Directives.Add(new XsdDirectiveAst
                     {
                         Kind = local,

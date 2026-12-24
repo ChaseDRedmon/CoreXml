@@ -143,5 +143,32 @@ public sealed class RelaxNgSecurityAndBoundsTests
             new NvdlValidationOptions { MaxSections = 2 });
         Assert.False(secRes.IsValid);
         Assert.Contains(secRes.Diagnostics, d => string.Equals(d.Code, "stx-limit-max-sections", StringComparison.Ordinal));
+
+        // NvdlValidationOptions.MaxDepth upper clamp prevents unbounded C# call-stack recursion
+        Assert.Throws<InvalidOperationException>(() =>
+            nvdl.Validate("<a xmlns=\"urn:a\"/>", new NvdlValidationOptions { MaxDepth = 2048 }));
+
+        // NVDL Schematron sub-schema honors MaxSchemaBytes cap across Schematron <include>
+        const string nvdlWithSch = """
+            <rules xmlns="http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0">
+              <namespace ns="urn:a">
+                <validate schemaType="application/schematron+xml">
+                  <schema xmlns="http://purl.oclc.org/dsdl/schematron">
+                    <include href="inc.sch"/>
+                    <pattern><rule context="*"><assert test="true()">ok</assert></rule></pattern>
+                  </schema>
+                </validate>
+              </namespace>
+            </rules>
+            """;
+        string largeInc = "<pattern xmlns=\"http://purl.oclc.org/dsdl/schematron\" id=\"p2\">" +
+                          new string(' ', 2048) +
+                          "<rule context=\"*\"><assert test=\"true()\">ok</assert></rule></pattern>";
+        var nvdlRes = new DictionaryRelaxNgResourceResolver().Add("inc.sch", Encoding.UTF8.GetBytes(largeInc));
+        Assert.ThrowsAny<Exception>(() => NvdlSchema.Compile(nvdlWithSch, new NvdlCompilationOptions
+        {
+            ResourceResolver = nvdlRes,
+            MaxSchemaBytes = 1024,
+        }));
     }
 }

@@ -1045,4 +1045,125 @@ public sealed class P30SchemaSecurityTests
         XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(xsd));
         Assert.Equal(expectedCode, ex.ErrorCode);
     }
+
+    [Fact]
+    public void XsRedefine_And_UnresolvedXsInclude_FailClosed_And_InstanceSchemaLocationHints_NeverInvokeResolver()
+    {
+        // 1. <xs:redefine> must fail closed instead of dropping child restrictions and loading unrestricted base types
+        const string baseXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:sec:redef" xmlns:t="urn:sec:redef">
+              <xs:simpleType name="CodeType"><xs:restriction base="xs:string"/></xs:simpleType>
+              <xs:element name="Code" type="t:CodeType"/>
+            </xs:schema>
+            """;
+        const string redefineXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:sec:redef" xmlns:t="urn:sec:redef">
+              <xs:redefine schemaLocation="base.xsd">
+                <xs:simpleType name="CodeType">
+                  <xs:restriction base="t:CodeType"><xs:maxLength value="3"/></xs:restriction>
+                </xs:simpleType>
+              </xs:redefine>
+            </xs:schema>
+            """;
+        var resolver = new DictionaryXmlSchemaResolver().Add("base.xsd", Encoding.UTF8.GetBytes(baseXsd));
+        XmlSchemaException redefEx = Assert.Throws<XmlSchemaException>(() =>
+            XmlCompiledSchema.Compile(redefineXsd, new XmlSchemaCompilationOptions { Resolver = resolver }));
+        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, redefEx.ErrorCode);
+
+        // 2. Unresolved <xs:include> fails closed both when Resolver is null and when Resolver returns null
+        const string includeXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:sec:inc">
+              <xs:include schemaLocation="missing-part.xsd"/>
+              <xs:element name="Root" type="xs:string"/>
+            </xs:schema>
+            """;
+        XmlSchemaException incNullResolverEx = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(includeXsd));
+        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, incNullResolverEx.ErrorCode);
+
+        XmlSchemaException incMissingEx = Assert.Throws<XmlSchemaException>(() =>
+            XmlCompiledSchema.Compile(includeXsd, new XmlSchemaCompilationOptions { Resolver = new DictionaryXmlSchemaResolver() }));
+        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, incMissingEx.ErrorCode);
+
+        // Cross-namespace <xs:include> targetNamespace mismatch fails closed
+        const string wrongNsPart = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:sec:other">
+              <xs:element name="Other" type="xs:string"/>
+            </xs:schema>
+            """;
+        var wrongNsResolver = new DictionaryXmlSchemaResolver().Add("missing-part.xsd", Encoding.UTF8.GetBytes(wrongNsPart));
+        XmlSchemaException wrongNsEx = Assert.Throws<XmlSchemaException>(() =>
+            XmlCompiledSchema.Compile(includeXsd, new XmlSchemaCompilationOptions { Resolver = wrongNsResolver }));
+        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, wrongNsEx.ErrorCode);
+
+        // Preloaded cross-namespace <xs:include> in XmlSchemaSet ALSO fails closed (never bypassed by preloadedLocations)
+        var badPreloadedSet = new XmlSchemaSet();
+        badPreloadedSet.Add("urn:sec:inc", Encoding.UTF8.GetBytes(includeXsd), "main.xsd");
+        badPreloadedSet.Add("urn:sec:other", Encoding.UTF8.GetBytes(wrongNsPart), "missing-part.xsd");
+        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, Assert.Throws<XmlSchemaException>(() => badPreloadedSet.Compile()).ErrorCode);
+
+        // Preloaded chameleon <xs:include> retargets into the including schema's namespace without phantom "" globals
+        const string chameleonPart = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:simpleType name="ChameleonCode"><xs:restriction base="xs:string"><xs:minLength value="2"/></xs:restriction></xs:simpleType>
+            </xs:schema>
+            """;
+        const string chameleonMain = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:sec:cham" xmlns:t="urn:sec:cham">
+              <xs:include schemaLocation="cham-part.xsd"/>
+              <xs:element name="Item" type="t:ChameleonCode"/>
+            </xs:schema>
+            """;
+        var chameleonSet = new XmlSchemaSet();
+        chameleonSet.Add("urn:sec:cham", Encoding.UTF8.GetBytes(chameleonMain), "cham-main.xsd");
+        chameleonSet.Add(targetNamespace: null, Encoding.UTF8.GetBytes(chameleonPart), "cham-part.xsd");
+        XmlCompiledSchema chameleonCompiled = chameleonSet.Compile();
+        Assert.True(chameleonCompiled.Validate("<Item xmlns=\"urn:sec:cham\">ok</Item>").IsValid);
+        Assert.False(chameleonCompiled.Validate("<Item xmlns=\"urn:sec:cham\">x</Item>").IsValid);
+
+        // DictionaryXmlSchemaResolver with targetNamespace registered for main.xsd never masks missing or relative <xs:include>
+        var nsRegisteredMissingResolver = new DictionaryXmlSchemaResolver()
+            .Add("sub/main.xsd", Encoding.UTF8.GetBytes(includeXsd), targetNamespace: "urn:sec:inc");
+        var setWithNsFallbackTrap = new XmlSchemaSet();
+        setWithNsFallbackTrap.Add("urn:sec:inc", Encoding.UTF8.GetBytes(includeXsd), "sub/main.xsd");
+        Assert.Equal(
+            XmlSchemaErrorCode.SchemaCompileError,
+            Assert.Throws<XmlSchemaException>(() => setWithNsFallbackTrap.Compile(new XmlSchemaCompilationOptions { Resolver = nsRegisteredMissingResolver })).ErrorCode);
+
+        var nsRegisteredRelativeResolver = new DictionaryXmlSchemaResolver()
+            .Add("sub/main.xsd", Encoding.UTF8.GetBytes(chameleonMain), targetNamespace: "urn:sec:cham")
+            .Add("sub/cham-part.xsd", Encoding.UTF8.GetBytes(chameleonPart));
+        var setWithRelativeInclude = new XmlSchemaSet();
+        setWithRelativeInclude.Add("urn:sec:cham", Encoding.UTF8.GetBytes(chameleonMain), "sub/main.xsd");
+        Assert.True(setWithRelativeInclude.Compile(new XmlSchemaCompilationOptions { Resolver = nsRegisteredRelativeResolver }).Validate("<Item xmlns=\"urn:sec:cham\">ok</Item>").IsValid);
+
+        // 3. Untrusted XML instance xsi:schemaLocation / xsi:noNamespaceSchemaLocation NEVER invokes IXmlSchemaResolver
+        int resolverCalls = 0;
+        var countingResolver = new CountingSchemaResolver(() => resolverCalls++);
+        const string cleanXsd = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:sec:inst">
+              <xs:element name="Order" type="xs:string"/>
+            </xs:schema>
+            """;
+        XmlCompiledSchema compiled = XmlCompiledSchema.Compile(cleanXsd, new XmlSchemaCompilationOptions { Resolver = countingResolver });
+        Assert.Equal(0, resolverCalls);
+
+        const string hostileInstance = """
+            <Order xmlns="urn:sec:inst"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="urn:sec:inst http://169.254.169.254/latest/meta-data/ urn:evil file:///etc/passwd"
+                   xsi:noNamespaceSchemaLocation="http://attacker.example/evil.xsd">ok</Order>
+            """;
+        XmlSchemaValidationResult valRes = compiled.Validate(hostileInstance);
+        Assert.True(valRes.IsValid);
+        Assert.Equal(0, resolverCalls);
+    }
+
+    private sealed class CountingSchemaResolver(Action onCall) : IXmlSchemaResolver
+    {
+        public ReadOnlyMemory<byte>? ResolveSchema(string? targetNamespace, string? schemaLocation)
+        {
+            onCall();
+            return null;
+        }
+    }
 }
