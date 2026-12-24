@@ -15,6 +15,10 @@
   <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' And '$(ManagePackageVersionsCentrally)' == 'true'">
     <PackageReference Include="Meziantou.Analyzer" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
   </ItemGroup>
+  <ItemGroup Condition="'$(_StxIsSrcProject)' == 'true' And '$(MSBuildProjectExtension)' == '.csproj' And '$(ManagePackageVersionsCentrally)' == 'true'">
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)src/BannedSymbols.txt" Visible="false" />
+  </ItemGroup>
 
   <!-- Central .NET 11+ runtime-async lowering for C# projects:
        Evaluated after TargetFramework and any per-project UseRuntimeAsync opt-out
@@ -61,5 +65,13 @@
     </ItemGroup>
     <Error Condition="'@(_LeakedTfmSource)' != ''"
            Text="Mismatched TFM-suffixed source file(s) leaked into '$(TargetFramework)' build: @(_LeakedTfmSource)." />
+  </Target>
+
+  <!-- Compile-time memory-safety guard: forbid enabling AllowUnsafeBlocks in any production src/ project. -->
+  <Target Name="VerifyNoUnsafeBlocksInSrc"
+          BeforeTargets="CoreCompile"
+          Condition="'$(_StxIsSrcProject)' == 'true'">
+    <Error Condition="'$(AllowUnsafeBlocks)' != 'false'"
+           Text="Production projects under src/ must keep AllowUnsafeBlocks=false ('$(MSBuildProjectName)' evaluated AllowUnsafeBlocks='$(AllowUnsafeBlocks)')." />
   </Target>
 </Project>

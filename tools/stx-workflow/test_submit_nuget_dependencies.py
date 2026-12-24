@@ -184,6 +184,10 @@ class SubmitNuGetDependenciesTests(unittest.TestCase):
         )
         self.assertGreater(len(snap["manifests"]), 100)
 
+        core_manifest = snap["manifests"]["src/CoreXml/packages.lock.json"]["resolved"]
+        self.assertEqual(core_manifest["pkg:nuget/Microsoft.CodeAnalysis.BannedApiAnalyzers@5.6.0"]["scope"], "development")
+        self.assertFalse(any(v["scope"] == "runtime" for v in core_manifest.values()))
+
         corewcf_manifest = snap["manifests"]["src/CoreXml.CoreWCF/packages.lock.json"]["resolved"]
         self.assertEqual(corewcf_manifest["pkg:nuget/CoreWCF.Primitives@1.9.2"]["scope"], "runtime")
         self.assertEqual(corewcf_manifest["pkg:nuget/CoreWCF.Primitives@1.9.2"]["relationship"], "direct")
