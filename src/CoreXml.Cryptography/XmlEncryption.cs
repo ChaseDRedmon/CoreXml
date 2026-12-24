@@ -710,8 +710,9 @@ public static partial class XmlEncryption
 
             if (isCustomContent)
             {
+                bool isAuthenticatedContent = customContentProv!.IsAuthenticatedEncryption(contentAlgUri);
                 plaintextPooled = ArrayPool<byte>.Shared.Rent(Math.Max(wireCipherBytes.Length, 1));
-                int plaintextLen = customContentProv!.Decrypt(wireCipherBytes, cekBuf.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextPooled);
+                int plaintextLen = customContentProv.Decrypt(wireCipherBytes, cekBuf.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextPooled);
                 return FinalizeDecryptedPlaintext(
                     utf8,
                     ref extraction,
@@ -723,6 +724,7 @@ public static partial class XmlEncryption
                     kmAlgUri,
                     plaintextPooled,
                     plaintextLen,
+                    isAuthenticatedContent,
                     out reconstructedPooled,
                     out transferredOwnership,
                     cancellationToken);
@@ -830,6 +832,8 @@ public static partial class XmlEncryption
         ValidateDecryptedXmlPostAuth(
             plaintextPooled.AsSpan(0, plaintextLen),
             extraction.EncryptionMode,
+            extraction.ResolvedEncDataDepth,
+            extraction.EncDataStart,
             extraction.ContainerNamespaces ?? [],
             limits,
             cancellationToken);
@@ -881,6 +885,7 @@ public static partial class XmlEncryption
         string kmAlgUri,
         byte[] plaintextPooled,
         int plaintextLen,
+        bool isAuthenticatedContent,
         out byte[]? reconstructedPooled,
         out bool transferredOwnership,
         CancellationToken cancellationToken)
@@ -888,24 +893,40 @@ public static partial class XmlEncryption
         reconstructedPooled = null;
         transferredOwnership = false;
 
-        ValidateDecryptedXmlPostAuth(
-            plaintextPooled.AsSpan(0, plaintextLen),
-            extraction.EncryptionMode,
-            extraction.ContainerNamespaces ?? [],
-            limits,
-            cancellationToken);
+        if ((uint)plaintextLen > (uint)plaintextPooled.Length)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
 
-        int prefixLen = extraction.EncDataStart;
-        int suffixStart = extraction.EncDataEnd;
-        int suffixLen = utf8.Length - suffixStart;
-        int reconstructedLen = checked(prefixLen + plaintextLen + suffixLen);
-        if (reconstructedLen > limits.MaxInputBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+        int reconstructedLen;
+        try
+        {
+            if (plaintextLen > limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
-        reconstructedPooled = ArrayPool<byte>.Shared.Rent(Math.Max(reconstructedLen, 1));
-        utf8[..prefixLen].CopyTo(reconstructedPooled);
-        plaintextPooled.AsSpan(0, plaintextLen).CopyTo(reconstructedPooled.AsSpan(prefixLen));
-        utf8[suffixStart..].CopyTo(reconstructedPooled.AsSpan(prefixLen + plaintextLen));
+            ValidateDecryptedXmlPostAuth(
+                plaintextPooled.AsSpan(0, plaintextLen),
+                extraction.EncryptionMode,
+                extraction.ResolvedEncDataDepth,
+                extraction.EncDataStart,
+                extraction.ContainerNamespaces ?? [],
+                limits,
+                cancellationToken);
+
+            int prefixLen = extraction.EncDataStart;
+            int suffixStart = extraction.EncDataEnd;
+            int suffixLen = utf8.Length - suffixStart;
+            reconstructedLen = checked(prefixLen + plaintextLen + suffixLen);
+            if (reconstructedLen > limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+
+            reconstructedPooled = ArrayPool<byte>.Shared.Rent(Math.Max(reconstructedLen, 1));
+            utf8[..prefixLen].CopyTo(reconstructedPooled);
+            plaintextPooled.AsSpan(0, plaintextLen).CopyTo(reconstructedPooled.AsSpan(prefixLen));
+            utf8[suffixStart..].CopyTo(reconstructedPooled.AsSpan(prefixLen + plaintextLen));
+        }
+        catch (Exception ex) when (!isAuthenticatedContent && ex is not OperationCanceledException)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+        }
 
         XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmAlgUri);
         var result = new DecryptedXmlResult(
@@ -1645,23 +1666,47 @@ public static partial class XmlEncryption
     private static void ValidateDecryptedXmlPostAuth(
         ReadOnlySpan<byte> plaintextUtf8,
         XmlEncryptionMode mode,
+        int encDataDepth,
+        int encDataStart,
         (byte[] Prefix, byte[] Uri)[] containerNamespaces,
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
     {
+        int baseDepth = Math.Max(0, encDataDepth - 1);
+        int remainingMaxDepth = limits.MaxDepth - baseDepth;
+        if (remainingMaxDepth <= 0)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_DEPTH");
+
+        XmlSecurityLimits innerLimits = baseDepth == 0 ? limits : limits with { MaxDepth = remainingMaxDepth };
+
         if (mode == XmlEncryptionMode.Element)
         {
             if (plaintextUtf8.IsEmpty)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_DECRYPTED_XML");
 
-            _ = XmlSecurityPreflight.AnalyzeCore(
+            if ((encDataDepth > 1 || encDataStart > 0) &&
+                (plaintextUtf8.StartsWith("\xEF\xBB\xBF"u8) || StartsWithXmlDeclarationAfterWhitespace(plaintextUtf8)))
+            {
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_DECRYPTED_XML");
+            }
+
+            XmlSecurityPreflightResult innerRes = XmlSecurityPreflight.AnalyzeCore(
                 plaintextUtf8,
                 XmlTargetSelector.WholeDocument,
                 signatureProfile: null,
                 encryptionProfile: null,
-                limits,
+                innerLimits,
                 requireTargetReferenceMatch: false,
                 cancellationToken);
+
+            if (encDataDepth > 1)
+            {
+                ReadOnlySpan<byte> prolog = plaintextUtf8[..innerRes.TargetStartOffset];
+                ReadOnlySpan<byte> epilog = plaintextUtf8[(innerRes.TargetStartOffset + innerRes.TargetLength)..];
+                if (!XmlWhitespace.IsAllXmlWhitespace(prolog) || !XmlWhitespace.IsAllXmlWhitespace(epilog))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_DECRYPTED_XML");
+            }
+
             return;
         }
 
@@ -1676,10 +1721,27 @@ public static partial class XmlEncryption
             XmlTargetSelector.WholeDocument,
             signatureProfile: null,
             encryptionProfile: null,
-            limits,
+            innerLimits,
             requireTargetReferenceMatch: false,
             ref fragExtraction,
             cancellationToken);
+    }
+
+    private static bool StartsWithXmlDeclarationAfterWhitespace(ReadOnlySpan<byte> utf8)
+    {
+        int nonWs = utf8.IndexOfAnyExcept(XmlWhitespace.Utf8SearchValues);
+        if (nonWs < 0)
+            return false;
+
+        ReadOnlySpan<byte> trimmed = utf8[nonWs..];
+        if (trimmed.Length < 5 || trimmed[0] != (byte)'<' || trimmed[1] != (byte)'?')
+            return false;
+        if (!Ascii.EqualsIgnoreCase(trimmed.Slice(2, 3), "xml"u8))
+            return false;
+
+        return trimmed.Length == 5 ||
+            trimmed[5] == (byte)'?' ||
+            XmlWhitespace.Utf8SearchValues.Contains(trimmed[5]);
     }
 
     private static readonly SearchValues<byte> s_startTagNameDelims = SearchValues.Create(" \t\r\n>/"u8);

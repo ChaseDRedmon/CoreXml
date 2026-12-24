@@ -43,8 +43,26 @@ public sealed class XmlDsigXPathFilter
         string xpathExpression,
         XmlNamespaceContext? namespaces = null,
         XmlXPathOptions? options = null)
-        : this(operation, XmlXPathExpression.Compile(xpathExpression, namespaces, options))
+        : this(operation, CompileFilterExpression(xpathExpression, namespaces, options))
     {
+    }
+
+    private static XmlXPathExpression CompileFilterExpression(
+        string xpathExpression,
+        XmlNamespaceContext? namespaces,
+        XmlXPathOptions? options)
+    {
+        try
+        {
+            return XmlXPathExpression.Compile(xpathExpression, namespaces, options);
+        }
+        catch (XmlXPathException ex)
+        {
+            XmlSecurityFailureKind mapped = ex.FailureKind == XmlXPathFailureKind.LimitExceeded
+                ? XmlSecurityFailureKind.LimitExceeded
+                : XmlSecurityFailureKind.InvalidInput;
+            throw XmlSecurityException.Create(mapped, ex.FailureCode, ex);
+        }
     }
 }
 
@@ -226,6 +244,9 @@ public static class XmlDsigXPathFilter2Transform
                     cancellationToken.ThrowIfCancellationRequested();
                     XmlDsigXPathFilter filter = filters[f]
                         ?? throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_XPATH_FILTER_NULL");
+
+                    if (filter.Expression.Expression.Length > effectiveXPath.MaxExpressionLength)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_XPATH_LIMIT_EXPR_LENGTH");
 
                     IReadOnlyList<XmlXPathNode> matched;
                     try

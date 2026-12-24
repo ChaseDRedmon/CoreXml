@@ -735,6 +735,119 @@ sys.stdout.write(base64.b64encode(py_cont).decode("ascii") + "\n")
                 XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(nestedEkInSig), bodySelector, _resolver1)).FailureCode);
     }
 
+    [Fact]
+    public void Issue1260_PostAeadMaxDepth_NulByte_CombinedOuterInnerDepth_AndNonRootBomXmlDecl_AllFailClosed()
+    {
+        var depth10Opts = new XmlDecryptionOptions
+        {
+            Limits = new XmlSecurityLimits { MaxDepth = 10 },
+        };
+
+        // 1. Valid AES-256-GCM root #Element ciphertext containing > MaxDepth (11 > 10) nested tags -> LimitExceeded / CXML_SEC_LIMIT_DEPTH
+        byte[] deepRootPlain = Encoding.UTF8.GetBytes(
+            string.Concat(Enumerable.Repeat("<n>", 11)) + "x" + string.Concat(Enumerable.Repeat("</n>", 11)));
+        byte[] deepRootEnc = CraftAuthenticatedEncryptedData(deepRootPlain, XmlEncryptionMode.Element);
+        XmlSecurityException deepRootEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlEncryption.Decrypt(deepRootEnc, XmlTargetSelector.WholeDocument, _resolver1, depth10Opts));
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, deepRootEx.FailureKind);
+        Assert.Equal("CXML_SEC_LIMIT_DEPTH", deepRootEx.FailureCode);
+
+        // 2. Valid AES-256-GCM ciphertext containing NUL (0x00) bytes in #Element and #Content -> InvalidInput / CXML_SEC_MALFORMED_XML
+        byte[] nulElemEnc = CraftAuthenticatedEncryptedData("<Item>before\0after</Item>"u8, XmlEncryptionMode.Element);
+        XmlSecurityException nulElemEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlEncryption.Decrypt(nulElemEnc, XmlTargetSelector.WholeDocument, _resolver1));
+        Assert.Equal(XmlSecurityFailureKind.InvalidInput, nulElemEx.FailureKind);
+        Assert.Equal("CXML_SEC_MALFORMED_XML", nulElemEx.FailureCode);
+
+        byte[] nulContentInner = CraftAuthenticatedEncryptedData("before\0after"u8, XmlEncryptionMode.Content);
+        byte[] nulContentDoc = Encoding.UTF8.GetBytes($"<Box>{Encoding.UTF8.GetString(nulContentInner)}</Box>");
+        var boxSel = XmlTargetSelector.ForElement(new XmlExpandedName("Box"));
+        XmlSecurityException nulContentEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlEncryption.Decrypt(nulContentDoc, boxSel, _resolver1));
+        Assert.Equal(XmlSecurityFailureKind.InvalidInput, nulContentEx.FailureKind);
+        Assert.Equal("CXML_SEC_MALFORMED_XML", nulContentEx.FailureCode);
+
+        // 3. Combined outerDepth + innerDepth > MaxDepth in BOTH #Element and #Content modes:
+        //    Outer path <L1><L2><L3> has baseDepth = 3 (EncryptedData at depth 4; EncryptedKey subtree reaches depth 9 <= 10).
+        //    Inner depth 7 (3 + 7 == 10 <= MaxDepth) succeeds; inner depth 8 (3 + 8 == 11 > MaxDepth) fails closed!
+        var outerAncestors = new[]
+        {
+            new XmlExpandedName("L1"),
+            new XmlExpandedName("L2"),
+            new XmlExpandedName("L3"),
+        };
+        var nestedEdSel = XmlTargetSelector.ForElement(
+            new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace),
+            outerAncestors);
+        var l3ContainerSel = XmlTargetSelector.ForElement(
+            new XmlExpandedName("L3"),
+            [new XmlExpandedName("L1"), new XmlExpandedName("L2")]);
+
+        byte[] innerDepth7 = Encoding.UTF8.GetBytes(
+            string.Concat(Enumerable.Repeat("<a>", 7)) + "ok" + string.Concat(Enumerable.Repeat("</a>", 7)));
+        byte[] innerDepth8 = Encoding.UTF8.GetBytes(
+            string.Concat(Enumerable.Repeat("<a>", 8)) + "too-deep" + string.Concat(Enumerable.Repeat("</a>", 8)));
+
+        // 3a. #Element mode at depth 4
+        byte[] okNestedElemDoc = Encoding.UTF8.GetBytes(
+            $"<L1><L2><L3>{Encoding.UTF8.GetString(CraftAuthenticatedEncryptedData(innerDepth7, XmlEncryptionMode.Element))}</L3></L2></L1>");
+        using (DecryptedXmlResult okElemRes = XmlEncryption.Decrypt(okNestedElemDoc, nestedEdSel, _resolver1, depth10Opts))
+        {
+            byte[] reconstructed = okElemRes.ToReconstructedDocumentUtf8Bytes();
+            using StxDomDocument dom = StxDomDocument.Parse(reconstructed, new Utf8XmlReaderOptions { MaxDepth = 10 });
+            Assert.Equal("L1", dom.RootElement.LocalName);
+        }
+
+        byte[] overNestedElemDoc = Encoding.UTF8.GetBytes(
+            $"<L1><L2><L3>{Encoding.UTF8.GetString(CraftAuthenticatedEncryptedData(innerDepth8, XmlEncryptionMode.Element))}</L3></L2></L1>");
+        XmlSecurityException overElemEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlEncryption.Decrypt(overNestedElemDoc, nestedEdSel, _resolver1, depth10Opts));
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, overElemEx.FailureKind);
+        Assert.Equal("CXML_SEC_LIMIT_DEPTH", overElemEx.FailureCode);
+
+        // 3b. #Content mode inside <L3> (container depth 3, EncryptedData depth 4)
+        byte[] okNestedContentDoc = Encoding.UTF8.GetBytes(
+            $"<L1><L2><L3>{Encoding.UTF8.GetString(CraftAuthenticatedEncryptedData(innerDepth7, XmlEncryptionMode.Content))}</L3></L2></L1>");
+        using (DecryptedXmlResult okContentRes = XmlEncryption.Decrypt(okNestedContentDoc, l3ContainerSel, _resolver1, depth10Opts))
+        {
+            byte[] reconstructed = okContentRes.ToReconstructedDocumentUtf8Bytes();
+            using StxDomDocument dom = StxDomDocument.Parse(reconstructed, new Utf8XmlReaderOptions { MaxDepth = 10 });
+            Assert.Equal("L1", dom.RootElement.LocalName);
+        }
+
+        byte[] overNestedContentDoc = Encoding.UTF8.GetBytes(
+            $"<L1><L2><L3>{Encoding.UTF8.GetString(CraftAuthenticatedEncryptedData(innerDepth8, XmlEncryptionMode.Content))}</L3></L2></L1>");
+        XmlSecurityException overContentEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlEncryption.Decrypt(overNestedContentDoc, l3ContainerSel, _resolver1, depth10Opts));
+        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, overContentEx.FailureKind);
+        Assert.Equal("CXML_SEC_LIMIT_DEPTH", overContentEx.FailureCode);
+
+        // 4. Non-root #Element starting with UTF-8 BOM, XML declaration, or prolog/epilog comments/PIs -> InvalidInput / CXML_SEC_MALFORMED_DECRYPTED_XML
+        var childEdSel = XmlTargetSelector.ForElement(
+            new XmlExpandedName("EncryptedData", XmlSecurityAlgorithmUris.XmlEncNamespace),
+            [new XmlExpandedName("Outer")]);
+
+        byte[][] badNonRootElementPayloads =
+        [
+            [0xEF, 0xBB, 0xBF, .. "<Child>bom</Child>"u8],
+            "<?xml version=\"1.0\"?><Child>decl</Child>"u8.ToArray(),
+            "  <?xml version=\"1.0\" encoding=\"utf-8\"?><Child>ws-decl</Child>"u8.ToArray(),
+            "<!--prolog--><Child>comment</Child>"u8.ToArray(),
+            "<?pi target?><Child>pi</Child>"u8.ToArray(),
+            "<Child>epilog</Child><!--trailing-->"u8.ToArray(),
+        ];
+
+        foreach (byte[] badPayload in badNonRootElementPayloads)
+        {
+            byte[] nonRootDoc = Encoding.UTF8.GetBytes(
+                $"<Outer>{Encoding.UTF8.GetString(CraftAuthenticatedEncryptedData(badPayload, XmlEncryptionMode.Element))}</Outer>");
+            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+                XmlEncryption.Decrypt(nonRootDoc, childEdSel, _resolver1));
+            Assert.Equal(XmlSecurityFailureKind.InvalidInput, ex.FailureKind);
+            Assert.Equal("CXML_SEC_MALFORMED_DECRYPTED_XML", ex.FailureCode);
+        }
+    }
+
     private static X509Certificate2 CreateSelfSigned(RSA rsa, string subject)
     {
         var req = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

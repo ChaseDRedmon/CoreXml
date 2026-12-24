@@ -115,20 +115,20 @@ public sealed class XmlLegacyKeyManagementProvider : IXmlKeyManagementProvider
 
         bool isOaepSha1 = string.Equals(wireData.EncryptionMethodUri, XmlLegacyAlgorithmUris.RsaOaepMgf1p, StringComparison.Ordinal);
         if (!isOaepSha1 && (wireData.OaepDigestMethodUri is not null || wireData.MgfAlgorithmUri is not null))
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
         if (isOaepSha1 &&
             ((wireData.OaepDigestMethodUri is not null && !string.Equals(wireData.OaepDigestMethodUri, XmlLegacyAlgorithmUris.Sha1, StringComparison.Ordinal)) ||
              wireData.MgfAlgorithmUri is not null))
         {
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
         }
 
         int expectedLen = context.ContentKeyByteLength;
         if (expectedLen <= 0 || cekDestination.Length < expectedLen)
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
 
         if (!keyResolver.TryResolveKey(hint, wireData.EncryptionMethodUri, out XmlResolvedKeyMaterial resolved))
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
 
         RSA? rsa = null;
         bool disposeRsa = false;
@@ -142,21 +142,21 @@ public sealed class XmlLegacyKeyManagementProvider : IXmlKeyManagementProvider
             }
 
             if (rsa is null || rsa.KeySize < context.KeyConstraints.MinimumRsaKeySizeBits)
-                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+                throw CreateUniformFailure();
 
             RSAEncryptionPadding padding = isOaepSha1 ? RSAEncryptionPadding.OaepSHA1 : RSAEncryptionPadding.Pkcs1;
             if (!rsa.TryDecrypt(wireData.WrappedKeyBytes.Span, cekDestination[..expectedLen], padding, out int written) ||
                 written != expectedLen)
             {
                 CryptographicOperations.ZeroMemory(cekDestination[..expectedLen]);
-                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+                throw CreateUniformFailure();
             }
             return resolved.KeyId;
         }
         catch (CryptographicException)
         {
             CryptographicOperations.ZeroMemory(cekDestination[..expectedLen]);
-            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "Decryption failed.");
+            throw CreateUniformFailure();
         }
         finally
         {
@@ -166,6 +166,9 @@ public sealed class XmlLegacyKeyManagementProvider : IXmlKeyManagementProvider
                 owned.Dispose();
         }
     }
+
+    private static XmlSecurityException CreateUniformFailure() =>
+        new(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", "XML cryptographic authentication failed.");
 
     private static bool IsSupportedUri(string? uri) =>
         string.Equals(uri, XmlLegacyAlgorithmUris.Rsa15, StringComparison.Ordinal) ||

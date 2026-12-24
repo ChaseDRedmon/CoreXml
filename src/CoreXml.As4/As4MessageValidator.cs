@@ -47,7 +47,7 @@ public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
     /// <summary>Gets the validated ebMS 3.0 <c>eb:Messaging</c> header.</summary>
     public EbMs3Messaging Messaging { get; }
 
-    /// <summary>Gets the raw UTF-8 bytes of the <c>s:Body</c> element.</summary>
+    /// <summary>Gets the UTF-8 bytes of the <c>s:Body</c> element (canonical verified bytes when signed; wire slice when unsigned).</summary>
     public ReadOnlyMemory<byte> BodyElementUtf8 { get; }
 
     /// <summary>Gets all verified, decrypted, decompressed SwA attachments.</summary>
@@ -416,13 +416,14 @@ public static class As4MessageValidator
 
             // STEP 3 (AS4 §3.1): Verify WS-Security signature covering eb:Messaging, s:Body, wsu:Timestamp, and ALL uncompressed cid: attachments!
             XmlVerifiedSigner? verifiedSigner = null;
+            byte[] verifiedBodyElementUtf8 = envInfo.BodyElementUtf8;
             var verifiedRefs = new List<EbMs3NonRepudiationReference>();
             if (envInfo.HasSignature && options.TrustPolicy is null)
                 throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
 
             if (envInfo.HasSignature && messaging.SignalMessage?.Receipt is not null)
             {
-                (verifiedSigner, List<EbMs3NonRepudiationReference> receiptVerifiedRefs) = As4ReceiptSignatureHelper.VerifyReceiptEnvelope(
+                (verifiedSigner, List<EbMs3NonRepudiationReference> receiptVerifiedRefs, verifiedBodyElementUtf8) = As4ReceiptSignatureHelper.VerifyReceiptEnvelope(
                     soapEnvelopeUtf8,
                     envInfo,
                     pMode,
@@ -497,6 +498,7 @@ public static class As4MessageValidator
                         cancellationToken).ConfigureAwait(false);
 
                     verifiedSigner = bundle.Signer;
+                    string expectedBodyRefUri = "#" + envInfo.BodyWsuId;
 
                     // Map verified reference digests + wire transforms into EbMs3NonRepudiationReference entries for NRR receipts.
                     var wireTransformLookup = new Dictionary<string, (IReadOnlyList<string>? Transforms, string? PrefixList)>(envInfo.SignatureReferences.Count, StringComparer.Ordinal);
@@ -509,6 +511,11 @@ public static class As4MessageValidator
                     for (int i = 0; i < bundle.References.Count; i++)
                     {
                         VerifiedXmlReference vr = bundle.References[i];
+                        if (vr.XmlSelection is not null && string.Equals(vr.ReferenceUri, expectedBodyRefUri, StringComparison.Ordinal))
+                        {
+                            verifiedBodyElementUtf8 = vr.XmlSelection.ToUtf8Bytes();
+                        }
+
                         string digestAlgUri = XmlSecurityAlgorithmUris.GetUri(vr.DigestAlgorithm);
                         string digestB64 = Convert.ToBase64String(vr.DigestBytes.Span);
                         wireTransformLookup.TryGetValue(vr.ReferenceUri, out var tInfo);
@@ -539,7 +546,7 @@ public static class As4MessageValidator
             ownershipTransferred = true;
             return new As4ValidatedMessage(
                 messaging,
-                envInfo.BodyElementUtf8,
+                verifiedBodyElementUtf8,
                 [.. stagedVerified],
                 verifiedSigner,
                 verifiedRefs,

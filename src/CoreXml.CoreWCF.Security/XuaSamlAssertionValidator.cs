@@ -1353,7 +1353,7 @@ public sealed class XuaSamlAssertionValidator
     }
 
     [StructLayout(LayoutKind.Auto)]
-    private readonly record struct XuaFrame(XuaSlot Slot, int StartOffset);
+    private readonly record struct XuaFrame(XuaSlot Slot, int StartOffset, bool ForbidCommentsAndPis);
 
     private SoapAssertionSpan ValidateSoap12XuaStructure(ReadOnlySpan<byte> utf8, CancellationToken cancellationToken)
     {
@@ -1501,6 +1501,12 @@ public sealed class XuaSamlAssertionValidator
                         hasEnvelopedSignature = true;
                     }
 
+                    bool forbidCommentsAndPis = (stackDepth > 0 && stack[stackDepth - 1].ForbidCommentsAndPis) ||
+                        (ns.SequenceEqual(Saml2NamespaceUtf8) &&
+                         (local.SequenceEqual("Issuer"u8) ||
+                          local.SequenceEqual("NameID"u8) ||
+                          local.SequenceEqual("Audience"u8)));
+
                     if (stackDepth == stack.Length)
                     {
                         XuaFrame[] grown = ArrayPool<XuaFrame>.Shared.Rent(stack.Length * 2);
@@ -1508,8 +1514,14 @@ public sealed class XuaSamlAssertionValidator
                         ArrayPool<XuaFrame>.Shared.Return(stack, clearArray: true);
                         stack = grown;
                     }
-                    stack[stackDepth++] = new XuaFrame(slot, elemStart);
+                    stack[stackDepth++] = new XuaFrame(slot, elemStart, forbidCommentsAndPis);
                     continue;
+                }
+
+                if (reader.TokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction &&
+                    stackDepth > 0 && stack[stackDepth - 1].ForbidCommentsAndPis)
+                {
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_XUA_COMMENT_INJECTION");
                 }
 
                 if (reader.TokenType == XmlTokenType.EndElement && stackDepth > 0)
