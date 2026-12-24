@@ -74,6 +74,7 @@ internal static class StreamingValidationRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
+        SchemaStreamingRetryState retryState = default;
 
         try
         {
@@ -112,6 +113,9 @@ internal static class StreamingValidationRunner
                     break;
                 }
 
+                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
+                    continue;
+
                 int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
                 if (consumed > 0)
                 {
@@ -122,6 +126,7 @@ internal static class StreamingValidationRunner
                         buffer.AsSpan(consumed, leftover).CopyTo(buffer);
                     buffered = leftover;
                 }
+                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
                 if (isFinal)
                     break;
@@ -148,6 +153,7 @@ internal static class StreamingValidationRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
+        SchemaStreamingRetryState retryState = default;
 
         try
         {
@@ -186,6 +192,9 @@ internal static class StreamingValidationRunner
                     break;
                 }
 
+                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
+                    continue;
+
                 int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
                 if (consumed > 0)
                 {
@@ -196,6 +205,7 @@ internal static class StreamingValidationRunner
                         buffer.AsSpan(consumed, leftover).CopyTo(buffer);
                     buffered = leftover;
                 }
+                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
                 if (isFinal)
                     break;
@@ -220,6 +230,7 @@ internal static class StreamingValidationRunner
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
         long totalConsumed = 0;
+        SchemaStreamingRetryState retryState = default;
 
         while (!state.ShouldStopEarly)
         {
@@ -239,6 +250,12 @@ internal static class StreamingValidationRunner
                 break;
             }
 
+            if (retryState.ShouldDefer(in buffer, isFinal))
+            {
+                utf8Xml.AdvanceTo(buffer.Start, buffer.End);
+                continue;
+            }
+
             long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
             SequencePosition consumedPos = buffer.GetPosition(consumed);
             if (consumed > 0)
@@ -246,6 +263,8 @@ internal static class StreamingValidationRunner
                 AdvanceLineInfoOverSequence(buffer.Slice(0, consumedPos), state);
                 totalConsumed += consumed;
             }
+            ReadOnlySequence<byte> remaining = consumed > 0 ? buffer.Slice(consumedPos) : buffer;
+            retryState.UpdateAfterPass(in remaining, madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
             utf8Xml.AdvanceTo(consumedPos, buffer.End);
 

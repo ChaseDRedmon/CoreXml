@@ -1677,6 +1677,7 @@ internal static class RelaxNgStreamingRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
+        RelaxNgStreamingRetryState retryState = default;
 
         try
         {
@@ -1717,6 +1718,9 @@ internal static class RelaxNgStreamingRunner
                     break;
                 }
 
+                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
+                    continue;
+
                 int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
                 if (consumed > 0)
                 {
@@ -1727,6 +1731,7 @@ internal static class RelaxNgStreamingRunner
                         buffer.AsSpan(consumed, leftover).CopyTo(buffer);
                     buffered = leftover;
                 }
+                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
                 if (isFinal)
                     break;
@@ -1761,6 +1766,7 @@ internal static class RelaxNgStreamingRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
+        RelaxNgStreamingRetryState retryState = default;
 
         try
         {
@@ -1810,6 +1816,9 @@ internal static class RelaxNgStreamingRunner
                     break;
                 }
 
+                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
+                    continue;
+
                 int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
                 if (consumed > 0)
                 {
@@ -1820,6 +1829,7 @@ internal static class RelaxNgStreamingRunner
                         buffer.AsSpan(consumed, leftover).CopyTo(buffer);
                     buffered = leftover;
                 }
+                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
                 if (isFinal)
                     break;
@@ -1852,6 +1862,7 @@ internal static class RelaxNgStreamingRunner
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
         long totalConsumed = 0;
+        RelaxNgStreamingRetryState retryState = default;
 
         while (!state.ShouldStopEarly)
         {
@@ -1880,6 +1891,12 @@ internal static class RelaxNgStreamingRunner
                 break;
             }
 
+            if (retryState.ShouldDefer(in buffer, isFinal))
+            {
+                utf8Xml.AdvanceTo(buffer.Start, buffer.End);
+                continue;
+            }
+
             long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
             SequencePosition consumedPos = buffer.GetPosition(consumed);
             if (consumed > 0)
@@ -1888,6 +1905,8 @@ internal static class RelaxNgStreamingRunner
                     state.AdvanceChunkLineInfo(seg.Span);
                 totalConsumed += consumed;
             }
+            ReadOnlySequence<byte> remaining = consumed > 0 ? buffer.Slice(consumedPos) : buffer;
+            retryState.UpdateAfterPass(in remaining, madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
             utf8Xml.AdvanceTo(consumedPos, buffer.End);
             if (isFinal)

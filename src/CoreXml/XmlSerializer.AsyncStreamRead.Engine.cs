@@ -453,6 +453,13 @@ public static partial class XmlSerializer
             return valOff;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal readonly void CheckBufferedByteLowerBound(long unconsumedBytes)
+        {
+            if (_charCount + (unconsumedBytes / 3) > _options.MaxCharactersInDocument)
+                ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
+        }
+
         internal void AccountConsumedAndBuffered(in ReadOnlySequence<byte> buffer, SequencePosition consumed, bool isFinalBlock)
         {
             // Each validated UTF-8 scalar takes at least as many bytes as UTF-16 code units.
