@@ -100,7 +100,7 @@ public sealed class NvdlValidationOptions
     internal NvdlValidationOptions ValidateAndClone()
     {
         if (MaxDocumentBytes < 1) throw new InvalidOperationException("MaxDocumentBytes must be at least 1.");
-        if (MaxDepth < 1) throw new InvalidOperationException("MaxDepth must be at least 1.");
+        if (MaxDepth is < 1 or > 1024) throw new InvalidOperationException("MaxDepth must be between 1 and 1024.");
         if (MaxSections < 1) throw new InvalidOperationException("MaxSections must be at least 1.");
         if (MaxDiagnostics < 1) throw new InvalidOperationException("MaxDiagnostics must be at least 1.");
 
