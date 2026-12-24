@@ -59,8 +59,10 @@ internal static class XmlCatalogPathGuard
                     options,
                     XmlCatalogFailureKind.ResourceNotFound,
                     "Catalog root directory does not exist.",
-                    $"Catalog root directory does not exist: '{Path.GetFullPath(rootDirectory)}'.",
-                    Path.GetFullPath(rootDirectory)),
+                    options.PrivacySafeDiagnostics
+                        ? "Catalog root directory does not exist."
+                        : $"Catalog root directory does not exist: '{Path.GetFullPath(rootDirectory)}'.",
+                    options.PrivacySafeDiagnostics ? null : Path.GetFullPath(rootDirectory)),
                 XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded => CreateException(
                     options,
                     XmlCatalogFailureKind.SymlinkEscape,
@@ -301,7 +303,7 @@ internal static class XmlCatalogPathGuard
             options.PrivacySafeDiagnostics ? safeMessage : detailedMessage,
             kind,
             options.FormatCatalogUri(catalogUri),
-            innerException);
+            options.PrivacySafeDiagnostics ? null : innerException);
 
     internal static string EnsureTrailingSeparator(string path) =>
         path.Length > 0 && path[^1] == Path.DirectorySeparatorChar ? path : string.Concat(path, Path.DirectorySeparatorChar);

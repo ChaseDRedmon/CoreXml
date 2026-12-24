@@ -29,7 +29,7 @@ public sealed class SvgSanitizerOptions
     }
 
     /// <summary>
-    /// Gets or sets the maximum XML element nesting depth. Defaults to 64.
+    /// Gets or sets the maximum XML element nesting depth (1..1024). Defaults to 64.
     /// </summary>
     public int MaxDepth
     {
@@ -37,6 +37,7 @@ public sealed class SvgSanitizerOptions
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1024);
             _maxDepth = value;
         }
     }
@@ -55,7 +56,7 @@ public sealed class SvgSanitizerOptions
     }
 
     /// <summary>
-    /// Gets or sets the maximum nesting depth of <c>&lt;use&gt;</c> element references. Defaults to 8.
+    /// Gets or sets the maximum nesting depth of <c>&lt;use&gt;</c> element references (0..128). Defaults to 8.
     /// </summary>
     public int MaxUseDepth
     {
@@ -63,6 +64,7 @@ public sealed class SvgSanitizerOptions
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 128);
             _maxUseDepth = value;
         }
     }

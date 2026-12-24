@@ -1,5 +1,6 @@
 using System.Text;
 using CoreXml.Catalogs;
+using CoreXml.XInclude;
 using Xunit;
 
 namespace CoreXml.Catalogs.Tests;
@@ -322,6 +323,141 @@ public sealed class CatalogSecurityTests
         Assert.Equal("dir/file.xsd#v2", XmlCatalogPathGuard.NormalizeVirtualPath("dir/file.xsd#v2", new XmlCatalogOptions()));
         var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:hash:escape", out _, out _));
         Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void IncludeAndExternalResolvers_NeverLeakHostFilesystemPathsInXmlBaseOrResolvedUri(bool privacySafe)
+    {
+        string tempDir = CreateTempDir();
+        try
+        {
+            string commonDir = Path.Combine(tempDir, "common");
+            string subDir = Path.Combine(tempDir, "sub");
+            Directory.CreateDirectory(commonDir);
+            Directory.CreateDirectory(subDir);
+            string headerPath = Path.Combine(commonDir, "header.xml");
+            string dtdPath = Path.Combine(commonDir, "ent.dtd");
+            File.WriteAllText(headerPath, "<hdr>ok</hdr>");
+            File.WriteAllText(dtdPath, "<!ENTITY hi 'hello'>");
+
+            string headerFileUri = new Uri(headerPath).AbsoluteUri;
+            string backslashRootedHeader = headerPath.Replace('/', '\\');
+            string backslashRootedDtd = dtdPath.Replace('/', '\\');
+
+            File.WriteAllText(Path.Combine(tempDir, "catalog.xml"), $"""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public">
+                  <uri name="http://example.invalid/common/header.xml" uri="common/header.xml"/>
+                  <uri name="http://example.invalid/common/file-uri.xml" uri="{headerFileUri}"/>
+                  <uri name="http://example.invalid/common/backslash-rooted.xml" uri="{backslashRootedHeader}"/>
+                  <uri name="http://example.invalid/common/dotdot.xml" uri="sub/../common/header.xml"/>
+                  <public publicId="-//Test//Ent//EN" uri="common/ent.dtd"/>
+                  <public publicId="-//Test//EntBackslash//EN" uri="{backslashRootedDtd}"/>
+                  <public publicId="-//Test//EntDotDot//EN" uri="sub/../common/ent.dtd"/>
+                </catalog>
+                """);
+
+            // LoadFromDirectory resolves relative entries against the canonical host directory (rooted mappedUri).
+            XmlCatalog catalog = XmlCatalog.LoadFromDirectory(tempDir, "catalog.xml");
+
+            var options = new XmlCatalogOptions { PrivacySafeDiagnostics = privacySafe };
+            var includeResolver = new CatalogIncludeResolver(catalog, tempDir, options);
+
+            foreach (string href in new[]
+            {
+                "http://example.invalid/common/header.xml",
+                "http://example.invalid/common/file-uri.xml",
+                "http://example.invalid/common/backslash-rooted.xml",
+                "http://example.invalid/common/dotdot.xml",
+            })
+            {
+                string docXml = $"""
+                    <doc xmlns:xi="http://www.w3.org/2001/XInclude">
+                      <xi:include href="{href}"/>
+                    </doc>
+                    """;
+                string included = XmlIncludeProcessor.Process(docXml, new XmlIncludeOptions { Resolver = includeResolver });
+                Assert.Contains("<hdr", included, StringComparison.Ordinal);
+                Assert.Contains("xml:base=\"common/header.xml\"", included, StringComparison.Ordinal);
+                Assert.DoesNotContain(tempDir, included, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("..", included, StringComparison.Ordinal);
+                Assert.DoesNotContain('\\', included);
+            }
+
+            var extResolver = new CatalogExternalResourceResolver(catalog, tempDir, options);
+            foreach (string pubId in new[] { "-//Test//Ent//EN", "-//Test//EntBackslash//EN", "-//Test//EntDotDot//EN" })
+            {
+                using XmlExternalResource? resource = extResolver.Resolve(new XmlExternalResourceRequest(
+                    XmlExternalResourceKind.ExternalDtdSubset,
+                    entityName: null,
+                    publicId: pubId,
+                    systemId: string.Empty,
+                    baseUri: "http://example.invalid/doc.xml"));
+                Assert.NotNull(resource);
+                Assert.Equal("common/ent.dtd", resource.ResolvedUri);
+                Assert.DoesNotContain(tempDir, resource.ResolvedUri, StringComparison.OrdinalIgnoreCase);
+            }
+
+            // Cross-platform FormatCatalogUri redacts Unix, backslash-rooted, UNC, Windows drive, and file: paths when privacy-safe.
+            var privacyOpts = new XmlCatalogOptions { PrivacySafeDiagnostics = true };
+            Assert.Null(privacyOpts.FormatCatalogUri("/secret/cat.xml"));
+            Assert.Null(privacyOpts.FormatCatalogUri(@"\secret\cat.xml"));
+            Assert.Null(privacyOpts.FormatCatalogUri(@"\\server\share\cat.xml"));
+            Assert.Null(privacyOpts.FormatCatalogUri(@"C:\secret\cat.xml"));
+            Assert.Null(privacyOpts.FormatCatalogUri("C:/secret/cat.xml"));
+            Assert.Null(privacyOpts.FormatCatalogUri("file:///secret/cat.xml"));
+            Assert.Equal("common/cat.xml", privacyOpts.FormatCatalogUri("common/cat.xml"));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DefaultOptions_PrivacySafeDiagnostics_RedactsHostPathsAndInnerExceptions()
+    {
+        var defaultOpts = new XmlCatalogOptions();
+        Assert.True(defaultOpts.PrivacySafeDiagnostics);
+
+        string tempDir = CreateTempDir();
+        string missingRoot = Path.Combine(tempDir, "does-not-exist-secret-dir");
+        try
+        {
+            XmlCatalog catalog = XmlCatalog.Parse("""
+                <catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+                  <uri name="urn:missing" uri="sub/missing-secret.xml"/>
+                </catalog>
+                """);
+
+            // Missing root directory under default options must not leak host path.
+            var rootEx = Assert.Throws<XmlCatalogException>(() => new CatalogRestrictedResolver(catalog, missingRoot));
+            Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, rootEx.FailureKind);
+            Assert.Null(rootEx.CatalogUri);
+            Assert.Null(rootEx.InnerException);
+            Assert.DoesNotContain(tempDir, rootEx.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("does-not-exist-secret-dir", rootEx.ToString(), StringComparison.OrdinalIgnoreCase);
+
+            // Missing file read via ResolveResource under default options must not attach BCL FileNotFoundException with host path.
+            var resolver = new CatalogRestrictedResolver(catalog, tempDir);
+            var fileEx = Assert.Throws<XmlCatalogException>(() => resolver.ResolveResource("sub/missing-secret.xml"));
+            Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, fileEx.FailureKind);
+            Assert.Null(fileEx.CatalogUri);
+            Assert.Null(fileEx.InnerException);
+            Assert.DoesNotContain(tempDir, fileEx.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("missing-secret.xml", fileEx.ToString(), StringComparison.OrdinalIgnoreCase);
+
+            // Explicit opt-out (PrivacySafeDiagnostics = false) retains detailed diagnostics and inner exception.
+            var verboseResolver = new CatalogRestrictedResolver(catalog, tempDir, new XmlCatalogOptions { PrivacySafeDiagnostics = false });
+            var verboseEx = Assert.Throws<XmlCatalogException>(() => verboseResolver.ResolveResource("sub/missing-secret.xml"));
+            Assert.NotNull(verboseEx.InnerException);
+            Assert.Contains("missing-secret.xml", verboseEx.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
     }
 
     private static string CreateTempDir()

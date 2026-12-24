@@ -630,8 +630,17 @@ internal static class SchematronCompiler
         }
     }
 
-    private static void ParseMessageNodes(XmlElementView container, List<RawMessagePart> destination)
+    private const int MaxMessageElementDepth = 64;
+
+    private static void ParseMessageNodes(XmlElementView container, List<RawMessagePart> destination, int depth = 0)
     {
+        if (depth > MaxMessageElementDepth)
+        {
+            throw new SchematronException(
+                "CXML_SCH_LIMIT_MESSAGE_DEPTH",
+                string.Create(CultureInfo.InvariantCulture, $"Schematron message markup nesting depth exceeded maximum allowed depth ({MaxMessageElementDepth})."));
+        }
+
         foreach (XmlNodeView node in container.EnumerateNodes())
         {
             if (node.Kind is XmlDomNodeKind.Text or XmlDomNodeKind.CData or XmlDomNodeKind.Whitespace)
@@ -658,7 +667,7 @@ internal static class SchematronCompiler
                     }
                 }
                 // Flatten nested markup like <emph>, <span>, <dir>
-                ParseMessageNodes(childEl, destination);
+                ParseMessageNodes(childEl, destination, depth + 1);
             }
         }
     }

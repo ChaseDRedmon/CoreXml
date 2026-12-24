@@ -78,11 +78,22 @@ public sealed record TaxFilingDiagnostic(
 /// <summary>Quotas and safety options for streaming tax-filing validators.</summary>
 public sealed class TaxFilingValidationOptions
 {
+    private int _maxDepth = 64;
+
     /// <summary>Gets or sets the maximum UTF-8 document size in bytes.</summary>
     public long MaxDocumentBytes { get; set; } = 2L * 1024 * 1024 * 1024;
 
-    /// <summary>Gets or sets the maximum element nesting depth.</summary>
-    public int MaxDepth { get; set; } = 64;
+    /// <summary>Gets or sets the maximum element nesting depth (1..1024). Defaults to 64.</summary>
+    public int MaxDepth
+    {
+        get => _maxDepth;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1024);
+            _maxDepth = value;
+        }
+    }
 
     /// <summary>Gets or sets the maximum attributes permitted per start tag.</summary>
     public int MaxAttributes { get; set; } = 128;
@@ -117,7 +128,7 @@ public sealed class TaxFilingValidationOptions
     internal void Validate()
     {
         if (MaxDocumentBytes <= 0) throw new InvalidOperationException("MaxDocumentBytes must be positive.");
-        if (MaxDepth <= 0) throw new InvalidOperationException("MaxDepth must be positive.");
+        if (MaxDepth is <= 0 or > 1024) throw new InvalidOperationException("MaxDepth must be between 1 and 1024.");
         if (MaxAttributes <= 0) throw new InvalidOperationException("MaxAttributes must be positive.");
         if (MaxNameLength <= 0) throw new InvalidOperationException("MaxNameLength must be positive.");
         if (MaxTextBytes <= 0) throw new InvalidOperationException("MaxTextBytes must be positive.");

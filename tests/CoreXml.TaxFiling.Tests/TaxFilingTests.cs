@@ -280,6 +280,21 @@ public sealed class TaxFilingTests
         }
     }
 
+    [Fact]
+    public void TaxFilingValidationOptions_MaxDepth_IsClampedToPreventOverflow()
+    {
+        var opts = new TaxFilingValidationOptions();
+        opts.MaxDepth = 1;
+        opts.MaxDepth = 1024;
+        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = -1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = 1025);
+        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = int.MaxValue);
+
+        TaxFilingValidationResult res = CrsV3Validator.Validate(ValidCrsV3, opts);
+        Assert.True(res.IsValid, string.Join("; ", res.Diagnostics));
+    }
+
     private sealed class TinyChunkStream(byte[] data, int maxChunk) : Stream
     {
         private int _pos;
