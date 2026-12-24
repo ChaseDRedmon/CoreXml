@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Mtom;
 
@@ -417,13 +419,15 @@ public static class As4MessageValidator
             // STEP 3 (AS4 §3.1): Verify WS-Security signature covering eb:Messaging, s:Body, wsu:Timestamp, and ALL uncompressed cid: attachments!
             XmlVerifiedSigner? verifiedSigner = null;
             byte[] verifiedBodyElementUtf8 = envInfo.BodyElementUtf8;
+            byte[]? verifiedMessagingElementUtf8 = null;
+            byte[]? verifiedTimestampElementUtf8 = null;
             var verifiedRefs = new List<EbMs3NonRepudiationReference>();
             if (envInfo.HasSignature && options.TrustPolicy is null)
                 throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
 
             if (envInfo.HasSignature && messaging.SignalMessage?.Receipt is not null)
             {
-                (verifiedSigner, List<EbMs3NonRepudiationReference> receiptVerifiedRefs, verifiedBodyElementUtf8) = As4ReceiptSignatureHelper.VerifyReceiptEnvelope(
+                (verifiedSigner, List<EbMs3NonRepudiationReference> receiptVerifiedRefs, verifiedBodyElementUtf8, verifiedMessagingElementUtf8, verifiedTimestampElementUtf8) = As4ReceiptSignatureHelper.VerifyReceiptEnvelope(
                     soapEnvelopeUtf8,
                     envInfo,
                     pMode,
@@ -498,7 +502,9 @@ public static class As4MessageValidator
                         cancellationToken).ConfigureAwait(false);
 
                     verifiedSigner = bundle.Signer;
+                    string expectedMessagingRefUri = "#" + envInfo.MessagingWsuId;
                     string expectedBodyRefUri = "#" + envInfo.BodyWsuId;
+                    string? expectedTimestampRefUri = envInfo.HasTimestamp ? "#" + envInfo.TimestampWsuId : null;
 
                     // Map verified reference digests + wire transforms into EbMs3NonRepudiationReference entries for NRR receipts.
                     var wireTransformLookup = new Dictionary<string, (IReadOnlyList<string>? Transforms, string? PrefixList)>(envInfo.SignatureReferences.Count, StringComparer.Ordinal);
@@ -511,9 +517,14 @@ public static class As4MessageValidator
                     for (int i = 0; i < bundle.References.Count; i++)
                     {
                         VerifiedXmlReference vr = bundle.References[i];
-                        if (vr.XmlSelection is not null && string.Equals(vr.ReferenceUri, expectedBodyRefUri, StringComparison.Ordinal))
+                        if (vr.XmlSelection is not null)
                         {
-                            verifiedBodyElementUtf8 = vr.XmlSelection.ToUtf8Bytes();
+                            if (string.Equals(vr.ReferenceUri, expectedBodyRefUri, StringComparison.Ordinal))
+                                verifiedBodyElementUtf8 = vr.XmlSelection.ToUtf8Bytes();
+                            else if (string.Equals(vr.ReferenceUri, expectedMessagingRefUri, StringComparison.Ordinal))
+                                verifiedMessagingElementUtf8 = vr.XmlSelection.ToUtf8Bytes();
+                            else if (expectedTimestampRefUri is not null && string.Equals(vr.ReferenceUri, expectedTimestampRefUri, StringComparison.Ordinal))
+                                verifiedTimestampElementUtf8 = vr.XmlSelection.ToUtf8Bytes();
                         }
 
                         string digestAlgUri = XmlSecurityAlgorithmUris.GetUri(vr.DigestAlgorithm);
@@ -533,13 +544,35 @@ public static class As4MessageValidator
                 }
             }
 
+            // Re-parse eb:Messaging and wsu:Timestamp strictly from canonical verified bytes when signed
+            // so downstream consumers, P-Mode checks, and replay keys never trust pre-verification raw slices.
+            DateTimeOffset? verifiedCreatedUtc = envInfo.CreatedUtc;
+            DateTimeOffset? verifiedExpiresUtc = envInfo.ExpiresUtc;
+            if (envInfo.HasSignature)
+            {
+                if (verifiedMessagingElementUtf8 is null)
+                    throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_VERIFIED_MESSAGING");
+
+                messaging = EbMs3HeaderSerializer.Parse(verifiedMessagingElementUtf8, limits);
+                ValidatePModeBindings(messaging, pMode);
+                ValidateVerifiedPayloadConsistency(messaging, expectedParts, rawAttachments, pMode);
+
+                if (envInfo.HasTimestamp)
+                {
+                    if (verifiedTimestampElementUtf8 is null)
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_VERIFIED_TIMESTAMP");
+                    (verifiedCreatedUtc, verifiedExpiresUtc) = ParseVerifiedTimestamp(verifiedTimestampElementUtf8, limits);
+                    ValidateTimestamp(verifiedCreatedUtc, verifiedExpiresUtc, options.TimeProvider.GetUtcNow(), pMode);
+                }
+            }
+
             // STEP 4: Replay check ONLY AFTER signature verification succeeds!
             string messageId = messaging.UserMessage?.MessageInfo.MessageId ?? messaging.SignalMessage!.MessageInfo.MessageId;
             DateTimeOffset msgTimestamp = messaging.UserMessage?.MessageInfo.Timestamp ?? messaging.SignalMessage!.MessageInfo.Timestamp;
             if (options.ReplayCache is not null)
             {
-                DateTimeOffset expiry = envInfo.ExpiresUtc ?? options.TimeProvider.GetUtcNow().Add(pMode.MaxMessageAge);
-                if (!options.ReplayCache.TryAccept(messageId, envInfo.CreatedUtc ?? msgTimestamp, expiry))
+                DateTimeOffset expiry = verifiedExpiresUtc ?? options.TimeProvider.GetUtcNow().Add(pMode.MaxMessageAge);
+                if (!options.ReplayCache.TryAccept(messageId, verifiedCreatedUtc ?? msgTimestamp, expiry))
                     throw As4Exception.Create(As4FailureKind.ReplayDetected, "AS4_REPLAY_DETECTED");
             }
 
@@ -550,8 +583,8 @@ public static class As4MessageValidator
                 [.. stagedVerified],
                 verifiedSigner,
                 verifiedRefs,
-                envInfo.CreatedUtc,
-                envInfo.ExpiresUtc,
+                verifiedCreatedUtc,
+                verifiedExpiresUtc,
                 envInfo.HasSignature,
                 anyEncrypted);
         }
@@ -566,6 +599,189 @@ public static class As4MessageValidator
                     await stagedVerified[i].DisposeAsync().ConfigureAwait(false);
             }
         }
+    }
+
+    private static void ValidateVerifiedPayloadConsistency(
+        EbMs3Messaging verifiedMessaging,
+        List<(string Cid, string MimeType, bool IsCompressed)> expectedParts,
+        Dictionary<string, As4RawMimePart> rawAttachments,
+        As4PMode pMode)
+    {
+        var verifiedParts = new List<(string Cid, string MimeType, bool IsCompressed)>(expectedParts.Count);
+        if (verifiedMessaging.UserMessage is { PayloadInfo: { Count: > 0 } payloadParts })
+        {
+            for (int i = 0; i < payloadParts.Count; i++)
+            {
+                EbMs3PartInfo part = payloadParts[i];
+                if (part.Href is null || !part.Href.StartsWith("cid:", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!XmlXopCid.TryParseCidHref(part.Href, out string? cid) || !rawAttachments.TryGetValue(cid, out As4RawMimePart? matchedPart))
+                    throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_VERIFIED_HEADER_MISMATCH");
+
+                string? mimeType = GetPropertyValue(part.PartProperties, As4Namespaces.MimeTypeProperty);
+                string? compType = GetPropertyValue(part.PartProperties, As4Namespaces.CompressionTypeProperty);
+                bool isCompressed = !string.IsNullOrEmpty(compType);
+                if (isCompressed &&
+                    (!pMode.IsCompressionTypeAllowed(compType!) ||
+                     !string.Equals(compType, As4Namespaces.ApplicationGzip, StringComparison.OrdinalIgnoreCase) ||
+                     string.IsNullOrWhiteSpace(mimeType)))
+                {
+                    throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_VERIFIED_HEADER_MISMATCH");
+                }
+                verifiedParts.Add((cid, mimeType ?? matchedPart.ContentType, isCompressed));
+            }
+        }
+        else if (verifiedMessaging.SignalMessage is not null && expectedParts.Count > 0)
+        {
+            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_VERIFIED_HEADER_MISMATCH");
+        }
+
+        if (verifiedParts.Count != expectedParts.Count)
+            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_VERIFIED_HEADER_MISMATCH");
+        for (int i = 0; i < expectedParts.Count; i++)
+        {
+            if (!string.Equals(verifiedParts[i].Cid, expectedParts[i].Cid, StringComparison.Ordinal) ||
+                !string.Equals(verifiedParts[i].MimeType, expectedParts[i].MimeType, StringComparison.Ordinal) ||
+                verifiedParts[i].IsCompressed != expectedParts[i].IsCompressed)
+            {
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_VERIFIED_HEADER_MISMATCH");
+            }
+        }
+    }
+
+    private static (DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc) ParseVerifiedTimestamp(ReadOnlySpan<byte> canonicalTimestampUtf8, As4Limits limits)
+    {
+        var reader = new Utf8XmlReader(canonicalTimestampUtf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
+        {
+            MaxDepth = Math.Min(limits.MaxXmlDepth, 16),
+            MaxAttributes = limits.MaxXmlAttributes,
+            SkipComments = false,
+            SkipProcessingInstructions = false,
+            SkipWhitespace = true,
+        }));
+
+        using var nsResolver = new Utf8XmlNamespaceResolver();
+        using var startTag = new Utf8XmlStartTag();
+        int depth = 0;
+        int mode = 0; // 1=Created, 2=Expires
+        DateTimeOffset? createdUtc = null;
+        DateTimeOffset? expiresUtc = null;
+        var text = new StringBuilder();
+
+        try
+        {
+            bool hasToken = reader.Read();
+            while (hasToken)
+            {
+                if (reader.TokenType == XmlTokenType.StartElement)
+                {
+                    depth++;
+                    nsResolver.PushScope();
+                    startTag.SetElement(in reader);
+
+                    hasToken = reader.Read();
+                    while (hasToken && reader.TokenType == XmlTokenType.Attribute)
+                    {
+                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> declPrefix))
+                            nsResolver.DeclareAttributeValue(declPrefix, ref reader);
+                        else
+                            startTag.AddAttribute(in reader, skipNamespaceDeclarations: true);
+                        hasToken = reader.Read();
+                    }
+
+                    if (!startTag.TryResolveNamespaces(nsResolver, out _, checkDuplicateExpandedAttributes: true))
+                        throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
+
+                    ReadOnlySpan<byte> ns = startTag.ElementNamespaceUriUtf8;
+                    ReadOnlySpan<byte> local = startTag.ElementLocalNameUtf8;
+                    bool isWsu = ns.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8);
+
+                    if (depth == 1)
+                    {
+                        if (!isWsu || !local.SequenceEqual("Timestamp"u8))
+                            throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
+                    }
+                    else if (depth == 2 && isWsu)
+                    {
+                        if (local.SequenceEqual("Created"u8))
+                        {
+                            if (createdUtc is not null)
+                                throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_CREATED");
+                            mode = 1;
+                            text.Clear();
+                        }
+                        else if (local.SequenceEqual("Expires"u8))
+                        {
+                            if (expiresUtc is not null)
+                                throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_EXPIRES");
+                            mode = 2;
+                            text.Clear();
+                        }
+                        else
+                        {
+                            throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
+                        }
+                    }
+                    else
+                    {
+                        throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
+                    }
+                    continue;
+                }
+
+                if (mode != 0 && reader.TokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction)
+                    throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_COMMENT_IN_IDENTIFIER");
+
+                if (mode != 0 && reader.TokenType is XmlTokenType.Text or XmlTokenType.CData)
+                {
+                    if (!reader.ValueIsEscaped && !reader.HasValueSequence)
+                    {
+                        text.Append(Encoding.UTF8.GetString(reader.ValueSpan));
+                    }
+                    else
+                    {
+                        int len = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
+                        if (len > 0)
+                        {
+                            byte[] rented = ArrayPool<byte>.Shared.Rent(len);
+                            try
+                            {
+                                if (!reader.TryCopyValueTo(rented, out int written))
+                                    throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
+                                text.Append(Encoding.UTF8.GetString(rented.AsSpan(0, written)));
+                            }
+                            finally
+                            {
+                                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                            }
+                        }
+                    }
+                }
+                else if (reader.TokenType == XmlTokenType.EndElement)
+                {
+                    if (depth == 2 && mode != 0)
+                    {
+                        if (!As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone(text.ToString().Trim(), out DateTimeOffset parsed))
+                            throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
+                        if (mode == 1) createdUtc = parsed;
+                        else expiresUtc = parsed;
+                        mode = 0;
+                    }
+                    if (depth > 0) depth--;
+                    if (nsResolver.CurrentDepth > 0) nsResolver.PopScope();
+                }
+
+                hasToken = reader.Read();
+            }
+        }
+        catch (As4Exception) { throw; }
+        catch (XmlProcessingException ex) { throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP", ex); }
+        catch (FormatException ex) { throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP", ex); }
+
+        if (createdUtc is null || expiresUtc is null)
+            throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INCOMPLETE_TIMESTAMP");
+
+        return (createdUtc.Value, expiresUtc.Value);
     }
 
     private static void ValidateTimestamp(DateTimeOffset? createdUtc, DateTimeOffset? expiresUtc, DateTimeOffset nowUtc, As4PMode pMode)

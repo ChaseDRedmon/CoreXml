@@ -80,6 +80,7 @@ public static class Saml2MetadataReader
         ArgumentNullException.ThrowIfNull(descriptor);
         var signingCerts = new List<X509Certificate2>();
         var encryptionCerts = new List<X509Certificate2>();
+        var loadedByDer = new List<(ReadOnlyMemory<byte> Der, X509Certificate2 Cert)>();
         var ssoServices = new List<Saml2Endpoint>();
         var acsServices = new List<Saml2IndexedEndpoint>();
 
@@ -87,15 +88,19 @@ public static class Saml2MetadataReader
         {
             if (descriptor.IdpSsoDescriptor is { } idp)
             {
-                AddCertificates(idp.KeyDescriptors, signingCerts, encryptionCerts);
+                AddCertificates(idp.KeyDescriptors, signingCerts, encryptionCerts, loadedByDer);
                 ssoServices.AddRange(idp.SingleSignOnServices);
             }
 
             if (descriptor.SpSsoDescriptor is { } sp)
             {
-                AddCertificates(sp.KeyDescriptors, signingCerts, encryptionCerts);
+                AddCertificates(sp.KeyDescriptors, signingCerts, encryptionCerts, loadedByDer);
                 acsServices.AddRange(sp.AssertionConsumerServices);
             }
+
+            var ownedCerts = new X509Certificate2[loadedByDer.Count];
+            for (int i = 0; i < loadedByDer.Count; i++)
+                ownedCerts[i] = loadedByDer[i].Cert;
 
             return new Saml2TrustedEntity(
                 descriptor.EntityId,
@@ -103,14 +108,13 @@ public static class Saml2MetadataReader
                 [.. signingCerts],
                 [.. encryptionCerts],
                 ssoServices,
-                acsServices);
+                acsServices,
+                ownedCerts);
         }
         catch
         {
-            foreach (X509Certificate2 cert in signingCerts)
-                cert.Dispose();
-            foreach (X509Certificate2 cert in encryptionCerts)
-                cert.Dispose();
+            for (int i = 0; i < loadedByDer.Count; i++)
+                loadedByDer[i].Cert.Dispose();
             throw;
         }
     }
@@ -118,23 +122,40 @@ public static class Saml2MetadataReader
     private static void AddCertificates(
         IReadOnlyList<Saml2KeyDescriptor> descriptors,
         List<X509Certificate2> signingCerts,
-        List<X509Certificate2> encryptionCerts)
+        List<X509Certificate2> encryptionCerts,
+        List<(ReadOnlyMemory<byte> Der, X509Certificate2 Cert)> loadedByDer)
     {
         foreach (Saml2KeyDescriptor kd in descriptors)
         {
             foreach (ReadOnlyMemory<byte> der in kd.CertificatesDer)
             {
-                try
+                X509Certificate2? cert = null;
+                for (int i = 0; i < loadedByDer.Count; i++)
                 {
-                    if (kd.Use is Saml2KeyUse.Signing or Saml2KeyUse.Unspecified)
-                        signingCerts.Add(X509CertificateLoader.LoadCertificate(der.Span));
-                    if (kd.Use is Saml2KeyUse.Encryption or Saml2KeyUse.Unspecified)
-                        encryptionCerts.Add(X509CertificateLoader.LoadCertificate(der.Span));
+                    if (loadedByDer[i].Der.Span.SequenceEqual(der.Span))
+                    {
+                        cert = loadedByDer[i].Cert;
+                        break;
+                    }
                 }
-                catch (CryptographicException ex)
+
+                if (cert is null)
                 {
-                    throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_CERTIFICATE", ex);
+                    try
+                    {
+                        cert = X509CertificateLoader.LoadCertificate(der.Span);
+                    }
+                    catch (CryptographicException ex)
+                    {
+                        throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_CERTIFICATE", ex);
+                    }
+                    loadedByDer.Add((der, cert));
                 }
+
+                if (kd.Use is Saml2KeyUse.Signing or Saml2KeyUse.Unspecified && !signingCerts.Contains(cert))
+                    signingCerts.Add(cert);
+                if (kd.Use is Saml2KeyUse.Encryption or Saml2KeyUse.Unspecified && !encryptionCerts.Contains(cert))
+                    encryptionCerts.Add(cert);
             }
         }
     }
@@ -147,19 +168,20 @@ public static class Saml2MetadataReader
         TimeSpan? cacheDuration = ParseOptionalDuration(Saml2ProtocolSerializer.GetAttr(elem, "cacheDuration"));
         Saml2IdpSsoDescriptor? idp = null;
         Saml2SpSsoDescriptor? sp = null;
+        int entityCertCount = 0;
 
         foreach (XmlElementView child in elem.Elements())
         {
             if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "IDPSSODescriptor"))
-                idp = ParseIdpSsoDescriptor(child, limits);
+                idp = ParseIdpSsoDescriptor(child, limits, ref entityCertCount);
             else if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "SPSSODescriptor"))
-                sp = ParseSpSsoDescriptor(child, limits);
+                sp = ParseSpSsoDescriptor(child, limits, ref entityCertCount);
         }
 
         return new Saml2EntityDescriptor(entityId, id, validUntil, cacheDuration, idp, sp);
     }
 
-    private static Saml2IdpSsoDescriptor ParseIdpSsoDescriptor(XmlElementView elem, Saml2Limits limits)
+    private static Saml2IdpSsoDescriptor ParseIdpSsoDescriptor(XmlElementView elem, Saml2Limits limits, ref int entityCertCount)
     {
         string[] protocols = SplitProtocols(Saml2ProtocolSerializer.RequireAttr(elem, "protocolSupportEnumeration"));
         var keys = new List<Saml2KeyDescriptor>();
@@ -173,7 +195,7 @@ public static class Saml2MetadataReader
             {
                 if (keys.Count >= limits.MaxKeyDescriptorsPerRole)
                     throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_KEY_DESCRIPTORS");
-                keys.Add(ParseKeyDescriptor(child));
+                keys.Add(ParseKeyDescriptor(child, limits, ref entityCertCount));
             }
             else if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "SingleSignOnService"))
             {
@@ -204,7 +226,7 @@ public static class Saml2MetadataReader
             Saml2ProtocolSerializer.ParseOptionalBool(Saml2ProtocolSerializer.GetAttr(elem, "WantAuthnRequestsSigned")));
     }
 
-    private static Saml2SpSsoDescriptor ParseSpSsoDescriptor(XmlElementView elem, Saml2Limits limits)
+    private static Saml2SpSsoDescriptor ParseSpSsoDescriptor(XmlElementView elem, Saml2Limits limits, ref int entityCertCount)
     {
         string[] protocols = SplitProtocols(Saml2ProtocolSerializer.RequireAttr(elem, "protocolSupportEnumeration"));
         var keys = new List<Saml2KeyDescriptor>();
@@ -218,7 +240,7 @@ public static class Saml2MetadataReader
             {
                 if (keys.Count >= limits.MaxKeyDescriptorsPerRole)
                     throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_KEY_DESCRIPTORS");
-                keys.Add(ParseKeyDescriptor(child));
+                keys.Add(ParseKeyDescriptor(child, limits, ref entityCertCount));
             }
             else if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "AssertionConsumerService"))
             {
@@ -250,7 +272,7 @@ public static class Saml2MetadataReader
             Saml2ProtocolSerializer.ParseOptionalBool(Saml2ProtocolSerializer.GetAttr(elem, "WantAssertionsSigned")));
     }
 
-    private static Saml2KeyDescriptor ParseKeyDescriptor(XmlElementView elem)
+    private static Saml2KeyDescriptor ParseKeyDescriptor(XmlElementView elem, Saml2Limits limits, ref int entityCertCount)
     {
         Saml2KeyUse use = ParseKeyUse(Saml2ProtocolSerializer.GetAttr(elem, "use"));
         var certs = new List<ReadOnlyMemory<byte>>();
@@ -269,7 +291,11 @@ public static class Saml2MetadataReader
                         foreach (XmlElementView xChild in kiChild.Elements())
                         {
                             if (Saml2ProtocolSerializer.IsElement(xChild, XmlSecurityAlgorithmUris.XmlDsigNamespace, "X509Certificate"))
+                            {
+                                if (++entityCertCount > limits.MaxCertificatesPerEntity)
+                                    throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_CERTS_PER_ENTITY");
                                 certs.Add(DecodeCertificateBase64(xChild.GetInnerText()));
+                            }
                         }
                     }
                 }
@@ -323,6 +349,7 @@ public static class Saml2MetadataReader
         Saml2KeyUse curKeyUse = Saml2KeyUse.Unspecified;
         string? curKeyName = null;
         var curCerts = new List<ReadOnlyMemory<byte>>();
+        int curEntityCertCount = 0;
         bool inKeyName = false;
         bool inX509Cert = false;
         bool inNameIdFormat = false;
@@ -432,6 +459,8 @@ public static class Saml2MetadataReader
                 {
                     if (string.IsNullOrWhiteSpace(a.Value))
                         throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_EMPTY_ID");
+                    if (!XmlName.IsValidNCName(a.Value))
+                        throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_ID");
                     if (seenIds.Count >= limits.MaxIdsInDocument)
                         throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_IDS");
                     if (!seenIds.Add(a.Value))
@@ -477,6 +506,7 @@ public static class Saml2MetadataReader
                     curCacheDuration = ParseOptionalDuration(FindAttr("cacheDuration"));
                     curIdp = null;
                     curSp = null;
+                    curEntityCertCount = 0;
                     marker = "EntityDescriptor";
                 }
                 else if (string.Equals(pLocal, "IDPSSODescriptor", StringComparison.Ordinal) && inEntity)
@@ -577,6 +607,8 @@ public static class Saml2MetadataReader
                 }
                 else if (inKeyDesc && string.Equals(pLocal, "X509Certificate", StringComparison.Ordinal))
                 {
+                    if (++curEntityCertCount > limits.MaxCertificatesPerEntity)
+                        throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_CERTS_PER_ENTITY");
                     inX509Cert = true;
                     enteredNoComment = true;
                     textAcc.Clear();

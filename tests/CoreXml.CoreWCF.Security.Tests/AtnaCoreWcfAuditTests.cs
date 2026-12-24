@@ -179,6 +179,7 @@ public sealed class AtnaCoreWcfAuditTests
             ValidAudiences = [XuaTestNames.Audience],
             ReplayCache = new BoundedMemoryReplayCache(maxEntries: 64),
             TimeProvider = clock,
+            StripVerifiedSecurityHeader = false,
             AuditCallback = ev =>
             {
                 if (!ev.Succeeded)

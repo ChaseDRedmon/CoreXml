@@ -455,7 +455,7 @@ public static partial class SoapAttachmentProcessor
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         SoapVerifyStackFrame[] stack = ArrayPool<SoapVerifyStackFrame>.Shared.Rent(16);
         int stackDepth = 0;
-        var seenWsuIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
 
         string? tsId = null, bodyId = null, actId = null, toId = null, midId = null, relId = null;
         int secStart = -1, secEnd = -1, headerCount = 0, bodyCount = 0, secCount = 0;
@@ -512,11 +512,28 @@ public static partial class SoapAttachmentProcessor
                         if (aNs.SequenceEqual(WsuNamespaceUtf8) && aLocal.SequenceEqual("Id"u8))
                         {
                             string aValStr = Encoding.UTF8.GetString(aVal);
-                            if (string.IsNullOrWhiteSpace(aValStr) || !seenWsuIds.Add(aValStr))
+                            if (string.IsNullOrWhiteSpace(aValStr) || !XmlName.IsValidNCName(aVal) || !seenIds.Add(aValStr))
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_WSU_ID");
-                            if (seenWsuIds.Count > limits.MaxIdsInDocument)
+                            if (seenIds.Count > limits.MaxIdsInDocument)
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
                             wsuId = aValStr;
+                        }
+                        else if (aNs.IsEmpty && aLocal.SequenceEqual("ID"u8))
+                        {
+                            string aValStr = Encoding.UTF8.GetString(aVal);
+                            if (string.IsNullOrWhiteSpace(aValStr) || !XmlName.IsValidNCName(aVal) || !seenIds.Add(aValStr))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_SAML_ID");
+                            if (seenIds.Count > limits.MaxIdsInDocument)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
+                        }
+                        else if ((aNs.IsEmpty && aLocal.SequenceEqual("Id"u8)) ||
+                                 (aNs.SequenceEqual("http://www.w3.org/XML/1998/namespace"u8) && aLocal.SequenceEqual("id"u8)))
+                        {
+                            string aValStr = Encoding.UTF8.GetString(aVal);
+                            if (string.IsNullOrWhiteSpace(aValStr) || !XmlName.IsValidNCName(aVal) || !seenIds.Add(aValStr))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_ID");
+                            if (seenIds.Count > limits.MaxIdsInDocument)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
                         }
                         else if (aNs.SequenceEqual(Soap12NamespaceUtf8))
                         {

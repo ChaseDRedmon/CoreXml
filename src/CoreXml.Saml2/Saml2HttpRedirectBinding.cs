@@ -284,7 +284,7 @@ public static class Saml2HttpRedirectBinding
             byte[] signatureBytes = DecodeStrictBase64(PercentDecode(encodedSignature!), effective.MaxPostBase64Bytes);
             ReadOnlySpan<char> signedChars = query[..signedPrefixEnd];
             byte[] signedBytes = Encoding.ASCII.GetBytes(signedChars.ToString());
-            verifiedSigner = VerifyDetachedQuerySignature(signedBytes, signatureBytes, alg, trustPolicy);
+            verifiedSigner = VerifyDetachedQuerySignature(signedBytes, signatureBytes, alg, trustPolicy, effective);
         }
 
         string? relayState = encodedRelayState is not null ? PercentDecode(encodedRelayState) : null;
@@ -367,33 +367,63 @@ public static class Saml2HttpRedirectBinding
         ReadOnlySpan<byte> signedBytes,
         ReadOnlySpan<byte> signatureBytes,
         XmlSignatureAlgorithm algorithm,
-        IXmlSignerTrustPolicy trustPolicy)
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2Limits limits)
     {
         IReadOnlyList<X509Certificate2> candidates = trustPolicy.ResolveCandidateCertificates(XmlSignerHint.Empty);
-        if (candidates.Count == 0)
+        if (candidates is null || candidates.Count == 0)
             throw Saml2Exception.Create(Saml2FailureKind.UntrustedSigner, "CXML_SAML2_NO_CANDIDATE_KEYS");
 
-        bool anyCryptoMatch = false;
+        string algUri = XmlSecurityAlgorithmUris.GetUri(algorithm);
+        bool anyTrusted = false;
+        int verificationAttempts = 0;
+
         for (int i = 0; i < candidates.Count; i++)
         {
             X509Certificate2 candidate = candidates[i];
-            if (!VerifyDetachedSignatureWithCert(signedBytes, signatureBytes, algorithm, candidate))
+            if (candidate is null)
                 continue;
-            anyCryptoMatch = true;
+
             var evalCtx = new XmlSignerEvaluationContext(
                 candidate,
-                XmlSecurityAlgorithmUris.GetUri(algorithm),
+                algUri,
                 algorithm,
                 XmlKeyConstraintPolicy.Default,
                 XmlCryptoProviderSet.Empty);
             XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
-            if (decision.IsTrusted && decision.Signer is not null)
+            if (!decision.IsTrusted || decision.Signer is null)
+                continue;
+
+            anyTrusted = true;
+            if (!IsCertificateKeyCompatibleWithAlgorithm(candidate, algorithm))
+                continue;
+
+            if (++verificationAttempts > limits.MaxCandidateVerificationAttempts)
+                throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_CANDIDATE_KEY_LIMIT");
+
+            if (VerifyDetachedSignatureWithCert(signedBytes, signatureBytes, algorithm, candidate))
                 return decision.Signer;
         }
 
         throw Saml2Exception.Create(
-            anyCryptoMatch ? Saml2FailureKind.UntrustedSigner : Saml2FailureKind.AuthenticationFailed,
-            anyCryptoMatch ? "CXML_SAML2_UNTRUSTED_SIGNER" : "CXML_SAML2_SIGNATURE_INVALID");
+            anyTrusted ? Saml2FailureKind.AuthenticationFailed : Saml2FailureKind.UntrustedSigner,
+            anyTrusted ? "CXML_SAML2_SIGNATURE_INVALID" : "CXML_SAML2_UNTRUSTED_SIGNER");
+    }
+
+    private static bool IsCertificateKeyCompatibleWithAlgorithm(X509Certificate2 certificate, XmlSignatureAlgorithm algorithm)
+    {
+        string? oid = certificate.PublicKey.Oid?.Value;
+        if (IsRsaAlgorithm(algorithm))
+        {
+            bool isPss = algorithm is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512;
+            return string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal) ||
+                   (isPss && string.Equals(oid, "1.2.840.113549.1.1.10", StringComparison.Ordinal));
+        }
+
+        if (IsEcdsaAlgorithm(algorithm))
+            return string.Equals(oid, "1.2.840.10045.2.1", StringComparison.Ordinal);
+
+        return true;
     }
 
     private static bool VerifyDetachedSignatureWithCert(

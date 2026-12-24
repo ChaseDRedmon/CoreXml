@@ -497,6 +497,10 @@ CoreXml.Saml2.Saml2Limits.MaxAttributesPerElement.get -> int
 CoreXml.Saml2.Saml2Limits.MaxAttributesPerElement.init -> void
 CoreXml.Saml2.Saml2Limits.MaxAttributeValuesPerAttribute.get -> int
 CoreXml.Saml2.Saml2Limits.MaxAttributeValuesPerAttribute.init -> void
+CoreXml.Saml2.Saml2Limits.MaxCandidateVerificationAttempts.get -> int
+CoreXml.Saml2.Saml2Limits.MaxCandidateVerificationAttempts.init -> void
+CoreXml.Saml2.Saml2Limits.MaxCertificatesPerEntity.get -> int
+CoreXml.Saml2.Saml2Limits.MaxCertificatesPerEntity.init -> void
 CoreXml.Saml2.Saml2Limits.MaxCompressedBytes.get -> int
 CoreXml.Saml2.Saml2Limits.MaxCompressedBytes.init -> void
 CoreXml.Saml2.Saml2Limits.MaxCompressionRatio.get -> int
