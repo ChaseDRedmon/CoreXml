@@ -282,17 +282,40 @@ public sealed class Xliff2Document
 
     private static void CollectUnits(XmlTriviaElement container, List<Xliff2Unit> units)
     {
+        var stack = new Stack<XmlTriviaElement>();
+        var children = new List<XmlTriviaElement>();
+
         foreach (XmlTriviaElement child in container.Elements())
         {
-            if (string.Equals(child.LocalName, "group", StringComparison.Ordinal))
+            children.Add(child);
+        }
+
+        for (int i = children.Count - 1; i >= 0; i--)
+        {
+            stack.Push(children[i]);
+        }
+
+        while (stack.Count > 0)
+        {
+            XmlTriviaElement current = stack.Pop();
+            if (string.Equals(current.LocalName, "group", StringComparison.Ordinal))
             {
-                CollectUnits(child, units);
+                children.Clear();
+                foreach (XmlTriviaElement child in current.Elements())
+                {
+                    children.Add(child);
+                }
+
+                for (int i = children.Count - 1; i >= 0; i--)
+                {
+                    stack.Push(children[i]);
+                }
             }
-            else if (string.Equals(child.LocalName, "unit", StringComparison.Ordinal))
+            else if (string.Equals(current.LocalName, "unit", StringComparison.Ordinal))
             {
-                string id = child.GetAttribute("id")?.DecodedValue ?? string.Empty;
+                string id = current.GetAttribute("id")?.DecodedValue ?? string.Empty;
                 var segments = new List<Xliff2Segment>();
-                foreach (XmlTriviaElement part in child.Elements())
+                foreach (XmlTriviaElement part in current.Elements())
                 {
                     if (!string.Equals(part.LocalName, "segment", StringComparison.Ordinal))
                     {
@@ -311,7 +334,7 @@ public sealed class Xliff2Document
                         part));
                 }
 
-                units.Add(new Xliff2Unit(id, child.GetAttribute("name")?.DecodedValue, segments, child));
+                units.Add(new Xliff2Unit(id, current.GetAttribute("name")?.DecodedValue, segments, current));
             }
         }
     }
@@ -319,7 +342,7 @@ public sealed class Xliff2Document
     private static XliffSegmentContent ParseSegmentContent(XmlTriviaElement element)
     {
         var codes = new List<XliffInlineCode>();
-        CollectInlineCodes(element, depth: 0, codes);
+        CollectInlineCodes(element, codes);
         return new XliffSegmentContent(
             element.GetInnerText(),
             LocalizationXmlHelper.GetRawInnerXml(element),
@@ -328,21 +351,44 @@ public sealed class Xliff2Document
             element);
     }
 
-    private static void CollectInlineCodes(XmlTriviaElement parent, int depth, List<XliffInlineCode> output)
+    private static void CollectInlineCodes(XmlTriviaElement root, List<XliffInlineCode> output)
     {
-        foreach (XmlTriviaElement child in parent.Elements())
+        var stack = new Stack<(XmlTriviaElement Element, int Depth)>();
+        var children = new List<XmlTriviaElement>();
+
+        foreach (XmlTriviaElement child in root.Elements())
         {
-            if (s_inlineElementNames.Contains(child.LocalName))
+            children.Add(child);
+        }
+
+        for (int i = children.Count - 1; i >= 0; i--)
+        {
+            stack.Push((children[i], 0));
+        }
+
+        while (stack.Count > 0)
+        {
+            (XmlTriviaElement current, int depth) = stack.Pop();
+            if (s_inlineElementNames.Contains(current.LocalName))
             {
                 output.Add(new XliffInlineCode(
-                    child.LocalName,
-                    child.GetAttribute("id")?.DecodedValue,
-                    child.GetAttribute("type")?.DecodedValue,
-                    child.GetRawXml(),
+                    current.LocalName,
+                    current.GetAttribute("id")?.DecodedValue,
+                    current.GetAttribute("type")?.DecodedValue,
+                    current.GetRawXml(),
                     depth));
             }
 
-            CollectInlineCodes(child, depth + 1, output);
+            children.Clear();
+            foreach (XmlTriviaElement child in current.Elements())
+            {
+                children.Add(child);
+            }
+
+            for (int i = children.Count - 1; i >= 0; i--)
+            {
+                stack.Push((children[i], depth + 1));
+            }
         }
     }
 }

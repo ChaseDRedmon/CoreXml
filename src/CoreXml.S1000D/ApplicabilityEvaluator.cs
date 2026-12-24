@@ -363,14 +363,24 @@ public sealed class ApplicabilityEvaluationOptions
     /// <summary>Gets or sets a value indicating whether diagnostics redact raw XML values and paths. Defaults to <see langword="true"/>.</summary>
     public bool PrivacySafeDiagnostics { get; set; } = true;
 
-    internal void Validate()
+    internal ApplicabilityEvaluationOptions ValidateAndClone()
     {
-        if (MaxDepth <= 0)
-            throw new InvalidOperationException("MaxDepth must be positive.");
+        if (MaxDepth is <= 0 or > 1024)
+            throw new InvalidOperationException("MaxDepth must be between 1 and 1024.");
         if (MaxNodes <= 0)
             throw new InvalidOperationException("MaxNodes must be positive.");
         if (MaxValueAlternates <= 0)
             throw new InvalidOperationException("MaxValueAlternates must be positive.");
+
+        return new ApplicabilityEvaluationOptions
+        {
+            MaxDepth = MaxDepth,
+            MaxNodes = MaxNodes,
+            MaxValueAlternates = MaxValueAlternates,
+            Act = Act,
+            Cct = Cct,
+            PrivacySafeDiagnostics = PrivacySafeDiagnostics,
+        };
     }
 }
 
@@ -387,8 +397,7 @@ public static class ApplicabilityEvaluator
     /// <summary>Parses an <c>&lt;applic&gt;</c> element into a validated <see cref="ApplicabilityNode"/> tree.</summary>
     public static ApplicabilityNode ParseApplicElement(XmlElementView applicElement, ApplicabilityEvaluationOptions? options = null)
     {
-        ApplicabilityEvaluationOptions opts = options ?? new ApplicabilityEvaluationOptions();
-        opts.Validate();
+        ApplicabilityEvaluationOptions opts = (options ?? new ApplicabilityEvaluationOptions()).ValidateAndClone();
 
         if (!string.Equals(applicElement.LocalName, "applic", StringComparison.Ordinal))
         {
@@ -454,8 +463,7 @@ public static class ApplicabilityEvaluator
     {
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(assignments);
-        ApplicabilityEvaluationOptions opts = options ?? new ApplicabilityEvaluationOptions();
-        opts.Validate();
+        ApplicabilityEvaluationOptions opts = (options ?? new ApplicabilityEvaluationOptions()).ValidateAndClone();
 
         int evaluated = 0;
         bool result = EvalNode(expression, assignments, opts, depth: 1, ref evaluated);

@@ -836,6 +836,9 @@ public static class XmlIncludeProcessor
             if (!fallback.HasValue)
                 ThrowHelper.ThrowXmlProcessingException($"XInclude resource error for '{targetDescription}' and no <xi:fallback> was provided.");
 
+            if (includeDepth + 1 > _options.MaxIncludeDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude nesting depth exceeds the limit of {_options.MaxIncludeDepth}."));
+
             XmlElementView fb = fallback.Value;
             string fbBase = fb.TryGetAttribute("base", out string? rawBase, XmlNamespace)
                 ? StripFragment(XmlBaseUri.Resolve(parentBaseUri, rawBase))
@@ -847,7 +850,7 @@ public static class XmlIncludeProcessor
             foreach (XmlNodeView child in fb.EnumerateNodes())
             {
                 if (child.Kind == XmlDomNodeKind.Element)
-                    ProcessElementSync(child.AsElement(), writer, fbBase, fbLang, includeDepth, fixup: default);
+                    ProcessElementSync(child.AsElement(), writer, fbBase, fbLang, includeDepth + 1, fixup: default);
                 else
                     WriteNonElementNode(child, writer);
             }
@@ -865,6 +868,9 @@ public static class XmlIncludeProcessor
             if (!fallback.HasValue)
                 ThrowHelper.ThrowXmlProcessingException($"XInclude resource error for '{targetDescription}' and no <xi:fallback> was provided.");
 
+            if (includeDepth + 1 > _options.MaxIncludeDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude nesting depth exceeds the limit of {_options.MaxIncludeDepth}."));
+
             XmlElementView fb = fallback.Value;
             string fbBase = fb.TryGetAttribute("base", out string? rawBase, XmlNamespace)
                 ? StripFragment(XmlBaseUri.Resolve(parentBaseUri, rawBase))
@@ -877,7 +883,7 @@ public static class XmlIncludeProcessor
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (child.Kind == XmlDomNodeKind.Element)
-                    await ProcessElementAsync(child.AsElement(), writer, fbBase, fbLang, includeDepth, fixup: default, cancellationToken).ConfigureAwait(false);
+                    await ProcessElementAsync(child.AsElement(), writer, fbBase, fbLang, includeDepth + 1, fixup: default, cancellationToken).ConfigureAwait(false);
                 else
                     WriteNonElementNode(child, writer);
             }

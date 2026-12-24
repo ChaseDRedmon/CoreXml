@@ -519,6 +519,64 @@ public sealed class XIncludeTests
             XmlIncludeProcessor.Process("<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\"><xi:include href=\"bad.xml\"/></doc>", asciiOpts));
     }
 
+    [Fact]
+    public async Task Issue1278_NestedFallbackIncludes_EnforceMaxIncludeDepth_AndCoreReaderWriterClampMaxDepth()
+    {
+        var emptyResolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal));
+        var optsDepth2 = new XmlIncludeOptions
+        {
+            Resolver = emptyResolver,
+            BaseUri = "http://example.org/root.xml",
+            MaxIncludeDepth = 2,
+            MaxElementDepth = 64,
+        };
+
+        // 2 nested failing includes (depth 1 -> fallback -> depth 2 -> fallback -> leaf) succeed at MaxIncludeDepth = 2.
+        const string depth2FallbackXml =
+            "<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\">" +
+            "<xi:include href=\"missing1.xml\"><xi:fallback>" +
+            "<xi:include href=\"missing2.xml\"><xi:fallback><ok/></xi:fallback></xi:include>" +
+            "</xi:fallback></xi:include></doc>";
+
+        string okSync = XmlIncludeProcessor.Process(depth2FallbackXml, optsDepth2);
+        string okAsync = await XmlIncludeProcessor.ProcessAsync(depth2FallbackXml, optsDepth2);
+        Assert.Contains("<ok", okSync, StringComparison.Ordinal);
+        Assert.Equal(okSync, okAsync);
+
+        // 3 nested failing includes exceed MaxIncludeDepth = 2 (both sync and async).
+        const string depth3FallbackXml =
+            "<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\">" +
+            "<xi:include href=\"m1.xml\"><xi:fallback>" +
+            "<xi:include href=\"m2.xml\"><xi:fallback>" +
+            "<xi:include href=\"m3.xml\"><xi:fallback><ok/></xi:fallback></xi:include>" +
+            "</xi:fallback></xi:include></xi:fallback></xi:include></doc>";
+
+        XmlProcessingException syncEx = Assert.Throws<XmlProcessingException>(() =>
+            XmlIncludeProcessor.Process(depth3FallbackXml, optsDepth2));
+        Assert.Contains("nesting depth", syncEx.Message, StringComparison.OrdinalIgnoreCase);
+
+        XmlProcessingException asyncEx = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await XmlIncludeProcessor.ProcessAsync(depth3FallbackXml, optsDepth2));
+        Assert.Contains("nesting depth", asyncEx.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Core iterative reader/writer MaxDepth upper clamp (1..4096).
+        Assert.Equal(4096, new Utf8XmlReaderOptions { MaxDepth = 4096 }.MaxDepth);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxDepth = 4097 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxDepth = int.MaxValue });
+
+        Assert.Equal(4096, new XmlWriterOptions { MaxDepth = 4096 }.MaxDepth);
+        Assert.Equal(64, new XmlWriterOptions { MaxDepth = 0 }.MaxDepth);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = 4097 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = int.MaxValue });
+
+        var sink = new System.Buffers.ArrayBufferWriter<byte>();
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlWriter(sink, maxDepth: 4097, maxNameLength: 64, maxAttributes: 16, maxDocumentBytes: 4096));
+        using var okWriter = new Utf8XmlWriter(sink, maxDepth: 4096, maxNameLength: 64, maxAttributes: 16, maxDocumentBytes: 4096);
+        okWriter.StartElement("r");
+        okWriter.EndElement();
+        okWriter.Complete();
+    }
+
     private sealed class ThrowingReadStream : Stream
     {
         public override bool CanRead => true;

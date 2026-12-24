@@ -269,6 +269,7 @@ public sealed class Utf8XmlWriter : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxDepth, 4096);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNameLength);
         ArgumentOutOfRangeException.ThrowIfNegative(maxAttributes);
         ArgumentOutOfRangeException.ThrowIfNegative(maxNamespaceDeclarations);

@@ -147,8 +147,17 @@ public sealed record AsicLimits
     /// <summary>Gets the maximum permitted <c>ds:Signature</c> elements inside a single signature wrapper (default 16).</summary>
     public int MaxSignaturesPerFile { get => _maxSignaturesPerFile; init => _maxSignaturesPerFile = RequirePositive(value, nameof(MaxSignaturesPerFile)); }
 
-    /// <summary>Gets the maximum permitted XML nesting depth for manifest and signature wrappers (default 64).</summary>
-    public int MaxXmlDepth { get => _maxXmlDepth; init => _maxXmlDepth = RequirePositive(value, nameof(MaxXmlDepth)); }
+    /// <summary>Gets the maximum permitted XML nesting depth for manifest and signature wrappers (default 64, max 1024).</summary>
+    public int MaxXmlDepth
+    {
+        get => _maxXmlDepth;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1024);
+            _maxXmlDepth = value;
+        }
+    }
 
     /// <summary>Gets the maximum permitted XML attributes per element (default 64).</summary>
     public int MaxAttributesPerElement { get => _maxAttributesPerElement; init => _maxAttributesPerElement = RequirePositive(value, nameof(MaxAttributesPerElement)); }

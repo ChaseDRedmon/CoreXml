@@ -432,7 +432,7 @@ public sealed class PublishingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DitaMapResolver_MaxDepthIntMaxValue_DoesNotOverflow(bool useDtdResolver)
+    public void DitaMapResolver_MaxDepthUpperBound_Accepts1024AndRejectsAbove1024(bool useDtdResolver)
     {
         Assert.Equal(64, new DitaMapOptions().MaxXmlDepth);
 
@@ -456,9 +456,22 @@ public sealed class PublishingTests
                 """),
         };
 
+        Assert.Throws<InvalidOperationException>(() => new DitaMapResolver(
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
+            new DitaMapOptions { MaxDepth = int.MaxValue, DtdResolver = dtdResolver }));
+        Assert.Throws<InvalidOperationException>(() => new DitaMapResolver(
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
+            new DitaMapOptions { MaxDepth = 1025, DtdResolver = dtdResolver }));
+        Assert.Throws<InvalidOperationException>(() => new DitaMapResolver(
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
+            new DitaMapOptions { MaxXmlDepth = 1025, DtdResolver = dtdResolver }));
+        Assert.Throws<InvalidOperationException>(() => new DitaMapResolver(
+            u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
+            new DitaMapOptions { MaxKeyscopeDepth = 1025, DtdResolver = dtdResolver }));
+
         var resolver = new DitaMapResolver(
             u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
-            new DitaMapOptions { MaxDepth = int.MaxValue, DtdResolver = dtdResolver });
+            new DitaMapOptions { MaxDepth = 1024, DtdResolver = dtdResolver });
 
         DitaResolvedMap resolved = resolver.Resolve("m.ditamap");
         Assert.Equal("MaxDepth", resolved.Title);

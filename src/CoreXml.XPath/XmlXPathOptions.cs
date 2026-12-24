@@ -37,6 +37,7 @@ public sealed record XmlXPathOptions
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1024);
             _maxAstDepth = value;
         }
     }
@@ -48,6 +49,7 @@ public sealed record XmlXPathOptions
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1024);
             _maxEvaluationDepth = value;
         }
     }

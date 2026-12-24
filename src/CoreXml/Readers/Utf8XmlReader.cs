@@ -89,6 +89,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         init
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 4096);
             _maxDepth = value;
         }
     }

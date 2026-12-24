@@ -1608,8 +1608,10 @@ public sealed class TtmlDocument
     {
         if (options.MaxDocumentBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(options), "MaxDocumentBytes must be positive.");
-        if (options.MaxDepth <= 0)
-            throw new ArgumentOutOfRangeException(nameof(options), "MaxDepth must be positive.");
+        if (options.MaxDepth is <= 0 or > 1024)
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxDepth must be between 1 and 1024.");
+        if (options.MaxStyleChainDepth is <= 0 or > 1024)
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxStyleChainDepth must be between 1 and 1024.");
         if (options.MaxCues <= 0)
             throw new ArgumentOutOfRangeException(nameof(options), "MaxCues must be positive.");
         if (options.MaxBase64Bytes < 0)
