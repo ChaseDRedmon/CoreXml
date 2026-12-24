@@ -57,6 +57,7 @@ internal sealed class XmlByteReader : CoreXmlReader
     private readonly CoreXmlReaderSettings _settings;
     private readonly long _documentLimit;
     private readonly int _maxDepth;
+    internal int ConfiguredMaxDepth => _maxDepth;
     private readonly bool _fourthEdition;
     private readonly bool _normalizeParserFailures;
     private readonly int _startPos;

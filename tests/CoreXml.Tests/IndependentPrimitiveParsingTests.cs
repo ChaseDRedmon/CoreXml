@@ -73,7 +73,7 @@ public sealed class IndependentPrimitiveParsingTests
     public async Task Boolean_invalid_ordinary_spellings_preserve_FormatException_and_message(string literal)
     {
         string xml = "<Boolean>" + literal + "</Boolean>";
-        string message = "The string '" + literal + "' is not a valid Boolean value.";
+        const string message = "The XML value is not a valid Boolean.";
         Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<bool>(xml)).Message);
         Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<IndependentScalarMembers<bool>>(
             "<scalar a='" + literal + "'><value>true</value></scalar>")).Message);
@@ -194,7 +194,7 @@ public sealed class IndependentPrimitiveParsingTests
     public async Task Xsi_nil_invalid_ordinary_spellings_preserve_Boolean_error_on_sync_and_async_hosts(string literal)
     {
         string attribute = " xmlns:xsi='" + Xsi + "' xsi:nil='" + literal + "'";
-        string message = "The string '" + literal + "' is not a valid Boolean value.";
+        const string message = "The XML value is not a valid Boolean.";
         string xml = "<Int32" + attribute + ">42</Int32>";
         Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<int?>(xml)).Message);
         Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<Record>(

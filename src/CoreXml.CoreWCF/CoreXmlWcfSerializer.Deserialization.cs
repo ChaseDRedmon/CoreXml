@@ -19,6 +19,11 @@ namespace CoreXml.CoreWCF
         [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
         internal static object? DeserializePart(XmlDictionaryReader reader, Type type, string name, string deserializeNamespace, XmlSerializerContext? serializerContext = null, bool isRequest = false, bool isDataContract = false, XmlSerializerOptions? dataContractOptions = null)
         {
+            if (dataContractOptions is not null && (dataContractOptions.AllowDtd || dataContractOptions.ExternalDtdResolver is not null))
+            {
+                throw new NotSupportedException("DTD processing and external DTD resolvers are prohibited for SOAP deserialization.");
+            }
+
             if (reader.NodeType == XmlNodeType.None)
             {
                 reader.MoveToContent();
@@ -49,7 +54,7 @@ namespace CoreXml.CoreWCF
                 defaultElementNamespace: isDataContract ? null : (deserializeNamespace ?? string.Empty));
             XmlSerializerOptions options = dataContractOptions
                 ?? (serializerContext is not null ? GetContextPartOptions(serializerContext) : s_partOptions);
-            XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, dataContractOptions ?? (serializerContext is not null ? options : null));
+            XmlDictionaryCoreXmlReader coreReader = RentCoreReader(reader, options);
             try
             {
                 return XmlSerializer.Deserialize(coreReader, type, rootOverride, options);

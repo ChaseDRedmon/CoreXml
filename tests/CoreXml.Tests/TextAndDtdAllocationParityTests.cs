@@ -19,7 +19,8 @@ public sealed class TextAndDtdAllocationParityTests
         Assert.Equal(Access.Read | Access.Write, Scalar.ParseEnum(" Read\u00a0Write\u2003Read ", typeof(Access)));
         Assert.Equal((Access)0, Scalar.ParseEnum("\u00a0\u2003", typeof(Access)));
         var error = Assert.Throws<InvalidOperationException>(() => Scalar.ParseEnum("Read\u00a0Bad Next", typeof(Access)));
-        Assert.Contains("'Bad' is not a valid value", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Instance validation error: XML value is not a valid value for", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Bad", error.Message, StringComparison.Ordinal);
     }
 
     [Theory]

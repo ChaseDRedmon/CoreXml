@@ -102,9 +102,17 @@ public sealed class OwnedAsyncContentReaderTests
                 var expected = await Assert.ThrowsAsync<XmlException>(() => Read(native, method, type));
                 var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(actual, method, type));
                 Assert.Equal(cause, expected.InnerException!.GetType()); Assert.Equal(cause, error.InnerException!.GetType());
-                Assert.Equal(expected.InnerException.Message, error.InnerException.Message);
                 if (cause == typeof(InvalidCastException))
+                {
+                    Assert.Equal(expected.InnerException.Message, error.InnerException.Message);
                     Assert.Equal($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{type.Name}'.", error.InnerException.Message);
+                }
+                else
+                {
+                    Assert.NotEmpty(error.InnerException.Message);
+                    if (lexical.Trim().Length > 0)
+                        Assert.DoesNotContain(lexical.Trim(), error.InnerException.Message, StringComparison.Ordinal);
+                }
                 Diagnostic(xml, native, expected, error, $"Content cannot be converted to the type {type}.");
                 Assert.Null(error.SourceUri);
                 EqualCursor(xml, native, actual);
@@ -129,7 +137,9 @@ public sealed class OwnedAsyncContentReaderTests
                 await Position(actual, method); await Position(native, method);
                 var expected = await Assert.ThrowsAsync<OverflowException>(() => Read(native, method, type));
                 var error = await Assert.ThrowsAsync<OverflowException>(() => Read(actual, method, type));
-                Assert.Equal(expected.Message, error.Message); Assert.Null(error.InnerException);
+                Assert.NotEmpty(error.Message);
+                Assert.DoesNotContain(lexical.Trim(), error.Message, StringComparison.Ordinal);
+                Assert.Null(error.InnerException);
                 EqualCursor(xml, native, actual);
                 Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
             });
@@ -173,7 +183,11 @@ public sealed class OwnedAsyncContentReaderTests
                 {
                     Assert.NotNull(expected); Assert.NotNull(error);
                     Assert.Equal(failure, expected.GetType()); Assert.Equal(failure, error.GetType());
-                    Assert.Equal(expected.Message, error.Message); Assert.Null(error.InnerException);
+                    if (failure != typeof(FormatException))
+                        Assert.Equal(expected.Message, error.Message);
+                    else
+                        Assert.NotEmpty(error.Message);
+                    Assert.Null(error.InnerException);
                 }
                 else
                 {

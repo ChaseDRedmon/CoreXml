@@ -389,10 +389,9 @@ public sealed class FastReadRecordsInitFieldsTests
             Assert.False(ReflectionFastRead.TryDeserializeSpan(depth3Xml, typeof(FastReadDepthNode), maxDepth2, rootInfo: null, out _));
             Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FastReadDepthNode>(depth3Xml, maxDepth2));
 
-            // Caller-owned CoreXmlReader configured with MaxDepth = 64 remains the sole depth authority even when Deserialize options specify MaxDepth = 2.
+            // Deserialize enforces options.MaxDepth = 2 even when caller passes a CoreXmlReader configured with MaxDepth = 64.
             using CoreXmlReader reader64 = new XmlSerializerOptions { MaxDepth = 64 }.CreateReader(new StringReader(Encoding.UTF8.GetString(depth3Xml)));
-            FastReadDepthNode fromReader = XmlSerializer.Deserialize<FastReadDepthNode>(reader64, maxDepth2)!;
-            Assert.Equal(3, fromReader.Child?.Child?.Level);
+            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FastReadDepthNode>(reader64, maxDepth2));
 
             // Deep unknown subtree of depth 70 succeeds on FastRead under MaxDepth = 128!
             var sb = new StringBuilder("<FastReadDepthNode><Level>7</Level>");

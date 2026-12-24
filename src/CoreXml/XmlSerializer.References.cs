@@ -212,11 +212,11 @@ public static partial class XmlSerializer
         }
         catch (Exception ex)
         {
-            throw Error(reader, $"Failed to resolve XML reference '{refTarget}': {ex.Message}", ex);
+            throw Error(reader, "Failed to resolve XML reference.", ex);
         }
 
         if (resolved is null)
-            ThrowError(reader, $"Unresolved XML reference id '{refTarget}'.");
+            ThrowError(reader, "Unresolved XML reference id.");
 
         ValidateResolvedReferenceType(reader, resolved, expectedType, options, rootInfo, isCollectionOrDictionary);
         return resolved;
@@ -279,7 +279,7 @@ public static partial class XmlSerializer
         }
         catch (Exception ex)
         {
-            throw Error(reader, $"Failed to register XML reference '{refId}': {ex.Message}", ex);
+            throw Error(reader, "Failed to register XML reference.", ex);
         }
     }
 }

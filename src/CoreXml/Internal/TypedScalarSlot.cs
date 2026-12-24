@@ -503,34 +503,30 @@ internal abstract class TypedScalarSlot
         return false;
     }
 
-    private const NumberStyles UnsignedIntStyles = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
-    private const NumberStyles DecimalStyles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint
-        | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
-
     [UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "TypedScalarSlot and fast string-dictionary slots are only bound when RuntimeFeature.IsDynamicCodeSupported is true, and enum contracts are pre-cached during eligibility inspection.")]
     internal static TValue ParseScalarString<TValue>(string text) where TValue : struct
     {
         if (typeof(TValue) == typeof(bool)) return (TValue)(object)Scalar.ParseBoolean(text);
-        if (typeof(TValue) == typeof(byte)) return (TValue)(object)byte.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
-        if (typeof(TValue) == typeof(sbyte)) return (TValue)(object)sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (typeof(TValue) == typeof(short)) return (TValue)(object)short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (typeof(TValue) == typeof(ushort)) return (TValue)(object)ushort.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
-        if (typeof(TValue) == typeof(int)) return (TValue)(object)int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (typeof(TValue) == typeof(uint)) return (TValue)(object)uint.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
-        if (typeof(TValue) == typeof(long)) return (TValue)(object)long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (typeof(TValue) == typeof(ulong)) return (TValue)(object)ulong.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(byte)) return (TValue)(object)Scalar.ParseByte(text);
+        if (typeof(TValue) == typeof(sbyte)) return (TValue)(object)Scalar.ParseSByte(text);
+        if (typeof(TValue) == typeof(short)) return (TValue)(object)Scalar.ParseInt16(text);
+        if (typeof(TValue) == typeof(ushort)) return (TValue)(object)Scalar.ParseUInt16(text);
+        if (typeof(TValue) == typeof(int)) return (TValue)(object)Scalar.ParseInt32(text);
+        if (typeof(TValue) == typeof(uint)) return (TValue)(object)Scalar.ParseUInt32(text);
+        if (typeof(TValue) == typeof(long)) return (TValue)(object)Scalar.ParseInt64(text);
+        if (typeof(TValue) == typeof(ulong)) return (TValue)(object)Scalar.ParseUInt64(text);
         if (typeof(TValue) == typeof(float)) return (TValue)(object)Scalar.ParseSingle(text);
         if (typeof(TValue) == typeof(double)) return (TValue)(object)Scalar.ParseDouble(text);
-        if (typeof(TValue) == typeof(decimal)) return (TValue)(object)decimal.Parse(text, DecimalStyles, NumberFormatInfo.InvariantInfo);
-        if (typeof(TValue) == typeof(Guid)) return (TValue)(object)new Guid(text);
+        if (typeof(TValue) == typeof(decimal)) return (TValue)(object)Scalar.ParseDecimal(text);
+        if (typeof(TValue) == typeof(Guid)) return (TValue)(object)Scalar.ParseGuid(text);
         if (typeof(TValue) == typeof(DateTime)) return (TValue)(object)ScalarCalendar.ParseDateTime(text);
         if (typeof(TValue) == typeof(DateTimeOffset)) return (TValue)(object)ScalarCalendar.ParseDateTimeOffset(text);
         if (typeof(TValue) == typeof(TimeSpan)) return (TValue)(object)ScalarDuration.Parse(text);
-        if (typeof(TValue) == typeof(char)) return (TValue)(object)(char)ushort.Parse(text, UnsignedIntStyles, NumberFormatInfo.InvariantInfo);
+        if (typeof(TValue) == typeof(char)) return (TValue)(object)(char)Scalar.ParseUInt16(text);
         if (typeof(TValue) == typeof(Half)) return (TValue)(object)Scalar.ParseHalf(text);
         if (typeof(TValue) == typeof(Int128)) return (TValue)(object)Scalar.Parse<Int128>(text);
         if (typeof(TValue) == typeof(UInt128)) return (TValue)(object)Scalar.Parse<UInt128>(text);
-        if (typeof(TValue) == typeof(DateOnly)) return (TValue)(object)DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (typeof(TValue) == typeof(DateOnly)) return (TValue)(object)Scalar.ParseDateOnly(text);
         if (typeof(TValue) == typeof(TimeOnly)) return (TValue)(object)ScalarCalendar.ParseTimeOnly(text);
         if (typeof(TValue) == typeof(XmlHexBinary)) return (TValue)(object)Scalar.Parse<XmlHexBinary>(text);
         if (typeof(TValue).IsEnum) { return Scalar.Parse<TValue>(text); }

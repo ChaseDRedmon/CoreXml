@@ -152,7 +152,11 @@ public static partial class XmlSerializer
     internal static T? DeserializeView<T>(XmlElementView view, XmlSerializerOptions? options)
     {
         if (CanDeserializeRawSpan(view, options))
-            return Deserialize<T>(view.RawUtf8Span, options);
+        {
+            ReadOnlySpan<byte> raw = view.OwnerDocument.EnterReadRawSpan(view.DocumentOrder);
+            try { return Deserialize<T>(raw, options); }
+            finally { view.OwnerDocument.ExitRead(); }
+        }
         byte[] utf8 = WriteViewToUtf8Bytes(view, options);
         return Deserialize<T>(utf8.AsSpan(), options);
     }
@@ -162,7 +166,11 @@ public static partial class XmlSerializer
     internal static object? DeserializeView(XmlElementView view, Type returnType, XmlSerializerOptions? options)
     {
         if (CanDeserializeRawSpan(view, options))
-            return Deserialize(view.RawUtf8Span, returnType, options);
+        {
+            ReadOnlySpan<byte> raw = view.OwnerDocument.EnterReadRawSpan(view.DocumentOrder);
+            try { return Deserialize(raw, returnType, options); }
+            finally { view.OwnerDocument.ExitRead(); }
+        }
         byte[] utf8 = WriteViewToUtf8Bytes(view, options);
         return Deserialize(utf8.AsSpan(), returnType, options);
     }
@@ -171,9 +179,17 @@ public static partial class XmlSerializer
     [RequiresDynamicCode(RdcNodeMessage)]
     internal static T? DeserializeView<T>(XmlElementView view, XmlRootOverride rootOverride, XmlSerializerOptions? options)
     {
-        string xml = CanDeserializeRawSpan(view, options)
-            ? Encoding.UTF8.GetString(view.RawUtf8Span)
-            : Encoding.UTF8.GetString(WriteViewToUtf8Bytes(view, options));
+        string xml;
+        if (CanDeserializeRawSpan(view, options))
+        {
+            ReadOnlySpan<byte> raw = view.OwnerDocument.EnterReadRawSpan(view.DocumentOrder);
+            try { xml = Encoding.UTF8.GetString(raw); }
+            finally { view.OwnerDocument.ExitRead(); }
+        }
+        else
+        {
+            xml = Encoding.UTF8.GetString(WriteViewToUtf8Bytes(view, options));
+        }
         return Deserialize<T>(xml, rootOverride, options);
     }
 
@@ -182,7 +198,11 @@ public static partial class XmlSerializer
     internal static T? DeserializeView<T>(XmlElementView view, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
     {
         if (CanDeserializeRawSpan(view, options))
-            return Deserialize(view.RawUtf8Span, options, typeInfo);
+        {
+            ReadOnlySpan<byte> raw = view.OwnerDocument.EnterReadRawSpan(view.DocumentOrder);
+            try { return Deserialize(raw, options, typeInfo); }
+            finally { view.OwnerDocument.ExitRead(); }
+        }
         byte[] utf8 = WriteViewToUtf8Bytes(view, options);
         return Deserialize(utf8.AsSpan(), options, typeInfo);
     }
@@ -192,7 +212,11 @@ public static partial class XmlSerializer
     internal static object? DeserializeView(XmlElementView view, XmlSerializerOptions options, XmlTypeInfo typeInfo)
     {
         if (CanDeserializeRawSpan(view, options))
-            return Deserialize(view.RawUtf8Span, options, typeInfo);
+        {
+            ReadOnlySpan<byte> raw = view.OwnerDocument.EnterReadRawSpan(view.DocumentOrder);
+            try { return Deserialize(raw, options, typeInfo); }
+            finally { view.OwnerDocument.ExitRead(); }
+        }
         byte[] utf8 = WriteViewToUtf8Bytes(view, options);
         return Deserialize(utf8.AsSpan(), options, typeInfo);
     }
@@ -201,7 +225,11 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(context);
         if (CanDeserializeRawSpan(view, context.Options))
-            return Deserialize<T>(view.RawUtf8Span, context);
+        {
+            ReadOnlySpan<byte> raw = view.OwnerDocument.EnterReadRawSpan(view.DocumentOrder);
+            try { return Deserialize<T>(raw, context); }
+            finally { view.OwnerDocument.ExitRead(); }
+        }
         byte[] utf8 = WriteViewToUtf8Bytes(view, context.Options);
         return Deserialize<T>(utf8.AsSpan(), context);
     }
@@ -210,7 +238,11 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(context);
         if (CanDeserializeRawSpan(view, context.Options))
-            return Deserialize(view.RawUtf8Span, returnType, context);
+        {
+            ReadOnlySpan<byte> raw = view.OwnerDocument.EnterReadRawSpan(view.DocumentOrder);
+            try { return Deserialize(raw, returnType, context); }
+            finally { view.OwnerDocument.ExitRead(); }
+        }
         byte[] utf8 = WriteViewToUtf8Bytes(view, context.Options);
         return Deserialize(utf8.AsSpan(), returnType, context);
     }
@@ -218,9 +250,17 @@ public static partial class XmlSerializer
     internal static T? DeserializeView<T>(XmlElementView view, XmlRootOverride rootOverride, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        string xml = CanDeserializeRawSpan(view, context.Options)
-            ? Encoding.UTF8.GetString(view.RawUtf8Span)
-            : Encoding.UTF8.GetString(WriteViewToUtf8Bytes(view, context.Options));
+        string xml;
+        if (CanDeserializeRawSpan(view, context.Options))
+        {
+            ReadOnlySpan<byte> raw = view.OwnerDocument.EnterReadRawSpan(view.DocumentOrder);
+            try { xml = Encoding.UTF8.GetString(raw); }
+            finally { view.OwnerDocument.ExitRead(); }
+        }
+        else
+        {
+            xml = Encoding.UTF8.GetString(WriteViewToUtf8Bytes(view, context.Options));
+        }
         return Deserialize<T>(xml, rootOverride, context);
     }
 

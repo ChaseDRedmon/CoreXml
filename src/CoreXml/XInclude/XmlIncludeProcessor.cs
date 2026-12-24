@@ -147,7 +147,7 @@ public static class XmlIncludeProcessor
         using XmlDocument rootDoc = ParseIncludedXmlDocument(inputBuffer.WrittenSpan, options.BaseUri, options, isRoot: true);
         var state = new ProcessorState(options, inputBuffer.WrittenSpan.Length);
         await state.RunAsync(rootDoc, outputBuffer, cancellationToken).ConfigureAwait(false);
-        await destination.WriteAsync(outputBuffer.WrittenMemory, cancellationToken).ConfigureAwait(false);
+        await outputBuffer.WriteToAsync(destination, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Asynchronously processes XInclude directives in <paramref name="utf8Xml"/> and parses the result into an <see cref="XmlDocument"/>.</summary>

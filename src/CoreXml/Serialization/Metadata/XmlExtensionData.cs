@@ -241,10 +241,79 @@ internal sealed class XmlExtensionDataInfo
         }
     }
 
-    internal static XElement ReadXElement(CoreXmlReader reader, out bool isNil)
+    internal static XElement ReadXElement(CoreXmlReader reader, out bool isNil) =>
+        ReadXElement(reader, currentDepth: 0, maxDepth: 64, out isNil);
+
+    internal static XElement ReadXElement(CoreXmlReader reader, int currentDepth, int maxDepth, out bool isNil)
     {
         const string xsi = "http://www.w3.org/2001/XMLSchema-instance";
         const string xmlns = "http://www.w3.org/2000/xmlns/";
+        if (currentDepth >= maxDepth)
+        {
+            throw new XmlProcessingException(
+                string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."),
+                XmlProcessingFailureKind.MaxDepthExceeded);
+        }
+
+        XElement root = CreateXElementFromCurrentStart(reader, xsi, xmlns, out isNil);
+        bool rootEmpty = reader.IsEmptyElement;
+        reader.ReadStartElement();
+        XmlSerializer.ThrowIfReaderFailed(reader);
+        if (rootEmpty)
+            return root;
+
+        var stack = new Stack<XElement>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+            {
+                XmlSerializer.ThrowIfReaderFailed(reader);
+                throw new XmlProcessingException("Unexpected end of XML while reading extension data.");
+            }
+
+            if (reader.NodeType == CoreXmlNodeType.EndElement)
+            {
+                reader.ReadEndElement();
+                XmlSerializer.ThrowIfReaderFailed(reader);
+                stack.Pop();
+                continue;
+            }
+
+            if (reader.NodeType == CoreXmlNodeType.Element)
+            {
+                int nextDepth = currentDepth + stack.Count;
+                if (nextDepth >= maxDepth)
+                {
+                    throw new XmlProcessingException(
+                        string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."),
+                        XmlProcessingFailureKind.MaxDepthExceeded);
+                }
+
+                XElement child = CreateXElementFromCurrentStart(reader, xsi, xmlns, out _);
+                stack.Peek().Add(child);
+                bool childEmpty = reader.IsEmptyElement;
+                reader.ReadStartElement();
+                XmlSerializer.ThrowIfReaderFailed(reader);
+                if (!childEmpty)
+                    stack.Push(child);
+                continue;
+            }
+
+            if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+            {
+                stack.Peek().Add(reader.Value);
+            }
+
+            reader.Read();
+            XmlSerializer.ThrowIfReaderFailed(reader);
+        }
+
+        return root;
+    }
+
+    private static XElement CreateXElementFromCurrentStart(CoreXmlReader reader, string xsi, string xmlns, out bool isNil)
+    {
         XName name = reader.NamespaceURI.Length == 0
             ? XName.Get(reader.LocalName)
             : XNamespace.Get(reader.NamespaceURI) + reader.LocalName;
@@ -259,11 +328,9 @@ internal sealed class XmlExtensionDataInfo
                 if (string.Equals(reader.NamespaceURI, xsi, StringComparison.Ordinal) &&
                     string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))
                 {
-                    if (string.Equals(reader.Value.Trim(), "true", StringComparison.Ordinal) ||
-                        string.Equals(reader.Value.Trim(), "1", StringComparison.Ordinal))
-                    {
+                    ReadOnlySpan<char> trimmed = reader.Value.AsSpan().Trim();
+                    if (trimmed is "true" or "1")
                         isNil = true;
-                    }
                     elem.SetAttributeValue(XNamespace.Get(xsi) + "nil", reader.Value);
                     continue;
                 }
@@ -273,33 +340,6 @@ internal sealed class XmlExtensionDataInfo
                 elem.SetAttributeValue(attrName, reader.Value);
             } while (reader.MoveToNextAttribute());
             reader.MoveToElement();
-        }
-        bool empty = reader.IsEmptyElement;
-        reader.ReadStartElement();
-        if (!empty)
-        {
-            while (reader.NodeType != CoreXmlNodeType.EndElement)
-            {
-                if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                {
-                    XmlSerializer.ThrowIfReaderFailed(reader);
-                    throw new XmlProcessingException("Unexpected end of XML while reading extension data.");
-                }
-                if (reader.NodeType == CoreXmlNodeType.Element)
-                {
-                    elem.Add(ReadXElement(reader, out _));
-                }
-                else if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
-                {
-                    elem.Add(reader.Value);
-                    reader.Read();
-                }
-                else
-                {
-                    reader.Read();
-                }
-            }
-            reader.ReadEndElement();
         }
         return elem;
     }

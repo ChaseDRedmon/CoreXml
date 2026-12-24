@@ -14,6 +14,7 @@ namespace CoreXml.Dom;
 public sealed class XmlDocument : IDisposable
 {
     private const int DefaultMaxDocumentBytes = 16 * 1024 * 1024;
+    private const int DisposedBit = unchecked((int)0x8000_0000);
     private const int XmlNamespaceId = 1;
     private const int XmlnsNamespaceId = 2;
 
@@ -96,6 +97,7 @@ public sealed class XmlDocument : IDisposable
 
     private byte[]? _data;
     private Row[]? _rows;
+    private int _leaseState;
     private string[] _namespaces = s_builtinNamespaces;
     private Dictionary<string, int>? _namespaceIndex;
     private int _namespaceCount = 3;
@@ -422,7 +424,7 @@ public sealed class XmlDocument : IDisposable
             document._rows = ArrayPool<Row>.Shared.Rent(initialRows);
             document.Index(rented.AsSpan(0, length), options with { DeclarationMode = ByteDeclarationMode.Utf8Document });
             if (xmlIdMode != XmlIdProcessingMode.None)
-                document._idState = document.BuildXmlIdState(strict: xmlIdMode == XmlIdProcessingMode.Strict);
+                document._idState = document.BuildXmlIdStateCore(document._rows!, document._data!, strict: xmlIdMode == XmlIdProcessingMode.Strict);
             return document;
         }
         catch
@@ -437,7 +439,7 @@ public sealed class XmlDocument : IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _rows) is null, this);
+            ObjectDisposedException.ThrowIf((Volatile.Read(ref _leaseState) & DisposedBit) != 0 || Volatile.Read(ref _rows) is null, this);
             return _baseUri;
         }
     }
@@ -457,22 +459,29 @@ public sealed class XmlDocument : IDisposable
     /// </summary>
     public bool TryGetElementById(ReadOnlySpan<char> id, out XmlElementView element)
     {
-        _ = GetLiveRows(out _);
-        if (id.IsEmpty)
+        Row[] rows = EnterRead(out byte[] data);
+        try
         {
+            if (id.IsEmpty)
+            {
+                element = default;
+                return false;
+            }
+
+            XmlIdState state = GetOrBuildXmlIdState(rows, data);
+            var lookup = state.Index.GetAlternateLookup<ReadOnlySpan<char>>();
+            if (lookup.TryGetValue(id, out int elemOrder))
+            {
+                element = new XmlElementView(this, elemOrder);
+                return true;
+            }
             element = default;
             return false;
         }
-
-        XmlIdState state = GetOrBuildXmlIdState();
-        var lookup = state.Index.GetAlternateLookup<ReadOnlySpan<char>>();
-        if (lookup.TryGetValue(id, out int elemOrder))
+        finally
         {
-            element = new XmlElementView(this, elemOrder);
-            return true;
+            ExitRead();
         }
-        element = default;
-        return false;
     }
 
     /// <summary>
@@ -480,23 +489,29 @@ public sealed class XmlDocument : IDisposable
     /// </summary>
     public XmlIdValidationResult ValidateXmlIds()
     {
-        _ = GetLiveRows(out _);
-        return GetOrBuildXmlIdState().Validation;
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            return GetOrBuildXmlIdState(rows, data).Validation;
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
-    private XmlIdState GetOrBuildXmlIdState()
+    private XmlIdState GetOrBuildXmlIdState(Row[] rows, byte[] data)
     {
         XmlIdState? state = Volatile.Read(ref _idState);
         if (state is not null)
             return state;
 
-        XmlIdState built = BuildXmlIdState(strict: false);
+        XmlIdState built = BuildXmlIdStateCore(rows, data, strict: false);
         return Interlocked.CompareExchange(ref _idState, built, null) ?? built;
     }
 
-    private XmlIdState BuildXmlIdState(bool strict)
+    private XmlIdState BuildXmlIdStateCore(Row[] rows, byte[] data, bool strict)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         List<XmlIdValidationError>? errors = null;
         int count = _count;
@@ -519,7 +534,7 @@ public sealed class XmlDocument : IDisposable
 
             if (!XmlId.IsValid(normalized.AsSpan(), _edition))
             {
-                string message = $"Invalid xml:id value '{normalized}': must be a valid XML NCName.";
+                const string message = "Invalid xml:id value: must be a valid XML NCName.";
                 if (strict)
                     ThrowHelper.ThrowFormatException(message);
                 (errors ??= []).Add(new XmlIdValidationError(XmlIdErrorKind.InvalidNCName, normalized, ownerElement, message));
@@ -528,7 +543,7 @@ public sealed class XmlDocument : IDisposable
 
             if (!index.TryAdd(normalized, ownerElement))
             {
-                string message = $"Duplicate xml:id value '{normalized}'.";
+                const string message = "Duplicate xml:id value.";
                 if (strict)
                     ThrowHelper.ThrowFormatException(message);
                 (errors ??= []).Add(new XmlIdValidationError(XmlIdErrorKind.DuplicateId, normalized, ownerElement, message));
@@ -543,7 +558,7 @@ public sealed class XmlDocument : IDisposable
 
     internal string ResolveBaseUri(int elementIndex)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
+        Row[] rows = EnterRead(out byte[] data);
 
         // Walk ancestor chain from elementIndex up to root, recording only ancestors carrying xml:base.
         StackBuffer16<int> stackStorage = default;
@@ -574,7 +589,7 @@ public sealed class XmlDocument : IDisposable
             string effective = StripFragment(_baseUri);
             for (int i = chainCount - 1; i >= 0; i--)
             {
-                if (TryGetAttribute(stackBuf[i], "base", s_builtinNamespaces[XmlNamespaceId], out string? xmlBase))
+                if (TryGetAttributeCore(rows, data, stackBuf[i], "base", s_builtinNamespaces[XmlNamespaceId], out string? xmlBase))
                     effective = StripFragment(XmlBaseUri.Resolve(effective, xmlBase));
             }
             return effective;
@@ -583,6 +598,7 @@ public sealed class XmlDocument : IDisposable
         {
             if (rented is not null)
                 ArrayPool<int>.Shared.Return(rented, clearArray: true);
+            ExitRead();
         }
     }
 
@@ -625,7 +641,7 @@ public sealed class XmlDocument : IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _rows) is null, this);
+            ObjectDisposedException.ThrowIf((Volatile.Read(ref _leaseState) & DisposedBit) != 0 || Volatile.Read(ref _rows) is null, this);
             return new XmlElementView(this, _rootElementIndex);
         }
     }
@@ -635,7 +651,7 @@ public sealed class XmlDocument : IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _rows) is null, this);
+            ObjectDisposedException.ThrowIf((Volatile.Read(ref _leaseState) & DisposedBit) != 0 || Volatile.Read(ref _rows) is null, this);
             return _count;
         }
     }
@@ -643,54 +659,84 @@ public sealed class XmlDocument : IDisposable
     /// <summary>Enumerates top-level document nodes (prolog comments/PIs, <see cref="RootElement"/>, and epilog comments/PIs) in document order.</summary>
     public XmlElementView.NodeEnumerator EnumerateDocumentNodes()
     {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _rows) is null, this);
+        ObjectDisposedException.ThrowIf((Volatile.Read(ref _leaseState) & DisposedBit) != 0 || Volatile.Read(ref _rows) is null, this);
         return new XmlElementView.NodeEnumerator(this, parentIndex: -1, endIndex: _count);
     }
 
     /// <summary>Attempts to resolve an <see cref="XmlElementView"/> by its <see cref="XmlElementView.DocumentOrder"/>.</summary>
     public bool TryGetElementAt(int documentOrder, out XmlElementView element)
     {
-        Row[] rows = GetLiveRows(out _);
-        if ((uint)documentOrder < (uint)_count && rows[documentOrder].Kind == XmlTokenType.StartElement)
+        Row[] rows = EnterRead(out _);
+        try
         {
-            element = new XmlElementView(this, documentOrder);
-            return true;
+            if ((uint)documentOrder < (uint)_count && rows[documentOrder].Kind == XmlTokenType.StartElement)
+            {
+                element = new XmlElementView(this, documentOrder);
+                return true;
+            }
+            element = default;
+            return false;
         }
-        element = default;
-        return false;
+        finally
+        {
+            ExitRead();
+        }
     }
 
     /// <summary>Attempts to resolve a non-declaration <see cref="XmlAttributeView"/> by its <see cref="XmlAttributeView.DocumentOrder"/>.</summary>
     public bool TryGetAttributeAt(int documentOrder, out XmlAttributeView attribute)
     {
-        Row[] rows = GetLiveRows(out _);
-        if ((uint)documentOrder < (uint)_count &&
-            rows[documentOrder].Kind == XmlTokenType.Attribute &&
-            !rows[documentOrder].IsNamespaceDecl)
+        Row[] rows = EnterRead(out _);
+        try
         {
-            attribute = new XmlAttributeView(this, documentOrder);
-            return true;
+            if ((uint)documentOrder < (uint)_count &&
+                rows[documentOrder].Kind == XmlTokenType.Attribute &&
+                !rows[documentOrder].IsNamespaceDecl)
+            {
+                attribute = new XmlAttributeView(this, documentOrder);
+                return true;
+            }
+            attribute = default;
+            return false;
         }
-        attribute = default;
-        return false;
+        finally
+        {
+            ExitRead();
+        }
     }
 
     /// <summary>Attempts to resolve an <see cref="XmlNodeView"/> by its <see cref="XmlNodeView.DocumentOrder"/>.</summary>
     public bool TryGetNodeAt(int documentOrder, out XmlNodeView node)
     {
-        Row[] rows = GetLiveRows(out _);
-        if ((uint)documentOrder < (uint)_count &&
-            rows[documentOrder].Kind is XmlTokenType.StartElement or XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.Whitespace)
+        Row[] rows = EnterRead(out _);
+        try
         {
-            node = new XmlNodeView(this, documentOrder);
-            return true;
+            if ((uint)documentOrder < (uint)_count &&
+                rows[documentOrder].Kind is XmlTokenType.StartElement or XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.Whitespace)
+            {
+                node = new XmlNodeView(this, documentOrder);
+                return true;
+            }
+            node = default;
+            return false;
         }
-        node = default;
-        return false;
+        finally
+        {
+            ExitRead();
+        }
     }
 
-    /// <summary>Invalidates all views and returns pooled buffers.</summary>
+    /// <summary>Invalidates all views and returns pooled buffers once any in-flight traversals complete.</summary>
     public void Dispose()
+    {
+        int prior = Interlocked.Or(ref _leaseState, DisposedBit);
+        if ((prior & DisposedBit) != 0)
+            return;
+        if (prior == 0)
+            ReturnPooledBuffers();
+    }
+
+    private void ReturnPooledBuffers()
     {
         // Clear _rows first so any reader checking _rows fails closed before _data is returned.
         Row[]? rows = Interlocked.Exchange(ref _rows, null);
@@ -705,14 +751,36 @@ public sealed class XmlDocument : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal Row[] GetLiveRows(out byte[] data)
+    internal Row[] EnterRead(out byte[] data)
     {
-        Row[]? rows = Volatile.Read(ref _rows);
-        byte[]? bytes = Volatile.Read(ref _data);
-        if (rows is null || bytes is null)
-            ThrowDisposed();
-        data = bytes!;
-        return rows!;
+        while (true)
+        {
+            int state = Volatile.Read(ref _leaseState);
+            if ((state & DisposedBit) != 0)
+                ThrowDisposed();
+            if (state == int.MaxValue)
+                ThrowHelper.ThrowInvalidOperationException("Too many concurrent XmlDocument readers.");
+            if (Interlocked.CompareExchange(ref _leaseState, state + 1, state) == state)
+            {
+                Row[]? rows = Volatile.Read(ref _rows);
+                byte[]? bytes = Volatile.Read(ref _data);
+                if (rows is null || bytes is null)
+                {
+                    ExitRead();
+                    ThrowDisposed();
+                }
+                data = bytes!;
+                return rows!;
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void ExitRead()
+    {
+        int after = Interlocked.Decrement(ref _leaseState);
+        if (after == DisposedBit)
+            ReturnPooledBuffers();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1182,130 +1250,420 @@ public sealed class XmlDocument : IDisposable
 
     internal string GetLocalName(int index)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row row = ref rows[index];
-        int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
-        int pLen = row.PrefixByteLength;
-        int localStart = pLen == 0 ? nameStart : nameStart + pLen + 1;
-        int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
-        return GetCachedName(data, localStart, localLen);
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row row = ref rows[index];
+            int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
+            int pLen = row.PrefixByteLength;
+            int localStart = pLen == 0 ? nameStart : nameStart + pLen + 1;
+            int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+            return GetCachedName(data, localStart, localLen);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal string GetPrefix(int index)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row row = ref rows[index];
-        int pLen = row.PrefixByteLength;
-        if (pLen == 0) return string.Empty;
-        int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
-        return GetCachedName(data, nameStart, pLen);
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row row = ref rows[index];
+            int pLen = row.PrefixByteLength;
+            if (pLen == 0) return string.Empty;
+            int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
+            return GetCachedName(data, nameStart, pLen);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal string GetFullName(int index)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row row = ref rows[index];
-        int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
-        return GetCachedName(data, nameStart, row.NameLength);
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row row = ref rows[index];
+            int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
+            return GetCachedName(data, nameStart, row.NameLength);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal string GetNamespaceUri(int index)
     {
-        Row[] rows = GetLiveRows(out _);
-        return _namespaces[rows[index].NamespaceId];
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            return _namespaces[rows[index].NamespaceId];
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool LocalNameEqualsUtf8(int index, ReadOnlySpan<byte> utf8Text)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row row = ref rows[index];
-        int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
-        int pLen = row.PrefixByteLength;
-        int localStart = pLen == 0 ? nameStart : nameStart + pLen + 1;
-        int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
-        return data.AsSpan(localStart, localLen).SequenceEqual(utf8Text);
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row row = ref rows[index];
+            int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
+            int pLen = row.PrefixByteLength;
+            int localStart = pLen == 0 ? nameStart : nameStart + pLen + 1;
+            int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+            return data.AsSpan(localStart, localLen).SequenceEqual(utf8Text);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool LocalNameEqualsChars(int index, ReadOnlySpan<char> text)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row row = ref rows[index];
-        int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
-        int pLen = row.PrefixByteLength;
-        int localStart = pLen == 0 ? nameStart : nameStart + pLen + 1;
-        int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
-        return Utf8EqualsChars(data.AsSpan(localStart, localLen), text);
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row row = ref rows[index];
+            int nameStart = row.Kind == XmlTokenType.StartElement ? row.Offset + 1 : row.Offset;
+            int pLen = row.PrefixByteLength;
+            int localStart = pLen == 0 ? nameStart : nameStart + pLen + 1;
+            int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+            return Utf8EqualsChars(data.AsSpan(localStart, localLen), text);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool NamespaceUriEqualsChars(int index, ReadOnlySpan<char> text)
     {
-        Row[] rows = GetLiveRows(out _);
-        return _namespaces[rows[index].NamespaceId].AsSpan().SequenceEqual(text);
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            return _namespaces[rows[index].NamespaceId].AsSpan().SequenceEqual(text);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool NamespaceUriEqualsUtf8(int index, ReadOnlySpan<byte> utf8Text)
     {
-        Row[] rows = GetLiveRows(out _);
-        return CharsEqualsUtf8Exact(_namespaces[rows[index].NamespaceId].AsSpan(), utf8Text);
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            return CharsEqualsUtf8Exact(_namespaces[rows[index].NamespaceId].AsSpan(), utf8Text);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool HasOrdinaryAttributes(int index)
     {
-        Row[] rows = GetLiveRows(out _);
-        return rows[index].HasOrdinaryAttributes;
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            return rows[index].HasOrdinaryAttributes;
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal XmlElementView? GetParent(int index)
     {
-        Row[] rows = GetLiveRows(out _);
-        int parent = rows[index].Aux;
-        return parent >= 0 ? new XmlElementView(this, parent) : null;
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            int parent = rows[index].Aux;
+            return parent >= 0 ? new XmlElementView(this, parent) : null;
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal XmlElementView GetOwnerElement(int attrIndex)
     {
-        Row[] rows = GetLiveRows(out _);
-        int owner = rows[attrIndex].Next;
-        return new XmlElementView(this, owner);
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            int owner = rows[attrIndex].Next;
+            return new XmlElementView(this, owner);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal XmlElementView? GetNodeParent(int nodeIndex)
     {
-        Row[] rows = GetLiveRows(out _);
-        ref readonly Row row = ref rows[nodeIndex];
-        int parent = row.Kind == XmlTokenType.StartElement ? row.Aux : row.Next;
-        return parent >= 0 ? new XmlElementView(this, parent) : null;
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            ref readonly Row row = ref rows[nodeIndex];
+            int parent = row.Kind == XmlTokenType.StartElement ? row.Aux : row.Next;
+            return parent >= 0 ? new XmlElementView(this, parent) : null;
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool TargetEqualsChars(int index, ReadOnlySpan<char> text)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row row = ref rows[index];
-        if (row.Kind != XmlTokenType.ProcessingInstruction)
-            return false;
-        return Utf8EqualsChars(data.AsSpan(row.Offset, row.NameLength), text);
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row row = ref rows[index];
+            if (row.Kind != XmlTokenType.ProcessingInstruction)
+                return false;
+            return Utf8EqualsChars(data.AsSpan(row.Offset, row.NameLength), text);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool TryAdvanceDescendant(int endIndex, ref int cursor, string? filterLocal, string? filterNs, out int matchedIndex)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        int targetNsId = filterNs is null ? -2 : FindNamespaceId(filterNs);
-        if (targetNsId == -1)
+        Row[] rows = EnterRead(out byte[] data);
+        try
         {
+            int targetNsId = filterNs is null ? -2 : FindNamespaceId(filterNs);
+            if (targetNsId == -1)
+            {
+                cursor = endIndex;
+                matchedIndex = -1;
+                return false;
+            }
+            int i = cursor;
+            while (i < endIndex)
+            {
+                ref readonly Row row = ref rows[i];
+                if (row.Kind == XmlTokenType.StartElement)
+                {
+                    if (filterLocal is null)
+                    {
+                        cursor = i + 1;
+                        matchedIndex = i;
+                        return true;
+                    }
+                    if (row.NamespaceId == targetNsId)
+                    {
+                        int pLen = row.PrefixByteLength;
+                        int localStart = pLen == 0 ? row.Offset + 1 : row.Offset + 1 + pLen + 1;
+                        int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+                        if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
+                        {
+                            cursor = i + 1;
+                            matchedIndex = i;
+                            return true;
+                        }
+                    }
+                }
+                i++;
+            }
             cursor = endIndex;
             matchedIndex = -1;
             return false;
         }
-        int i = cursor;
-        while (i < endIndex)
+        finally
         {
-            ref readonly Row row = ref rows[i];
-            if (row.Kind == XmlTokenType.StartElement)
+            ExitRead();
+        }
+    }
+
+    internal XmlNamespaceView[] GetInScopeNamespaces(int elementIndex)
+    {
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var result = new List<XmlNamespaceView>(8);
+            var owner = new XmlElementView(this, elementIndex);
+
+            for (int ancestor = elementIndex; ancestor >= 0; ancestor = rows[ancestor].Aux)
             {
+                int end = rows[ancestor].Next;
+                for (int i = ancestor + 1; i < end; i++)
+                {
+                    ref readonly Row token = ref rows[i];
+                    if (token.Kind != XmlTokenType.Attribute) break;
+                    if (!token.IsNamespaceDecl) continue;
+
+                    string declPrefix = token.PrefixByteLength == 0
+                        ? string.Empty
+                        : GetCachedName(data, token.Offset + 6, token.NameLength - 6);
+
+                    if (seen.Add(declPrefix))
+                    {
+                        string declVal = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
+                        if (declVal.Length > 0)
+                            result.Add(new XmlNamespaceView(owner, declPrefix, declVal));
+                    }
+                }
+            }
+
+            if (seen.Add("xml"))
+                result.Add(new XmlNamespaceView(owner, "xml", s_builtinNamespaces[XmlNamespaceId]));
+
+            return result.ToArray();
+        }
+        finally
+        {
+            ExitRead();
+        }
+    }
+
+    internal bool HasAncestorDeclarations(int elementIndex)
+    {
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            for (int anc = rows[elementIndex].Aux; anc >= 0; anc = rows[anc].Aux)
+            {
+                int end = rows[anc].Next;
+                for (int i = anc + 1; i < end; i++)
+                {
+                    ref readonly Row row = ref rows[i];
+                    if (row.Kind != XmlTokenType.Attribute) break;
+                    if (row.IsNamespaceDecl) return true;
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            ExitRead();
+        }
+    }
+
+    internal bool TryGetAttributeView(int elementIndex, string localName, string namespaceUri, out XmlAttributeView attribute)
+    {
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            if (!rows[elementIndex].HasOrdinaryAttributes)
+            {
+                attribute = default;
+                return false;
+            }
+            int targetNsId = FindNamespaceId(namespaceUri);
+            if (targetNsId < 0)
+            {
+                attribute = default;
+                return false;
+            }
+            int end = rows[elementIndex].Next;
+            for (int i = elementIndex + 1; i < end; i++)
+            {
+                ref readonly Row attr = ref rows[i];
+                if (attr.Kind != XmlTokenType.Attribute) break;
+                if (attr.IsNamespaceDecl || attr.NamespaceId != targetNsId) continue;
+                int pLen = attr.PrefixByteLength;
+                int localStart = pLen == 0 ? attr.Offset : attr.Offset + pLen + 1;
+                int localLen = pLen == 0 ? attr.NameLength : attr.NameLength - pLen - 1;
+                if (Utf8EqualsChars(data.AsSpan(localStart, localLen), localName.AsSpan()))
+                {
+                    attribute = new XmlAttributeView(this, i);
+                    return true;
+                }
+            }
+            attribute = default;
+            return false;
+        }
+        finally
+        {
+            ExitRead();
+        }
+    }
+
+    internal bool TryAdvanceAttributeFiltered(int endIndex, ref int cursor, string? filterLocal, string? filterNs, out int matchedIndex)
+    {
+        if (filterLocal is null)
+            return TryAdvanceAttribute(endIndex, ref cursor, out matchedIndex);
+
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            int targetNsId = filterNs is null ? 0 : FindNamespaceId(filterNs);
+            if (targetNsId < 0)
+            {
+                cursor = endIndex;
+                matchedIndex = -1;
+                return false;
+            }
+
+            int i = cursor;
+            while (i < endIndex)
+            {
+                ref readonly Row row = ref rows[i];
+                if (row.Kind != XmlTokenType.Attribute) break;
+                i++;
+                if (row.IsNamespaceDecl || row.NamespaceId != targetNsId) continue;
+                int pLen = row.PrefixByteLength;
+                int localStart = pLen == 0 ? row.Offset : row.Offset + pLen + 1;
+                int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+                if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
+                {
+                    cursor = i;
+                    matchedIndex = i - 1;
+                    return true;
+                }
+            }
+            cursor = endIndex;
+            matchedIndex = -1;
+            return false;
+        }
+        finally
+        {
+            ExitRead();
+        }
+    }
+
+    internal bool TryAdvanceAncestor(ref int cursor, string? filterLocal, string? filterNs, out int matchedIndex)
+    {
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            int targetNsId = filterNs is null ? -2 : FindNamespaceId(filterNs);
+            if (targetNsId == -1)
+            {
+                cursor = -1;
+                matchedIndex = -1;
+                return false;
+            }
+
+            int cur = cursor;
+            while (cur >= 0)
+            {
+                ref readonly Row row = ref rows[cur];
+                int nextParent = row.Aux;
                 if (filterLocal is null)
                 {
-                    cursor = i + 1;
-                    matchedIndex = i;
+                    cursor = nextParent;
+                    matchedIndex = cur;
                     return true;
                 }
                 if (row.NamespaceId == targetNsId)
@@ -1315,300 +1673,221 @@ public sealed class XmlDocument : IDisposable
                     int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
                     if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
                     {
-                        cursor = i + 1;
-                        matchedIndex = i;
+                        cursor = nextParent;
+                        matchedIndex = cur;
                         return true;
                     }
                 }
+                cur = nextParent;
             }
-            i++;
-        }
-        cursor = endIndex;
-        matchedIndex = -1;
-        return false;
-    }
 
-    internal XmlNamespaceView[] GetInScopeNamespaces(int elementIndex)
-    {
-        Row[] rows = GetLiveRows(out byte[] data);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var result = new List<XmlNamespaceView>(8);
-        var owner = new XmlElementView(this, elementIndex);
-
-        for (int ancestor = elementIndex; ancestor >= 0; ancestor = rows[ancestor].Aux)
-        {
-            int end = rows[ancestor].Next;
-            for (int i = ancestor + 1; i < end; i++)
-            {
-                ref readonly Row token = ref rows[i];
-                if (token.Kind != XmlTokenType.Attribute) break;
-                if (!token.IsNamespaceDecl) continue;
-
-                string declPrefix = token.PrefixByteLength == 0
-                    ? string.Empty
-                    : GetCachedName(data, token.Offset + 6, token.NameLength - 6);
-
-                if (seen.Add(declPrefix))
-                {
-                    string declVal = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
-                    if (declVal.Length > 0)
-                        result.Add(new XmlNamespaceView(owner, declPrefix, declVal));
-                }
-            }
-        }
-
-        if (seen.Add("xml"))
-            result.Add(new XmlNamespaceView(owner, "xml", s_builtinNamespaces[XmlNamespaceId]));
-
-        return result.ToArray();
-    }
-
-    internal bool HasAncestorDeclarations(int elementIndex)
-    {
-        Row[] rows = GetLiveRows(out _);
-        for (int anc = rows[elementIndex].Aux; anc >= 0; anc = rows[anc].Aux)
-        {
-            int end = rows[anc].Next;
-            for (int i = anc + 1; i < end; i++)
-            {
-                ref readonly Row row = ref rows[i];
-                if (row.Kind != XmlTokenType.Attribute) break;
-                if (row.IsNamespaceDecl) return true;
-            }
-        }
-        return false;
-    }
-
-    internal bool TryGetAttributeView(int elementIndex, string localName, string namespaceUri, out XmlAttributeView attribute)
-    {
-        Row[] rows = GetLiveRows(out byte[] data);
-        if (!rows[elementIndex].HasOrdinaryAttributes)
-        {
-            attribute = default;
-            return false;
-        }
-        int targetNsId = FindNamespaceId(namespaceUri);
-        if (targetNsId < 0)
-        {
-            attribute = default;
-            return false;
-        }
-        int end = rows[elementIndex].Next;
-        for (int i = elementIndex + 1; i < end; i++)
-        {
-            ref readonly Row attr = ref rows[i];
-            if (attr.Kind != XmlTokenType.Attribute) break;
-            if (attr.IsNamespaceDecl || attr.NamespaceId != targetNsId) continue;
-            int pLen = attr.PrefixByteLength;
-            int localStart = pLen == 0 ? attr.Offset : attr.Offset + pLen + 1;
-            int localLen = pLen == 0 ? attr.NameLength : attr.NameLength - pLen - 1;
-            if (Utf8EqualsChars(data.AsSpan(localStart, localLen), localName.AsSpan()))
-            {
-                attribute = new XmlAttributeView(this, i);
-                return true;
-            }
-        }
-        attribute = default;
-        return false;
-    }
-
-    internal bool TryAdvanceAttributeFiltered(int endIndex, ref int cursor, string? filterLocal, string? filterNs, out int matchedIndex)
-    {
-        if (filterLocal is null)
-            return TryAdvanceAttribute(endIndex, ref cursor, out matchedIndex);
-
-        Row[] rows = GetLiveRows(out byte[] data);
-        int targetNsId = filterNs is null ? 0 : FindNamespaceId(filterNs);
-        if (targetNsId < 0)
-        {
-            cursor = endIndex;
-            matchedIndex = -1;
-            return false;
-        }
-
-        int i = cursor;
-        while (i < endIndex)
-        {
-            ref readonly Row row = ref rows[i];
-            if (row.Kind != XmlTokenType.Attribute) break;
-            i++;
-            if (row.IsNamespaceDecl || row.NamespaceId != targetNsId) continue;
-            int pLen = row.PrefixByteLength;
-            int localStart = pLen == 0 ? row.Offset : row.Offset + pLen + 1;
-            int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
-            if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
-            {
-                cursor = i;
-                matchedIndex = i - 1;
-                return true;
-            }
-        }
-        cursor = endIndex;
-        matchedIndex = -1;
-        return false;
-    }
-
-    internal bool TryAdvanceAncestor(ref int cursor, string? filterLocal, string? filterNs, out int matchedIndex)
-    {
-        Row[] rows = GetLiveRows(out byte[] data);
-        int targetNsId = filterNs is null ? -2 : FindNamespaceId(filterNs);
-        if (targetNsId == -1)
-        {
             cursor = -1;
             matchedIndex = -1;
             return false;
         }
-
-        int cur = cursor;
-        while (cur >= 0)
+        finally
         {
-            ref readonly Row row = ref rows[cur];
-            int nextParent = row.Aux;
-            if (filterLocal is null)
-            {
-                cursor = nextParent;
-                matchedIndex = cur;
-                return true;
-            }
-            if (row.NamespaceId == targetNsId)
-            {
-                int pLen = row.PrefixByteLength;
-                int localStart = pLen == 0 ? row.Offset + 1 : row.Offset + 1 + pLen + 1;
-                int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
-                if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
-                {
-                    cursor = nextParent;
-                    matchedIndex = cur;
-                    return true;
-                }
-            }
-            cur = nextParent;
+            ExitRead();
         }
-
-        cursor = -1;
-        matchedIndex = -1;
-        return false;
     }
 
     internal int RawStartOffset(int index)
     {
-        Row[] rows = GetLiveRows(out _);
-        return rows[index].Offset;
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            return rows[index].Offset;
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal int RawLength(int index)
     {
-        Row[] rows = GetLiveRows(out _);
-        return rows[index].Length;
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            return rows[index].Length;
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal int StartTagEndOffset(int index)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row element = ref rows[index];
-        int elementEnd = element.Offset + element.Length;
-        int endIdx = element.Next;
-
-        int lastAttr = -1;
-        for (int i = index + 1; i < endIdx && rows[i].Kind == XmlTokenType.Attribute; i++)
-            lastAttr = i;
-
-        int scanFrom;
-        if (lastAttr < 0)
+        Row[] rows = EnterRead(out byte[] data);
+        try
         {
-            scanFrom = element.Offset + 1 + element.NameLength;
-        }
-        else
-        {
-            ref readonly Row attr = ref rows[lastAttr];
-            if (attr.Length > 0)
+            ref readonly Row element = ref rows[index];
+            int elementEnd = element.Offset + element.Length;
+            int endIdx = element.Next;
+
+            int lastAttr = -1;
+            for (int i = index + 1; i < endIdx && rows[i].Kind == XmlTokenType.Attribute; i++)
+                lastAttr = i;
+
+            int scanFrom;
+            if (lastAttr < 0)
             {
-                scanFrom = attr.Aux + attr.Length + 1;
+                scanFrom = element.Offset + 1 + element.NameLength;
             }
             else
             {
-                // Empty attribute value (a="" or a=''): advance past '=' and the opening+closing quote pair.
-                int pos = attr.Offset + attr.NameLength;
-                while (pos < elementEnd && data[pos] is not ((byte)'"' or (byte)'\''))
-                    pos++;
-                scanFrom = pos + 2;
+                ref readonly Row attr = ref rows[lastAttr];
+                if (attr.Length > 0)
+                {
+                    scanFrom = attr.Aux + attr.Length + 1;
+                }
+                else
+                {
+                    // Empty attribute value (a="" or a=''): advance past '=' and the opening+closing quote pair.
+                    int pos = attr.Offset + attr.NameLength;
+                    while (pos < elementEnd && data[pos] is not ((byte)'"' or (byte)'\''))
+                        pos++;
+                    scanFrom = pos + 2;
+                }
             }
-        }
 
-        int gtRel = data.AsSpan(scanFrom, elementEnd - scanFrom).IndexOf((byte)'>');
-        return gtRel >= 0 ? scanFrom + gtRel + 1 : elementEnd;
+            int gtRel = data.AsSpan(scanFrom, elementEnd - scanFrom).IndexOf((byte)'>');
+            return gtRel >= 0 ? scanFrom + gtRel + 1 : elementEnd;
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal ReadOnlySpan<byte> RawSpan(int index)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row element = ref rows[index];
-        return data.AsSpan(element.Offset, element.Length);
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row element = ref rows[index];
+            return data.AsSpan(element.Offset, element.Length);
+        }
+        finally
+        {
+            ExitRead();
+        }
+    }
+
+    internal ReadOnlySpan<byte> EnterReadRawSpan(int index)
+    {
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row element = ref rows[index];
+            return data.AsSpan(element.Offset, element.Length);
+        }
+        catch
+        {
+            ExitRead();
+            throw;
+        }
     }
 
     internal int SubtreeEnd(int index)
     {
-        Row[] rows = GetLiveRows(out _);
-        return rows[index].Next;
+        Row[] rows = EnterRead(out _);
+        try
+        {
+            return rows[index].Next;
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool TryCopy(int index, Span<byte> destination, out int bytesWritten)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row element = ref rows[index];
-        bool copied = data.AsSpan(element.Offset, element.Length).TryCopyTo(destination);
-        bytesWritten = copied ? element.Length : 0;
-        return copied;
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row element = ref rows[index];
+            bool copied = data.AsSpan(element.Offset, element.Length).TryCopyTo(destination);
+            bytesWritten = copied ? element.Length : 0;
+            return copied;
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal string GetTokenValue(int index)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row row = ref rows[index];
-        XmlTokenType kind = row.Kind;
-        int valOffset = kind is XmlTokenType.Attribute or XmlTokenType.ProcessingInstruction ? row.Aux : row.Offset;
-        return DecodeUtf8Span(data.AsSpan(valOffset, row.Length), kind, row.IsEscaped);
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            ref readonly Row row = ref rows[index];
+            XmlTokenType kind = row.Kind;
+            int valOffset = kind is XmlTokenType.Attribute or XmlTokenType.ProcessingInstruction ? row.Aux : row.Offset;
+            return DecodeUtf8Span(data.AsSpan(valOffset, row.Length), kind, row.IsEscaped);
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool AttributeValueEqualsUtf8(int index, ReadOnlySpan<byte> utf8Text)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row row = ref rows[index];
-        ReadOnlySpan<byte> raw = data.AsSpan(row.Aux, row.Length);
-        if (!row.IsEscaped)
-            return raw.SequenceEqual(utf8Text);
-        byte[]? rented = null;
-        StackBuffer256<byte> decodedStorage = default;
-        Span<byte> decoded = raw.Length <= 256 ? decodedStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+        Row[] rows = EnterRead(out byte[] data);
         try
         {
-            int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded, _xml11);
-            return decoded[..len].SequenceEqual(utf8Text);
+            ref readonly Row row = ref rows[index];
+            ReadOnlySpan<byte> raw = data.AsSpan(row.Aux, row.Length);
+            if (!row.IsEscaped)
+                return raw.SequenceEqual(utf8Text);
+            byte[]? rented = null;
+            StackBuffer256<byte> decodedStorage = default;
+            Span<byte> decoded = raw.Length <= 256 ? decodedStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+            try
+            {
+                int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded, _xml11);
+                return decoded[..len].SequenceEqual(utf8Text);
+            }
+            finally
+            {
+                if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            }
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ExitRead();
         }
     }
 
     internal bool AttributeValueEqualsChars(int index, ReadOnlySpan<char> text)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        ref readonly Row row = ref rows[index];
-        ReadOnlySpan<byte> raw = data.AsSpan(row.Aux, row.Length);
-        if (!row.IsEscaped)
-            return Utf8EqualsChars(raw, text);
-        byte[]? rented = null;
-        StackBuffer256<byte> decodedStorage = default;
-        Span<byte> decoded = raw.Length <= 256 ? decodedStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+        Row[] rows = EnterRead(out byte[] data);
         try
         {
-            int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded, _xml11);
-            return Utf8EqualsChars(decoded[..len], text);
+            ref readonly Row row = ref rows[index];
+            ReadOnlySpan<byte> raw = data.AsSpan(row.Aux, row.Length);
+            if (!row.IsEscaped)
+                return Utf8EqualsChars(raw, text);
+            byte[]? rented = null;
+            StackBuffer256<byte> decodedStorage = default;
+            Span<byte> decoded = raw.Length <= 256 ? decodedStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+            try
+            {
+                int len = Utf8XmlReader.UnescapeToUtf8(raw, XmlTokenType.Attribute, decoded, _xml11);
+                return Utf8EqualsChars(decoded[..len], text);
+            }
+            finally
+            {
+                if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            }
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ExitRead();
         }
     }
 
@@ -1666,8 +1945,19 @@ public sealed class XmlDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(localName);
         ArgumentNullException.ThrowIfNull(namespaceUri);
-        Row[] rows = GetLiveRows(out byte[] data);
+        Row[] rows = EnterRead(out byte[] data);
+        try
+        {
+            return TryGetAttributeCore(rows, data, index, localName, namespaceUri, out value);
+        }
+        finally
+        {
+            ExitRead();
+        }
+    }
 
+    private bool TryGetAttributeCore(Row[] rows, byte[] data, int index, string localName, string namespaceUri, [NotNullWhen(true)] out string? value)
+    {
         bool allowXmlns = string.Equals(namespaceUri, Utf8XmlNamespaceScope.XmlnsNamespace, StringComparison.Ordinal);
         if (!allowXmlns && !rows[index].HasOrdinaryAttributes)
         {
@@ -1717,179 +2007,221 @@ public sealed class XmlDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(localName);
         ArgumentNullException.ThrowIfNull(namespaceUri);
-        Row[] rows = GetLiveRows(out byte[] data);
-        int targetNsId = FindNamespaceId(namespaceUri);
-        if (targetNsId < 0)
+        Row[] rows = EnterRead(out byte[] data);
+        try
         {
+            int targetNsId = FindNamespaceId(namespaceUri);
+            if (targetNsId < 0)
+            {
+                element = default;
+                return false;
+            }
+            int end = rows[index].Next - 1;
+            for (int i = index + 1; i < end;)
+            {
+                ref readonly Row row = ref rows[i];
+                if (row.Kind == XmlTokenType.StartElement)
+                {
+                    if (row.NamespaceId == targetNsId)
+                    {
+                        int pLen = row.PrefixByteLength;
+                        int localStart = pLen == 0 ? row.Offset + 1 : row.Offset + 1 + pLen + 1;
+                        int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+                        if (Utf8EqualsChars(data.AsSpan(localStart, localLen), localName.AsSpan()))
+                        {
+                            element = new XmlElementView(this, i);
+                            return true;
+                        }
+                    }
+                    i = row.Next;
+                }
+                else
+                {
+                    i++;
+                }
+            }
             element = default;
             return false;
         }
-        int end = rows[index].Next - 1;
-        for (int i = index + 1; i < end;)
+        finally
         {
-            ref readonly Row row = ref rows[i];
-            if (row.Kind == XmlTokenType.StartElement)
-            {
-                if (row.NamespaceId == targetNsId)
-                {
-                    int pLen = row.PrefixByteLength;
-                    int localStart = pLen == 0 ? row.Offset + 1 : row.Offset + 1 + pLen + 1;
-                    int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
-                    if (Utf8EqualsChars(data.AsSpan(localStart, localLen), localName.AsSpan()))
-                    {
-                        element = new XmlElementView(this, i);
-                        return true;
-                    }
-                }
-                i = row.Next;
-            }
-            else
-            {
-                i++;
-            }
+            ExitRead();
         }
-        element = default;
-        return false;
     }
 
     internal bool TryAdvanceElement(int endIndex, ref int cursor, string? filterLocal, string? filterNs, out int matchedIndex)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        int targetNsId = filterNs is null ? -2 : FindNamespaceId(filterNs);
-        if (targetNsId == -1)
+        Row[] rows = EnterRead(out byte[] data);
+        try
         {
-            cursor = endIndex;
-            matchedIndex = -1;
-            return false;
-        }
-        int i = cursor;
-        while (i < endIndex)
-        {
-            ref readonly Row row = ref rows[i];
-            if (row.Kind == XmlTokenType.StartElement)
+            int targetNsId = filterNs is null ? -2 : FindNamespaceId(filterNs);
+            if (targetNsId == -1)
             {
-                int next = row.Next;
-                if (filterLocal is null)
+                cursor = endIndex;
+                matchedIndex = -1;
+                return false;
+            }
+            int i = cursor;
+            while (i < endIndex)
+            {
+                ref readonly Row row = ref rows[i];
+                if (row.Kind == XmlTokenType.StartElement)
                 {
-                    cursor = next;
-                    matchedIndex = i;
-                    return true;
-                }
-                if (row.NamespaceId == targetNsId)
-                {
-                    int pLen = row.PrefixByteLength;
-                    int localStart = pLen == 0 ? row.Offset + 1 : row.Offset + 1 + pLen + 1;
-                    int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
-                    if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
+                    int next = row.Next;
+                    if (filterLocal is null)
                     {
                         cursor = next;
                         matchedIndex = i;
                         return true;
                     }
+                    if (row.NamespaceId == targetNsId)
+                    {
+                        int pLen = row.PrefixByteLength;
+                        int localStart = pLen == 0 ? row.Offset + 1 : row.Offset + 1 + pLen + 1;
+                        int localLen = pLen == 0 ? row.NameLength : row.NameLength - pLen - 1;
+                        if (Utf8EqualsChars(data.AsSpan(localStart, localLen), filterLocal.AsSpan()))
+                        {
+                            cursor = next;
+                            matchedIndex = i;
+                            return true;
+                        }
+                    }
+                    i = next;
                 }
-                i = next;
+                else
+                {
+                    i++;
+                }
             }
-            else
-            {
-                i++;
-            }
+            cursor = endIndex;
+            matchedIndex = -1;
+            return false;
         }
-        cursor = endIndex;
-        matchedIndex = -1;
-        return false;
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool TryAdvanceAttribute(int endIndex, ref int cursor, out int matchedIndex)
     {
-        Row[] rows = GetLiveRows(out _);
-        int i = cursor;
-        while (i < endIndex)
+        Row[] rows = EnterRead(out _);
+        try
         {
-            ref readonly Row row = ref rows[i];
-            if (row.Kind != XmlTokenType.Attribute) break;
-            i++;
-            if (!row.IsNamespaceDecl)
+            int i = cursor;
+            while (i < endIndex)
             {
-                cursor = i;
-                matchedIndex = i - 1;
-                return true;
+                ref readonly Row row = ref rows[i];
+                if (row.Kind != XmlTokenType.Attribute) break;
+                i++;
+                if (!row.IsNamespaceDecl)
+                {
+                    cursor = i;
+                    matchedIndex = i - 1;
+                    return true;
+                }
             }
+            cursor = endIndex;
+            matchedIndex = -1;
+            return false;
         }
-        cursor = endIndex;
-        matchedIndex = -1;
-        return false;
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal bool TryAdvanceNode(int endIndex, ref int cursor, out int matchedIndex)
     {
-        Row[] rows = GetLiveRows(out _);
-        int i = cursor;
-        while (i < endIndex)
+        Row[] rows = EnterRead(out _);
+        try
         {
-            ref readonly Row row = ref rows[i];
-            XmlTokenType kind = row.Kind;
-            if (kind == XmlTokenType.Attribute)
+            int i = cursor;
+            while (i < endIndex)
             {
+                ref readonly Row row = ref rows[i];
+                XmlTokenType kind = row.Kind;
+                if (kind == XmlTokenType.Attribute)
+                {
+                    i++;
+                    continue;
+                }
+                if (kind == XmlTokenType.StartElement)
+                {
+                    cursor = row.Next;
+                    matchedIndex = i;
+                    return true;
+                }
+                if (kind is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.Whitespace)
+                {
+                    cursor = i + 1;
+                    matchedIndex = i;
+                    return true;
+                }
                 i++;
-                continue;
             }
-            if (kind == XmlTokenType.StartElement)
-            {
-                cursor = row.Next;
-                matchedIndex = i;
-                return true;
-            }
-            if (kind is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.Whitespace)
-            {
-                cursor = i + 1;
-                matchedIndex = i;
-                return true;
-            }
-            i++;
+            cursor = endIndex;
+            matchedIndex = -1;
+            return false;
         }
-        cursor = endIndex;
-        matchedIndex = -1;
-        return false;
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal XmlDomNodeKind GetDomNodeKind(int index)
     {
-        Row[] rows = GetLiveRows(out _);
-        return rows[index].Kind switch
+        Row[] rows = EnterRead(out _);
+        try
         {
-            XmlTokenType.StartElement => XmlDomNodeKind.Element,
-            XmlTokenType.Text => XmlDomNodeKind.Text,
-            XmlTokenType.CData => XmlDomNodeKind.CData,
-            XmlTokenType.Comment => XmlDomNodeKind.Comment,
-            XmlTokenType.ProcessingInstruction => XmlDomNodeKind.ProcessingInstruction,
-            XmlTokenType.Whitespace => XmlDomNodeKind.Whitespace,
-            _ => throw new InvalidOperationException("Unsupported XML DOM node kind.")
-        };
+            return rows[index].Kind switch
+            {
+                XmlTokenType.StartElement => XmlDomNodeKind.Element,
+                XmlTokenType.Text => XmlDomNodeKind.Text,
+                XmlTokenType.CData => XmlDomNodeKind.CData,
+                XmlTokenType.Comment => XmlDomNodeKind.Comment,
+                XmlTokenType.ProcessingInstruction => XmlDomNodeKind.ProcessingInstruction,
+                XmlTokenType.Whitespace => XmlDomNodeKind.Whitespace,
+                _ => throw new InvalidOperationException("Unsupported XML DOM node kind.")
+            };
+        }
+        finally
+        {
+            ExitRead();
+        }
     }
 
     internal string InnerText(int index)
     {
-        Row[] rows = GetLiveRows(out byte[] data);
-        int end = rows[index].Next - 1;
-
-        int firstIdx = -1;
-        int secondIdx = -1;
-        for (int i = index + 1; i < end; i++)
+        Row[] rows = EnterRead(out byte[] data);
+        try
         {
-            XmlTokenType kind = rows[i].Kind;
-            if (kind is not (XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)) continue;
-            if (firstIdx < 0) firstIdx = i;
-            else { secondIdx = i; break; }
-        }
+            int end = rows[index].Next - 1;
 
-        if (firstIdx < 0) return string.Empty;
-        if (secondIdx < 0)
+            int firstIdx = -1;
+            int secondIdx = -1;
+            for (int i = index + 1; i < end; i++)
+            {
+                XmlTokenType kind = rows[i].Kind;
+                if (kind is not (XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)) continue;
+                if (firstIdx < 0) firstIdx = i;
+                else { secondIdx = i; break; }
+            }
+
+            if (firstIdx < 0) return string.Empty;
+            if (secondIdx < 0)
+            {
+                ref readonly Row single = ref rows[firstIdx];
+                return DecodeUtf8Span(data.AsSpan(single.Offset, single.Length), single.Kind, single.IsEscaped);
+            }
+
+            return InnerTextMultiToken(rows, data, firstIdx, end);
+        }
+        finally
         {
-            ref readonly Row single = ref rows[firstIdx];
-            return DecodeUtf8Span(data.AsSpan(single.Offset, single.Length), single.Kind, single.IsEscaped);
+            ExitRead();
         }
-
-        return InnerTextMultiToken(rows, data, firstIdx, end);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1983,108 +2315,122 @@ public sealed class XmlDocument : IDisposable
     internal void WriteTo(int index, Utf8XmlWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);
-        Row[] rows = GetLiveRows(out byte[] data);
-        int end = rows[index].Next;
-        for (int i = index; i < end; i++)
+        Row[] rows = EnterRead(out byte[] data);
+        try
         {
-            ref readonly Row token = ref rows[i];
-            switch (token.Kind)
+            int end = rows[index].Next;
+            for (int i = index; i < end; i++)
             {
-                case XmlTokenType.StartElement:
-                    writer.StartElement(GetCachedName(data, token.Offset + 1, token.NameLength));
-                    if (i == index) WriteInheritedBindings(writer, rows, data, index);
-                    break;
-                case XmlTokenType.Attribute:
-                    writer.Attribute(
-                        GetCachedName(data, token.Offset, token.NameLength),
-                        DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped));
-                    break;
-                case XmlTokenType.EndElement:
-                    writer.EndElement();
-                    break;
-                case XmlTokenType.Text:
-                case XmlTokenType.Whitespace:
-                    writer.Text(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
-                    break;
-                case XmlTokenType.CData:
-                    writer.CData(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
-                    break;
-                case XmlTokenType.Comment:
-                    writer.Comment(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
-                    break;
-                case XmlTokenType.ProcessingInstruction:
-                    writer.ProcessingInstruction(
-                        GetCachedName(data, token.Offset, token.NameLength),
-                        DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), token.Kind, token.IsEscaped));
-                    break;
+                ref readonly Row token = ref rows[i];
+                switch (token.Kind)
+                {
+                    case XmlTokenType.StartElement:
+                        writer.StartElement(GetCachedName(data, token.Offset + 1, token.NameLength));
+                        if (i == index) WriteInheritedBindings(writer, rows, data, index);
+                        break;
+                    case XmlTokenType.Attribute:
+                        writer.Attribute(
+                            GetCachedName(data, token.Offset, token.NameLength),
+                            DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped));
+                        break;
+                    case XmlTokenType.EndElement:
+                        writer.EndElement();
+                        break;
+                    case XmlTokenType.Text:
+                    case XmlTokenType.Whitespace:
+                        writer.Text(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                    case XmlTokenType.CData:
+                        writer.CData(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                    case XmlTokenType.Comment:
+                        writer.Comment(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                    case XmlTokenType.ProcessingInstruction:
+                        writer.ProcessingInstruction(
+                            GetCachedName(data, token.Offset, token.NameLength),
+                            DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                }
             }
+        }
+        finally
+        {
+            ExitRead();
         }
     }
 
     internal void WriteTo(int index, CoreXmlWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);
-        Row[] rows = GetLiveRows(out byte[] data);
-        bool inheritsDefaultNamespace = writer.LookupPrefix(string.Empty) is null;
-        int end = rows[index].Next;
-        for (int i = index; i < end; i++)
+        Row[] rows = EnterRead(out byte[] data);
+        try
         {
-            ref readonly Row token = ref rows[i];
-            switch (token.Kind)
+            bool inheritsDefaultNamespace = writer.LookupPrefix(string.Empty) is null;
+            int end = rows[index].Next;
+            for (int i = index; i < end; i++)
             {
-                case XmlTokenType.StartElement:
+                ref readonly Row token = ref rows[i];
+                switch (token.Kind)
                 {
-                    int pLen = token.PrefixByteLength;
-                    string prefix = pLen == 0 ? string.Empty : GetCachedName(data, token.Offset + 1, pLen);
-                    string local = pLen == 0
-                        ? GetCachedName(data, token.Offset + 1, token.NameLength)
-                        : GetCachedName(data, token.Offset + 1 + pLen + 1, token.NameLength - pLen - 1);
-                    string ns = _namespaces[token.NamespaceId];
-                    writer.WriteStartElement(prefix, local, ns);
-                    if (i == index) WriteInheritedBindingsCore(writer, rows, data, index, inheritsDefaultNamespace);
-                    break;
-                }
-                case XmlTokenType.Attribute:
-                {
-                    string val = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
-                    if (token.IsNamespaceDecl)
-                    {
-                        if (token.PrefixByteLength == 0)
-                            writer.WriteAttributeString(string.Empty, "xmlns", Utf8XmlNamespaceScope.XmlnsNamespace, val);
-                        else
-                            writer.WriteAttributeString("xmlns", GetCachedName(data, token.Offset + 6, token.NameLength - 6), Utf8XmlNamespaceScope.XmlnsNamespace, val);
-                    }
-                    else
+                    case XmlTokenType.StartElement:
                     {
                         int pLen = token.PrefixByteLength;
-                        string prefix = pLen == 0 ? string.Empty : GetCachedName(data, token.Offset, pLen);
+                        string prefix = pLen == 0 ? string.Empty : GetCachedName(data, token.Offset + 1, pLen);
                         string local = pLen == 0
-                            ? GetCachedName(data, token.Offset, token.NameLength)
-                            : GetCachedName(data, token.Offset + pLen + 1, token.NameLength - pLen - 1);
+                            ? GetCachedName(data, token.Offset + 1, token.NameLength)
+                            : GetCachedName(data, token.Offset + 1 + pLen + 1, token.NameLength - pLen - 1);
                         string ns = _namespaces[token.NamespaceId];
-                        writer.WriteAttributeString(prefix, local, ns, val);
+                        writer.WriteStartElement(prefix, local, ns);
+                        if (i == index) WriteInheritedBindingsCore(writer, rows, data, index, inheritsDefaultNamespace);
+                        break;
                     }
-                    break;
+                    case XmlTokenType.Attribute:
+                    {
+                        string val = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
+                        if (token.IsNamespaceDecl)
+                        {
+                            if (token.PrefixByteLength == 0)
+                                writer.WriteAttributeString(string.Empty, "xmlns", Utf8XmlNamespaceScope.XmlnsNamespace, val);
+                            else
+                                writer.WriteAttributeString("xmlns", GetCachedName(data, token.Offset + 6, token.NameLength - 6), Utf8XmlNamespaceScope.XmlnsNamespace, val);
+                        }
+                        else
+                        {
+                            int pLen = token.PrefixByteLength;
+                            string prefix = pLen == 0 ? string.Empty : GetCachedName(data, token.Offset, pLen);
+                            string local = pLen == 0
+                                ? GetCachedName(data, token.Offset, token.NameLength)
+                                : GetCachedName(data, token.Offset + pLen + 1, token.NameLength - pLen - 1);
+                            string ns = _namespaces[token.NamespaceId];
+                            writer.WriteAttributeString(prefix, local, ns, val);
+                        }
+                        break;
+                    }
+                    case XmlTokenType.EndElement:
+                        writer.WriteEndElement();
+                        break;
+                    case XmlTokenType.Text:
+                    case XmlTokenType.Whitespace:
+                        writer.WriteString(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                    case XmlTokenType.CData:
+                        writer.WriteCData(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                    case XmlTokenType.Comment:
+                        writer.WriteComment(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                    case XmlTokenType.ProcessingInstruction:
+                        writer.WriteProcessingInstruction(
+                            GetCachedName(data, token.Offset, token.NameLength),
+                            DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), token.Kind, token.IsEscaped));
+                        break;
                 }
-                case XmlTokenType.EndElement:
-                    writer.WriteEndElement();
-                    break;
-                case XmlTokenType.Text:
-                case XmlTokenType.Whitespace:
-                    writer.WriteString(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
-                    break;
-                case XmlTokenType.CData:
-                    writer.WriteCData(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
-                    break;
-                case XmlTokenType.Comment:
-                    writer.WriteComment(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
-                    break;
-                case XmlTokenType.ProcessingInstruction:
-                    writer.WriteProcessingInstruction(
-                        GetCachedName(data, token.Offset, token.NameLength),
-                        DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), token.Kind, token.IsEscaped));
-                    break;
             }
+        }
+        finally
+        {
+            ExitRead();
         }
     }
 
@@ -2118,67 +2464,74 @@ public sealed class XmlDocument : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCharacters);
-        Row[] rows = GetLiveRows(out byte[] data);
-        var builder = new XmlElementNode.Builder(maxDepth, maxCharacters);
-        int end = rows[index].Next;
-        for (int i = index; i < end; i++)
+        Row[] rows = EnterRead(out byte[] data);
+        try
         {
-            ref readonly Row token = ref rows[i];
-            switch (token.Kind)
+            var builder = new XmlElementNode.Builder(maxDepth, maxCharacters);
+            int end = rows[index].Next;
+            for (int i = index; i < end; i++)
             {
-                case XmlTokenType.StartElement:
+                ref readonly Row token = ref rows[i];
+                switch (token.Kind)
                 {
-                    int pLen = token.PrefixByteLength;
-                    string prefix = pLen == 0 ? string.Empty : GetCachedName(data, token.Offset + 1, pLen);
-                    string local = pLen == 0
-                        ? GetCachedName(data, token.Offset + 1, token.NameLength)
-                        : GetCachedName(data, token.Offset + 1 + pLen + 1, token.NameLength - pLen - 1);
-                    builder.Start(prefix, local, _namespaces[token.NamespaceId]);
-                    if (i == index) AppendInheritedBindingsToBuilder(builder, rows, data, index);
-                    break;
-                }
-                case XmlTokenType.Attribute:
-                {
-                    string val = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
-                    if (token.IsNamespaceDecl)
-                    {
-                        string declPrefix = token.PrefixByteLength == 0
-                            ? string.Empty
-                            : GetCachedName(data, token.Offset + 6, token.NameLength - 6);
-                        builder.Declaration(declPrefix, val);
-                    }
-                    else
+                    case XmlTokenType.StartElement:
                     {
                         int pLen = token.PrefixByteLength;
-                        string prefix = pLen == 0 ? string.Empty : GetCachedName(data, token.Offset, pLen);
+                        string prefix = pLen == 0 ? string.Empty : GetCachedName(data, token.Offset + 1, pLen);
                         string local = pLen == 0
-                            ? GetCachedName(data, token.Offset, token.NameLength)
-                            : GetCachedName(data, token.Offset + pLen + 1, token.NameLength - pLen - 1);
-                        builder.Attribute(prefix, local, _namespaces[token.NamespaceId], val);
+                            ? GetCachedName(data, token.Offset + 1, token.NameLength)
+                            : GetCachedName(data, token.Offset + 1 + pLen + 1, token.NameLength - pLen - 1);
+                        builder.Start(prefix, local, _namespaces[token.NamespaceId]);
+                        if (i == index) AppendInheritedBindingsToBuilder(builder, rows, data, index);
+                        break;
                     }
-                    break;
+                    case XmlTokenType.Attribute:
+                    {
+                        string val = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
+                        if (token.IsNamespaceDecl)
+                        {
+                            string declPrefix = token.PrefixByteLength == 0
+                                ? string.Empty
+                                : GetCachedName(data, token.Offset + 6, token.NameLength - 6);
+                            builder.Declaration(declPrefix, val);
+                        }
+                        else
+                        {
+                            int pLen = token.PrefixByteLength;
+                            string prefix = pLen == 0 ? string.Empty : GetCachedName(data, token.Offset, pLen);
+                            string local = pLen == 0
+                                ? GetCachedName(data, token.Offset, token.NameLength)
+                                : GetCachedName(data, token.Offset + pLen + 1, token.NameLength - pLen - 1);
+                            builder.Attribute(prefix, local, _namespaces[token.NamespaceId], val);
+                        }
+                        break;
+                    }
+                    case XmlTokenType.EndElement:
+                        _ = builder.End();
+                        break;
+                    case XmlTokenType.Text:
+                    case XmlTokenType.Whitespace:
+                        builder.Text(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                    case XmlTokenType.CData:
+                        builder.CData(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                    case XmlTokenType.Comment:
+                        builder.Comment(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
+                        break;
+                    case XmlTokenType.ProcessingInstruction:
+                        builder.ProcessingInstruction(
+                            GetCachedName(data, token.Offset, token.NameLength),
+                            DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), token.Kind, token.IsEscaped));
+                        break;
                 }
-                case XmlTokenType.EndElement:
-                    _ = builder.End();
-                    break;
-                case XmlTokenType.Text:
-                case XmlTokenType.Whitespace:
-                    builder.Text(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
-                    break;
-                case XmlTokenType.CData:
-                    builder.CData(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
-                    break;
-                case XmlTokenType.Comment:
-                    builder.Comment(DecodeUtf8Span(data.AsSpan(token.Offset, token.Length), token.Kind, token.IsEscaped));
-                    break;
-                case XmlTokenType.ProcessingInstruction:
-                    builder.ProcessingInstruction(
-                        GetCachedName(data, token.Offset, token.NameLength),
-                        DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), token.Kind, token.IsEscaped));
-                    break;
             }
+            return builder.Finish();
         }
-        return builder.Finish();
+        finally
+        {
+            ExitRead();
+        }
     }
 
     private void AppendInheritedBindingsToBuilder(XmlElementNode.Builder builder, Row[] rows, byte[] data, int index)

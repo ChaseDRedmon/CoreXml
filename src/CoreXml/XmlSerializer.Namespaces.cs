@@ -320,7 +320,7 @@ public static partial class XmlSerializer
             string? resolved = reader.LookupNamespace(prefix);
             if (string.IsNullOrEmpty(resolved))
             {
-                ThrowError(reader, $"Undeclared XML namespace prefix '{prefix}' in qualified name '{prefix}:{local}'.");
+                ThrowError(reader, "Undeclared XML namespace prefix in qualified name.");
             }
             ns = resolved!;
         }
@@ -362,7 +362,7 @@ public static partial class XmlSerializer
             {
                 prefix = null;
                 local = string.Empty;
-                error = $"'{trimmed}' is not a valid XML qualified name.";
+                error = "The XML value is not a valid XML qualified name.";
                 return false;
             }
             prefix = prefixSpan.ToString();
@@ -381,7 +381,7 @@ public static partial class XmlSerializer
         {
             prefix = null;
             local = string.Empty;
-            error = $"'{trimmed}' is not a valid XML qualified name.";
+            error = "The XML value is not a valid XML qualified name.";
             return false;
         }
         prefix = null;

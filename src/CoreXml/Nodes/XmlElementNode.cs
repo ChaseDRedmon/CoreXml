@@ -1083,13 +1083,19 @@ public sealed class XmlElementNodeConverter : XmlConverter<XmlElementNode>
         return ReadSnapshot(reader, options, ref namespaceBudget);
     }
 
-    internal static XmlElementNode ReadSnapshot(CoreXmlReader reader, XmlSerializerOptions options, ref long? namespaceBudget)
+    internal static XmlElementNode ReadSnapshot(CoreXmlReader reader, XmlSerializerOptions options, ref long? namespaceBudget, int currentDepth = -1)
     {
         long remaining = namespaceBudget ?? throw new NotSupportedException(
             "An ordered subtree cannot be captured during structural union classifier replay.");
         if (reader.NodeType != CoreXmlNodeType.Element)
             ThrowHelper.ThrowXmlProcessingException("Expected an XML element.");
-        var builder = new XmlElementNode.Builder(options.MaxDepth - reader.Depth, options.MaxCharactersInDocument);
+        int effectiveDepth = currentDepth >= 0 ? currentDepth : Math.Max(0, reader.Depth);
+        int remainingDepth = options.MaxDepth - effectiveDepth;
+        if (remainingDepth <= 0)
+            ThrowHelper.ThrowXmlProcessingException(
+                string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."),
+                XmlProcessingFailureKind.MaxDepthExceeded);
+        var builder = new XmlElementNode.Builder(remainingDepth, options.MaxCharactersInDocument);
         bool root = true;
         while (true)
         {

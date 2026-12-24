@@ -203,8 +203,8 @@ internal static class ThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void ThrowInvalidBooleanFormat(string text) =>
-        throw new FormatException(string.Create(CultureInfo.InvariantCulture, $"The string '{text}' is not a valid Boolean value."));
+    internal static void ThrowInvalidBooleanFormat() =>
+        throw new FormatException("The XML value is not a valid Boolean.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]

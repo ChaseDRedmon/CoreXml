@@ -1011,7 +1011,7 @@ public static partial class XmlSerializer
                     : Scalar.Parse(key, keyType);
             var dictionary = (IDictionary)_frames[parentIdx].Instance!;
             if (dictionary.Contains(parsedKey))
-                ThrowHelper.ThrowXmlProcessingException($"Duplicate dictionary key '{key}'.");
+                ThrowHelper.ThrowXmlProcessingException("Duplicate dictionary key.");
             Type valueType = _frames[parentIdx].Collection!.ItemType!;
             ref ReadFrame entry = ref PushFrameSlot();
             entry.Kind = FrameKind.DictionaryEntry;

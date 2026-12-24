@@ -655,8 +655,8 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             if (_file is null && _allowSpill && _length > _spillThreshold)
             {
                 _file = CreateSpillFile();
-                if (_mem is not null && _mem.WrittenMemory.Length > 0)
-                    await _file.WriteAsync(_mem.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                if (_mem is not null && _mem.WrittenCount > 0)
+                    await _mem.WriteToAsync(_file, cancellationToken).ConfigureAwait(false);
                 _mem?.Dispose();
                 _mem = null;
             }

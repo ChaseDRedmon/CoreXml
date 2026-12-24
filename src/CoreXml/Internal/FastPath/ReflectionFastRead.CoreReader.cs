@@ -55,7 +55,7 @@ internal static partial class ReflectionFastRead
             return true;
         }
 
-        object parsed = ReadObjectFromCoreReader(plan, reader);
+        object parsed = ReadObjectFromCoreReader(plan, reader, currentDepth: 0, options.MaxDepth);
         if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
             CoreXmlFastHelper.ThrowError(reader, "The XML reader is in an error state.");
         if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
@@ -65,10 +65,12 @@ internal static partial class ReflectionFastRead
     }
 
     [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
-    private static object ReadObjectFromCoreReader(FastReadPlan plan, CoreXmlReader reader)
+    private static object ReadObjectFromCoreReader(FastReadPlan plan, CoreXmlReader reader, int currentDepth, int maxDepth)
     {
+        if (currentDepth >= maxDepth)
+            XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
         if (plan.IsParameterized)
-            return ReadParameterizedObjectFromCoreReader(plan, reader);
+            return ReadParameterizedObjectFromCoreReader(plan, reader, currentDepth, maxDepth);
 
         object instance = plan.CreateObject!();
         ulong seenMask = 0;
@@ -170,14 +172,17 @@ internal static partial class ReflectionFastRead
 
                 if (matched is null)
                 {
-                    reader.Skip();
+                    XmlSerializer.SkipBounded(reader, currentDepth + 1, maxDepth);
                     continue;
                 }
+
+                if (currentDepth + 1 >= maxDepth)
+                    XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
 
                 if (matched.IsUnwrapped)
                 {
                     IList list = unwrappedLists![matchedIdx] ??= CreateUnwrappedList(matched);
-                    object? item = ReadUnwrappedItemFromCoreReader(matched, reader);
+                    object? item = ReadUnwrappedItemFromCoreReader(matched, reader, currentDepth + 1, maxDepth);
                     list.Add(item);
                     seenMask |= 1UL << matched.PropIndex;
                     continue;
@@ -200,7 +205,7 @@ internal static partial class ReflectionFastRead
                     continue;
                 }
 
-                object? elemValue = ReadMatchedElementFromCoreReader(matched, reader);
+                object? elemValue = ReadMatchedElementFromCoreReader(matched, reader, currentDepth + 1, maxDepth);
                 matched.Setter!(instance, elemValue);
                 continue;
             }
@@ -241,7 +246,7 @@ internal static partial class ReflectionFastRead
     }
 
     [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
-    private static object ReadParameterizedObjectFromCoreReader(FastReadPlan plan, CoreXmlReader reader)
+    private static object ReadParameterizedObjectFromCoreReader(FastReadPlan plan, CoreXmlReader reader, int currentDepth, int maxDepth)
     {
         object?[] args = (object?[])plan.ParamDefaults!.Clone();
         List<(Action<object, object?> Setter, object? Value)>? unboundAssignments = null;
@@ -348,9 +353,12 @@ internal static partial class ReflectionFastRead
 
                     if (matched is null)
                     {
-                        reader.Skip();
+                        XmlSerializer.SkipBounded(reader, currentDepth + 1, maxDepth);
                         continue;
                     }
+
+                    if (currentDepth + 1 >= maxDepth)
+                        XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
 
                     ulong bit = 1UL << matched.PropIndex;
                     if ((seenMask & bit) != 0)
@@ -367,7 +375,7 @@ internal static partial class ReflectionFastRead
                     }
                     else
                     {
-                        elemValue = ReadMatchedElementFromCoreReader(matched, reader);
+                        elemValue = ReadMatchedElementFromCoreReader(matched, reader, currentDepth + 1, maxDepth);
                     }
 
                     if (matched.ParamSlot >= 0)
@@ -442,8 +450,10 @@ internal static partial class ReflectionFastRead
     }
 
     [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
-    private static object? ReadUnwrappedItemFromCoreReader(FastReadProp p, CoreXmlReader reader)
+    private static object? ReadUnwrappedItemFromCoreReader(FastReadProp p, CoreXmlReader reader, int currentDepth, int maxDepth)
     {
+        if (currentDepth >= maxDepth)
+            XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
         if (CoreXmlFastHelper.IsNilElement(reader))
         {
             CoreXmlFastHelper.ConsumeNilElement(reader);
@@ -453,21 +463,23 @@ internal static partial class ReflectionFastRead
         }
         if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
         {
-            return ReadObjectFromCoreReader(p.ChildPlan!, reader);
+            return ReadObjectFromCoreReader(p.ChildPlan!, reader, currentDepth, maxDepth);
         }
         return ReadScalarElementFromCoreReader(reader, p.Scalar, p.ItemType);
     }
 
     [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
-    private static object? ReadMatchedElementFromCoreReader(FastReadProp p, CoreXmlReader reader)
+    private static object? ReadMatchedElementFromCoreReader(FastReadProp p, CoreXmlReader reader, int currentDepth, int maxDepth)
     {
+        if (currentDepth >= maxDepth)
+            XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
         if (p.Kind == FastPropKind.ScalarElement)
         {
             return ReadScalarElementFromCoreReader(reader, p.Scalar, p.MemberType);
         }
         if (p.Kind == FastPropKind.NestedElement)
         {
-            return ReadObjectFromCoreReader(p.ChildPlan!, reader);
+            return ReadObjectFromCoreReader(p.ChildPlan!, reader, currentDepth, maxDepth);
         }
 
         // Wrapped collection: ScalarArray, ScalarList, NestedArray, NestedList
@@ -486,10 +498,10 @@ internal static partial class ReflectionFastRead
                     if (!string.Equals(reader.LocalName, p.ItemName, StringComparison.Ordinal) ||
                         !string.Equals(reader.NamespaceURI, p.ItemNamespace, StringComparison.Ordinal))
                     {
-                        reader.Skip();
+                        XmlSerializer.SkipBounded(reader, currentDepth + 1, maxDepth);
                         continue;
                     }
-                    object? item = ReadUnwrappedItemFromCoreReader(p, reader);
+                    object? item = ReadUnwrappedItemFromCoreReader(p, reader, currentDepth + 1, maxDepth);
                     list.Add(item);
                     continue;
                 }
@@ -538,7 +550,7 @@ internal static partial class ReflectionFastRead
         Type enumType = Nullable.GetUnderlyingType(targetType) ?? targetType;
         if (DataContractFastEnum.TryParseBoxedText(text, enumType, out object? parsed))
             return parsed;
-        CoreXmlFastHelper.ThrowError(reader, $"Invalid enum value '{text}' for '{enumType}'.");
+        CoreXmlFastHelper.ThrowError(reader, $"Invalid enum value for '{enumType}'.");
         return null!;
     }
 
@@ -547,6 +559,6 @@ internal static partial class ReflectionFastRead
         Type enumType = Nullable.GetUnderlyingType(targetType) ?? targetType;
         if (DataContractFastEnum.TryParseBoxedText(text, enumType, out object? parsed))
             return parsed;
-        throw new XmlProcessingException($"Invalid enum value '{text}' for '{enumType}'.");
+        throw new XmlProcessingException($"Invalid enum value for '{enumType}'.");
     }
 }

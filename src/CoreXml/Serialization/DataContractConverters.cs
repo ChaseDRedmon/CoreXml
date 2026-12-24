@@ -375,7 +375,7 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
                     if (string.Equals(reader.LocalName, "OffsetMinutes", StringComparison.Ordinal))
                     {
                         string text = reader.ReadElementContentAsString();
-                        offsetMinutes = int.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
+                        offsetMinutes = Scalar.ParseInt32(text);
                         continue;
                     }
                 }
@@ -524,7 +524,7 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
             string key = trimmed.Length == text.Length ? text : trimmed.ToString();
             if (_nameToBits.TryGetValue(key, out ulong exact))
                 return FromUInt64(exact);
-            throw new XmlProcessingException($"Invalid enum value '{key}' for '{typeof(TEnum)}'.");
+            throw new XmlProcessingException($"Invalid enum value for '{typeof(TEnum)}'.");
         }
 
         ulong combined = 0;
@@ -537,7 +537,7 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
             while (pos < trimmed.Length && !char.IsWhiteSpace(trimmed[pos])) pos++;
             string token = trimmed[start..pos].ToString();
             if (!_nameToBits.TryGetValue(token, out ulong bits))
-                throw new XmlProcessingException($"Invalid flags enum token '{token}' for '{typeof(TEnum)}'.");
+                throw new XmlProcessingException($"Invalid flags enum token for '{typeof(TEnum)}'.");
             combined |= bits;
         }
         return FromUInt64(combined);
