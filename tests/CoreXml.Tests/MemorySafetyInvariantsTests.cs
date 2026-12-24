@@ -73,6 +73,7 @@ public sealed class MemorySafetyInvariantsTests
         string targetsText = File.ReadAllText(Path.Combine(repoRoot, "Directory.Build.targets"));
         Assert.Contains("Microsoft.CodeAnalysis.BannedApiAnalyzers", targetsText, StringComparison.Ordinal);
         Assert.Contains("src/BannedSymbols.txt", targetsText, StringComparison.Ordinal);
+        Assert.Contains("tools/CoreXml.InternalAnalyzers/CoreXml.InternalAnalyzers.csproj", targetsText, StringComparison.Ordinal);
         Assert.Contains("VerifyNoUnsafeBlocksInSrc", targetsText, StringComparison.Ordinal);
 
         string srcRoot = Path.Combine(repoRoot, "src");

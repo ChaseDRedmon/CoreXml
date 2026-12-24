@@ -17,9 +17,11 @@ dotnet_diagnostic.MA0048.severity = none
 dotnet_diagnostic.MA0051.severity = none
 
 [src/**/*.cs]
-# BannedApiAnalyzers: block unsafe, uninitialized, and bounds-check-bypassing BCL APIs as immediate compile errors.
+# BannedApiAnalyzers & CoreXml.InternalAnalyzers: block unsafe APIs, stackalloc, and unzeroed ArrayPool.Return as compile errors.
 dotnet_diagnostic.RS0030.severity = error
 dotnet_diagnostic.RS0031.severity = error
+dotnet_diagnostic.CXMS001.severity = error
+dotnet_diagnostic.CXMS002.severity = error
 
 # PublicApiAnalyzers: keep RS0016/RS0017/RS0022/RS0024/RS0025/RS0036/RS0037 enforced for API freeze,
 # but suppress Roslyn's optional-parameter overload rules that conflict with System.Text.Json-parity
