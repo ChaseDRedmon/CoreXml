@@ -884,6 +884,7 @@ public sealed class DecryptedXmlResult : IDisposable
     public T? DeserializeDecrypted<T>(XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        VerifiedXmlSelection.EnsureDtdProhibited(context.Options);
         byte[] buf = EnterRead(out _);
         try
         {
@@ -902,6 +903,7 @@ public sealed class DecryptedXmlResult : IDisposable
     [RequiresDynamicCode("Reflection-based XML deserialization may require runtime code generation. Use the XmlSerializerContext overload for AOT.")]
     public T? DeserializeDecrypted<T>(XmlSerializerOptions? options = null)
     {
+        VerifiedXmlSelection.EnsureDtdProhibited(options);
         byte[] buf = EnterRead(out _);
         try
         {

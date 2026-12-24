@@ -99,6 +99,24 @@ public sealed class XmlCanonicalizationOptions
     public bool ExcludeEnvelopedSignature { get; init; }
 }
 
+internal sealed class CanonicalBudget
+{
+    public int RemainingCanonicalBytes;
+    public long RemainingWorkUnits;
+
+    public CanonicalBudget(XmlSecurityLimits limits)
+    {
+        RemainingCanonicalBytes = limits.MaxExpandedCanonicalBytes;
+        RemainingWorkUnits = limits.MaxAggregateWorkUnits;
+    }
+
+    public void Debit(long writtenBytes, long workUnits)
+    {
+        RemainingCanonicalBytes = writtenBytes >= RemainingCanonicalBytes ? 0 : (int)(RemainingCanonicalBytes - writtenBytes);
+        RemainingWorkUnits = workUnits >= RemainingWorkUnits ? 0 : RemainingWorkUnits - workUnits;
+    }
+}
+
 /// <summary>
 /// Streaming, bounded UTF-8 XML canonicalizer driven directly by <see cref="Utf8XmlReader"/> into
 /// <see cref="IBufferWriter{T}"/> or <see cref="IncrementalHash"/> without constructing a DOM or complete canonical buffer.
@@ -127,6 +145,14 @@ public static class Utf8Canonicalizer
         ReadOnlySpan<byte> utf8Xml,
         IBufferWriter<byte> destination,
         XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        Canonicalize(utf8Xml, destination, options, budget: null, cancellationToken);
+
+    internal static long Canonicalize(
+        ReadOnlySpan<byte> utf8Xml,
+        IBufferWriter<byte> destination,
+        XmlCanonicalizationOptions? options,
+        CanonicalBudget? budget,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
@@ -138,10 +164,10 @@ public static class Utf8Canonicalizer
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
         var reader = CreateReader(utf8Xml, effective.Limits);
-        var sink = new CanonicalSink(destination, hash: null, effective.Limits.MaxExpandedCanonicalBytes);
+        var sink = new CanonicalSink(destination, hash: null, budget?.RemainingCanonicalBytes ?? effective.Limits.MaxExpandedCanonicalBytes);
         try
         {
-            CanonicalizeCore(ref reader, ref sink, effective, targetOverride: null, cancellationToken);
+            CanonicalizeCore(ref reader, ref sink, effective, targetOverride: null, elementMask: null, includeTopLevelNonElements: false, budget, cancellationToken);
             sink.Flush();
             return sink.TotalBytesWritten;
         }
@@ -156,6 +182,14 @@ public static class Utf8Canonicalizer
         ReadOnlySequence<byte> utf8Xml,
         IBufferWriter<byte> destination,
         XmlCanonicalizationOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        Canonicalize(utf8Xml, destination, options, budget: null, cancellationToken);
+
+    internal static long Canonicalize(
+        ReadOnlySequence<byte> utf8Xml,
+        IBufferWriter<byte> destination,
+        XmlCanonicalizationOptions? options,
+        CanonicalBudget? budget,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
@@ -167,10 +201,10 @@ public static class Utf8Canonicalizer
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
         var reader = CreateReader(utf8Xml, effective.Limits);
-        var sink = new CanonicalSink(destination, hash: null, effective.Limits.MaxExpandedCanonicalBytes);
+        var sink = new CanonicalSink(destination, hash: null, budget?.RemainingCanonicalBytes ?? effective.Limits.MaxExpandedCanonicalBytes);
         try
         {
-            CanonicalizeCore(ref reader, ref sink, effective, targetOverride: null, cancellationToken);
+            CanonicalizeCore(ref reader, ref sink, effective, targetOverride: null, elementMask: null, includeTopLevelNonElements: false, budget, cancellationToken);
             sink.Flush();
             return sink.TotalBytesWritten;
         }
@@ -363,6 +397,16 @@ public static class Utf8Canonicalizer
         XmlCryptoProviderSet? providers,
         Span<byte> digestDestination,
         XmlCanonicalizationOptions options,
+        CancellationToken cancellationToken = default) =>
+        ComputeDigestByUri(utf8Xml, digestAlgorithmUri, providers, digestDestination, options, budget: null, cancellationToken);
+
+    internal static int ComputeDigestByUri(
+        ReadOnlySpan<byte> utf8Xml,
+        string digestAlgorithmUri,
+        XmlCryptoProviderSet? providers,
+        Span<byte> digestDestination,
+        XmlCanonicalizationOptions options,
+        CanonicalBudget? budget,
         CancellationToken cancellationToken = default)
     {
         ValidateOptions(options);
@@ -375,10 +419,10 @@ public static class Utf8Canonicalizer
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
         var reader = CreateReader(utf8Xml, options.Limits);
-        var sink = new CanonicalSink(writer: null, hasher, options.Limits.MaxExpandedCanonicalBytes);
+        var sink = new CanonicalSink(writer: null, hasher, budget?.RemainingCanonicalBytes ?? options.Limits.MaxExpandedCanonicalBytes);
         try
         {
-            CanonicalizeCore(ref reader, ref sink, options, targetOverride: null, cancellationToken);
+            CanonicalizeCore(ref reader, ref sink, options, targetOverride: null, elementMask: null, includeTopLevelNonElements: false, budget, cancellationToken);
             sink.Flush();
             return hasher.GetHashAndReset(digestDestination);
         }
@@ -395,6 +439,17 @@ public static class Utf8Canonicalizer
         Span<byte> digestDestination,
         IBufferWriter<byte> destination,
         XmlCanonicalizationOptions options,
+        CancellationToken cancellationToken = default) =>
+        CanonicalizeAndHashByUri(utf8Xml, digestAlgorithmUri, providers, digestDestination, destination, options, budget: null, cancellationToken);
+
+    internal static int CanonicalizeAndHashByUri(
+        ReadOnlySpan<byte> utf8Xml,
+        string digestAlgorithmUri,
+        XmlCryptoProviderSet? providers,
+        Span<byte> digestDestination,
+        IBufferWriter<byte> destination,
+        XmlCanonicalizationOptions options,
+        CanonicalBudget? budget,
         CancellationToken cancellationToken = default)
     {
         ValidateOptions(options);
@@ -403,10 +458,10 @@ public static class Utf8Canonicalizer
             throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Digest destination must be at least {expectedLen} bytes."), nameof(digestDestination));
 
         var reader = CreateReader(utf8Xml, options.Limits);
-        var sink = new CanonicalSink(destination, hasher, options.Limits.MaxExpandedCanonicalBytes);
+        var sink = new CanonicalSink(destination, hasher, budget?.RemainingCanonicalBytes ?? options.Limits.MaxExpandedCanonicalBytes);
         try
         {
-            CanonicalizeCore(ref reader, ref sink, options, targetOverride: null, cancellationToken);
+            CanonicalizeCore(ref reader, ref sink, options, targetOverride: null, elementMask: null, includeTopLevelNonElements: false, budget, cancellationToken);
             sink.Flush();
             return hasher.GetHashAndReset(digestDestination);
         }
@@ -425,14 +480,23 @@ public static class Utf8Canonicalizer
         int targetElementOrdinal,
         IBufferWriter<byte> destination,
         XmlCanonicalizationOptions options,
+        CancellationToken cancellationToken = default) =>
+        CanonicalizeElementByOrdinal(utf8Xml, targetElementOrdinal, destination, options, budget: null, cancellationToken);
+
+    internal static long CanonicalizeElementByOrdinal(
+        ReadOnlySpan<byte> utf8Xml,
+        int targetElementOrdinal,
+        IBufferWriter<byte> destination,
+        XmlCanonicalizationOptions options,
+        CanonicalBudget? budget,
         CancellationToken cancellationToken = default)
     {
         ValidateOptions(options);
         var reader = CreateReader(utf8Xml, options.Limits);
-        var sink = new CanonicalSink(destination, hash: null, options.Limits.MaxExpandedCanonicalBytes);
+        var sink = new CanonicalSink(destination, hash: null, budget?.RemainingCanonicalBytes ?? options.Limits.MaxExpandedCanonicalBytes);
         try
         {
-            CanonicalizeCore(ref reader, ref sink, options, targetOverride: targetElementOrdinal, elementMask: null, includeTopLevelNonElements: false, cancellationToken);
+            CanonicalizeCore(ref reader, ref sink, options, targetOverride: targetElementOrdinal, elementMask: null, includeTopLevelNonElements: false, budget, cancellationToken);
             sink.Flush();
             return sink.TotalBytesWritten;
         }
@@ -535,7 +599,7 @@ public static class Utf8Canonicalizer
         XmlCanonicalizationOptions options,
         int? targetOverride,
         CancellationToken cancellationToken) =>
-        CanonicalizeCore(ref reader, ref sink, options, targetOverride, elementMask: null, includeTopLevelNonElements: false, cancellationToken);
+        CanonicalizeCore(ref reader, ref sink, options, targetOverride, elementMask: null, includeTopLevelNonElements: false, budget: null, cancellationToken);
 
     private static void CanonicalizeCore(
         ref Utf8XmlReader reader,
@@ -544,9 +608,21 @@ public static class Utf8Canonicalizer
         int? targetOverride,
         ulong[]? elementMask,
         bool includeTopLevelNonElements,
+        CancellationToken cancellationToken) =>
+        CanonicalizeCore(ref reader, ref sink, options, targetOverride, elementMask, includeTopLevelNonElements, budget: null, cancellationToken);
+
+    private static void CanonicalizeCore(
+        ref Utf8XmlReader reader,
+        ref CanonicalSink sink,
+        XmlCanonicalizationOptions options,
+        int? targetOverride,
+        ulong[]? elementMask,
+        bool includeTopLevelNonElements,
+        CanonicalBudget? budget,
         CancellationToken cancellationToken)
     {
         XmlSecurityLimits limits = options.Limits;
+        long workLimit = budget?.RemainingWorkUnits ?? limits.MaxAggregateWorkUnits;
         bool isExclusive = XmlSecurityAlgorithmUris.IsExclusive(options.Algorithm);
         bool isC14n11 = options.Algorithm is XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments or XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments;
         bool includeComments = options.Algorithm is
@@ -663,7 +739,7 @@ public static class Utf8Canonicalizer
             bool more = reader.Read();
             while (more)
             {
-                ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+                ChargeWork(1, ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
 
                 switch (reader.TokenType)
                 {
@@ -686,7 +762,7 @@ public static class Utf8Canonicalizer
 
                         while ((more = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
                         {
-                            ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+                            ChargeWork(1, ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
 
                             ArenaSlice aPrefix = arena.AppendPrefix(ref reader);
                             ArenaSlice aLocal = arena.AppendLocalName(ref reader);
@@ -698,7 +774,7 @@ public static class Utf8Canonicalizer
                             if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(aPrefixSpan, aLocalSpan, out ReadOnlySpan<byte> declaredPrefix))
                             {
                                 ArenaSlice declPrefixSlice = declaredPrefix.IsEmpty ? ArenaSlice.Empty : aLocal;
-                                PushInScopeNamespace(nsResolver, ref inScopeNs, ref arena, declPrefixSlice, aVal, depth, limits, ref workUnits, ref nextCancelCheck, cancellationToken);
+                                PushInScopeNamespace(nsResolver, ref inScopeNs, ref arena, declPrefixSlice, aVal, depth, limits, workLimit, ref workUnits, ref nextCancelCheck, cancellationToken);
                             }
                             else
                             {
@@ -862,7 +938,7 @@ public static class Utf8Canonicalizer
                                         inheritStartIndex,
                                         ref currentAttrs,
                                         ref arena,
-                                        limits,
+                                        workLimit,
                                         ref workUnits,
                                         ref nextCancelCheck,
                                         cancellationToken);
@@ -880,13 +956,15 @@ public static class Utf8Canonicalizer
                                 elemPrefix,
                                 depth,
                                 isExclusive,
+                                isContiguousChild: !isMasked && depth > outputRootDepth,
+                                inScopeMark,
                                 inclusiveHasDefault,
                                 inclusiveNamedPrefixes,
                                 ref inScopeNs,
                                 ref renderedNs,
                                 ref currentAttrs,
                                 ref nsToEmit,
-                                limits,
+                                workLimit,
                                 ref workUnits,
                                 ref nextCancelCheck,
                                 cancellationToken);
@@ -931,6 +1009,12 @@ public static class Utf8Canonicalizer
 
                         // Pop all depth-scoped stacks and rewind UTF-8 arena immediately (O(depth) steady-state memory!)
                         nsResolver.PopScope();
+                        for (int i = inScopeNs.Count - 1; i >= frame.InScopeMark; i--)
+                        {
+                            int shadowedIdx = inScopeNs[i].ShadowedIndex;
+                            if (shadowedIdx >= 0)
+                                inScopeNs[shadowedIdx].IsShadowed = false;
+                        }
                         inScopeNs.RemoveRange(frame.InScopeMark, inScopeNs.Count - frame.InScopeMark);
                         renderedNs.RemoveRange(frame.RenderedMark, renderedNs.Count - frame.RenderedMark);
                         if (trackXmlInherit)
@@ -999,7 +1083,8 @@ public static class Utf8Canonicalizer
                     }
 
                     case XmlTokenType.XmlDeclaration:
-                        // C14N omits XML declarations.
+                        // C14N omits XML declarations, but W3C C14N 1.0/1.1 & Exc-C14N require XML 1.0 inputs.
+                        XmlSecurityPreflight.ValidateXmlDeclarationVersion(ref reader);
                         break;
 
                     default:
@@ -1037,6 +1122,7 @@ public static class Utf8Canonicalizer
         }
         finally
         {
+            budget?.Debit(sink.TotalBytesWritten, workUnits);
             elementStack.Dispose();
             inScopeNs.Dispose();
             renderedNs.Dispose();
@@ -1055,13 +1141,15 @@ public static class Utf8Canonicalizer
         ArenaSlice elemPrefix,
         int depth,
         bool isExclusive,
+        bool isContiguousChild,
+        int inScopeMark,
         bool inclusiveHasDefault,
         byte[][]? inclusiveNamedPrefixes,
         ref StackList<NsBinding> inScopeNs,
         ref StackList<NsBinding> renderedNs,
         ref StackList<AttrEntry> attrs,
         ref StackList<NsEmitEntry> nsToEmit,
-        XmlSecurityLimits limits,
+        long workLimit,
         ref long workUnits,
         ref long nextCancelCheck,
         CancellationToken cancellationToken)
@@ -1102,39 +1190,50 @@ public static class Utf8Canonicalizer
         }
         else
         {
-            // Inclusive C14N 1.0: consider every distinct active in-scope prefix (innermost binding wins).
-            for (int i = inScopeNs.Count - 1; i >= 0; i--)
+            // Inclusive C14N 1.0/1.1: consider active in-scope prefixes without O(K^2) shadowed scans.
+            if (isContiguousChild)
             {
-                NsBinding b = inScopeNs[i];
-                if (arena.Equals(b.Prefix, XmlPrefixUtf8))
-                    continue;
-
-                // Skip shadowed outer bindings (keep innermost only).
-                bool shadowed = false;
-                for (int j = inScopeNs.Count - 1; j > i; j--)
+                // In contiguous Inclusive C14N, the parent element was emitted with all ancestor bindings prior to inScopeMark,
+                // so only declarations introduced on this element can differ from renderedNs.
+                int declaredHere = inScopeNs.Count - inScopeMark;
+                if (declaredHere > 0)
                 {
-                    if (arena.Equals(inScopeNs[j].Prefix, b.Prefix))
+                    ChargeWork((long)declaredHere * Math.Max(1, renderedNs.Count), ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
+                    for (int i = inScopeMark; i < inScopeNs.Count; i++)
                     {
-                        shadowed = true;
-                        break;
+                        NsBinding b = inScopeNs[i];
+                        if (arena.Equals(b.Prefix, XmlPrefixUtf8))
+                            continue;
+                        TryAddNamespaceEmitCandidate(b.Prefix, b.Uri, ref renderedNs, ref nsToEmit, ref arena);
                     }
                 }
-                if (shadowed)
-                    continue;
+            }
+            else
+            {
+                // Subtree root or masked subset: every unshadowed active binding in scope is a candidate (O(K), explicitly charged).
+                if (inScopeNs.Count > 0)
+                    ChargeWork((long)inScopeNs.Count * Math.Max(1, renderedNs.Count), ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
 
-                TryAddNamespaceEmitCandidate(b.Prefix, b.Uri, ref renderedNs, ref nsToEmit, ref arena);
+                for (int i = inScopeNs.Count - 1; i >= 0; i--)
+                {
+                    NsBinding b = inScopeNs[i];
+                    if (b.IsShadowed || arena.Equals(b.Prefix, XmlPrefixUtf8))
+                        continue;
+
+                    TryAddNamespaceEmitCandidate(b.Prefix, b.Uri, ref renderedNs, ref nsToEmit, ref arena);
+                }
             }
         }
 
         // Charge sorting work cleanly against MaxAggregateWorkUnits.
         if (nsToEmit.Count > 1)
         {
-            ChargeWork((long)nsToEmit.Count * nsToEmit.Count, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+            ChargeWork((long)nsToEmit.Count * nsToEmit.Count, ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
             SortNamespaces(ref nsToEmit, ref arena);
         }
         if (attrs.Count > 1)
         {
-            ChargeWork((long)attrs.Count * attrs.Count, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+            ChargeWork((long)attrs.Count * attrs.Count, ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
             SortAttributes(ref attrs, ref arena);
         }
 
@@ -1256,12 +1355,12 @@ public static class Utf8Canonicalizer
         int startIndex,
         ref StackList<AttrEntry> currentAttrs,
         ref Utf8ByteArena arena,
-        XmlSecurityLimits limits,
+        long workLimit,
         ref long workUnits,
         ref long nextCancelCheck,
         CancellationToken cancellationToken)
     {
-        ChargeWork(xmlInheritAttrs.Count - startIndex, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+        ChargeWork(xmlInheritAttrs.Count - startIndex, ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
 
         // W3C Canonical XML 1.1 §2.4:
         // 1. Simple inheritable attributes are ONLY xml:lang and xml:space (xml:id and other xml:* are NOT inherited).
@@ -1315,7 +1414,7 @@ public static class Utf8Canonicalizer
             {
                 ReadOnlySpan<byte> accSpan = arena.GetSpan(accumulatedBase);
                 ReadOnlySpan<byte> nextSpan = arena.GetSpan(inherited.Value);
-                ChargeWork(Math.Max(1, (accSpan.Length + nextSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+                ChargeWork(Math.Max(1, (accSpan.Length + nextSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
                 accumulatedBase = C14n11XmlBaseResolver.JoinUriReferences(accSpan, nextSpan, ref arena);
             }
             ancestorBaseCount++;
@@ -1341,14 +1440,14 @@ public static class Utf8Canonicalizer
         {
             ReadOnlySpan<byte> accSpan = arena.GetSpan(accumulatedBase);
             ReadOnlySpan<byte> ownSpan = arena.GetSpan(currentAttrs[existingBaseIndex].Value);
-            ChargeWork(Math.Max(1, (accSpan.Length + ownSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+            ChargeWork(Math.Max(1, (accSpan.Length + ownSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
             resolvedBase = C14n11XmlBaseResolver.JoinUriReferences(accSpan, ownSpan, ref arena);
         }
         else if (ancestorBaseCount == 1)
         {
             // Normalize a single omitted ancestor's xml:base (strips fragment, resolves dot segments, normalizes trailing "..").
             ReadOnlySpan<byte> accSpan = arena.GetSpan(accumulatedBase);
-            ChargeWork(Math.Max(1, (accSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+            ChargeWork(Math.Max(1, (accSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
             resolvedBase = C14n11XmlBaseResolver.JoinUriReferences(accSpan, ReadOnlySpan<byte>.Empty, ref arena);
         }
         else
@@ -1607,15 +1706,32 @@ public static class Utf8Canonicalizer
         ArenaSlice uri,
         int depth,
         XmlSecurityLimits limits,
+        long workLimit,
         ref long workUnits,
         ref long nextCancelCheck,
         CancellationToken cancellationToken)
     {
-        // Reject duplicate xmlns declarations for the same prefix on the same element.
-        for (int i = bindings.Count - 1; i >= 0 && bindings[i].Depth == depth; i--)
+        ReadOnlySpan<byte> uriSpan = arena.GetSpan(uri);
+        if (!XmlSecurityPreflight.IsAbsoluteNamespaceUri(uriSpan))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_RELATIVE_NAMESPACE_URI");
+
+        // Reject duplicate xmlns declarations for the same prefix on the same element, and locate any shadowed outer binding.
+        int shadowedIdx = -1;
+        if (bindings.Count > 0)
+            ChargeWork(bindings.Count, ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
+
+        for (int i = bindings.Count - 1; i >= 0; i--)
         {
-            if (arena.Equals(bindings[i].Prefix, prefix))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_DUPLICATE_NAMESPACE_DECL");
+            NsBinding existing = bindings[i];
+            if (existing.Depth == depth)
+            {
+                if (arena.Equals(existing.Prefix, prefix))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_DUPLICATE_NAMESPACE_DECL");
+            }
+            else if (shadowedIdx < 0 && !existing.IsShadowed && arena.Equals(existing.Prefix, prefix))
+            {
+                shadowedIdx = i;
+            }
         }
 
         if (nsResolver.BindingCount >= limits.MaxNamespaceBindings)
@@ -1623,15 +1739,18 @@ public static class Utf8Canonicalizer
 
         try
         {
-            nsResolver.Declare(arena.GetSpan(prefix), arena.GetSpan(uri));
+            nsResolver.Declare(arena.GetSpan(prefix), uriSpan);
         }
         catch (FormatException ex)
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_NAMESPACE_DECL", ex);
         }
 
-        bindings.Add(new NsBinding(prefix, uri, depth));
-        ChargeWork(1, ref workUnits, ref nextCancelCheck, limits, cancellationToken);
+        if (shadowedIdx >= 0)
+            bindings[shadowedIdx].IsShadowed = true;
+
+        bindings.Add(new NsBinding(prefix, uri, depth, shadowedIdx));
+        ChargeWork(1, ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
     }
 
     private static ArenaSlice LookupLatestUri(ref StackList<NsBinding> bindings, ref Utf8ByteArena arena, ArenaSlice prefix)
@@ -1690,11 +1809,11 @@ public static class Utf8Canonicalizer
         long units,
         ref long workUnits,
         ref long nextCancelCheck,
-        XmlSecurityLimits limits,
+        long workLimit,
         CancellationToken cancellationToken)
     {
         workUnits += units;
-        if (workUnits > limits.MaxAggregateWorkUnits)
+        if (workUnits > workLimit)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_WORK_UNITS");
         if (workUnits >= nextCancelCheck)
         {
@@ -1704,11 +1823,13 @@ public static class Utf8Canonicalizer
     }
 
     [StructLayout(LayoutKind.Auto)]
-    private readonly struct NsBinding(ArenaSlice prefix, ArenaSlice uri, int depth)
+    private struct NsBinding(ArenaSlice prefix, ArenaSlice uri, int depth, int shadowedIndex = -1)
     {
         public readonly ArenaSlice Prefix = prefix;
         public readonly ArenaSlice Uri = uri;
         public readonly int Depth = depth;
+        public readonly int ShadowedIndex = shadowedIndex;
+        public bool IsShadowed;
     }
 
     [StructLayout(LayoutKind.Auto)]

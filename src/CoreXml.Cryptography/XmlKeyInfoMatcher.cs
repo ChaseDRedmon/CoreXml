@@ -137,6 +137,13 @@ public static class XmlKeyInfoMatcher
                 if (++workUnits > effectiveLimits.MaxAggregateWorkUnits)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_WORK");
 
+                if (reader.TokenType == XmlTokenType.XmlDeclaration)
+                {
+                    XmlSecurityPreflight.ValidateXmlDeclarationVersion(ref reader);
+                    more = reader.Read();
+                    continue;
+                }
+
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int elemStartOffset = checked((int)reader.TokenStartIndex);

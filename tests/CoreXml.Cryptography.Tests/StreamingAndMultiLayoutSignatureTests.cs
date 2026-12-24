@@ -830,12 +830,28 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             extraCerts.Add(_cert);
             var manyCertPolicy = new PinnedCertificateTrustPolicy(extraCerts, requireDigitalSignatureKeyUsage: true);
 
-            // Strip KeyInfo so VerifyEnvelopingAsync evaluates all 19 candidate certs through StackList.
+            // Default MaxCandidateVerificationAttempts (16) fails closed before trying the 19th candidate cert.
+            XmlSecurityException capEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+                await XmlStreamingSignature.VerifyEnvelopingAsync(
+                    escapedBytes,
+                    "obj-big",
+                    XmlEnvelopingObjectKind.Base64Binary,
+                    manyCertPolicy));
+            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, capEx.FailureKind);
+            Assert.Equal("CXML_SEC_CANDIDATE_KEY_LIMIT", capEx.FailureCode);
+
+            // With raised MaxCandidateVerificationAttempts, VerifyEnvelopingAsync evaluates all 19 candidate certs through StackList.
+            var expandedOptions = new XmlVerificationOptions
+            {
+                Profile = XmlSignatureProfile.EnvelopingBase64RsaSha256V1,
+                Limits = new XmlSecurityLimits { MaxCandidateVerificationAttempts = 32 },
+            };
             using VerifiedXmlSignatureBundle bundle = await XmlStreamingSignature.VerifyEnvelopingAsync(
                 escapedBytes,
                 "obj-big",
                 XmlEnvelopingObjectKind.Base64Binary,
-                manyCertPolicy);
+                manyCertPolicy,
+                expandedOptions);
             VerifiedXmlReference objRef = bundle.GetReference("#obj-big");
             Assert.NotNull(objRef.BinarySelection);
             Assert.Equal(binary, objRef.BinarySelection!.ToArray());
