@@ -24,6 +24,7 @@ DEV_DIR_PREFIXES = ("tests/", "benchmarks/", "tools/")
 DEV_SRC_PROJECTS = {
     "corexml.analyzers",
     "corexml.codefixes",
+    "corexml.internalanalyzers",
     "corexml.sourcegeneration",
 }
 DEV_ONLY_PACKAGES = {

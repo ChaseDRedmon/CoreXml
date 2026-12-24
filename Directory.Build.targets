@@ -18,6 +18,10 @@
   <ItemGroup Condition="'$(_StxIsSrcProject)' == 'true' And '$(MSBuildProjectExtension)' == '.csproj' And '$(ManagePackageVersionsCentrally)' == 'true'">
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)src/BannedSymbols.txt" Visible="false" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)tools/CoreXml.InternalAnalyzers/CoreXml.InternalAnalyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
   </ItemGroup>
 
   <!-- Central .NET 11+ runtime-async lowering for C# projects:

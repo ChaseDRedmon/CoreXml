@@ -224,6 +224,9 @@
           "CoreXml": "[0.1.0, )"
         }
       },
+      "corexml.internalanalyzers": {
+        "type": "Project"
+      },
       "corexml.json": {
         "type": "Project",
         "dependencies": {
@@ -522,6 +525,9 @@
         "dependencies": {
           "CoreXml": "[0.1.0, )"
         }
+      },
+      "corexml.internalanalyzers": {
+        "type": "Project"
       },
       "corexml.json": {
         "type": "Project",
