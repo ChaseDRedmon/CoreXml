@@ -559,7 +559,6 @@ public sealed class AsicContainerReader : IDisposable
         {
             for (int i = 0; i < hashers.Length; i++)
                 hashers[i]?.Dispose();
-            CryptographicOperations.ZeroMemory(buffer);
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }

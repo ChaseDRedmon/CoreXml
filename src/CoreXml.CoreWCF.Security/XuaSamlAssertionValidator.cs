@@ -652,7 +652,6 @@ public sealed class XuaSamlAssertionValidator
                 }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(rentedEnv.AsSpan(0, sliceLen));
                     ArrayPool<byte>.Shared.Return(rentedEnv, clearArray: true);
                 }
             }
@@ -943,7 +942,6 @@ public sealed class XuaSamlAssertionValidator
         var ancestorNs = new List<(int Depth, int PrefixOffset, int PrefixLength, int UriOffset, int UriLength)>(4);
         byte[] nsBuf = ArrayPool<byte>.Shared.Rent(256);
         int nsUsed = 0;
-        int nsHighWater = 0;
 
         bool inSubject = false;
         bool inHokSc = false;
@@ -976,7 +974,7 @@ public sealed class XuaSamlAssertionValidator
                                 ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
                                     ? ReadOnlySpan<byte>.Empty
                                     : tag.GetAttributeLocalNameUtf8(i);
-                                AppendNsBinding(ref nsBuf, ref nsUsed, ref nsHighWater, depth, declPrefix, tag.GetAttributeValueUtf8(i), ancestorNs);
+                                AppendNsBinding(ref nsBuf, ref nsUsed, depth, declPrefix, tag.GetAttributeValueUtf8(i), ancestorNs);
                             }
                         }
                     }
@@ -1013,7 +1011,7 @@ public sealed class XuaSamlAssertionValidator
                                 ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
                                     ? ReadOnlySpan<byte>.Empty
                                     : tag.GetAttributeLocalNameUtf8(i);
-                                AppendNsBinding(ref nsBuf, ref nsUsed, ref nsHighWater, depth, declPrefix, tag.GetAttributeValueUtf8(i), ancestorNs);
+                                AppendNsBinding(ref nsBuf, ref nsUsed, depth, declPrefix, tag.GetAttributeValueUtf8(i), ancestorNs);
                             }
                         }
                     }
@@ -1082,7 +1080,6 @@ public sealed class XuaSamlAssertionValidator
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML", ex); }
         finally
         {
-            CryptographicOperations.ZeroMemory(nsBuf.AsSpan(0, nsHighWater));
             ArrayPool<byte>.Shared.Return(nsBuf, clearArray: true);
         }
 
@@ -1095,7 +1092,6 @@ public sealed class XuaSamlAssertionValidator
     private static void AppendNsBinding(
         ref byte[] buf,
         ref int used,
-        ref int highWater,
         int depth,
         ReadOnlySpan<byte> prefix,
         ReadOnlySpan<byte> uri,
@@ -1107,10 +1103,8 @@ public sealed class XuaSamlAssertionValidator
             int newSize = buf.Length > int.MaxValue / 2 ? needed : Math.Max(buf.Length * 2, needed);
             byte[] grown = ArrayPool<byte>.Shared.Rent(newSize);
             buf.AsSpan(0, used).CopyTo(grown);
-            CryptographicOperations.ZeroMemory(buf.AsSpan(0, highWater));
             ArrayPool<byte>.Shared.Return(buf, clearArray: true);
             buf = grown;
-            highWater = used;
         }
 
         int prefixOffset = used;
@@ -1120,9 +1114,6 @@ public sealed class XuaSamlAssertionValidator
         int uriOffset = used;
         uri.CopyTo(buf.AsSpan(uriOffset));
         used += uri.Length;
-
-        if (used > highWater)
-            highWater = used;
 
         bindings.Add((depth, prefixOffset, prefix.Length, uriOffset, uri.Length));
     }
@@ -1208,10 +1199,7 @@ public sealed class XuaSamlAssertionValidator
                     finally
                     {
                         if (rentedName is not null)
-                        {
-                            CryptographicOperations.ZeroMemory(rentedName.AsSpan(0, nameByteLen));
                             ArrayPool<byte>.Shared.Return(rentedName, clearArray: true);
-                        }
                     }
                 }
             }

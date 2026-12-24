@@ -316,11 +316,10 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
         byte[]? rented = maxLen > 512 ? ArrayPool<byte>.Shared.Rent(maxLen) : null;
         StackBuffer512<byte> stackBufStorage = default;
         Span<byte> infoBuf = rented is not null ? rented.AsSpan(0, maxLen) : stackBufStorage.AsSpan();
-        int written = 0;
         try
         {
             prefix.CopyTo(infoBuf);
-            written = prefix.Length;
+            int written = prefix.Length;
             written += Encoding.UTF8.GetBytes(kemUri.AsSpan(), infoBuf[written..]);
             infoBuf[written++] = (byte)'|';
             written += Encoding.UTF8.GetBytes(contentEncUri.AsSpan(), infoBuf[written..]);
@@ -329,10 +328,7 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
         finally
         {
             if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(rented.AsSpan(0, written));
                 ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-            }
         }
     }
 }

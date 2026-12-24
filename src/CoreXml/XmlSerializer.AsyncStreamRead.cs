@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;
 using CoreXml.Serialization;
@@ -270,7 +269,6 @@ public static partial class XmlSerializer
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
             ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
@@ -360,7 +358,6 @@ public static partial class XmlSerializer
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
             ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }

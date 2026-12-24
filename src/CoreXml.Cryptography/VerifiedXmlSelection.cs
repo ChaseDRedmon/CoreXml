@@ -254,8 +254,9 @@ public sealed class VerifiedXmlSelection : IDisposable
     private void ReturnBuffer(byte[]? buffer)
     {
         if (buffer is null) return;
-        CryptographicOperations.ZeroMemory(buffer.AsSpan(0, _length));
         if (_returnToPool)
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        else
+            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, _length));
     }
 }

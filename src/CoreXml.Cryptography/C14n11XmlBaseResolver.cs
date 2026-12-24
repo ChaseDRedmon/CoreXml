@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Security.Cryptography;
 using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
@@ -38,10 +37,7 @@ internal static class C14n11XmlBaseResolver
         finally
         {
             if (rentedOut is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedOut.AsSpan(0, Math.Min(maxLen, rentedOut.Length)));
                 ArrayPool<byte>.Shared.Return(rentedOut, clearArray: true);
-            }
         }
     }
 

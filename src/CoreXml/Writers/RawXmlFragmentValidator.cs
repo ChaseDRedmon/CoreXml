@@ -201,11 +201,10 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         int clampedBrackets = Math.Clamp(bracketSuffix, 0, 2);
         Charge((long)clampedBrackets + utf8XmlFragment.Length);
         byte[]? staged = null;
-        int stagedLen = 0;
         ReadOnlySpan<byte> inputSpan;
         if (clampedBrackets > 0)
         {
-            stagedLen = checked(clampedBrackets + utf8XmlFragment.Length);
+            int stagedLen = checked(clampedBrackets + utf8XmlFragment.Length);
             staged = ArrayPool<byte>.Shared.Rent(stagedLen);
             staged.AsSpan(0, clampedBrackets).Fill((byte)']');
             utf8XmlFragment.CopyTo(staged.AsSpan(clampedBrackets));
@@ -375,10 +374,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                 resolver?.Dispose();
             }
             if (staged is not null)
-            {
-                Array.Clear(staged, 0, stagedLen);
                 ArrayPool<byte>.Shared.Return(staged, clearArray: true);
-            }
         }
     }
 

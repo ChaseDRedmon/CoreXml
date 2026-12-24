@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using CoreXml.Internal;
 
 namespace CoreXml;
@@ -166,10 +165,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
                 ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-            }
         }
     }
 

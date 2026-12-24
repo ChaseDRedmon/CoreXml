@@ -817,10 +817,7 @@ public static class XmlEncoding
         {
             XmlPooledBufferWriter.ZeroMemory(MemoryMarshal.AsBytes(stackChars));
             if (rentedDeclChars is not null)
-            {
-                XmlPooledBufferWriter.ZeroMemory(MemoryMarshal.AsBytes(rentedDeclChars.AsSpan()));
                 ArrayPool<char>.Shared.Return(rentedDeclChars, clearArray: true);
-            }
         }
     }
 

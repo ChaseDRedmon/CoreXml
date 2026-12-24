@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 
 namespace CoreXml.Cryptography;
 
@@ -259,8 +258,6 @@ internal struct PooledUtf8IdSet : IDisposable
         if (bytes is not null)
         {
             _bytes = null;
-            if (_bytesUsed > 0)
-                CryptographicOperations.ZeroMemory(bytes.AsSpan(0, _bytesUsed));
             ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
             _bytesUsed = 0;
         }
@@ -339,10 +336,7 @@ internal struct PooledUtf8IdSet : IDisposable
         if (current is not null)
         {
             if (_bytesUsed > 0)
-            {
                 current.AsSpan(0, _bytesUsed).CopyTo(grown);
-                CryptographicOperations.ZeroMemory(current.AsSpan(0, _bytesUsed));
-            }
             ArrayPool<byte>.Shared.Return(current, clearArray: true);
         }
         _bytes = grown;

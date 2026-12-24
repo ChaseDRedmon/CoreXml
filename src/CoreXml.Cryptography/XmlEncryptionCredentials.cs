@@ -970,17 +970,11 @@ public sealed class DecryptedXmlResult : IDisposable
         byte[]? dec = _decryptedPooled;
         _decryptedPooled = null;
         if (dec is not null)
-        {
-            CryptographicOperations.ZeroMemory(dec.AsSpan(0, _decryptedLength));
             ArrayPool<byte>.Shared.Return(dec, clearArray: true);
-        }
 
         byte[]? rec = _reconstructedPooled;
         _reconstructedPooled = null;
         if (rec is not null)
-        {
-            CryptographicOperations.ZeroMemory(rec.AsSpan(0, _reconstructedLength));
             ArrayPool<byte>.Shared.Return(rec, clearArray: true);
-        }
     }
 }

@@ -102,7 +102,6 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
         finally
         {
             CryptographicOperations.ZeroMemory(keyCopy);
-            CryptographicOperations.ZeroMemory(padded.AsSpan(0, paddedLen));
             ArrayPool<byte>.Shared.Return(padded, clearArray: true);
         }
     }
@@ -153,7 +152,6 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
         finally
         {
             CryptographicOperations.ZeroMemory(keyCopy);
-            CryptographicOperations.ZeroMemory(decrypted.AsSpan(0, bodyLen));
             ArrayPool<byte>.Shared.Return(decrypted, clearArray: true);
         }
     }

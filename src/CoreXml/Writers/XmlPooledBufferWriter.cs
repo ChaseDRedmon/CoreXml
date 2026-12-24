@@ -9,8 +9,9 @@ namespace CoreXml;
 
 /// <summary>
 /// A reusable pooled <see cref="IBufferWriter{T}"/> backed by <see cref="ArrayPool{T}.Shared"/> with
-/// optional zeroing of all written and recorded scratch extents on buffer growth, <see cref="Reset"/>,
-/// and <see cref="Dispose"/> (delegating to <see cref="CryptographicOperations.ZeroMemory"/>).
+/// optional zeroing of written and recorded scratch extents on <see cref="Reset"/> (via
+/// <see cref="CryptographicOperations.ZeroMemory"/>) and full rented-buffer clearing via
+/// <see cref="ArrayPool{T}.Shared"/> on buffer growth and <see cref="Dispose"/>.
 /// </summary>
 public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 {
@@ -25,8 +26,8 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     /// </summary>
     /// <param name="initialCapacity">Requested minimum initial buffer capacity in bytes (floored at 256).</param>
     /// <param name="zeroBuffersOnDispose">
-    /// When <see langword="true"/>, zeroes all written and scratch-recorded bytes with a non-elidable clear
-    /// before returning buffers to <see cref="ArrayPool{T}.Shared"/> on growth, <see cref="Reset"/>, and <see cref="Dispose"/>. Defaults to <see langword="true"/>.
+    /// When <see langword="true"/>, zeroes written and scratch-recorded bytes via <see cref="CryptographicOperations.ZeroMemory"/>
+    /// on <see cref="Reset"/> and clears full rented buffers via <see cref="ArrayPool{T}.Shared"/> on growth and <see cref="Dispose"/>. Defaults to <see langword="true"/>.
     /// </param>
     public XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = true)
         : this(initialCapacity, zeroBuffersOnDispose, int.MaxValue)
@@ -39,8 +40,8 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     /// </summary>
     /// <param name="initialCapacity">Requested minimum initial buffer capacity in bytes (clamped to <paramref name="maxBytes"/>).</param>
     /// <param name="zeroBuffersOnDispose">
-    /// When <see langword="true"/>, zeroes all written and scratch-recorded bytes with a non-elidable clear
-    /// before returning buffers to <see cref="ArrayPool{T}.Shared"/> on growth, <see cref="Reset"/>, and <see cref="Dispose"/>.
+    /// When <see langword="true"/>, zeroes written and scratch-recorded bytes via <see cref="CryptographicOperations.ZeroMemory"/>
+    /// on <see cref="Reset"/> and clears full rented buffers via <see cref="ArrayPool{T}.Shared"/> on growth and <see cref="Dispose"/>.
     /// </param>
     /// <param name="maxBytes">Hard maximum byte capacity permitted for this writer.</param>
     public XmlPooledBufferWriter(int initialCapacity, bool zeroBuffersOnDispose, int maxBytes)
@@ -53,7 +54,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         _buffer = ArrayPool<byte>.Shared.Rent(rentSize);
     }
 
-    /// <summary>Gets whether written and scratch extents are cryptographically zeroed on growth, reset, and disposal.</summary>
+    /// <summary>Gets whether written and scratch extents are zeroed on <see cref="Reset"/> and rented buffers are cleared on growth and <see cref="Dispose"/>.</summary>
     public bool ZeroBuffersOnDispose => _zeroBuffersOnDispose;
 
     /// <summary>Gets the configured maximum byte capacity (defaults to <see cref="int.MaxValue"/>).</summary>
@@ -243,8 +244,6 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
         finally
         {
-            if (_zeroBuffersOnDispose)
-                ZeroMemory(probe.AsSpan(0, 1));
             ArrayPool<byte>.Shared.Return(probe, clearArray: _zeroBuffersOnDispose);
         }
     }
@@ -605,8 +604,6 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         int nextSize = (int)Math.Min(Math.Max((long)current.Length * 2, minRequired), maxAlloc);
         byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
         current.AsSpan(0, _written).CopyTo(grown);
-        if (_zeroBuffersOnDispose)
-            ZeroMemory(current.AsSpan(0, Math.Min(_highWaterMark, current.Length)));
         ArrayPool<byte>.Shared.Return(current, clearArray: _zeroBuffersOnDispose);
         _buffer = grown;
         _highWaterMark = _written;
@@ -619,8 +616,6 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         if (buf is not null)
         {
             _buffer = null;
-            if (_zeroBuffersOnDispose)
-                ZeroMemory(buf.AsSpan(0, Math.Min(_highWaterMark, buf.Length)));
             ArrayPool<byte>.Shared.Return(buf, clearArray: _zeroBuffersOnDispose);
             _written = 0;
             _highWaterMark = 0;

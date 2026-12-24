@@ -160,10 +160,7 @@ internal static class XmlSignatureCrypto
                 if (shouldDispose)
                     signingKey.Dispose();
                 if (rented is not null)
-                {
-                    CryptographicOperations.ZeroMemory(rented);
                     ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-                }
             }
         }
 

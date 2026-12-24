@@ -77,10 +77,16 @@ public struct PendingBuffer<T>
 
     private void Release(T[] buffer)
     {
-        Array.Clear(buffer, _start, _count);
-
-        if (_page is null || _page.Release())
+        if (_page is null || _page.TryDetach())
+        {
             ArrayPool<T>.Shared.Return(buffer, clearArray: true);
+        }
+        else
+        {
+            Array.Clear(buffer, _start, _count);
+            if (_page.Release())
+                ArrayPool<T>.Shared.Return(buffer, clearArray: true);
+        }
         _page = null;
         _start = 0;
     }
