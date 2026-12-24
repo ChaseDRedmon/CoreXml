@@ -70,8 +70,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     public static ReadOnlySpan<byte> XmlnsNamespaceUtf8 => "http://www.w3.org/2000/xmlns/"u8;
 
     /// <summary>Initializes a new <see cref="Utf8XmlNamespaceResolver"/> with an optional maximum active binding count.</summary>
-    /// <param name="maxBindings">Maximum number of simultaneously in-scope namespace declarations permitted (default unbounded).</param>
-    public Utf8XmlNamespaceResolver(int maxBindings = int.MaxValue)
+    /// <param name="maxBindings">Maximum number of simultaneously in-scope namespace declarations permitted (default 65,536).</param>
+    public Utf8XmlNamespaceResolver(int maxBindings = 65_536)
         : this(maxBindings, XmlVersion.Xml10)
     {
     }

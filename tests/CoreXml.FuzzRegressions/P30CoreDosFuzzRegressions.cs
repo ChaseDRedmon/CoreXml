@@ -132,6 +132,101 @@ public sealed class P30CoreDosFuzzRegressions
         Assert.True(sw2.ElapsedMilliseconds < 2_500, $"50k xsi:nil deserialize took {sw2.ElapsedMilliseconds} ms");
     }
 
+    [Fact]
+    public async Task Issue1258_UnifiedQuotas_AcrossSyncByteReader_StandardXmlReader_AsyncStream_And_NamespaceResolver()
+    {
+        using var defaultResolver = new Utf8XmlNamespaceResolver();
+        Assert.Equal(65_536, defaultResolver.MaxBindings);
+
+        // 1. 50,000 xmlns declarations + 1 ordinary attribute succeeds on async Stream DeserializeAsync too
+        var sb50k = new StringBuilder(50_000 * 18 + 64);
+        sb50k.Append("<H03Root a=\"1\"");
+        for (int i = 0; i < 50_000; i++)
+            sb50k.Append(" xmlns:p").Append(i).Append("=\"u\"");
+        sb50k.Append("><Child>ok</Child></H03Root>");
+        byte[] manyXmlns = Encoding.UTF8.GetBytes(sb50k.ToString());
+        await using (var ms50k = new MemoryStream(manyXmlns, writable: false))
+        {
+            P30FuzzH03Root? asyncRes = await StxSerializer.DeserializeAsync<P30FuzzH03Root>(ms50k);
+            Assert.NotNull(asyncRes);
+            Assert.Equal("1", asyncRes!.A);
+            Assert.Equal("ok", asyncRes.Child);
+        }
+
+        // 2. > 65,536 active namespace bindings throws MaxNamespaceDeclarationsExceeded on sync byte[], Stream, and TextReader
+        var sbNs = new StringBuilder(260 * 256 * 18);
+        for (int d = 0; d < 260; d++)
+        {
+            sbNs.Append("<P30FuzzDeepNode");
+            for (int i = 0; i < 256; i++)
+                sbNs.Append(" xmlns:p").Append(d).Append('_').Append(i).Append("=\"u").Append(i).Append('"');
+            sbNs.Append('>');
+        }
+        for (int d = 0; d < 260; d++)
+            sbNs.Append("</P30FuzzDeepNode>");
+        string overNsStr = sbNs.ToString();
+        byte[] overNsBytes = Encoding.UTF8.GetBytes(overNsStr);
+        var deepOpts = new XmlSerializerOptions { MaxDepth = 300 };
+
+        Assert.Equal(
+            XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded,
+            Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzDeepNode>(overNsBytes, deepOpts)).FailureKind);
+        using (var sr = new StringReader(overNsStr))
+        using (var trReader = deepOpts.CreateReader(sr))
+        {
+            XmlProcessingException trEx = Assert.Throws<XmlProcessingException>(() => { while (trReader.Read()) { } });
+            Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded, trEx.FailureKind);
+        }
+
+        // 3. > 256 ordinary non-xmlns attributes throws MaxAttributesExceeded across sync byte[], TextReader, and async Stream
+        var sbAttrs = new StringBuilder(260 * 10 + 64);
+        sbAttrs.Append("<H03Root");
+        for (int i = 0; i < 257; i++)
+            sbAttrs.Append(" a").Append(i).Append("=\"1\"");
+        sbAttrs.Append("><Child>x</Child></H03Root>");
+        string overAttrsStr = sbAttrs.ToString();
+        byte[] overAttrsBytes = Encoding.UTF8.GetBytes(overAttrsStr);
+
+        Assert.Equal(
+            XmlProcessingFailureKind.MaxAttributesExceeded,
+            Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overAttrsBytes)).FailureKind);
+        using (var srAttr = new StringReader(overAttrsStr))
+        using (var trAttr = new XmlSerializerOptions().CreateReader(srAttr))
+        {
+            Assert.Equal(
+                XmlProcessingFailureKind.MaxAttributesExceeded,
+                Assert.Throws<XmlProcessingException>(() => { while (trAttr.Read()) { } }).FailureKind);
+        }
+        await using (var msAttr = new MemoryStream(overAttrsBytes, writable: false))
+        {
+            XmlProcessingException asyncAttrEx = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+                await StxSerializer.DeserializeAsync<P30FuzzH03Root>(msAttr));
+            Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded, asyncAttrEx.FailureKind);
+        }
+
+        // 4. > 4096-byte name throws MaxNameLengthExceeded across sync byte[], TextReader, and async Stream
+        string hugeName = new('a', 4097);
+        string overNameStr = $"<H03Root {hugeName}=\"1\"><Child>x</Child></H03Root>";
+        byte[] overNameBytes = Encoding.UTF8.GetBytes(overNameStr);
+
+        Assert.Equal(
+            XmlProcessingFailureKind.MaxNameLengthExceeded,
+            Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overNameBytes)).FailureKind);
+        using (var srName = new StringReader(overNameStr))
+        using (var trName = new XmlSerializerOptions().CreateReader(srName))
+        {
+            Assert.Equal(
+                XmlProcessingFailureKind.MaxNameLengthExceeded,
+                Assert.Throws<XmlProcessingException>(() => { while (trName.Read()) { } }).FailureKind);
+        }
+        await using (var msName = new MemoryStream(overNameBytes, writable: false))
+        {
+            XmlProcessingException asyncNameEx = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+                await StxSerializer.DeserializeAsync<P30FuzzH03Root>(msName));
+            Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, asyncNameEx.FailureKind);
+        }
+    }
+
     private static byte[] BuildRecursiveDeepXml(int depth, int xmlnsPerLevel, int leafPrefixedAttrs)
     {
         int xmlnsLevels = depth - 1;

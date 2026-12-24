@@ -785,6 +785,78 @@ public sealed class EpubTests
         }
     }
 
+    [Fact]
+    public void XmlStylesheetPi_ProhibitedXsltAndExternalCssHref_FlaggedFailClosed()
+    {
+        const string xsltChapter = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <?xml-stylesheet type="text/xsl" href="evil.xsl"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
+              <head><title>Chapter 1</title></head>
+              <body><p>Hello EPUB 3.3.</p></body>
+            </html>
+            """;
+
+        using (MemoryStream xsltStream = BuildBasicEpub(chapterOverride: xsltChapter))
+        using (EpubPackage xsltPkg = EpubPackage.Open(xsltStream))
+        {
+            EpubValidationResult xsltRes = EpubValidator.Validate(xsltPkg);
+            Assert.False(xsltRes.IsValid);
+            Assert.Contains(xsltRes.Diagnostics, static d => string.Equals(d.Code, "EPUB_PROHIBITED_XML_STYLESHEET", StringComparison.Ordinal));
+        }
+
+        const string externalCssPiChapter = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <?xml-stylesheet type="text/css" href="https://evil.example/leak.css"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
+              <head><title>Chapter 1</title></head>
+              <body><p>Hello EPUB 3.3.</p></body>
+            </html>
+            """;
+
+        using (MemoryStream extStream = BuildBasicEpub(chapterOverride: externalCssPiChapter))
+        using (EpubPackage extPkg = EpubPackage.Open(extStream))
+        {
+            EpubValidationResult extRes = EpubValidator.Validate(extPkg);
+            Assert.False(extRes.IsValid);
+            Assert.Contains(extRes.Diagnostics, static d => string.Equals(d.Code, "EPUB_EXTERNAL_URI_BLOCKED", StringComparison.Ordinal));
+        }
+
+        // Case-shadowed pseudo-attributes (TYPE=, HREF=), CharRef-escaped type="text/&#x78;sl", and malformed PIs all fail closed
+        string[] obfuscatedChapters =
+        [
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <?xml-stylesheet type="text/xsl" TYPE="text/css" href="sheet.css"?>
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>C1</title></head><body><p>x</p></body></html>
+            """,
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <?xml-stylesheet type="text/&#x78;sl" href="sheet.css"?>
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>C1</title></head><body><p>x</p></body></html>
+            """,
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <?xml-stylesheet type="text/css" href="https://evil.example/leak.css" HREF="sheet.css"?>
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>C1</title></head><body><p>x</p></body></html>
+            """,
+            """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <?xml-stylesheet unquoted=1?>
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>C1</title></head><body><p>x</p></body></html>
+            """,
+        ];
+
+        foreach (string obf in obfuscatedChapters)
+        {
+            using MemoryStream obfStream = BuildBasicEpub(chapterOverride: obf);
+            using EpubPackage obfPkg = EpubPackage.Open(obfStream);
+            EpubValidationResult obfRes = EpubValidator.Validate(obfPkg);
+            Assert.False(obfRes.IsValid);
+            Assert.Contains(obfRes.Diagnostics, static d => string.Equals(d.Code, "EPUB_PROHIBITED_XML_STYLESHEET", StringComparison.Ordinal));
+        }
+    }
+
     private static MemoryStream BuildBasicEpub(
         string? opfOverride = null,
         string? smilOverride = null,

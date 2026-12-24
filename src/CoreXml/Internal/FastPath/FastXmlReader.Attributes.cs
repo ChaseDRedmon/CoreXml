@@ -328,7 +328,7 @@ public ref partial struct FastXmlReader
 
         int nameStart = _i + 1;
         int nameLength = XmlByteScan.IndexOfOpenNameEnd(_bytes[nameStart..]);
-        if (nameLength <= 0) return TruncatedOpenTag();
+        if (nameLength <= 0 || nameLength > MaxNameBytes) return TruncatedOpenTag();
         ReadOnlySpan<byte> name = _bytes.Slice(nameStart, nameLength);
         bool hasNs = name.Contains((byte)':');
         int pos = nameStart + nameLength;
@@ -567,6 +567,11 @@ public ref partial struct FastXmlReader
                     return false;
                 }
                 int next = NextAttributeToken(i, out var name, out _);
+                if (name.Length > MaxNameBytes)
+                {
+                    StructuralError = true;
+                    return false;
+                }
                 if (Utf8XmlLexical.IsPrefixedNamespaceDeclarationName(name))
                 {
                     var pfxBytes = name.Slice(6);
@@ -604,6 +609,11 @@ public ref partial struct FastXmlReader
             if (anyToken && i == beforeWhitespace) StructuralError = true;
             int tokenStart = i;
             int next = NextAttributeToken(tokenStart, out var name, out int equals);
+            if (name.Length > MaxNameBytes)
+            {
+                StructuralError = true;
+                return false;
+            }
             anyToken = true;
 
             if (dupSet is not null)

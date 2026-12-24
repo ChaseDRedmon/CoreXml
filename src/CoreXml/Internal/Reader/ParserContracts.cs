@@ -10,6 +10,7 @@ internal enum ParserErrorCode
     MalformedSubset, TruncatedToken, LocationLimit, ReentrantOperation, ContentModelNestingLimit,
     MalformedDocument, ElementNestingLimit, DtdProhibited, InvalidEncoding, UnsupportedEncoding,
     ValueChunkCapacity, UnsupportedDtdProfile,
+    AttributeCountLimit, NameLengthLimit, NamespaceDeclarationLimit,
     // Opt-in version selection policy, never evidence of an XML well-formedness violation.
     UnsupportedXml11Profile,
     // Proven content entity nesting violation (XML 1.0 §4.3.2), not an ordinary bad tag.
@@ -59,6 +60,9 @@ internal sealed class ParserFailure(ParserErrorCode code, string message, Source
         ParserErrorCode.DocumentLimit or
         ParserErrorCode.EntityLimit or
         ParserErrorCode.ValueChunkCapacity => XmlProcessingFailureKind.MaxSizeExceeded,
+        ParserErrorCode.AttributeCountLimit => XmlProcessingFailureKind.MaxAttributesExceeded,
+        ParserErrorCode.NameLengthLimit => XmlProcessingFailureKind.MaxNameLengthExceeded,
+        ParserErrorCode.NamespaceDeclarationLimit => XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded,
         _ => XmlProcessingFailureKind.Unspecified,
     };
 

@@ -104,6 +104,8 @@ internal sealed partial class StandardXmlReader
     internal bool EventObservation { get; }
     private readonly bool _xml11ElementDeclarations, _xml11TextEntities;
     private readonly int _elementDepthLimit;
+    private readonly int _maxAttributes;
+    private readonly int _maxNameLength;
     private static readonly Node EmptyNode = new();
     private Node _node = EmptyNode;
     private Node? _transientNode, _pendingReference;
@@ -125,13 +127,14 @@ internal sealed partial class StandardXmlReader
         bool strictUtf8Utf16 = false, bool eventObservation = false, bool fourthEdition = false,
         bool historicalExperimentalSemantics = false, bool allowLatin1AndWindows1252 = false, int byteBufferSize = 4096,
         bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null,
-        IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null)
+        IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null,
+        int maxAttributes = int.MaxValue, int maxNameLength = int.MaxValue)
         : this(new XmlStreamTextReader(source, strictUtf8Utf16, historicalExperimentalSemantics, allowLatin1AndWindows1252, byteBufferSize,
             allowAdditionalEncodings, encodingProvider), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
             xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition,
             historicalExperimentalSemantics, strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider,
-            externalDtdResolver, externalDtdLimits) { }
+            externalDtdResolver, externalDtdLimits, maxAttributes, maxNameLength) { }
 
     internal StandardXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
@@ -141,7 +144,8 @@ internal sealed partial class StandardXmlReader
         bool eventObservation = false, bool fourthEdition = false, bool historicalExperimentalSemantics = false,
         bool strictUtf8Utf16 = true, bool allowLatin1AndWindows1252 = false,
         bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null,
-        IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null)
+        IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null,
+        int maxAttributes = int.MaxValue, int maxNameLength = int.MaxValue)
     {
         if (xml11 && fourthEdition)
             throw new ArgumentException("XML 1.1 cannot select XML 1.0 Fourth Edition.", nameof(fourthEdition));
@@ -166,6 +170,8 @@ internal sealed partial class StandardXmlReader
         _xml11TextEntities = xml11TextEntities;
         _xml11ElementDeclarations = xml11ElementDeclarations;
         _elementDepthLimit = elementDepthLimit;
+        _maxAttributes = maxAttributes;
+        _maxNameLength = maxNameLength;
         _externalResourceLoader = allowDtd && externalDtdResolver is not null
             ? new ExternalResourceLoader(externalDtdResolver, externalDtdLimits ?? XmlExternalDtdLimits.Default,
                 strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider, fourthEdition)
@@ -556,8 +562,12 @@ internal sealed partial class StandardXmlReader
         if (_elements.Count >= _elementDepthLimit)
             _input.Throw(ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
         string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName(BufferedQNameContinuation));
+        if (Encoding.UTF8.GetByteCount(name) > _maxNameLength)
+            _input.Throw(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", origin);
         List<AttributeNode>? attributes = null;
         HashSet<string>? lexicalNames = null;
+        int ordinaryAttrCount = 0;
+        int xmlnsAttrCount = 0;
         bool empty;
         while (true)
         {
@@ -573,7 +583,18 @@ internal sealed partial class StandardXmlReader
             if (!separated) Error("Whitespace required between attributes.");
             var location = _input.Location;
             string attributeName = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName(BufferedQNameContinuation));
+            if (Encoding.UTF8.GetByteCount(attributeName) > _maxNameLength)
+                _input.Throw(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", location);
             if (!(lexicalNames ??= new(StringComparer.Ordinal)).Add(attributeName)) Error("Duplicate attribute name.");
+            if (string.Equals(attributeName, "xmlns", StringComparison.Ordinal) || attributeName.StartsWith("xmlns:", StringComparison.Ordinal))
+            {
+                if (Namespaces.ExplicitDeclarationCount + (++xmlnsAttrCount) > ReaderNamespaceContext.DefaultMaxActiveBindings)
+                    _input.Throw(ParserErrorCode.NamespaceDeclarationLimit, "XML namespace declaration quota exceeded.", location);
+            }
+            else if (++ordinaryAttrCount > _maxAttributes)
+            {
+                _input.Throw(ParserErrorCode.AttributeCountLimit, "Attribute quota exceeded.", location);
+            }
             await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('=', asynchronous, cancellationToken).ConfigureAwait(false); await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             char quote = (char)await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             bool tokenized = Dtd is not null && Dtd.Attributes.TryGetValue((name, attributeName), out var declaration) &&
@@ -591,6 +612,17 @@ internal sealed partial class StandardXmlReader
             foreach (var declaration in _defaults[name])
                 if (declaration.DefaultValue is not null && (lexicalNames ??= new(StringComparer.Ordinal)).Add(declaration.Name))
                 {
+                    if (Encoding.UTF8.GetByteCount(declaration.Name) > _maxNameLength)
+                        _input.Throw(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", declaration.Origin.Location);
+                    if (string.Equals(declaration.Name, "xmlns", StringComparison.Ordinal) || declaration.Name.StartsWith("xmlns:", StringComparison.Ordinal))
+                    {
+                        if (Namespaces.ExplicitDeclarationCount + (++xmlnsAttrCount) > ReaderNamespaceContext.DefaultMaxActiveBindings)
+                            _input.Throw(ParserErrorCode.NamespaceDeclarationLimit, "XML namespace declaration quota exceeded.", declaration.Origin.Location);
+                    }
+                    else if (++ordinaryAttrCount > _maxAttributes)
+                    {
+                        _input.Throw(ParserErrorCode.AttributeCountLimit, "Attribute quota exceeded.", declaration.Origin.Location);
+                    }
                     long cost = 1L + declaration.Name.Length + declaration.DefaultValue.Length;
                     if (!_input.Budget.TryCharge(cost, entity: true, out var limitError))
                         _input.Throw(limitError,
@@ -651,6 +683,8 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
     {
         await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName(BufferedQNameContinuation));
+        if (Encoding.UTF8.GetByteCount(name) > _maxNameLength)
+            _input.Throw(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", origin);
         await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         if (_elements.Count == 0) Error("Unexpected end element.");
         var frame = _elements.Peek();
@@ -802,6 +836,8 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
     {
         await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         string target = (asynchronous ? await _lexer.ReadProcessingInstructionTargetAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadProcessingInstructionTarget());
+        if (Encoding.UTF8.GetByteCount(target) > _maxNameLength)
+            _input.Throw(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", origin);
         if (string.Equals(target, "xml", StringComparison.Ordinal) && _atStart) { await ReadDeclarationAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
         if (_atStart) _streamInput?.CompleteEncoding(null);
         if (asynchronous) await _lexer.ReadProcessingInstructionAsync(origin, ProcessingInstructionPublisher, target, cancellationToken).ConfigureAwait(false);

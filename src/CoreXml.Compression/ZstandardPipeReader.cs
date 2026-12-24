@@ -14,6 +14,7 @@ namespace CoreXml.Compression;
 public sealed class ZstandardPipeReader : PipeReader, IDisposable
 {
     private const int BlockSize = 16 * 1024;
+    private const int DefaultMaxWindowLog2 = 24;
     private const int MaxConsecutiveEmptyFrames = 16;
     private const long MinZeroOutputCompressedBytes = 4096L;
     private const long MaxZeroOutputCompressedBytes = 1024L * 1024L;
@@ -74,7 +75,9 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(maxDecompressedBytes);
         ArgumentOutOfRangeException.ThrowIfNegative(maxCompressedBytes);
         _source = source;
-        _decoder = options is null ? new ZstandardDecoder() : new ZstandardDecoder(options);
+        _decoder = options is null
+            ? new ZstandardDecoder(new ZstandardDecompressionOptions { MaxWindowLog2 = DefaultMaxWindowLog2 })
+            : new ZstandardDecoder(options);
         _leaveOpen = leaveOpen;
         _maxDecompressedBytes = maxDecompressedBytes;
         _maxCompressedBytes = maxCompressedBytes;

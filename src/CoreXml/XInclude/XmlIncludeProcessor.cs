@@ -29,7 +29,7 @@ public static class XmlIncludeProcessor
         options.Validate();
 
         using XmlDocument rootDoc = ParseIncludedXmlDocument(utf8Xml, options.BaseUri, options, isRoot: true);
-        var state = new ProcessorState(options);
+        var state = new ProcessorState(options, utf8Xml.Length);
         state.RunSync(rootDoc, destination);
     }
 
@@ -49,6 +49,7 @@ public static class XmlIncludeProcessor
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
+        ThrowIfRootExceedsTotalInputBytes(xml.Length, options);
         int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
         try
@@ -91,7 +92,7 @@ public static class XmlIncludeProcessor
         int initialCap = (int)Math.Min(Math.Clamp(utf8Xml.Length, 256, 65536), options.MaxOutputBytes);
         using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
         using XmlDocument rootDoc = ParseIncludedXmlDocument(utf8Xml.Span, options.BaseUri, options, isRoot: true);
-        var state = new ProcessorState(options);
+        var state = new ProcessorState(options, utf8Xml.Length);
         await state.RunAsync(rootDoc, buffer, cancellationToken).ConfigureAwait(false);
         return buffer.ToArray();
     }
@@ -106,6 +107,7 @@ public static class XmlIncludeProcessor
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
         cancellationToken.ThrowIfCancellationRequested();
+        ThrowIfRootExceedsTotalInputBytes(xml.Length, options);
 
         int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
@@ -115,7 +117,7 @@ public static class XmlIncludeProcessor
             int initialCap = (int)Math.Min(Math.Clamp(inputLen, 256, 65536), options.MaxOutputBytes);
             using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
             using XmlDocument rootDoc = ParseIncludedXmlDocument(rented.AsSpan(0, inputLen), options.BaseUri, options, isRoot: true);
-            var state = new ProcessorState(options);
+            var state = new ProcessorState(options, inputLen);
             await state.RunAsync(rootDoc, buffer, cancellationToken).ConfigureAwait(false);
             return Encoding.UTF8.GetString(buffer.WrittenSpan);
         }
@@ -143,7 +145,7 @@ public static class XmlIncludeProcessor
         int initialCap = (int)Math.Min(Math.Clamp(inputBuffer.WrittenSpan.Length, 256, 65536), options.MaxOutputBytes);
         using var outputBuffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
         using XmlDocument rootDoc = ParseIncludedXmlDocument(inputBuffer.WrittenSpan, options.BaseUri, options, isRoot: true);
-        var state = new ProcessorState(options);
+        var state = new ProcessorState(options, inputBuffer.WrittenSpan.Length);
         await state.RunAsync(rootDoc, outputBuffer, cancellationToken).ConfigureAwait(false);
         await destination.WriteAsync(outputBuffer.WrittenMemory, cancellationToken).ConfigureAwait(false);
     }
@@ -162,7 +164,7 @@ public static class XmlIncludeProcessor
         int initialCap = (int)Math.Min(Math.Clamp(utf8Xml.Length, 256, 65536), options.MaxOutputBytes);
         using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
         using XmlDocument rootDoc = ParseIncludedXmlDocument(utf8Xml.Span, options.BaseUri, options, isRoot: true);
-        var state = new ProcessorState(options);
+        var state = new ProcessorState(options, utf8Xml.Length);
         await state.RunAsync(rootDoc, buffer, cancellationToken).ConfigureAwait(false);
         return XmlDocument.Parse(buffer.WrittenSpan, ResolveOutputDocumentOptions(options, documentOptions));
     }
@@ -186,8 +188,21 @@ public static class XmlIncludeProcessor
         };
     }
 
+    private static void ThrowIfRootExceedsTotalInputBytes(long byteLength, XmlIncludeOptions options)
+    {
+        if (byteLength > options.MaxTotalInputBytes)
+        {
+            throw new XmlProcessingException(
+                string.Create(CultureInfo.InvariantCulture, $"XInclude total input size exceeds the limit of {options.MaxTotalInputBytes} bytes."),
+                XmlProcessingFailureKind.MaxSizeExceeded);
+        }
+    }
+
     private static XmlDocument ParseIncludedXmlDocument(ReadOnlySpan<byte> rawBytes, string baseUri, XmlIncludeOptions options, bool isRoot, bool alreadyUtf8 = false)
     {
+        if (isRoot)
+            ThrowIfRootExceedsTotalInputBytes(rawBytes.Length, options);
+
         ReadOnlySpan<byte> utf8Bytes = rawBytes;
         byte[]? transcoded = null;
         if (!alreadyUtf8 && !rawBytes.IsEmpty)
@@ -197,7 +212,10 @@ public static class XmlIncludeProcessor
                 utf8Bytes = transcoded;
         }
 
-        int maxBytes = (int)Math.Min(int.MaxValue, isRoot ? Math.Max(options.MaxTotalInputBytes, options.MaxResourceBytes) : options.MaxResourceBytes);
+        if (isRoot)
+            ThrowIfRootExceedsTotalInputBytes(utf8Bytes.Length, options);
+
+        int maxBytes = (int)Math.Min(int.MaxValue, isRoot ? options.MaxTotalInputBytes : options.MaxResourceBytes);
         var docOptions = new XmlDocumentOptions
         {
             ReaderOptions = new Utf8XmlReaderOptions
@@ -308,14 +326,34 @@ public static class XmlIncludeProcessor
         }
     }
 
-    private sealed class ProcessorState(XmlIncludeOptions options)
+    private readonly record struct ActiveInclude(
+        string Uri,
+        string Fragment,
+        bool IsSameDocument,
+        int CallSiteOrder,
+        int TargetStartOrder,
+        int TargetEndOrder);
+
+    private sealed class ProcessorState
     {
-        private readonly XmlIncludeOptions _options = options;
-        private readonly List<(string Uri, string Fragment)> _activeIncludes = [];
+        private readonly XmlIncludeOptions _options;
+        private readonly List<ActiveInclude> _activeIncludes = [];
         private readonly List<(string Prefix, string Uri, int Depth)> _outputNamespaces = [];
         private int _outputDepth;
         private int _includedDocuments;
         private long _totalInputBytes;
+
+        internal ProcessorState(XmlIncludeOptions options, long initialInputBytes)
+        {
+            if (initialInputBytes > options.MaxTotalInputBytes)
+            {
+                throw new XmlProcessingException(
+                    string.Create(CultureInfo.InvariantCulture, $"XInclude total input size exceeds the limit of {options.MaxTotalInputBytes} bytes."),
+                    XmlProcessingFailureKind.MaxSizeExceeded);
+            }
+            _options = options;
+            _totalInputBytes = initialInputBytes;
+        }
 
         internal void RunSync(XmlDocument rootDoc, IBufferWriter<byte> destination)
         {
@@ -323,7 +361,7 @@ public static class XmlIncludeProcessor
             if (_options.XmlVersion == XmlVersion.Xml11)
                 writer.XmlDeclaration(includeEncoding: false, standalone: null);
 
-            _activeIncludes.Add((StripFragment(_options.BaseUri), string.Empty));
+            _activeIncludes.Add(new ActiveInclude(StripFragment(_options.BaseUri), string.Empty, IsSameDocument: false, CallSiteOrder: -1, TargetStartOrder: 0, TargetEndOrder: int.MaxValue));
             try
             {
                 string rootLang = string.Empty;
@@ -352,7 +390,7 @@ public static class XmlIncludeProcessor
             if (_options.XmlVersion == XmlVersion.Xml11)
                 writer.XmlDeclaration(includeEncoding: false, standalone: null);
 
-            _activeIncludes.Add((StripFragment(_options.BaseUri), string.Empty));
+            _activeIncludes.Add(new ActiveInclude(StripFragment(_options.BaseUri), string.Empty, IsSameDocument: false, CallSiteOrder: -1, TargetStartOrder: 0, TargetEndOrder: int.MaxValue));
             try
             {
                 string rootLang = string.Empty;
@@ -507,7 +545,7 @@ public static class XmlIncludeProcessor
                 ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude included document count exceeds the limit of {_options.MaxIncludedDocuments}."));
 
             if (directive.ParseMode == XmlIncludeParseMode.Xml)
-                CheckCircularInclude(directive.ResolvedUri, directive.Fragment);
+                CheckCircularExternalInclude(directive.ResolvedUri, directive.Fragment);
 
             XmlIncludeResource? resource = ResolveResourceSync(directive.Request);
             if (resource is null)
@@ -539,7 +577,7 @@ public static class XmlIncludeProcessor
                 }
 
                 if (!string.Equals(effectiveDocBase, directive.ResolvedUri, StringComparison.Ordinal))
-                    CheckCircularInclude(effectiveDocBase, directive.Fragment);
+                    CheckCircularExternalInclude(effectiveDocBase, directive.Fragment);
 
                 byte[] xmlBytes;
                 try
@@ -556,7 +594,7 @@ public static class XmlIncludeProcessor
 
                 if (directive.Fragment.Length == 0)
                 {
-                    _activeIncludes.Add((effectiveDocBase, string.Empty));
+                    _activeIncludes.Add(new ActiveInclude(effectiveDocBase, string.Empty, IsSameDocument: false, CallSiteOrder: -1, TargetStartOrder: 0, TargetEndOrder: int.MaxValue));
                     try
                     {
                         string includedRootBase = includedDoc.RootElement.ResolveBaseUri();
@@ -582,7 +620,8 @@ public static class XmlIncludeProcessor
                         return;
                     }
 
-                    _activeIncludes.Add((effectiveDocBase, directive.Fragment));
+                    CheckCircularExternalTarget(effectiveDocBase, target.DocumentOrder, target.SubtreeEndOrder);
+                    _activeIncludes.Add(new ActiveInclude(effectiveDocBase, directive.Fragment, IsSameDocument: false, CallSiteOrder: -1, TargetStartOrder: target.DocumentOrder, TargetEndOrder: target.SubtreeEndOrder));
                     try
                     {
                         string targetBase = target.ResolveBaseUri();
@@ -623,7 +662,7 @@ public static class XmlIncludeProcessor
                 ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude included document count exceeds the limit of {_options.MaxIncludedDocuments}."));
 
             if (directive.ParseMode == XmlIncludeParseMode.Xml)
-                CheckCircularInclude(directive.ResolvedUri, directive.Fragment);
+                CheckCircularExternalInclude(directive.ResolvedUri, directive.Fragment);
 
             XmlIncludeResource? resource = await ResolveResourceAsync(directive.Request, cancellationToken).ConfigureAwait(false);
             if (resource is null)
@@ -655,7 +694,7 @@ public static class XmlIncludeProcessor
                 }
 
                 if (!string.Equals(effectiveDocBase, directive.ResolvedUri, StringComparison.Ordinal))
-                    CheckCircularInclude(effectiveDocBase, directive.Fragment);
+                    CheckCircularExternalInclude(effectiveDocBase, directive.Fragment);
 
                 byte[] xmlBytes;
                 try
@@ -672,7 +711,7 @@ public static class XmlIncludeProcessor
 
                 if (directive.Fragment.Length == 0)
                 {
-                    _activeIncludes.Add((effectiveDocBase, string.Empty));
+                    _activeIncludes.Add(new ActiveInclude(effectiveDocBase, string.Empty, IsSameDocument: false, CallSiteOrder: -1, TargetStartOrder: 0, TargetEndOrder: int.MaxValue));
                     try
                     {
                         string includedRootBase = includedDoc.RootElement.ResolveBaseUri();
@@ -699,7 +738,8 @@ public static class XmlIncludeProcessor
                         return;
                     }
 
-                    _activeIncludes.Add((effectiveDocBase, directive.Fragment));
+                    CheckCircularExternalTarget(effectiveDocBase, target.DocumentOrder, target.SubtreeEndOrder);
+                    _activeIncludes.Add(new ActiveInclude(effectiveDocBase, directive.Fragment, IsSameDocument: false, CallSiteOrder: -1, TargetStartOrder: target.DocumentOrder, TargetEndOrder: target.SubtreeEndOrder));
                     try
                     {
                         string targetBase = target.ResolveBaseUri();
@@ -726,7 +766,7 @@ public static class XmlIncludeProcessor
                 ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude included document count exceeds the limit of {_options.MaxIncludedDocuments}."));
 
             string currentDocUri = _activeIncludes[^1].Uri;
-            CheckCircularInclude(currentDocUri, directive.Fragment);
+            CheckCircularSameDocumentFragment(directive.Fragment);
 
             if (!TryResolveXPointer(includeElem.OwnerDocument, directive.Fragment, _options.XmlEdition, out XmlElementView target))
             {
@@ -734,10 +774,9 @@ public static class XmlIncludeProcessor
                 return;
             }
 
-            if (target.DocumentOrder <= includeElem.DocumentOrder && includeElem.DocumentOrder < target.SubtreeEndOrder)
-                ThrowHelper.ThrowXmlProcessingException("Circular XInclude same-document inclusion detected.");
+            CheckCircularSameDocumentTarget(includeElem.DocumentOrder, target.DocumentOrder, target.SubtreeEndOrder);
 
-            _activeIncludes.Add((currentDocUri, directive.Fragment));
+            _activeIncludes.Add(new ActiveInclude(currentDocUri, directive.Fragment, IsSameDocument: true, CallSiteOrder: includeElem.DocumentOrder, TargetStartOrder: target.DocumentOrder, TargetEndOrder: target.SubtreeEndOrder));
             try
             {
                 string targetBase = target.ResolveBaseUri();
@@ -763,7 +802,7 @@ public static class XmlIncludeProcessor
                 ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude included document count exceeds the limit of {_options.MaxIncludedDocuments}."));
 
             string currentDocUri = _activeIncludes[^1].Uri;
-            CheckCircularInclude(currentDocUri, directive.Fragment);
+            CheckCircularSameDocumentFragment(directive.Fragment);
 
             if (!TryResolveXPointer(includeElem.OwnerDocument, directive.Fragment, _options.XmlEdition, out XmlElementView target))
             {
@@ -771,10 +810,9 @@ public static class XmlIncludeProcessor
                 return;
             }
 
-            if (target.DocumentOrder <= includeElem.DocumentOrder && includeElem.DocumentOrder < target.SubtreeEndOrder)
-                ThrowHelper.ThrowXmlProcessingException("Circular XInclude same-document inclusion detected.");
+            CheckCircularSameDocumentTarget(includeElem.DocumentOrder, target.DocumentOrder, target.SubtreeEndOrder);
 
-            _activeIncludes.Add((currentDocUri, directive.Fragment));
+            _activeIncludes.Add(new ActiveInclude(currentDocUri, directive.Fragment, IsSameDocument: true, CallSiteOrder: includeElem.DocumentOrder, TargetStartOrder: target.DocumentOrder, TargetEndOrder: target.SubtreeEndOrder));
             try
             {
                 string targetBase = target.ResolveBaseUri();
@@ -1027,15 +1065,83 @@ public static class XmlIncludeProcessor
             }
         }
 
-        private void CheckCircularInclude(string normalizedUri, string fragment)
+        private void CheckCircularExternalInclude(string normalizedUri, string fragment)
         {
+            if (normalizedUri.Length == 0)
+                return;
+
             for (int i = 0; i < _activeIncludes.Count; i++)
             {
-                var (activeUri, activeFrag) = _activeIncludes[i];
-                if (!string.Equals(activeUri, normalizedUri, StringComparison.Ordinal))
+                ActiveInclude active = _activeIncludes[i];
+                if (!string.Equals(active.Uri, normalizedUri, StringComparison.Ordinal))
                     continue;
-                if (fragment.Length == 0 || string.Equals(activeFrag, fragment, StringComparison.Ordinal))
+                if (active.Fragment.Length == 0 || fragment.Length == 0 || string.Equals(active.Fragment, fragment, StringComparison.Ordinal))
                     ThrowHelper.ThrowXmlProcessingException($"Circular XInclude inclusion detected for '{normalizedUri}'.");
+            }
+        }
+
+        private void CheckCircularExternalTarget(string normalizedUri, int targetStart, int targetEnd)
+        {
+            if (normalizedUri.Length == 0)
+                return;
+
+            for (int i = 0; i < _activeIncludes.Count; i++)
+            {
+                ActiveInclude active = _activeIncludes[i];
+                if (!string.Equals(active.Uri, normalizedUri, StringComparison.Ordinal))
+                    continue;
+                if (targetStart < active.TargetEndOrder && active.TargetStartOrder < targetEnd)
+                    ThrowHelper.ThrowXmlProcessingException($"Circular XInclude inclusion detected for '{normalizedUri}'.");
+            }
+        }
+
+        private void CheckCircularSameDocumentFragment(string fragment)
+        {
+            for (int i = _activeIncludes.Count - 1; i >= 0; i--)
+            {
+                ActiveInclude active = _activeIncludes[i];
+                if (active.Fragment.Length > 0 && string.Equals(active.Fragment, fragment, StringComparison.Ordinal))
+                    ThrowHelper.ThrowXmlProcessingException("Circular XInclude same-document inclusion detected.");
+                if (!active.IsSameDocument)
+                    break;
+            }
+        }
+
+        private void CheckCircularSameDocumentTarget(int callSiteOrder, int targetStart, int targetEnd)
+        {
+            if (targetStart <= callSiteOrder && callSiteOrder < targetEnd)
+                ThrowHelper.ThrowXmlProcessingException("Circular XInclude same-document inclusion detected.");
+
+            for (int i = _activeIncludes.Count - 1; i >= 0; i--)
+            {
+                ActiveInclude active = _activeIncludes[i];
+                if (!active.IsSameDocument)
+                {
+                    if (active.Fragment.Length > 0 &&
+                        targetStart <= active.TargetStartOrder && active.TargetStartOrder < targetEnd)
+                    {
+                        ThrowHelper.ThrowXmlProcessingException("Circular XInclude same-document inclusion detected.");
+                    }
+                    break;
+                }
+
+                if (targetStart == active.TargetStartOrder ||
+                    (targetStart <= active.CallSiteOrder && active.CallSiteOrder < targetEnd))
+                {
+                    ThrowHelper.ThrowXmlProcessingException("Circular XInclude same-document inclusion detected.");
+                }
+            }
+        }
+
+        private static void ValidateHttpHeaderHint(string? value, string attributeName)
+        {
+            if (value is null)
+                return;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char ch = value[i];
+                if (ch is < '\u0020' or > '\u007E')
+                    ThrowHelper.ThrowXmlProcessingException($"XInclude '{attributeName}' attribute contains a prohibited character outside printable ASCII (#x20..#x7E).");
             }
         }
 
@@ -1048,6 +1154,8 @@ public static class XmlIncludeProcessor
             string? encoding = includeElem.GetAttribute("encoding");
             string? accept = includeElem.GetAttribute("accept");
             string? acceptLanguage = includeElem.GetAttribute("accept-language");
+            ValidateHttpHeaderHint(accept, "accept");
+            ValidateHttpHeaderHint(acceptLanguage, "accept-language");
             XmlIncludeParseMode parseMode = ParseModeFromAttribute(parse);
             string? setXmlId = null;
             bool hasSetXmlId = _options.AllowAttributeCopying && parseMode == XmlIncludeParseMode.Xml &&

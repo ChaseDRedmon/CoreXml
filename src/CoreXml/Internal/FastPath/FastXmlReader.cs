@@ -50,6 +50,7 @@ public ref partial struct FastXmlReader
     // Duplicate-name detection stays a zero-allocation pairwise scan up to this many tokens per attribute
     // region, then upgrades once to an ordinal hash set (#376 review P2: bounds hostile-input work).
     private const int PairwiseDuplicateCap = 32;
+    private const int MaxNameBytes = 4096;
 
     private static ReadOnlySpan<byte> ReservedXmlNamespace => "http://www.w3.org/XML/1998/namespace"u8;
     private static ReadOnlySpan<byte> ReservedXmlnsNamespace => "http://www.w3.org/2000/xmlns/"u8;
@@ -356,7 +357,7 @@ public ref partial struct FastXmlReader
             return false;
         }
         ReadOnlySpan<byte> target = _bytes.Slice(pos, targetEnd - pos);
-        if (Ascii.EqualsIgnoreCase(target, "xml"u8) || !IsValidFourthEditionUtf8NCName(target))
+        if (target.Length > MaxNameBytes || Ascii.EqualsIgnoreCase(target, "xml"u8) || !IsValidFourthEditionUtf8NCName(target))
         {
             StructuralError = true;
             _i = _bytes.Length;
