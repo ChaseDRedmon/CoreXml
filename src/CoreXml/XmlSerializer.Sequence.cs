@@ -158,7 +158,7 @@ public static partial class XmlSerializer
         }
 
         using var seqStream = new ReadOnlySequenceStream(utf8Xml);
-        using CoreXmlReader reader = options.CreateReader(seqStream);
+        using CoreXmlReader reader = options.CreateSerializerReader(seqStream);
         if (options.TypeInfoResolver is XmlSerializerContext ctx &&
             Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx) &&
             TryDeserializeWithContextFastPath(reader, returnType, rootOverride, options, ctx, out object? contextFastValue))

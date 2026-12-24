@@ -872,7 +872,7 @@ public static partial class XmlSerializer
                 else
                 {
                     ms = new MemoryStream(utf8.ToArray(), writable: false);
-                    itemReader = _options.CreateReader(ms);
+                    itemReader = _options.CreateSerializerReader(ms);
                 }
 
                 ThrowIfReaderFailed(itemReader);

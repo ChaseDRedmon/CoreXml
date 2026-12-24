@@ -204,7 +204,7 @@ public sealed class P30CoreDosFuzzRegressions
             Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded, asyncAttrEx.FailureKind);
         }
 
-        // 4. > 4096-byte name throws MaxNameLengthExceeded across sync byte[], TextReader, and async Stream
+        // 4. > 4096-byte name throws MaxNameLengthExceeded across sync byte[], string/Stream, and async Stream serializer readers
         string hugeName = new('a', 4097);
         string overNameStr = $"<H03Root {hugeName}=\"1\"><Child>x</Child></H03Root>";
         byte[] overNameBytes = Encoding.UTF8.GetBytes(overNameStr);
@@ -212,12 +212,14 @@ public sealed class P30CoreDosFuzzRegressions
         Assert.Equal(
             XmlProcessingFailureKind.MaxNameLengthExceeded,
             Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overNameBytes)).FailureKind);
-        using (var srName = new StringReader(overNameStr))
-        using (var trName = new XmlSerializerOptions().CreateReader(srName))
+        Assert.Equal(
+            XmlProcessingFailureKind.MaxNameLengthExceeded,
+            Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overNameStr)).FailureKind);
+        using (var msSyncName = new MemoryStream(overNameBytes, writable: false))
         {
             Assert.Equal(
                 XmlProcessingFailureKind.MaxNameLengthExceeded,
-                Assert.Throws<XmlProcessingException>(() => { while (trName.Read()) { } }).FailureKind);
+                Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(msSyncName)).FailureKind);
         }
         await using (var msName = new MemoryStream(overNameBytes, writable: false))
         {

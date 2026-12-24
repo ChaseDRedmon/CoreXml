@@ -619,10 +619,6 @@ internal sealed partial class StandardXmlReader
                         if (Namespaces.ExplicitDeclarationCount + (++xmlnsAttrCount) > ReaderNamespaceContext.DefaultMaxActiveBindings)
                             _input.Throw(ParserErrorCode.NamespaceDeclarationLimit, "XML namespace declaration quota exceeded.", declaration.Origin.Location);
                     }
-                    else if (++ordinaryAttrCount > _maxAttributes)
-                    {
-                        _input.Throw(ParserErrorCode.AttributeCountLimit, "Attribute quota exceeded.", declaration.Origin.Location);
-                    }
                     long cost = 1L + declaration.Name.Length + declaration.DefaultValue.Length;
                     if (!_input.Budget.TryCharge(cost, entity: true, out var limitError))
                         _input.Throw(limitError,

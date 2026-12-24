@@ -649,7 +649,7 @@ public static partial class XmlSerializer
             ThrowError(reader, $"Classifier returned undeclared case type '{selectedType}' for union '{unionInfo.Type}'.");
 
         bufferStream.Position = 0;
-        using CoreXmlReader replay = options.CreateReader(bufferStream);
+        using CoreXmlReader replay = options.CreateSerializerReader(bufferStream);
         replay.MoveToContent();
         ThrowIfReaderFailed(replay);
 
@@ -1120,7 +1120,7 @@ public static partial class XmlSerializer
         {
             // The union replay buffer contains UTF-8 from the transport decoder.
             using var text = new StreamReader(ms, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
-            using CoreXmlReader decoded = options.CreateReader(text);
+            using CoreXmlReader decoded = options.CreateSerializerReader(text);
             return ReadRootCore(decoded, returnType, options, rootInfo, allowAsyncEnumerable: true);
         }
         if (allowFastDataContractRead && !options.IsXml11 &&
@@ -1131,7 +1131,7 @@ public static partial class XmlSerializer
             return fastValue;
         }
         using var utf8 = xml is XmlUtf8TransportStream ? XmlUtf8TransportStream.Borrow(ms) : null;
-        using CoreXmlReader reader = options.CreateReader((Stream?)utf8 ?? ms);
+        using CoreXmlReader reader = options.CreateSerializerReader((Stream?)utf8 ?? ms);
         return ReadRootCore(reader, returnType, options, rootInfo, allowAsyncEnumerable: true);
     }
 
@@ -1224,7 +1224,7 @@ public static partial class XmlSerializer
             return fastAfterDrain;
         }
         using var utf8 = utf8Transport ? XmlUtf8TransportStream.Borrow(ms) : null;
-        using CoreXmlReader reader = options.CreateReader((Stream?)utf8 ?? ms);
+        using CoreXmlReader reader = options.CreateSerializerReader((Stream?)utf8 ?? ms);
         return ReadRootCore(reader, returnType, options, rootInfo, allowAsyncEnumerable: true);
     }
 }
