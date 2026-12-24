@@ -261,9 +261,17 @@ public sealed class OwnedGenericValueReaderTests
                 var error = Assert.Throws<XmlProcessingException>(() => Read(actual, type, route));
                 Assert.Equal(cause, expected.InnerException!.GetType());
                 Assert.Equal(cause, error.InnerException!.GetType());
-                Assert.Equal(expected.InnerException.Message, error.InnerException.Message);
                 if (cause == typeof(InvalidCastException))
+                {
+                    Assert.Equal(expected.InnerException.Message, error.InnerException.Message);
                     Assert.Equal($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{type.Name}'.", error.InnerException.Message);
+                }
+                else
+                {
+                    Assert.NotEmpty(error.InnerException.Message);
+                    if (lexical.Trim().Length > 0)
+                        Assert.DoesNotContain(lexical.Trim(), error.InnerException.Message, StringComparison.Ordinal);
+                }
                 Diagnostic(xml, native, expected, error, $"Content cannot be converted to the type {type}.");
                 Assert.Null(error.SourceUri);
                 EqualCursor(xml, native, actual);
@@ -326,7 +334,8 @@ public sealed class OwnedGenericValueReaderTests
                 Position(actual, route); Position(native, route);
                 var expected = Assert.Throws<OverflowException>(() => Read(native, type, route));
                 var error = Assert.Throws<OverflowException>(() => Read(actual, type, route));
-                Assert.Equal(expected.Message, error.Message);
+                Assert.NotEmpty(error.Message);
+                Assert.DoesNotContain(lexical.Trim(), error.Message, StringComparison.Ordinal);
                 Assert.Null(error.InnerException);
                 EqualCursor(xml, native, actual);
                 Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
@@ -381,7 +390,11 @@ public sealed class OwnedGenericValueReaderTests
                 {
                     Assert.NotNull(expected); Assert.NotNull(error);
                     Assert.Equal(type is null ? typeof(ArgumentNullException) : Unsupported().Any(r => (Type)r[0] == type) ? typeof(InvalidCastException) : typeof(FormatException), error.GetType());
-                    Assert.Equal(expected.GetType(), error.GetType()); Assert.Equal(expected.Message, error.Message);
+                    Assert.Equal(expected.GetType(), error.GetType());
+                    if (error is ArgumentNullException or InvalidCastException)
+                        Assert.Equal(expected.Message, error.Message);
+                    else
+                        Assert.NotEmpty(error.Message);
                     Assert.Null(error.InnerException);
                 }
                 EqualCursor(xml, native, actual);
@@ -528,7 +541,7 @@ public sealed class OwnedGenericValueReaderTests
                 Assert.True(subtree.Read()); Assert.True(nativeSubtree.Read());
                 var expected = Assert.Throws<FormatException>(() => Read(nativeSubtree, typeof(int), route));
                 var error = Assert.Throws<FormatException>(() => Read(subtree, typeof(int), route));
-                Assert.Equal(expected.Message, error.Message); Assert.Null(error.InnerException);
+                Assert.NotEmpty(error.Message); Assert.Null(error.InnerException);
                 Assert.Equal(ReadState.EndOfFile, nativeSubtree.ReadState); Assert.Equal(CoreXmlReadState.EndOfFile, subtree.ReadState);
                 Assert.True(nativeSubtree.EOF); Assert.True(subtree.EOF);
                 EqualCursor(xml, native, actual);

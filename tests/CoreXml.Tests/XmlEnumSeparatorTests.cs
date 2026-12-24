@@ -44,7 +44,7 @@ public sealed class XmlEnumSeparatorTests
     {
         string input = "\u3000Read\r\n" + token + "\u0085later";
         var error = Assert.Throws<InvalidOperationException>(() => Scalar.ParseEnum(input, typeof(Channel)));
-        Assert.Equal($"Instance validation error: '{token}' is not a valid value for global::CoreXml.Tests.XmlEnumSeparatorTests.Channel.",
+        Assert.Equal("Instance validation error: XML value is not a valid value for global::CoreXml.Tests.XmlEnumSeparatorTests.Channel.",
             error.Message);
     }
 }

@@ -222,7 +222,8 @@ internal static partial class NumericCompat
         if (value is "-INF") return T.NegativeInfinity;
         if (value is "INF") return T.PositiveInfinity;
         if (value is "NaN") return T.NaN;
-        T result = T.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
+        if (!T.TryParse(value, FloatingStyle, NumberFormatInfo.InvariantInfo, out T result))
+            ThrowHelper.ThrowFormatException($"The XML value is not a valid {typeof(T).Name}.");
         return result == T.Zero && value.Length > 0 && value[0] == '-' ? T.NegativeZero : result;
     }
 }

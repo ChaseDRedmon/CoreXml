@@ -300,22 +300,52 @@ namespace CoreXml.CoreWCF
 
         private static class NumberParser<T> where T : struct, INumberBase<T>
         {
-            internal static readonly SpanParser<T> Parse =
-                static (span, styles) => T.Parse(span, styles, NumberFormatInfo.InvariantInfo);
+            internal static readonly SpanParser<T> Parse = static (span, styles) =>
+            {
+                if (T.TryParse(span, styles, NumberFormatInfo.InvariantInfo, out T result))
+                    return result;
+                if (IsValidNumericSyntax(span, styles))
+                    throw new OverflowException($"The XML value was either too large or too small for {typeof(T).Name}.");
+                throw new FormatException($"The XML value is not a valid {typeof(T).Name}.");
+            };
+        }
+
+        private static bool IsValidNumericSyntax(ReadOnlySpan<char> span, NumberStyles styles)
+        {
+            ReadOnlySpan<char> trimmed = span.Trim(" \t\n\v\f\r");
+            if (trimmed.IsEmpty)
+                return false;
+            int i = 0;
+            if (styles.HasFlag(NumberStyles.AllowLeadingSign) && trimmed[0] is '+' or '-')
+                i = 1;
+            bool allowDecimal = styles.HasFlag(NumberStyles.AllowDecimalPoint);
+            bool sawDigit = false;
+            bool sawDot = false;
+            for (; i < trimmed.Length; i++)
+            {
+                char c = trimmed[i];
+                if (char.IsAsciiDigit(c))
+                    sawDigit = true;
+                else if (allowDecimal && c == '.' && !sawDot)
+                    sawDot = true;
+                else
+                    return false;
+            }
+            return sawDigit;
         }
 
         private static readonly SpanParser<bool> s_parseBoolean = static (span, _) =>
         {
             if (XmlScalar.TryParseBoolean(span.Trim(" \t\r\n"), out bool value))
                 return value;
-            ThrowInvalidBooleanFormat(span);
+            ThrowInvalidBooleanFormat();
             return false;
         };
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void ThrowInvalidBooleanFormat(ReadOnlySpan<char> text) =>
-            throw new FormatException(string.Create(CultureInfo.InvariantCulture, $"The string '{text}' is not a valid Boolean value."));
+        private static void ThrowInvalidBooleanFormat() =>
+            throw new FormatException("The XML value is not a valid Boolean.");
 
         private T ReadQuotaScalar<T>(SpanParser<T> parser, NumberStyles styles)
         {

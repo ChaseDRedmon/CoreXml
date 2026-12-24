@@ -712,7 +712,7 @@ public sealed partial class XmlSerializerGenerator
                     .Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue))
                     .AppendLine(",");
             }
-            b.Append("_ => throw new global::System.InvalidOperationException(\"Instance validation error: '\" + __s + \"' is not a valid value for ")
+            b.Append("_ => throw new global::System.InvalidOperationException(\"Instance validation error: XML value is not a valid value for ")
                 .Append(EscapeForDoubleQuotedString(plan.ShortName))
                 .AppendLine(".\", new global::CoreXml.XmlProcessingException(\"Invalid XML enumeration value.\"))");
             b.AppendLine("};");

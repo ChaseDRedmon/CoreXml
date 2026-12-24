@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace CoreXml.Internal;
 
@@ -9,91 +10,136 @@ namespace CoreXml.Internal;
 /// before materialization without heap-allocating per-item pending objects or retaining references.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
+[StructLayout(LayoutKind.Auto)]
 public struct PendingBuffer<T>
 {
     private const int SliceLength = 2;
-    private T[]? _buffer;
+    private RentalBox? _rental;
     private Page? _page;
     private int _start;
     private int _count;
 
     public readonly int Count => _count;
 
-    public readonly ReadOnlySpan<T> Span => _buffer.AsSpan(_start, _count);
+    public readonly ReadOnlySpan<T> Span
+    {
+        get
+        {
+            T[]? buf = GetLiveBufferOrNull();
+            return buf is null ? ReadOnlySpan<T>.Empty : buf.AsSpan(_start, _count);
+        }
+    }
 
-    public readonly Span<T> MutableSpan => _buffer.AsSpan(_start, _count);
+    public readonly Span<T> MutableSpan
+    {
+        get
+        {
+            T[]? buf = GetLiveBufferOrNull();
+            return buf is null ? Span<T>.Empty : buf.AsSpan(_start, _count);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private readonly T[]? GetLiveBufferOrNull()
+    {
+        if (_rental is { } rental)
+            return rental.GetLiveArray();
+        if (_page is { } page)
+            return page.GetLiveArray(_start);
+        return null;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ref T AddSlot()
     {
         int index = _count;
-        T[]? buf = _buffer;
+        T[]? buf = GetLiveBufferOrNull();
         if (buf is null || index >= (_page is null ? buf.Length : SliceLength))
         {
-            buf = Grow();
+            buf = Grow(buf);
         }
         _count = index + 1;
         return ref buf[_start + index];
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private T[] Grow()
+    private T[] Grow(T[]? current)
     {
-        if (_buffer is null && typeof(T).IsValueType)
+        if (current is null && typeof(T).IsValueType)
         {
             _page = Page.Acquire(out _start);
-            _buffer = _page.Items;
-            return _buffer;
+            return _page.GetLiveArray(_start);
         }
 
         // The common single-list case can take exclusive ownership of the
         // original rental without copying the first two items.
-        if (_start == 0 && _page is not null && _page.TryDetach())
+        if (_start == 0 && _page is { } page && page.TryDetach(out T[]? detached))
         {
             _page = null;
-            return _buffer!;
+            _rental = new RentalBox(detached);
+            return detached;
         }
 
-        int newSize = _buffer is null || _page is not null ? 16 : checked(_buffer.Length * 2);
+        int newSize = current is null || _page is not null ? 16 : checked(current.Length * 2);
         T[] next = ArrayPool<T>.Shared.Rent(newSize);
-        if (_buffer is not null)
+        if (current is not null)
         {
-            Span.CopyTo(next);
-            Release(_buffer);
+            current.AsSpan(_start, _count).CopyTo(next);
+            ReleaseCurrent();
         }
-        _buffer = next;
+        _rental = new RentalBox(next);
+        _start = 0;
         return next;
     }
 
     public void Dispose()
     {
-        if (_buffer is { } buffer)
-        {
-            Release(buffer);
-            _buffer = null;
-            _count = 0;
-        }
+        ReleaseCurrent();
+        _count = 0;
     }
 
-    private void Release(T[] buffer)
+    private void ReleaseCurrent()
     {
-        if (_page is null || _page.TryDetach())
+        if (_rental is { } rental)
         {
-            ArrayPool<T>.Shared.Return(buffer, clearArray: true);
+            rental.Release();
+            _rental = null;
         }
-        else
+        else if (_page is { } page)
         {
-            Array.Clear(buffer, _start, _count);
-            if (_page.Release())
-                ArrayPool<T>.Shared.Return(buffer, clearArray: true);
+            page.ReleaseSlice(_start, _count);
+            _page = null;
         }
-        _page = null;
         _start = 0;
+    }
+
+    private sealed class RentalBox(T[] array)
+    {
+        private T[]? _array = array;
+        private int _disposed;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal T[] GetLiveArray()
+        {
+            T[]? arr = Volatile.Read(ref _array);
+            ObjectDisposedException.ThrowIf(arr is null || Volatile.Read(ref _disposed) != 0, typeof(PendingBuffer<T>));
+            return arr;
+        }
+
+        internal void Release()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            T[]? arr = Interlocked.Exchange(ref _array, null);
+            if (arr is not null)
+                ArrayPool<T>.Shared.Return(arr, clearArray: true);
+        }
     }
 
     // Generated readers validate the whole graph before constructing the model.
     // Hundreds of small sibling lists can therefore be live together. Give each
     // one a disjoint pair of slots and promote only the lists that outgrow it.
+    // Retired pages are never reused so stale value copies cannot alias a fresh rental.
     private sealed class Page
     {
         // Only the renting thread issues slices. A thread must not root a model
@@ -101,64 +147,106 @@ public struct PendingBuffer<T>
         [ThreadStatic]
         private static WeakReference<Page>? t_current;
 
-        internal T[] Items { get; private set; }
+        private readonly Lock _sync = new();
+        private T[]? _items;
         private int _next;
         private int _leases;
+        private int _releasedMask;
 
         private Page(T[] items)
         {
-            Items = items;
+            _items = items;
             _next = SliceLength;
             _leases = 1;
+            _releasedMask = 0;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal T[] GetLiveArray(int start)
+        {
+            int bit = 1 << (start / SliceLength);
+            ObjectDisposedException.ThrowIf((Volatile.Read(ref _releasedMask) & bit) != 0, typeof(PendingBuffer<T>));
+            T[]? items = Volatile.Read(ref _items);
+            ObjectDisposedException.ThrowIf(items is null, typeof(PendingBuffer<T>));
+            return items;
         }
 
         internal static Page Acquire(out int start)
         {
             int capacity = 16;
-            Page? reusable = null;
             if (t_current is not null && t_current.TryGetTarget(out var page))
             {
-                // A distinct owner may release on another thread. Never add a
-                // lease after the last owner returned the array to the pool.
-                int leases = Volatile.Read(ref page._leases);
-                if (leases == 0)
+                // A distinct owner may release on another thread. Synchronize slice
+                // allocation with ReleaseSlice/TryDetach so a lease is never added
+                // after the final owner returns the backing array to the pool.
+                if (Volatile.Read(ref page._items) is not null)
                 {
-                    reusable = page;
-                }
-                else
-                {
-                    if (page._next <= page.Items.Length - SliceLength &&
-                        Interlocked.CompareExchange(ref page._leases, leases + 1, leases) == leases)
+                    lock (page._sync)
                     {
-                        start = page._next;
-                        page._next += SliceLength;
-                        return page;
+                        if (page._items is { } currentItems && page._leases > 0)
+                        {
+                            int nextStart = page._next;
+                            if (nextStart <= currentItems.Length - SliceLength && (nextStart / SliceLength) < 31)
+                            {
+                                start = nextStart;
+                                page._next = nextStart + SliceLength;
+                                page._leases++;
+                                return page;
+                            }
+                            // Amortize larger rentals only when siblings overlap. Avoid
+                            // pushing a previously small array onto the large object heap.
+                            capacity = 32;
+                        }
                     }
-                    // Amortize larger rentals only when siblings overlap. Avoid
-                    // pushing a previously small array onto the large object heap.
-                    capacity = 32;
                 }
             }
 
             start = 0;
             var items = ArrayPool<T>.Shared.Rent(capacity);
-            // Reuse idle bookkeeping, never the old rental. Rent can run an
-            // event listener that reenters the reader, so claim it afterwards.
-            if (reusable is not null && Interlocked.CompareExchange(ref reusable._leases, 1, 0) == 0)
-            {
-                reusable.Items = items;
-                reusable._next = SliceLength;
-                return reusable;
-            }
-
             var fresh = new Page(items);
             if (t_current is null) t_current = new WeakReference<Page>(fresh);
             else t_current.SetTarget(fresh);
             return fresh;
         }
 
-        internal bool TryDetach() => Interlocked.CompareExchange(ref _leases, 0, 1) == 1;
+        internal bool TryDetach(out T[] detached)
+        {
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf((_releasedMask & 1) != 0, typeof(PendingBuffer<T>));
+                if (_leases != 1 || _items is null)
+                {
+                    detached = null!;
+                    return false;
+                }
+                Volatile.Write(ref _releasedMask, _releasedMask | 1);
+                _leases = 0;
+                detached = _items;
+                Volatile.Write(ref _items, null);
+                return true;
+            }
+        }
 
-        internal bool Release() => Interlocked.Decrement(ref _leases) == 0;
+        internal void ReleaseSlice(int start, int count)
+        {
+            T[]? toReturn = null;
+            int bit = 1 << (start / SliceLength);
+            lock (_sync)
+            {
+                if ((_releasedMask & bit) != 0)
+                    return;
+                Volatile.Write(ref _releasedMask, _releasedMask | bit);
+                T[]? items = _items;
+                if (items is not null && count > 0)
+                    Array.Clear(items, start, Math.Min(count, items.Length - start));
+                if (--_leases == 0)
+                {
+                    toReturn = _items;
+                    Volatile.Write(ref _items, null);
+                }
+            }
+            if (toReturn is not null)
+                ArrayPool<T>.Shared.Return(toReturn, clearArray: true);
+        }
     }
 }

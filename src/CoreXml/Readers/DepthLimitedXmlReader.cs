@@ -10,6 +10,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
 {
     private readonly Internal.Reader.StandardXmlReader inner;
     private readonly int maxDepth;
+    internal int ConfiguredMaxDepth => maxDepth;
     private readonly bool trustedDtdSubset;
     private readonly bool _normalizeParserFailures;
     private readonly CoreXmlReaderSettings _candidateSettings;

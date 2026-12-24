@@ -848,7 +848,7 @@ internal static class Scalar
             // Ordinary read errors name the bare type name even for nested enums (stock-observed: "for Inner.").
             for (int i = 0; i < names.Length; i++)
                 if (string.Equals(text, names[i], StringComparison.Ordinal)) return contract.BoxedValues[i];
-            ThrowInvalidEnumInput($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+            ThrowInvalidEnumInput($"Instance validation error: XML value is not a valid value for {enumType.Name}.");
         }
 
         // [Flags]: whitespace-separated exact member names, OR-combined; duplicates and padding fine.
@@ -873,7 +873,7 @@ internal static class Scalar
             for (int i = 0; i < names.Length; i++)
                 if (token.SequenceEqual(names[i])) { match = i; break; }
             if (match < 0)
-                ThrowInvalidEnumInput($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
+                ThrowInvalidEnumInput($"Instance validation error: XML value is not a valid value for global::{contract.WriteDisplay}.");
             result |= values[match];
             input = input[end..].TrimStart();
         }
@@ -1044,7 +1044,8 @@ internal static class Scalar
         if (value is "-INF") return Half.NegativeInfinity;
         if (value is "INF") return Half.PositiveInfinity;
         if (value is "NaN") return Half.NaN;
-        Half result = Half.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
+        if (!Half.TryParse(value, FloatingStyle, NumberFormatInfo.InvariantInfo, out Half result))
+            ThrowHelper.ThrowFormatException("The XML value is not a valid Half.");
         return result == Half.Zero && value.Length > 0 && value[0] == '-' ? Half.NegativeZero : result;
     }
 
@@ -1058,8 +1059,9 @@ internal static class Scalar
     {
         if (value is "-INF") return float.NegativeInfinity;
         if (value is "INF") return float.PositiveInfinity;
-        float result = float.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
-        return result == 0 && value[0] == '-' ? -0f : result;
+        if (!float.TryParse(value, FloatingStyle, NumberFormatInfo.InvariantInfo, out float result))
+            ThrowHelper.ThrowFormatException("The XML value is not a valid Single.");
+        return result == 0 && value.Length > 0 && value[0] == '-' ? -0f : result;
     }
 
     internal static double ParseDouble(string text)
@@ -1073,26 +1075,167 @@ internal static class Scalar
         if (value is "-INF") return double.NegativeInfinity;
         if (value is "INF") return double.PositiveInfinity;
         // Preserve the historical double-specific whitespace styles after XML trimming.
-        double result = double.Parse(value, FloatingStyle | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-        return result == 0 && value[0] == '-' ? -0d : result;
+        if (!double.TryParse(value, FloatingStyle | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo, out double result))
+            ThrowHelper.ThrowFormatException("The XML value is not a valid Double.");
+        ReadOnlySpan<char> trimmed = value.TrimStart();
+        return result == 0 && !trimmed.IsEmpty && trimmed[0] == '-' ? -0d : result;
     }
 
-    internal static bool ParseBoolean(string text) =>
-        ParseBooleanToken(text.AsSpan().Trim(" \t\r\n"), text);
+    internal static bool ParseBoolean(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return ParseBooleanToken(text.AsSpan().Trim(" \t\r\n"));
+    }
 
-    internal static bool ParseBooleanToken(ReadOnlySpan<char> trimmed, string? original = null)
+    internal static bool ParseBooleanToken(ReadOnlySpan<char> trimmed)
     {
         if (trimmed is "true" or "1") return true;
         if (trimmed is "false" or "0") return false;
-        ThrowHelper.ThrowInvalidBooleanFormat(original ?? trimmed.ToString());
+        ThrowHelper.ThrowInvalidBooleanFormat();
         return false;
     }
 
+    // Preserve the existing fixed-width unsigned lexical contract (no leading sign).
+    private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
     private const NumberStyles DecimalStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint
         | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
 
-    internal static decimal ParseDecimalToken(ReadOnlySpan<char> value) =>
-        decimal.Parse(value, DecimalStyle, NumberFormatInfo.InvariantInfo);
+    internal static byte ParseByte(string text) => ParseUnsignedInteger<byte>(text, "Byte");
+    internal static sbyte ParseSByte(string text) => ParseSignedInteger<sbyte>(text, "SByte");
+    internal static short ParseInt16(string text) => ParseSignedInteger<short>(text, "Int16");
+    internal static ushort ParseUInt16(string text) => ParseUnsignedInteger<ushort>(text, "UInt16");
+    internal static int ParseInt32(string text) => ParseSignedInteger<int>(text, "Int32");
+    internal static int ParseInt32Token(ReadOnlySpan<char> span) => ParseSignedIntegerSpan<int>(span, "Int32");
+    internal static uint ParseUInt32(string text) => ParseUnsignedInteger<uint>(text, "UInt32");
+    internal static long ParseInt64(string text) => ParseSignedInteger<long>(text, "Int64");
+    internal static long ParseInt64Token(ReadOnlySpan<char> span) => ParseSignedIntegerSpan<long>(span, "Int64");
+    internal static ulong ParseUInt64(string text) => ParseUnsignedInteger<ulong>(text, "UInt64");
+    internal static Int128 ParseInt128(string text) => ParseSignedInteger<Int128>(text, "Int128");
+    internal static UInt128 ParseUInt128(string text) => ParseSignedInteger<UInt128>(text, "UInt128");
+    internal static decimal ParseDecimal(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return ParseDecimalToken(text.AsSpan());
+    }
+
+    internal static decimal ParseDecimalToken(ReadOnlySpan<char> value)
+    {
+        if (decimal.TryParse(value, DecimalStyle, NumberFormatInfo.InvariantInfo, out decimal result))
+            return result;
+        if (IsValidDecimalSyntax(value))
+            ThrowHelper.ThrowOverflowException("The XML value was either too large or too small for Decimal.");
+        ThrowHelper.ThrowFormatException("The XML value is not a valid Decimal.");
+        return 0m;
+    }
+
+    internal static Guid ParseGuid(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (Guid.TryParse(text, out Guid result))
+            return result;
+        ThrowHelper.ThrowFormatException("The XML value is not a valid Guid.");
+        return default;
+    }
+
+    internal static DateOnly ParseDateOnly(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (DateOnly.TryParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly result))
+            return result;
+        ThrowHelper.ThrowFormatException("The XML value is not a valid DateOnly.");
+        return default;
+    }
+
+    internal static Uri ParseUri(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (Uri.TryCreate(text, UriKind.RelativeOrAbsolute, out Uri? result))
+            return result;
+        throw new UriFormatException("The XML value is not a valid URI.");
+    }
+
+    internal static Version ParseVersion(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        try
+        {
+            return Version.Parse(text);
+        }
+        catch (FormatException)
+        {
+            ThrowHelper.ThrowFormatException("The XML value is not a valid Version.");
+            return null!;
+        }
+    }
+
+    private static T ParseSignedInteger<T>(string text, string typeName) where T : struct, System.Numerics.INumberBase<T>
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return ParseSignedIntegerSpan<T>(text.AsSpan(), typeName);
+    }
+
+    private static T ParseSignedIntegerSpan<T>(ReadOnlySpan<char> span, string typeName) where T : struct, System.Numerics.INumberBase<T>
+    {
+        if (T.TryParse(span, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out T result))
+            return result;
+        if (IsValidIntegerSyntax(span, allowSign: true))
+            ThrowHelper.ThrowOverflowException($"The XML value was either too large or too small for {typeName}.");
+        ThrowHelper.ThrowFormatException($"The XML value is not a valid {typeName}.");
+        return default;
+    }
+
+    private static T ParseUnsignedInteger<T>(string text, string typeName) where T : struct, System.Numerics.INumberBase<T>
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ReadOnlySpan<char> span = text.AsSpan();
+        if (T.TryParse(span, UnsignedStyle, NumberFormatInfo.InvariantInfo, out T result))
+            return result;
+        if (IsValidIntegerSyntax(span, allowSign: false))
+            ThrowHelper.ThrowOverflowException($"The XML value was either too large or too small for {typeName}.");
+        ThrowHelper.ThrowFormatException($"The XML value is not a valid {typeName}.");
+        return default;
+    }
+
+    private static bool IsValidIntegerSyntax(ReadOnlySpan<char> text, bool allowSign)
+    {
+        ReadOnlySpan<char> trimmed = text.Trim(" \t\n\v\f\r");
+        if (trimmed.IsEmpty)
+            return false;
+        int i = 0;
+        if (allowSign && trimmed[0] is '+' or '-')
+            i = 1;
+        if (i >= trimmed.Length)
+            return false;
+        for (; i < trimmed.Length; i++)
+        {
+            if (!char.IsAsciiDigit(trimmed[i]))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsValidDecimalSyntax(ReadOnlySpan<char> text)
+    {
+        ReadOnlySpan<char> trimmed = text.Trim(" \t\n\v\f\r");
+        if (trimmed.IsEmpty)
+            return false;
+        int i = 0;
+        if (trimmed[0] is '+' or '-')
+            i = 1;
+        bool sawDigit = false;
+        bool sawDot = false;
+        for (; i < trimmed.Length; i++)
+        {
+            char c = trimmed[i];
+            if (char.IsAsciiDigit(c))
+                sawDigit = true;
+            else if (c == '.' && !sawDot)
+                sawDot = true;
+            else
+                return false;
+        }
+        return sawDigit;
+    }
 
     // Only cache successes. Failed conversions still go through Parse after the end tag
     // so a malformed closing tag takes precedence over a format or overflow error.
@@ -1114,37 +1257,35 @@ internal static class Scalar
         type = Nullable.GetUnderlyingType(type) ?? type;
         if (type == typeof(string)) return text;
         if (type == typeof(bool)) return ParseBoolean(text);
-        // Preserve the existing fixed-width unsigned lexical contract (no leading sign).
-        const NumberStyles unsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
         // BCL XmlSerializer parity (#253): char is its decimal Unicode code point on the wire, so it shares
         // the fixed-width unsigned lexical contract; range failure stays OverflowException like byte/ushort
         // siblings (the BCL oracle reports the same UInt16 range error).
-        if (type == typeof(char)) return (char)ushort.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(byte)) return byte.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(sbyte)) return sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(short)) return short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(ushort)) return ushort.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(int)) return int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(uint)) return uint.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(long)) return long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(ulong)) return ulong.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(Int128)) return Int128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
-        if (type == typeof(UInt128)) return UInt128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
+        if (type == typeof(char)) return (char)ParseUInt16(text);
+        if (type == typeof(byte)) return ParseByte(text);
+        if (type == typeof(sbyte)) return ParseSByte(text);
+        if (type == typeof(short)) return ParseInt16(text);
+        if (type == typeof(ushort)) return ParseUInt16(text);
+        if (type == typeof(int)) return ParseInt32(text);
+        if (type == typeof(uint)) return ParseUInt32(text);
+        if (type == typeof(long)) return ParseInt64(text);
+        if (type == typeof(ulong)) return ParseUInt64(text);
+        if (type == typeof(Int128)) return ParseInt128(text);
+        if (type == typeof(UInt128)) return ParseUInt128(text);
         if (type == typeof(Half)) return ParseHalf(text);
         if (type == typeof(float)) return ParseSingle(text);
         if (type == typeof(double)) return ParseDouble(text);
-        if (type == typeof(decimal)) return decimal.Parse(text, DecimalStyle, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(decimal)) return ParseDecimal(text);
         if (type == typeof(DateTime)) return ScalarCalendar.ParseDateTime(text);
         if (type == typeof(DateTimeOffset)) return ScalarCalendar.ParseDateTimeOffset(text);
         if (type == typeof(TimeSpan)) return ScalarDuration.Parse(text);
-        if (type == typeof(Guid)) return new Guid(text);
+        if (type == typeof(Guid)) return ParseGuid(text);
         if (type == typeof(XmlHexBinary)) return new XmlHexBinary(Convert.FromHexString(text.AsSpan().Trim(" \t\r\n")));
         if (type == typeof(byte[])) return Convert.FromBase64String(text);
         if (type == typeof(Memory<byte>)) return new Memory<byte>(Convert.FromBase64String(text));
         if (type == typeof(ReadOnlyMemory<byte>)) return new ReadOnlyMemory<byte>(Convert.FromBase64String(text));
-        if (type == typeof(Uri)) return new Uri(text, UriKind.RelativeOrAbsolute);
-        if (type == typeof(Version)) return Version.Parse(text);
-        if (type == typeof(DateOnly)) return DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (type == typeof(Uri)) return ParseUri(text);
+        if (type == typeof(Version)) return ParseVersion(text);
+        if (type == typeof(DateOnly)) return ParseDateOnly(text);
         if (type == typeof(TimeOnly)) return ScalarCalendar.ParseTimeOnly(text);
         if (type == typeof(System.Xml.XmlQualifiedName) || type == typeof(XmlExpandedName))
             return ParseContextFreeQName(text, type);
@@ -1162,9 +1303,9 @@ internal static class Scalar
         if (trimmed.IsEmpty)
             return type == typeof(XmlExpandedName) ? EmptyExpandedName : System.Xml.XmlQualifiedName.Empty;
         if (trimmed.Contains(':'))
-            ThrowHelper.ThrowXmlProcessingException($"Undeclared XML namespace prefix in qualified name '{trimmed}'.");
+            ThrowHelper.ThrowXmlProcessingException("Undeclared XML namespace prefix in qualified name.");
         if (!XmlName.IsValidNCName(trimmed, Xml10Edition.Fifth))
-            ThrowHelper.ThrowXmlProcessingException($"'{trimmed}' is not a valid XML qualified name.");
+            ThrowHelper.ThrowXmlProcessingException("The XML value is not a valid XML qualified name.");
         string local = trimmed.Length == text.Length ? text : trimmed.ToString();
         return type == typeof(XmlExpandedName)
             ? new XmlExpandedName(local, string.Empty)
@@ -1179,27 +1320,27 @@ internal static class Scalar
         if (typeof(T) == typeof(bool))
             return (T)(object)ParseBoolean(text);
         if (typeof(T) == typeof(int))
-            return (T)(object)int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            return (T)(object)ParseInt32(text);
         if (typeof(T) == typeof(long))
-            return (T)(object)long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            return (T)(object)ParseInt64(text);
         if (typeof(T) == typeof(double))
             return (T)(object)ParseDouble(text);
         if (typeof(T) == typeof(decimal))
-            return (T)(object)decimal.Parse(text, DecimalStyle, NumberFormatInfo.InvariantInfo);
+            return (T)(object)ParseDecimal(text);
         if (typeof(T) == typeof(float))
             return (T)(object)ParseSingle(text);
         if (typeof(T) == typeof(uint))
-            return (T)(object)uint.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+            return (T)(object)ParseUInt32(text);
         if (typeof(T) == typeof(ulong))
-            return (T)(object)ulong.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+            return (T)(object)ParseUInt64(text);
         if (typeof(T) == typeof(short))
-            return (T)(object)short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            return (T)(object)ParseInt16(text);
         if (typeof(T) == typeof(ushort))
-            return (T)(object)ushort.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+            return (T)(object)ParseUInt16(text);
         if (typeof(T) == typeof(byte))
-            return (T)(object)byte.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+            return (T)(object)ParseByte(text);
         if (typeof(T) == typeof(sbyte))
-            return (T)(object)sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            return (T)(object)ParseSByte(text);
         if (typeof(T) == typeof(DateTime))
             return (T)(object)ScalarCalendar.ParseDateTime(text);
         if (typeof(T) == typeof(DateTimeOffset))
@@ -1207,9 +1348,9 @@ internal static class Scalar
         if (typeof(T) == typeof(TimeSpan))
             return (T)(object)ScalarDuration.Parse(text);
         if (typeof(T) == typeof(Guid))
-            return (T)(object)new Guid(text);
+            return (T)(object)ParseGuid(text);
         if (typeof(T) == typeof(DateOnly))
-            return (T)(object)DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return (T)(object)ParseDateOnly(text);
         if (typeof(T) == typeof(TimeOnly))
             return (T)(object)ScalarCalendar.ParseTimeOnly(text);
 

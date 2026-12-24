@@ -212,8 +212,8 @@ public sealed class IndependentCalendarScalarTests
     {
         var dtError = Assert.Throws<FormatException>(() => Serializer.Deserialize<DateTime>("<DateTime>" + text + "</DateTime>"));
         var dtoError = Assert.Throws<FormatException>(() => Serializer.Deserialize<DateTimeOffset>("<DateTimeOffset>" + text + "</DateTimeOffset>"));
-        Assert.Equal("The string '" + text + "' is not a valid AllXsd value.", dtError.Message);
-        Assert.Equal("The string '" + text + "' is not a valid AllXsd value.", dtoError.Message);
+        Assert.Equal("The XML value is not a valid AllXsd value.", dtError.Message);
+        Assert.Equal("The XML value is not a valid AllXsd value.", dtoError.Message);
     }
 
     [Theory]

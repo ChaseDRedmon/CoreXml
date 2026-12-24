@@ -28,7 +28,7 @@ internal static class ScalarDuration
         int position = 0;
         bool negative = !value.IsEmpty && value[0] == '-';
         if (negative) position++;
-        if (position == value.Length || value[position++] != 'P') ThrowInvalid(text, readerDuration);
+        if (position == value.Length || value[position++] != 'P') ThrowInvalid(readerDuration);
 
         // Ranks are Y, M, D, H, M, S; T switches the meaning of M.
         StackBuffer8<int> componentsStorage = default;
@@ -41,7 +41,7 @@ internal static class ScalarDuration
         {
             if (value[position] == 'T')
             {
-                if (time || ++position == value.Length) ThrowInvalid(text, readerDuration);
+                if (time || ++position == value.Length) ThrowInvalid(readerDuration);
                 time = true;
             }
 
@@ -52,8 +52,8 @@ internal static class ScalarDuration
             if (digits != 0 && !int.TryParse(value.Slice(start, digits), NumberStyles.None, CultureInfo.InvariantCulture, out component))
             {
                 if (readerDuration)
-                    ThrowHelper.ThrowOverflowException($"Value '{value}' was either too large or too small for Duration.");
-                ThrowInvalid(text, readerDuration);
+                    ThrowHelper.ThrowOverflowException("The XML value was either too large or too small for Duration.");
+                ThrowInvalid(readerDuration);
             }
 
             bool fractional = time && position < value.Length && value[position] == '.';
@@ -67,7 +67,7 @@ internal static class ScalarDuration
                     fractionTicks += (value[position++] - '0') * scale;
                 }
             }
-            if ((!fractional && digits == 0) || position == value.Length) ThrowInvalid(text, readerDuration);
+            if ((!fractional && digits == 0) || position == value.Length) ThrowInvalid(readerDuration);
 
             char unit = value[position++];
             int rank = (time, unit) switch
@@ -80,13 +80,13 @@ internal static class ScalarDuration
                 (true, 'S') => 5,
                 _ => -1
             };
-            if (rank <= lastRank || (fractional && rank != 5)) ThrowInvalid(text, readerDuration);
+            if (rank <= lastRank || (fractional && rank != 5)) ThrowInvalid(readerDuration);
             components[rank] = component;
             lastRank = rank;
             // Seconds terminate the duration; later digits are a lexical tail, not a component.
-            if (rank == 5 && position != value.Length) ThrowInvalid(text, readerDuration);
+            if (rank == 5 && position != value.Length) ThrowInvalid(readerDuration);
         }
-        if (lastRank < 0) ThrowInvalid(text, readerDuration);
+        if (lastRank < 0) ThrowInvalid(readerDuration);
 
         try
         {
@@ -200,8 +200,8 @@ internal static class ScalarDuration
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowInvalid(ReadOnlySpan<char> text, bool readerDuration) =>
+    private static void ThrowInvalid(bool readerDuration) =>
         throw new FormatException(readerDuration
-            ? $"The string '{text.Trim()}' is not a valid Duration value."
-            : $"The string '{text}' is not a valid TimeSpan value.");
+            ? "The XML value is not a valid Duration."
+            : "The XML value is not a valid TimeSpan.");
 }

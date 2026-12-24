@@ -27,7 +27,7 @@ namespace CoreXml.CoreWCF
             XmlDictionaryWriter inner,
             XmlXopResolver resolver,
             int thresholdBytes,
-            bool returnRentedOnDispose = true)
+            bool returnRentedOnDispose = false)
         {
             _inner = inner ?? throw new ArgumentNullException(nameof(inner));
             _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));

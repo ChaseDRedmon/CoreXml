@@ -99,7 +99,7 @@ public sealed class IndependentDurationScalarTests
     [InlineData("P2147483648D")]
     public async Task Invalid_ordinary_duration_spellings_remain_FormatException(string literal)
     {
-        string message = "The string '" + literal + "' is not a valid TimeSpan value.";
+        const string message = "The XML value is not a valid TimeSpan.";
         Assert.Equal(message, Assert.Throws<FormatException>(() =>
             Serializer.Deserialize<TimeSpan>("<TimeSpan>" + literal + "</TimeSpan>")).Message);
         Assert.Throws<FormatException>(() => Serializer.Deserialize<IndependentScalarMembers<TimeSpan>>(

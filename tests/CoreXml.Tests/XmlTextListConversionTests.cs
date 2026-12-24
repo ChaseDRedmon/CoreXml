@@ -73,9 +73,9 @@ public sealed class XmlTextListConversionTests
             Assert.Equal((single.GetType(), single.Message), (list.GetType(), list.Message));
         }
         var serializer = Assert.Throws<FormatException>(() => ScalarDuration.Parse("  bad  "));
-        Assert.Equal("The string '  bad  ' is not a valid TimeSpan value.", serializer.Message);
+        Assert.Equal("The XML value is not a valid TimeSpan.", serializer.Message);
         var reader = Assert.Throws<FormatException>(() => ScalarDuration.ParseReaderDuration("  bad  "));
-        Assert.Equal("The string 'bad' is not a valid Duration value.", reader.Message);
+        Assert.Equal("The XML value is not a valid Duration.", reader.Message);
     }
 
     [Fact]

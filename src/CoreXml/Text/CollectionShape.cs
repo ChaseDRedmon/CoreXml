@@ -853,7 +853,7 @@ internal sealed class CollectionShape
     {
         var dict = (Dictionary<string, string?>)target;
         if (dict.ContainsKey(key))
-            ThrowDictionaryError(reader, $"Duplicate dictionary key '{key}'.");
+            ThrowDictionaryError(reader, "Duplicate dictionary key.");
         if (!AdvanceToEntryValueElement(reader))
             return false;
 
@@ -891,7 +891,7 @@ internal sealed class CollectionShape
             return false;
         var dict = (Dictionary<string, byte[]?>)target;
         if (dict.ContainsKey(key))
-            ThrowDictionaryError(reader, $"Duplicate dictionary key '{key}'.");
+            ThrowDictionaryError(reader, "Duplicate dictionary key.");
         if (!AdvanceToEntryValueElement(reader))
             return false;
 
@@ -921,7 +921,7 @@ internal sealed class CollectionShape
     {
         var dict = (Dictionary<string, TValue>)target;
         if (dict.ContainsKey(key))
-            ThrowDictionaryError(reader, $"Duplicate dictionary key '{key}'.");
+            ThrowDictionaryError(reader, "Duplicate dictionary key.");
         if (!AdvanceToEntryValueElement(reader))
             return false;
         if (!TypedScalarSlot.TryReadUnboxedValue(reader, options, out TValue val))
@@ -937,7 +937,7 @@ internal sealed class CollectionShape
     {
         var dict = (Dictionary<string, TValue?>)target;
         if (dict.ContainsKey(key))
-            ThrowDictionaryError(reader, $"Duplicate dictionary key '{key}'.");
+            ThrowDictionaryError(reader, "Duplicate dictionary key.");
         if (!AdvanceToEntryValueElement(reader))
             return false;
         if (reader.HasAttributes)

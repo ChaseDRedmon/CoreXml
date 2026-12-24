@@ -18,13 +18,16 @@ internal static class ScalarCalendar
 
     internal static TimeOnly ParseTimeOnly(string text)
     {
+        ArgumentNullException.ThrowIfNull(text);
         var value = text.AsSpan().Trim(" \t\r\n");
         if (value.StartsWith("24:", StringComparison.Ordinal))
         {
-            if (!IsEndOfDay(value)) ThrowBadFormat(text);
+            if (!IsEndOfDay(value)) ThrowBadFormat();
             return TimeOnly.MinValue;
         }
-        return TimeOnly.ParseExact(value, value.Length > 8 ? "HH:mm:ss.FFFFFFF" : "HH:mm:ss", CultureInfo.InvariantCulture);
+        if (!TimeOnly.TryParseExact(value, value.Length > 8 ? "HH:mm:ss.FFFFFFF" : "HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly result))
+            ThrowHelper.ThrowFormatException("The XML value is not a valid TimeOnly.");
+        return result;
     }
 
     // Check every digit before rounding to ticks. A tiny nonzero fraction
@@ -190,7 +193,7 @@ internal static class ScalarCalendar
 
         if (!valid || year < 1 || year > 9999 || month < 1 || month > 12
             || day < 1 || day > DateTime.DaysInMonth(year, month))
-            ThrowBadFormat(s);
+            ThrowBadFormat();
 
         int hour = 0, minute = 0, second = 0, fraction = 0;
         if (timeStart >= 0)
@@ -199,7 +202,7 @@ internal static class ScalarCalendar
             hour = Digits(time, 0, 2);
             if (hour == 24)
             {
-                if (!IsEndOfDay(time)) ThrowBadFormat(s);
+                if (!IsEndOfDay(time)) ThrowBadFormat();
                 if (timeOnly) return DateTime.SpecifyKind(DateTime.Now.Date, DateTimeKind.Unspecified);
                 return new DateTime(year, month, day).AddDays(1);
             }
@@ -207,17 +210,17 @@ internal static class ScalarCalendar
             second = Digits(time, 6, 2);
             if (time.Length < 8 || time[2] != ':' || time[5] != ':'
                 || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59)
-                ThrowBadFormat(s);
+                ThrowBadFormat();
             if (time.Length > 8)
             {
-                if (time[8] != '.' || time.Length == 9) ThrowBadFormat(s);
+                if (time[8] != '.' || time.Length == 9) ThrowBadFormat();
                 ReadOnlySpan<char> digits = time[9..];
                 int firstDiscarded = 0;
                 bool trailingNonzero = false;
                 for (int i = 0; i < digits.Length; i++)
                 {
                     int digit = digits[i] - '0';
-                    if ((uint)digit > 9) ThrowBadFormat(s);
+                    if ((uint)digit > 9) ThrowBadFormat();
                     if (i < 7) fraction = fraction * 10 + digit;
                     else if (i == 7) firstDiscarded = digit;
                     else trailingNonzero |= digit != 0;
@@ -470,6 +473,6 @@ internal static class ScalarCalendar
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowBadFormat(string text) =>
-        throw new FormatException($"The string '{text}' is not a valid AllXsd value.");
+    private static void ThrowBadFormat() =>
+        throw new FormatException("The XML value is not a valid AllXsd value.");
 }

@@ -407,7 +407,7 @@ public sealed class GeneralReflectionPerformanceTests
         var charEx = Assert.Throws<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<StringKeyedDictionariesDto>(charReader));
 
-        Assert.Contains("Duplicate dictionary key 'dup'", utf8Ex.Message, StringComparison.Ordinal);
+        Assert.Contains("Duplicate dictionary key.", utf8Ex.Message, StringComparison.Ordinal);
         Assert.Equal(charEx.LineNumber, utf8Ex.LineNumber);
         Assert.Equal(charEx.LinePosition, utf8Ex.LinePosition);
         Assert.Equal(4, utf8Ex.LineNumber);

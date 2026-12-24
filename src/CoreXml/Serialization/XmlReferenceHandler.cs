@@ -152,7 +152,7 @@ internal sealed class PreserveReferenceResolver : XmlReferenceResolver
 
         _idToObject ??= new Dictionary<string, object>(StringComparer.Ordinal);
         if (!_idToObject.TryAdd(referenceId, value))
-            throw new XmlProcessingException($"Duplicate XML reference id '{referenceId}'.");
+            throw new XmlProcessingException("Duplicate XML reference id.");
     }
 
     public override string GetReference(object value, out bool alreadyExists)
@@ -177,6 +177,6 @@ internal sealed class PreserveReferenceResolver : XmlReferenceResolver
             throw new XmlProcessingException("XML reference ref attribute cannot be empty or whitespace.");
         if (_idToObject is not null && _idToObject.TryGetValue(referenceId, out object? resolved))
             return resolved;
-        throw new XmlProcessingException($"Unresolved XML reference id '{referenceId}'.");
+        throw new XmlProcessingException("Unresolved XML reference id.");
     }
 }

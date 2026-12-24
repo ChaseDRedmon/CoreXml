@@ -158,6 +158,7 @@ public static class XmlMtomSerializer
         XmlXopLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(source);
+        EnsureDtdProhibited(options);
         XmlMtomPackageReader package = XmlMtomPackageReader.Read(source, contentTypeHeader, limits);
         try
         {
@@ -187,6 +188,7 @@ public static class XmlMtomSerializer
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(context);
+        EnsureDtdProhibited(context.Options);
         var typeInfo = context.GetTypeInfo(typeof(T)) as Serialization.Metadata.XmlTypeInfo<T>
             ?? throw new InvalidOperationException($"Type '{typeof(T)}' is not registered in '{context.GetType()}'.");
         XmlMtomPackageReader package = XmlMtomPackageReader.Read(source, contentTypeHeader, limits);
@@ -218,6 +220,7 @@ public static class XmlMtomSerializer
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
+        EnsureDtdProhibited(options);
         XmlMtomPackageReader package = await XmlMtomPackageReader.ReadAsync(source, contentTypeHeader, limits, cancellationToken).ConfigureAwait(false);
         try
         {
@@ -251,6 +254,7 @@ public static class XmlMtomSerializer
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(context);
+        EnsureDtdProhibited(context.Options);
         var typeInfo = context.GetTypeInfo(typeof(T)) as Serialization.Metadata.XmlTypeInfo<T>
             ?? throw new InvalidOperationException($"Type '{typeof(T)}' is not registered in '{context.GetType()}'.");
         XmlMtomPackageReader package = await XmlMtomPackageReader.ReadAsync(source, contentTypeHeader, limits, cancellationToken).ConfigureAwait(false);
@@ -271,6 +275,12 @@ public static class XmlMtomSerializer
         }
     }
 
+    private static void EnsureDtdProhibited(XmlSerializerOptions? options)
+    {
+        if (options is not null && (options.AllowDtd || options.ExternalDtdResolver is not null))
+            ThrowHelper.ThrowNotSupportedException("DTD processing and external DTD resolvers are not supported for MTOM/XOP deserialization.");
+    }
+
     private static XmlSerializerOptions CreateWriteOptions(XmlSerializerOptions? source, XmlXopResolver resolver)
     {
         var copy = source is null ? new XmlSerializerOptions() : new XmlSerializerOptions(source);
@@ -280,6 +290,7 @@ public static class XmlMtomSerializer
 
     private static XmlSerializerOptions CreateReadOptions(XmlSerializerOptions? source, XmlXopResolver resolver)
     {
+        EnsureDtdProhibited(source);
         var copy = source is null ? new XmlSerializerOptions() : new XmlSerializerOptions(source);
         copy.XopResolver = resolver;
         return copy;
@@ -297,6 +308,7 @@ public static class XmlMtomSerializer
 
     private static XmlSerializerOptions CreateContextReadOptions(XmlSerializerContext context, XmlXopResolver resolver)
     {
+        EnsureDtdProhibited(context.Options);
         var copy = new XmlSerializerOptions(context.Options)
         {
             TypeInfoResolver = context,
