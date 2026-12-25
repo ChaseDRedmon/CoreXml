@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Unicode;
 using CoreXml.Internal;
 
 namespace CoreXml.ReliableMessaging;
@@ -348,7 +349,8 @@ public static class WsRmHeaderCodec
         byte[] rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(xml.Length));
         try
         {
-            int written = Encoding.UTF8.GetBytes(xml.AsSpan(), rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new WsRmException("Malformed WS-RM XML header: Invalid UTF-16 surrogate in XML input.", WsRmFailureKind.InvalidMessage);
             return Parse(rented.AsSpan(0, written), effective);
         }
         finally
@@ -1308,7 +1310,7 @@ public static class WsRmHeaderCodec
             {
                 throw new WsRmException("WS-RM header exceeded MaxXmlDepth.", WsRmFailureKind.LimitExceeded, ex);
             }
-            catch (XmlProcessingException ex)
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
                 throw new WsRmException($"Malformed WS-RM XML header: {ex.Message}", WsRmFailureKind.InvalidMessage, ex);
             }

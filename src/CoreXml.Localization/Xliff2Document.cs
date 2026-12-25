@@ -182,12 +182,12 @@ public sealed class Xliff2Document
         ArgumentNullException.ThrowIfNull(targetInnerXml);
 
         Xliff2Segment segment = FindSegment(unitId, segmentId);
+        byte[] innerUtf8 = LocalizationXmlHelper.EncodeStrictUtf8(targetInnerXml);
+
         if (state is not null)
         {
             _patcher.SetAttribute(segment.Element, "state", state);
         }
-
-        byte[] innerUtf8 = Encoding.UTF8.GetBytes(targetInnerXml);
 
         if (segment.Target is not null)
         {

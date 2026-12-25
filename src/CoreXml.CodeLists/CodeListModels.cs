@@ -174,11 +174,11 @@ internal sealed class Utf8OrdinalIndex
     public static readonly Utf8OrdinalIndex Empty = new([], [], []);
 
     [StructLayout(LayoutKind.Auto)]
-    private readonly struct Entry(int offset, int length, uint hash, int value, int next)
+    private readonly struct Entry(int offset, int length, int hash, int value, int next)
     {
         public readonly int Offset = offset;
         public readonly int Length = length;
-        public readonly uint Hash = hash;
+        public readonly int Hash = hash;
         public readonly int Value = value;
         public readonly int Next = next;
     }
@@ -220,8 +220,8 @@ internal sealed class Utf8OrdinalIndex
         foreach (KeyValuePair<string, int> kvp in source)
         {
             int written = kvp.Key.Length == 0 ? 0 : Encoding.UTF8.GetBytes(kvp.Key.AsSpan(), pool.AsSpan(offset));
-            uint hash = ComputeHash(pool.AsSpan(offset, written));
-            int bucket = (int)(hash & (uint)mask);
+            int hash = ComputeHash(pool.AsSpan(offset, written));
+            int bucket = hash & mask;
             entries[entryIndex] = new Entry(offset, written, hash, kvp.Value, buckets[bucket]);
             buckets[bucket] = entryIndex;
             offset += written;
@@ -242,8 +242,8 @@ internal sealed class Utf8OrdinalIndex
             return false;
         }
 
-        uint hash = ComputeHash(utf8Key);
-        int idx = buckets[(int)(hash & (uint)(buckets.Length - 1))];
+        int hash = ComputeHash(utf8Key);
+        int idx = buckets[hash & (buckets.Length - 1)];
         Entry[] entries = _entries;
         byte[] pool = _pool;
 
@@ -264,12 +264,11 @@ internal sealed class Utf8OrdinalIndex
         return false;
     }
 
-    private static uint ComputeHash(ReadOnlySpan<byte> bytes)
+    private static int ComputeHash(ReadOnlySpan<byte> utf8)
     {
-        uint hash = 2166136261u;
-        for (int i = 0; i < bytes.Length; i++)
-            hash = (hash ^ bytes[i]) * 16777619u;
-        return hash;
+        var hc = new HashCode();
+        hc.AddBytes(utf8);
+        return hc.ToHashCode() & 0x7FFFFFFF;
     }
 }
 

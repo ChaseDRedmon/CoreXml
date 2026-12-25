@@ -106,7 +106,16 @@ public static class Iso19115MetadataValidator
     public static Iso19115ValidationResult Validate(string xml, Iso19115ValidationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+        }
+
         return Validate(utf8, options);
     }
 

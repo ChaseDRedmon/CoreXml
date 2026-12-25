@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using System.Text.Unicode;
 
 namespace CoreXml.Media.Dash;
 
@@ -85,7 +86,11 @@ public static class DashMpdReader
             ns.PopScope();
             return mpd;
         }
-        catch (XmlProcessingException ex)
+        catch (DashException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
             throw new DashException("DASH_MALFORMED_XML", $"Malformed DASH MPD XML: {ex.Message}", ex);
         }
@@ -100,7 +105,8 @@ public static class DashMpdReader
         byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
         try
         {
-            int len = Encoding.UTF8.GetBytes(xml, rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new DashException("DASH_MALFORMED_XML", "Malformed DASH MPD XML: Invalid UTF-16 surrogate in XML input.");
             return Read(rented.AsSpan(0, len), opts);
         }
         finally

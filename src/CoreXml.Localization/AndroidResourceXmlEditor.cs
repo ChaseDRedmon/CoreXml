@@ -274,6 +274,7 @@ public sealed class AndroidResourceXmlEditor
         ArgumentNullException.ThrowIfNull(rawInnerXml);
 
         XmlTriviaElement elem = FindStringElement(name);
+        byte[] rawInnerUtf8 = LocalizationXmlHelper.EncodeStrictUtf8(rawInnerXml);
         _patcher.InsertElementAfter(elem, writer =>
         {
             writer.StartElement("string");
@@ -294,7 +295,7 @@ public sealed class AndroidResourceXmlEditor
                 writer.Attribute("translatable", translatable.Value ? "true" : "false");
             }
 
-            writer.WriteRawUtf8(Encoding.UTF8.GetBytes(rawInnerXml));
+            writer.WriteRawUtf8(rawInnerUtf8);
             writer.FullEndElement();
         });
         _patcher.RemoveElement(elem);

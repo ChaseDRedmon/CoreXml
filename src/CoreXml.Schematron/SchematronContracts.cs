@@ -223,7 +223,15 @@ public sealed class DictionarySchematronIncludeResolver : ISchematronIncludeReso
     {
         ArgumentException.ThrowIfNullOrEmpty(href);
         ArgumentNullException.ThrowIfNull(xml);
-        _entries[href] = Encoding.UTF8.GetBytes(xml);
+        try
+        {
+            _entries[href] = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new FormatException("Invalid UTF-16 surrogate in Schematron XML include.", ex);
+        }
+
         return this;
     }
 

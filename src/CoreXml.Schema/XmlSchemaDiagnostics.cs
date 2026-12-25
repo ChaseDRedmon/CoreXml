@@ -249,7 +249,21 @@ public sealed class DictionaryXmlSchemaResolver : IXmlSchemaResolver
     public DictionaryXmlSchemaResolver Add(string? schemaLocation, string xsdXml, string? targetNamespace = null)
     {
         ArgumentNullException.ThrowIfNull(xsdXml);
-        return Add(schemaLocation, Encoding.UTF8.GetBytes(xsdXml), targetNamespace);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xsdXml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XmlSchemaException(
+                $"Malformed XSD schema XML: {ex.Message}",
+                XmlSchemaErrorCode.XmlSyntaxError,
+                schemaLocation,
+                innerException: ex);
+        }
+
+        return Add(schemaLocation, utf8, targetNamespace);
     }
 
     /// <inheritdoc/>

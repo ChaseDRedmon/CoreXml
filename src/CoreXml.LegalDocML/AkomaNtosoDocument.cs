@@ -428,7 +428,32 @@ public sealed class AkomaNtosoDocument
     public static AkomaNtosoDocument Parse(string xml, AkomaNtosoOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Parse(Encoding.UTF8.GetBytes(xml), options);
+        AkomaNtosoOptions effective = options ?? new AkomaNtosoOptions();
+        effective.Validate();
+        if (xml.Length > effective.MaxInputBytes)
+        {
+            return new AkomaNtosoDocument(
+                null, null, null, null,
+                new Dictionary<string, DateOnly>(StringComparer.Ordinal),
+                [], [],
+                [new AkomaNtosoDiagnostic("AKN-SIZE-LIMIT", "/", string.Create(CultureInfo.InvariantCulture, $"Input exceeds MaxInputBytes ({effective.MaxInputBytes})."))]);
+        }
+
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            return new AkomaNtosoDocument(
+                null, null, null, null,
+                new Dictionary<string, DateOnly>(StringComparer.Ordinal),
+                [], [],
+                [new AkomaNtosoDiagnostic("AKN-SYNTAX", "/", ex.Message)]);
+        }
+
+        return Parse(utf8, effective);
     }
 
     /// <summary>Evaluates effective provision text for every identified provision as of <paramref name="asOfDate"/>.</summary>

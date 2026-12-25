@@ -148,7 +148,7 @@ public sealed class DtdNamedEntityTable
         }
 
         string text = builder.ToString();
-        byte[] utf8 = Encoding.UTF8.GetBytes(text);
+        byte[] utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(text);
         return new DtdNamedEntityTable(new ReadOnlyDictionary<string, string>(map), text, utf8, isAsciiOnly);
     }
 

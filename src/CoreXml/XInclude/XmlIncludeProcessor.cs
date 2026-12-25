@@ -1,8 +1,9 @@
 using System.Buffers;
 using System.Globalization;
+using System.Text;
+using System.Text.Unicode;
 using CoreXml.Dom;
 using CoreXml.Internal;
-using System.Text;
 
 namespace CoreXml.XInclude;
 
@@ -54,7 +55,8 @@ public static class XmlIncludeProcessor
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
         try
         {
-            int inputLen = Encoding.UTF8.GetBytes(xml, rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int inputLen, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new XmlProcessingException("Malformed XML in source document: Invalid UTF-16 surrogate in XML input.");
             int initialCap = (int)Math.Min(Math.Clamp(inputLen, 256, 65536), options.MaxOutputBytes);
             using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
             Process(rented.AsSpan(0, inputLen), buffer, options);
@@ -113,7 +115,8 @@ public static class XmlIncludeProcessor
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
         try
         {
-            int inputLen = Encoding.UTF8.GetBytes(xml, rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int inputLen, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new XmlProcessingException("Malformed XML in source document: Invalid UTF-16 surrogate in XML input.");
             int initialCap = (int)Math.Min(Math.Clamp(inputLen, 256, 65536), options.MaxOutputBytes);
             using var buffer = new XmlPooledBufferWriter(Math.Max(1, initialCap));
             using XmlDocument rootDoc = ParseIncludedXmlDocument(rented.AsSpan(0, inputLen), options.BaseUri, options, isRoot: true);
@@ -261,6 +264,10 @@ public static class XmlIncludeProcessor
         catch (NotSupportedException ex)
         {
             throw new XmlProcessingException($"{ex.Message} (in included document).", ex);
+        }
+        catch (FormatException ex)
+        {
+            throw new XmlProcessingException($"Invalid XML encoding declaration or BOM: {ex.Message}", ex);
         }
         catch (DecoderFallbackException ex)
         {
@@ -922,10 +929,26 @@ public static class XmlIncludeProcessor
             if (resource.HasText)
             {
                 string textContent = forXml ? XmlEncoding.RewriteXmlDeclarationEncoding(resource.Text!, "UTF-8", out _) : resource.Text!;
-                int byteLen = Encoding.UTF8.GetByteCount(textContent);
+                Encoding strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
+                int byteLen;
+                try
+                {
+                    byteLen = strictUtf8.GetByteCount(textContent);
+                }
+                catch (EncoderFallbackException ex)
+                {
+                    throw new XmlProcessingException($"Malformed XML in included document: Invalid UTF-16 surrogate: {ex.Message}", ex);
+                }
                 if (byteLen > limit)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {limit} bytes."));
-                data = Encoding.UTF8.GetBytes(textContent);
+                try
+                {
+                    data = strictUtf8.GetBytes(textContent);
+                }
+                catch (EncoderFallbackException ex)
+                {
+                    throw new XmlProcessingException($"Malformed XML in included document: Invalid UTF-16 surrogate: {ex.Message}", ex);
+                }
             }
             else if (resource.Stream is not null)
             {
@@ -951,10 +974,26 @@ public static class XmlIncludeProcessor
             if (resource.HasText)
             {
                 string textContent = forXml ? XmlEncoding.RewriteXmlDeclarationEncoding(resource.Text!, "UTF-8", out _) : resource.Text!;
-                int byteLen = Encoding.UTF8.GetByteCount(textContent);
+                Encoding strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
+                int byteLen;
+                try
+                {
+                    byteLen = strictUtf8.GetByteCount(textContent);
+                }
+                catch (EncoderFallbackException ex)
+                {
+                    throw new XmlProcessingException($"Malformed XML in included document: Invalid UTF-16 surrogate: {ex.Message}", ex);
+                }
                 if (byteLen > limit)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {limit} bytes."));
-                data = Encoding.UTF8.GetBytes(textContent);
+                try
+                {
+                    data = strictUtf8.GetBytes(textContent);
+                }
+                catch (EncoderFallbackException ex)
+                {
+                    throw new XmlProcessingException($"Malformed XML in included document: Invalid UTF-16 surrogate: {ex.Message}", ex);
+                }
             }
             else if (resource.Stream is not null)
             {
@@ -978,7 +1017,15 @@ public static class XmlIncludeProcessor
             {
                 long remaining = _options.MaxTotalInputBytes - _totalInputBytes;
                 long limit = Math.Min(_options.MaxResourceBytes, remaining);
-                int byteLen = Encoding.UTF8.GetByteCount(resource.Text!);
+                int byteLen;
+                try
+                {
+                    byteLen = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetByteCount(resource.Text!);
+                }
+                catch (EncoderFallbackException ex)
+                {
+                    throw new XmlProcessingException("Included text contains an unpaired UTF-16 surrogate.", ex);
+                }
                 if (byteLen > limit)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {limit} bytes."));
                 _totalInputBytes += byteLen;
@@ -1004,7 +1051,15 @@ public static class XmlIncludeProcessor
             {
                 long remaining = _options.MaxTotalInputBytes - _totalInputBytes;
                 long limit = Math.Min(_options.MaxResourceBytes, remaining);
-                int byteLen = Encoding.UTF8.GetByteCount(resource.Text!);
+                int byteLen;
+                try
+                {
+                    byteLen = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetByteCount(resource.Text!);
+                }
+                catch (EncoderFallbackException ex)
+                {
+                    throw new XmlProcessingException("Included text contains an unpaired UTF-16 surrogate.", ex);
+                }
                 if (byteLen > limit)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {limit} bytes."));
                 _totalInputBytes += byteLen;

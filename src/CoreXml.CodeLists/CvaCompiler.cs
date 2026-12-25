@@ -2,10 +2,11 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Unicode;
 using CoreXml.Dom;
 using CoreXml.XPath;
 using CoreXml.XPath2;
-using System.Text;
 
 namespace CoreXml.CodeLists;
 
@@ -133,7 +134,9 @@ public static class CvaCompiler
         byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
         try
         {
-            int written = Encoding.UTF8.GetBytes(cvaXml.AsSpan(), rented);
+            if (Utf8.FromUtf16(cvaXml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new CodeListsException("Malformed CVA XML document: Invalid UTF-16 surrogate in XML input.", CodeListsFailureKind.SyntaxError);
+
             return Compile(rented.AsSpan(0, written), codeListResolver, opts);
         }
         finally
@@ -893,7 +896,7 @@ public static class CvaCompiler
             {
                 throw new CodeListsException("CVA document exceeded MaxDepth.", CodeListsFailureKind.LimitExceeded, ex);
             }
-            catch (XmlProcessingException ex)
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
                 throw new CodeListsException($"Malformed CVA XML document: {ex.Message}", CodeListsFailureKind.SyntaxError, ex);
             }
@@ -1102,7 +1105,7 @@ public sealed class CvaValidator
         {
             throw new CodeListsException("DTD declarations are prohibited in CVA-validated XML instances.", CodeListsFailureKind.DtdProhibited, ex);
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
             throw new CodeListsException($"Malformed XML document for CVA validation: {ex.Message}", CodeListsFailureKind.SyntaxError, ex);
         }
@@ -1118,7 +1121,7 @@ public sealed class CvaValidator
         {
             throw new CodeListsException("DTD declarations are prohibited in CVA-validated XML instances.", CodeListsFailureKind.DtdProhibited, ex);
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
             throw new CodeListsException($"Malformed XML document for CVA validation: {ex.Message}", CodeListsFailureKind.SyntaxError, ex);
         }

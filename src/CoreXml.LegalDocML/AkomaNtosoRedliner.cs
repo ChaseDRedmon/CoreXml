@@ -120,7 +120,17 @@ public static class AkomaNtosoRedliner
         AkomaNtosoOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        byte[] result = ApplyAmendments(Encoding.UTF8.GetBytes(xml), edits, options);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new FormatException("Input contains invalid UTF-16 surrogate sequences.", ex);
+        }
+
+        byte[] result = ApplyAmendments(utf8, edits, options);
         return Encoding.UTF8.GetString(result);
     }
 

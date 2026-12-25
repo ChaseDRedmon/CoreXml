@@ -26,7 +26,17 @@ public static class InlineXbrlExtractor
     public static XbrlInstance Extract(string xhtml, XbrlLimits? limits = null, bool requireLanguageOnNonNumeric = true)
     {
         ArgumentNullException.ThrowIfNull(xhtml);
-        return Extract(Encoding.UTF8.GetBytes(xhtml), limits, requireLanguageOnNonNumeric);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xhtml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", $"Failed to parse XML 'ixbrl-document': {ex.Message}", ex);
+        }
+
+        return Extract(utf8, limits, requireLanguageOnNonNumeric);
     }
 
     /// <summary>Extracts an <see cref="XbrlInstance"/> from a parsed <see cref="XmlDocument"/>.</summary>

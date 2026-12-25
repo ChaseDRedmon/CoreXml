@@ -50,7 +50,21 @@ public sealed class XmlSchemaSet
     public XmlSchemaSet Add(string? targetNamespace, string xsdXml, string? schemaLocation = null)
     {
         ArgumentNullException.ThrowIfNull(xsdXml);
-        _schemas.Add((targetNamespace, Encoding.UTF8.GetBytes(xsdXml), schemaLocation));
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xsdXml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XmlSchemaException(
+                $"Malformed XSD schema XML: {ex.Message}",
+                XmlSchemaErrorCode.XmlSyntaxError,
+                schemaLocation,
+                innerException: ex);
+        }
+
+        _schemas.Add((targetNamespace, utf8, schemaLocation));
         return this;
     }
 

@@ -1921,19 +1921,17 @@ public sealed class XmlDocument : IDisposable
         if (chars.IsEmpty) return utf8.IsEmpty;
         if (utf8.Length == chars.Length)
             return Ascii.Equals(utf8, chars);
-        if (utf8.Length < chars.Length)
+        if (utf8.Length < chars.Length || (long)utf8.Length > (long)chars.Length * 3)
             return false;
-
-        int byteCount = Encoding.UTF8.GetByteCount(chars);
-        if (byteCount != utf8.Length) return false;
 
         byte[]? rented = null;
         StackBuffer256<byte> bufStorage = default;
-        Span<byte> buf = byteCount <= 256 ? bufStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(byteCount));
+        Span<byte> buf = utf8.Length <= 256 ? bufStorage.AsSpan(utf8.Length) : (rented = ArrayPool<byte>.Shared.Rent(utf8.Length)).AsSpan(0, utf8.Length);
         try
         {
-            int written = Encoding.UTF8.GetBytes(chars, buf);
-            return buf[..written].SequenceEqual(utf8);
+            if (System.Text.Unicode.Utf8.FromUtf16(chars, buf, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+                return false;
+            return written == utf8.Length && buf[..written].SequenceEqual(utf8);
         }
         finally
         {

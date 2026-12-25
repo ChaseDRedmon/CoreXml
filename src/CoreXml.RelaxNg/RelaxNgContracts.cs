@@ -117,7 +117,19 @@ public sealed class DictionaryRelaxNgResourceResolver : IRelaxNgResourceResolver
     {
         ArgumentException.ThrowIfNullOrEmpty(href);
         ArgumentNullException.ThrowIfNull(content);
-        _entries[href] = Encoding.UTF8.GetBytes(content);
+        try
+        {
+            _entries[href] = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(content);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new RelaxNgException(
+                $"Invalid UTF-16 surrogate in RELAX NG resource '{href}': {ex.Message}",
+                RelaxNgErrorCode.XmlSyntaxError,
+                href,
+                innerException: ex);
+        }
+
         return this;
     }
 
@@ -443,7 +455,22 @@ public sealed class RelaxNgSchema
     public static RelaxNgSchema Compile(string schema, RelaxNgSyntax syntax = RelaxNgSyntax.Auto, RelaxNgCompilationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        return Compile(Encoding.UTF8.GetBytes(schema).AsSpan(), syntax, options);
+        RelaxNgCompilationOptions opts = options is null ? new RelaxNgCompilationOptions() : options.ValidateAndClone();
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(schema);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new RelaxNgException(
+                $"Invalid UTF-16 surrogate in RELAX NG schema: {ex.Message}",
+                syntax == RelaxNgSyntax.Compact ? RelaxNgErrorCode.CompactSyntaxError : RelaxNgErrorCode.XmlSyntaxError,
+                opts.BaseUri,
+                innerException: ex);
+        }
+
+        return new RelaxNgSchema(RelaxNgCompiler.Compile(utf8, syntax, opts));
     }
 
     /// <summary>Compiles a UTF-8 RELAX NG schema span using automatic or explicit syntax selection.</summary>
@@ -457,7 +484,7 @@ public sealed class RelaxNgSchema
     public static RelaxNgSchema CompileXml(string schemaXml, RelaxNgCompilationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schemaXml);
-        return Compile(Encoding.UTF8.GetBytes(schemaXml).AsSpan(), RelaxNgSyntax.Xml, options);
+        return Compile(schemaXml, RelaxNgSyntax.Xml, options);
     }
 
     /// <summary>Compiles a UTF-8 RELAX NG XML syntax (<c>.rng</c>) schema span.</summary>
@@ -468,7 +495,7 @@ public sealed class RelaxNgSchema
     public static RelaxNgSchema CompileCompact(string schemaCompact, RelaxNgCompilationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schemaCompact);
-        return Compile(Encoding.UTF8.GetBytes(schemaCompact).AsSpan(), RelaxNgSyntax.Compact, options);
+        return Compile(schemaCompact, RelaxNgSyntax.Compact, options);
     }
 
     /// <summary>Compiles a UTF-8 RELAX NG Compact syntax (<c>.rnc</c>) schema span.</summary>
@@ -493,7 +520,58 @@ public sealed class RelaxNgSchema
     public RelaxNgValidationResult Validate(string xml, RelaxNgValidationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml).AsMemory(), options);
+        RelaxNgValidationOptions opts = options is null ? DefaultValidationOptions : options.ValidateAndClone();
+        if (xml.Length > opts.MaxDocumentBytes)
+        {
+            return new RelaxNgValidationResult([
+                new RelaxNgDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.LimitExceeded,
+                    string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({opts.MaxDocumentBytes})."),
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    rule: "stx-limit-max-document-bytes"),
+            ], truncated: true);
+        }
+
+        if (opts.CancellationToken.IsCancellationRequested)
+        {
+            return new RelaxNgValidationResult([
+                new RelaxNgDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.Cancelled,
+                    "RELAX NG validation was cancelled.",
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    rule: "rng-cancelled"),
+            ], truncated: true);
+        }
+
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException)
+        {
+            return new RelaxNgValidationResult([
+                new RelaxNgDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.XmlSyntaxError,
+                    "Invalid UTF-16 surrogate in XML input.",
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    rule: "xml-well-formed"),
+            ], truncated: true);
+        }
+
+        return RelaxNgStreamingRunner.ValidateSpan(_grammar, utf8, opts);
     }
 
     /// <summary>Streams and validates a UTF-8 XML <see cref="Stream"/> without closing it.</summary>

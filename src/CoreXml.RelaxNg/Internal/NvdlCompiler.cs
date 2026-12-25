@@ -354,7 +354,18 @@ internal static class NvdlCompiler
             }
             else
             {
-                schemaBytes = Encoding.UTF8.GetBytes(inlineSchema.Value.GetInnerText());
+                try
+                {
+                    schemaBytes = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(inlineSchema.Value.GetInnerText());
+                }
+                catch (EncoderFallbackException ex)
+                {
+                    throw new RelaxNgException(
+                        $"Invalid UTF-16 surrogate in inline NVDL schema: {ex.Message}",
+                        RelaxNgErrorCode.XmlSyntaxError,
+                        options.BaseUri,
+                        innerException: ex);
+                }
             }
         }
         else if (!string.IsNullOrEmpty(schemaHref))

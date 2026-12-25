@@ -241,7 +241,22 @@ public sealed class NvdlSchema
     public static NvdlSchema Compile(string nvdlXml, NvdlCompilationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(nvdlXml);
-        return Compile(Encoding.UTF8.GetBytes(nvdlXml).AsSpan(), options);
+        NvdlCompilationOptions opts = options is null ? new NvdlCompilationOptions() : options.ValidateAndClone();
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(nvdlXml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new RelaxNgException(
+                $"Invalid NVDL XML schema: {ex.Message}",
+                RelaxNgErrorCode.XmlSyntaxError,
+                opts.BaseUri,
+                innerException: ex);
+        }
+
+        return new NvdlSchema(NvdlCompiler.Compile(utf8, opts));
     }
 
     /// <summary>Compiles a UTF-8 NVDL XML script span.</summary>
@@ -269,7 +284,40 @@ public sealed class NvdlSchema
     public NvdlValidationResult Validate(string xml, NvdlValidationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml).AsMemory(), options);
+        NvdlValidationOptions opts = options is null ? DefaultValidationOptions : options.ValidateAndClone();
+        if (xml.Length > opts.MaxDocumentBytes)
+        {
+            return new NvdlValidationResult([
+                new NvdlDiagnostic(
+                    RelaxNgSeverity.Error,
+                    NvdlValidatorKind.Builtin,
+                    string.Empty,
+                    "stx-limit-max-document-bytes",
+                    string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({opts.MaxDocumentBytes})."),
+                    0, 0, 0, "/"),
+            ], sectionsValidated: 0, truncated: true);
+        }
+
+        if (opts.CancellationToken.IsCancellationRequested)
+        {
+            return new NvdlValidationResult([
+                new NvdlDiagnostic(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, string.Empty, "nvdl-cancelled", "NVDL validation was cancelled.", 0, 0, 0, "/"),
+            ], sectionsValidated: 0, truncated: true);
+        }
+
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException)
+        {
+            return new NvdlValidationResult([
+                new NvdlDiagnostic(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, string.Empty, "xml-well-formed", "Invalid UTF-16 surrogate in XML input.", 0, 0, 0, "/"),
+            ], sectionsValidated: 0, truncated: true);
+        }
+
+        return NvdlEngine.ValidateSpan(_compiled, utf8, opts);
     }
 
     /// <summary>Validates a UTF-8 compound XML <see cref="Stream"/> without closing it.</summary>
