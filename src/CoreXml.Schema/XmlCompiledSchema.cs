@@ -54,6 +54,20 @@ public sealed class XmlCompiledSchema
         XmlSchemaValidationOptions opts = options is null ? DefaultValidationOptions : options.ValidateAndClone();
         if (xml.Length > opts.MaxDocumentBytes)
             return StreamingValidationRunner.CreateLimitExceededResult(opts.MaxDocumentBytes);
+        if (xml.Length > 0 && xml[0] == '\uFEFF')
+        {
+            return new XmlSchemaValidationResult([
+                new XmlSchemaValidationDiagnostic(
+                    XmlSchemaSeverity.Error,
+                    XmlSchemaErrorCode.XmlSyntaxError,
+                    "Leading U+FEFF (BOM) is not permitted in a string XML input.",
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    schemaRule: "xml-well-formed"),
+            ], truncated: true);
+        }
 
         byte[] utf8;
         try

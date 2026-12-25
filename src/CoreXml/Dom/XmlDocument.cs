@@ -14,6 +14,9 @@ namespace CoreXml.Dom;
 public sealed class XmlDocument : IDisposable
 {
     private const int DefaultMaxDocumentBytes = 16 * 1024 * 1024;
+    // Bounded default preorder row cap (1 Mi rows = up to 524,288 empty elements, ~29 MiB pooled Row[])
+    // preventing dense <a/><a/>... memory amplification inside 16 MiB documents.
+    internal const int DefaultMaxRows = 1_048_576;
     private const int DisposedBit = unchecked((int)0x8000_0000);
     private const int XmlNamespaceId = 1;
     private const int XmlnsNamespaceId = 2;
@@ -102,6 +105,7 @@ public sealed class XmlDocument : IDisposable
     private Dictionary<string, int>? _namespaceIndex;
     private int _namespaceCount = 3;
     private int _count;
+    private int _maxRows = DefaultMaxRows;
     private int _rootElementIndex = -1;
     private NameCacheEntry?[]? _nameCache;
     private string _baseUri = string.Empty;
@@ -173,7 +177,7 @@ public sealed class XmlDocument : IDisposable
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         utf8Xml.CopyTo(rented);
-        return ParseOwnedBuffer(rented, utf8Xml.Length, options, baseUri, xmlIdMode);
+        return ParseOwnedBuffer(rented, utf8Xml.Length, maxDocumentBytes, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Parses one complete UTF-8 XML document from a memory buffer.</summary>
@@ -198,7 +202,7 @@ public sealed class XmlDocument : IDisposable
         int length = checked((int)utf8Xml.Length);
         byte[] rented = ArrayPool<byte>.Shared.Rent(length);
         utf8Xml.CopyTo(rented);
-        return ParseOwnedBuffer(rented, length, options, baseUri, xmlIdMode);
+        return ParseOwnedBuffer(rented, length, maxDocumentBytes, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Parses one complete XML document from a UTF-16 string.</summary>
@@ -211,6 +215,8 @@ public sealed class XmlDocument : IDisposable
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
+        if (xml.Length > 0 && xml[0] == '\uFEFF')
+            ThrowHelper.ThrowFormatException("Leading U+FEFF (BOM) is not permitted in a string XML input.");
 
         int maxPossible = Encoding.UTF8.GetMaxByteCount(xml.Length);
         int allocSize = maxPossible <= maxDocumentBytes ? maxPossible : maxDocumentBytes;
@@ -230,7 +236,7 @@ public sealed class XmlDocument : IDisposable
             ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             throw;
         }
-        return ParseOwnedBuffer(rented, written, options, baseUri, xmlIdMode);
+        return ParseOwnedBuffer(rented, written, maxDocumentBytes, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Parses one complete UTF-8 XML document from a stream without closing or disposing it.</summary>
@@ -288,7 +294,7 @@ public sealed class XmlDocument : IDisposable
             throw;
         }
 
-        return ParseOwnedBuffer(rented, total, options, baseUri, xmlIdMode);
+        return ParseOwnedBuffer(rented, total, maxDocumentBytes, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Asynchronously parses one complete UTF-8 XML document from a stream without closing or disposing it.</summary>
@@ -346,7 +352,7 @@ public sealed class XmlDocument : IDisposable
             throw;
         }
 
-        return ParseOwnedBuffer(rented, total, options, baseUri, xmlIdMode);
+        return ParseOwnedBuffer(rented, total, maxDocumentBytes, options, baseUri, xmlIdMode);
     }
 
     /// <summary>Asynchronously parses one complete UTF-8 XML document from a <see cref="PipeReader"/> without completing it.</summary>
@@ -406,21 +412,25 @@ public sealed class XmlDocument : IDisposable
             throw;
         }
 
-        return ParseOwnedBuffer(rented, total, options, baseUri, xmlIdMode);
+        return ParseOwnedBuffer(rented, total, maxDocumentBytes, options, baseUri, xmlIdMode);
     }
 
-    private static XmlDocument ParseOwnedBuffer(byte[] rented, int length, Utf8XmlReaderOptions options,
+    private static XmlDocument ParseOwnedBuffer(byte[] rented, int length, int maxDocumentBytes, Utf8XmlReaderOptions options,
         string baseUri, XmlIdProcessingMode xmlIdMode)
     {
+        int maxRows = maxDocumentBytes <= DefaultMaxDocumentBytes
+            ? DefaultMaxRows
+            : (int)Math.Min(int.MaxValue / 28, Math.Max((long)DefaultMaxRows, (long)maxDocumentBytes / 16));
         var document = new XmlDocument
         {
             _data = rented,
             _baseUri = baseUri,
             _edition = options.Edition,
+            _maxRows = maxRows,
         };
         try
         {
-            int initialRows = Math.Max(16, length / 12);
+            int initialRows = Math.Min(maxRows, Math.Max(16, length / 12));
             document._rows = ArrayPool<Row>.Shared.Rent(initialRows);
             document.Index(rented.AsSpan(0, length), options with { DeclarationMode = ByteDeclarationMode.Utf8Document });
             if (xmlIdMode != XmlIdProcessingMode.None)
@@ -789,8 +799,10 @@ public sealed class XmlDocument : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddRow(in Row row)
     {
-        Row[] rows = _rows!;
         int count = _count;
+        if (count >= _maxRows)
+            ThrowHelper.ThrowXmlProcessingException("XML document exceeds the maximum node count limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+        Row[] rows = _rows!;
         if ((uint)count >= (uint)rows.Length)
             rows = GrowRows(rows, count);
         rows[count] = row;
@@ -800,7 +812,8 @@ public sealed class XmlDocument : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Row[] GrowRows(Row[] current, int count)
     {
-        Row[] next = ArrayPool<Row>.Shared.Rent(checked(count * 2));
+        int nextCap = Math.Min(_maxRows, checked(count * 2));
+        Row[] next = ArrayPool<Row>.Shared.Rent(nextCap);
         current.AsSpan(0, count).CopyTo(next);
         ArrayPool<Row>.Shared.Return(current, clearArray: true);
         _rows = next;

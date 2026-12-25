@@ -72,6 +72,13 @@ internal static class XsdSchemaParser
             try
             {
                 HasCurrent = Reader.Read();
+                if (HasCurrent && Reader.TokenType == XmlTokenType.XmlDeclaration && IsXml11DeclarationData(Reader.ValueSpan))
+                {
+                    throw new XmlSchemaException(
+                        "Malformed XSD schema XML: XML 1.1 declarations are not supported for XSD 1.0 schemas.",
+                        XmlSchemaErrorCode.XmlSyntaxError,
+                        Location);
+                }
                 return HasCurrent;
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
@@ -79,6 +86,26 @@ internal static class XsdSchemaParser
                 throw new XmlSchemaException($"Malformed XSD schema XML: {ex.Message}", XmlSchemaErrorCode.XmlSyntaxError, Location, innerException: ex);
             }
         }
+    }
+
+    private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
+    {
+        if (!data.StartsWith("version"u8))
+            return false;
+        int i = 7;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i >= data.Length || data[i] != (byte)'=')
+            return false;
+        i++;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i + 4 >= data.Length)
+            return false;
+        byte q = data[i];
+        if (q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return data[i + 1] == (byte)'1' && data[i + 2] == (byte)'.' && data[i + 3] == (byte)'1' && data[i + 4] == q;
     }
 
     internal static XsdSchemaDocumentAst Parse(ReadOnlySpan<byte> utf8Schema, string? schemaLocation)

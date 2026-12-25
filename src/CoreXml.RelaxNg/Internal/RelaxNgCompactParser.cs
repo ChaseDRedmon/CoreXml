@@ -115,8 +115,6 @@ internal static class RelaxNgCompactParser
 
         internal Lexer(string src, string? baseUri)
         {
-            if (src.Length > 0 && src[0] == '\uFEFF')
-                _pos = 1;
             _src = src;
             _baseUri = baseUri;
         }

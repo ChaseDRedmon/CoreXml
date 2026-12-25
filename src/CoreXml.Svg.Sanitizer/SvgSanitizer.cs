@@ -147,6 +147,13 @@ public sealed class SvgSanitizer
                 "Input SVG exceeds configured MaxInputBytes.");
         }
 
+        if (svg.Length > 0 && svg[0] == '\uFEFF')
+        {
+            throw new SvgSanitizationException(
+                SvgSanitizationFailureKind.MalformedXml,
+                "Leading U+FEFF (BOM) is not permitted in a string SVG input.");
+        }
+
         byte[]? rented = null;
         StackBuffer1024<byte> inputBufStorage = default;
         Span<byte> inputBuf = maxBytes <= 1024
@@ -279,6 +286,12 @@ public sealed class SvgSanitizer
                 switch (reader.TokenType)
                 {
                     case XmlTokenType.XmlDeclaration:
+                        if (IsXml11DeclarationData(reader.ValueSpan))
+                        {
+                            throw new SvgSanitizationException(
+                                SvgSanitizationFailureKind.MalformedXml,
+                                "XML 1.1 declarations are not supported; input must be XML 1.0.");
+                        }
                         findings.Record(SvgSanitizationFindingKind.XmlDeclarationStripped, "xml", "Normalized to UTF-8 without XML declaration.");
                         break;
 
@@ -989,6 +1002,26 @@ public sealed class SvgSanitizer
 
     private static string GetXmlQualifiedNameString(ReadOnlySpan<byte> localUtf8) =>
         localUtf8.SequenceEqual("lang"u8) ? "xml:lang" : "xml:space";
+
+    private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
+    {
+        if (!data.StartsWith("version"u8))
+            return false;
+        int i = 7;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i >= data.Length || data[i] != (byte)'=')
+            return false;
+        i++;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i + 4 >= data.Length)
+            return false;
+        byte q = data[i];
+        if (q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return data[i + 1] == (byte)'1' && data[i + 2] == (byte)'.' && data[i + 3] == (byte)'1' && data[i + 4] == q;
+    }
 
     private static void ValidateEncodingAndBom(ReadOnlySpan<byte> utf8Svg)
     {

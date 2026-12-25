@@ -242,6 +242,13 @@ public sealed class NvdlSchema
     {
         ArgumentNullException.ThrowIfNull(nvdlXml);
         NvdlCompilationOptions opts = options is null ? new NvdlCompilationOptions() : options.ValidateAndClone();
+        if (nvdlXml.Length > 0 && nvdlXml[0] == '\uFEFF')
+        {
+            throw new RelaxNgException(
+                "Invalid NVDL XML schema: Leading U+FEFF (BOM) is not permitted in a string XML input.",
+                RelaxNgErrorCode.XmlSyntaxError,
+                opts.BaseUri);
+        }
         byte[] utf8;
         try
         {
@@ -302,6 +309,13 @@ public sealed class NvdlSchema
         {
             return new NvdlValidationResult([
                 new NvdlDiagnostic(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, string.Empty, "nvdl-cancelled", "NVDL validation was cancelled.", 0, 0, 0, "/"),
+            ], sectionsValidated: 0, truncated: true);
+        }
+
+        if (xml.Length > 0 && xml[0] == '\uFEFF')
+        {
+            return new NvdlValidationResult([
+                new NvdlDiagnostic(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, string.Empty, "xml-well-formed", "Leading U+FEFF (BOM) is not permitted in a string XML input.", 0, 0, 0, "/"),
             ], sectionsValidated: 0, truncated: true);
         }
 

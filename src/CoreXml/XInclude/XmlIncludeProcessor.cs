@@ -51,6 +51,8 @@ public static class XmlIncludeProcessor
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
         ThrowIfRootExceedsTotalInputBytes(xml.Length, options);
+        if (xml.Length > 0 && xml[0] == '\uFEFF')
+            throw new XmlProcessingException("Malformed XML in source document: Leading U+FEFF (BOM) is not permitted in a string XML input.");
         int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
         try
@@ -110,6 +112,8 @@ public static class XmlIncludeProcessor
         options.Validate();
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfRootExceedsTotalInputBytes(xml.Length, options);
+        if (xml.Length > 0 && xml[0] == '\uFEFF')
+            throw new XmlProcessingException("Malformed XML in source document: Leading U+FEFF (BOM) is not permitted in a string XML input.");
 
         int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, maxBytes));
@@ -928,6 +932,8 @@ public static class XmlIncludeProcessor
             byte[] data;
             if (resource.HasText)
             {
+                if (forXml && resource.Text!.Length > 0 && resource.Text![0] == '\uFEFF')
+                    throw new XmlProcessingException("Malformed XML in included document: Leading U+FEFF (BOM) is not permitted in a string XML input.");
                 string textContent = forXml ? XmlEncoding.RewriteXmlDeclarationEncoding(resource.Text!, "UTF-8", out _) : resource.Text!;
                 Encoding strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
                 int byteLen;
@@ -973,6 +979,8 @@ public static class XmlIncludeProcessor
             byte[] data;
             if (resource.HasText)
             {
+                if (forXml && resource.Text!.Length > 0 && resource.Text![0] == '\uFEFF')
+                    throw new XmlProcessingException("Malformed XML in included document: Leading U+FEFF (BOM) is not permitted in a string XML input.");
                 string textContent = forXml ? XmlEncoding.RewriteXmlDeclarationEncoding(resource.Text!, "UTF-8", out _) : resource.Text!;
                 Encoding strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
                 int byteLen;
