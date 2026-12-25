@@ -267,7 +267,7 @@ internal sealed class CoreAssemblyCache
         return fullName is not null && MatchesReferencedType(type, fullName);
     }
 
-    public bool IsExtendedFastScalar(INamedTypeSymbol type)
+    public bool IsBaseExtendedFastScalar(INamedTypeSymbol type)
     {
         if (type.ContainingType is not null ||
             type.ContainingNamespace is not { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
@@ -282,6 +282,177 @@ internal sealed class CoreAssemblyCache
         };
         return fullName is not null && MatchesReferencedType(type, fullName);
     }
+
+    public bool IsUriType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        string.Equals(type.MetadataName, "Uri", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
+        MatchesReferencedType(type, "System.Uri");
+
+    public bool IsVersionType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        string.Equals(type.MetadataName, "Version", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
+        MatchesReferencedType(type, "System.Version");
+
+    public bool IsXmlHexBinaryType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        string.Equals(type.MetadataName, "XmlHexBinary", StringComparison.Ordinal) &&
+        SymbolEqualityComparer.Default.Equals(type, GetType("CoreXml.XmlHexBinary"));
+
+    public bool IsMemoryByteType(INamedTypeSymbol type) =>
+        type.TypeArguments is [{ SpecialType: SpecialType.System_Byte }] &&
+        string.Equals(type.OriginalDefinition.MetadataName, "Memory`1", StringComparison.Ordinal) &&
+        IsByteMemoryDefinition(type.OriginalDefinition);
+
+    public bool IsReadOnlyMemoryByteType(INamedTypeSymbol type) =>
+        type.TypeArguments is [{ SpecialType: SpecialType.System_Byte }] &&
+        string.Equals(type.OriginalDefinition.MetadataName, "ReadOnlyMemory`1", StringComparison.Ordinal) &&
+        IsByteMemoryDefinition(type.OriginalDefinition);
+
+    public bool IsNet11ExtendedNumeric(INamedTypeSymbol type)
+    {
+        if (type.ContainingType is not null ||
+            type.ContainingNamespace is not { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
+            return false;
+        string? fullName = type.MetadataName switch
+        {
+            "BFloat16" => "System.Numerics.BFloat16",
+            "Decimal32" => "System.Numerics.Decimal32",
+            "Decimal64" => "System.Numerics.Decimal64",
+            "Decimal128" => "System.Numerics.Decimal128",
+            _ => null,
+        };
+        return fullName is not null && MatchesReferencedType(type, fullName);
+    }
+
+    public bool IsVariableLengthExtendedFastScalar(INamedTypeSymbol type) =>
+        IsUriType(type) || IsXmlHexBinaryType(type) || IsMemoryByteType(type) || IsReadOnlyMemoryByteType(type);
+
+    public bool IsExtendedFastScalar(INamedTypeSymbol type)
+    {
+        if (type.SpecialType == SpecialType.System_Char)
+            return true;
+        if (IsXmlHexBinaryType(type) || IsMemoryByteType(type) || IsReadOnlyMemoryByteType(type) || IsNet11ExtendedNumeric(type))
+            return true;
+        if (type.ContainingType is not null ||
+            type.ContainingNamespace is not { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+            return false;
+        string? fullName = type.MetadataName switch
+        {
+            "DateTime" => "System.DateTime",
+            "DateTimeOffset" => "System.DateTimeOffset",
+            "TimeSpan" => "System.TimeSpan",
+            "Guid" => "System.Guid",
+            "Half" => "System.Half",
+            "Int128" => "System.Int128",
+            "UInt128" => "System.UInt128",
+            "DateOnly" => "System.DateOnly",
+            "TimeOnly" => "System.TimeOnly",
+            "Uri" => "System.Uri",
+            "Version" => "System.Version",
+            _ => null,
+        };
+        return fullName is not null && MatchesReferencedType(type, fullName);
+    }
+
+    public bool CanEmitExtendedFastWriteScalars =>
+        GetCapability("CanEmitExtendedFastWriteScalars", static asm =>
+        {
+            var buf = Get(asm).GetType("CoreXml.Internal.FastUtf8Buffer");
+            if (buf is not INamedTypeSymbol bufType) return false;
+            var writeFormats = bufType.GetMembers("WriteFormat").OfType<IMethodSymbol>()
+                .Where(m => !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1)
+                .Select(m => m.Parameters[0].Type)
+                .ToArray();
+            bool hasFormats =
+                writeFormats.Any(t => t.SpecialType == SpecialType.System_Char) &&
+                writeFormats.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "Half")) &&
+                writeFormats.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "Int128")) &&
+                writeFormats.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "UInt128")) &&
+                writeFormats.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "DateOnly")) &&
+                writeFormats.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "TimeOnly")) &&
+                writeFormats.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "Version"));
+            if (!hasFormats) return false;
+
+            bool hasBase64Memory = bufType.GetMembers("WriteBase64").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1 &&
+                m.Parameters[0].Type is INamedTypeSymbol rom &&
+                BindingCache.HasMetadataName(rom.OriginalDefinition, "System", "ReadOnlyMemory`1") &&
+                rom.TypeArguments is [{ SpecialType: SpecialType.System_Byte }]);
+            if (!hasBase64Memory) return false;
+
+            var writeHex = bufType.GetMembers("WriteHex").OfType<IMethodSymbol>()
+                .Where(m => !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1)
+                .ToArray();
+            bool hasHexSpan = writeHex.Any(m =>
+                m.Parameters[0].Type is INamedTypeSymbol span &&
+                BindingCache.HasMetadataName(span.OriginalDefinition, "System", "ReadOnlySpan`1") &&
+                span.TypeArguments is [{ SpecialType: SpecialType.System_Byte }]);
+            bool hasHexMemory = writeHex.Any(m =>
+                m.Parameters[0].Type is INamedTypeSymbol rom &&
+                BindingCache.HasMetadataName(rom.OriginalDefinition, "System", "ReadOnlyMemory`1") &&
+                rom.TypeArguments is [{ SpecialType: SpecialType.System_Byte }]);
+            if (!hasHexSpan || !hasHexMemory) return false;
+
+            return bufType.GetMembers("WriteExtendedNumeric").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 1 && m.Parameters.Length == 1);
+        });
+
+    public bool CanEmitExtendedFastReadScalars =>
+        GetCapability("CanEmitExtendedFastReadScalars", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastXmlReader") is not INamedTypeSymbol readerType) return false;
+            if (cache.GetType("CoreXml.Internal.FastScalar") is not INamedTypeSymbol scalarType) return false;
+
+            static bool HasReaderTry(INamedTypeSymbol owner, string name, int arity = 0) =>
+                owner.GetMembers(name).OfType<IMethodSymbol>().Any(m =>
+                    !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                    m.Arity == arity &&
+                    m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                    m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.Out);
+
+            static bool HasStaticScalar(INamedTypeSymbol owner, string name, int paramCount, int arity = 0) =>
+                owner.GetMembers(name).OfType<IMethodSymbol>().Any(m =>
+                    m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                    m.Arity == arity &&
+                    m.Parameters.Length == paramCount);
+
+            return HasReaderTry(readerType, "TryReadByte") &&
+                   HasReaderTry(readerType, "TryReadSByte") &&
+                   HasReaderTry(readerType, "TryReadInt16") &&
+                   HasReaderTry(readerType, "TryReadUInt16") &&
+                   HasReaderTry(readerType, "TryReadUInt32") &&
+                   HasReaderTry(readerType, "TryReadUInt64") &&
+                   HasReaderTry(readerType, "TryReadTimeSpan") &&
+                   HasReaderTry(readerType, "TryReadChar") &&
+                   HasReaderTry(readerType, "TryReadHalf") &&
+                   HasReaderTry(readerType, "TryReadInt128") &&
+                   HasReaderTry(readerType, "TryReadUInt128") &&
+                   HasReaderTry(readerType, "TryReadDateOnly") &&
+                   HasReaderTry(readerType, "TryReadTimeOnly") &&
+                   HasReaderTry(readerType, "TryReadHexBinary") &&
+                   HasReaderTry(readerType, "TryReadMemoryByte") &&
+                   HasReaderTry(readerType, "TryReadReadOnlyMemoryByte") &&
+                   HasReaderTry(readerType, "TryReadVersion") &&
+                   HasReaderTry(readerType, "TryReadExtendedNumeric", arity: 1) &&
+                   HasStaticScalar(scalarType, "ParseChar", 1) &&
+                   HasStaticScalar(scalarType, "ParseHalf", 1) &&
+                   HasStaticScalar(scalarType, "ParseInt128", 1) &&
+                   HasStaticScalar(scalarType, "ParseUInt128", 1) &&
+                   HasStaticScalar(scalarType, "ParseDateOnly", 1) &&
+                   HasStaticScalar(scalarType, "ParseTimeOnly", 1) &&
+                   HasStaticScalar(scalarType, "ParseUri", 1) &&
+                   HasStaticScalar(scalarType, "TryParseUri", 2) &&
+                   HasStaticScalar(scalarType, "ParseVersion", 1) &&
+                   HasStaticScalar(scalarType, "TryParseVersion", 2) &&
+                   HasStaticScalar(scalarType, "ParseHexBinary", 1) &&
+                   HasStaticScalar(scalarType, "ParseMemoryByte", 1) &&
+                   HasStaticScalar(scalarType, "ParseReadOnlyMemoryByte", 1) &&
+                   HasStaticScalar(scalarType, "ParseExtendedNumeric", 1, arity: 1) &&
+                   HasStaticScalar(scalarType, "TryParseExtendedNumeric", 2, arity: 1);
+        });
 
     public bool IsByteMemoryDefinition(INamedTypeSymbol originalDefinition)
     {

@@ -301,9 +301,18 @@ public sealed partial class XmlSerializerGenerator
             bool canBoundedText = CanEmitCoreReaderBoundedText(coreAssembly);
             string textArgs = canBoundedText ? "(r, __depth, 64)" : "(r)";
 
+            var textCache = CoreAssemblyCache.Get(coreAssembly);
             if (tt is IArrayTypeSymbol textArr && IsByteArray(textArr))
             {
                 b.Append(assignPrefix).Append("global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementBase64").Append(textArgs).AppendLine(assignSuffix);
+            }
+            else if (!nullableVal && tt is INamedTypeSymbol memTextNamed && textCache.IsMemoryByteType(memTextNamed))
+            {
+                b.Append(assignPrefix).Append("new global::System.Memory<byte>(global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementBase64").Append(textArgs).Append(')').AppendLine(assignSuffix);
+            }
+            else if (!nullableVal && tt is INamedTypeSymbol romTextNamed && textCache.IsReadOnlyMemoryByteType(romTextNamed))
+            {
+                b.Append(assignPrefix).Append("new global::System.ReadOnlyMemory<byte>(global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementBase64").Append(textArgs).Append(')').AppendLine(assignSuffix);
             }
             else if (tt.SpecialType == SpecialType.System_String)
             {
@@ -314,7 +323,8 @@ public sealed partial class XmlSerializerGenerator
                 if (nullableVal)
                 {
                     b.Append("string __tx = global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString").Append(textArgs).AppendLine(";");
-                    b.Append(assignPrefix).Append("__tx.Length == 0 ? null : ");
+                    b.Append("if (__tx.Length == 0) ").Append(assignPrefix).Append("null").AppendLine(assignSuffix);
+                    b.Append("else ").Append(assignPrefix);
                     EmitCoreParseScalarExpr(b, coreAssembly, tt, "__tx");
                     b.AppendLine(assignSuffix);
                 }
@@ -482,7 +492,10 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("global::CoreXml.Internal.FastScalar.ParseBoolean(").Append(textExpr).Append(')');
                 return;
             case SpecialType.System_Char:
-                b.Append("(char)global::CoreXml.Internal.FastScalar.ParseUInt16(").Append(textExpr).Append(')');
+                if (CoreAssemblyCache.Get(coreAssembly).CanEmitExtendedFastReadScalars)
+                    b.Append("global::CoreXml.Internal.FastScalar.ParseChar(").Append(textExpr).Append(')');
+                else
+                    b.Append("(char)global::CoreXml.Internal.FastScalar.ParseUInt16(").Append(textExpr).Append(')');
                 return;
             case SpecialType.System_Byte:
                 b.Append("global::CoreXml.Internal.FastScalar.ParseByte(").Append(textExpr).Append(')');
@@ -519,20 +532,65 @@ public sealed partial class XmlSerializerGenerator
                 return;
         }
 
-        if (scalarType is INamedTypeSymbol named && CoreAssemblyCache.Get(coreAssembly).IsExtendedFastScalar(named))
+        if (scalarType is INamedTypeSymbol named)
         {
-            string? methodName = named.MetadataName switch
+            var cache = CoreAssemblyCache.Get(coreAssembly);
+            if (cache.IsBaseExtendedFastScalar(named))
             {
-                "DateTime" => "ParseDateTime",
-                "DateTimeOffset" => "ParseDateTimeOffset",
-                "TimeSpan" => "ParseTimeSpan",
-                "Guid" => "ParseGuid",
-                _ => null,
-            };
-            if (methodName is not null)
+                string? methodName = named.MetadataName switch
+                {
+                    "DateTime" => "ParseDateTime",
+                    "DateTimeOffset" => "ParseDateTimeOffset",
+                    "TimeSpan" => "ParseTimeSpan",
+                    "Guid" => "ParseGuid",
+                    _ => null,
+                };
+                if (methodName is not null)
+                {
+                    b.Append("global::CoreXml.Internal.FastScalar.").Append(methodName).Append('(').Append(textExpr).Append(')');
+                    return;
+                }
+            }
+            if (cache.CanEmitExtendedFastReadScalars && cache.IsExtendedFastScalar(named))
             {
-                b.Append("global::CoreXml.Internal.FastScalar.").Append(methodName).Append('(').Append(textExpr).Append(')');
-                return;
+                if (cache.IsXmlHexBinaryType(named))
+                {
+                    b.Append("global::CoreXml.Internal.FastScalar.ParseHexBinary(").Append(textExpr).Append(')');
+                    return;
+                }
+                if (cache.IsMemoryByteType(named))
+                {
+                    b.Append("global::CoreXml.Internal.FastScalar.ParseMemoryByte(").Append(textExpr).Append(')');
+                    return;
+                }
+                if (cache.IsReadOnlyMemoryByteType(named))
+                {
+                    b.Append("global::CoreXml.Internal.FastScalar.ParseReadOnlyMemoryByte(").Append(textExpr).Append(')');
+                    return;
+                }
+                if (cache.IsNet11ExtendedNumeric(named))
+                {
+                    b.Append("global::CoreXml.Internal.FastScalar.ParseExtendedNumeric<")
+                        .Append(named.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                        .Append(">(").Append(textExpr).Append(')');
+                    return;
+                }
+                string? extMethodName = named.MetadataName switch
+                {
+                    "Half" => "ParseHalf",
+                    "Int128" => "ParseInt128",
+                    "UInt128" => "ParseUInt128",
+                    "DateOnly" => "ParseDateOnly",
+                    "TimeOnly" => "ParseTimeOnly",
+                    "Uri" => "ParseUri",
+                    "Version" => "ParseVersion",
+                    _ => null,
+                };
+                if (extMethodName is not null)
+                {
+                    b.Append("global::CoreXml.Internal.FastScalar.").Append(extMethodName).Append('(').Append(textExpr).Append(')');
+                    return;
+                }
             }
         }
 
@@ -581,7 +639,7 @@ public sealed partial class XmlSerializerGenerator
         else if (unwrapped is INamedTypeSymbol namedScalar && IsReadSupportedScalarOrEnum(coreAssembly, namedScalar))
         {
             b.Append(assignPrefix);
-            EmitCoreReadDirectScalarExpr(b, namedScalar);
+            EmitCoreReadDirectScalarExpr(b, coreAssembly, namedScalar);
             b.AppendLine(assignSuffix);
         }
         else if (unwrapped is INamedTypeSymbol namedModel && readSet.Contains(namedModel))
@@ -669,7 +727,7 @@ public sealed partial class XmlSerializerGenerator
         }
         else if (unwrapped is INamedTypeSymbol namedScalar && IsReadSupportedScalarOrEnum(coreAssembly, namedScalar))
         {
-            EmitCoreReadDirectScalarExpr(b, namedScalar);
+            EmitCoreReadDirectScalarExpr(b, coreAssembly, namedScalar);
         }
         else if (unwrapped is INamedTypeSymbol namedModel && readSet.Contains(namedModel))
         {
@@ -677,7 +735,7 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void EmitCoreReadDirectScalarExpr(StringBuilder b, INamedTypeSymbol namedScalar)
+    private static void EmitCoreReadDirectScalarExpr(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol namedScalar)
     {
         if (namedScalar.TypeKind == TypeKind.Enum)
         {
@@ -688,20 +746,28 @@ public sealed partial class XmlSerializerGenerator
         {
             case SpecialType.System_Int32:
                 b.Append("global::CoreXml.Internal.CoreXmlFastHelper.ReadElementInt32(r)");
-                break;
+                return;
             case SpecialType.System_Int64:
                 b.Append("global::CoreXml.Internal.CoreXmlFastHelper.ReadElementInt64(r)");
-                break;
+                return;
             case SpecialType.System_Boolean:
                 b.Append("global::CoreXml.Internal.CoreXmlFastHelper.ReadElementBoolean(r)");
-                break;
+                return;
             case SpecialType.System_Decimal:
                 b.Append("global::CoreXml.Internal.CoreXmlFastHelper.ReadElementDecimal(r)");
-                break;
-            default:
-                var full = namedScalar.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                b.Append('(').Append(full).Append(")global::CoreXml.Internal.CoreXmlFastHelper.ReadElementScalar(r, typeof(").Append(full).Append("))");
-                break;
+                return;
         }
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        if (cache.IsMemoryByteType(namedScalar))
+        {
+            b.Append("new global::System.Memory<byte>(global::CoreXml.Internal.CoreXmlFastHelper.ReadElementBase64(r))");
+            return;
+        }
+        if (cache.IsReadOnlyMemoryByteType(namedScalar))
+        {
+            b.Append("new global::System.ReadOnlyMemory<byte>(global::CoreXml.Internal.CoreXmlFastHelper.ReadElementBase64(r))");
+            return;
+        }
+        EmitCoreParseScalarExpr(b, coreAssembly, namedScalar, "global::CoreXml.Internal.CoreXmlFastHelper.ReadElementString(r)");
     }
 }

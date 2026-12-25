@@ -3,7 +3,9 @@ using System.Buffers.Text;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using CoreXml.Internal.Platform;
 
 namespace CoreXml.Internal;
 
@@ -67,6 +69,7 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Advance(int count) => _pos += count;
 
+    [OverloadResolutionPriority(1)]
     public void WriteBase64(ReadOnlySpan<byte> bytes)
     {
         if (bytes.IsEmpty) return;
@@ -78,14 +81,18 @@ public ref struct FastUtf8Buffer
         _pos += written;
     }
 
-    internal void WriteBase64(ReadOnlyMemory<byte> memory)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteBase64(ReadOnlyMemory<byte> memory)
     {
         if (memory.IsEmpty) return;
         WriteBase64(memory.Span);
-        GC.KeepAlive(memory);
+        if (MemoryMarshal.TryGetMemoryManager<byte, MemoryManager<byte>>(memory, out MemoryManager<byte>? manager))
+            GC.KeepAlive(manager);
     }
 
-    internal void WriteHex(ReadOnlySpan<byte> bytes)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [OverloadResolutionPriority(1)]
+    public void WriteHex(ReadOnlySpan<byte> bytes)
     {
         if (bytes.IsEmpty) return;
         int hexLen = checked(bytes.Length * 2);
@@ -95,11 +102,13 @@ public ref struct FastUtf8Buffer
         _pos += written;
     }
 
-    internal void WriteHex(ReadOnlyMemory<byte> memory)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteHex(ReadOnlyMemory<byte> memory)
     {
         if (memory.IsEmpty) return;
         WriteHex(memory.Span);
-        GC.KeepAlive(memory);
+        if (MemoryMarshal.TryGetMemoryManager<byte, MemoryManager<byte>>(memory, out MemoryManager<byte>? manager))
+            GC.KeepAlive(manager);
     }
 
     public void WriteNewLine(string newLine)
@@ -273,10 +282,12 @@ public ref struct FastUtf8Buffer
         _pos += FormatTimeSpan(dst, value);
     }
 
+    [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void WriteFormat(char value) => WriteFormat((ushort)value);
+    public void WriteFormat(char value) => WriteFormat((ushort)value);
 
-    internal void WriteFormat(Half value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(Half value)
     {
         if (Half.IsNegativeInfinity(value)) { Write("-INF"u8); return; }
         if (Half.IsPositiveInfinity(value)) { Write("INF"u8); return; }
@@ -288,7 +299,8 @@ public ref struct FastUtf8Buffer
         _pos += written;
     }
 
-    internal void WriteFormat(Int128 value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(Int128 value)
     {
         int written;
         while (!value.TryFormat(_span.Slice(_pos), out written, default, CultureInfo.InvariantCulture))
@@ -296,7 +308,8 @@ public ref struct FastUtf8Buffer
         _pos += written;
     }
 
-    internal void WriteFormat(UInt128 value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(UInt128 value)
     {
         int written;
         while (!value.TryFormat(_span.Slice(_pos), out written, default, CultureInfo.InvariantCulture))
@@ -304,7 +317,8 @@ public ref struct FastUtf8Buffer
         _pos += written;
     }
 
-    internal void WriteFormat(DateOnly value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(DateOnly value)
     {
         Span<byte> dst = GetSpan(10);
         int year = value.Year;
@@ -323,7 +337,8 @@ public ref struct FastUtf8Buffer
         _pos += 10;
     }
 
-    internal void WriteFormat(TimeOnly value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(TimeOnly value)
     {
         Span<byte> dst = GetSpan(16);
         _pos += FormatTimeOnly(dst, value);
@@ -358,12 +373,21 @@ public ref struct FastUtf8Buffer
         return 16;
     }
 
-    internal void WriteFormat(Version value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(Version value)
     {
+        ArgumentNullException.ThrowIfNull(value);
         int written;
         while (!value.TryFormat(_span.Slice(_pos), out written))
             Grow(48);
         _pos += written;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteExtendedNumeric<T>(T value) where T : struct
+    {
+        if (!NumericCompat.TryWriteUtf8(ref this, value))
+            ThrowHelper.ThrowNotSupportedException($"'{typeof(T)}' is not a supported extended numeric XML scalar.");
     }
 
     internal static int FormatDateTime(Span<byte> dst, DateTime value)

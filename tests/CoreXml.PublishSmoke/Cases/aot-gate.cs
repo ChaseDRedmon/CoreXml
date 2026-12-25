@@ -101,6 +101,7 @@ internal static partial class AotGateProgram
             Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
 
             await VerifySourceGeneratedCoreRoundTripsAsync();
+            await VerifyExtendedScalarsFastPathAsync();
             await VerifyPolymorphismAndConverterAsync();
             await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
@@ -243,6 +244,121 @@ internal static partial class AotGateProgram
             "Unreferenced enum deserialization mismatch");
 
         Console.WriteLine("  OK core sync + async PipeReader/PipeWriter round-trips");
+    }
+
+    private static async Task VerifyExtendedScalarsFastPathAsync()
+    {
+        var ctx = ExtendedScalarsGateContext.Default;
+        var sample = new GateExtendedScalars
+        {
+            AttrChar = 'Ω',
+            AttrUri = new Uri("https://aot.local/ext?a=1&b=2", UriKind.Absolute),
+            AttrVer = new Version(2, 5, 1),
+            C = '\u2603',
+            H = (Half)3.5f,
+            I128 = ((Int128)(-1) << 90) + 42,
+            U128 = ((UInt128)1 << 100) + 99,
+            D = new DateOnly(2026, 12, 25),
+            T = new TimeOnly(14, 30, 45, 123, 456),
+            U = new Uri("/rel/path?x=1&y=two", UriKind.Relative),
+            EmptyU = new Uri(string.Empty, UriKind.Relative),
+            V = new Version(10, 0, 16),
+            Hex = new XmlHexBinary(new byte[] { 0xDE, 0xAD, 0xBE, 0xEF }),
+            EmptyHex = new XmlHexBinary(Array.Empty<byte>()),
+            Mem = new Memory<byte>([1, 2, 3, 4]),
+            Rom = new ReadOnlyMemory<byte>([5, 6, 7]),
+            NullableHalf = Half.NegativeZero,
+            Halfs = [(Half)0.5f, Half.PositiveInfinity, Half.NegativeInfinity],
+            Uris = [new Uri("urn:aot:1", UriKind.Absolute), null, new Uri(string.Empty, UriKind.Relative)],
+        };
+
+        Require(ctx.TrySerialize(typeof(GateExtendedScalars), sample, out byte[]? utf8) && utf8 is not null,
+            "Extended scalars TrySerialize(byte[]) did not engage fast path");
+        var abw = new ArrayBufferWriter<byte>();
+        Require(ctx.TrySerialize(typeof(GateExtendedScalars), sample, abw) && abw.WrittenSpan.SequenceEqual(utf8!),
+            "Extended scalars TrySerialize(IBufferWriter<byte>) mismatch");
+        Require(ctx.TrySerializeToString(typeof(GateExtendedScalars), sample, out string? xmlStr) &&
+            string.Equals(xmlStr, Encoding.UTF8.GetString(utf8!), StringComparison.Ordinal),
+            "Extended scalars TrySerializeToString mismatch");
+        Require(ctx.TryDeserialize(typeof(GateExtendedScalars), utf8!, out object? backObj) && backObj is GateExtendedScalars,
+            "Extended scalars TryDeserialize(span) did not engage fast path");
+        AssertGateExtendedScalarsEqual(sample, (GateExtendedScalars)backObj!, "utf8-span");
+
+        using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(xmlStr!)))
+        {
+            cr.MoveToContent();
+            Require(ctx.TryDeserialize(typeof(GateExtendedScalars), cr, out object? coreObj) && coreObj is GateExtendedScalars,
+                "Extended scalars CoreXmlReader fast path declined");
+            AssertGateExtendedScalarsEqual(sample, (GateExtendedScalars)coreObj!, "core-reader");
+        }
+
+        var pipe = new Pipe();
+        Require(ctx.TrySerializeAsync(typeof(GateExtendedScalars), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask) && pipeTask is not null,
+            "Extended scalars PipeWriter fast path declined");
+        await pipeTask!;
+        await pipe.Writer.CompleteAsync();
+        GateExtendedScalars? pipeBack = await Serializer.DeserializeAsync<GateExtendedScalars>(pipe.Reader, ctx);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeBack is not null, "Extended scalars PipeReader returned null");
+        AssertGateExtendedScalarsEqual(sample, pipeBack!, "async-pipe");
+
+#if NET11_0_OR_GREATER
+        var numCtx = Net11FastNumericsGateContext.Default;
+        var numSample = new GateNet11FastNumerics
+        {
+            AttrBf = (BFloat16)2.5f,
+            Bf = (BFloat16)(-0.0f),
+            D32 = Decimal32.Parse("12.34", System.Globalization.CultureInfo.InvariantCulture),
+            D64 = Decimal64.PositiveInfinity,
+            D128 = Decimal128.Parse("98765432109876543210.000125", System.Globalization.CultureInfo.InvariantCulture),
+            NullableD128 = Decimal128.NegativeZero,
+            Bfs = [(BFloat16)1.5f, BFloat16.NaN, BFloat16.NegativeInfinity],
+        };
+        Require(numCtx.TrySerialize(typeof(GateNet11FastNumerics), numSample, out byte[]? numUtf8) && numUtf8 is not null,
+            "NET11 extended numerics TrySerialize(byte[]) did not engage fast path");
+        Require(numCtx.TryDeserialize(typeof(GateNet11FastNumerics), numUtf8!, out object? numBackObj) && numBackObj is GateNet11FastNumerics,
+            "NET11 extended numerics TryDeserialize(span) did not engage fast path");
+        var numBack = (GateNet11FastNumerics)numBackObj!;
+        Require(numBack.AttrBf == numSample.AttrBf && BFloat16.IsNegative(numBack.Bf) && numBack.D32 == numSample.D32 &&
+            Decimal64.IsPositiveInfinity(numBack.D64) && numBack.D128 == numSample.D128 &&
+            numBack.NullableD128.HasValue && Decimal128.IsNegative(numBack.NullableD128.Value) &&
+            numBack.Bfs is { Length: 3 } && BFloat16.IsNaN(numBack.Bfs[1]) && BFloat16.IsNegativeInfinity(numBack.Bfs[2]),
+            "NET11 extended numerics UTF-8 fast round-trip mismatch");
+
+        using (CoreXmlReader cr = numCtx.Options.CreateReader(new StringReader(Encoding.UTF8.GetString(numUtf8!))))
+        {
+            cr.MoveToContent();
+            Require(numCtx.TryDeserialize(typeof(GateNet11FastNumerics), cr, out object? nCoreObj) && nCoreObj is GateNet11FastNumerics nCore &&
+                nCore.D128 == numSample.D128 && Decimal64.IsPositiveInfinity(nCore.D64),
+                "NET11 extended numerics CoreXmlReader round-trip mismatch");
+        }
+
+        var nPipe = new Pipe();
+        Require(numCtx.TrySerializeAsync(typeof(GateNet11FastNumerics), numSample, nPipe.Writer, CancellationToken.None, out Task? nPipeTask) && nPipeTask is not null,
+            "NET11 extended numerics PipeWriter fast path declined");
+        await nPipeTask!;
+        await nPipe.Writer.CompleteAsync();
+        GateNet11FastNumerics? nPipeBack = await Serializer.DeserializeAsync<GateNet11FastNumerics>(nPipe.Reader, numCtx);
+        await nPipe.Reader.CompleteAsync();
+        Require(nPipeBack is not null && nPipeBack.D128 == numSample.D128 && BFloat16.IsNegative(nPipeBack.Bf),
+            "NET11 extended numerics async pipe round-trip mismatch");
+#endif
+
+        Console.WriteLine("  OK extended scalars direct UTF-8 fast path");
+    }
+
+    private static void AssertGateExtendedScalarsEqual(GateExtendedScalars expected, GateExtendedScalars actual, string stage)
+    {
+        Require(actual.AttrChar == expected.AttrChar && actual.AttrUri == expected.AttrUri && actual.AttrVer == expected.AttrVer,
+            $"{stage}: attribute mismatch");
+        Require(actual.C == expected.C && actual.H == expected.H && actual.I128 == expected.I128 && actual.U128 == expected.U128 &&
+            actual.D == expected.D && actual.T == expected.T && actual.U == expected.U && actual.EmptyU == expected.EmptyU &&
+            actual.V == expected.V && actual.Hex.Equals(expected.Hex) && actual.EmptyHex.Bytes.IsEmpty &&
+            actual.Mem.Span.SequenceEqual(expected.Mem.Span) && actual.Rom.Span.SequenceEqual(expected.Rom.Span) &&
+            actual.NullableHalf.HasValue && Half.IsNegative(actual.NullableHalf.Value) &&
+            actual.Halfs is { Length: 3 } && Half.IsPositiveInfinity(actual.Halfs[1]) && Half.IsNegativeInfinity(actual.Halfs[2]) &&
+            actual.Uris is { Length: 3 } && actual.Uris[0] == expected.Uris![0] && actual.Uris[1] is null && actual.Uris[2] == expected.Uris[2],
+            $"{stage}: extended scalar value mismatch");
     }
 
     private static async Task VerifyPolymorphismAndConverterAsync()
@@ -1640,4 +1756,44 @@ public sealed class GateP7FNet11Numeric
 
 [XmlSerializable(typeof(GateP7FNet11Numeric))]
 public partial class P7FNet11GateContext : XmlSerializerContext;
+
+public sealed class GateNet11FastNumerics
+{
+    [XmlAttribute("bf")] public BFloat16 AttrBf { get; set; }
+    public BFloat16 Bf { get; set; }
+    public Decimal32 D32 { get; set; }
+    public Decimal64 D64 { get; set; }
+    public Decimal128 D128 { get; set; }
+    public Decimal128? NullableD128 { get; set; }
+    public BFloat16[]? Bfs { get; set; }
+}
+
+[XmlSerializable(typeof(GateNet11FastNumerics))]
+public partial class Net11FastNumericsGateContext : XmlSerializerContext;
 #endif
+
+public sealed class GateExtendedScalars
+{
+    [XmlAttribute("ch")] public char AttrChar { get; set; }
+    [XmlAttribute("u")] public Uri? AttrUri { get; set; }
+    [XmlAttribute("v")] public Version? AttrVer { get; set; }
+    public char C { get; set; }
+    public Half H { get; set; }
+    public Int128 I128 { get; set; }
+    public UInt128 U128 { get; set; }
+    public DateOnly D { get; set; }
+    public TimeOnly T { get; set; }
+    public Uri? U { get; set; }
+    public Uri? EmptyU { get; set; }
+    public Version? V { get; set; }
+    public XmlHexBinary Hex { get; set; }
+    public XmlHexBinary EmptyHex { get; set; }
+    public Memory<byte> Mem { get; set; }
+    public ReadOnlyMemory<byte> Rom { get; set; }
+    public Half? NullableHalf { get; set; }
+    public Half[]? Halfs { get; set; }
+    public Uri?[]? Uris { get; set; }
+}
+
+[XmlSerializable(typeof(GateExtendedScalars))]
+public partial class ExtendedScalarsGateContext : XmlSerializerContext;
