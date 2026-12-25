@@ -128,7 +128,7 @@ internal static class As4ReceiptSignatureHelper
             sigBytes = SignBytes(canonicalSignedInfo, sigAlg, credentials, profile, customProvider);
         }
         byte[] sigXml = BuildSignatureElementUtf8(signedInfoUtf8, sigBytes, credentials.Certificate, limits);
-        return SpliceIntoSecurity(soapEnvelopeUtf8, sigXml);
+        return As4MessageProtector.SpliceIntoWsseSecurity(soapEnvelopeUtf8, sigXml, limits);
     }
 
     internal static (
@@ -482,7 +482,7 @@ internal static class As4ReceiptSignatureHelper
 
     private static byte[] BuildSignatureElementUtf8(byte[] signedInfoUtf8, byte[] sigBytes, X509Certificate2? cert, As4Limits limits)
     {
-        var tailBuf = new ArrayBufferWriter<byte>(1024);
+        var buffer = new ArrayBufferWriter<byte>(1024 + signedInfoUtf8.Length);
         var opts = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -491,10 +491,11 @@ internal static class As4ReceiptSignatureHelper
             MaxNameLength = 256,
             MaxDocumentBytes = limits.MaxEnvelopeBytes,
         };
-        using (var w = new Utf8XmlWriter(tailBuf, opts))
+        using (var w = new Utf8XmlWriter(buffer, opts))
         {
             w.StartElement("ds:Signature");
             w.Attribute("xmlns:ds", As4Namespaces.XmlDsig);
+            w.WriteRawUtf8(signedInfoUtf8);
             w.StartElement("ds:SignatureValue");
             w.Text(Convert.ToBase64String(sigBytes));
             w.EndElement();
@@ -511,28 +512,7 @@ internal static class As4ReceiptSignatureHelper
             w.EndElement();
             w.Complete();
         }
-
-        ReadOnlySpan<byte> tailSpan = tailBuf.WrittenSpan;
-        int insertAt = tailSpan.IndexOf("<ds:SignatureValue>"u8);
-        byte[] result = new byte[tailSpan.Length + signedInfoUtf8.Length];
-        tailSpan[..insertAt].CopyTo(result);
-        signedInfoUtf8.CopyTo(result.AsSpan(insertAt));
-        tailSpan[insertAt..].CopyTo(result.AsSpan(insertAt + signedInfoUtf8.Length));
-        return result;
-    }
-
-    private static byte[] SpliceIntoSecurity(byte[] envelope, byte[] signatureXml)
-    {
-        ReadOnlySpan<byte> span = envelope;
-        int closeIdx = span.IndexOf("</wsse:Security>"u8);
-        if (closeIdx < 0)
-            throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_SECURITY_HEADER_MISSING");
-
-        byte[] result = new byte[envelope.Length + signatureXml.Length];
-        span[..closeIdx].CopyTo(result);
-        signatureXml.CopyTo(result.AsSpan(closeIdx));
-        span[closeIdx..].CopyTo(result.AsSpan(closeIdx + signatureXml.Length));
-        return result;
+        return buffer.WrittenSpan.ToArray();
     }
 
     private static byte[] SignBytes(

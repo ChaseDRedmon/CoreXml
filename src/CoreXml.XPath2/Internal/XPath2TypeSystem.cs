@@ -46,7 +46,7 @@ internal static class XPath2TypeSystem
 
     internal static XdmItem CastAtomic(XdmItem source, XPath2AtomicTarget target, XPath2ExecutionState state)
     {
-        XdmItem atom = source.Atomize();
+        XdmItem atom = source.Atomize(state);
         XdmAtomicType srcType = atom.AtomicType!.Value;
 
         switch (target)
@@ -54,22 +54,62 @@ internal static class XPath2TypeSystem
             case XPath2AtomicTarget.AnyAtomicType:
                 return atom;
             case XPath2AtomicTarget.UntypedAtomic:
-                return XdmItem.FromUntypedAtomic(atom.StringValue);
+            {
+                if (srcType == XdmAtomicType.UntypedAtomic)
+                    return atom;
+                string s = atom.StringValue;
+                if (!source.IsNode)
+                    state.CheckAndChargeString(s.Length);
+                return XdmItem.FromUntypedAtomic(s);
+            }
             case XPath2AtomicTarget.String:
-                return XdmItem.FromString(atom.StringValue);
+            {
+                if (srcType == XdmAtomicType.String)
+                    return atom;
+                string s = atom.StringValue;
+                if (!source.IsNode)
+                    state.CheckAndChargeString(s.Length);
+                return XdmItem.FromString(s);
+            }
             case XPath2AtomicTarget.NormalizedString:
-                return XdmItem.FromString(XmlWhitespace.Replace(atom.StringValue));
+            {
+                string raw = atom.StringValue;
+                state.EnsureStringLengthOnly(raw.Length);
+                string replaced = XmlWhitespace.Replace(raw);
+                if (!source.IsNode || !ReferenceEquals(replaced, raw))
+                    state.CheckAndChargeString(replaced.Length);
+                return XdmItem.FromString(replaced);
+            }
             case XPath2AtomicTarget.Token:
-                return XdmItem.FromString(XmlWhitespace.Collapse(atom.StringValue));
+            {
+                string raw = atom.StringValue;
+                state.EnsureStringLengthOnly(raw.Length);
+                string collapsed = XmlWhitespace.Collapse(raw);
+                if (!source.IsNode || !ReferenceEquals(collapsed, raw))
+                    state.CheckAndChargeString(collapsed.Length);
+                return XdmItem.FromString(collapsed);
+            }
             case XPath2AtomicTarget.NCName:
             {
-                string collapsed = XmlWhitespace.Collapse(atom.StringValue);
+                string raw = atom.StringValue;
+                state.EnsureStringLengthOnly(raw.Length);
+                string collapsed = XmlWhitespace.Collapse(raw);
+                if (!source.IsNode || !ReferenceEquals(collapsed, raw))
+                    state.CheckAndChargeString(collapsed.Length);
                 if (!XmlName.IsValidNCName(collapsed))
                     throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Value '{collapsed}' is not a valid xs:NCName.");
                 return XdmItem.FromString(collapsed);
             }
             case XPath2AtomicTarget.AnyUri:
-                return XdmItem.FromAnyUri(XmlWhitespace.Trim(atom.StringValue).ToString());
+            {
+                string raw = atom.StringValue;
+                ReadOnlySpan<char> trimmedSpan = XmlWhitespace.Trim(raw);
+                state.EnsureStringLengthOnly(trimmedSpan.Length);
+                string trimmed = trimmedSpan.Length == raw.Length ? raw : trimmedSpan.ToString();
+                if (!source.IsNode || !ReferenceEquals(trimmed, raw))
+                    state.CheckAndChargeString(trimmed.Length);
+                return XdmItem.FromAnyUri(trimmed);
+            }
             case XPath2AtomicTarget.Boolean:
                 return XdmItem.FromBoolean(CastToBoolean(atom, srcType));
             case XPath2AtomicTarget.Decimal:
@@ -363,15 +403,15 @@ internal static class XPath2TypeSystem
         return false;
     }
 
-    internal static XdmSequence EvaluateArithmetic(XPath2BinaryOp op, XdmSequence leftSeq, XdmSequence rightSeq, TimeSpan implicitTimezone)
+    internal static XdmSequence EvaluateArithmetic(XPath2BinaryOp op, XdmSequence leftSeq, XdmSequence rightSeq, TimeSpan implicitTimezone, XPath2ExecutionState? state = null)
     {
         if (leftSeq.Count == 0 || rightSeq.Count == 0)
             return XdmSequence.Empty;
         if (leftSeq.Count != 1 || rightSeq.Count != 1)
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "Arithmetic operands must be singleton sequences.");
 
-        XdmItem l = leftSeq[0].Atomize();
-        XdmItem r = rightSeq[0].Atomize();
+        XdmItem l = leftSeq[0].Atomize(state);
+        XdmItem r = rightSeq[0].Atomize(state);
         XdmAtomicType tl = l.AtomicType!.Value;
         XdmAtomicType tr = r.AtomicType!.Value;
 
@@ -579,8 +619,8 @@ internal static class XPath2TypeSystem
             if (left.Count != 1 || right.Count != 1)
                 throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "Value comparison requires singleton operands.");
 
-            XdmItem a = left[0].Atomize();
-            XdmItem b = right[0].Atomize();
+            XdmItem a = left[0].Atomize(state);
+            XdmItem b = right[0].Atomize(state);
             // In value comparison, xs:untypedAtomic is cast to xs:string.
             if (a.AtomicType == XdmAtomicType.UntypedAtomic) a = XdmItem.FromString(a.StringValue);
             if (b.AtomicType == XdmAtomicType.UntypedAtomic) b = XdmItem.FromString(b.StringValue);
@@ -589,18 +629,87 @@ internal static class XPath2TypeSystem
         }
 
         // General comparisons (=, !=, <, <=, >, >=): existential quantification over pairs
-        for (int i = 0; i < left.Count; i++)
+        if (left.Count == 0 || right.Count == 0)
+            return XdmSequence.Singleton(XdmItem.FromBoolean(false));
+
+        if (left.Count == 1)
         {
-            XdmItem a = left[i].Atomize();
+            XdmItem a = left[0].Atomize(state);
             for (int j = 0; j < right.Count; j++)
             {
                 state?.ChargeSteps();
-                XdmItem b = right[j].Atomize();
+                XdmItem b = right[j].Atomize(state);
                 if (CompareGeneralPair(op, a, b, implicitTimezone))
                     return XdmSequence.Singleton(XdmItem.FromBoolean(true));
             }
+            return XdmSequence.Singleton(XdmItem.FromBoolean(false));
         }
-        return XdmSequence.Singleton(XdmItem.FromBoolean(false));
+
+        // Pre-atomize right once before the outer loop to prevent O(L * R) repeated node atomizations.
+        bool rightHasNode = false;
+        for (int j = 0; j < right.Count; j++)
+        {
+            if (right[j].IsNode)
+            {
+                rightHasNode = true;
+                break;
+            }
+        }
+
+        if (!rightHasNode)
+        {
+            for (int i = 0; i < left.Count; i++)
+            {
+                XdmItem a = left[i].Atomize(state);
+                for (int j = 0; j < right.Count; j++)
+                {
+                    state?.ChargeSteps();
+                    if (CompareGeneralPair(op, a, right[j], implicitTimezone))
+                        return XdmSequence.Singleton(XdmItem.FromBoolean(true));
+                }
+            }
+            return XdmSequence.Singleton(XdmItem.FromBoolean(false));
+        }
+
+        state?.CheckSequenceLength(right.Count);
+        List<XdmItem>? pooledRight = state?.RentItemList();
+        XdmItem[]? fallbackRight = pooledRight is null ? new XdmItem[right.Count] : null;
+        try
+        {
+            if (pooledRight is not null)
+            {
+                if (pooledRight.Capacity < right.Count)
+                    pooledRight.Capacity = Math.Min(right.Count, 1024);
+                for (int j = 0; j < right.Count; j++)
+                {
+                    state!.ChargeSteps();
+                    pooledRight.Add(right[j].Atomize(state));
+                }
+            }
+            else
+            {
+                for (int j = 0; j < right.Count; j++)
+                    fallbackRight![j] = right[j].Atomize(state);
+            }
+
+            for (int i = 0; i < left.Count; i++)
+            {
+                XdmItem a = left[i].Atomize(state);
+                for (int j = 0; j < right.Count; j++)
+                {
+                    state?.ChargeSteps();
+                    XdmItem b = pooledRight is not null ? pooledRight[j] : fallbackRight![j];
+                    if (CompareGeneralPair(op, a, b, implicitTimezone))
+                        return XdmSequence.Singleton(XdmItem.FromBoolean(true));
+                }
+            }
+            return XdmSequence.Singleton(XdmItem.FromBoolean(false));
+        }
+        finally
+        {
+            if (pooledRight is not null)
+                state!.ReturnItemList(pooledRight);
+        }
     }
 
     private static bool CompareGeneralPair(XPath2BinaryOp op, XdmItem a, XdmItem b, TimeSpan implicitTimezone)

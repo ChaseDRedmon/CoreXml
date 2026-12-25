@@ -332,6 +332,20 @@ public sealed class XPath2SchematronQueryBinding : ISchematronQueryBinding
                         "CXML_XPATH2_LIMIT_STRING_LENGTH",
                         string.Create(CultureInfo.InvariantCulture, $"Schematron value-of string exceeded maximum length of {maxLen}."));
                 }
+                if (seq[0].IsNode)
+                {
+                    if (ctx.SharedStringBudget is not null)
+                    {
+                        ctx.SharedStringBudget.CheckAndCharge(single.Length, maxTotal);
+                    }
+                    else if (single.Length > maxTotal)
+                    {
+                        throw new XmlXPathException(
+                            XmlXPathFailureKind.LimitExceeded,
+                            "CXML_XPATH2_LIMIT_STRING_LENGTH",
+                            string.Create(CultureInfo.InvariantCulture, $"Schematron value-of string exceeded maximum total characters ({maxTotal})."));
+                    }
+                }
                 return single;
             }
 

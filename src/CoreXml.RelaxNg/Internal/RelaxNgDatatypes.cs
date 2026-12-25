@@ -272,6 +272,7 @@ internal enum DatatypeValueTag : byte
 internal readonly struct ExactDecimal : IEquatable<ExactDecimal>
 {
     internal const int MaxDigits = 1_024;
+    internal const int MaxLexicalLength = 65_536;
     internal BigInteger Unscaled { get; }
     internal int Scale { get; }
 
@@ -292,7 +293,7 @@ internal readonly struct ExactDecimal : IEquatable<ExactDecimal>
     internal static bool TryParse(ReadOnlySpan<char> text, out ExactDecimal result)
     {
         result = default;
-        if (text.IsEmpty)
+        if (text.IsEmpty || text.Length > MaxLexicalLength)
             return false;
 
         int i = 0;
@@ -310,36 +311,19 @@ internal readonly struct ExactDecimal : IEquatable<ExactDecimal>
         if (i >= text.Length)
             return false;
 
-        var digits = new StringBuilder(Math.Min(text.Length, MaxDigits));
-        int scale = 0;
-        bool seenDot = false;
+        ReadOnlySpan<char> body = text[i..];
+        int dotIndex = -1;
         bool seenDigit = false;
-        bool seenNonZero = false;
-        for (; i < text.Length; i++)
+        for (int j = 0; j < body.Length; j++)
         {
-            char c = text[i];
+            char c = body[j];
             if (c is >= '0' and <= '9')
             {
                 seenDigit = true;
-                if (c != '0')
-                    seenNonZero = true;
-                if (seenNonZero || !seenDot)
-                {
-                    if (seenNonZero && digits.Length >= MaxDigits)
-                        return false;
-                    if (seenNonZero)
-                        digits.Append(c);
-                }
-                if (seenDot)
-                {
-                    scale++;
-                    if (scale > MaxDigits)
-                        return false;
-                }
             }
-            else if (c == '.' && !seenDot)
+            else if (c == '.' && dotIndex < 0)
             {
-                seenDot = true;
+                dotIndex = j;
             }
             else
             {
@@ -349,13 +333,53 @@ internal readonly struct ExactDecimal : IEquatable<ExactDecimal>
 
         if (!seenDigit)
             return false;
-        if (!seenNonZero)
+
+        ReadOnlySpan<char> intPart = dotIndex >= 0 ? body[..dotIndex] : body;
+        ReadOnlySpan<char> fracPart = dotIndex >= 0 ? body[(dotIndex + 1)..] : default;
+
+        ReadOnlySpan<char> intSig = intPart.TrimStart('0');
+        ReadOnlySpan<char> fracSig = fracPart.TrimEnd('0');
+
+        if (intSig.IsEmpty && fracSig.IsEmpty)
         {
             result = new ExactDecimal(BigInteger.Zero, 0);
             return true;
         }
-        if (!BigInteger.TryParse(digits.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out BigInteger mag))
+
+        int scale = fracSig.Length;
+        if (scale > MaxDigits)
             return false;
+
+        BigInteger mag;
+        if (intSig.IsEmpty)
+        {
+            ReadOnlySpan<char> magSpan = fracSig.TrimStart('0');
+            if (magSpan.Length > MaxDigits)
+                return false;
+            if (!BigInteger.TryParse(magSpan, NumberStyles.None, CultureInfo.InvariantCulture, out mag))
+                return false;
+        }
+        else if (fracSig.IsEmpty)
+        {
+            if (intSig.Length > MaxDigits)
+                return false;
+            if (!BigInteger.TryParse(intSig, NumberStyles.None, CultureInfo.InvariantCulture, out mag))
+                return false;
+        }
+        else
+        {
+            int significantDigits = intSig.Length + fracSig.Length;
+            if (significantDigits > MaxDigits)
+                return false;
+
+            StackBuffer1024<char> combinedStorage = default;
+            Span<char> combined = combinedStorage.AsSpan(significantDigits);
+            intSig.CopyTo(combined);
+            fracSig.CopyTo(combined[intSig.Length..]);
+            if (!BigInteger.TryParse(combined, NumberStyles.None, CultureInfo.InvariantCulture, out mag))
+                return false;
+        }
+
         result = new ExactDecimal(negative ? -mag : mag, scale);
         return true;
     }
@@ -653,18 +677,7 @@ internal readonly struct DatatypeValue
 
 internal static class RelaxNgDatatypes
 {
-    private static readonly BigInteger LongMin = long.MinValue;
-    private static readonly BigInteger LongMax = long.MaxValue;
-    private static readonly BigInteger IntMin = int.MinValue;
-    private static readonly BigInteger IntMax = int.MaxValue;
-    private static readonly BigInteger ShortMin = short.MinValue;
-    private static readonly BigInteger ShortMax = short.MaxValue;
-    private static readonly BigInteger ByteMin = sbyte.MinValue;
-    private static readonly BigInteger ByteMax = sbyte.MaxValue;
-    private static readonly BigInteger ULongMax = ulong.MaxValue;
-    private static readonly BigInteger UIntMax = uint.MaxValue;
-    private static readonly BigInteger UShortMax = ushort.MaxValue;
-    private static readonly BigInteger UByteMax = byte.MaxValue;
+    internal const int MaxIntegerLexicalLength = 65_536;
 
     internal static CompiledDatatype Compile(
         string datatypeLibrary,
@@ -1097,41 +1110,130 @@ internal static class RelaxNgDatatypes
     private static bool TryParseInteger(BuiltInDatatypeKind kind, string normalized, out DatatypeValue value)
     {
         value = default;
-        if (normalized.Length == 0 || normalized.Contains('.', StringComparison.Ordinal))
+        if (normalized.Length == 0 || normalized.Length > MaxIntegerLexicalLength)
             return false;
-        int start = normalized[0] is '+' or '-' ? 1 : 0;
-        if (start == normalized.Length)
-            return false;
-        for (int i = start; i < normalized.Length; i++)
+
+        ReadOnlySpan<char> digits = normalized.AsSpan();
+        bool negative = false;
+        if (digits[0] == '-')
         {
-            if (normalized[i] is < '0' or > '9')
+            negative = true;
+            digits = digits[1..];
+        }
+        else if (digits[0] == '+')
+        {
+            digits = digits[1..];
+        }
+
+        if (digits.IsEmpty)
+            return false;
+
+        for (int i = 0; i < digits.Length; i++)
+        {
+            if (digits[i] is < '0' or > '9')
                 return false;
         }
-        if (!BigInteger.TryParse(normalized, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out BigInteger bi))
-            return false;
 
-        bool inRange = kind switch
+        ReadOnlySpan<char> sig = digits.TrimStart('0');
+        if (sig.IsEmpty)
         {
-            BuiltInDatatypeKind.XsdInteger => true,
-            BuiltInDatatypeKind.XsdNonPositiveInteger => bi <= BigInteger.Zero,
-            BuiltInDatatypeKind.XsdNegativeInteger => bi < BigInteger.Zero,
-            BuiltInDatatypeKind.XsdLong => bi >= LongMin && bi <= LongMax,
-            BuiltInDatatypeKind.XsdInt => bi >= IntMin && bi <= IntMax,
-            BuiltInDatatypeKind.XsdShort => bi >= ShortMin && bi <= ShortMax,
-            BuiltInDatatypeKind.XsdByte => bi >= ByteMin && bi <= ByteMax,
-            BuiltInDatatypeKind.XsdNonNegativeInteger => bi >= BigInteger.Zero,
-            BuiltInDatatypeKind.XsdUnsignedLong => bi >= BigInteger.Zero && bi <= ULongMax,
-            BuiltInDatatypeKind.XsdUnsignedInt => bi >= BigInteger.Zero && bi <= UIntMax,
-            BuiltInDatatypeKind.XsdUnsignedShort => bi >= BigInteger.Zero && bi <= UShortMax,
-            BuiltInDatatypeKind.XsdUnsignedByte => bi >= BigInteger.Zero && bi <= UByteMax,
-            BuiltInDatatypeKind.XsdPositiveInteger => bi > BigInteger.Zero,
-            _ => false,
-        };
-        if (!inRange)
-            return false;
+            if (kind is BuiltInDatatypeKind.XsdNegativeInteger or BuiltInDatatypeKind.XsdPositiveInteger)
+                return false;
+            value = DatatypeValue.ForDecimal(new ExactDecimal(BigInteger.Zero, 0));
+            return true;
+        }
 
-        value = DatatypeValue.ForDecimal(new ExactDecimal(bi, 0));
-        return true;
+        switch (kind)
+        {
+            case BuiltInDatatypeKind.XsdLong:
+            case BuiltInDatatypeKind.XsdInt:
+            case BuiltInDatatypeKind.XsdShort:
+            case BuiltInDatatypeKind.XsdByte:
+            {
+                if (sig.Length > 20)
+                    return false;
+
+                long signedVal;
+                if (negative)
+                {
+                    StackBuffer32<char> signedBufStorage = default;
+                    Span<char> signedBuf = signedBufStorage.AsSpan(sig.Length + 1);
+                    signedBuf[0] = '-';
+                    sig.CopyTo(signedBuf[1..]);
+                    if (!long.TryParse(signedBuf, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out signedVal))
+                        return false;
+                }
+                else
+                {
+                    if (!long.TryParse(sig, NumberStyles.None, CultureInfo.InvariantCulture, out signedVal))
+                        return false;
+                }
+
+                bool inSignedRange = kind switch
+                {
+                    BuiltInDatatypeKind.XsdLong => true,
+                    BuiltInDatatypeKind.XsdInt => signedVal is >= int.MinValue and <= int.MaxValue,
+                    BuiltInDatatypeKind.XsdShort => signedVal is >= short.MinValue and <= short.MaxValue,
+                    BuiltInDatatypeKind.XsdByte => signedVal is >= sbyte.MinValue and <= sbyte.MaxValue,
+                    _ => false,
+                };
+                if (!inSignedRange)
+                    return false;
+
+                value = DatatypeValue.ForDecimal(new ExactDecimal(new BigInteger(signedVal), 0));
+                return true;
+            }
+
+            case BuiltInDatatypeKind.XsdUnsignedLong:
+            case BuiltInDatatypeKind.XsdUnsignedInt:
+            case BuiltInDatatypeKind.XsdUnsignedShort:
+            case BuiltInDatatypeKind.XsdUnsignedByte:
+            {
+                if (negative || sig.Length > 20)
+                    return false;
+
+                if (!ulong.TryParse(sig, NumberStyles.None, CultureInfo.InvariantCulture, out ulong unsignedVal))
+                    return false;
+
+                bool inUnsignedRange = kind switch
+                {
+                    BuiltInDatatypeKind.XsdUnsignedLong => true,
+                    BuiltInDatatypeKind.XsdUnsignedInt => unsignedVal <= uint.MaxValue,
+                    BuiltInDatatypeKind.XsdUnsignedShort => unsignedVal <= ushort.MaxValue,
+                    BuiltInDatatypeKind.XsdUnsignedByte => unsignedVal <= byte.MaxValue,
+                    _ => false,
+                };
+                if (!inUnsignedRange)
+                    return false;
+
+                value = DatatypeValue.ForDecimal(new ExactDecimal(new BigInteger(unsignedVal), 0));
+                return true;
+            }
+
+            case BuiltInDatatypeKind.XsdInteger:
+            case BuiltInDatatypeKind.XsdNonPositiveInteger:
+            case BuiltInDatatypeKind.XsdNegativeInteger:
+            case BuiltInDatatypeKind.XsdNonNegativeInteger:
+            case BuiltInDatatypeKind.XsdPositiveInteger:
+            {
+                if (kind is BuiltInDatatypeKind.XsdNonPositiveInteger or BuiltInDatatypeKind.XsdNegativeInteger && !negative)
+                    return false;
+                if (kind is BuiltInDatatypeKind.XsdNonNegativeInteger or BuiltInDatatypeKind.XsdPositiveInteger && negative)
+                    return false;
+                if (sig.Length > ExactDecimal.MaxDigits)
+                    return false;
+
+                if (!BigInteger.TryParse(sig, NumberStyles.None, CultureInfo.InvariantCulture, out BigInteger mag))
+                    return false;
+
+                BigInteger bi = negative ? -mag : mag;
+                value = DatatypeValue.ForDecimal(new ExactDecimal(bi, 0));
+                return true;
+            }
+
+            default:
+                return false;
+        }
     }
 
     private static bool TryParseXsdFloat(string normalized, bool isDouble, out double result)
