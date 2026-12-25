@@ -103,6 +103,10 @@ public sealed class FuzzArtifactRegressionTests
     [InlineData("xsw", "corpus_xml")]
     [InlineData("soap", "corpus_soap")]
     [InlineData("json", "corpus_json")]
+    [InlineData("serializer", "corpus_serializer")]
+    [InlineData("schema", "corpus_schema")]
+    [InlineData("container", "corpus_container")]
+    [InlineData("encoding", "corpus_encoding")]
     public void CheckedInSeedCorpus_ReplaysCleanly(string target, string corpusFolder)
     {
         string corpusDir = LocateCorpusDirectory(corpusFolder);

@@ -99,11 +99,11 @@ public static class Program
     {
         Console.WriteLine("""
             CoreXml Multi-Target Fuzzing Harness
-            Targets: reader | pipe | c14n | xsw | zstd | soap | json
+            Targets: reader | pipe | c14n | xsw | zstd | soap | json | serializer | schema | container | encoding
 
             Modes:
               (default)                                     SharpFuzz Fuzzer.LibFuzzer.Run (uses FUZZ_TARGET or --target)
-              --generate-seeds <output-dir>                 Generate seed corpora (corpus_xml, corpus_zstd, corpus_soap, corpus_json)
+              --generate-seeds <output-dir>                 Generate all 8 seed corpora under <output-dir>
               --replay <target> <file-or-dir>               Deterministically replay one artifact or directory
               --inproc <target> <corpus> <secs> [out] [rng] Run bounded in-process mutation fuzzer
             """);
