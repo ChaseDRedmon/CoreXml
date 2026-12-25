@@ -191,6 +191,7 @@ public sealed partial class XmlSerializerGenerator
             var nsModels = ComputeNamespaceModels(coreAssembly, module, readModels);
             var readEnums = CollectFastEnums(coreAssembly, module, readModels);
             EmitFastReadEnumHelpers(b, readEnums, supportsUtf8Literals);
+            EmitFastReadCollectionHelpers(b, coreAssembly, module, readModels, contextPreserveInitOnly);
             var modelIndexMap = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
             for (int mi = 0; mi < models.Count; mi++)
                 modelIndexMap[models[mi]] = mi;
@@ -363,6 +364,7 @@ public sealed partial class XmlSerializerGenerator
                 b.AppendLine();
             }
             var nsModels = ComputeNamespaceModels(coreAssembly, module, writeModels);
+            var modelsWithNonNullableImmutableArray = ComputeModelsWithNonNullableImmutableArray(coreAssembly, module, writeModels);
             var writeEnums = CollectFastEnums(coreAssembly, module, writeModels);
             EmitFastWriteEnumHelpers(b, writeEnums, supportsUtf8Literals);
             foreach (var m in writeModels)
@@ -377,20 +379,24 @@ public sealed partial class XmlSerializerGenerator
             if (emitStreamingOverloads)
             {
                 b.AppendLine("private bool __TrySerializeCore(global::System.Type type, global::System.Object? value, ref global::CoreXml.Internal.FastUtf8Buffer sb) {");
-                b.Append("if (").Append(editionCheck).Append(writeInteropCheck).Append(supportIndentation ? "" : "Options.WriteIndented || ").AppendLine("Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
+                b.Append("if (").Append(editionCheck).Append(writeInteropCheck).Append(supportIndentation ? "" : "Options.WriteIndented || ").AppendLine("Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
             }
             else
             {
                 b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
-                b.Append("if (").Append(editionCheck).Append(writeInteropCheck).Append(supportIndentation ? "" : "Options.WriteIndented || ").AppendLine("Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { bytes = null; return false; }");
+                b.Append("if (").Append(editionCheck).Append(writeInteropCheck).Append(supportIndentation ? "" : "Options.WriteIndented || ").AppendLine("Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { bytes = null; return false; }");
             }
-            b.AppendLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.Never;");
-            b.AppendLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
+            b.AppendLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");
+            b.AppendLine("bool __ignoreDefault = (int)Options.DefaultIgnoreCondition == 2;");
             foreach (var m in writeModels)
             {
                 var full = m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 b.Append("if (type == typeof(").Append(full).Append(")) {");
                 b.AppendLine();
+                if (modelsWithNonNullableImmutableArray.Contains(m))
+                {
+                    b.AppendLine(emitStreamingOverloads ? "if (__ignoreDefault) return false;" : "if (__ignoreDefault) { bytes = null; return false; }");
+                }
                 b.Append("var __v = value as ").Append(full).Append(';');
                 b.AppendLine();
                 if (emitStreamingOverloads)
@@ -548,11 +554,11 @@ public sealed partial class XmlSerializerGenerator
                 }
                 if (CanEmitTrySerializeCoreWriter(coreAssembly))
                 {
-                    EmitCoreWriterSerializer(b, coreAssembly, module, writeModels, editionCheck, writeInteropCheck, contextPreserveInitOnly);
+                    EmitCoreWriterSerializer(b, coreAssembly, module, writeModels, modelsWithNonNullableImmutableArray, editionCheck, writeInteropCheck, contextPreserveInitOnly);
                 }
                 if (CanEmitTrySerializeAsyncPipe(coreAssembly))
                 {
-                    EmitPipeStreamSerializer(b, coreAssembly, module, writeModels, nsModels, supportIndentation, supportsUtf8Literals, editionCheck, writeInteropCheck, canBufferWriter, contextPreserveInitOnly);
+                    EmitPipeStreamSerializer(b, coreAssembly, module, writeModels, modelsWithNonNullableImmutableArray, nsModels, supportIndentation, supportsUtf8Literals, editionCheck, writeInteropCheck, canBufferWriter, contextPreserveInitOnly);
                 }
             }
             else
@@ -949,11 +955,9 @@ public sealed partial class XmlSerializerGenerator
                     if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
                         continue;
                     var t = UnwrapNullable(coreAssembly, p.Type);
-                    ITypeSymbol? nested = t is IArrayTypeSymbol arr && !IsByteArray(arr)
-                        ? UnwrapNullable(coreAssembly, arr.ElementType)
-                        : t is INamedTypeSymbol col && IsSupportedCollectionType(module, col)
-                            ? UnwrapNullable(coreAssembly, col.TypeArguments[0])
-                            : t;
+                    ITypeSymbol? nested = TryClassifyFastCollection(coreAssembly, module, p.Type, out _, out var colItemType)
+                        ? UnwrapNullable(coreAssembly, colItemType)
+                        : t;
                     if (nested is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class &&
                         !IsReadSupportedScalarOrEnum(coreAssembly, nm) && !allowed.Contains(nm))
                     {
@@ -967,13 +971,73 @@ public sealed partial class XmlSerializerGenerator
         return models.Where(m => allowed.Contains(m)).ToList();
     }
 
+    private static void EmitFastReadCollectionHelpers(
+        StringBuilder b,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> readModels,
+        bool contextPreserveInitOnly)
+    {
+        bool needCollection = false;
+        bool needHashSet = false;
+        bool needImmutableArray = false;
+        bool needAsImmutableArray = false;
+        var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
+        HashSet<INamedTypeSymbol>? coreReadSet = CanEmitTryDeserializeCoreReader(coreAssembly)
+            ? new HashSet<INamedTypeSymbol>(ComputeCoreReaderEligibleModels(coreAssembly, module, readModels, contextPreserveInitOnly), SymbolEqualityComparer.Default)
+            : null;
+        foreach (var m in readModels)
+        {
+            foreach (var p in Properties(m))
+            {
+                if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
+                    continue;
+                if (!TryClassifyFastCollection(coreAssembly, module, p.Type, out var colKind, out var itemType))
+                    continue;
+                if (colKind == FastCollectionKind.ObjectModelCollection)
+                    needCollection = true;
+                else if (colKind == FastCollectionKind.HashSet)
+                    needHashSet = true;
+                else if (colKind == FastCollectionKind.ImmutableArray)
+                {
+                    var itemNamed = UnwrapNullable(coreAssembly, itemType);
+                    bool isNestedPending = itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && readSet.Contains(nn);
+                    if (isNestedPending)
+                        needAsImmutableArray = true;
+                    if (!isNestedPending || (coreReadSet is not null && coreReadSet.Contains(m)))
+                        needImmutableArray = true;
+                }
+            }
+        }
+        if (needCollection)
+            b.AppendLine("private static global::System.Collections.ObjectModel.Collection<T> __ToCollection<T>(global::System.Collections.Generic.List<T> items) => new(items);");
+        if (needHashSet)
+            b.AppendLine("private static global::System.Collections.Generic.HashSet<T> __ToHashSet<T>(global::System.Collections.Generic.List<T> items) => new(items);");
+        if (needImmutableArray || needAsImmutableArray)
+        {
+            bool useMarshal = CanUseImmutableCollectionsMarshal(module);
+            if (needImmutableArray)
+            {
+                b.AppendLine(useMarshal
+                    ? "private static global::System.Collections.Immutable.ImmutableArray<T> __ToImmutableArray<T>(global::System.Collections.Generic.List<T> items) => items.Count == 0 ? global::System.Collections.Immutable.ImmutableArray<T>.Empty : global::System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(items.ToArray());"
+                    : "private static global::System.Collections.Immutable.ImmutableArray<T> __ToImmutableArray<T>(global::System.Collections.Generic.List<T> items) => items.Count == 0 ? global::System.Collections.Immutable.ImmutableArray<T>.Empty : global::System.Collections.Immutable.ImmutableArray.CreateRange(items);");
+            }
+            if (needAsImmutableArray)
+            {
+                b.AppendLine(useMarshal
+                    ? "private static global::System.Collections.Immutable.ImmutableArray<T> __AsImmutableArray<T>(T[] items) => items.Length == 0 ? global::System.Collections.Immutable.ImmutableArray<T>.Empty : global::System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(items);"
+                    : "private static global::System.Collections.Immutable.ImmutableArray<T> __AsImmutableArray<T>(T[] items) => items.Length == 0 ? global::System.Collections.Immutable.ImmutableArray<T>.Empty : global::System.Collections.Immutable.ImmutableArray.CreateRange(items);");
+            }
+        }
+    }
+
     private static bool HasAnnotatedGenericModelType(IModuleSymbol module, ITypeSymbol type)
     {
         if (type is IArrayTypeSymbol arr)
             return HasAnnotatedGenericModelType(module, arr.ElementType);
         if (type is INamedTypeSymbol named && named.IsGenericType)
         {
-            bool isCollection = IsSupportedCollectionType(module, named);
+            bool isCollection = TryClassifyNamedCollectionType(module, named, out _);
             var typeArgs = named.TypeArguments;
             var anns = named.TypeArgumentNullableAnnotations;
             for (int i = 0; i < typeArgs.Length; i++)
