@@ -1,6 +1,6 @@
 # CoreXml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`CoreXml` ships **145 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`)**, **11 source generator diagnostics (`CXMLG001`–`CXMLG011`)**, and **86 automated IDE / `dotnet format` code fixes** (`81` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
+`CoreXml` ships **145 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`, including `0.2.0` security quota/zeroing rules `CXML1013` and `CXML1014`)**, **11 source generator diagnostics (`CXMLG001`–`CXMLG011`)**, and **86 automated IDE / `dotnet format` code fixes** (`81` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
 
 ## Installation
 
@@ -14,7 +14,7 @@ To audit a legacy `System.Xml` codebase *before* adopting `CoreXml`, install the
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="CoreXml.Analyzers" Version="0.1.0" PrivateAssets="all" />
+  <PackageReference Include="CoreXml.Analyzers" Version="0.2.0" PrivateAssets="all" />
 </ItemGroup>
 ```
 

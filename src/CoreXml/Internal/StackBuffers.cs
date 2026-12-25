@@ -1,4 +1,4 @@
-// AsSpan() and the ref-returning indexer expose mutable views over _storage and cannot be marked readonly.
+// AsSpan() exposes a mutable view over _storage and cannot be marked readonly.
 #pragma warning disable MA0102
 
 using System.ComponentModel;

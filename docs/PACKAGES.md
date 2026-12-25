@@ -1,6 +1,6 @@
 # CoreXml Package Catalog
 
-52 `src/*` projects produce **51 packable NuGet packages** (`CoreXml.Analyzers.csproj` is `IsPackable=false`, while `CoreXml.CodeFixes.csproj` packs under `PackageId=CoreXml.Analyzers`). **50** packages apply on `net10.0`, and all **51** (including `net11.0`-only `CoreXml.Compression`) apply on `net11.0`. The core `CoreXml` package auto-bundles `CoreXml.Analyzers`.
+52 `src/*` projects produce **51 packable NuGet packages** (`CoreXml.Analyzers.csproj` is `IsPackable=false`, while `CoreXml.CodeFixes.csproj` packs under `PackageId=CoreXml.Analyzers`). **50** packages apply on `net10.0`, and all **51** (including `net11.0`-only `CoreXml.Compression`) apply on `net11.0`. The core `CoreXml` package auto-bundles `CoreXml.Analyzers`. All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`.
 
 ## Core & Tooling
 

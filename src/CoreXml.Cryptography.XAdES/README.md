@@ -13,6 +13,7 @@ Offline-first, AOT-compatible ETSI EN 319 132-1 V1.3.1 XAdES Baseline signing an
   - Strict XSW binding: `ds:Reference Type="http://uri.etsi.org/01903#SignedProperties"` must resolve uniquely inside the signing `ds:Signature`'s own `ds:Object`/`xades:QualifyingProperties Target="#sigId"`, and duplicate ID attributes anywhere in the document are rejected.
   - Permanent rejection of SHA-1, MD5, weak RSA keys (< 2048 bits), XPath 1.0/XSLT transforms, `ds:RetrievalMethod`, external URI/network fetches, and DTDs.
   - Zero outbound HTTP/AIA/CRL/OCSP/TSA network calls during verification.
+  - **0.2.0 additions:** `XadesLimits.MaxCandidateVerificationAttempts`, `XadesLimits.MaxUnsignedProperties`, `XadesVerificationResult.VerifiedTargetXmlUtf8`, strict `XmlScalar.TryParseXsdDateTime` timestamp validation, allocation-free `XadesXmlHelpers.SpliceBeforeRootClose`, and strong-name signing (`PublicKeyToken=cb1b1974a756f606`).
 
 ## Offline-First Extensibility
 

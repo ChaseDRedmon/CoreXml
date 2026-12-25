@@ -12,6 +12,8 @@ These suites verify the documented profiles and bounded subsets below — they d
 
 ## Specification & Companion Boundaries
 
+- **`0.2.0` conformance & hardening additions:** Strict UTF-8/UTF-16/UTF-32 decoding with multi-BOM and transport-charset conflict rejection, XML 1.1 control-character and line-ending parity, NCR overflow/leading-zero rejection, canonical Base64 padding validation, writer-side CDATA/comment/PI breakout prevention, strict `xsd:dateTime`/`TimeOnly`/duration overflow checks via `XmlScalar.TryParseXsdDateTime` and `CoreXml.Schema.XmlSchemaDuration`, exponential retry backoff (`XmlStreamingRetryState`), and `RelaxNgCompiler` `SchemaCompileError` handling for bare undefined compact-syntax define references (`#1251`–`#1345`, `#1361`).
+
 - **Default reader posture:** Secure, nonvalidating, namespace-aware (`AllowDtd = false`, `ExternalDtdResolver = null`, `MaxDepth = 64`, `MaxCharactersInDocument = 16 MiB`, `MaxCharactersFromEntities = 1 MiB`).
 - **XML 1.0 & XML 1.1:** `Xml10Edition.Fourth` / `Fifth` (default `Fifth`) and `XmlVersion.Xml10` / `Xml11` (Namespaces 1.1) are selectable. Strict UTF-8/UTF-16 validation rejects unpaired surrogates, illegal C0 controls, overlong encodings, and BOM/encoding declaration contradictions (including appendix F unmarked wide signatures).
 - **External DTDs & DTD Infoset:** External DTD subsets and external entities remain disabled by default. Core opt-in uses `XmlSerializerOptions.ExternalDtdResolver` + `XmlExternalDtdLimits`; the optional `CoreXml.DtdInfoset` package provides an opt-in, catalog-jailed DTD Infoset adapter (DITA defaults, `NDATA`/`NOTATION`, allowlisted MathML/JATS entities) without weakening core defaults.
@@ -84,7 +86,7 @@ All entries below have explicit regression proofs in [`tests/CoreXml.BclParity.T
 
 | ID | Legacy `System.Xml` Behavior | `CoreXml` Behavior | Rationale |
 | --- | --- | --- | --- |
-| **DIV-01** | `DtdProcessing.Parse` permits DTD processing when opted in (legacy `XmlTextReader` defaulted to parsing DTDs). | `XmlSerializerOptions.AllowDtd == false` by default; `Utf8XmlReader` always fails closed with `XmlProcessingFailureKind.DtdProhibited`. | Secure-by-default XXE and DTD DoS prevention. |
+| **DIV-01** | `DtdProcessing.Parse` permits DTD processing when opted in (legacy `XmlTextReader` defaulted to parsing DTDs). | `XmlSerializerOptions.AllowDtd == false` by default; `Utf8XmlReader` always fails closed with `XmlProcessingFailureKind.DtdProhibited`. | Security-focused default posture against XXE and DTD DoS. |
 | **DIV-02** | `XmlUrlResolver` fetches external DTD subsets and external entities when enabled. | External DTDs and external entities are refused even when `AllowDtd == true` unless an explicit bounded `ExternalDtdResolver` is supplied. | Prevents SSRF / XXE file disclosure on opt-in internal DTD usage. |
 | **DIV-03** | `XmlReader.Create(Stream)` accepts a UTF-16LE BOM (`FF FE`) + UTF-16LE XML declaration claiming `encoding="utf-8"` followed by UTF-8 payload bytes by switching decoders mid-stream. | Rejects wide-BOM / XML declaration encoding contradictions across reader, sync, async, and sequence routes. | Strict XML Appendix F encoding validation prevents parser-differential smuggling. |
 | **DIV-04** | Default `XmlReaderSettings` has unbounded `MaxCharactersInDocument = 0` and no element depth limit. | Bounded defaults (`MaxDepth = 64`, `MaxCharactersInDocument = 16 MiB`, `MaxCharactersFromEntities = 1 MiB`) stop deep nesting and Billion Laughs by default. | DoS resilience out of the box. |
