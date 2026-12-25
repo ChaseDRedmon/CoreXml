@@ -108,13 +108,13 @@
       "xmlconformance": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "xmlparseraudit": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       }
     },
@@ -225,13 +225,13 @@
       "xmlconformance": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "xmlparseraudit": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       }
     }

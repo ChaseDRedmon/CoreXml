@@ -105,29 +105,29 @@
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.schematron": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.xpath2": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       }
     },
@@ -235,29 +235,29 @@
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.schematron": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.xpath2": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       }
     }

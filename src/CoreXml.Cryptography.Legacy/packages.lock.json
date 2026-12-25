@@ -32,14 +32,14 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       }
     },
@@ -74,14 +74,14 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       }
     }

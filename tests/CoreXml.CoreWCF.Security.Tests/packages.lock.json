@@ -207,16 +207,16 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )"
         }
       },
       "corexml.corewcf.security": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.CoreWCF": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.CoreWCF": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )",
           "Microsoft.IdentityModel.Tokens.Saml": "[8.25.0, )"
         }
@@ -224,20 +224,20 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.healthcare.contracts": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "Microsoft.Bcl.Cryptography": {
@@ -456,16 +456,16 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[11.0.1, )"
         }
       },
       "corexml.corewcf.security": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.CoreWCF": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.CoreWCF": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[11.0.1, )",
           "Microsoft.IdentityModel.Tokens.Saml": "[8.25.0, )"
         }
@@ -473,20 +473,20 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.healthcare.contracts": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "Microsoft.Bcl.Cryptography": {
