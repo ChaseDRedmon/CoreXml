@@ -1,5 +1,8 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
@@ -197,7 +200,10 @@ internal static class DataContractNaming
         if (type.IsGenericType)
         {
             Type def = type.GetGenericTypeDefinition();
-            if (def == typeof(Dictionary<,>) || def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>))
+            if (def == typeof(Dictionary<,>) ||
+                def == typeof(IDictionary<,>) ||
+                def == typeof(IReadOnlyDictionary<,>) ||
+                def == typeof(FrozenDictionary<,>))
             {
                 Type[] args = type.GetGenericArguments();
                 keyType = args[0];
@@ -231,6 +237,12 @@ internal static class DataContractNaming
             return false;
         }
 
+        if (Nullable.GetUnderlyingType(type) is { IsGenericType: true } underlying &&
+            underlying.GetGenericTypeDefinition() == typeof(ImmutableArray<>))
+        {
+            type = underlying;
+        }
+
         if (IsDictionaryType(type, out _, out _))
         {
             itemType = null;
@@ -248,10 +260,25 @@ internal static class DataContractNaming
             Type def = type.GetGenericTypeDefinition();
             if (def == typeof(List<>) || def == typeof(IList<>) || def == typeof(ICollection<>) ||
                 def == typeof(IEnumerable<>) || def == typeof(IReadOnlyList<>) || def == typeof(IReadOnlyCollection<>) ||
-                def == typeof(HashSet<>) || def == typeof(Queue<>) || def == typeof(Stack<>))
+                def == typeof(HashSet<>) || def == typeof(ISet<>) || def == typeof(IReadOnlySet<>) ||
+                def == typeof(Queue<>) || def == typeof(Stack<>) ||
+                def == typeof(Collection<>) || def == typeof(ReadOnlyCollection<>) ||
+                def == typeof(ImmutableArray<>) || def == typeof(FrozenSet<>))
             {
                 itemType = type.GetGenericArguments()[0];
                 return true;
+            }
+        }
+
+        if (type.Assembly == typeof(FrozenSet<>).Assembly)
+        {
+            for (Type? cur = type.BaseType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+            {
+                if (cur.IsGenericType && cur.GetGenericTypeDefinition() == typeof(FrozenSet<>))
+                {
+                    itemType = cur.GetGenericArguments()[0];
+                    return true;
+                }
             }
         }
 
@@ -671,98 +698,7 @@ public sealed class DataContractDictionaryConverter<TDict, TKey, TValue> : XmlCo
             }
 
             bool requiresComparison = XmlSerializer.IsOrderedDictionaryType(dict.GetType());
-            HashSet<TKey>? fallbackSeenKeys = null;
-            reader.ReadStartElement();
-            while (reader.NodeType != CoreXmlNodeType.EndElement)
-            {
-                if (reader.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction)
-                {
-                    reader.Read();
-                    continue;
-                }
-                if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                    throw new XmlProcessingException("Unexpected end of XML while reading DataContract dictionary.");
-
-                if (reader.NodeType == CoreXmlNodeType.Element &&
-                    string.Equals(reader.LocalName, _entryName, StringComparison.Ordinal) &&
-                    string.Equals(reader.NamespaceURI, _namespaceUri, StringComparison.Ordinal))
-                {
-                    if (reader.IsEmptyElement)
-                    {
-                        reader.Read();
-                        throw new XmlProcessingException($"Dictionary entry '{_entryName}' is missing '{_keyName}' and '{_valueName}'.");
-                    }
-                    reader.ReadStartElement();
-                    bool hasKey = false;
-                    bool hasValue = false;
-                    TKey? key = default;
-                    TValue? value = default;
-                    while (reader.NodeType != CoreXmlNodeType.EndElement)
-                    {
-                        if (reader.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction)
-                        {
-                            reader.Read();
-                            continue;
-                        }
-                        if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                            throw new XmlProcessingException("Unexpected end of XML while reading DataContract dictionary entry.");
-
-                        if (reader.NodeType == CoreXmlNodeType.Element &&
-                            string.Equals(reader.NamespaceURI, _namespaceUri, StringComparison.Ordinal))
-                        {
-                            if (string.Equals(reader.LocalName, _keyName, StringComparison.Ordinal))
-                            {
-                                if (hasKey)
-                                    throw new XmlProcessingException($"Duplicate dictionary key element '{_keyName}' in '{_entryName}'.");
-                                object? kObj = XmlSerializer.ReadNestedElement(reader, typeof(TKey), options);
-                                if (kObj is null)
-                                    throw new XmlProcessingException($"Dictionary key '{_keyName}' cannot be null.");
-                                key = (TKey)kObj;
-                                hasKey = true;
-                                continue;
-                            }
-                            if (string.Equals(reader.LocalName, _valueName, StringComparison.Ordinal))
-                            {
-                                if (hasValue)
-                                    throw new XmlProcessingException($"Duplicate dictionary value element '{_valueName}' in '{_entryName}'.");
-                                object? vObj = XmlSerializer.ReadNestedElement(reader, typeof(TValue), options);
-                                value = vObj is null ? default : (TValue)vObj;
-                                hasValue = true;
-                                continue;
-                            }
-                        }
-                        XmlSerializer.SkipConverterElementBounded(reader, options);
-                    }
-                    reader.ReadEndElement();
-                    if (!hasKey || !hasValue)
-                        throw new XmlProcessingException($"Dictionary entry '{_entryName}' requires both '{_keyName}' and '{_valueName}'.");
-                    XmlSerializer.ValidateConverterHashedOrOrderedKey(reader, key!, requiresComparison, options);
-                    bool duplicateKey;
-                    if (dict is IDictionary<TKey, TValue> genericDict)
-                        duplicateKey = genericDict.ContainsKey(key!);
-                    else if (dict is IReadOnlyDictionary<TKey, TValue> readOnlyDict)
-                        duplicateKey = readOnlyDict.ContainsKey(key!);
-                    else if (dict is System.Collections.IDictionary nonGenericDict)
-                        duplicateKey = nonGenericDict.Contains(key!);
-                    else
-                    {
-                        fallbackSeenKeys ??= new HashSet<TKey>();
-                        duplicateKey = !fallbackSeenKeys.Add(key!);
-                    }
-                    if (duplicateKey)
-                        throw new XmlProcessingException("Duplicate dictionary key.");
-                    _add(dict, key!, value!);
-                }
-                else if (reader.NodeType == CoreXmlNodeType.Element)
-                {
-                    XmlSerializer.SkipConverterElementBounded(reader, options);
-                }
-                else
-                {
-                    reader.Read();
-                }
-            }
-            reader.ReadEndElement();
+            ReadEntries(reader, options, dict, _entryName, _keyName, _valueName, _namespaceUri, requiresComparison, _add);
             return dict;
         }
         finally
@@ -772,7 +708,178 @@ public sealed class DataContractDictionaryConverter<TDict, TKey, TValue> : XmlCo
         }
     }
 
+    internal static void ReadEntries(
+        CoreXmlReader reader,
+        XmlSerializerOptions options,
+        TDict dict,
+        string entryName,
+        string keyName,
+        string valueName,
+        string namespaceUri,
+        bool requiresComparison,
+        Action<TDict, TKey, TValue> add)
+    {
+        HashSet<TKey>? fallbackSeenKeys = null;
+        reader.ReadStartElement();
+        while (reader.NodeType != CoreXmlNodeType.EndElement)
+        {
+            if (reader.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction)
+            {
+                reader.Read();
+                continue;
+            }
+            if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+                throw new XmlProcessingException("Unexpected end of XML while reading DataContract dictionary.");
+
+            if (reader.NodeType == CoreXmlNodeType.Element &&
+                string.Equals(reader.LocalName, entryName, StringComparison.Ordinal) &&
+                string.Equals(reader.NamespaceURI, namespaceUri, StringComparison.Ordinal))
+            {
+                if (reader.IsEmptyElement)
+                {
+                    reader.Read();
+                    throw new XmlProcessingException($"Dictionary entry '{entryName}' is missing '{keyName}' and '{valueName}'.");
+                }
+                reader.ReadStartElement();
+                bool hasKey = false;
+                bool hasValue = false;
+                TKey? key = default;
+                TValue? value = default;
+                while (reader.NodeType != CoreXmlNodeType.EndElement)
+                {
+                    if (reader.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction)
+                    {
+                        reader.Read();
+                        continue;
+                    }
+                    if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+                        throw new XmlProcessingException("Unexpected end of XML while reading DataContract dictionary entry.");
+
+                    if (reader.NodeType == CoreXmlNodeType.Element &&
+                        string.Equals(reader.NamespaceURI, namespaceUri, StringComparison.Ordinal))
+                    {
+                        if (string.Equals(reader.LocalName, keyName, StringComparison.Ordinal))
+                        {
+                            if (hasKey)
+                                throw new XmlProcessingException($"Duplicate dictionary key element '{keyName}' in '{entryName}'.");
+                            object? kObj = XmlSerializer.ReadNestedElement(reader, typeof(TKey), options);
+                            if (kObj is null)
+                                throw new XmlProcessingException($"Dictionary key '{keyName}' cannot be null.");
+                            key = (TKey)kObj;
+                            hasKey = true;
+                            continue;
+                        }
+                        if (string.Equals(reader.LocalName, valueName, StringComparison.Ordinal))
+                        {
+                            if (hasValue)
+                                throw new XmlProcessingException($"Duplicate dictionary value element '{valueName}' in '{entryName}'.");
+                            object? vObj = XmlSerializer.ReadNestedElement(reader, typeof(TValue), options);
+                            value = vObj is null ? default : (TValue)vObj;
+                            hasValue = true;
+                            continue;
+                        }
+                    }
+                    XmlSerializer.SkipConverterElementBounded(reader, options);
+                }
+                reader.ReadEndElement();
+                if (!hasKey || !hasValue)
+                    throw new XmlProcessingException($"Dictionary entry '{entryName}' requires both '{keyName}' and '{valueName}'.");
+                XmlSerializer.ValidateConverterHashedOrOrderedKey(reader, key!, requiresComparison, options);
+                bool duplicateKey;
+                if (dict is IDictionary<TKey, TValue> genericDict)
+                    duplicateKey = genericDict.ContainsKey(key!);
+                else if (dict is IReadOnlyDictionary<TKey, TValue> readOnlyDict)
+                    duplicateKey = readOnlyDict.ContainsKey(key!);
+                else if (dict is System.Collections.IDictionary nonGenericDict)
+                    duplicateKey = nonGenericDict.Contains(key!);
+                else
+                {
+                    fallbackSeenKeys ??= new HashSet<TKey>();
+                    duplicateKey = !fallbackSeenKeys.Add(key!);
+                }
+                if (duplicateKey)
+                    throw new XmlProcessingException("Duplicate dictionary key.");
+                add(dict, key!, value!);
+            }
+            else if (reader.NodeType == CoreXmlNodeType.Element)
+            {
+                XmlSerializer.SkipConverterElementBounded(reader, options);
+            }
+            else
+            {
+                reader.Read();
+            }
+        }
+        reader.ReadEndElement();
+    }
+
     /// <inheritdoc />
+    public override void Write(CoreXmlWriter writer, TDict value, XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(options);
+        foreach (KeyValuePair<TKey, TValue> entry in value)
+        {
+            writer.WriteStartElement(_entryName, _namespaceUri);
+            XmlSerializer.WriteNestedElement(writer, _keyName, _namespaceUri, entry.Key, typeof(TKey), options);
+            XmlSerializer.WriteNestedElement(writer, _valueName, _namespaceUri, entry.Value, typeof(TValue), options);
+            writer.WriteEndElement();
+        }
+    }
+}
+
+/// <summary>AOT-safe converter for DataContract <see cref="FrozenDictionary{TKey, TValue}"/> wire format.</summary>
+internal sealed class DataContractFrozenDictionaryConverter<TDict, TKey, TValue> : XmlConverter<TDict>, IDataContractReferenceAwareConverter
+    where TDict : FrozenDictionary<TKey, TValue>
+    where TKey : notnull
+{
+    private readonly string _entryName;
+    private readonly string _keyName;
+    private readonly string _valueName;
+    private readonly string _namespaceUri;
+
+    internal DataContractFrozenDictionaryConverter(
+        string entryName,
+        string keyName,
+        string valueName,
+        string namespaceUri)
+    {
+        _entryName = entryName;
+        _keyName = keyName;
+        _valueName = valueName;
+        _namespaceUri = namespaceUri;
+    }
+
+    public override TDict Read(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(options);
+        if (typeof(TDict) != typeof(FrozenDictionary<TKey, TValue>))
+            throw new NotSupportedException($"Cannot deserialize DataContract dictionary directly into concrete internal type '{typeof(TDict)}'; deserialize as '{typeof(FrozenDictionary<TKey, TValue>)}'.");
+        if (reader.IsEmptyElement)
+        {
+            reader.Read();
+            return (TDict)FrozenDictionary<TKey, TValue>.Empty;
+        }
+
+        var builder = new Dictionary<TKey, TValue>();
+        DataContractDictionaryConverter<Dictionary<TKey, TValue>, TKey, TValue>.ReadEntries(
+            reader,
+            options,
+            builder,
+            _entryName,
+            _keyName,
+            _valueName,
+            _namespaceUri,
+            requiresComparison: false,
+            static (dict, key, val) => dict.Add(key, val));
+        FrozenDictionary<TKey, TValue> result = builder.Count == 0
+            ? FrozenDictionary<TKey, TValue>.Empty
+            : FrozenDictionary.ToFrozenDictionary(builder);
+        return (TDict)result;
+    }
+
     public override void Write(CoreXmlWriter writer, TDict value, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(writer);
@@ -862,15 +969,44 @@ internal sealed class DataContractDictionaryConverterFactory : XmlConverterFacto
         (string entryName, string keyName, string valueName, string ns) =
             DataContractNaming.GetDictionaryWireInfo(dictType, keyType, valueType);
 
+        if (IsGenuineBclFrozenDictionary(dictType))
+        {
+            MethodInfo frozenHelper = typeof(DataContractDictionaryConverterFactory)
+                .GetMethod(nameof(CreateFrozenConverter), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(dictType, keyType, valueType);
+            return (XmlConverter)frozenHelper.Invoke(null, [entryName, keyName, valueName, ns])!;
+        }
+
         Type concreteType = dictType.IsInterface || dictType.IsAbstract
             ? typeof(Dictionary<,>).MakeGenericType(keyType, valueType)
             : dictType;
+
+        if (!dictType.IsAssignableFrom(concreteType) || concreteType.GetConstructor(Type.EmptyTypes) is null)
+            throw new NotSupportedException($"Type '{dictType}' is not a supported DataContract dictionary.");
 
         MethodInfo helper = typeof(DataContractDictionaryConverterFactory)
             .GetMethod(nameof(CreateTypedConverter), BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(dictType, concreteType, keyType, valueType);
         return (XmlConverter)helper.Invoke(null, [entryName, keyName, valueName, ns])!;
     }
+
+    private static bool IsGenuineBclFrozenDictionary(Type type)
+    {
+        if (type.Assembly != typeof(FrozenDictionary<,>).Assembly)
+            return false;
+        for (Type? cur = type; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType && cur.GetGenericTypeDefinition() == typeof(FrozenDictionary<,>))
+                return true;
+        }
+        return false;
+    }
+
+    private static DataContractFrozenDictionaryConverter<TDict, TKey, TValue> CreateFrozenConverter<TDict, TKey, TValue>(
+        string entryName, string keyName, string valueName, string ns)
+        where TDict : FrozenDictionary<TKey, TValue>
+        where TKey : notnull =>
+        new(entryName, keyName, valueName, ns);
 
     private static DataContractDictionaryConverter<TDict, TKey, TValue> CreateTypedConverter<TDict, TConcrete, TKey, TValue>(
         string entryName, string keyName, string valueName, string ns)

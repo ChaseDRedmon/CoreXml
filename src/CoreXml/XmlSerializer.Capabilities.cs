@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -301,6 +302,8 @@ public static partial class XmlSerializer
                 || def == typeof(ImmutableQueue<>)
                 || def == typeof(ImmutableStack<>)
                 || def == typeof(ImmutableArray<>)
+                || def == typeof(FrozenSet<>)
+                || def == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>)
                 || def == typeof(LinkedList<>)
                 || def == typeof(HashSet<>)
                 || def == typeof(SortedSet<>)
@@ -317,10 +320,11 @@ public static partial class XmlSerializer
 
             if (def == typeof(IImmutableDictionary<,>)
                 || def == typeof(ImmutableDictionary<,>)
-                || def == typeof(ImmutableSortedDictionary<,>))
+                || def == typeof(ImmutableSortedDictionary<,>)
+                || def == typeof(FrozenDictionary<,>))
             {
                 Type[] args = type.GetGenericArguments();
-                if (args[0] != typeof(string))
+                if (!CollectionShape.IsSupportedDictionaryKey(args[0]))
                     return CapabilityCollectionStatus.Unsupported;
                 itemType = args[1];
                 return CapabilityCollectionStatus.Supported;
