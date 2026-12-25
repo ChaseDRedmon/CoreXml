@@ -99,15 +99,15 @@
       "corexml.as4": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )"
         }
       },
       "corexml.catalogs": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )"
         }
       },
       "corexml.corewcf": {
@@ -115,16 +115,16 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )"
         }
       },
       "corexml.corewcf.security": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.CoreWCF": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.CoreWCF": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )",
           "Microsoft.IdentityModel.Tokens.Saml": "[8.25.0, )"
         }
@@ -132,108 +132,108 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.cryptography.xades": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )"
         }
       },
       "corexml.json": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.json.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml.Json": "[0.1.0, )"
+          "CoreXml.Json": "[0.2.0, )"
         }
       },
       "corexml.linking": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.media.dash": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Linking": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Linking": "[0.2.0, )"
         }
       },
       "corexml.media.timedtext": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.packaging.zip": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.relaxng": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )"
         }
       },
       "corexml.saml2": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.schematron": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.xbrl": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )",
-          "CoreXml.Json": "[0.1.0, )",
-          "CoreXml.Linking": "[0.1.0, )",
-          "CoreXml.Packaging.Zip": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.XPath2": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )",
+          "CoreXml.Json": "[0.2.0, )",
+          "CoreXml.Linking": "[0.2.0, )",
+          "CoreXml.Packaging.Zip": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.XPath2": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.xpath2": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "CoreWCF.Http": {
@@ -381,21 +381,21 @@
       "corexml.as4": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )"
         }
       },
       "corexml.catalogs": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )"
         }
       },
       "corexml.compression": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.corewcf": {
@@ -403,16 +403,16 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[11.0.1, )"
         }
       },
       "corexml.corewcf.security": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.CoreWCF": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.CoreWCF": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[11.0.1, )",
           "Microsoft.IdentityModel.Tokens.Saml": "[8.25.0, )"
         }
@@ -420,108 +420,108 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.cryptography.xades": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )"
         }
       },
       "corexml.json": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.json.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml.Json": "[0.1.0, )"
+          "CoreXml.Json": "[0.2.0, )"
         }
       },
       "corexml.linking": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.media.dash": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Linking": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Linking": "[0.2.0, )"
         }
       },
       "corexml.media.timedtext": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.packaging.zip": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.relaxng": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )"
         }
       },
       "corexml.saml2": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Cryptography": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Cryptography": "[0.2.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.schematron": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.xbrl": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )",
-          "CoreXml.Json": "[0.1.0, )",
-          "CoreXml.Linking": "[0.1.0, )",
-          "CoreXml.Packaging.Zip": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.XPath2": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )",
+          "CoreXml.Json": "[0.2.0, )",
+          "CoreXml.Linking": "[0.2.0, )",
+          "CoreXml.Packaging.Zip": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.XPath2": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.xpath2": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "CoreWCF.Http": {

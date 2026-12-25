@@ -129,7 +129,7 @@
       "corexml.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.corewcf": {
@@ -137,32 +137,32 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )"
         }
       },
       "corexml.healthcare.contracts": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.http": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.json": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.json.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml.Json": "[0.1.0, )"
+          "CoreXml.Json": "[0.2.0, )"
         }
       },
       "Microsoft.Bcl.Cryptography": {

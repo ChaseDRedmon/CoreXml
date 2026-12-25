@@ -105,14 +105,14 @@
       "corexml.legaldocml": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Trivia": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Trivia": "[0.2.0, )"
         }
       },
       "corexml.trivia": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       }
     },
@@ -220,14 +220,14 @@
       "corexml.legaldocml": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Trivia": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Trivia": "[0.2.0, )"
         }
       },
       "corexml.trivia": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       }
     }

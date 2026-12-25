@@ -169,21 +169,21 @@
       "corexml.catalogs": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )"
         }
       },
       "corexml.dtdinfoset": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "Microsoft.CodeAnalysis.CSharp": {

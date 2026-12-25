@@ -105,28 +105,28 @@
       "corexml.catalogs": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )"
         }
       },
       "corexml.geospatial.gml": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )",
-          "CoreXml.Linking": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )",
+          "CoreXml.Linking": "[0.2.0, )"
         }
       },
       "corexml.linking": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       }
     },
@@ -234,28 +234,28 @@
       "corexml.catalogs": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )"
         }
       },
       "corexml.geospatial.gml": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )",
-          "CoreXml.Linking": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )",
+          "CoreXml.Linking": "[0.2.0, )"
         }
       },
       "corexml.linking": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       }
     }
