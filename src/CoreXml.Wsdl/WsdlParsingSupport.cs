@@ -468,7 +468,7 @@ internal static class WsdlParsingSupport
         {
             throw new WsdlException("WSDL document exceeded MaxDepth.", WsdlFailureKind.LimitExceeded, docUri, ex);
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
             throw new WsdlException($"Malformed WSDL XML document: {ex.Message}", WsdlFailureKind.SyntaxError, docUri, ex);
         }

@@ -51,7 +51,31 @@ public sealed class XmlCompiledSchema
     public XmlSchemaValidationResult Validate(string xml, XmlSchemaValidationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml).AsMemory(), options);
+        XmlSchemaValidationOptions opts = options is null ? DefaultValidationOptions : options.ValidateAndClone();
+        if (xml.Length > opts.MaxDocumentBytes)
+            return StreamingValidationRunner.CreateLimitExceededResult(opts.MaxDocumentBytes);
+
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException)
+        {
+            return new XmlSchemaValidationResult([
+                new XmlSchemaValidationDiagnostic(
+                    XmlSchemaSeverity.Error,
+                    XmlSchemaErrorCode.XmlSyntaxError,
+                    "Invalid UTF-16 surrogate in XML input.",
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    schemaRule: "xml-well-formed"),
+            ], truncated: true);
+        }
+
+        return StreamingValidationRunner.ValidateSpan(_index, utf8, opts);
     }
 
     /// <summary>Streams and validates a UTF-8 XML <see cref="Stream"/> against this compiled schema without closing the stream.</summary>

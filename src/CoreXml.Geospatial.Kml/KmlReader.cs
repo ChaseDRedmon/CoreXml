@@ -1,8 +1,9 @@
 using System.Buffers;
 using System.Globalization;
+using System.Text;
+using System.Text.Unicode;
 using CoreXml.Internal;
 using CoreXml.Linking;
-using System.Text;
 
 namespace CoreXml.Geospatial.Kml;
 
@@ -87,11 +88,23 @@ public sealed class KmlReader : IDisposable
 
         KmlOptions effective = options ?? KmlOptions.Default;
         effective.Validate();
-        int byteCount = xml.Length <= 1_000_000 ? Encoding.UTF8.GetMaxByteCount(xml.Length) : Encoding.UTF8.GetByteCount(xml);
+        int byteCount;
+        try
+        {
+            byteCount = xml.Length <= 1_000_000
+                ? Encoding.UTF8.GetMaxByteCount(xml.Length)
+                : XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetByteCount(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+        }
+
         byte[] rented = ArrayPool<byte>.Shared.Rent(byteCount);
         try
         {
-            int written = Encoding.UTF8.GetBytes(xml.AsSpan(), rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new KmlException(KmlFailureKind.InvalidXml, "Invalid UTF-16 surrogate in KML input.");
             return Read(rented.AsSpan(0, written), effective);
         }
         finally

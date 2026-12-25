@@ -17,11 +17,8 @@ public static class En16931Validator
         ValidateCore(utf8Xml, EInvoicingProfile.En16931, requireXRechnung302: false, options);
 
     /// <summary>Validates an XML string against the EN 16931 semantic model.</summary>
-    public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml), options);
-    }
+    public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null) =>
+        ValidateStringCore(xml, EInvoicingProfile.En16931, requireXRechnung302: false, options);
 
     /// <summary>Validates a parsed <see cref="XmlDocument"/> against the EN 16931 semantic model.</summary>
     public static EInvoicingValidationResult Validate(XmlDocument document, EInvoicingValidationOptions? options = null)
@@ -122,6 +119,39 @@ public static class En16931Validator
             findings.Add("ASIC-VERIFY", EInvoicingSeverity.Error, ex.EntryPath ?? "/", $"ASiC container verification failed: {ex.FailureCode}: {ex.Message}");
             return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, truncated: findings.Truncated);
         }
+    }
+
+    internal static EInvoicingValidationResult ValidateStringCore(
+        string xml,
+        EInvoicingProfile profile,
+        bool requireXRechnung302,
+        EInvoicingValidationOptions? options)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        EInvoicingValidationOptions effective = options ?? new EInvoicingValidationOptions();
+        effective.Validate();
+        effective.CancellationToken.ThrowIfCancellationRequested();
+
+        if (xml.Length > effective.MaxInputBytes)
+        {
+            var findings = new FindingCollector(effective.MaxFindings);
+            findings.Add("XML-LIMIT", EInvoicingSeverity.Error, "/", string.Create(CultureInfo.InvariantCulture, $"Input size exceeds MaxInputBytes ({effective.MaxInputBytes})."));
+            return new EInvoicingValidationResult(profile, findings.Findings, truncated: findings.Truncated);
+        }
+
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            var findings = new FindingCollector(effective.MaxFindings);
+            findings.Add(ClassifyXmlError(new FormatException("Invalid UTF-16 surrogate in XML input.", ex)));
+            return new EInvoicingValidationResult(profile, findings.Findings, truncated: findings.Truncated);
+        }
+
+        return ValidateCore(utf8, profile, requireXRechnung302, effective);
     }
 
     internal static EInvoicingValidationResult ValidateCore(
@@ -1084,11 +1114,8 @@ public static class PeppolBis3Profile
         En16931Validator.ValidateCore(utf8Xml, EInvoicingProfile.PeppolBis3, requireXRechnung302: false, options);
 
     /// <summary>Validates an XML string against Peppol BIS Billing 3.0 and EN 16931 rules.</summary>
-    public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml), options);
-    }
+    public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null) =>
+        En16931Validator.ValidateStringCore(xml, EInvoicingProfile.PeppolBis3, requireXRechnung302: false, options);
 
     /// <summary>Validates a parsed <see cref="XmlDocument"/> against Peppol BIS Billing 3.0 and EN 16931 rules.</summary>
     public static EInvoicingValidationResult Validate(XmlDocument document, EInvoicingValidationOptions? options = null)
@@ -1115,11 +1142,12 @@ public static class XRechnungProfile
             options);
 
     /// <summary>Validates an XML string against XRechnung 3.0 (or strictly 3.0.2) and EN 16931 rules.</summary>
-    public static EInvoicingValidationResult Validate(string xml, bool require302 = false, EInvoicingValidationOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml), require302, options);
-    }
+    public static EInvoicingValidationResult Validate(string xml, bool require302 = false, EInvoicingValidationOptions? options = null) =>
+        En16931Validator.ValidateStringCore(
+            xml,
+            require302 ? EInvoicingProfile.XRechnung302 : EInvoicingProfile.XRechnung30,
+            require302,
+            options);
 
     /// <summary>Validates a parsed <see cref="XmlDocument"/> against XRechnung 3.0 (or strictly 3.0.2) and EN 16931 rules.</summary>
     public static EInvoicingValidationResult Validate(XmlDocument document, bool require302 = false, EInvoicingValidationOptions? options = null)
@@ -1148,11 +1176,8 @@ public static class FacturXXmlProfile
         En16931Validator.ValidateCore(utf8Xml, EInvoicingProfile.FacturXCiiD22B, requireXRechnung302: false, options);
 
     /// <summary>Validates a CII D22B XML string against Factur-X EN 16931 rules.</summary>
-    public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml), options);
-    }
+    public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null) =>
+        En16931Validator.ValidateStringCore(xml, EInvoicingProfile.FacturXCiiD22B, requireXRechnung302: false, options);
 
     /// <summary>Validates a parsed CII D22B <see cref="XmlDocument"/> against Factur-X EN 16931 rules.</summary>
     public static EInvoicingValidationResult Validate(XmlDocument document, EInvoicingValidationOptions? options = null)
@@ -1172,11 +1197,8 @@ public static class FatturaPa122Validator
         En16931Validator.ValidateCore(utf8Xml, EInvoicingProfile.FatturaPa122, requireXRechnung302: false, options);
 
     /// <summary>Validates a FatturaPA v1.2.2 XML string.</summary>
-    public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null)
-    {
-        ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml), options);
-    }
+    public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null) =>
+        En16931Validator.ValidateStringCore(xml, EInvoicingProfile.FatturaPa122, requireXRechnung302: false, options);
 
     /// <summary>Validates a parsed FatturaPA v1.2.2 <see cref="XmlDocument"/>.</summary>
     public static EInvoicingValidationResult Validate(XmlDocument document, EInvoicingValidationOptions? options = null)

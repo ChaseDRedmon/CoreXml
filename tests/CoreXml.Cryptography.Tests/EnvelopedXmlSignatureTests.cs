@@ -142,7 +142,7 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         byte[] utf8Bom = [.. Encoding.UTF8.GetPreamble(), .. utf8NoBom];
         byte[] utf16LeBom = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-16\"?>" + body)];
         byte[] utf16BeBom = [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-16\"?>" + body)];
-        byte[] utf16LeNoBom = Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-16\"?>" + body);
+        byte[] utf16LeNoBom = Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-16le\"?>" + body);
 
         var selector = XmlTargetSelector.WholeDocument;
         var credentials = XmlSigningCredentials.FromCertificate(_trustedCert);

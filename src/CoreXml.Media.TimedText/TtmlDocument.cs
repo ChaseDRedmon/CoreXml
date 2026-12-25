@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
+using System.Text.Unicode;
 using CoreXml.Internal;
 
 namespace CoreXml.Media.TimedText;
@@ -192,14 +193,16 @@ public sealed class TtmlDocument
         {
             StackBuffer4096<byte> stackStorage = default;
             Span<byte> stack = stackStorage.AsSpan(maxBytes);
-            int len = Encoding.UTF8.GetBytes(xml, stack);
+            if (Utf8.FromUtf16(xml.AsSpan(), stack, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new TtmlFormatException("TTML_MALFORMED_XML", "Malformed TTML XML: Invalid UTF-16 surrogate in XML input.");
             return Parse(stack[..len], opts);
         }
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
         try
         {
-            int len = Encoding.UTF8.GetBytes(xml, rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new TtmlFormatException("TTML_MALFORMED_XML", "Malformed TTML XML: Invalid UTF-16 surrogate in XML input.");
             return Parse(rented.AsSpan(0, len), opts);
         }
         finally
@@ -490,7 +493,11 @@ public sealed class TtmlDocument
                 state.HasBackgroundImage,
                 invalidRanges);
         }
-        catch (XmlProcessingException ex)
+        catch (TtmlFormatException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
             throw new TtmlFormatException("TTML_MALFORMED_XML", $"Malformed TTML XML: {ex.Message}", ex);
         }

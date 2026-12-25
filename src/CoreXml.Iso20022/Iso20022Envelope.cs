@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Frozen;
 using System.Text;
+using System.Text.Unicode;
 using CoreXml.Schema;
 
 namespace CoreXml.Iso20022;
@@ -974,7 +975,11 @@ public static class Iso20022EnvelopeReader
                             if (chunk.Length > 0)
                             {
                                 int maxBytes = Encoding.UTF8.GetMaxByteCount(chunk.Length);
-                                int written = Encoding.UTF8.GetBytes(chunk, _textUtf8.GetSpan(maxBytes));
+                                if (Utf8.FromUtf16(chunk.AsSpan(), _textUtf8.GetSpan(maxBytes), out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+                                {
+                                    AddFatalDiagnostic(Iso20022ErrorCode.InvalidUtf8, "Invalid UTF-16 surrogate in XML text.");
+                                    return;
+                                }
                                 _textUtf8.Advance(written);
                                 _textCharCount += chunk.Length;
                             }

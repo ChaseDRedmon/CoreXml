@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Unicode;
 using CoreXml.Internal;
 
 namespace CoreXml.Xbrl;
@@ -189,7 +190,17 @@ public static class XbrlInstanceReader
     public static XbrlInstance Parse(string xml, XbrlLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Parse(Encoding.UTF8.GetBytes(xml), limits);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", $"Failed to parse XBRL instance: {ex.Message}", ex);
+        }
+
+        return Parse(utf8, limits);
     }
 
     /// <summary>Parses an XBRL 2.1 instance from a stream without closing or disposing it.</summary>
@@ -285,8 +296,8 @@ public static class XbrlInstanceReader
         int maxBytes = Encoding.UTF8.GetMaxByteCount(prefix.Length);
         StackBuffer128<byte> bufStorage = default;
         Span<byte> buf = maxBytes <= 128 ? bufStorage.AsSpan(maxBytes) : new byte[maxBytes];
-        int written = Encoding.UTF8.GetBytes(prefix, buf);
-        if (nsScope.TryLookupNamespace(buf[..written], isAttribute, out ReadOnlySpan<byte> uriBytes))
+        if (Utf8.FromUtf16(prefix.AsSpan(), buf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
+            nsScope.TryLookupNamespace(buf[..written], isAttribute, out ReadOnlySpan<byte> uriBytes))
             return uriBytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriBytes);
 
         throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}'.");

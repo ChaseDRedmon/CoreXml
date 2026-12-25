@@ -92,7 +92,17 @@ internal static class RelaxNgCompactParser
     {
         if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
             utf8 = utf8[3..];
-        return Encoding.UTF8.GetString(utf8);
+        try
+        {
+            return XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetString(utf8);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new RelaxNgException(
+                $"Invalid UTF-8 byte sequence in RELAX NG compact schema: {ex.Message}",
+                RelaxNgErrorCode.CompactSyntaxError,
+                innerException: ex);
+        }
     }
 
     private sealed class Lexer

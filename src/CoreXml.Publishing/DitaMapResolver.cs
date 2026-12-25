@@ -196,7 +196,17 @@ public sealed class DitavalFilter
     public static DitavalFilter Parse(string xml, int maxBytes = 1024 * 1024)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Parse(Encoding.UTF8.GetBytes(xml), maxBytes);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+        }
+
+        return Parse(utf8, maxBytes);
     }
 
     /// <summary>

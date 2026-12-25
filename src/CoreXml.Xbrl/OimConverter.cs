@@ -438,7 +438,17 @@ public static class OimConverter
     public static XbrlInstance FromJson(string json, XbrlLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(json);
-        return FromJson(Encoding.UTF8.GetBytes(json), limits);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(json);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_JSON", $"Invalid xBRL-JSON payload: {ex.Message}", ex);
+        }
+
+        return FromJson(utf8, limits);
     }
 
     /// <summary>Converts an <see cref="XbrlInstance"/> into a lossless OIM 1.0 xBRL-CSV package.</summary>
@@ -539,9 +549,19 @@ public static class OimConverter
             csv.Append('\n');
         }
 
+        byte[] csvBytes;
+        try
+        {
+            csvBytes = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(csv.ToString());
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV", $"Invalid UTF-16 surrogate in xBRL-CSV output: {ex.Message}", ex);
+        }
+
         var tables = new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
-            [FactsCsvFileName] = Encoding.UTF8.GetBytes(csv.ToString()),
+            [FactsCsvFileName] = csvBytes,
         };
 
         return new XbrlCsvPackage(metaBuf.WrittenSpan.ToArray(), tables);

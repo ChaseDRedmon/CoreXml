@@ -196,18 +196,34 @@ public sealed class XmlCatalog
     {
         ArgumentNullException.ThrowIfNull(xml);
         XmlCatalogOptions effective = options?.Clone() ?? new XmlCatalogOptions();
-        int maxByteCount = Encoding.UTF8.GetMaxByteCount(xml.Length);
-        if (maxByteCount > effective.MaxCatalogBytes && Encoding.UTF8.GetByteCount(xml) > effective.MaxCatalogBytes)
+        Encoding strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
+        int maxByteCount = strictUtf8.GetMaxByteCount(xml.Length);
+        byte[] utf8;
+        try
+        {
+            if (maxByteCount > effective.MaxCatalogBytes && strictUtf8.GetByteCount(xml) > effective.MaxCatalogBytes)
+            {
+                throw XmlCatalogPathGuard.CreateException(
+                    effective,
+                    XmlCatalogFailureKind.LimitExceeded,
+                    $"Catalog document size exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(effective.MaxCatalogBytes)}).",
+                    $"Catalog document size exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(effective.MaxCatalogBytes)}).",
+                    baseUri);
+            }
+
+            utf8 = strictUtf8.GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
         {
             throw XmlCatalogPathGuard.CreateException(
                 effective,
-                XmlCatalogFailureKind.LimitExceeded,
-                $"Catalog document size exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(effective.MaxCatalogBytes)}).",
-                $"Catalog document size exceeds MaxCatalogBytes ({XmlCatalogIdentifier.FormatLong(effective.MaxCatalogBytes)}).",
-                baseUri);
+                XmlCatalogFailureKind.SyntaxError,
+                "Malformed XML catalog document.",
+                $"Malformed XML catalog '{baseUri}': {ex.Message}",
+                baseUri,
+                ex);
         }
 
-        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
         return Parse(utf8, effective, baseUri, externalCatalogLoader: null);
     }
 

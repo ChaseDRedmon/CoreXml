@@ -171,7 +171,16 @@ public sealed class GpxReader : IDisposable
     public static GpxDocument Read(string xml, GpxOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new GpxException(GpxFailureKind.InvalidXml, ex.Message, ex);
+        }
+
         using var reader = new GpxReader(utf8.AsMemory(), options);
         return reader.ReadDocument();
     }

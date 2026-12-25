@@ -151,7 +151,7 @@ public sealed class Xliff12Document
         ArgumentNullException.ThrowIfNull(targetInnerXml);
 
         Xliff12TransUnit unit = FindUnit(unitId);
-        byte[] innerUtf8 = Encoding.UTF8.GetBytes(targetInnerXml);
+        byte[] innerUtf8 = LocalizationXmlHelper.EncodeStrictUtf8(targetInnerXml);
 
         if (unit.Target is not null)
         {

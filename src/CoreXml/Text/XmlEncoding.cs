@@ -560,9 +560,13 @@ public static class XmlEncoding
                 replacementDeclaredEncoding: "UTF-8",
                 rewriteOnlyUtf16Declaration: true);
 
+            bool isBomless = detected is XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16BigEndian;
+            bool isLe = detected is XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16LittleEndianWithBom;
+
             if (originalDeclaredEncoding is not null)
             {
-                bool isLe = detected is XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16LittleEndianWithBom;
+                if (isBomless && string.Equals(originalDeclaredEncoding, "utf-16", StringComparison.OrdinalIgnoreCase))
+                    throw new FormatException("Generic UTF-16 requires a matching byte-order mark.");
                 if (isLe && string.Equals(originalDeclaredEncoding, "utf-16be", StringComparison.OrdinalIgnoreCase))
                     throw new NotSupportedException($"XML encoding declaration '{originalDeclaredEncoding}' is incompatible with detected {detected} byte stream.");
                 if (!isLe && string.Equals(originalDeclaredEncoding, "utf-16le", StringComparison.OrdinalIgnoreCase))
@@ -571,13 +575,20 @@ public static class XmlEncoding
             else
             {
                 ReadOnlySpan<byte> written = writer.WrittenSpan;
-                int limit = Math.Min(written.Length, 4096);
-                if (limit >= 20 && written.StartsWith("<?xml"u8))
+                if (written.Length > 5 &&
+                    written.StartsWith("<?xml"u8) &&
+                    written[5] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
                 {
+                    int limit = Math.Min(written.Length, 4096);
                     int end = written[..limit].IndexOf("?>"u8);
+                    if (end < 0)
+                        throw new FormatException("XML declaration is unterminated or exceeds the maximum supported length.");
                     if (end > 5)
                         ThrowIfMismatchedUtf16Declaration(written, end + 2, detected);
                 }
+
+                if (isBomless)
+                    throw new FormatException("This byte signature requires an explicit encoding declaration.");
             }
 
             return writer.ToArray();
@@ -592,19 +603,22 @@ public static class XmlEncoding
             bool isBe = detected is XmlDetectedEncoding.Utf32BigEndian or XmlDetectedEncoding.Utf32BigEndianWithBom;
             Encoding enc = isBe ? StrictUtf32BeNoBom : StrictUtf32LeNoBom;
             string decoded = enc.GetString(xmlBytes[bom..]);
-            if (TryExtractXmlDeclarationEncoding(decoded.AsSpan(), out ReadOnlySpan<char> declared32))
-            {
-                bool valid32 =
-                    declared32.Equals("utf-32", StringComparison.OrdinalIgnoreCase) ||
-                    declared32.Equals("utf32", StringComparison.OrdinalIgnoreCase) ||
-                    declared32.Equals("ucs-4", StringComparison.OrdinalIgnoreCase) ||
-                    declared32.Equals("ucs4", StringComparison.OrdinalIgnoreCase) ||
-                    declared32.Equals("iso-10646-ucs-4", StringComparison.OrdinalIgnoreCase) ||
-                    (isBe && declared32.Equals("utf-32be", StringComparison.OrdinalIgnoreCase)) ||
-                    (!isBe && declared32.Equals("utf-32le", StringComparison.OrdinalIgnoreCase));
-                if (!valid32)
-                    throw new NotSupportedException($"XML encoding declaration '{declared32.ToString()}' is incompatible with detected {detected} byte stream.");
-            }
+            if (bom > 0 && decoded.Length > 0 && decoded[0] == '\uFEFF')
+                throw new FormatException("Duplicate UTF-32 byte order mark.");
+            if (!TryExtractXmlDeclarationEncoding(decoded.AsSpan(), out ReadOnlySpan<char> declared32))
+                throw new FormatException("This byte signature requires an explicit encoding declaration.");
+
+            bool valid32 =
+                declared32.Equals("utf-32", StringComparison.OrdinalIgnoreCase) ||
+                declared32.Equals("utf32", StringComparison.OrdinalIgnoreCase) ||
+                declared32.Equals("ucs-4", StringComparison.OrdinalIgnoreCase) ||
+                declared32.Equals("ucs4", StringComparison.OrdinalIgnoreCase) ||
+                declared32.Equals("iso-10646-ucs-4", StringComparison.OrdinalIgnoreCase) ||
+                (isBe && declared32.Equals("utf-32be", StringComparison.OrdinalIgnoreCase)) ||
+                (!isBe && declared32.Equals("utf-32le", StringComparison.OrdinalIgnoreCase));
+            if (!valid32)
+                throw new NotSupportedException($"XML encoding declaration '{declared32.ToString()}' is incompatible with detected {detected} byte stream.");
+
             return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
         }
 
@@ -758,6 +772,8 @@ public static class XmlEncoding
         {
             int firstChars = Math.Min(totalChars, StackCharChunk);
             CopyUtf16BytesToChars(payload[..(firstChars * 2)], stackChars[..firstChars], swapBytes);
+            if (bomOffset > 0 && firstChars > 0 && stackChars[0] == '\uFEFF')
+                throw new FormatException("Duplicate UTF-16 byte order mark.");
             bool reuseFirstChunk = true;
 
             if (firstChars >= 6 &&
