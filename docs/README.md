@@ -1,6 +1,6 @@
 # CoreXml Documentation Hub
 
-Welcome to the documentation index for `CoreXml` (`0.1.0`, SDK `11.0.101`, 52 `src/*` projects / **51** packable NuGet packages targeting `net10.0` and `net11.0` — 50 on `net10.0`, all 51 on `net11.0`).
+Welcome to the documentation index for `CoreXml` (`0.2.0`, SDK `11.0.101`, 52 `src/*` projects / **51** packable NuGet packages targeting `net10.0` and `net11.0` — 50 on `net10.0`, all 51 on `net11.0`, strong-name signed with `PublicKeyToken=cb1b1974a756f606`).
 
 ---
 

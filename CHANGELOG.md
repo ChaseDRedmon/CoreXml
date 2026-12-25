@@ -6,6 +6,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+Pre-1.0 `0.2.0` release of the `CoreXml` ecosystem (**52 `src/*` projects**, **51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `CoreXml.Compression` on `net11.0`). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks in `src/`.
+
+### Security
+- **Memory Safety, Zero-`unsafe` & Compile-Time Guardrails (`#1238`, `#1240`, `#1242`, `#1244`, `#1246`, `#1249`, `#1361`):**
+  - Replaced `stackalloc` usages across `src/` with C# 12 `[InlineArray]` `ref struct` stack buffers (`StackBufferN<T>`), set `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>` with MSBuild `VerifyNoUnsafeBlocksInSrc`, and added `BannedApiAnalyzers` (`RS0030`) blocking `Unsafe.*`, `GC.AllocateUninitializedArray`, `Marshal`/`GCHandle`/`NativeMemory`, unsafe `MemoryMarshal`/`CollectionsMarshal`, and `Vector*.*Unsafe`.
+  - Defaulted `ArrayPool<T>` and `Utf8ByteArena` cleanup to zero buffers on return/disposal (`zeroBuffersOnDispose = true`) while removing redundant double-clearing before `ArrayPool<T>.Return`.
+  - Added internal compile-time Roslyn analyzer `CoreXml.InternalAnalyzers` rules `CXMS001`–`CXMS004` enforcing `clearArray: true`, no `stackalloc`, non-constant-`false` `zeroBuffersOnDispose`, and explicit `TimeSpan` timeouts on `Regex` calls across all 52 `src/*` projects.
+  - Added public security analyzers **`CXML1013`** (excessive/unbounded resource quotas) and **`CXML1014`** (disabled pooled buffer zeroing opt-out) to `CoreXml.Analyzers` (145 `CXML*` + 11 `CXMLG*` rules total).
+- **4-Layer XML Attack-Surface, BCL CVE & Serializer Hardening (`#1251`–`#1345`):**
+  - Hardened XInclude fallback depth, reader/DOM quotas, exponential retry backoff against quadratic incomplete-token rescanning (`XmlStreamingRetryState`), `xs:redefine` / unresolved `xs:include` / WSDL catalog fail-closed handling, ECMA-376 ZIP span disjointness and unprefixed attributes, XPath 2.0 multi-binding depth / local step caps / regex quantifier bounds, MTOM/Zstd/EPUB PI limits, and collapsed legacy CBC error paths.
+  - Hardened `CoreXml.Cryptography`, `XAdES`, `Saml2`, `CoreWCF.Security`, and `As4` against historical .NET XML CVE classes with new opt-in/bounded controls: `MaxCandidateVerificationAttempts`, `MaxCertificatesPerEntity`, `MaxUnsignedProperties`, `VerifiedTargetXmlUtf8`, and `StripVerifiedSecurityHeader`, plus SVG `<use>` DAG, Catalogs privacy, TaxFiling/Schematron depth, and Zip disposal guards.
+  - Hardened wire UTF-8/UTF-16/UTF-32 decoding, `U+FEFF`/multi-BOM parity, transport charset mismatches, XML 1.1 control-character rules, fragment/trivia escaping, QName patching, `z:Ref` allowlists, duplicate keys/elements, closed-generic NRT/`required`, cyclic record sets/dictionaries, canonical Base64, seeded CodeLists hashing, `PipeReader` cancellation, KML/GPX byte limits, OIM XML characters, and scalar bounds/scrubbing.
+  - Hardened strict temporal, duration, calendar, and ISO 8601 parsing across core (`TimeOnly`, `DataContract` `DateTimeOffset`, `Utf8XmlReader`), protocols (`Saml2`, `CoreWCF.Security`, `Cryptography`, `XAdES`, `As4`, `ReliableMessaging`), validation (`Schema`, `RelaxNg`, `XPath2`), and vertical/media packages — rejecting out-of-range hours/minutes/seconds, trailing dots, and evergreen time-only timestamps instead of rolling over.
+- **Fuzzing-Discovered Fix & Policy Alignment (`#1237`, `#1361`):**
+  - Fixed `RelaxNgCompiler.RestrictionChecker.CollectReachable` so bare undefined compact-syntax define references throw `RelaxNgException` (`RelaxNgErrorCode.SchemaCompileError`) instead of raw `KeyNotFoundException`.
+  - Synced `SECURITY.md` from `main` (`#1237`): MIT `"AS IS"` terms, no response SLA, explicit caller opt-in scope boundaries, and prohibition on PHI/PII/credentials in vulnerability reports.
+
+### Added
+- **Strong-Name Assembly Signing (`#1346`):** Generated a 2048-bit RSA key (`CoreXml.snk`, `PublicKeyToken=cb1b1974a756f606`), enabled `<SignAssembly>true</SignAssembly>` with MSBuild `VerifyStrongNameInSrc`, and updated `<InternalsVisibleTo>` to carry the public key across all 51 packable packages (`0` `CS8002` suppressions).
+- **Shared Canonical Primitives (`#1360`):**
+  - Added strict `XmlScalar.TryParseXsdDateTime` (UTF-8 & UTF-16, optional `requireTimezone`/`requireUtcZ`, XML 1.0 whitespace trimming, `0001..9999`, uppercase `'T'`/`'Z'`, `24:00:00(.0+)?` rollover, `±14:00`, `utcTicks` bounds) and refactored 9 companion packages onto it.
+  - Promoted `CoreXml.Schema.XmlSchemaDuration` and unified `XmlStreamingRetryState` and `Utf8LineTracker` in `CoreXml.Internal`.
+- **11-Target / 8-Corpus Fuzz Suite (`#1361`):** Expanded `tools/CoreXml.Fuzzing` with `serializer` (including source-generated `FuzzSerializerContext`), `schema`, `container`, and `encoding` targets, 4 new deterministic seed corpora (25 new `.bin` seeds), and permanent CI regressions in `tests/CoreXml.FuzzRegressions/V020SecurityAndFuzzRegressionTests.cs` (`1,200,175` executions, `0` findings after fix).
+- **Buffer & Root-Override Overloads (`#1207`):** Added `XmlSerializer` `IBufferWriter<byte>`/`ReadOnlySpan<byte>` `XmlRootOverride` and `ReadOnlySequence<byte>` overloads.
+
+### Performance
+- **Expanded `.NET 10` & `.NET 11` Reflection and Source-Gen Fast Paths (`#1200`–`#1236`):** Accelerated DataContract reflection and async fast paths, prefixed reads/writes, hoisted `XmlSerializerOptions.Namespaces` prefixes, speculative + length-switch tag/attribute dispatch, fused UTF-8 text validation/entity decoding and UTF-16 ASCII narrowing/escaping, `PipeReader` small multi-segment coalescing, positional records, `init`-only/required members, fields, `XmlIgnoreCondition`/`EmitDefaultValue=false`, `ImmutableArray`/`HashSet`/`Collection` and interface collections, raw string-keyed BCL dictionaries, root scalars/collections, closed generics, single-concrete inheritance, `[Flags]`/wide enums, and 33 `FastScalarKind`s including `.NET 11` `BFloat16`/`Decimal32`/`Decimal64`/`Decimal128`.
+- **Hot-Path Optimizations (`#1360`):** Removed intermediate string/byte[] allocation in `XadesXmlHelpers.SpliceBeforeRootClose`; added async `WriteAsync` overrides on `OverflowTrackingStream` in `CoreXml.CoreWCF` and `CoreXml.CoreWCF.Security`; added a bounded 64-entry `NonBacktracking` `Regex` cache in `CoreXml.S1000D/ApplicabilityEvaluator`; and switched `CoreXml.Xbrl/XdtDimensionValidator` to `FrozenSet<XmlExpandedName>.Empty`.
+
+### Changed
+- **Unshipped API Consolidation & Deduplication (`#1360`):** Made `CoreXml.Internal.StackBuffer2048<T>` `internal` and removed unused `this[int]` indexers from all 11 `StackBuffer4..4096<T>` types (all `0.1.0` shipped symbols preserved). Removed 4 duplicate retry/line-tracker files and 2 duplicate XSD duration structs across `CoreXml.Schema` and `CoreXml.RelaxNg`.
+
 ## [0.1.0] - 2026-12-22
 
 Initial `0.1.0` release baseline of the `CoreXml` ecosystem (**52 `src/*` projects**, **51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `CoreXml.Compression` on `net11.0`).

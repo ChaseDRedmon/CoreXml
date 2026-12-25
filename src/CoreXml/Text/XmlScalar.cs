@@ -9,7 +9,8 @@ namespace CoreXml;
 
 /// <summary>
 /// Strict W3C XML Schema (XSD) lexical parsing helpers for primitive scalar values over UTF-8 bytes and UTF-16 characters.
-/// Inputs are expected in their whitespace-collapsed (trimmed) lexical form; leading or trailing whitespace is rejected.
+/// Numeric and boolean helpers expect whitespace-collapsed (trimmed) input and reject leading or trailing whitespace;
+/// <c>TryParseXsdDateTime</c> trims XML 1.0 whitespace before validation.
 /// </summary>
 public static class XmlScalar
 {

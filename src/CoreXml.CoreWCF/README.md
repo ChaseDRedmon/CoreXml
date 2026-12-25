@@ -8,12 +8,12 @@ fork CoreWCF, does not use private reflection, and does not duplicate the core s
 The stock `XmlSerializerOperationFormatter` is internal, so this package builds its own
 `OperationFormatter` and installs it via an `IOperationBehavior`.
 
-**Status:** pre-1.0 (`0.1.0`), aligned with the `CoreXml` family version (see [Engineering Workflow](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/ENGINEERING.md) and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for remaining pre-1.0 publication and CI gates). Upstream CoreWCF 1.9.2 uses reflection/emit dispatch, so `IsAotCompatible` is intentionally omitted on this package while trim and AOT analyzers remain enabled (`EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`).
+**Status:** pre-1.0 (`0.2.0`), strong-name signed (`PublicKeyToken=cb1b1974a756f606`) and aligned with the `CoreXml` family version (see [Engineering Workflow](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/ENGINEERING.md) and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for remaining pre-1.0 publication and CI gates). Upstream CoreWCF 1.9.2 uses reflection/emit dispatch, so `IsAotCompatible` is intentionally omitted on this package while trim and AOT analyzers remain enabled (`EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`).
 
 ## Requirements
 
 - CoreWCF 1.9.2 (`CoreWCF.Primitives` + `CoreWCF.Http`)
-- CoreXml 0.1.0
+- CoreXml 0.2.0
 - .NET 10 or .NET 11
 
 The adapter package requires Microsoft.AspNetCore.WebUtilities 2.3.15 and
@@ -255,7 +255,7 @@ with your exported fault schema. A typed application fault is independent of a m
 `XmlPooledBufferWriter` upstream primitives in `CoreXml`, with zero-copy pooled MTOM writes
 and zero residual `XmlConvert` calls). Binary and `Stream` payloads
 above `MtomThresholdBytes` (default: 768 bytes) are externalized into MIME `multipart/related`
-attachments with bounded spill/resource controls (`Limits` / `XmlXopLimits`) and `ReaderQuotas`:
+attachments with bounded spill/resource controls (`Limits` / `XmlXopLimits`), async `WriteAsync` overflow tracking (`0.2.0`), and `ReaderQuotas`:
 
 ```csharp
 using System.Text;

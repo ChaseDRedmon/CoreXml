@@ -2,7 +2,7 @@
 
 ## Supported Versions & Terms
 
-`CoreXml` is a pre-1.0, non-commercial open-source project (`0.1.0`, spanning all 51 packable packages) licensed under the [MIT License](LICENSE). It is provided **"AS IS"**, without warranty of any kind, guaranteed response SLA, or commercial support obligation.
+`CoreXml` is a pre-1.0, non-commercial open-source project (`0.2.0`, spanning all 51 packable packages) licensed under the [MIT License](LICENSE). It is provided **"AS IS"**, without warranty of any kind, guaranteed response SLA, or commercial support obligation.
 
 - Fixes target only the latest release on `main`; earlier `0.x` releases do not receive backports.
 
