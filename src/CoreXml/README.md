@@ -1,6 +1,6 @@
 # CoreXml
 
-`CoreXml` is a high-performance, secure-by-default XML stack for `.NET 10` (`net10.0`) and `.NET 11` (`net11.0`, `IsAotCompatible=true`, `runtime-async=on` on `net11.0`) with **zero external runtime dependencies**. It provides reflection and Roslyn source-generated serialization (`XmlSerializerContext`), SIMD-accelerated UTF-8 token APIs (`Utf8XmlReader` / `Utf8XmlWriter` / `Utf8XmlStreamWriter`), streaming `PipeReader` / `PipeWriter` I/O, zero-copy read-only `CoreXml.Dom.XmlDocument`, editable `CoreXml.Nodes.XmlElementNode`, `DataContract` contracts, MTOM/XOP (`XmlMultipartReader` / `XmlMtomSerializer`), XML 1.0 (4e/5e) and XML 1.1 / Namespaces 1.1 (`XmlVersion.Xml11`), and opt-in XInclude.
+`CoreXml` is a high-performance XML stack for `.NET 10` (`net10.0`) and `.NET 11` (`net11.0`, `IsAotCompatible=true`, `runtime-async=on` on `net11.0`) with a security-focused posture and **zero external runtime dependencies**. It provides reflection and Roslyn source-generated serialization (`XmlSerializerContext`), SIMD-accelerated UTF-8 token APIs (`Utf8XmlReader` / `Utf8XmlWriter` / `Utf8XmlStreamWriter`), streaming `PipeReader` / `PipeWriter` I/O, zero-copy read-only `CoreXml.Dom.XmlDocument`, editable `CoreXml.Nodes.XmlElementNode`, `DataContract` contracts, MTOM/XOP (`XmlMultipartReader` / `XmlMtomSerializer`), XML 1.0 (4e/5e) and XML 1.1 / Namespaces 1.1 (`XmlVersion.Xml11`), and opt-in XInclude.
 
 ## Quick Start
 
