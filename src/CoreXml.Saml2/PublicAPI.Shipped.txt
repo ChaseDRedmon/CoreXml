@@ -1,1 +1,766 @@
 #nullable enable
+const CoreXml.Saml2.Saml2Constants.AssertionNamespace = "urn:oasis:names:tc:SAML:2.0:assertion" -> string!
+const CoreXml.Saml2.Saml2Constants.AuthnContextPasswordProtectedTransport = "urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport" -> string!
+const CoreXml.Saml2.Saml2Constants.HttpPostBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" -> string!
+const CoreXml.Saml2.Saml2Constants.HttpRedirectBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" -> string!
+const CoreXml.Saml2.Saml2Constants.MetadataNamespace = "urn:oasis:names:tc:SAML:2.0:metadata" -> string!
+const CoreXml.Saml2.Saml2Constants.NameIdFormatEmailAddress = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress" -> string!
+const CoreXml.Saml2.Saml2Constants.NameIdFormatEntity = "urn:oasis:names:tc:SAML:2.0:nameid-format:entity" -> string!
+const CoreXml.Saml2.Saml2Constants.NameIdFormatPersistent = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent" -> string!
+const CoreXml.Saml2.Saml2Constants.NameIdFormatTransient = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient" -> string!
+const CoreXml.Saml2.Saml2Constants.NameIdFormatUnspecified = "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified" -> string!
+const CoreXml.Saml2.Saml2Constants.ProtocolNamespace = "urn:oasis:names:tc:SAML:2.0:protocol" -> string!
+const CoreXml.Saml2.Saml2Constants.StatusRequester = "urn:oasis:names:tc:SAML:2.0:status:Requester" -> string!
+const CoreXml.Saml2.Saml2Constants.StatusResponder = "urn:oasis:names:tc:SAML:2.0:status:Responder" -> string!
+const CoreXml.Saml2.Saml2Constants.StatusSuccess = "urn:oasis:names:tc:SAML:2.0:status:Success" -> string!
+const CoreXml.Saml2.Saml2Constants.SubjectConfirmationMethodBearer = "urn:oasis:names:tc:SAML:2.0:cm:bearer" -> string!
+override CoreXml.Saml2.Saml2Assertion.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2Assertion.GetHashCode() -> int
+override CoreXml.Saml2.Saml2Assertion.ToString() -> string!
+override CoreXml.Saml2.Saml2Attribute.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2Attribute.GetHashCode() -> int
+override CoreXml.Saml2.Saml2AttributeStatement.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2AttributeStatement.GetHashCode() -> int
+override CoreXml.Saml2.Saml2AttributeStatement.ToString() -> string!
+override CoreXml.Saml2.Saml2Attribute.ToString() -> string!
+override CoreXml.Saml2.Saml2AudienceRestriction.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2AudienceRestriction.GetHashCode() -> int
+override CoreXml.Saml2.Saml2AudienceRestriction.ToString() -> string!
+override CoreXml.Saml2.Saml2AuthnContext.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2AuthnContext.GetHashCode() -> int
+override CoreXml.Saml2.Saml2AuthnContext.ToString() -> string!
+override CoreXml.Saml2.Saml2AuthnRequest.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2AuthnRequest.GetHashCode() -> int
+override CoreXml.Saml2.Saml2AuthnRequest.ToString() -> string!
+override CoreXml.Saml2.Saml2AuthnStatement.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2AuthnStatement.GetHashCode() -> int
+override CoreXml.Saml2.Saml2AuthnStatement.ToString() -> string!
+override CoreXml.Saml2.Saml2Conditions.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2Conditions.GetHashCode() -> int
+override CoreXml.Saml2.Saml2Conditions.ToString() -> string!
+override CoreXml.Saml2.Saml2Endpoint.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2Endpoint.GetHashCode() -> int
+override CoreXml.Saml2.Saml2Endpoint.ToString() -> string!
+override CoreXml.Saml2.Saml2EntitiesDescriptor.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2EntitiesDescriptor.GetHashCode() -> int
+override CoreXml.Saml2.Saml2EntitiesDescriptor.ToString() -> string!
+override CoreXml.Saml2.Saml2EntityDescriptor.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2EntityDescriptor.GetHashCode() -> int
+override CoreXml.Saml2.Saml2EntityDescriptor.ToString() -> string!
+override CoreXml.Saml2.Saml2HttpPostPayload.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2HttpPostPayload.GetHashCode() -> int
+override CoreXml.Saml2.Saml2HttpPostPayload.ToString() -> string!
+override CoreXml.Saml2.Saml2HttpRedirectMessage.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2HttpRedirectMessage.GetHashCode() -> int
+override CoreXml.Saml2.Saml2HttpRedirectMessage.ToString() -> string!
+override CoreXml.Saml2.Saml2IdpSsoDescriptor.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2IdpSsoDescriptor.GetHashCode() -> int
+override CoreXml.Saml2.Saml2IdpSsoDescriptor.ToString() -> string!
+override CoreXml.Saml2.Saml2IndexedEndpoint.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2IndexedEndpoint.GetHashCode() -> int
+override CoreXml.Saml2.Saml2IndexedEndpoint.ToString() -> string!
+override CoreXml.Saml2.Saml2Issuer.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2Issuer.GetHashCode() -> int
+override CoreXml.Saml2.Saml2Issuer.ToString() -> string!
+override CoreXml.Saml2.Saml2KeyDescriptor.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2KeyDescriptor.GetHashCode() -> int
+override CoreXml.Saml2.Saml2KeyDescriptor.ToString() -> string!
+override CoreXml.Saml2.Saml2Limits.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2Limits.GetHashCode() -> int
+override CoreXml.Saml2.Saml2Limits.ToString() -> string!
+override CoreXml.Saml2.Saml2LogoutRequest.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2LogoutRequest.GetHashCode() -> int
+override CoreXml.Saml2.Saml2LogoutRequest.ToString() -> string!
+override CoreXml.Saml2.Saml2LogoutResponse.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2LogoutResponse.GetHashCode() -> int
+override CoreXml.Saml2.Saml2LogoutResponse.ToString() -> string!
+override CoreXml.Saml2.Saml2NameId.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2NameId.GetHashCode() -> int
+override CoreXml.Saml2.Saml2NameId.ToString() -> string!
+override CoreXml.Saml2.Saml2Response.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2Response.GetHashCode() -> int
+override CoreXml.Saml2.Saml2Response.ToString() -> string!
+override CoreXml.Saml2.Saml2SpSsoDescriptor.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2SpSsoDescriptor.GetHashCode() -> int
+override CoreXml.Saml2.Saml2SpSsoDescriptor.ToString() -> string!
+override CoreXml.Saml2.Saml2StatusCode.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2StatusCode.GetHashCode() -> int
+override CoreXml.Saml2.Saml2StatusCode.ToString() -> string!
+override CoreXml.Saml2.Saml2Status.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2Status.GetHashCode() -> int
+override CoreXml.Saml2.Saml2Status.ToString() -> string!
+override CoreXml.Saml2.Saml2SubjectConfirmationData.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2SubjectConfirmationData.GetHashCode() -> int
+override CoreXml.Saml2.Saml2SubjectConfirmationData.ToString() -> string!
+override CoreXml.Saml2.Saml2SubjectConfirmation.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2SubjectConfirmation.GetHashCode() -> int
+override CoreXml.Saml2.Saml2SubjectConfirmation.ToString() -> string!
+override CoreXml.Saml2.Saml2Subject.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2Subject.GetHashCode() -> int
+override CoreXml.Saml2.Saml2Subject.ToString() -> string!
+override CoreXml.Saml2.Saml2VerifiedAssertion.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2VerifiedAssertion.GetHashCode() -> int
+override CoreXml.Saml2.Saml2VerifiedAssertion.ToString() -> string!
+override CoreXml.Saml2.Saml2VerifiedMetadata<T>.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2VerifiedMetadata<T>.GetHashCode() -> int
+override CoreXml.Saml2.Saml2VerifiedMetadata<T>.ToString() -> string!
+override CoreXml.Saml2.Saml2VerifiedResponse.Equals(object? obj) -> bool
+override CoreXml.Saml2.Saml2VerifiedResponse.GetHashCode() -> int
+override CoreXml.Saml2.Saml2VerifiedResponse.ToString() -> string!
+static CoreXml.Saml2.Saml2Assertion.operator !=(CoreXml.Saml2.Saml2Assertion? left, CoreXml.Saml2.Saml2Assertion? right) -> bool
+static CoreXml.Saml2.Saml2Assertion.operator ==(CoreXml.Saml2.Saml2Assertion? left, CoreXml.Saml2.Saml2Assertion? right) -> bool
+static CoreXml.Saml2.Saml2Attribute.operator !=(CoreXml.Saml2.Saml2Attribute? left, CoreXml.Saml2.Saml2Attribute? right) -> bool
+static CoreXml.Saml2.Saml2Attribute.operator ==(CoreXml.Saml2.Saml2Attribute? left, CoreXml.Saml2.Saml2Attribute? right) -> bool
+static CoreXml.Saml2.Saml2AttributeStatement.operator !=(CoreXml.Saml2.Saml2AttributeStatement? left, CoreXml.Saml2.Saml2AttributeStatement? right) -> bool
+static CoreXml.Saml2.Saml2AttributeStatement.operator ==(CoreXml.Saml2.Saml2AttributeStatement? left, CoreXml.Saml2.Saml2AttributeStatement? right) -> bool
+static CoreXml.Saml2.Saml2AudienceRestriction.operator !=(CoreXml.Saml2.Saml2AudienceRestriction? left, CoreXml.Saml2.Saml2AudienceRestriction? right) -> bool
+static CoreXml.Saml2.Saml2AudienceRestriction.operator ==(CoreXml.Saml2.Saml2AudienceRestriction? left, CoreXml.Saml2.Saml2AudienceRestriction? right) -> bool
+static CoreXml.Saml2.Saml2AuthnContext.operator !=(CoreXml.Saml2.Saml2AuthnContext? left, CoreXml.Saml2.Saml2AuthnContext? right) -> bool
+static CoreXml.Saml2.Saml2AuthnContext.operator ==(CoreXml.Saml2.Saml2AuthnContext? left, CoreXml.Saml2.Saml2AuthnContext? right) -> bool
+static CoreXml.Saml2.Saml2AuthnRequest.operator !=(CoreXml.Saml2.Saml2AuthnRequest? left, CoreXml.Saml2.Saml2AuthnRequest? right) -> bool
+static CoreXml.Saml2.Saml2AuthnRequest.operator ==(CoreXml.Saml2.Saml2AuthnRequest? left, CoreXml.Saml2.Saml2AuthnRequest? right) -> bool
+static CoreXml.Saml2.Saml2AuthnStatement.operator !=(CoreXml.Saml2.Saml2AuthnStatement? left, CoreXml.Saml2.Saml2AuthnStatement? right) -> bool
+static CoreXml.Saml2.Saml2AuthnStatement.operator ==(CoreXml.Saml2.Saml2AuthnStatement? left, CoreXml.Saml2.Saml2AuthnStatement? right) -> bool
+static CoreXml.Saml2.Saml2Conditions.operator !=(CoreXml.Saml2.Saml2Conditions? left, CoreXml.Saml2.Saml2Conditions? right) -> bool
+static CoreXml.Saml2.Saml2Conditions.operator ==(CoreXml.Saml2.Saml2Conditions? left, CoreXml.Saml2.Saml2Conditions? right) -> bool
+static CoreXml.Saml2.Saml2Constants.AssertionElement.get -> CoreXml.XmlExpandedName!
+static CoreXml.Saml2.Saml2Constants.AuthnRequestElement.get -> CoreXml.XmlExpandedName!
+static CoreXml.Saml2.Saml2Constants.EncryptedAssertionElement.get -> CoreXml.XmlExpandedName!
+static CoreXml.Saml2.Saml2Constants.EncryptedDataElement.get -> CoreXml.XmlExpandedName!
+static CoreXml.Saml2.Saml2Constants.EntitiesDescriptorElement.get -> CoreXml.XmlExpandedName!
+static CoreXml.Saml2.Saml2Constants.EntityDescriptorElement.get -> CoreXml.XmlExpandedName!
+static CoreXml.Saml2.Saml2Constants.LogoutRequestElement.get -> CoreXml.XmlExpandedName!
+static CoreXml.Saml2.Saml2Constants.LogoutResponseElement.get -> CoreXml.XmlExpandedName!
+static CoreXml.Saml2.Saml2Constants.ResponseElement.get -> CoreXml.XmlExpandedName!
+static CoreXml.Saml2.Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(System.ReadOnlySpan<byte> responseXml, CoreXml.Cryptography.IXmlDecryptionKeyResolver! decryptionKeyResolver, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlDecryptionOptions? decryptionOptions = null, CoreXml.Saml2.Saml2VerificationOptions? verificationOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Saml2.Saml2VerifiedAssertion!
+static CoreXml.Saml2.Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(System.ReadOnlySpan<byte> responseXml, CoreXml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver! keyAgreementKeyResolver, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlDecryptionOptions? decryptionOptions = null, CoreXml.Saml2.Saml2VerificationOptions? verificationOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Saml2.Saml2VerifiedAssertion!
+static CoreXml.Saml2.Saml2EncryptedAssertionProcessor.EncryptAssertion(System.ReadOnlySpan<byte> signedAssertionXml, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.Cryptography.XmlEncryptionOptions? options = null, CoreXml.Saml2.Saml2Limits? limits = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> byte[]!
+static CoreXml.Saml2.Saml2EncryptedAssertionProcessor.WrapEncryptedAssertionInResponse(string! responseId, System.DateTimeOffset issueInstant, CoreXml.Saml2.Saml2Issuer! issuer, CoreXml.Saml2.Saml2Status! status, System.ReadOnlySpan<byte> encryptedAssertionXml, string? destination = null, string? inResponseTo = null, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2EncryptionProfiles.Aes128GcmEcdhEsHkdfV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Saml2.Saml2EncryptionProfiles.Aes256GcmEcdhEsHkdfV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Saml2.Saml2EncryptionProfiles.Aes256GcmRsaOaepSha256V1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Saml2.Saml2Endpoint.operator !=(CoreXml.Saml2.Saml2Endpoint? left, CoreXml.Saml2.Saml2Endpoint? right) -> bool
+static CoreXml.Saml2.Saml2Endpoint.operator ==(CoreXml.Saml2.Saml2Endpoint? left, CoreXml.Saml2.Saml2Endpoint? right) -> bool
+static CoreXml.Saml2.Saml2EntitiesDescriptor.operator !=(CoreXml.Saml2.Saml2EntitiesDescriptor? left, CoreXml.Saml2.Saml2EntitiesDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2EntitiesDescriptor.operator ==(CoreXml.Saml2.Saml2EntitiesDescriptor? left, CoreXml.Saml2.Saml2EntitiesDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2EntityDescriptor.operator !=(CoreXml.Saml2.Saml2EntityDescriptor? left, CoreXml.Saml2.Saml2EntityDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2EntityDescriptor.operator ==(CoreXml.Saml2.Saml2EntityDescriptor? left, CoreXml.Saml2.Saml2EntityDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2HttpPostBinding.DecodeAndVerifyAuthnRequest(string! base64Request, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> (CoreXml.Saml2.Saml2AuthnRequest! Request, CoreXml.Cryptography.XmlVerifiedSigner! Signer)
+static CoreXml.Saml2.Saml2HttpPostBinding.DecodeAndVerifyLogoutRequest(string! base64Request, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> (CoreXml.Saml2.Saml2LogoutRequest! Request, CoreXml.Cryptography.XmlVerifiedSigner! Signer)
+static CoreXml.Saml2.Saml2HttpPostBinding.DecodeAndVerifyLogoutResponse(string! base64Response, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> (CoreXml.Saml2.Saml2LogoutResponse! Response, CoreXml.Cryptography.XmlVerifiedSigner! Signer)
+static CoreXml.Saml2.Saml2HttpPostBinding.DecodeAndVerifyResponse(string! base64Response, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> CoreXml.Saml2.Saml2VerifiedResponse!
+static CoreXml.Saml2.Saml2HttpPostBinding.DecodeMessage(string! base64Message, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2HttpPostBinding.EncodeRequest(System.ReadOnlySpan<byte> requestXmlUtf8, string? relayState = null, CoreXml.Saml2.Saml2Limits? limits = null) -> CoreXml.Saml2.Saml2HttpPostPayload!
+static CoreXml.Saml2.Saml2HttpPostBinding.EncodeResponse(System.ReadOnlySpan<byte> responseXmlUtf8, string? relayState = null, CoreXml.Saml2.Saml2Limits? limits = null) -> CoreXml.Saml2.Saml2HttpPostPayload!
+static CoreXml.Saml2.Saml2HttpPostPayload.operator !=(CoreXml.Saml2.Saml2HttpPostPayload? left, CoreXml.Saml2.Saml2HttpPostPayload? right) -> bool
+static CoreXml.Saml2.Saml2HttpPostPayload.operator ==(CoreXml.Saml2.Saml2HttpPostPayload? left, CoreXml.Saml2.Saml2HttpPostPayload? right) -> bool
+static CoreXml.Saml2.Saml2HttpRedirectBinding.DecodeAndVerify(string! queryString, CoreXml.Cryptography.IXmlSignerTrustPolicy? trustPolicy = null, bool requireSignature = true, CoreXml.Saml2.Saml2Limits? limits = null) -> CoreXml.Saml2.Saml2HttpRedirectMessage!
+static CoreXml.Saml2.Saml2HttpRedirectBinding.DeflateCompress(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Saml2.Saml2Limits? limits = null, System.IO.Compression.CompressionLevel level = System.IO.Compression.CompressionLevel.Optimal) -> byte[]!
+static CoreXml.Saml2.Saml2HttpRedirectBinding.DeflateDecompress(System.ReadOnlySpan<byte> compressed, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2HttpRedirectBinding.EncodeRequest(System.ReadOnlySpan<byte> requestXmlUtf8, string? relayState = null, CoreXml.Cryptography.XmlSigningCredentials? credentials = null, CoreXml.Cryptography.XmlSignatureAlgorithm signatureAlgorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Saml2.Saml2Limits? limits = null) -> string!
+static CoreXml.Saml2.Saml2HttpRedirectBinding.EncodeResponse(System.ReadOnlySpan<byte> responseXmlUtf8, string? relayState = null, CoreXml.Cryptography.XmlSigningCredentials? credentials = null, CoreXml.Cryptography.XmlSignatureAlgorithm signatureAlgorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Saml2.Saml2Limits? limits = null) -> string!
+static CoreXml.Saml2.Saml2HttpRedirectMessage.operator !=(CoreXml.Saml2.Saml2HttpRedirectMessage? left, CoreXml.Saml2.Saml2HttpRedirectMessage? right) -> bool
+static CoreXml.Saml2.Saml2HttpRedirectMessage.operator ==(CoreXml.Saml2.Saml2HttpRedirectMessage? left, CoreXml.Saml2.Saml2HttpRedirectMessage? right) -> bool
+static CoreXml.Saml2.Saml2IdpSsoDescriptor.operator !=(CoreXml.Saml2.Saml2IdpSsoDescriptor? left, CoreXml.Saml2.Saml2IdpSsoDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2IdpSsoDescriptor.operator ==(CoreXml.Saml2.Saml2IdpSsoDescriptor? left, CoreXml.Saml2.Saml2IdpSsoDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2IndexedEndpoint.operator !=(CoreXml.Saml2.Saml2IndexedEndpoint? left, CoreXml.Saml2.Saml2IndexedEndpoint? right) -> bool
+static CoreXml.Saml2.Saml2IndexedEndpoint.operator ==(CoreXml.Saml2.Saml2IndexedEndpoint? left, CoreXml.Saml2.Saml2IndexedEndpoint? right) -> bool
+static CoreXml.Saml2.Saml2Issuer.operator !=(CoreXml.Saml2.Saml2Issuer? left, CoreXml.Saml2.Saml2Issuer? right) -> bool
+static CoreXml.Saml2.Saml2Issuer.operator ==(CoreXml.Saml2.Saml2Issuer? left, CoreXml.Saml2.Saml2Issuer? right) -> bool
+static CoreXml.Saml2.Saml2KeyDescriptor.operator !=(CoreXml.Saml2.Saml2KeyDescriptor? left, CoreXml.Saml2.Saml2KeyDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2KeyDescriptor.operator ==(CoreXml.Saml2.Saml2KeyDescriptor? left, CoreXml.Saml2.Saml2KeyDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2Limits.Default.get -> CoreXml.Saml2.Saml2Limits!
+static CoreXml.Saml2.Saml2Limits.FederationMetadata.get -> CoreXml.Saml2.Saml2Limits!
+static CoreXml.Saml2.Saml2Limits.operator !=(CoreXml.Saml2.Saml2Limits? left, CoreXml.Saml2.Saml2Limits? right) -> bool
+static CoreXml.Saml2.Saml2Limits.operator ==(CoreXml.Saml2.Saml2Limits? left, CoreXml.Saml2.Saml2Limits? right) -> bool
+static CoreXml.Saml2.Saml2LogoutRequest.operator !=(CoreXml.Saml2.Saml2LogoutRequest? left, CoreXml.Saml2.Saml2LogoutRequest? right) -> bool
+static CoreXml.Saml2.Saml2LogoutRequest.operator ==(CoreXml.Saml2.Saml2LogoutRequest? left, CoreXml.Saml2.Saml2LogoutRequest? right) -> bool
+static CoreXml.Saml2.Saml2LogoutResponse.operator !=(CoreXml.Saml2.Saml2LogoutResponse? left, CoreXml.Saml2.Saml2LogoutResponse? right) -> bool
+static CoreXml.Saml2.Saml2LogoutResponse.operator ==(CoreXml.Saml2.Saml2LogoutResponse? left, CoreXml.Saml2.Saml2LogoutResponse? right) -> bool
+static CoreXml.Saml2.Saml2MetadataReader.ReadEntitiesDescriptor(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Saml2.Saml2Limits? limits = null, System.TimeProvider? timeProvider = null, System.TimeSpan? clockSkew = null, bool validateValidity = false) -> CoreXml.Saml2.Saml2EntitiesDescriptor!
+static CoreXml.Saml2.Saml2MetadataReader.ReadEntityDescriptor(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Saml2.Saml2Limits? limits = null, System.TimeProvider? timeProvider = null, System.TimeSpan? clockSkew = null, bool validateValidity = false) -> CoreXml.Saml2.Saml2EntityDescriptor!
+static CoreXml.Saml2.Saml2MetadataReader.ResolveTrustedEntity(CoreXml.Saml2.Saml2EntityDescriptor! descriptor) -> CoreXml.Saml2.Saml2TrustedEntity!
+static CoreXml.Saml2.Saml2MetadataReader.ValidateValidity(System.DateTimeOffset? validUntil, System.TimeProvider! timeProvider, System.TimeSpan clockSkew) -> void
+static CoreXml.Saml2.Saml2MetadataVerifier.SignEntitiesDescriptor(System.ReadOnlySpan<byte> metadataXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm = CoreXml.Cryptography.XmlDigestAlgorithm.Sha256, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2MetadataVerifier.SignEntityDescriptor(System.ReadOnlySpan<byte> metadataXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm = CoreXml.Cryptography.XmlDigestAlgorithm.Sha256, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2MetadataVerifier.VerifyEntitiesDescriptor(System.ReadOnlySpan<byte> metadataXml, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> CoreXml.Saml2.Saml2VerifiedMetadata<CoreXml.Saml2.Saml2EntitiesDescriptor!>!
+static CoreXml.Saml2.Saml2MetadataVerifier.VerifyEntityDescriptor(System.ReadOnlySpan<byte> metadataXml, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> CoreXml.Saml2.Saml2VerifiedMetadata<CoreXml.Saml2.Saml2EntityDescriptor!>!
+static CoreXml.Saml2.Saml2MetadataWriter.WriteEntitiesDescriptor(CoreXml.Saml2.Saml2EntitiesDescriptor! bundle, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2MetadataWriter.WriteEntityDescriptor(CoreXml.Saml2.Saml2EntityDescriptor! entity, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2NameId.operator !=(CoreXml.Saml2.Saml2NameId? left, CoreXml.Saml2.Saml2NameId? right) -> bool
+static CoreXml.Saml2.Saml2NameId.operator ==(CoreXml.Saml2.Saml2NameId? left, CoreXml.Saml2.Saml2NameId? right) -> bool
+static CoreXml.Saml2.Saml2ProtocolSerializer.ReadAssertion(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Saml2.Saml2Limits? limits = null) -> CoreXml.Saml2.Saml2Assertion!
+static CoreXml.Saml2.Saml2ProtocolSerializer.ReadAuthnRequest(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Saml2.Saml2Limits? limits = null) -> CoreXml.Saml2.Saml2AuthnRequest!
+static CoreXml.Saml2.Saml2ProtocolSerializer.ReadLogoutRequest(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Saml2.Saml2Limits? limits = null) -> CoreXml.Saml2.Saml2LogoutRequest!
+static CoreXml.Saml2.Saml2ProtocolSerializer.ReadLogoutResponse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Saml2.Saml2Limits? limits = null) -> CoreXml.Saml2.Saml2LogoutResponse!
+static CoreXml.Saml2.Saml2ProtocolSerializer.ReadResponse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Saml2.Saml2Limits? limits = null) -> CoreXml.Saml2.Saml2Response!
+static CoreXml.Saml2.Saml2ProtocolSerializer.WriteAssertion(CoreXml.Saml2.Saml2Assertion! assertion, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolSerializer.WriteAuthnRequest(CoreXml.Saml2.Saml2AuthnRequest! request, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolSerializer.WriteLogoutRequest(CoreXml.Saml2.Saml2LogoutRequest! request, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolSerializer.WriteLogoutResponse(CoreXml.Saml2.Saml2LogoutResponse! response, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolSerializer.WriteResponse(CoreXml.Saml2.Saml2Response! response, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolVerifier.SignAssertion(System.ReadOnlySpan<byte> assertionXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm = CoreXml.Cryptography.XmlDigestAlgorithm.Sha256, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolVerifier.SignAuthnRequest(System.ReadOnlySpan<byte> authnRequestXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm = CoreXml.Cryptography.XmlDigestAlgorithm.Sha256, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolVerifier.SignLogoutRequest(System.ReadOnlySpan<byte> logoutRequestXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm = CoreXml.Cryptography.XmlDigestAlgorithm.Sha256, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolVerifier.SignLogoutResponse(System.ReadOnlySpan<byte> logoutResponseXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm = CoreXml.Cryptography.XmlDigestAlgorithm.Sha256, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolVerifier.SignResponseAssertion(System.ReadOnlySpan<byte> responseXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm = CoreXml.Cryptography.XmlDigestAlgorithm.Sha256, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolVerifier.SignResponse(System.ReadOnlySpan<byte> responseXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm = CoreXml.Cryptography.XmlSignatureAlgorithm.RsaSha256, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm = CoreXml.Cryptography.XmlDigestAlgorithm.Sha256, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolVerifier.VerifyAssertion(System.ReadOnlySpan<byte> assertionXml, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> CoreXml.Saml2.Saml2VerifiedAssertion!
+static CoreXml.Saml2.Saml2ProtocolVerifier.VerifyAuthnRequest(System.ReadOnlySpan<byte> authnRequestXml, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> (CoreXml.Saml2.Saml2AuthnRequest! Request, CoreXml.Cryptography.XmlVerifiedSigner! Signer)
+static CoreXml.Saml2.Saml2ProtocolVerifier.VerifyLogoutRequest(System.ReadOnlySpan<byte> logoutRequestXml, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> (CoreXml.Saml2.Saml2LogoutRequest! Request, CoreXml.Cryptography.XmlVerifiedSigner! Signer)
+static CoreXml.Saml2.Saml2ProtocolVerifier.VerifyLogoutResponse(System.ReadOnlySpan<byte> logoutResponseXml, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> (CoreXml.Saml2.Saml2LogoutResponse! Response, CoreXml.Cryptography.XmlVerifiedSigner! Signer)
+static CoreXml.Saml2.Saml2ProtocolVerifier.VerifyResponse(System.ReadOnlySpan<byte> responseXml, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Saml2.Saml2VerificationOptions? options = null) -> CoreXml.Saml2.Saml2VerifiedResponse!
+static CoreXml.Saml2.Saml2Response.operator !=(CoreXml.Saml2.Saml2Response? left, CoreXml.Saml2.Saml2Response? right) -> bool
+static CoreXml.Saml2.Saml2Response.operator ==(CoreXml.Saml2.Saml2Response? left, CoreXml.Saml2.Saml2Response? right) -> bool
+static CoreXml.Saml2.Saml2SignatureProfiles.ModernV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Saml2.Saml2SignatureProfiles.RsaSha256V1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Saml2.Saml2SpSsoDescriptor.operator !=(CoreXml.Saml2.Saml2SpSsoDescriptor? left, CoreXml.Saml2.Saml2SpSsoDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2SpSsoDescriptor.operator ==(CoreXml.Saml2.Saml2SpSsoDescriptor? left, CoreXml.Saml2.Saml2SpSsoDescriptor? right) -> bool
+static CoreXml.Saml2.Saml2StatusCode.operator !=(CoreXml.Saml2.Saml2StatusCode? left, CoreXml.Saml2.Saml2StatusCode? right) -> bool
+static CoreXml.Saml2.Saml2StatusCode.operator ==(CoreXml.Saml2.Saml2StatusCode? left, CoreXml.Saml2.Saml2StatusCode? right) -> bool
+static CoreXml.Saml2.Saml2Status.operator !=(CoreXml.Saml2.Saml2Status? left, CoreXml.Saml2.Saml2Status? right) -> bool
+static CoreXml.Saml2.Saml2Status.operator ==(CoreXml.Saml2.Saml2Status? left, CoreXml.Saml2.Saml2Status? right) -> bool
+static CoreXml.Saml2.Saml2SubjectConfirmationData.operator !=(CoreXml.Saml2.Saml2SubjectConfirmationData? left, CoreXml.Saml2.Saml2SubjectConfirmationData? right) -> bool
+static CoreXml.Saml2.Saml2SubjectConfirmationData.operator ==(CoreXml.Saml2.Saml2SubjectConfirmationData? left, CoreXml.Saml2.Saml2SubjectConfirmationData? right) -> bool
+static CoreXml.Saml2.Saml2SubjectConfirmation.operator !=(CoreXml.Saml2.Saml2SubjectConfirmation? left, CoreXml.Saml2.Saml2SubjectConfirmation? right) -> bool
+static CoreXml.Saml2.Saml2SubjectConfirmation.operator ==(CoreXml.Saml2.Saml2SubjectConfirmation? left, CoreXml.Saml2.Saml2SubjectConfirmation? right) -> bool
+static CoreXml.Saml2.Saml2Subject.operator !=(CoreXml.Saml2.Saml2Subject? left, CoreXml.Saml2.Saml2Subject? right) -> bool
+static CoreXml.Saml2.Saml2Subject.operator ==(CoreXml.Saml2.Saml2Subject? left, CoreXml.Saml2.Saml2Subject? right) -> bool
+static CoreXml.Saml2.Saml2VerificationOptions.Default.get -> CoreXml.Saml2.Saml2VerificationOptions!
+static CoreXml.Saml2.Saml2VerifiedAssertion.operator !=(CoreXml.Saml2.Saml2VerifiedAssertion? left, CoreXml.Saml2.Saml2VerifiedAssertion? right) -> bool
+static CoreXml.Saml2.Saml2VerifiedAssertion.operator ==(CoreXml.Saml2.Saml2VerifiedAssertion? left, CoreXml.Saml2.Saml2VerifiedAssertion? right) -> bool
+static CoreXml.Saml2.Saml2VerifiedMetadata<T>.operator !=(CoreXml.Saml2.Saml2VerifiedMetadata<T>? left, CoreXml.Saml2.Saml2VerifiedMetadata<T>? right) -> bool
+static CoreXml.Saml2.Saml2VerifiedMetadata<T>.operator ==(CoreXml.Saml2.Saml2VerifiedMetadata<T>? left, CoreXml.Saml2.Saml2VerifiedMetadata<T>? right) -> bool
+static CoreXml.Saml2.Saml2VerifiedResponse.operator !=(CoreXml.Saml2.Saml2VerifiedResponse? left, CoreXml.Saml2.Saml2VerifiedResponse? right) -> bool
+static CoreXml.Saml2.Saml2VerifiedResponse.operator ==(CoreXml.Saml2.Saml2VerifiedResponse? left, CoreXml.Saml2.Saml2VerifiedResponse? right) -> bool
+CoreXml.Saml2.Saml2Assertion
+CoreXml.Saml2.Saml2Assertion.AttributeStatements.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2AttributeStatement!>?
+CoreXml.Saml2.Saml2Assertion.AttributeStatements.init -> void
+CoreXml.Saml2.Saml2Assertion.AuthnStatements.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2AuthnStatement!>?
+CoreXml.Saml2.Saml2Assertion.AuthnStatements.init -> void
+CoreXml.Saml2.Saml2Assertion.<Clone>$() -> CoreXml.Saml2.Saml2Assertion!
+CoreXml.Saml2.Saml2Assertion.Conditions.get -> CoreXml.Saml2.Saml2Conditions?
+CoreXml.Saml2.Saml2Assertion.Conditions.init -> void
+CoreXml.Saml2.Saml2Assertion.Deconstruct(out string! Id, out System.DateTimeOffset IssueInstant, out CoreXml.Saml2.Saml2Issuer! Issuer, out CoreXml.Saml2.Saml2Subject? Subject, out CoreXml.Saml2.Saml2Conditions? Conditions, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2AuthnStatement!>? AuthnStatements, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2AttributeStatement!>? AttributeStatements, out string! Version) -> void
+CoreXml.Saml2.Saml2Assertion.Equals(CoreXml.Saml2.Saml2Assertion? other) -> bool
+CoreXml.Saml2.Saml2Assertion.Id.get -> string!
+CoreXml.Saml2.Saml2Assertion.Id.init -> void
+CoreXml.Saml2.Saml2Assertion.IssueInstant.get -> System.DateTimeOffset
+CoreXml.Saml2.Saml2Assertion.IssueInstant.init -> void
+CoreXml.Saml2.Saml2Assertion.Issuer.get -> CoreXml.Saml2.Saml2Issuer!
+CoreXml.Saml2.Saml2Assertion.Issuer.init -> void
+CoreXml.Saml2.Saml2Assertion.Saml2Assertion(string! Id, System.DateTimeOffset IssueInstant, CoreXml.Saml2.Saml2Issuer! Issuer, CoreXml.Saml2.Saml2Subject? Subject = null, CoreXml.Saml2.Saml2Conditions? Conditions = null, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2AuthnStatement!>? AuthnStatements = null, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2AttributeStatement!>? AttributeStatements = null, string! Version = "2.0") -> void
+CoreXml.Saml2.Saml2Assertion.Subject.get -> CoreXml.Saml2.Saml2Subject?
+CoreXml.Saml2.Saml2Assertion.Subject.init -> void
+CoreXml.Saml2.Saml2Assertion.Version.get -> string!
+CoreXml.Saml2.Saml2Assertion.Version.init -> void
+CoreXml.Saml2.Saml2Attribute
+CoreXml.Saml2.Saml2Attribute.<Clone>$() -> CoreXml.Saml2.Saml2Attribute!
+CoreXml.Saml2.Saml2Attribute.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<string!>! Values, out string? NameFormat, out string? FriendlyName) -> void
+CoreXml.Saml2.Saml2Attribute.Equals(CoreXml.Saml2.Saml2Attribute? other) -> bool
+CoreXml.Saml2.Saml2Attribute.FriendlyName.get -> string?
+CoreXml.Saml2.Saml2Attribute.FriendlyName.init -> void
+CoreXml.Saml2.Saml2Attribute.NameFormat.get -> string?
+CoreXml.Saml2.Saml2Attribute.NameFormat.init -> void
+CoreXml.Saml2.Saml2Attribute.Name.get -> string!
+CoreXml.Saml2.Saml2Attribute.Name.init -> void
+CoreXml.Saml2.Saml2Attribute.Saml2Attribute(string! Name, System.Collections.Generic.IReadOnlyList<string!>! Values, string? NameFormat = null, string? FriendlyName = null) -> void
+CoreXml.Saml2.Saml2AttributeStatement
+CoreXml.Saml2.Saml2AttributeStatement.Attributes.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Attribute!>!
+CoreXml.Saml2.Saml2AttributeStatement.Attributes.init -> void
+CoreXml.Saml2.Saml2AttributeStatement.<Clone>$() -> CoreXml.Saml2.Saml2AttributeStatement!
+CoreXml.Saml2.Saml2AttributeStatement.Deconstruct(out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Attribute!>! Attributes) -> void
+CoreXml.Saml2.Saml2AttributeStatement.Equals(CoreXml.Saml2.Saml2AttributeStatement? other) -> bool
+CoreXml.Saml2.Saml2AttributeStatement.Saml2AttributeStatement(System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Attribute!>! Attributes) -> void
+CoreXml.Saml2.Saml2Attribute.Values.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Saml2.Saml2Attribute.Values.init -> void
+CoreXml.Saml2.Saml2AudienceRestriction
+CoreXml.Saml2.Saml2AudienceRestriction.Audiences.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Saml2.Saml2AudienceRestriction.Audiences.init -> void
+CoreXml.Saml2.Saml2AudienceRestriction.<Clone>$() -> CoreXml.Saml2.Saml2AudienceRestriction!
+CoreXml.Saml2.Saml2AudienceRestriction.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! Audiences) -> void
+CoreXml.Saml2.Saml2AudienceRestriction.Equals(CoreXml.Saml2.Saml2AudienceRestriction? other) -> bool
+CoreXml.Saml2.Saml2AudienceRestriction.Saml2AudienceRestriction(System.Collections.Generic.IReadOnlyList<string!>! Audiences) -> void
+CoreXml.Saml2.Saml2AuthnContext
+CoreXml.Saml2.Saml2AuthnContext.AuthnContextClassRef.get -> string?
+CoreXml.Saml2.Saml2AuthnContext.AuthnContextClassRef.init -> void
+CoreXml.Saml2.Saml2AuthnContext.AuthnContextDeclRef.get -> string?
+CoreXml.Saml2.Saml2AuthnContext.AuthnContextDeclRef.init -> void
+CoreXml.Saml2.Saml2AuthnContext.<Clone>$() -> CoreXml.Saml2.Saml2AuthnContext!
+CoreXml.Saml2.Saml2AuthnContext.Deconstruct(out string? AuthnContextClassRef, out string? AuthnContextDeclRef) -> void
+CoreXml.Saml2.Saml2AuthnContext.Equals(CoreXml.Saml2.Saml2AuthnContext? other) -> bool
+CoreXml.Saml2.Saml2AuthnContext.Saml2AuthnContext(string? AuthnContextClassRef = null, string? AuthnContextDeclRef = null) -> void
+CoreXml.Saml2.Saml2AuthnRequest
+CoreXml.Saml2.Saml2AuthnRequest.AssertionConsumerServiceUrl.get -> string?
+CoreXml.Saml2.Saml2AuthnRequest.AssertionConsumerServiceUrl.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.<Clone>$() -> CoreXml.Saml2.Saml2AuthnRequest!
+CoreXml.Saml2.Saml2AuthnRequest.Deconstruct(out string! Id, out System.DateTimeOffset IssueInstant, out CoreXml.Saml2.Saml2Issuer! Issuer, out string? Destination, out string? AssertionConsumerServiceUrl, out string? ProtocolBinding, out bool? ForceAuthn, out bool? IsPassive, out string? NameIdPolicyFormat, out bool? NameIdPolicyAllowCreate, out string! Version) -> void
+CoreXml.Saml2.Saml2AuthnRequest.Destination.get -> string?
+CoreXml.Saml2.Saml2AuthnRequest.Destination.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.Equals(CoreXml.Saml2.Saml2AuthnRequest? other) -> bool
+CoreXml.Saml2.Saml2AuthnRequest.ForceAuthn.get -> bool?
+CoreXml.Saml2.Saml2AuthnRequest.ForceAuthn.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.Id.get -> string!
+CoreXml.Saml2.Saml2AuthnRequest.Id.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.IsPassive.get -> bool?
+CoreXml.Saml2.Saml2AuthnRequest.IsPassive.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.IssueInstant.get -> System.DateTimeOffset
+CoreXml.Saml2.Saml2AuthnRequest.IssueInstant.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.Issuer.get -> CoreXml.Saml2.Saml2Issuer!
+CoreXml.Saml2.Saml2AuthnRequest.Issuer.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.NameIdPolicyAllowCreate.get -> bool?
+CoreXml.Saml2.Saml2AuthnRequest.NameIdPolicyAllowCreate.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.NameIdPolicyFormat.get -> string?
+CoreXml.Saml2.Saml2AuthnRequest.NameIdPolicyFormat.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.ProtocolBinding.get -> string?
+CoreXml.Saml2.Saml2AuthnRequest.ProtocolBinding.init -> void
+CoreXml.Saml2.Saml2AuthnRequest.Saml2AuthnRequest(string! Id, System.DateTimeOffset IssueInstant, CoreXml.Saml2.Saml2Issuer! Issuer, string? Destination = null, string? AssertionConsumerServiceUrl = null, string? ProtocolBinding = null, bool? ForceAuthn = null, bool? IsPassive = null, string? NameIdPolicyFormat = null, bool? NameIdPolicyAllowCreate = null, string! Version = "2.0") -> void
+CoreXml.Saml2.Saml2AuthnRequest.Version.get -> string!
+CoreXml.Saml2.Saml2AuthnRequest.Version.init -> void
+CoreXml.Saml2.Saml2AuthnStatement
+CoreXml.Saml2.Saml2AuthnStatement.AuthnContext.get -> CoreXml.Saml2.Saml2AuthnContext!
+CoreXml.Saml2.Saml2AuthnStatement.AuthnContext.init -> void
+CoreXml.Saml2.Saml2AuthnStatement.AuthnInstant.get -> System.DateTimeOffset
+CoreXml.Saml2.Saml2AuthnStatement.AuthnInstant.init -> void
+CoreXml.Saml2.Saml2AuthnStatement.<Clone>$() -> CoreXml.Saml2.Saml2AuthnStatement!
+CoreXml.Saml2.Saml2AuthnStatement.Deconstruct(out System.DateTimeOffset AuthnInstant, out CoreXml.Saml2.Saml2AuthnContext! AuthnContext, out string? SessionIndex, out System.DateTimeOffset? SessionNotOnOrAfter) -> void
+CoreXml.Saml2.Saml2AuthnStatement.Equals(CoreXml.Saml2.Saml2AuthnStatement? other) -> bool
+CoreXml.Saml2.Saml2AuthnStatement.Saml2AuthnStatement(System.DateTimeOffset AuthnInstant, CoreXml.Saml2.Saml2AuthnContext! AuthnContext, string? SessionIndex = null, System.DateTimeOffset? SessionNotOnOrAfter = null) -> void
+CoreXml.Saml2.Saml2AuthnStatement.SessionIndex.get -> string?
+CoreXml.Saml2.Saml2AuthnStatement.SessionIndex.init -> void
+CoreXml.Saml2.Saml2AuthnStatement.SessionNotOnOrAfter.get -> System.DateTimeOffset?
+CoreXml.Saml2.Saml2AuthnStatement.SessionNotOnOrAfter.init -> void
+CoreXml.Saml2.Saml2Conditions
+CoreXml.Saml2.Saml2Conditions.AudienceRestrictions.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2AudienceRestriction!>?
+CoreXml.Saml2.Saml2Conditions.AudienceRestrictions.init -> void
+CoreXml.Saml2.Saml2Conditions.<Clone>$() -> CoreXml.Saml2.Saml2Conditions!
+CoreXml.Saml2.Saml2Conditions.Deconstruct(out System.DateTimeOffset? NotBefore, out System.DateTimeOffset? NotOnOrAfter, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2AudienceRestriction!>? AudienceRestrictions) -> void
+CoreXml.Saml2.Saml2Conditions.Equals(CoreXml.Saml2.Saml2Conditions? other) -> bool
+CoreXml.Saml2.Saml2Conditions.NotBefore.get -> System.DateTimeOffset?
+CoreXml.Saml2.Saml2Conditions.NotBefore.init -> void
+CoreXml.Saml2.Saml2Conditions.NotOnOrAfter.get -> System.DateTimeOffset?
+CoreXml.Saml2.Saml2Conditions.NotOnOrAfter.init -> void
+CoreXml.Saml2.Saml2Conditions.Saml2Conditions(System.DateTimeOffset? NotBefore = null, System.DateTimeOffset? NotOnOrAfter = null, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2AudienceRestriction!>? AudienceRestrictions = null) -> void
+CoreXml.Saml2.Saml2Constants
+CoreXml.Saml2.Saml2EncryptedAssertionProcessor
+CoreXml.Saml2.Saml2EncryptionProfiles
+CoreXml.Saml2.Saml2Endpoint
+CoreXml.Saml2.Saml2Endpoint.Binding.get -> string!
+CoreXml.Saml2.Saml2Endpoint.Binding.init -> void
+CoreXml.Saml2.Saml2Endpoint.<Clone>$() -> CoreXml.Saml2.Saml2Endpoint!
+CoreXml.Saml2.Saml2Endpoint.Deconstruct(out string! Binding, out string! Location, out string? ResponseLocation) -> void
+CoreXml.Saml2.Saml2Endpoint.Equals(CoreXml.Saml2.Saml2Endpoint? other) -> bool
+CoreXml.Saml2.Saml2Endpoint.Location.get -> string!
+CoreXml.Saml2.Saml2Endpoint.Location.init -> void
+CoreXml.Saml2.Saml2Endpoint.ResponseLocation.get -> string?
+CoreXml.Saml2.Saml2Endpoint.ResponseLocation.init -> void
+CoreXml.Saml2.Saml2Endpoint.Saml2Endpoint(string! Binding, string! Location, string? ResponseLocation = null) -> void
+CoreXml.Saml2.Saml2EntitiesDescriptor
+CoreXml.Saml2.Saml2EntitiesDescriptor.CacheDuration.get -> System.TimeSpan?
+CoreXml.Saml2.Saml2EntitiesDescriptor.CacheDuration.init -> void
+CoreXml.Saml2.Saml2EntitiesDescriptor.<Clone>$() -> CoreXml.Saml2.Saml2EntitiesDescriptor!
+CoreXml.Saml2.Saml2EntitiesDescriptor.Deconstruct(out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2EntityDescriptor!>! Entities, out string? Id, out string? Name, out System.DateTimeOffset? ValidUntil, out System.TimeSpan? CacheDuration) -> void
+CoreXml.Saml2.Saml2EntitiesDescriptor.Entities.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2EntityDescriptor!>!
+CoreXml.Saml2.Saml2EntitiesDescriptor.Entities.init -> void
+CoreXml.Saml2.Saml2EntitiesDescriptor.Equals(CoreXml.Saml2.Saml2EntitiesDescriptor? other) -> bool
+CoreXml.Saml2.Saml2EntitiesDescriptor.Id.get -> string?
+CoreXml.Saml2.Saml2EntitiesDescriptor.Id.init -> void
+CoreXml.Saml2.Saml2EntitiesDescriptor.Name.get -> string?
+CoreXml.Saml2.Saml2EntitiesDescriptor.Name.init -> void
+CoreXml.Saml2.Saml2EntitiesDescriptor.Saml2EntitiesDescriptor(System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2EntityDescriptor!>! Entities, string? Id = null, string? Name = null, System.DateTimeOffset? ValidUntil = null, System.TimeSpan? CacheDuration = null) -> void
+CoreXml.Saml2.Saml2EntitiesDescriptor.ValidUntil.get -> System.DateTimeOffset?
+CoreXml.Saml2.Saml2EntitiesDescriptor.ValidUntil.init -> void
+CoreXml.Saml2.Saml2EntityDescriptor
+CoreXml.Saml2.Saml2EntityDescriptor.CacheDuration.get -> System.TimeSpan?
+CoreXml.Saml2.Saml2EntityDescriptor.CacheDuration.init -> void
+CoreXml.Saml2.Saml2EntityDescriptor.<Clone>$() -> CoreXml.Saml2.Saml2EntityDescriptor!
+CoreXml.Saml2.Saml2EntityDescriptor.Deconstruct(out string! EntityId, out string? Id, out System.DateTimeOffset? ValidUntil, out System.TimeSpan? CacheDuration, out CoreXml.Saml2.Saml2IdpSsoDescriptor? IdpSsoDescriptor, out CoreXml.Saml2.Saml2SpSsoDescriptor? SpSsoDescriptor) -> void
+CoreXml.Saml2.Saml2EntityDescriptor.EntityId.get -> string!
+CoreXml.Saml2.Saml2EntityDescriptor.EntityId.init -> void
+CoreXml.Saml2.Saml2EntityDescriptor.Equals(CoreXml.Saml2.Saml2EntityDescriptor? other) -> bool
+CoreXml.Saml2.Saml2EntityDescriptor.Id.get -> string?
+CoreXml.Saml2.Saml2EntityDescriptor.Id.init -> void
+CoreXml.Saml2.Saml2EntityDescriptor.IdpSsoDescriptor.get -> CoreXml.Saml2.Saml2IdpSsoDescriptor?
+CoreXml.Saml2.Saml2EntityDescriptor.IdpSsoDescriptor.init -> void
+CoreXml.Saml2.Saml2EntityDescriptor.Saml2EntityDescriptor(string! EntityId, string? Id = null, System.DateTimeOffset? ValidUntil = null, System.TimeSpan? CacheDuration = null, CoreXml.Saml2.Saml2IdpSsoDescriptor? IdpSsoDescriptor = null, CoreXml.Saml2.Saml2SpSsoDescriptor? SpSsoDescriptor = null) -> void
+CoreXml.Saml2.Saml2EntityDescriptor.SpSsoDescriptor.get -> CoreXml.Saml2.Saml2SpSsoDescriptor?
+CoreXml.Saml2.Saml2EntityDescriptor.SpSsoDescriptor.init -> void
+CoreXml.Saml2.Saml2EntityDescriptor.ValidUntil.get -> System.DateTimeOffset?
+CoreXml.Saml2.Saml2EntityDescriptor.ValidUntil.init -> void
+CoreXml.Saml2.Saml2Exception
+CoreXml.Saml2.Saml2Exception.FailureCode.get -> string!
+CoreXml.Saml2.Saml2Exception.FailureKind.get -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2Exception.Saml2Exception(CoreXml.Saml2.Saml2FailureKind failureKind, string! failureCode, string! message, System.Exception? innerException = null) -> void
+CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.AmbiguousTarget = 4 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.AuthenticationFailed = 8 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.ConditionFailed = 10 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.InvalidInput = 1 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.LimitExceeded = 2 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.SecurityViolation = 3 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.TargetNotFound = 5 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.UnsupportedAlgorithm = 6 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.UntrustedSigner = 7 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2FailureKind.ValidityWindowFailed = 9 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2HttpPostBinding
+CoreXml.Saml2.Saml2HttpPostPayload
+CoreXml.Saml2.Saml2HttpPostPayload.Base64Message.get -> string!
+CoreXml.Saml2.Saml2HttpPostPayload.Base64Message.init -> void
+CoreXml.Saml2.Saml2HttpPostPayload.<Clone>$() -> CoreXml.Saml2.Saml2HttpPostPayload!
+CoreXml.Saml2.Saml2HttpPostPayload.Deconstruct(out string! FieldName, out string! Base64Message, out string? RelayState) -> void
+CoreXml.Saml2.Saml2HttpPostPayload.Equals(CoreXml.Saml2.Saml2HttpPostPayload? other) -> bool
+CoreXml.Saml2.Saml2HttpPostPayload.FieldName.get -> string!
+CoreXml.Saml2.Saml2HttpPostPayload.FieldName.init -> void
+CoreXml.Saml2.Saml2HttpPostPayload.RelayState.get -> string?
+CoreXml.Saml2.Saml2HttpPostPayload.RelayState.init -> void
+CoreXml.Saml2.Saml2HttpPostPayload.Saml2HttpPostPayload(string! FieldName, string! Base64Message, string? RelayState) -> void
+CoreXml.Saml2.Saml2HttpRedirectBinding
+CoreXml.Saml2.Saml2HttpRedirectMessage
+CoreXml.Saml2.Saml2HttpRedirectMessage.<Clone>$() -> CoreXml.Saml2.Saml2HttpRedirectMessage!
+CoreXml.Saml2.Saml2HttpRedirectMessage.Deconstruct(out CoreXml.Saml2.Saml2RedirectMessageKind Kind, out byte[]! XmlPayloadUtf8, out string? RelayState, out CoreXml.Cryptography.XmlSignatureAlgorithm? SignatureAlgorithm, out CoreXml.Cryptography.XmlVerifiedSigner? Signer) -> void
+CoreXml.Saml2.Saml2HttpRedirectMessage.Equals(CoreXml.Saml2.Saml2HttpRedirectMessage? other) -> bool
+CoreXml.Saml2.Saml2HttpRedirectMessage.Kind.get -> CoreXml.Saml2.Saml2RedirectMessageKind
+CoreXml.Saml2.Saml2HttpRedirectMessage.Kind.init -> void
+CoreXml.Saml2.Saml2HttpRedirectMessage.RelayState.get -> string?
+CoreXml.Saml2.Saml2HttpRedirectMessage.RelayState.init -> void
+CoreXml.Saml2.Saml2HttpRedirectMessage.Saml2HttpRedirectMessage(CoreXml.Saml2.Saml2RedirectMessageKind Kind, byte[]! XmlPayloadUtf8, string? RelayState, CoreXml.Cryptography.XmlSignatureAlgorithm? SignatureAlgorithm, CoreXml.Cryptography.XmlVerifiedSigner? Signer) -> void
+CoreXml.Saml2.Saml2HttpRedirectMessage.SignatureAlgorithm.get -> CoreXml.Cryptography.XmlSignatureAlgorithm?
+CoreXml.Saml2.Saml2HttpRedirectMessage.SignatureAlgorithm.init -> void
+CoreXml.Saml2.Saml2HttpRedirectMessage.Signer.get -> CoreXml.Cryptography.XmlVerifiedSigner?
+CoreXml.Saml2.Saml2HttpRedirectMessage.Signer.init -> void
+CoreXml.Saml2.Saml2HttpRedirectMessage.XmlPayloadUtf8.get -> byte[]!
+CoreXml.Saml2.Saml2HttpRedirectMessage.XmlPayloadUtf8.init -> void
+CoreXml.Saml2.Saml2IdpSsoDescriptor
+CoreXml.Saml2.Saml2IdpSsoDescriptor.<Clone>$() -> CoreXml.Saml2.Saml2IdpSsoDescriptor!
+CoreXml.Saml2.Saml2IdpSsoDescriptor.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! ProtocolSupportEnumeration, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2KeyDescriptor!>! KeyDescriptors, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>! SingleSignOnServices, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>? SingleLogoutServices, out System.Collections.Generic.IReadOnlyList<string!>? NameIdFormats, out bool? WantAuthnRequestsSigned) -> void
+CoreXml.Saml2.Saml2IdpSsoDescriptor.Equals(CoreXml.Saml2.Saml2IdpSsoDescriptor? other) -> bool
+CoreXml.Saml2.Saml2IdpSsoDescriptor.KeyDescriptors.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2KeyDescriptor!>!
+CoreXml.Saml2.Saml2IdpSsoDescriptor.KeyDescriptors.init -> void
+CoreXml.Saml2.Saml2IdpSsoDescriptor.NameIdFormats.get -> System.Collections.Generic.IReadOnlyList<string!>?
+CoreXml.Saml2.Saml2IdpSsoDescriptor.NameIdFormats.init -> void
+CoreXml.Saml2.Saml2IdpSsoDescriptor.ProtocolSupportEnumeration.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Saml2.Saml2IdpSsoDescriptor.ProtocolSupportEnumeration.init -> void
+CoreXml.Saml2.Saml2IdpSsoDescriptor.Saml2IdpSsoDescriptor(System.Collections.Generic.IReadOnlyList<string!>! ProtocolSupportEnumeration, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2KeyDescriptor!>! KeyDescriptors, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>! SingleSignOnServices, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>? SingleLogoutServices = null, System.Collections.Generic.IReadOnlyList<string!>? NameIdFormats = null, bool? WantAuthnRequestsSigned = null) -> void
+CoreXml.Saml2.Saml2IdpSsoDescriptor.SingleLogoutServices.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>?
+CoreXml.Saml2.Saml2IdpSsoDescriptor.SingleLogoutServices.init -> void
+CoreXml.Saml2.Saml2IdpSsoDescriptor.SingleSignOnServices.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>!
+CoreXml.Saml2.Saml2IdpSsoDescriptor.SingleSignOnServices.init -> void
+CoreXml.Saml2.Saml2IdpSsoDescriptor.WantAuthnRequestsSigned.get -> bool?
+CoreXml.Saml2.Saml2IdpSsoDescriptor.WantAuthnRequestsSigned.init -> void
+CoreXml.Saml2.Saml2IndexedEndpoint
+CoreXml.Saml2.Saml2IndexedEndpoint.Binding.get -> string!
+CoreXml.Saml2.Saml2IndexedEndpoint.Binding.init -> void
+CoreXml.Saml2.Saml2IndexedEndpoint.<Clone>$() -> CoreXml.Saml2.Saml2IndexedEndpoint!
+CoreXml.Saml2.Saml2IndexedEndpoint.Deconstruct(out string! Binding, out string! Location, out int Index, out bool? IsDefault, out string? ResponseLocation) -> void
+CoreXml.Saml2.Saml2IndexedEndpoint.Equals(CoreXml.Saml2.Saml2IndexedEndpoint? other) -> bool
+CoreXml.Saml2.Saml2IndexedEndpoint.Index.get -> int
+CoreXml.Saml2.Saml2IndexedEndpoint.Index.init -> void
+CoreXml.Saml2.Saml2IndexedEndpoint.IsDefault.get -> bool?
+CoreXml.Saml2.Saml2IndexedEndpoint.IsDefault.init -> void
+CoreXml.Saml2.Saml2IndexedEndpoint.Location.get -> string!
+CoreXml.Saml2.Saml2IndexedEndpoint.Location.init -> void
+CoreXml.Saml2.Saml2IndexedEndpoint.ResponseLocation.get -> string?
+CoreXml.Saml2.Saml2IndexedEndpoint.ResponseLocation.init -> void
+CoreXml.Saml2.Saml2IndexedEndpoint.Saml2IndexedEndpoint(string! Binding, string! Location, int Index, bool? IsDefault = null, string? ResponseLocation = null) -> void
+CoreXml.Saml2.Saml2Issuer
+CoreXml.Saml2.Saml2Issuer.<Clone>$() -> CoreXml.Saml2.Saml2Issuer!
+CoreXml.Saml2.Saml2Issuer.Deconstruct(out string! Value, out string? Format) -> void
+CoreXml.Saml2.Saml2Issuer.Equals(CoreXml.Saml2.Saml2Issuer? other) -> bool
+CoreXml.Saml2.Saml2Issuer.Format.get -> string?
+CoreXml.Saml2.Saml2Issuer.Format.init -> void
+CoreXml.Saml2.Saml2Issuer.Saml2Issuer(string! Value, string? Format = null) -> void
+CoreXml.Saml2.Saml2Issuer.Value.get -> string!
+CoreXml.Saml2.Saml2Issuer.Value.init -> void
+CoreXml.Saml2.Saml2KeyDescriptor
+CoreXml.Saml2.Saml2KeyDescriptor.CertificatesDer.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+CoreXml.Saml2.Saml2KeyDescriptor.CertificatesDer.init -> void
+CoreXml.Saml2.Saml2KeyDescriptor.<Clone>$() -> CoreXml.Saml2.Saml2KeyDescriptor!
+CoreXml.Saml2.Saml2KeyDescriptor.Deconstruct(out CoreXml.Saml2.Saml2KeyUse Use, out System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>! CertificatesDer, out string? KeyName) -> void
+CoreXml.Saml2.Saml2KeyDescriptor.Equals(CoreXml.Saml2.Saml2KeyDescriptor? other) -> bool
+CoreXml.Saml2.Saml2KeyDescriptor.KeyName.get -> string?
+CoreXml.Saml2.Saml2KeyDescriptor.KeyName.init -> void
+CoreXml.Saml2.Saml2KeyDescriptor.Saml2KeyDescriptor(CoreXml.Saml2.Saml2KeyUse Use, System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>! CertificatesDer, string? KeyName = null) -> void
+CoreXml.Saml2.Saml2KeyDescriptor.Use.get -> CoreXml.Saml2.Saml2KeyUse
+CoreXml.Saml2.Saml2KeyDescriptor.Use.init -> void
+CoreXml.Saml2.Saml2KeyUse
+CoreXml.Saml2.Saml2KeyUse.Encryption = 2 -> CoreXml.Saml2.Saml2KeyUse
+CoreXml.Saml2.Saml2KeyUse.Signing = 1 -> CoreXml.Saml2.Saml2KeyUse
+CoreXml.Saml2.Saml2KeyUse.Unspecified = 0 -> CoreXml.Saml2.Saml2KeyUse
+CoreXml.Saml2.Saml2Limits
+CoreXml.Saml2.Saml2Limits.<Clone>$() -> CoreXml.Saml2.Saml2Limits!
+CoreXml.Saml2.Saml2Limits.Equals(CoreXml.Saml2.Saml2Limits? other) -> bool
+CoreXml.Saml2.Saml2Limits.MaxAggregateWorkUnits.get -> long
+CoreXml.Saml2.Saml2Limits.MaxAggregateWorkUnits.init -> void
+CoreXml.Saml2.Saml2Limits.MaxAttributesPerAssertion.get -> int
+CoreXml.Saml2.Saml2Limits.MaxAttributesPerAssertion.init -> void
+CoreXml.Saml2.Saml2Limits.MaxAttributesPerElement.get -> int
+CoreXml.Saml2.Saml2Limits.MaxAttributesPerElement.init -> void
+CoreXml.Saml2.Saml2Limits.MaxAttributeValuesPerAttribute.get -> int
+CoreXml.Saml2.Saml2Limits.MaxAttributeValuesPerAttribute.init -> void
+CoreXml.Saml2.Saml2Limits.MaxCandidateVerificationAttempts.get -> int
+CoreXml.Saml2.Saml2Limits.MaxCandidateVerificationAttempts.init -> void
+CoreXml.Saml2.Saml2Limits.MaxCertificatesPerEntity.get -> int
+CoreXml.Saml2.Saml2Limits.MaxCertificatesPerEntity.init -> void
+CoreXml.Saml2.Saml2Limits.MaxCompressedBytes.get -> int
+CoreXml.Saml2.Saml2Limits.MaxCompressedBytes.init -> void
+CoreXml.Saml2.Saml2Limits.MaxCompressionRatio.get -> int
+CoreXml.Saml2.Saml2Limits.MaxCompressionRatio.init -> void
+CoreXml.Saml2.Saml2Limits.MaxDecodedBase64Bytes.get -> int
+CoreXml.Saml2.Saml2Limits.MaxDecodedBase64Bytes.init -> void
+CoreXml.Saml2.Saml2Limits.MaxDecodedCharacters.get -> int
+CoreXml.Saml2.Saml2Limits.MaxDecodedCharacters.init -> void
+CoreXml.Saml2.Saml2Limits.MaxDecompressedBytes.get -> int
+CoreXml.Saml2.Saml2Limits.MaxDecompressedBytes.init -> void
+CoreXml.Saml2.Saml2Limits.MaxDepth.get -> int
+CoreXml.Saml2.Saml2Limits.MaxDepth.init -> void
+CoreXml.Saml2.Saml2Limits.MaxEndpointsPerRole.get -> int
+CoreXml.Saml2.Saml2Limits.MaxEndpointsPerRole.init -> void
+CoreXml.Saml2.Saml2Limits.MaxEntitiesInBundle.get -> int
+CoreXml.Saml2.Saml2Limits.MaxEntitiesInBundle.init -> void
+CoreXml.Saml2.Saml2Limits.MaxExpandedCanonicalBytes.get -> int
+CoreXml.Saml2.Saml2Limits.MaxExpandedCanonicalBytes.init -> void
+CoreXml.Saml2.Saml2Limits.MaxIdsInDocument.get -> int
+CoreXml.Saml2.Saml2Limits.MaxIdsInDocument.init -> void
+CoreXml.Saml2.Saml2Limits.MaxKeyDescriptorsPerRole.get -> int
+CoreXml.Saml2.Saml2Limits.MaxKeyDescriptorsPerRole.init -> void
+CoreXml.Saml2.Saml2Limits.MaxCertificatesInKeyInfo.get -> int
+CoreXml.Saml2.Saml2Limits.MaxCertificatesInKeyInfo.init -> void
+CoreXml.Saml2.Saml2Limits.MaxNamespaceBindings.get -> int
+CoreXml.Saml2.Saml2Limits.MaxNamespaceBindings.init -> void
+CoreXml.Saml2.Saml2Limits.MaxPostBase64Bytes.get -> int
+CoreXml.Saml2.Saml2Limits.MaxPostBase64Bytes.init -> void
+CoreXml.Saml2.Saml2Limits.MaxXmlBytes.get -> int
+CoreXml.Saml2.Saml2Limits.MaxXmlBytes.init -> void
+CoreXml.Saml2.Saml2Limits.Saml2Limits() -> void
+CoreXml.Saml2.Saml2Limits.ToXmlSecurityLimits() -> CoreXml.Cryptography.XmlSecurityLimits!
+CoreXml.Saml2.Saml2LogoutRequest
+CoreXml.Saml2.Saml2LogoutRequest.<Clone>$() -> CoreXml.Saml2.Saml2LogoutRequest!
+CoreXml.Saml2.Saml2LogoutRequest.Deconstruct(out string! Id, out System.DateTimeOffset IssueInstant, out CoreXml.Saml2.Saml2Issuer! Issuer, out CoreXml.Saml2.Saml2NameId! NameId, out string? Destination, out string? Reason, out System.DateTimeOffset? NotOnOrAfter, out string? SessionIndex, out string! Version) -> void
+CoreXml.Saml2.Saml2LogoutRequest.Destination.get -> string?
+CoreXml.Saml2.Saml2LogoutRequest.Destination.init -> void
+CoreXml.Saml2.Saml2LogoutRequest.Equals(CoreXml.Saml2.Saml2LogoutRequest? other) -> bool
+CoreXml.Saml2.Saml2LogoutRequest.Id.get -> string!
+CoreXml.Saml2.Saml2LogoutRequest.Id.init -> void
+CoreXml.Saml2.Saml2LogoutRequest.IssueInstant.get -> System.DateTimeOffset
+CoreXml.Saml2.Saml2LogoutRequest.IssueInstant.init -> void
+CoreXml.Saml2.Saml2LogoutRequest.Issuer.get -> CoreXml.Saml2.Saml2Issuer!
+CoreXml.Saml2.Saml2LogoutRequest.Issuer.init -> void
+CoreXml.Saml2.Saml2LogoutRequest.NameId.get -> CoreXml.Saml2.Saml2NameId!
+CoreXml.Saml2.Saml2LogoutRequest.NameId.init -> void
+CoreXml.Saml2.Saml2LogoutRequest.NotOnOrAfter.get -> System.DateTimeOffset?
+CoreXml.Saml2.Saml2LogoutRequest.NotOnOrAfter.init -> void
+CoreXml.Saml2.Saml2LogoutRequest.Reason.get -> string?
+CoreXml.Saml2.Saml2LogoutRequest.Reason.init -> void
+CoreXml.Saml2.Saml2LogoutRequest.Saml2LogoutRequest(string! Id, System.DateTimeOffset IssueInstant, CoreXml.Saml2.Saml2Issuer! Issuer, CoreXml.Saml2.Saml2NameId! NameId, string? Destination = null, string? Reason = null, System.DateTimeOffset? NotOnOrAfter = null, string? SessionIndex = null, string! Version = "2.0") -> void
+CoreXml.Saml2.Saml2LogoutRequest.SessionIndex.get -> string?
+CoreXml.Saml2.Saml2LogoutRequest.SessionIndex.init -> void
+CoreXml.Saml2.Saml2LogoutRequest.Version.get -> string!
+CoreXml.Saml2.Saml2LogoutRequest.Version.init -> void
+CoreXml.Saml2.Saml2LogoutResponse
+CoreXml.Saml2.Saml2LogoutResponse.<Clone>$() -> CoreXml.Saml2.Saml2LogoutResponse!
+CoreXml.Saml2.Saml2LogoutResponse.Deconstruct(out string! Id, out System.DateTimeOffset IssueInstant, out CoreXml.Saml2.Saml2Status! Status, out CoreXml.Saml2.Saml2Issuer? Issuer, out string? Destination, out string? InResponseTo, out string! Version) -> void
+CoreXml.Saml2.Saml2LogoutResponse.Destination.get -> string?
+CoreXml.Saml2.Saml2LogoutResponse.Destination.init -> void
+CoreXml.Saml2.Saml2LogoutResponse.Equals(CoreXml.Saml2.Saml2LogoutResponse? other) -> bool
+CoreXml.Saml2.Saml2LogoutResponse.Id.get -> string!
+CoreXml.Saml2.Saml2LogoutResponse.Id.init -> void
+CoreXml.Saml2.Saml2LogoutResponse.InResponseTo.get -> string?
+CoreXml.Saml2.Saml2LogoutResponse.InResponseTo.init -> void
+CoreXml.Saml2.Saml2LogoutResponse.IssueInstant.get -> System.DateTimeOffset
+CoreXml.Saml2.Saml2LogoutResponse.IssueInstant.init -> void
+CoreXml.Saml2.Saml2LogoutResponse.Issuer.get -> CoreXml.Saml2.Saml2Issuer?
+CoreXml.Saml2.Saml2LogoutResponse.Issuer.init -> void
+CoreXml.Saml2.Saml2LogoutResponse.Saml2LogoutResponse(string! Id, System.DateTimeOffset IssueInstant, CoreXml.Saml2.Saml2Status! Status, CoreXml.Saml2.Saml2Issuer? Issuer = null, string? Destination = null, string? InResponseTo = null, string! Version = "2.0") -> void
+CoreXml.Saml2.Saml2LogoutResponse.Status.get -> CoreXml.Saml2.Saml2Status!
+CoreXml.Saml2.Saml2LogoutResponse.Status.init -> void
+CoreXml.Saml2.Saml2LogoutResponse.Version.get -> string!
+CoreXml.Saml2.Saml2LogoutResponse.Version.init -> void
+CoreXml.Saml2.Saml2MetadataReader
+CoreXml.Saml2.Saml2MetadataVerifier
+CoreXml.Saml2.Saml2MetadataWriter
+CoreXml.Saml2.Saml2NameId
+CoreXml.Saml2.Saml2NameId.<Clone>$() -> CoreXml.Saml2.Saml2NameId!
+CoreXml.Saml2.Saml2NameId.Deconstruct(out string! Value, out string? Format, out string? NameQualifier, out string? SpNameQualifier) -> void
+CoreXml.Saml2.Saml2NameId.Equals(CoreXml.Saml2.Saml2NameId? other) -> bool
+CoreXml.Saml2.Saml2NameId.Format.get -> string?
+CoreXml.Saml2.Saml2NameId.Format.init -> void
+CoreXml.Saml2.Saml2NameId.NameQualifier.get -> string?
+CoreXml.Saml2.Saml2NameId.NameQualifier.init -> void
+CoreXml.Saml2.Saml2NameId.Saml2NameId(string! Value, string? Format = null, string? NameQualifier = null, string? SpNameQualifier = null) -> void
+CoreXml.Saml2.Saml2NameId.SpNameQualifier.get -> string?
+CoreXml.Saml2.Saml2NameId.SpNameQualifier.init -> void
+CoreXml.Saml2.Saml2NameId.Value.get -> string!
+CoreXml.Saml2.Saml2NameId.Value.init -> void
+CoreXml.Saml2.Saml2ProtocolSerializer
+CoreXml.Saml2.Saml2ProtocolVerifier
+CoreXml.Saml2.Saml2RedirectMessageKind
+CoreXml.Saml2.Saml2RedirectMessageKind.Request = 1 -> CoreXml.Saml2.Saml2RedirectMessageKind
+CoreXml.Saml2.Saml2RedirectMessageKind.Response = 2 -> CoreXml.Saml2.Saml2RedirectMessageKind
+CoreXml.Saml2.Saml2Response
+CoreXml.Saml2.Saml2Response.Assertions.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Assertion!>?
+CoreXml.Saml2.Saml2Response.Assertions.init -> void
+CoreXml.Saml2.Saml2Response.<Clone>$() -> CoreXml.Saml2.Saml2Response!
+CoreXml.Saml2.Saml2Response.Deconstruct(out string! Id, out System.DateTimeOffset IssueInstant, out CoreXml.Saml2.Saml2Status! Status, out CoreXml.Saml2.Saml2Issuer? Issuer, out string? Destination, out string? InResponseTo, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Assertion!>? Assertions, out string! Version) -> void
+CoreXml.Saml2.Saml2Response.Destination.get -> string?
+CoreXml.Saml2.Saml2Response.Destination.init -> void
+CoreXml.Saml2.Saml2Response.Equals(CoreXml.Saml2.Saml2Response? other) -> bool
+CoreXml.Saml2.Saml2Response.Id.get -> string!
+CoreXml.Saml2.Saml2Response.Id.init -> void
+CoreXml.Saml2.Saml2Response.InResponseTo.get -> string?
+CoreXml.Saml2.Saml2Response.InResponseTo.init -> void
+CoreXml.Saml2.Saml2Response.IssueInstant.get -> System.DateTimeOffset
+CoreXml.Saml2.Saml2Response.IssueInstant.init -> void
+CoreXml.Saml2.Saml2Response.Issuer.get -> CoreXml.Saml2.Saml2Issuer?
+CoreXml.Saml2.Saml2Response.Issuer.init -> void
+CoreXml.Saml2.Saml2Response.Saml2Response(string! Id, System.DateTimeOffset IssueInstant, CoreXml.Saml2.Saml2Status! Status, CoreXml.Saml2.Saml2Issuer? Issuer = null, string? Destination = null, string? InResponseTo = null, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Assertion!>? Assertions = null, string! Version = "2.0") -> void
+CoreXml.Saml2.Saml2Response.Status.get -> CoreXml.Saml2.Saml2Status!
+CoreXml.Saml2.Saml2Response.Status.init -> void
+CoreXml.Saml2.Saml2Response.Version.get -> string!
+CoreXml.Saml2.Saml2Response.Version.init -> void
+CoreXml.Saml2.Saml2SignatureProfiles
+CoreXml.Saml2.Saml2SpSsoDescriptor
+CoreXml.Saml2.Saml2SpSsoDescriptor.AssertionConsumerServices.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2IndexedEndpoint!>!
+CoreXml.Saml2.Saml2SpSsoDescriptor.AssertionConsumerServices.init -> void
+CoreXml.Saml2.Saml2SpSsoDescriptor.AuthnRequestsSigned.get -> bool?
+CoreXml.Saml2.Saml2SpSsoDescriptor.AuthnRequestsSigned.init -> void
+CoreXml.Saml2.Saml2SpSsoDescriptor.<Clone>$() -> CoreXml.Saml2.Saml2SpSsoDescriptor!
+CoreXml.Saml2.Saml2SpSsoDescriptor.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! ProtocolSupportEnumeration, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2KeyDescriptor!>! KeyDescriptors, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2IndexedEndpoint!>! AssertionConsumerServices, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>? SingleLogoutServices, out System.Collections.Generic.IReadOnlyList<string!>? NameIdFormats, out bool? AuthnRequestsSigned, out bool? WantAssertionsSigned) -> void
+CoreXml.Saml2.Saml2SpSsoDescriptor.Equals(CoreXml.Saml2.Saml2SpSsoDescriptor? other) -> bool
+CoreXml.Saml2.Saml2SpSsoDescriptor.KeyDescriptors.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2KeyDescriptor!>!
+CoreXml.Saml2.Saml2SpSsoDescriptor.KeyDescriptors.init -> void
+CoreXml.Saml2.Saml2SpSsoDescriptor.NameIdFormats.get -> System.Collections.Generic.IReadOnlyList<string!>?
+CoreXml.Saml2.Saml2SpSsoDescriptor.NameIdFormats.init -> void
+CoreXml.Saml2.Saml2SpSsoDescriptor.ProtocolSupportEnumeration.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Saml2.Saml2SpSsoDescriptor.ProtocolSupportEnumeration.init -> void
+CoreXml.Saml2.Saml2SpSsoDescriptor.Saml2SpSsoDescriptor(System.Collections.Generic.IReadOnlyList<string!>! ProtocolSupportEnumeration, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2KeyDescriptor!>! KeyDescriptors, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2IndexedEndpoint!>! AssertionConsumerServices, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>? SingleLogoutServices = null, System.Collections.Generic.IReadOnlyList<string!>? NameIdFormats = null, bool? AuthnRequestsSigned = null, bool? WantAssertionsSigned = null) -> void
+CoreXml.Saml2.Saml2SpSsoDescriptor.SingleLogoutServices.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>?
+CoreXml.Saml2.Saml2SpSsoDescriptor.SingleLogoutServices.init -> void
+CoreXml.Saml2.Saml2SpSsoDescriptor.WantAssertionsSigned.get -> bool?
+CoreXml.Saml2.Saml2SpSsoDescriptor.WantAssertionsSigned.init -> void
+CoreXml.Saml2.Saml2Status
+CoreXml.Saml2.Saml2Status.<Clone>$() -> CoreXml.Saml2.Saml2Status!
+CoreXml.Saml2.Saml2StatusCode
+CoreXml.Saml2.Saml2StatusCode.<Clone>$() -> CoreXml.Saml2.Saml2StatusCode!
+CoreXml.Saml2.Saml2StatusCode.Deconstruct(out string! Value, out CoreXml.Saml2.Saml2StatusCode? SubCode) -> void
+CoreXml.Saml2.Saml2StatusCode.Equals(CoreXml.Saml2.Saml2StatusCode? other) -> bool
+CoreXml.Saml2.Saml2StatusCode.Saml2StatusCode(string! Value, CoreXml.Saml2.Saml2StatusCode? SubCode = null) -> void
+CoreXml.Saml2.Saml2StatusCode.SubCode.get -> CoreXml.Saml2.Saml2StatusCode?
+CoreXml.Saml2.Saml2StatusCode.SubCode.init -> void
+CoreXml.Saml2.Saml2StatusCode.Value.get -> string!
+CoreXml.Saml2.Saml2StatusCode.Value.init -> void
+CoreXml.Saml2.Saml2Status.Deconstruct(out CoreXml.Saml2.Saml2StatusCode! StatusCode, out string? StatusMessage) -> void
+CoreXml.Saml2.Saml2Status.Equals(CoreXml.Saml2.Saml2Status? other) -> bool
+CoreXml.Saml2.Saml2Status.Saml2Status(CoreXml.Saml2.Saml2StatusCode! StatusCode, string? StatusMessage = null) -> void
+CoreXml.Saml2.Saml2Status.StatusCode.get -> CoreXml.Saml2.Saml2StatusCode!
+CoreXml.Saml2.Saml2Status.StatusCode.init -> void
+CoreXml.Saml2.Saml2Status.StatusMessage.get -> string?
+CoreXml.Saml2.Saml2Status.StatusMessage.init -> void
+CoreXml.Saml2.Saml2Subject
+CoreXml.Saml2.Saml2Subject.<Clone>$() -> CoreXml.Saml2.Saml2Subject!
+CoreXml.Saml2.Saml2SubjectConfirmation
+CoreXml.Saml2.Saml2SubjectConfirmation.<Clone>$() -> CoreXml.Saml2.Saml2SubjectConfirmation!
+CoreXml.Saml2.Saml2SubjectConfirmation.ConfirmationData.get -> CoreXml.Saml2.Saml2SubjectConfirmationData?
+CoreXml.Saml2.Saml2SubjectConfirmation.ConfirmationData.init -> void
+CoreXml.Saml2.Saml2SubjectConfirmationData
+CoreXml.Saml2.Saml2SubjectConfirmationData.Address.get -> string?
+CoreXml.Saml2.Saml2SubjectConfirmationData.Address.init -> void
+CoreXml.Saml2.Saml2SubjectConfirmationData.<Clone>$() -> CoreXml.Saml2.Saml2SubjectConfirmationData!
+CoreXml.Saml2.Saml2SubjectConfirmationData.Deconstruct(out System.DateTimeOffset? NotBefore, out System.DateTimeOffset? NotOnOrAfter, out string? Recipient, out string? InResponseTo, out string? Address) -> void
+CoreXml.Saml2.Saml2SubjectConfirmationData.Equals(CoreXml.Saml2.Saml2SubjectConfirmationData? other) -> bool
+CoreXml.Saml2.Saml2SubjectConfirmationData.InResponseTo.get -> string?
+CoreXml.Saml2.Saml2SubjectConfirmationData.InResponseTo.init -> void
+CoreXml.Saml2.Saml2SubjectConfirmationData.NotBefore.get -> System.DateTimeOffset?
+CoreXml.Saml2.Saml2SubjectConfirmationData.NotBefore.init -> void
+CoreXml.Saml2.Saml2SubjectConfirmationData.NotOnOrAfter.get -> System.DateTimeOffset?
+CoreXml.Saml2.Saml2SubjectConfirmationData.NotOnOrAfter.init -> void
+CoreXml.Saml2.Saml2SubjectConfirmationData.Recipient.get -> string?
+CoreXml.Saml2.Saml2SubjectConfirmationData.Recipient.init -> void
+CoreXml.Saml2.Saml2SubjectConfirmationData.Saml2SubjectConfirmationData(System.DateTimeOffset? NotBefore = null, System.DateTimeOffset? NotOnOrAfter = null, string? Recipient = null, string? InResponseTo = null, string? Address = null) -> void
+CoreXml.Saml2.Saml2SubjectConfirmation.Deconstruct(out string! Method, out CoreXml.Saml2.Saml2SubjectConfirmationData? ConfirmationData) -> void
+CoreXml.Saml2.Saml2SubjectConfirmation.Equals(CoreXml.Saml2.Saml2SubjectConfirmation? other) -> bool
+CoreXml.Saml2.Saml2SubjectConfirmation.Method.get -> string!
+CoreXml.Saml2.Saml2SubjectConfirmation.Method.init -> void
+CoreXml.Saml2.Saml2SubjectConfirmation.Saml2SubjectConfirmation(string! Method, CoreXml.Saml2.Saml2SubjectConfirmationData? ConfirmationData = null) -> void
+CoreXml.Saml2.Saml2Subject.Confirmations.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2SubjectConfirmation!>!
+CoreXml.Saml2.Saml2Subject.Confirmations.init -> void
+CoreXml.Saml2.Saml2Subject.Deconstruct(out CoreXml.Saml2.Saml2NameId? NameId, out System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2SubjectConfirmation!>! Confirmations) -> void
+CoreXml.Saml2.Saml2Subject.Equals(CoreXml.Saml2.Saml2Subject? other) -> bool
+CoreXml.Saml2.Saml2Subject.NameId.get -> CoreXml.Saml2.Saml2NameId?
+CoreXml.Saml2.Saml2Subject.NameId.init -> void
+CoreXml.Saml2.Saml2Subject.Saml2Subject(CoreXml.Saml2.Saml2NameId? NameId, System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2SubjectConfirmation!>! Confirmations) -> void
+CoreXml.Saml2.Saml2TrustedEntity
+CoreXml.Saml2.Saml2TrustedEntity.AssertionConsumerServices.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2IndexedEndpoint!>!
+CoreXml.Saml2.Saml2TrustedEntity.CreateSigningTrustPolicy(System.TimeProvider? timeProvider = null, System.TimeSpan? clockSkew = null, bool enforceValidityWindow = true, bool requireDigitalSignatureKeyUsage = false) -> CoreXml.Cryptography.PinnedCertificateTrustPolicy!
+CoreXml.Saml2.Saml2TrustedEntity.Dispose() -> void
+CoreXml.Saml2.Saml2TrustedEntity.EncryptionCertificates.get -> System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>!
+CoreXml.Saml2.Saml2TrustedEntity.EntityId.get -> string!
+CoreXml.Saml2.Saml2TrustedEntity.SigningCertificates.get -> System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>!
+CoreXml.Saml2.Saml2TrustedEntity.SingleSignOnServices.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Saml2.Saml2Endpoint!>!
+CoreXml.Saml2.Saml2TrustedEntity.ValidUntil.get -> System.DateTimeOffset?
+CoreXml.Saml2.Saml2VerificationOptions
+CoreXml.Saml2.Saml2VerificationOptions.ClockSkew.get -> System.TimeSpan
+CoreXml.Saml2.Saml2VerificationOptions.ClockSkew.init -> void
+CoreXml.Saml2.Saml2VerificationOptions.ExpectedAudience.get -> string?
+CoreXml.Saml2.Saml2VerificationOptions.ExpectedAudience.init -> void
+CoreXml.Saml2.Saml2VerificationOptions.ExpectedInResponseTo.get -> string?
+CoreXml.Saml2.Saml2VerificationOptions.ExpectedInResponseTo.init -> void
+CoreXml.Saml2.Saml2VerificationOptions.ExpectedRecipient.get -> string?
+CoreXml.Saml2.Saml2VerificationOptions.ExpectedRecipient.init -> void
+CoreXml.Saml2.Saml2VerificationOptions.Limits.get -> CoreXml.Saml2.Saml2Limits!
+CoreXml.Saml2.Saml2VerificationOptions.Limits.init -> void
+CoreXml.Saml2.Saml2VerificationOptions.Saml2VerificationOptions() -> void
+CoreXml.Saml2.Saml2VerificationOptions.SignatureProfile.get -> CoreXml.Cryptography.XmlSignatureProfile!
+CoreXml.Saml2.Saml2VerificationOptions.SignatureProfile.init -> void
+CoreXml.Saml2.Saml2VerificationOptions.TimeProvider.get -> System.TimeProvider!
+CoreXml.Saml2.Saml2VerificationOptions.TimeProvider.init -> void
+CoreXml.Saml2.Saml2VerificationOptions.ValidateLifetime.get -> bool
+CoreXml.Saml2.Saml2VerificationOptions.ValidateLifetime.init -> void
+CoreXml.Saml2.Saml2VerifiedAssertion
+CoreXml.Saml2.Saml2VerifiedAssertion.Assertion.get -> CoreXml.Saml2.Saml2Assertion!
+CoreXml.Saml2.Saml2VerifiedAssertion.Assertion.init -> void
+CoreXml.Saml2.Saml2VerifiedAssertion.<Clone>$() -> CoreXml.Saml2.Saml2VerifiedAssertion!
+CoreXml.Saml2.Saml2VerifiedAssertion.Deconstruct(out CoreXml.Saml2.Saml2Assertion! Assertion, out CoreXml.Cryptography.XmlVerifiedSigner! Signer, out string! ProfileName) -> void
+CoreXml.Saml2.Saml2VerifiedAssertion.Equals(CoreXml.Saml2.Saml2VerifiedAssertion? other) -> bool
+CoreXml.Saml2.Saml2VerifiedAssertion.ProfileName.get -> string!
+CoreXml.Saml2.Saml2VerifiedAssertion.ProfileName.init -> void
+CoreXml.Saml2.Saml2VerifiedAssertion.Saml2VerifiedAssertion(CoreXml.Saml2.Saml2Assertion! Assertion, CoreXml.Cryptography.XmlVerifiedSigner! Signer, string! ProfileName) -> void
+CoreXml.Saml2.Saml2VerifiedAssertion.Signer.get -> CoreXml.Cryptography.XmlVerifiedSigner!
+CoreXml.Saml2.Saml2VerifiedAssertion.Signer.init -> void
+CoreXml.Saml2.Saml2VerifiedMetadata<T>
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.<Clone>$() -> CoreXml.Saml2.Saml2VerifiedMetadata<T>!
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.Deconstruct(out T Metadata, out CoreXml.Cryptography.XmlVerifiedSigner! Signer, out string! ProfileName) -> void
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.Equals(CoreXml.Saml2.Saml2VerifiedMetadata<T>? other) -> bool
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.Metadata.get -> T
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.Metadata.init -> void
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.ProfileName.get -> string!
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.ProfileName.init -> void
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.Saml2VerifiedMetadata(T Metadata, CoreXml.Cryptography.XmlVerifiedSigner! Signer, string! ProfileName) -> void
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.Signer.get -> CoreXml.Cryptography.XmlVerifiedSigner!
+CoreXml.Saml2.Saml2VerifiedMetadata<T>.Signer.init -> void
+CoreXml.Saml2.Saml2VerifiedResponse
+CoreXml.Saml2.Saml2VerifiedResponse.Assertion.get -> CoreXml.Saml2.Saml2Assertion!
+CoreXml.Saml2.Saml2VerifiedResponse.Assertion.init -> void
+CoreXml.Saml2.Saml2VerifiedResponse.<Clone>$() -> CoreXml.Saml2.Saml2VerifiedResponse!
+CoreXml.Saml2.Saml2VerifiedResponse.Deconstruct(out CoreXml.Saml2.Saml2Response! Response, out CoreXml.Saml2.Saml2Assertion! Assertion, out CoreXml.Cryptography.XmlVerifiedSigner! Signer, out bool IsResponseSigned, out string! ProfileName) -> void
+CoreXml.Saml2.Saml2VerifiedResponse.Equals(CoreXml.Saml2.Saml2VerifiedResponse? other) -> bool
+CoreXml.Saml2.Saml2VerifiedResponse.IsResponseSigned.get -> bool
+CoreXml.Saml2.Saml2VerifiedResponse.IsResponseSigned.init -> void
+CoreXml.Saml2.Saml2VerifiedResponse.ProfileName.get -> string!
+CoreXml.Saml2.Saml2VerifiedResponse.ProfileName.init -> void
+CoreXml.Saml2.Saml2VerifiedResponse.Response.get -> CoreXml.Saml2.Saml2Response!
+CoreXml.Saml2.Saml2VerifiedResponse.Response.init -> void
+CoreXml.Saml2.Saml2VerifiedResponse.Saml2VerifiedResponse(CoreXml.Saml2.Saml2Response! Response, CoreXml.Saml2.Saml2Assertion! Assertion, CoreXml.Cryptography.XmlVerifiedSigner! Signer, bool IsResponseSigned, string! ProfileName) -> void
+CoreXml.Saml2.Saml2VerifiedResponse.Signer.get -> CoreXml.Cryptography.XmlVerifiedSigner!
+CoreXml.Saml2.Saml2VerifiedResponse.Signer.init -> void
+static CoreXml.Saml2.Saml2EncryptionProfiles.Aes256GcmEcdhEsHkdfSha384V1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Saml2.Saml2EncryptionProfiles.Aes256GcmRsaOaepStrictClassicalV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Saml2.Saml2SignatureProfiles.StrictClassicalV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+[CXMLPQC001]static CoreXml.Saml2.Saml2EncryptionProfiles.Cnsa20V1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+[CXMLPQC001]static CoreXml.Saml2.Saml2EncryptionProfiles.PostQuantumV1.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+[CXMLPQC001]static CoreXml.Saml2.Saml2SignatureProfiles.Cnsa20V1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+[CXMLPQC001]static CoreXml.Saml2.Saml2SignatureProfiles.PostQuantumV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+[CXMLPQC001]static CoreXml.Saml2.Saml2SignatureProfiles.TransitionPostQuantumStrictClassicalV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Saml2.Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(System.ReadOnlySpan<byte> responseXml, CoreXml.Cryptography.IXmlKeyMaterialResolver! keyMaterialResolver, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlDecryptionOptions? decryptionOptions = null, CoreXml.Saml2.Saml2VerificationOptions? verificationOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.Saml2.Saml2VerifiedAssertion!
+static CoreXml.Saml2.Saml2ProtocolVerifier.SignAssertion(System.ReadOnlySpan<byte> assertionXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions! options, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolVerifier.SignResponse(System.ReadOnlySpan<byte> responseXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions! options, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!
+static CoreXml.Saml2.Saml2ProtocolVerifier.SignResponseAssertion(System.ReadOnlySpan<byte> responseXml, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSigningOptions! options, CoreXml.Saml2.Saml2Limits? limits = null) -> byte[]!

@@ -1,1 +1,259 @@
 #nullable enable
+CoreXml.ReliableMessaging.WsRmAckRequested
+CoreXml.ReliableMessaging.WsRmAckRequested.<Clone>$() -> CoreXml.ReliableMessaging.WsRmAckRequested!
+CoreXml.ReliableMessaging.WsRmAckRequested.Deconstruct(out string! Identifier, out bool MustUnderstand) -> void
+CoreXml.ReliableMessaging.WsRmAckRequested.Equals(CoreXml.ReliableMessaging.WsRmAckRequested? other) -> bool
+CoreXml.ReliableMessaging.WsRmAckRequested.Identifier.get -> string!
+CoreXml.ReliableMessaging.WsRmAckRequested.Identifier.init -> void
+CoreXml.ReliableMessaging.WsRmAckRequested.MustUnderstand.get -> bool
+CoreXml.ReliableMessaging.WsRmAckRequested.MustUnderstand.init -> void
+CoreXml.ReliableMessaging.WsRmAckRequested.WsRmAckRequested(string! Identifier, bool MustUnderstand = true) -> void
+CoreXml.ReliableMessaging.WsRmCloseSequence
+CoreXml.ReliableMessaging.WsRmCloseSequence.<Clone>$() -> CoreXml.ReliableMessaging.WsRmCloseSequence!
+CoreXml.ReliableMessaging.WsRmCloseSequence.Deconstruct(out string! Identifier, out ulong? LastMessageNumber) -> void
+CoreXml.ReliableMessaging.WsRmCloseSequence.Equals(CoreXml.ReliableMessaging.WsRmCloseSequence? other) -> bool
+CoreXml.ReliableMessaging.WsRmCloseSequence.Identifier.get -> string!
+CoreXml.ReliableMessaging.WsRmCloseSequence.Identifier.init -> void
+CoreXml.ReliableMessaging.WsRmCloseSequence.LastMessageNumber.get -> ulong?
+CoreXml.ReliableMessaging.WsRmCloseSequence.LastMessageNumber.init -> void
+CoreXml.ReliableMessaging.WsRmCloseSequence.WsRmCloseSequence(string! Identifier, ulong? LastMessageNumber = null) -> void
+CoreXml.ReliableMessaging.WsRmCreateSequence
+CoreXml.ReliableMessaging.WsRmCreateSequence.<Clone>$() -> CoreXml.ReliableMessaging.WsRmCreateSequence!
+CoreXml.ReliableMessaging.WsRmCreateSequence.AcksToAddress.get -> string!
+CoreXml.ReliableMessaging.WsRmCreateSequence.AcksToAddress.init -> void
+CoreXml.ReliableMessaging.WsRmCreateSequence.Deconstruct(out string! AcksToAddress, out string? OfferIdentifier, out System.TimeSpan? Expires) -> void
+CoreXml.ReliableMessaging.WsRmCreateSequence.Equals(CoreXml.ReliableMessaging.WsRmCreateSequence? other) -> bool
+CoreXml.ReliableMessaging.WsRmCreateSequence.Expires.get -> System.TimeSpan?
+CoreXml.ReliableMessaging.WsRmCreateSequence.Expires.init -> void
+CoreXml.ReliableMessaging.WsRmCreateSequence.OfferIdentifier.get -> string?
+CoreXml.ReliableMessaging.WsRmCreateSequence.OfferIdentifier.init -> void
+CoreXml.ReliableMessaging.WsRmCreateSequence.WsRmCreateSequence(string! AcksToAddress, string? OfferIdentifier = null, System.TimeSpan? Expires = null) -> void
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.<Clone>$() -> CoreXml.ReliableMessaging.WsRmCreateSequenceResponse!
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.AcceptAcksToAddress.get -> string?
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.AcceptAcksToAddress.init -> void
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.Deconstruct(out string! Identifier, out System.TimeSpan? Expires, out string? AcceptAcksToAddress) -> void
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.Equals(CoreXml.ReliableMessaging.WsRmCreateSequenceResponse? other) -> bool
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.Expires.get -> System.TimeSpan?
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.Expires.init -> void
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.Identifier.get -> string!
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.Identifier.init -> void
+CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.WsRmCreateSequenceResponse(string! Identifier, System.TimeSpan? Expires = null, string? AcceptAcksToAddress = null) -> void
+CoreXml.ReliableMessaging.WsRmDeliveryResult
+CoreXml.ReliableMessaging.WsRmDeliveryResult.DeliveredMessages.get -> System.Collections.Generic.IReadOnlyList<ulong>!
+CoreXml.ReliableMessaging.WsRmDeliveryResult.HighestContiguous.get -> ulong
+CoreXml.ReliableMessaging.WsRmDeliveryResult.HighestReceived.get -> ulong
+CoreXml.ReliableMessaging.WsRmDeliveryResult.Status.get -> CoreXml.ReliableMessaging.WsRmDeliveryStatus
+CoreXml.ReliableMessaging.WsRmDeliveryResult.WsRmDeliveryResult(CoreXml.ReliableMessaging.WsRmDeliveryStatus status, System.Collections.Generic.IReadOnlyList<ulong>! deliveredMessages, ulong highestContiguous, ulong highestReceived) -> void
+CoreXml.ReliableMessaging.WsRmDeliveryStatus
+CoreXml.ReliableMessaging.WsRmDeliveryStatus.Buffered = 1 -> CoreXml.ReliableMessaging.WsRmDeliveryStatus
+CoreXml.ReliableMessaging.WsRmDeliveryStatus.Delivered = 0 -> CoreXml.ReliableMessaging.WsRmDeliveryStatus
+CoreXml.ReliableMessaging.WsRmDeliveryStatus.Duplicate = 2 -> CoreXml.ReliableMessaging.WsRmDeliveryStatus
+CoreXml.ReliableMessaging.WsRmException
+CoreXml.ReliableMessaging.WsRmException.FailureKind.get -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmException.WsRmException(string! message, CoreXml.ReliableMessaging.WsRmFailureKind failureKind = CoreXml.ReliableMessaging.WsRmFailureKind.None, System.Exception? innerException = null) -> void
+CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.DtdProhibited = 2 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.DuplicateSequence = 7 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.InvalidMessage = 1 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.InvalidRange = 10 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.LimitExceeded = 3 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.MessageNumberOverflow = 8 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.None = 0 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.SequenceClosed = 5 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.SequenceNotFound = 4 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.SequenceTerminated = 6 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmFailureKind.WindowExceeded = 9 -> CoreXml.ReliableMessaging.WsRmFailureKind
+CoreXml.ReliableMessaging.WsRmHeaderCodec
+CoreXml.ReliableMessaging.WsRmHeaderSet
+CoreXml.ReliableMessaging.WsRmHeaderSet.<Clone>$() -> CoreXml.ReliableMessaging.WsRmHeaderSet!
+CoreXml.ReliableMessaging.WsRmHeaderSet.AckRequested.get -> CoreXml.ReliableMessaging.WsRmAckRequested?
+CoreXml.ReliableMessaging.WsRmHeaderSet.AckRequested.init -> void
+CoreXml.ReliableMessaging.WsRmHeaderSet.CloseSequence.get -> CoreXml.ReliableMessaging.WsRmCloseSequence?
+CoreXml.ReliableMessaging.WsRmHeaderSet.CloseSequence.init -> void
+CoreXml.ReliableMessaging.WsRmHeaderSet.CreateSequence.get -> CoreXml.ReliableMessaging.WsRmCreateSequence?
+CoreXml.ReliableMessaging.WsRmHeaderSet.CreateSequence.init -> void
+CoreXml.ReliableMessaging.WsRmHeaderSet.CreateSequenceResponse.get -> CoreXml.ReliableMessaging.WsRmCreateSequenceResponse?
+CoreXml.ReliableMessaging.WsRmHeaderSet.CreateSequenceResponse.init -> void
+CoreXml.ReliableMessaging.WsRmHeaderSet.Deconstruct(out CoreXml.ReliableMessaging.WsRmCreateSequence? CreateSequence, out CoreXml.ReliableMessaging.WsRmCreateSequenceResponse? CreateSequenceResponse, out CoreXml.ReliableMessaging.WsRmSequenceHeader? Sequence, out System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement!>? SequenceAcknowledgements, out CoreXml.ReliableMessaging.WsRmAckRequested? AckRequested, out CoreXml.ReliableMessaging.WsRmCloseSequence? CloseSequence, out CoreXml.ReliableMessaging.WsRmTerminateSequence? TerminateSequence) -> void
+CoreXml.ReliableMessaging.WsRmHeaderSet.Equals(CoreXml.ReliableMessaging.WsRmHeaderSet? other) -> bool
+CoreXml.ReliableMessaging.WsRmHeaderSet.Sequence.get -> CoreXml.ReliableMessaging.WsRmSequenceHeader?
+CoreXml.ReliableMessaging.WsRmHeaderSet.Sequence.init -> void
+CoreXml.ReliableMessaging.WsRmHeaderSet.SequenceAcknowledgements.get -> System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement!>?
+CoreXml.ReliableMessaging.WsRmHeaderSet.SequenceAcknowledgements.init -> void
+CoreXml.ReliableMessaging.WsRmHeaderSet.TerminateSequence.get -> CoreXml.ReliableMessaging.WsRmTerminateSequence?
+CoreXml.ReliableMessaging.WsRmHeaderSet.TerminateSequence.init -> void
+CoreXml.ReliableMessaging.WsRmHeaderSet.WsRmHeaderSet(CoreXml.ReliableMessaging.WsRmCreateSequence? CreateSequence = null, CoreXml.ReliableMessaging.WsRmCreateSequenceResponse? CreateSequenceResponse = null, CoreXml.ReliableMessaging.WsRmSequenceHeader? Sequence = null, System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement!>? SequenceAcknowledgements = null, CoreXml.ReliableMessaging.WsRmAckRequested? AckRequested = null, CoreXml.ReliableMessaging.WsRmCloseSequence? CloseSequence = null, CoreXml.ReliableMessaging.WsRmTerminateSequence? TerminateSequence = null) -> void
+CoreXml.ReliableMessaging.WsRmLimits
+CoreXml.ReliableMessaging.WsRmLimits.MaxAcknowledgementRanges.get -> int
+CoreXml.ReliableMessaging.WsRmLimits.MaxAcknowledgementRanges.set -> void
+CoreXml.ReliableMessaging.WsRmLimits.MaxActiveSequences.get -> int
+CoreXml.ReliableMessaging.WsRmLimits.MaxActiveSequences.set -> void
+CoreXml.ReliableMessaging.WsRmLimits.MaxHeaderBytes.get -> int
+CoreXml.ReliableMessaging.WsRmLimits.MaxHeaderBytes.set -> void
+CoreXml.ReliableMessaging.WsRmLimits.MaxIdentifierLength.get -> int
+CoreXml.ReliableMessaging.WsRmLimits.MaxIdentifierLength.set -> void
+CoreXml.ReliableMessaging.WsRmLimits.MaxMessageNumber.get -> ulong
+CoreXml.ReliableMessaging.WsRmLimits.MaxMessageNumber.set -> void
+CoreXml.ReliableMessaging.WsRmLimits.MaxNacks.get -> int
+CoreXml.ReliableMessaging.WsRmLimits.MaxNacks.set -> void
+CoreXml.ReliableMessaging.WsRmLimits.MaxWindowSize.get -> int
+CoreXml.ReliableMessaging.WsRmLimits.MaxWindowSize.set -> void
+CoreXml.ReliableMessaging.WsRmLimits.MaxXmlAttributes.get -> int
+CoreXml.ReliableMessaging.WsRmLimits.MaxXmlAttributes.set -> void
+CoreXml.ReliableMessaging.WsRmLimits.MaxXmlDepth.get -> int
+CoreXml.ReliableMessaging.WsRmLimits.MaxXmlDepth.set -> void
+CoreXml.ReliableMessaging.WsRmLimits.WsRmLimits() -> void
+CoreXml.ReliableMessaging.WsRmMessageRange
+CoreXml.ReliableMessaging.WsRmMessageRange.Equals(CoreXml.ReliableMessaging.WsRmMessageRange other) -> bool
+CoreXml.ReliableMessaging.WsRmMessageRange.Lower.get -> ulong
+CoreXml.ReliableMessaging.WsRmMessageRange.Upper.get -> ulong
+CoreXml.ReliableMessaging.WsRmMessageRange.WsRmMessageRange() -> void
+CoreXml.ReliableMessaging.WsRmMessageRange.WsRmMessageRange(ulong lower, ulong upper) -> void
+CoreXml.ReliableMessaging.WsRmProtocol
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.<Clone>$() -> CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement!
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.AcknowledgementRanges.get -> System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmMessageRange>!
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.AcknowledgementRanges.init -> void
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.Deconstruct(out string! Identifier, out System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmMessageRange>! AcknowledgementRanges, out System.Collections.Generic.IReadOnlyList<ulong>! Nacks, out bool Final, out bool None) -> void
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.Equals(CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement? other) -> bool
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.Final.get -> bool
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.Final.init -> void
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.Identifier.get -> string!
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.Identifier.init -> void
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.Nacks.get -> System.Collections.Generic.IReadOnlyList<ulong>!
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.Nacks.init -> void
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.None.get -> bool
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.None.init -> void
+CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.WsRmSequenceAcknowledgement(string! Identifier, System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmMessageRange>! AcknowledgementRanges, System.Collections.Generic.IReadOnlyList<ulong>! Nacks, bool Final = false, bool None = false) -> void
+CoreXml.ReliableMessaging.WsRmSequenceHeader
+CoreXml.ReliableMessaging.WsRmSequenceHeader.<Clone>$() -> CoreXml.ReliableMessaging.WsRmSequenceHeader!
+CoreXml.ReliableMessaging.WsRmSequenceHeader.Equals(CoreXml.ReliableMessaging.WsRmSequenceHeader? other) -> bool
+CoreXml.ReliableMessaging.WsRmSequenceHeader.Identifier.get -> string!
+CoreXml.ReliableMessaging.WsRmSequenceHeader.MessageNumber.get -> ulong
+CoreXml.ReliableMessaging.WsRmSequenceHeader.MustUnderstand.get -> bool
+CoreXml.ReliableMessaging.WsRmSequenceHeader.WsRmSequenceHeader(string! identifier, ulong messageNumber, bool mustUnderstand = true) -> void
+CoreXml.ReliableMessaging.WsRmSequenceManager
+CoreXml.ReliableMessaging.WsRmSequenceManager.ActiveSequenceCount.get -> int
+CoreXml.ReliableMessaging.WsRmSequenceManager.ApplyAcknowledgement(string! identifier, CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement! acknowledgement) -> void
+CoreXml.ReliableMessaging.WsRmSequenceManager.BuildAcknowledgement(string! identifier, bool includeNacks = true, bool final = false) -> CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement!
+CoreXml.ReliableMessaging.WsRmSequenceManager.CloseSequence(string! identifier, ulong? lastMessageNumber = null) -> CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement!
+CoreXml.ReliableMessaging.WsRmSequenceManager.CreateSequence(string? identifier = null, System.TimeSpan? expires = null) -> CoreXml.ReliableMessaging.WsRmCreateSequenceResponse!
+CoreXml.ReliableMessaging.WsRmSequenceManager.GetSnapshot(string! identifier) -> CoreXml.ReliableMessaging.WsRmSequenceSnapshot!
+CoreXml.ReliableMessaging.WsRmSequenceManager.IsOutboundAcknowledged(string! identifier, ulong messageNumber) -> bool
+CoreXml.ReliableMessaging.WsRmSequenceManager.NextOutboundMessageNumber(string! identifier) -> ulong
+CoreXml.ReliableMessaging.WsRmSequenceManager.RecordInboundMessage(string! identifier, ulong messageNumber) -> CoreXml.ReliableMessaging.WsRmDeliveryResult!
+CoreXml.ReliableMessaging.WsRmSequenceManager.RegisterInboundSequence(string! identifier, System.TimeSpan? expires = null) -> void
+CoreXml.ReliableMessaging.WsRmSequenceManager.RemoveSequence(string! identifier) -> bool
+CoreXml.ReliableMessaging.WsRmSequenceManager.SequenceCount.get -> int
+CoreXml.ReliableMessaging.WsRmSequenceManager.TerminateSequence(string! identifier, ulong? lastMessageNumber = null) -> CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement!
+CoreXml.ReliableMessaging.WsRmSequenceManager.Version.get -> CoreXml.ReliableMessaging.WsRmVersion
+CoreXml.ReliableMessaging.WsRmSequenceManager.WsRmSequenceManager(CoreXml.ReliableMessaging.WsRmLimits? limits = null, CoreXml.ReliableMessaging.WsRmVersion version = CoreXml.ReliableMessaging.WsRmVersion.Version12) -> void
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.AcknowledgementRanges.get -> System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmMessageRange>!
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.BufferedCount.get -> int
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.DeliveredCount.get -> long
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.DuplicateCount.get -> long
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.HighestContiguous.get -> ulong
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.HighestOutbound.get -> ulong
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.HighestReceived.get -> ulong
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.Identifier.get -> string!
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.LastMessageNumber.get -> ulong?
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.OutboundAcknowledgedRanges.get -> System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmMessageRange>!
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.PendingNacks.get -> System.Collections.Generic.IReadOnlyList<ulong>!
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.State.get -> CoreXml.ReliableMessaging.WsRmSequenceState
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.Version.get -> CoreXml.ReliableMessaging.WsRmVersion
+CoreXml.ReliableMessaging.WsRmSequenceSnapshot.WsRmSequenceSnapshot(string! identifier, CoreXml.ReliableMessaging.WsRmVersion version, CoreXml.ReliableMessaging.WsRmSequenceState state, ulong highestContiguous, ulong highestReceived, ulong highestOutbound, ulong? lastMessageNumber, int bufferedCount, long duplicateCount, long deliveredCount, System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmMessageRange>! acknowledgementRanges, System.Collections.Generic.IReadOnlyList<ulong>! pendingNacks, System.Collections.Generic.IReadOnlyList<CoreXml.ReliableMessaging.WsRmMessageRange>! outboundAcknowledgedRanges) -> void
+CoreXml.ReliableMessaging.WsRmSequenceState
+CoreXml.ReliableMessaging.WsRmSequenceState.Active = 0 -> CoreXml.ReliableMessaging.WsRmSequenceState
+CoreXml.ReliableMessaging.WsRmSequenceState.Closed = 1 -> CoreXml.ReliableMessaging.WsRmSequenceState
+CoreXml.ReliableMessaging.WsRmSequenceState.Terminated = 2 -> CoreXml.ReliableMessaging.WsRmSequenceState
+CoreXml.ReliableMessaging.WsRmTerminateSequence
+CoreXml.ReliableMessaging.WsRmTerminateSequence.<Clone>$() -> CoreXml.ReliableMessaging.WsRmTerminateSequence!
+CoreXml.ReliableMessaging.WsRmTerminateSequence.Deconstruct(out string! Identifier, out ulong? LastMessageNumber) -> void
+CoreXml.ReliableMessaging.WsRmTerminateSequence.Equals(CoreXml.ReliableMessaging.WsRmTerminateSequence? other) -> bool
+CoreXml.ReliableMessaging.WsRmTerminateSequence.Identifier.get -> string!
+CoreXml.ReliableMessaging.WsRmTerminateSequence.Identifier.init -> void
+CoreXml.ReliableMessaging.WsRmTerminateSequence.LastMessageNumber.get -> ulong?
+CoreXml.ReliableMessaging.WsRmTerminateSequence.LastMessageNumber.init -> void
+CoreXml.ReliableMessaging.WsRmTerminateSequence.WsRmTerminateSequence(string! Identifier, ulong? LastMessageNumber = null) -> void
+CoreXml.ReliableMessaging.WsRmVersion
+CoreXml.ReliableMessaging.WsRmVersion.Version11 = 1 -> CoreXml.ReliableMessaging.WsRmVersion
+CoreXml.ReliableMessaging.WsRmVersion.Version12 = 2 -> CoreXml.ReliableMessaging.WsRmVersion
+const CoreXml.ReliableMessaging.WsRmProtocol.AckRequestedAction = "http://docs.oasis-open.org/ws-rx/wsrm/200702/AckRequested" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.AddressingNamespace = "http://www.w3.org/2005/08/addressing" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.CloseSequenceAction = "http://docs.oasis-open.org/ws-rx/wsrm/200702/CloseSequence" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.CloseSequenceResponseAction = "http://docs.oasis-open.org/ws-rx/wsrm/200702/CloseSequenceResponse" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.CreateSequenceAction = "http://docs.oasis-open.org/ws-rx/wsrm/200702/CreateSequence" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.CreateSequenceResponseAction = "http://docs.oasis-open.org/ws-rx/wsrm/200702/CreateSequenceResponse" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.Namespace = "http://docs.oasis-open.org/ws-rx/wsrm/200702" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.SequenceAcknowledgementAction = "http://docs.oasis-open.org/ws-rx/wsrm/200702/SequenceAcknowledgement" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.Soap11Namespace = "http://schemas.xmlsoap.org/soap/envelope/" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.Soap12Namespace = "http://www.w3.org/2003/05/soap-envelope" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.TerminateSequenceAction = "http://docs.oasis-open.org/ws-rx/wsrm/200702/TerminateSequence" -> string!
+const CoreXml.ReliableMessaging.WsRmProtocol.TerminateSequenceResponseAction = "http://docs.oasis-open.org/ws-rx/wsrm/200702/TerminateSequenceResponse" -> string!
+override CoreXml.ReliableMessaging.WsRmAckRequested.Equals(object? obj) -> bool
+override CoreXml.ReliableMessaging.WsRmAckRequested.GetHashCode() -> int
+override CoreXml.ReliableMessaging.WsRmAckRequested.ToString() -> string!
+override CoreXml.ReliableMessaging.WsRmCloseSequence.Equals(object? obj) -> bool
+override CoreXml.ReliableMessaging.WsRmCloseSequence.GetHashCode() -> int
+override CoreXml.ReliableMessaging.WsRmCloseSequence.ToString() -> string!
+override CoreXml.ReliableMessaging.WsRmCreateSequence.Equals(object? obj) -> bool
+override CoreXml.ReliableMessaging.WsRmCreateSequence.GetHashCode() -> int
+override CoreXml.ReliableMessaging.WsRmCreateSequence.ToString() -> string!
+override CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.Equals(object? obj) -> bool
+override CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.GetHashCode() -> int
+override CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.ToString() -> string!
+override CoreXml.ReliableMessaging.WsRmHeaderSet.Equals(object? obj) -> bool
+override CoreXml.ReliableMessaging.WsRmHeaderSet.GetHashCode() -> int
+override CoreXml.ReliableMessaging.WsRmHeaderSet.ToString() -> string!
+override CoreXml.ReliableMessaging.WsRmMessageRange.GetHashCode() -> int
+override CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.Equals(object? obj) -> bool
+override CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.GetHashCode() -> int
+override CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.ToString() -> string!
+override CoreXml.ReliableMessaging.WsRmSequenceHeader.Equals(object? obj) -> bool
+override CoreXml.ReliableMessaging.WsRmSequenceHeader.GetHashCode() -> int
+override CoreXml.ReliableMessaging.WsRmSequenceHeader.ToString() -> string!
+override CoreXml.ReliableMessaging.WsRmTerminateSequence.Equals(object? obj) -> bool
+override CoreXml.ReliableMessaging.WsRmTerminateSequence.GetHashCode() -> int
+override CoreXml.ReliableMessaging.WsRmTerminateSequence.ToString() -> string!
+static CoreXml.ReliableMessaging.WsRmAckRequested.operator !=(CoreXml.ReliableMessaging.WsRmAckRequested? left, CoreXml.ReliableMessaging.WsRmAckRequested? right) -> bool
+static CoreXml.ReliableMessaging.WsRmAckRequested.operator ==(CoreXml.ReliableMessaging.WsRmAckRequested? left, CoreXml.ReliableMessaging.WsRmAckRequested? right) -> bool
+static CoreXml.ReliableMessaging.WsRmCloseSequence.operator !=(CoreXml.ReliableMessaging.WsRmCloseSequence? left, CoreXml.ReliableMessaging.WsRmCloseSequence? right) -> bool
+static CoreXml.ReliableMessaging.WsRmCloseSequence.operator ==(CoreXml.ReliableMessaging.WsRmCloseSequence? left, CoreXml.ReliableMessaging.WsRmCloseSequence? right) -> bool
+static CoreXml.ReliableMessaging.WsRmCreateSequence.operator !=(CoreXml.ReliableMessaging.WsRmCreateSequence? left, CoreXml.ReliableMessaging.WsRmCreateSequence? right) -> bool
+static CoreXml.ReliableMessaging.WsRmCreateSequence.operator ==(CoreXml.ReliableMessaging.WsRmCreateSequence? left, CoreXml.ReliableMessaging.WsRmCreateSequence? right) -> bool
+static CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.operator !=(CoreXml.ReliableMessaging.WsRmCreateSequenceResponse? left, CoreXml.ReliableMessaging.WsRmCreateSequenceResponse? right) -> bool
+static CoreXml.ReliableMessaging.WsRmCreateSequenceResponse.operator ==(CoreXml.ReliableMessaging.WsRmCreateSequenceResponse? left, CoreXml.ReliableMessaging.WsRmCreateSequenceResponse? right) -> bool
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.Parse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> CoreXml.ReliableMessaging.WsRmHeaderSet!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.Parse(string! xml, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> CoreXml.ReliableMessaging.WsRmHeaderSet!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeAckRequested(CoreXml.ReliableMessaging.WsRmAckRequested! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> byte[]!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeCloseSequence(CoreXml.ReliableMessaging.WsRmCloseSequence! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> byte[]!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeCreateSequence(CoreXml.ReliableMessaging.WsRmCreateSequence! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> byte[]!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeCreateSequenceResponse(CoreXml.ReliableMessaging.WsRmCreateSequenceResponse! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> byte[]!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeHeaderSet(CoreXml.ReliableMessaging.WsRmHeaderSet! headerSet, bool wrapInSoap12Header = false, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> byte[]!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeSequence(CoreXml.ReliableMessaging.WsRmSequenceHeader! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> byte[]!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeSequenceAcknowledgement(CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> byte[]!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeTerminateSequence(CoreXml.ReliableMessaging.WsRmTerminateSequence! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> byte[]!
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.TryParseSequenceHeader(System.ReadOnlySpan<byte> utf8Xml, out CoreXml.ReliableMessaging.WsRmSequenceHeader? header, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> bool
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.WriteAckRequested(CoreXml.Utf8XmlWriter! writer, CoreXml.ReliableMessaging.WsRmAckRequested! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.WriteCloseSequence(CoreXml.Utf8XmlWriter! writer, CoreXml.ReliableMessaging.WsRmCloseSequence! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.WriteCreateSequence(CoreXml.Utf8XmlWriter! writer, CoreXml.ReliableMessaging.WsRmCreateSequence! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.WriteCreateSequenceResponse(CoreXml.Utf8XmlWriter! writer, CoreXml.ReliableMessaging.WsRmCreateSequenceResponse! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.WriteHeaderSet(CoreXml.Utf8XmlWriter! writer, CoreXml.ReliableMessaging.WsRmHeaderSet! headerSet, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.WriteSequence(CoreXml.Utf8XmlWriter! writer, CoreXml.ReliableMessaging.WsRmSequenceHeader! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.WriteSequenceAcknowledgement(CoreXml.Utf8XmlWriter! writer, CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.WriteTerminateSequence(CoreXml.Utf8XmlWriter! writer, CoreXml.ReliableMessaging.WsRmTerminateSequence! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderSet.operator !=(CoreXml.ReliableMessaging.WsRmHeaderSet? left, CoreXml.ReliableMessaging.WsRmHeaderSet? right) -> bool
+static CoreXml.ReliableMessaging.WsRmHeaderSet.operator ==(CoreXml.ReliableMessaging.WsRmHeaderSet? left, CoreXml.ReliableMessaging.WsRmHeaderSet? right) -> bool
+static CoreXml.ReliableMessaging.WsRmLimits.Default.get -> CoreXml.ReliableMessaging.WsRmLimits!
+static CoreXml.ReliableMessaging.WsRmMessageRange.operator !=(CoreXml.ReliableMessaging.WsRmMessageRange left, CoreXml.ReliableMessaging.WsRmMessageRange right) -> bool
+static CoreXml.ReliableMessaging.WsRmMessageRange.operator ==(CoreXml.ReliableMessaging.WsRmMessageRange left, CoreXml.ReliableMessaging.WsRmMessageRange right) -> bool
+static CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.operator !=(CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement? left, CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement? right) -> bool
+static CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement.operator ==(CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement? left, CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement? right) -> bool
+static CoreXml.ReliableMessaging.WsRmSequenceHeader.operator !=(CoreXml.ReliableMessaging.WsRmSequenceHeader? left, CoreXml.ReliableMessaging.WsRmSequenceHeader? right) -> bool
+static CoreXml.ReliableMessaging.WsRmSequenceHeader.operator ==(CoreXml.ReliableMessaging.WsRmSequenceHeader? left, CoreXml.ReliableMessaging.WsRmSequenceHeader? right) -> bool
+static CoreXml.ReliableMessaging.WsRmTerminateSequence.operator !=(CoreXml.ReliableMessaging.WsRmTerminateSequence? left, CoreXml.ReliableMessaging.WsRmTerminateSequence? right) -> bool
+static CoreXml.ReliableMessaging.WsRmTerminateSequence.operator ==(CoreXml.ReliableMessaging.WsRmTerminateSequence? left, CoreXml.ReliableMessaging.WsRmTerminateSequence? right) -> bool
+~override CoreXml.ReliableMessaging.WsRmMessageRange.Equals(object obj) -> bool
+~override CoreXml.ReliableMessaging.WsRmMessageRange.ToString() -> string

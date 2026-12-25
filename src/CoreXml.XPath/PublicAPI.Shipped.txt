@@ -1,1 +1,184 @@
 #nullable enable
+CoreXml.XPath.IXmlXPathFunctionResolver
+CoreXml.XPath.IXmlXPathFunctionResolver.TryInvokeFunction(string! namespaceUri, string! localName, System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathValue>! arguments, CoreXml.XPath.XmlXPathNode contextNode, out CoreXml.XPath.XmlXPathValue result) -> bool
+CoreXml.XPath.IXmlXPathVariableResolver
+CoreXml.XPath.IXmlXPathVariableResolver.TryResolveVariable(string! namespaceUri, string! localName, out CoreXml.XPath.XmlXPathValue value) -> bool
+CoreXml.XPath.XmlDocumentXPathExtensions
+CoreXml.XPath.XmlNamespaceContext
+CoreXml.XPath.XmlNamespaceContext.AddNamespace(string! prefix, string! namespaceUri) -> CoreXml.XPath.XmlNamespaceContext!
+CoreXml.XPath.XmlNamespaceContext.Bindings.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+CoreXml.XPath.XmlNamespaceContext.TryLookupNamespace(string! prefix, out string? namespaceUri) -> bool
+CoreXml.XPath.XmlNamespaceContext.XmlNamespaceContext() -> void
+CoreXml.XPath.XmlNamespaceContext.XmlNamespaceContext(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>! bindings) -> void
+CoreXml.XPath.XmlXPathContext
+CoreXml.XPath.XmlXPathContext.Budget.get -> CoreXml.XPath.XmlXPathExecutionBudget?
+CoreXml.XPath.XmlXPathContext.Budget.init -> void
+CoreXml.XPath.XmlXPathContext.CancellationToken.get -> System.Threading.CancellationToken
+CoreXml.XPath.XmlXPathContext.CancellationToken.init -> void
+CoreXml.XPath.XmlXPathContext.CreateChildScope(CoreXml.XPath.XmlXPathNode? currentNode = null) -> CoreXml.XPath.XmlXPathContext!
+CoreXml.XPath.XmlXPathContext.CurrentNode.get -> CoreXml.XPath.XmlXPathNode?
+CoreXml.XPath.XmlXPathContext.CurrentNode.init -> void
+CoreXml.XPath.XmlXPathContext.FunctionResolver.get -> CoreXml.XPath.IXmlXPathFunctionResolver?
+CoreXml.XPath.XmlXPathContext.FunctionResolver.init -> void
+CoreXml.XPath.XmlXPathContext.Options.get -> CoreXml.XPath.XmlXPathOptions!
+CoreXml.XPath.XmlXPathContext.Options.init -> void
+CoreXml.XPath.XmlXPathContext.SetFunction(string! localName, System.Func<System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathValue>!, CoreXml.XPath.XmlXPathNode, CoreXml.XPath.XmlXPathValue>! handler, string! namespaceUri = "") -> CoreXml.XPath.XmlXPathContext!
+CoreXml.XPath.XmlXPathContext.SetVariable(string! localName, CoreXml.XPath.XmlXPathValue value, string! namespaceUri = "") -> CoreXml.XPath.XmlXPathContext!
+CoreXml.XPath.XmlXPathContext.VariableResolver.get -> CoreXml.XPath.IXmlXPathVariableResolver?
+CoreXml.XPath.XmlXPathContext.VariableResolver.init -> void
+CoreXml.XPath.XmlXPathContext.XmlXPathContext() -> void
+CoreXml.XPath.XmlXPathDocument
+CoreXml.XPath.XmlXPathDocument.GetNode(int documentOrder) -> CoreXml.XPath.XmlXPathNode
+CoreXml.XPath.XmlXPathDocument.NodeCount.get -> int
+CoreXml.XPath.XmlXPathDocument.RootElementNode.get -> CoreXml.XPath.XmlXPathNode
+CoreXml.XPath.XmlXPathDocument.RootNode.get -> CoreXml.XPath.XmlXPathNode
+CoreXml.XPath.XmlXPathDocument.SourceDocument.get -> CoreXml.Dom.XmlDocument!
+CoreXml.XPath.XmlXPathDocument.TryGetNodeForElement(CoreXml.Dom.XmlElementView element, out CoreXml.XPath.XmlXPathNode node) -> bool
+CoreXml.XPath.XmlXPathException
+CoreXml.XPath.XmlXPathException.FailureCode.get -> string!
+CoreXml.XPath.XmlXPathException.FailureKind.get -> CoreXml.XPath.XmlXPathFailureKind
+CoreXml.XPath.XmlXPathException.Position.get -> int
+CoreXml.XPath.XmlXPathException.XmlXPathException(CoreXml.XPath.XmlXPathFailureKind failureKind, string! failureCode, string! message, int position = -1, System.Exception? innerException = null) -> void
+CoreXml.XPath.XmlXPathExecutionBudget
+CoreXml.XPath.XmlXPathExecutionBudget.Charge(long steps, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> void
+CoreXml.XPath.XmlXPathExecutionBudget.MaxSteps.get -> long
+CoreXml.XPath.XmlXPathExecutionBudget.StepsEvaluated.get -> long
+CoreXml.XPath.XmlXPathExecutionBudget.XmlXPathExecutionBudget(long maxSteps) -> void
+CoreXml.XPath.XmlXPathExpression
+CoreXml.XPath.XmlXPathExpression.Evaluate(CoreXml.Dom.XmlDocument! document, CoreXml.XPath.XmlXPathContext? context = null) -> CoreXml.XPath.XmlXPathValue
+CoreXml.XPath.XmlXPathExpression.Evaluate(CoreXml.Dom.XmlElementView contextElement, CoreXml.XPath.XmlXPathContext? context = null) -> CoreXml.XPath.XmlXPathValue
+CoreXml.XPath.XmlXPathExpression.Evaluate(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath.XmlXPathContext? context = null) -> CoreXml.XPath.XmlXPathValue
+CoreXml.XPath.XmlXPathExpression.EvaluateBoolean(CoreXml.Dom.XmlDocument! document, CoreXml.XPath.XmlXPathContext? context = null) -> bool
+CoreXml.XPath.XmlXPathExpression.EvaluateBoolean(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath.XmlXPathContext? context = null) -> bool
+CoreXml.XPath.XmlXPathExpression.EvaluateNodeSet(CoreXml.Dom.XmlDocument! document, CoreXml.XPath.XmlXPathContext? context = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+CoreXml.XPath.XmlXPathExpression.EvaluateNodeSet(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath.XmlXPathContext? context = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+CoreXml.XPath.XmlXPathExpression.EvaluateNumber(CoreXml.Dom.XmlDocument! document, CoreXml.XPath.XmlXPathContext? context = null) -> double
+CoreXml.XPath.XmlXPathExpression.EvaluateNumber(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath.XmlXPathContext? context = null) -> double
+CoreXml.XPath.XmlXPathExpression.EvaluateString(CoreXml.Dom.XmlDocument! document, CoreXml.XPath.XmlXPathContext? context = null) -> string!
+CoreXml.XPath.XmlXPathExpression.EvaluateString(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.XPath.XmlXPathContext? context = null) -> string!
+CoreXml.XPath.XmlXPathExpression.Expression.get -> string!
+CoreXml.XPath.XmlXPathFailureKind
+CoreXml.XPath.XmlXPathFailureKind.InvalidArgumentCount = 5 -> CoreXml.XPath.XmlXPathFailureKind
+CoreXml.XPath.XmlXPathFailureKind.InvalidExpression = 1 -> CoreXml.XPath.XmlXPathFailureKind
+CoreXml.XPath.XmlXPathFailureKind.InvalidType = 6 -> CoreXml.XPath.XmlXPathFailureKind
+CoreXml.XPath.XmlXPathFailureKind.LimitExceeded = 7 -> CoreXml.XPath.XmlXPathFailureKind
+CoreXml.XPath.XmlXPathFailureKind.UnknownFunction = 4 -> CoreXml.XPath.XmlXPathFailureKind
+CoreXml.XPath.XmlXPathFailureKind.UnknownNamespacePrefix = 2 -> CoreXml.XPath.XmlXPathFailureKind
+CoreXml.XPath.XmlXPathFailureKind.UnknownVariable = 3 -> CoreXml.XPath.XmlXPathFailureKind
+CoreXml.XPath.XmlXPathNode
+CoreXml.XPath.XmlXPathNode.AttributeEnumerator
+CoreXml.XPath.XmlXPathNode.AttributeEnumerator.AttributeEnumerator() -> void
+CoreXml.XPath.XmlXPathNode.AttributeEnumerator.Current.get -> CoreXml.XPath.XmlXPathNode
+CoreXml.XPath.XmlXPathNode.AttributeEnumerator.Dispose() -> void
+CoreXml.XPath.XmlXPathNode.AttributeEnumerator.GetEnumerator() -> CoreXml.XPath.XmlXPathNode.AttributeEnumerator
+CoreXml.XPath.XmlXPathNode.AttributeEnumerator.MoveNext() -> bool
+CoreXml.XPath.XmlXPathNode.AttributeEnumerator.Reset() -> void
+CoreXml.XPath.XmlXPathNode.ChildEnumerator
+CoreXml.XPath.XmlXPathNode.ChildEnumerator.ChildEnumerator() -> void
+CoreXml.XPath.XmlXPathNode.ChildEnumerator.Current.get -> CoreXml.XPath.XmlXPathNode
+CoreXml.XPath.XmlXPathNode.ChildEnumerator.Dispose() -> void
+CoreXml.XPath.XmlXPathNode.ChildEnumerator.GetEnumerator() -> CoreXml.XPath.XmlXPathNode.ChildEnumerator
+CoreXml.XPath.XmlXPathNode.ChildEnumerator.MoveNext() -> bool
+CoreXml.XPath.XmlXPathNode.ChildEnumerator.Reset() -> void
+CoreXml.XPath.XmlXPathNode.CompareTo(CoreXml.XPath.XmlXPathNode other) -> int
+CoreXml.XPath.XmlXPathNode.DocumentOrder.get -> int
+CoreXml.XPath.XmlXPathNode.EnumerateAttributes() -> CoreXml.XPath.XmlXPathNode.AttributeEnumerator
+CoreXml.XPath.XmlXPathNode.EnumerateChildren() -> CoreXml.XPath.XmlXPathNode.ChildEnumerator
+CoreXml.XPath.XmlXPathNode.EnumerateNamespaces() -> CoreXml.XPath.XmlXPathNode.NamespaceEnumerator
+CoreXml.XPath.XmlXPathNode.Equals(CoreXml.XPath.XmlXPathNode other) -> bool
+CoreXml.XPath.XmlXPathNode.FirstChild.get -> CoreXml.XPath.XmlXPathNode?
+CoreXml.XPath.XmlXPathNode.Kind.get -> CoreXml.XPath.XmlXPathNodeKind
+CoreXml.XPath.XmlXPathNode.LocalName.get -> string!
+CoreXml.XPath.XmlXPathNode.Name.get -> string!
+CoreXml.XPath.XmlXPathNode.NamespaceEnumerator
+CoreXml.XPath.XmlXPathNode.NamespaceEnumerator.Current.get -> CoreXml.XPath.XmlXPathNode
+CoreXml.XPath.XmlXPathNode.NamespaceEnumerator.Dispose() -> void
+CoreXml.XPath.XmlXPathNode.NamespaceEnumerator.GetEnumerator() -> CoreXml.XPath.XmlXPathNode.NamespaceEnumerator
+CoreXml.XPath.XmlXPathNode.NamespaceEnumerator.MoveNext() -> bool
+CoreXml.XPath.XmlXPathNode.NamespaceEnumerator.NamespaceEnumerator() -> void
+CoreXml.XPath.XmlXPathNode.NamespaceEnumerator.Reset() -> void
+CoreXml.XPath.XmlXPathNode.NamespaceUri.get -> string!
+CoreXml.XPath.XmlXPathNode.NextSibling.get -> CoreXml.XPath.XmlXPathNode?
+CoreXml.XPath.XmlXPathNode.OwnerDocument.get -> CoreXml.XPath.XmlXPathDocument!
+CoreXml.XPath.XmlXPathNode.Parent.get -> CoreXml.XPath.XmlXPathNode?
+CoreXml.XPath.XmlXPathNode.Prefix.get -> string!
+CoreXml.XPath.XmlXPathNode.PreviousSibling.get -> CoreXml.XPath.XmlXPathNode?
+CoreXml.XPath.XmlXPathNode.RawUtf8StartOffset.get -> int?
+CoreXml.XPath.XmlXPathNode.StringValue.get -> string!
+CoreXml.XPath.XmlXPathNode.TryGetAttributeView(out CoreXml.Dom.XmlAttributeView attribute) -> bool
+CoreXml.XPath.XmlXPathNode.TryGetElementView(out CoreXml.Dom.XmlElementView element) -> bool
+CoreXml.XPath.XmlXPathNode.TryGetNamespaceView(out CoreXml.Dom.XmlNamespaceView ns) -> bool
+CoreXml.XPath.XmlXPathNode.TryGetNodeView(out CoreXml.Dom.XmlNodeView node) -> bool
+CoreXml.XPath.XmlXPathNode.XmlXPathNode() -> void
+CoreXml.XPath.XmlXPathNodeKind
+CoreXml.XPath.XmlXPathNodeKind.Attribute = 3 -> CoreXml.XPath.XmlXPathNodeKind
+CoreXml.XPath.XmlXPathNodeKind.Comment = 6 -> CoreXml.XPath.XmlXPathNodeKind
+CoreXml.XPath.XmlXPathNodeKind.Element = 2 -> CoreXml.XPath.XmlXPathNodeKind
+CoreXml.XPath.XmlXPathNodeKind.Namespace = 4 -> CoreXml.XPath.XmlXPathNodeKind
+CoreXml.XPath.XmlXPathNodeKind.ProcessingInstruction = 7 -> CoreXml.XPath.XmlXPathNodeKind
+CoreXml.XPath.XmlXPathNodeKind.Root = 1 -> CoreXml.XPath.XmlXPathNodeKind
+CoreXml.XPath.XmlXPathNodeKind.Text = 5 -> CoreXml.XPath.XmlXPathNodeKind
+CoreXml.XPath.XmlXPathOptions
+CoreXml.XPath.XmlXPathOptions.<Clone>$() -> CoreXml.XPath.XmlXPathOptions!
+CoreXml.XPath.XmlXPathOptions.Equals(CoreXml.XPath.XmlXPathOptions? other) -> bool
+CoreXml.XPath.XmlXPathOptions.MaxAstDepth.get -> int
+CoreXml.XPath.XmlXPathOptions.MaxAstDepth.init -> void
+CoreXml.XPath.XmlXPathOptions.MaxEvaluationDepth.get -> int
+CoreXml.XPath.XmlXPathOptions.MaxEvaluationDepth.init -> void
+CoreXml.XPath.XmlXPathOptions.MaxEvaluationSteps.get -> int
+CoreXml.XPath.XmlXPathOptions.MaxEvaluationSteps.init -> void
+CoreXml.XPath.XmlXPathOptions.MaxExpressionLength.get -> int
+CoreXml.XPath.XmlXPathOptions.MaxExpressionLength.init -> void
+CoreXml.XPath.XmlXPathOptions.MaxResultNodes.get -> int
+CoreXml.XPath.XmlXPathOptions.MaxResultNodes.init -> void
+CoreXml.XPath.XmlXPathOptions.MaxStringLength.get -> int
+CoreXml.XPath.XmlXPathOptions.MaxStringLength.init -> void
+CoreXml.XPath.XmlXPathOptions.MaxTotalStringChars.get -> long
+CoreXml.XPath.XmlXPathOptions.MaxTotalStringChars.init -> void
+CoreXml.XPath.XmlXPathOptions.XmlXPathOptions() -> void
+CoreXml.XPath.XmlXPathValue
+CoreXml.XPath.XmlXPathValue.AsBoolean() -> bool
+CoreXml.XPath.XmlXPathValue.AsNodeSet() -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+CoreXml.XPath.XmlXPathValue.AsNumber() -> double
+CoreXml.XPath.XmlXPathValue.AsString() -> string!
+CoreXml.XPath.XmlXPathValue.Equals(CoreXml.XPath.XmlXPathValue other) -> bool
+CoreXml.XPath.XmlXPathValue.Kind.get -> CoreXml.XPath.XmlXPathValueKind
+CoreXml.XPath.XmlXPathValue.XmlXPathValue() -> void
+CoreXml.XPath.XmlXPathValueKind
+CoreXml.XPath.XmlXPathValueKind.Boolean = 1 -> CoreXml.XPath.XmlXPathValueKind
+CoreXml.XPath.XmlXPathValueKind.NodeSet = 4 -> CoreXml.XPath.XmlXPathValueKind
+CoreXml.XPath.XmlXPathValueKind.Number = 2 -> CoreXml.XPath.XmlXPathValueKind
+CoreXml.XPath.XmlXPathValueKind.String = 3 -> CoreXml.XPath.XmlXPathValueKind
+override CoreXml.XPath.XmlXPathNode.Equals(object? obj) -> bool
+override CoreXml.XPath.XmlXPathNode.GetHashCode() -> int
+override CoreXml.XPath.XmlXPathOptions.Equals(object? obj) -> bool
+override CoreXml.XPath.XmlXPathOptions.GetHashCode() -> int
+override CoreXml.XPath.XmlXPathOptions.ToString() -> string!
+override CoreXml.XPath.XmlXPathValue.Equals(object? obj) -> bool
+override CoreXml.XPath.XmlXPathValue.GetHashCode() -> int
+static CoreXml.XPath.XmlDocumentXPathExtensions.EvaluateXPath(this CoreXml.Dom.XmlDocument! document, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath.XmlXPathContext? context = null) -> CoreXml.XPath.XmlXPathValue
+static CoreXml.XPath.XmlDocumentXPathExtensions.EvaluateXPath(this CoreXml.Dom.XmlElementView element, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath.XmlXPathContext? context = null) -> CoreXml.XPath.XmlXPathValue
+static CoreXml.XPath.XmlDocumentXPathExtensions.SelectNodes(this CoreXml.Dom.XmlDocument! document, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath.XmlXPathContext? context = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+static CoreXml.XPath.XmlDocumentXPathExtensions.SelectNodes(this CoreXml.Dom.XmlElementView element, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath.XmlXPathContext? context = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+static CoreXml.XPath.XmlDocumentXPathExtensions.SelectSingleNode(this CoreXml.Dom.XmlDocument! document, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath.XmlXPathContext? context = null) -> CoreXml.XPath.XmlXPathNode?
+static CoreXml.XPath.XmlDocumentXPathExtensions.SelectSingleNode(this CoreXml.Dom.XmlElementView element, string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath.XmlXPathContext? context = null) -> CoreXml.XPath.XmlXPathNode?
+static CoreXml.XPath.XmlNamespaceContext.Empty.get -> CoreXml.XPath.XmlNamespaceContext!
+static CoreXml.XPath.XmlXPathContext.Default.get -> CoreXml.XPath.XmlXPathContext!
+static CoreXml.XPath.XmlXPathDocument.Create(CoreXml.Dom.XmlDocument! document) -> CoreXml.XPath.XmlXPathDocument!
+static CoreXml.XPath.XmlXPathExpression.Compile(string! expression, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath.XmlXPathOptions? options = null) -> CoreXml.XPath.XmlXPathExpression!
+static CoreXml.XPath.XmlXPathNode.operator !=(CoreXml.XPath.XmlXPathNode left, CoreXml.XPath.XmlXPathNode right) -> bool
+static CoreXml.XPath.XmlXPathNode.operator <(CoreXml.XPath.XmlXPathNode left, CoreXml.XPath.XmlXPathNode right) -> bool
+static CoreXml.XPath.XmlXPathNode.operator <=(CoreXml.XPath.XmlXPathNode left, CoreXml.XPath.XmlXPathNode right) -> bool
+static CoreXml.XPath.XmlXPathNode.operator ==(CoreXml.XPath.XmlXPathNode left, CoreXml.XPath.XmlXPathNode right) -> bool
+static CoreXml.XPath.XmlXPathNode.operator >(CoreXml.XPath.XmlXPathNode left, CoreXml.XPath.XmlXPathNode right) -> bool
+static CoreXml.XPath.XmlXPathNode.operator >=(CoreXml.XPath.XmlXPathNode left, CoreXml.XPath.XmlXPathNode right) -> bool
+static CoreXml.XPath.XmlXPathOptions.Default.get -> CoreXml.XPath.XmlXPathOptions!
+static CoreXml.XPath.XmlXPathOptions.operator !=(CoreXml.XPath.XmlXPathOptions? left, CoreXml.XPath.XmlXPathOptions? right) -> bool
+static CoreXml.XPath.XmlXPathOptions.operator ==(CoreXml.XPath.XmlXPathOptions? left, CoreXml.XPath.XmlXPathOptions? right) -> bool
+static CoreXml.XPath.XmlXPathValue.FromBoolean(bool value) -> CoreXml.XPath.XmlXPathValue
+static CoreXml.XPath.XmlXPathValue.FromNode(CoreXml.XPath.XmlXPathNode node) -> CoreXml.XPath.XmlXPathValue
+static CoreXml.XPath.XmlXPathValue.FromNodeSet(System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>! nodes) -> CoreXml.XPath.XmlXPathValue
+static CoreXml.XPath.XmlXPathValue.FromNumber(double value) -> CoreXml.XPath.XmlXPathValue
+static CoreXml.XPath.XmlXPathValue.FromString(string! value) -> CoreXml.XPath.XmlXPathValue
+static CoreXml.XPath.XmlXPathValue.operator !=(CoreXml.XPath.XmlXPathValue left, CoreXml.XPath.XmlXPathValue right) -> bool
+static CoreXml.XPath.XmlXPathValue.operator ==(CoreXml.XPath.XmlXPathValue left, CoreXml.XPath.XmlXPathValue right) -> bool

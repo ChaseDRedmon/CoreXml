@@ -1,1 +1,619 @@
 #nullable enable
+CoreXml.Xbrl.InlineXbrlExtractor
+static CoreXml.Xbrl.InlineXbrlExtractor.Extract(System.ReadOnlySpan<byte> utf8Xhtml, CoreXml.Xbrl.XbrlLimits? limits = null, bool requireLanguageOnNonNumeric = true) -> CoreXml.Xbrl.XbrlInstance!
+static CoreXml.Xbrl.InlineXbrlExtractor.Extract(CoreXml.Dom.XmlDocument! document, CoreXml.Xbrl.XbrlLimits? limits = null, bool requireLanguageOnNonNumeric = true) -> CoreXml.Xbrl.XbrlInstance!
+static CoreXml.Xbrl.InlineXbrlExtractor.Extract(string! xhtml, CoreXml.Xbrl.XbrlLimits? limits = null, bool requireLanguageOnNonNumeric = true) -> CoreXml.Xbrl.XbrlInstance!
+CoreXml.Xbrl.OimConverter
+static CoreXml.Xbrl.OimConverter.FromCsv(CoreXml.Xbrl.XbrlCsvPackage! package, CoreXml.Xbrl.XbrlLimits? limits = null) -> CoreXml.Xbrl.XbrlInstance!
+static CoreXml.Xbrl.OimConverter.FromJson(System.ReadOnlySpan<byte> utf8Json, CoreXml.Xbrl.XbrlLimits? limits = null) -> CoreXml.Xbrl.XbrlInstance!
+static CoreXml.Xbrl.OimConverter.FromJson(string! json, CoreXml.Xbrl.XbrlLimits? limits = null) -> CoreXml.Xbrl.XbrlInstance!
+static CoreXml.Xbrl.OimConverter.ToCsv(CoreXml.Xbrl.XbrlInstance! instance) -> CoreXml.Xbrl.XbrlCsvPackage!
+static CoreXml.Xbrl.OimConverter.ToJson(CoreXml.Xbrl.XbrlInstance! instance, System.Buffers.IBufferWriter<byte>! output) -> void
+static CoreXml.Xbrl.OimConverter.ToJsonString(CoreXml.Xbrl.XbrlInstance! instance) -> string!
+static CoreXml.Xbrl.OimConverter.ToJsonUtf8Bytes(CoreXml.Xbrl.XbrlInstance! instance) -> byte[]!
+CoreXml.Xbrl.XbrlAssertionKind
+CoreXml.Xbrl.XbrlAssertionKind.Consistency = 2 -> CoreXml.Xbrl.XbrlAssertionKind
+CoreXml.Xbrl.XbrlAssertionKind.Existence = 1 -> CoreXml.Xbrl.XbrlAssertionKind
+CoreXml.Xbrl.XbrlAssertionKind.Value = 0 -> CoreXml.Xbrl.XbrlAssertionKind
+CoreXml.Xbrl.XbrlConceptInfo
+CoreXml.Xbrl.XbrlConceptInfo.<Clone>$() -> CoreXml.Xbrl.XbrlConceptInfo!
+CoreXml.Xbrl.XbrlConceptInfo.Balance.get -> string?
+CoreXml.Xbrl.XbrlConceptInfo.Balance.init -> void
+CoreXml.Xbrl.XbrlConceptInfo.Deconstruct(out CoreXml.XmlExpandedName! Name, out string? TypeName, out string? SubstitutionGroup, out string? PeriodType, out string? Balance, out bool IsAbstract, out bool IsNillable, out string? SchemaId, out string? TypedDomainRef) -> void
+CoreXml.Xbrl.XbrlConceptInfo.Equals(CoreXml.Xbrl.XbrlConceptInfo? other) -> bool
+CoreXml.Xbrl.XbrlConceptInfo.IsAbstract.get -> bool
+CoreXml.Xbrl.XbrlConceptInfo.IsAbstract.init -> void
+CoreXml.Xbrl.XbrlConceptInfo.IsNillable.get -> bool
+CoreXml.Xbrl.XbrlConceptInfo.IsNillable.init -> void
+CoreXml.Xbrl.XbrlConceptInfo.Name.get -> CoreXml.XmlExpandedName!
+CoreXml.Xbrl.XbrlConceptInfo.Name.init -> void
+CoreXml.Xbrl.XbrlConceptInfo.PeriodType.get -> string?
+CoreXml.Xbrl.XbrlConceptInfo.PeriodType.init -> void
+CoreXml.Xbrl.XbrlConceptInfo.SchemaId.get -> string?
+CoreXml.Xbrl.XbrlConceptInfo.SchemaId.init -> void
+CoreXml.Xbrl.XbrlConceptInfo.SubstitutionGroup.get -> string?
+CoreXml.Xbrl.XbrlConceptInfo.SubstitutionGroup.init -> void
+CoreXml.Xbrl.XbrlConceptInfo.TypedDomainRef.get -> string?
+CoreXml.Xbrl.XbrlConceptInfo.TypedDomainRef.init -> void
+CoreXml.Xbrl.XbrlConceptInfo.TypeName.get -> string?
+CoreXml.Xbrl.XbrlConceptInfo.TypeName.init -> void
+CoreXml.Xbrl.XbrlConceptInfo.XbrlConceptInfo(CoreXml.XmlExpandedName! Name, string? TypeName, string? SubstitutionGroup, string? PeriodType, string? Balance, bool IsAbstract, bool IsNillable, string? SchemaId = null, string? TypedDomainRef = null) -> void
+override CoreXml.Xbrl.XbrlConceptInfo.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlConceptInfo.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlConceptInfo.ToString() -> string!
+static CoreXml.Xbrl.XbrlConceptInfo.operator !=(CoreXml.Xbrl.XbrlConceptInfo? left, CoreXml.Xbrl.XbrlConceptInfo? right) -> bool
+static CoreXml.Xbrl.XbrlConceptInfo.operator ==(CoreXml.Xbrl.XbrlConceptInfo? left, CoreXml.Xbrl.XbrlConceptInfo? right) -> bool
+CoreXml.Xbrl.XbrlContext
+CoreXml.Xbrl.XbrlContext.<Clone>$() -> CoreXml.Xbrl.XbrlContext!
+CoreXml.Xbrl.XbrlContext.AllDimensions.get -> System.Collections.Generic.IEnumerable<CoreXml.Xbrl.XbrlDimensionMember!>!
+CoreXml.Xbrl.XbrlContext.Deconstruct(out string! Id, out CoreXml.Xbrl.XbrlEntity! Entity, out CoreXml.Xbrl.XbrlPeriod! Period, out System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlDimensionMember!>! ScenarioDimensions) -> void
+CoreXml.Xbrl.XbrlContext.Entity.get -> CoreXml.Xbrl.XbrlEntity!
+CoreXml.Xbrl.XbrlContext.Entity.init -> void
+CoreXml.Xbrl.XbrlContext.Equals(CoreXml.Xbrl.XbrlContext? other) -> bool
+CoreXml.Xbrl.XbrlContext.Id.get -> string!
+CoreXml.Xbrl.XbrlContext.Id.init -> void
+CoreXml.Xbrl.XbrlContext.Period.get -> CoreXml.Xbrl.XbrlPeriod!
+CoreXml.Xbrl.XbrlContext.Period.init -> void
+CoreXml.Xbrl.XbrlContext.ScenarioDimensions.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlDimensionMember!>!
+CoreXml.Xbrl.XbrlContext.ScenarioDimensions.init -> void
+CoreXml.Xbrl.XbrlContext.XbrlContext(string! Id, CoreXml.Xbrl.XbrlEntity! Entity, CoreXml.Xbrl.XbrlPeriod! Period, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlDimensionMember!>! ScenarioDimensions) -> void
+override CoreXml.Xbrl.XbrlContext.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlContext.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlContext.ToString() -> string!
+static CoreXml.Xbrl.XbrlContext.operator !=(CoreXml.Xbrl.XbrlContext? left, CoreXml.Xbrl.XbrlContext? right) -> bool
+static CoreXml.Xbrl.XbrlContext.operator ==(CoreXml.Xbrl.XbrlContext? left, CoreXml.Xbrl.XbrlContext? right) -> bool
+CoreXml.Xbrl.XbrlCsvPackage
+CoreXml.Xbrl.XbrlCsvPackage.<Clone>$() -> CoreXml.Xbrl.XbrlCsvPackage!
+CoreXml.Xbrl.XbrlCsvPackage.Deconstruct(out byte[]! MetadataJson, out System.Collections.Generic.IReadOnlyDictionary<string!, byte[]!>! Tables) -> void
+CoreXml.Xbrl.XbrlCsvPackage.Equals(CoreXml.Xbrl.XbrlCsvPackage? other) -> bool
+CoreXml.Xbrl.XbrlCsvPackage.MetadataJson.get -> byte[]!
+CoreXml.Xbrl.XbrlCsvPackage.MetadataJson.init -> void
+CoreXml.Xbrl.XbrlCsvPackage.Tables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, byte[]!>!
+CoreXml.Xbrl.XbrlCsvPackage.Tables.init -> void
+CoreXml.Xbrl.XbrlCsvPackage.XbrlCsvPackage(byte[]! MetadataJson, System.Collections.Generic.IReadOnlyDictionary<string!, byte[]!>! Tables) -> void
+override CoreXml.Xbrl.XbrlCsvPackage.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlCsvPackage.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlCsvPackage.ToString() -> string!
+static CoreXml.Xbrl.XbrlCsvPackage.operator !=(CoreXml.Xbrl.XbrlCsvPackage? left, CoreXml.Xbrl.XbrlCsvPackage? right) -> bool
+static CoreXml.Xbrl.XbrlCsvPackage.operator ==(CoreXml.Xbrl.XbrlCsvPackage? left, CoreXml.Xbrl.XbrlCsvPackage? right) -> bool
+CoreXml.Xbrl.XbrlDimensionMember
+CoreXml.Xbrl.XbrlDimensionMember.<Clone>$() -> CoreXml.Xbrl.XbrlDimensionMember!
+CoreXml.Xbrl.XbrlDimensionMember.Deconstruct(out CoreXml.XmlExpandedName! Dimension, out bool IsTyped, out CoreXml.XmlExpandedName? ExplicitMember, out string? TypedMemberElementName, out string? TypedMemberValue, out string? TypedMemberNamespaceUri) -> void
+CoreXml.Xbrl.XbrlDimensionMember.Dimension.get -> CoreXml.XmlExpandedName!
+CoreXml.Xbrl.XbrlDimensionMember.Dimension.init -> void
+CoreXml.Xbrl.XbrlDimensionMember.Equals(CoreXml.Xbrl.XbrlDimensionMember? other) -> bool
+CoreXml.Xbrl.XbrlDimensionMember.ExplicitMember.get -> CoreXml.XmlExpandedName?
+CoreXml.Xbrl.XbrlDimensionMember.ExplicitMember.init -> void
+CoreXml.Xbrl.XbrlDimensionMember.IsTyped.get -> bool
+CoreXml.Xbrl.XbrlDimensionMember.IsTyped.init -> void
+CoreXml.Xbrl.XbrlDimensionMember.TypedMemberElementName.get -> string?
+CoreXml.Xbrl.XbrlDimensionMember.TypedMemberElementName.init -> void
+CoreXml.Xbrl.XbrlDimensionMember.TypedMemberNamespaceUri.get -> string?
+CoreXml.Xbrl.XbrlDimensionMember.TypedMemberNamespaceUri.init -> void
+CoreXml.Xbrl.XbrlDimensionMember.TypedMemberValue.get -> string?
+CoreXml.Xbrl.XbrlDimensionMember.TypedMemberValue.init -> void
+CoreXml.Xbrl.XbrlDimensionMember.XbrlDimensionMember(CoreXml.XmlExpandedName! Dimension, bool IsTyped, CoreXml.XmlExpandedName? ExplicitMember = null, string? TypedMemberElementName = null, string? TypedMemberValue = null, string? TypedMemberNamespaceUri = null) -> void
+override CoreXml.Xbrl.XbrlDimensionMember.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlDimensionMember.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlDimensionMember.ToString() -> string!
+static CoreXml.Xbrl.XbrlDimensionMember.operator !=(CoreXml.Xbrl.XbrlDimensionMember? left, CoreXml.Xbrl.XbrlDimensionMember? right) -> bool
+static CoreXml.Xbrl.XbrlDimensionMember.operator ==(CoreXml.Xbrl.XbrlDimensionMember? left, CoreXml.Xbrl.XbrlDimensionMember? right) -> bool
+CoreXml.Xbrl.XbrlDts
+CoreXml.Xbrl.XbrlDts.CompiledSchema.get -> CoreXml.Schema.XmlCompiledSchema?
+CoreXml.Xbrl.XbrlDts.Concepts.get -> System.Collections.Generic.IReadOnlyDictionary<CoreXml.XmlExpandedName!, CoreXml.Xbrl.XbrlConceptInfo!>!
+CoreXml.Xbrl.XbrlDts.EffectiveArcs.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Linking.XLinkArc!>!
+CoreXml.Xbrl.XbrlDts.EntryPointUris.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Xbrl.XbrlDts.ExtendedLinks.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Linking.XLinkExtendedLink!>!
+CoreXml.Xbrl.XbrlDts.GetConcept(CoreXml.XmlExpandedName! name) -> CoreXml.Xbrl.XbrlConceptInfo?
+CoreXml.Xbrl.XbrlDts.GetEffectiveArcs(string? arcrole = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.Linking.XLinkArc!>!
+CoreXml.Xbrl.XbrlDts.LinkbaseRefs.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlLinkbaseRef!>!
+CoreXml.Xbrl.XbrlDts.LoadedDocuments.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Xbrl.XbrlDts.RawArcs.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Linking.XLinkArc!>!
+CoreXml.Xbrl.XbrlDtsLoader
+static CoreXml.Xbrl.XbrlDtsLoader.LoadFromCatalog(CoreXml.Catalogs.XmlCatalog! catalog, System.Func<string!, System.ReadOnlyMemory<byte>?>! resourceProvider, System.Collections.Generic.IReadOnlyList<string!>! entryPointUris, CoreXml.Xbrl.XbrlLimits? limits = null, bool compileXsd = false) -> CoreXml.Xbrl.XbrlDts!
+static CoreXml.Xbrl.XbrlDtsLoader.LoadFromPackage(CoreXml.Xbrl.XbrlTaxonomyPackageReader! package, string? entryPointUri = null, CoreXml.Xbrl.XbrlLimits? limits = null, bool compileXsd = false) -> CoreXml.Xbrl.XbrlDts!
+CoreXml.Xbrl.XbrlEntity
+CoreXml.Xbrl.XbrlEntity.<Clone>$() -> CoreXml.Xbrl.XbrlEntity!
+CoreXml.Xbrl.XbrlEntity.Deconstruct(out string! Scheme, out string! Identifier, out System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlDimensionMember!>! SegmentDimensions) -> void
+CoreXml.Xbrl.XbrlEntity.Equals(CoreXml.Xbrl.XbrlEntity? other) -> bool
+CoreXml.Xbrl.XbrlEntity.Identifier.get -> string!
+CoreXml.Xbrl.XbrlEntity.Identifier.init -> void
+CoreXml.Xbrl.XbrlEntity.Scheme.get -> string!
+CoreXml.Xbrl.XbrlEntity.Scheme.init -> void
+CoreXml.Xbrl.XbrlEntity.SegmentDimensions.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlDimensionMember!>!
+CoreXml.Xbrl.XbrlEntity.SegmentDimensions.init -> void
+CoreXml.Xbrl.XbrlEntity.XbrlEntity(string! Scheme, string! Identifier, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlDimensionMember!>! SegmentDimensions) -> void
+override CoreXml.Xbrl.XbrlEntity.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlEntity.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlEntity.ToString() -> string!
+static CoreXml.Xbrl.XbrlEntity.operator !=(CoreXml.Xbrl.XbrlEntity? left, CoreXml.Xbrl.XbrlEntity? right) -> bool
+static CoreXml.Xbrl.XbrlEntity.operator ==(CoreXml.Xbrl.XbrlEntity? left, CoreXml.Xbrl.XbrlEntity? right) -> bool
+CoreXml.Xbrl.XbrlException
+CoreXml.Xbrl.XbrlException.Code.get -> string!
+CoreXml.Xbrl.XbrlException.FailureKind.get -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlException.XbrlException(CoreXml.Xbrl.XbrlFailureKind failureKind, string! code, string! message, System.Exception? innerException = null) -> void
+CoreXml.Xbrl.XbrlFact
+CoreXml.Xbrl.XbrlFact.<Clone>$() -> CoreXml.Xbrl.XbrlFact!
+CoreXml.Xbrl.XbrlFact.ContextRef.get -> string?
+CoreXml.Xbrl.XbrlFact.ContextRef.init -> void
+CoreXml.Xbrl.XbrlFact.DecimalValue.get -> decimal?
+CoreXml.Xbrl.XbrlFact.DecimalValue.init -> void
+CoreXml.Xbrl.XbrlFact.Decimals.get -> string?
+CoreXml.Xbrl.XbrlFact.Decimals.init -> void
+CoreXml.Xbrl.XbrlFact.Deconstruct(out string? Id, out CoreXml.XmlExpandedName! Name, out CoreXml.Xbrl.XbrlFactKind Kind, out string? ContextRef, out string? UnitRef, out string? Decimals, out string? Precision, out string! RawValue, out decimal? DecimalValue, out bool IsNil, out string? Language, out bool IsEscaped, out System.Collections.Generic.IReadOnlyList<string!>! FootnoteRefs, out string? ParentTupleId) -> void
+CoreXml.Xbrl.XbrlFact.Equals(CoreXml.Xbrl.XbrlFact? other) -> bool
+CoreXml.Xbrl.XbrlFact.FootnoteRefs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Xbrl.XbrlFact.FootnoteRefs.init -> void
+CoreXml.Xbrl.XbrlFact.Id.get -> string?
+CoreXml.Xbrl.XbrlFact.Id.init -> void
+CoreXml.Xbrl.XbrlFact.IsEscaped.get -> bool
+CoreXml.Xbrl.XbrlFact.IsEscaped.init -> void
+CoreXml.Xbrl.XbrlFact.IsNil.get -> bool
+CoreXml.Xbrl.XbrlFact.IsNil.init -> void
+CoreXml.Xbrl.XbrlFact.Kind.get -> CoreXml.Xbrl.XbrlFactKind
+CoreXml.Xbrl.XbrlFact.Kind.init -> void
+CoreXml.Xbrl.XbrlFact.Language.get -> string?
+CoreXml.Xbrl.XbrlFact.Language.init -> void
+CoreXml.Xbrl.XbrlFact.Name.get -> CoreXml.XmlExpandedName!
+CoreXml.Xbrl.XbrlFact.Name.init -> void
+CoreXml.Xbrl.XbrlFact.ParentTupleId.get -> string?
+CoreXml.Xbrl.XbrlFact.ParentTupleId.init -> void
+CoreXml.Xbrl.XbrlFact.Precision.get -> string?
+CoreXml.Xbrl.XbrlFact.Precision.init -> void
+CoreXml.Xbrl.XbrlFact.RawValue.get -> string!
+CoreXml.Xbrl.XbrlFact.RawValue.init -> void
+CoreXml.Xbrl.XbrlFact.UnitRef.get -> string?
+CoreXml.Xbrl.XbrlFact.UnitRef.init -> void
+CoreXml.Xbrl.XbrlFact.XbrlFact(string? Id, CoreXml.XmlExpandedName! Name, CoreXml.Xbrl.XbrlFactKind Kind, string? ContextRef, string? UnitRef, string? Decimals, string? Precision, string! RawValue, decimal? DecimalValue, bool IsNil, string? Language, bool IsEscaped, System.Collections.Generic.IReadOnlyList<string!>! FootnoteRefs, string? ParentTupleId = null) -> void
+override CoreXml.Xbrl.XbrlFact.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlFact.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlFact.ToString() -> string!
+static CoreXml.Xbrl.XbrlFact.operator !=(CoreXml.Xbrl.XbrlFact? left, CoreXml.Xbrl.XbrlFact? right) -> bool
+static CoreXml.Xbrl.XbrlFact.operator ==(CoreXml.Xbrl.XbrlFact? left, CoreXml.Xbrl.XbrlFact? right) -> bool
+CoreXml.Xbrl.XbrlFactKind
+CoreXml.Xbrl.XbrlFactKind.NonNumeric = 1 -> CoreXml.Xbrl.XbrlFactKind
+CoreXml.Xbrl.XbrlFactKind.Numeric = 0 -> CoreXml.Xbrl.XbrlFactKind
+CoreXml.Xbrl.XbrlFactKind.Tuple = 2 -> CoreXml.Xbrl.XbrlFactKind
+CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.ContinuationCycle = 10 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.ContinuationDepthExceeded = 11 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.DimensionViolation = 9 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.DtdProhibited = 4 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.DuplicateDefinition = 8 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.FormulaError = 15 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.InvalidFormat = 13 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.InvalidInstance = 7 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.InvalidPackage = 1 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.InvalidTaxonomy = 6 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.InvalidXml = 5 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.LimitExceeded = 16 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.MissingLanguage = 12 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.None = 0 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.OimError = 14 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.PathViolation = 2 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFailureKind.RemoteReferenceProhibited = 3 -> CoreXml.Xbrl.XbrlFailureKind
+CoreXml.Xbrl.XbrlFootnote
+CoreXml.Xbrl.XbrlFootnote.<Clone>$() -> CoreXml.Xbrl.XbrlFootnote!
+CoreXml.Xbrl.XbrlFootnote.Deconstruct(out string! Id, out string? Language, out string? Role, out string! Text) -> void
+CoreXml.Xbrl.XbrlFootnote.Equals(CoreXml.Xbrl.XbrlFootnote? other) -> bool
+CoreXml.Xbrl.XbrlFootnote.Id.get -> string!
+CoreXml.Xbrl.XbrlFootnote.Id.init -> void
+CoreXml.Xbrl.XbrlFootnote.Language.get -> string?
+CoreXml.Xbrl.XbrlFootnote.Language.init -> void
+CoreXml.Xbrl.XbrlFootnote.Role.get -> string?
+CoreXml.Xbrl.XbrlFootnote.Role.init -> void
+CoreXml.Xbrl.XbrlFootnote.Text.get -> string!
+CoreXml.Xbrl.XbrlFootnote.Text.init -> void
+CoreXml.Xbrl.XbrlFootnote.XbrlFootnote(string! Id, string? Language, string? Role, string! Text) -> void
+override CoreXml.Xbrl.XbrlFootnote.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlFootnote.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlFootnote.ToString() -> string!
+static CoreXml.Xbrl.XbrlFootnote.operator !=(CoreXml.Xbrl.XbrlFootnote? left, CoreXml.Xbrl.XbrlFootnote? right) -> bool
+static CoreXml.Xbrl.XbrlFootnote.operator ==(CoreXml.Xbrl.XbrlFootnote? left, CoreXml.Xbrl.XbrlFootnote? right) -> bool
+CoreXml.Xbrl.XbrlFormulaAssertion
+CoreXml.Xbrl.XbrlFormulaAssertion.<Clone>$() -> CoreXml.Xbrl.XbrlFormulaAssertion!
+CoreXml.Xbrl.XbrlFormulaAssertion.ConsistencyTargetConcept.get -> CoreXml.XmlExpandedName?
+CoreXml.Xbrl.XbrlFormulaAssertion.ConsistencyTargetConcept.init -> void
+CoreXml.Xbrl.XbrlFormulaAssertion.Deconstruct(out string! Id, out CoreXml.Xbrl.XbrlAssertionKind Kind, out string! TestExpression, out string! Message, out System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.XmlExpandedName!>! FactVariables, out CoreXml.XmlExpandedName? ConsistencyTargetConcept, out decimal Tolerance) -> void
+CoreXml.Xbrl.XbrlFormulaAssertion.Equals(CoreXml.Xbrl.XbrlFormulaAssertion? other) -> bool
+CoreXml.Xbrl.XbrlFormulaAssertion.FactVariables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.XmlExpandedName!>!
+CoreXml.Xbrl.XbrlFormulaAssertion.FactVariables.init -> void
+CoreXml.Xbrl.XbrlFormulaAssertion.Id.get -> string!
+CoreXml.Xbrl.XbrlFormulaAssertion.Id.init -> void
+CoreXml.Xbrl.XbrlFormulaAssertion.Kind.get -> CoreXml.Xbrl.XbrlAssertionKind
+CoreXml.Xbrl.XbrlFormulaAssertion.Kind.init -> void
+CoreXml.Xbrl.XbrlFormulaAssertion.Message.get -> string!
+CoreXml.Xbrl.XbrlFormulaAssertion.Message.init -> void
+CoreXml.Xbrl.XbrlFormulaAssertion.TestExpression.get -> string!
+CoreXml.Xbrl.XbrlFormulaAssertion.TestExpression.init -> void
+CoreXml.Xbrl.XbrlFormulaAssertion.Tolerance.get -> decimal
+CoreXml.Xbrl.XbrlFormulaAssertion.Tolerance.init -> void
+CoreXml.Xbrl.XbrlFormulaAssertion.XbrlFormulaAssertion(string! Id, CoreXml.Xbrl.XbrlAssertionKind Kind, string! TestExpression, string! Message, System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.XmlExpandedName!>! FactVariables, CoreXml.XmlExpandedName? ConsistencyTargetConcept = null, decimal Tolerance = 0) -> void
+override CoreXml.Xbrl.XbrlFormulaAssertion.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlFormulaAssertion.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlFormulaAssertion.ToString() -> string!
+static CoreXml.Xbrl.XbrlFormulaAssertion.operator !=(CoreXml.Xbrl.XbrlFormulaAssertion? left, CoreXml.Xbrl.XbrlFormulaAssertion? right) -> bool
+static CoreXml.Xbrl.XbrlFormulaAssertion.operator ==(CoreXml.Xbrl.XbrlFormulaAssertion? left, CoreXml.Xbrl.XbrlFormulaAssertion? right) -> bool
+CoreXml.Xbrl.XbrlFormulaEvaluator
+static CoreXml.Xbrl.XbrlFormulaEvaluator.Evaluate(CoreXml.Xbrl.XbrlInstance! instance, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlFormulaAssertion!>! assertions, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath2.XmlXPath2Options? xpathOptions = null) -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlFormulaResult!>!
+CoreXml.Xbrl.XbrlFormulaResult
+CoreXml.Xbrl.XbrlFormulaResult.<Clone>$() -> CoreXml.Xbrl.XbrlFormulaResult!
+CoreXml.Xbrl.XbrlFormulaResult.AssertionId.get -> string!
+CoreXml.Xbrl.XbrlFormulaResult.AssertionId.init -> void
+CoreXml.Xbrl.XbrlFormulaResult.ContextRef.get -> string?
+CoreXml.Xbrl.XbrlFormulaResult.ContextRef.init -> void
+CoreXml.Xbrl.XbrlFormulaResult.Deconstruct(out string! AssertionId, out CoreXml.Xbrl.XbrlAssertionKind Kind, out bool Passed, out int EvaluatedCount, out string! Message, out string? ContextRef) -> void
+CoreXml.Xbrl.XbrlFormulaResult.Equals(CoreXml.Xbrl.XbrlFormulaResult? other) -> bool
+CoreXml.Xbrl.XbrlFormulaResult.EvaluatedCount.get -> int
+CoreXml.Xbrl.XbrlFormulaResult.EvaluatedCount.init -> void
+CoreXml.Xbrl.XbrlFormulaResult.Kind.get -> CoreXml.Xbrl.XbrlAssertionKind
+CoreXml.Xbrl.XbrlFormulaResult.Kind.init -> void
+CoreXml.Xbrl.XbrlFormulaResult.Message.get -> string!
+CoreXml.Xbrl.XbrlFormulaResult.Message.init -> void
+CoreXml.Xbrl.XbrlFormulaResult.Passed.get -> bool
+CoreXml.Xbrl.XbrlFormulaResult.Passed.init -> void
+CoreXml.Xbrl.XbrlFormulaResult.XbrlFormulaResult(string! AssertionId, CoreXml.Xbrl.XbrlAssertionKind Kind, bool Passed, int EvaluatedCount, string! Message, string? ContextRef = null) -> void
+override CoreXml.Xbrl.XbrlFormulaResult.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlFormulaResult.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlFormulaResult.ToString() -> string!
+static CoreXml.Xbrl.XbrlFormulaResult.operator !=(CoreXml.Xbrl.XbrlFormulaResult? left, CoreXml.Xbrl.XbrlFormulaResult? right) -> bool
+static CoreXml.Xbrl.XbrlFormulaResult.operator ==(CoreXml.Xbrl.XbrlFormulaResult? left, CoreXml.Xbrl.XbrlFormulaResult? right) -> bool
+CoreXml.Xbrl.XbrlInstance
+CoreXml.Xbrl.XbrlInstance.Contexts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.Xbrl.XbrlContext!>!
+CoreXml.Xbrl.XbrlInstance.Facts.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlFact!>!
+CoreXml.Xbrl.XbrlInstance.Footnotes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.Xbrl.XbrlFootnote!>!
+CoreXml.Xbrl.XbrlInstance.LinkbaseRefs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Xbrl.XbrlInstance.Namespaces.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+CoreXml.Xbrl.XbrlInstance.SchemaRefs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Xbrl.XbrlInstance.Units.get -> System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.Xbrl.XbrlUnit!>!
+CoreXml.Xbrl.XbrlInstance.XbrlInstance(System.Collections.Generic.IReadOnlyList<string!>! schemaRefs, System.Collections.Generic.IReadOnlyList<string!>! linkbaseRefs, System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.Xbrl.XbrlContext!>! contexts, System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.Xbrl.XbrlUnit!>! units, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlFact!>! facts, System.Collections.Generic.IReadOnlyDictionary<string!, CoreXml.Xbrl.XbrlFootnote!>! footnotes, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! namespaces) -> void
+CoreXml.Xbrl.XbrlInstanceReader
+static CoreXml.Xbrl.XbrlInstanceReader.Parse(System.IO.Stream! utf8Stream, CoreXml.Xbrl.XbrlLimits? limits = null) -> CoreXml.Xbrl.XbrlInstance!
+static CoreXml.Xbrl.XbrlInstanceReader.Parse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Xbrl.XbrlLimits? limits = null) -> CoreXml.Xbrl.XbrlInstance!
+static CoreXml.Xbrl.XbrlInstanceReader.Parse(string! xml, CoreXml.Xbrl.XbrlLimits? limits = null) -> CoreXml.Xbrl.XbrlInstance!
+CoreXml.Xbrl.XbrlInstanceWriter
+static CoreXml.Xbrl.XbrlInstanceWriter.ToUtf8Bytes(CoreXml.Xbrl.XbrlInstance! instance) -> byte[]!
+static CoreXml.Xbrl.XbrlInstanceWriter.WriteXml(CoreXml.Xbrl.XbrlInstance! instance, System.Buffers.IBufferWriter<byte>! output) -> void
+CoreXml.Xbrl.XbrlLimits
+CoreXml.Xbrl.XbrlLimits.MaxCompressionRatio.get -> double
+CoreXml.Xbrl.XbrlLimits.MaxCompressionRatio.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxContexts.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxContexts.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxContinuationDepth.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxContinuationDepth.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxCsvBytes.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxCsvBytes.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxCsvRows.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxCsvRows.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxDepth.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxDepth.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxDocumentBytes.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxDocumentBytes.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxDtsDocuments.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxDtsDocuments.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxEntries.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxEntries.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxEntryBytes.get -> long
+CoreXml.Xbrl.XbrlLimits.MaxEntryBytes.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxFacts.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxFacts.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxTotalBytes.get -> long
+CoreXml.Xbrl.XbrlLimits.MaxTotalBytes.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxUnits.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxUnits.set -> void
+CoreXml.Xbrl.XbrlLimits.Validate() -> void
+CoreXml.Xbrl.XbrlLimits.XbrlLimits() -> void
+static CoreXml.Xbrl.XbrlLimits.Default.get -> CoreXml.Xbrl.XbrlLimits!
+CoreXml.Xbrl.XbrlLinkbaseRef
+CoreXml.Xbrl.XbrlLinkbaseRef.<Clone>$() -> CoreXml.Xbrl.XbrlLinkbaseRef!
+CoreXml.Xbrl.XbrlLinkbaseRef.ArcRole.get -> string?
+CoreXml.Xbrl.XbrlLinkbaseRef.ArcRole.init -> void
+CoreXml.Xbrl.XbrlLinkbaseRef.Deconstruct(out string! Href, out string? ResolvedUri, out string? Role, out string? ArcRole) -> void
+CoreXml.Xbrl.XbrlLinkbaseRef.Equals(CoreXml.Xbrl.XbrlLinkbaseRef? other) -> bool
+CoreXml.Xbrl.XbrlLinkbaseRef.Href.get -> string!
+CoreXml.Xbrl.XbrlLinkbaseRef.Href.init -> void
+CoreXml.Xbrl.XbrlLinkbaseRef.ResolvedUri.get -> string?
+CoreXml.Xbrl.XbrlLinkbaseRef.ResolvedUri.init -> void
+CoreXml.Xbrl.XbrlLinkbaseRef.Role.get -> string?
+CoreXml.Xbrl.XbrlLinkbaseRef.Role.init -> void
+CoreXml.Xbrl.XbrlLinkbaseRef.XbrlLinkbaseRef(string! Href, string? ResolvedUri, string? Role, string? ArcRole) -> void
+override CoreXml.Xbrl.XbrlLinkbaseRef.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlLinkbaseRef.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlLinkbaseRef.ToString() -> string!
+static CoreXml.Xbrl.XbrlLinkbaseRef.operator !=(CoreXml.Xbrl.XbrlLinkbaseRef? left, CoreXml.Xbrl.XbrlLinkbaseRef? right) -> bool
+static CoreXml.Xbrl.XbrlLinkbaseRef.operator ==(CoreXml.Xbrl.XbrlLinkbaseRef? left, CoreXml.Xbrl.XbrlLinkbaseRef? right) -> bool
+CoreXml.Xbrl.XbrlNamespaces
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleAll = "http://xbrl.org/int/dim/arcrole/all" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleConceptLabel = "http://www.xbrl.org/2003/arcrole/concept-label" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleConceptReference = "http://www.xbrl.org/2003/arcrole/concept-reference" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleDimensionDefault = "http://xbrl.org/int/dim/arcrole/dimension-default" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleDimensionDomain = "http://xbrl.org/int/dim/arcrole/dimension-domain" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleDomainMember = "http://xbrl.org/int/dim/arcrole/domain-member" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleFactFootnote = "http://www.xbrl.org/2003/arcrole/fact-footnote" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleHypercubeDimension = "http://xbrl.org/int/dim/arcrole/hypercube-dimension" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleNotAll = "http://xbrl.org/int/dim/arcrole/notAll" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleParentChild = "http://www.xbrl.org/2003/arcrole/parent-child" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleSummationItem = "http://www.xbrl.org/2003/arcrole/summation-item" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleVariableFilter = "http://xbrl.org/arcrole/2008/variable-filter" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ArcRoleVariableSet = "http://xbrl.org/arcrole/2008/variable-set" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Catalog = "urn:oasis:names:tc:entity:xmlns:xml:catalog" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ConceptFilter = "http://xbrl.org/2008/filter/concept" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ConsistencyAssertion = "http://xbrl.org/2008/assertion/consistency" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ExistenceAssertion = "http://xbrl.org/2008/assertion/existence" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Iso4217 = "http://www.xbrl.org/2003/iso4217" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Ix10 = "http://www.xbrl.org/2008/inlineXBRL" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Ix11 = "http://www.xbrl.org/2013/inlineXBRL" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Ixt3 = "http://www.xbrl.org/inlineXBRL/transformation/2015-02-26" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Ixt4 = "http://www.xbrl.org/inlineXBRL/transformation/2020-02-12" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Ixt5 = "http://www.xbrl.org/inlineXBRL/transformation/2022-02-16" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Link = "http://www.xbrl.org/2003/linkbase" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.OimCsvDocumentType = "https://xbrl.org/2021/xbrl-csv" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.OimJsonDocumentType = "https://xbrl.org/2021/xbrl-json" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Table = "http://xbrl.org/2014/table" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.TaxonomyPackage = "http://xbrl.org/2016/taxonomy-package" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.ValueAssertion = "http://xbrl.org/2008/assertion/value" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Variable = "http://xbrl.org/2008/variable" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.XLink = "http://www.w3.org/1999/xlink" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Xbrldi = "http://xbrl.org/2006/xbrldi" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Xbrldt = "http://xbrl.org/2005/xbrldt" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Xbrli = "http://www.xbrl.org/2003/instance" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Xhtml = "http://www.w3.org/1999/xhtml" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Xml = "http://www.w3.org/XML/1998/namespace" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Xsd = "http://www.w3.org/2001/XMLSchema" -> string!
+const CoreXml.Xbrl.XbrlNamespaces.Xsi = "http://www.w3.org/2001/XMLSchema-instance" -> string!
+CoreXml.Xbrl.XbrlPeriod
+CoreXml.Xbrl.XbrlPeriod.<Clone>$() -> CoreXml.Xbrl.XbrlPeriod!
+CoreXml.Xbrl.XbrlPeriod.Deconstruct(out CoreXml.Xbrl.XbrlPeriodKind Kind, out string? Instant, out string? StartDate, out string? EndDate) -> void
+CoreXml.Xbrl.XbrlPeriod.EndDate.get -> string?
+CoreXml.Xbrl.XbrlPeriod.EndDate.init -> void
+CoreXml.Xbrl.XbrlPeriod.Equals(CoreXml.Xbrl.XbrlPeriod? other) -> bool
+CoreXml.Xbrl.XbrlPeriod.Instant.get -> string?
+CoreXml.Xbrl.XbrlPeriod.Instant.init -> void
+CoreXml.Xbrl.XbrlPeriod.Kind.get -> CoreXml.Xbrl.XbrlPeriodKind
+CoreXml.Xbrl.XbrlPeriod.Kind.init -> void
+CoreXml.Xbrl.XbrlPeriod.StartDate.get -> string?
+CoreXml.Xbrl.XbrlPeriod.StartDate.init -> void
+CoreXml.Xbrl.XbrlPeriod.ToOimString() -> string!
+CoreXml.Xbrl.XbrlPeriod.XbrlPeriod(CoreXml.Xbrl.XbrlPeriodKind Kind, string? Instant = null, string? StartDate = null, string? EndDate = null) -> void
+override CoreXml.Xbrl.XbrlPeriod.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlPeriod.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlPeriod.ToString() -> string!
+static CoreXml.Xbrl.XbrlPeriod.operator !=(CoreXml.Xbrl.XbrlPeriod? left, CoreXml.Xbrl.XbrlPeriod? right) -> bool
+static CoreXml.Xbrl.XbrlPeriod.operator ==(CoreXml.Xbrl.XbrlPeriod? left, CoreXml.Xbrl.XbrlPeriod? right) -> bool
+CoreXml.Xbrl.XbrlPeriodKind
+CoreXml.Xbrl.XbrlPeriodKind.Duration = 1 -> CoreXml.Xbrl.XbrlPeriodKind
+CoreXml.Xbrl.XbrlPeriodKind.Forever = 2 -> CoreXml.Xbrl.XbrlPeriodKind
+CoreXml.Xbrl.XbrlPeriodKind.Instant = 0 -> CoreXml.Xbrl.XbrlPeriodKind
+CoreXml.Xbrl.XbrlTableCell
+CoreXml.Xbrl.XbrlTableCell.<Clone>$() -> CoreXml.Xbrl.XbrlTableCell!
+CoreXml.Xbrl.XbrlTableCell.ColumnId.get -> string!
+CoreXml.Xbrl.XbrlTableCell.ColumnId.init -> void
+CoreXml.Xbrl.XbrlTableCell.DecimalValue.get -> decimal?
+CoreXml.Xbrl.XbrlTableCell.DecimalValue.init -> void
+CoreXml.Xbrl.XbrlTableCell.Deconstruct(out string! RowId, out string! ColumnId, out string? RawValue, out decimal? DecimalValue, out string? FactId) -> void
+CoreXml.Xbrl.XbrlTableCell.Equals(CoreXml.Xbrl.XbrlTableCell? other) -> bool
+CoreXml.Xbrl.XbrlTableCell.FactId.get -> string?
+CoreXml.Xbrl.XbrlTableCell.FactId.init -> void
+CoreXml.Xbrl.XbrlTableCell.RawValue.get -> string?
+CoreXml.Xbrl.XbrlTableCell.RawValue.init -> void
+CoreXml.Xbrl.XbrlTableCell.RowId.get -> string!
+CoreXml.Xbrl.XbrlTableCell.RowId.init -> void
+CoreXml.Xbrl.XbrlTableCell.XbrlTableCell(string! RowId, string! ColumnId, string? RawValue, decimal? DecimalValue, string? FactId) -> void
+override CoreXml.Xbrl.XbrlTableCell.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlTableCell.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlTableCell.ToString() -> string!
+static CoreXml.Xbrl.XbrlTableCell.operator !=(CoreXml.Xbrl.XbrlTableCell? left, CoreXml.Xbrl.XbrlTableCell? right) -> bool
+static CoreXml.Xbrl.XbrlTableCell.operator ==(CoreXml.Xbrl.XbrlTableCell? left, CoreXml.Xbrl.XbrlTableCell? right) -> bool
+CoreXml.Xbrl.XbrlTableRenderer
+static CoreXml.Xbrl.XbrlTableRenderer.Render(string! tableId, CoreXml.Xbrl.XbrlInstance! instance, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableRuleNode!>! rows, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableRuleNode!>! columns, CoreXml.XPath.XmlNamespaceContext? namespaces = null, CoreXml.XPath2.XmlXPath2Options? xpathOptions = null) -> CoreXml.Xbrl.XbrlTableResult!
+CoreXml.Xbrl.XbrlTableResult
+CoreXml.Xbrl.XbrlTableResult.<Clone>$() -> CoreXml.Xbrl.XbrlTableResult!
+CoreXml.Xbrl.XbrlTableResult.Cells.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableCell!>!
+CoreXml.Xbrl.XbrlTableResult.Cells.init -> void
+CoreXml.Xbrl.XbrlTableResult.Columns.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableRuleNode!>!
+CoreXml.Xbrl.XbrlTableResult.Columns.init -> void
+CoreXml.Xbrl.XbrlTableResult.Deconstruct(out string! TableId, out System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableRuleNode!>! Rows, out System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableRuleNode!>! Columns, out System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableCell!>! Cells) -> void
+CoreXml.Xbrl.XbrlTableResult.Equals(CoreXml.Xbrl.XbrlTableResult? other) -> bool
+CoreXml.Xbrl.XbrlTableResult.Rows.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableRuleNode!>!
+CoreXml.Xbrl.XbrlTableResult.Rows.init -> void
+CoreXml.Xbrl.XbrlTableResult.TableId.get -> string!
+CoreXml.Xbrl.XbrlTableResult.TableId.init -> void
+CoreXml.Xbrl.XbrlTableResult.XbrlTableResult(string! TableId, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableRuleNode!>! Rows, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableRuleNode!>! Columns, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTableCell!>! Cells) -> void
+override CoreXml.Xbrl.XbrlTableResult.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlTableResult.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlTableResult.ToString() -> string!
+static CoreXml.Xbrl.XbrlTableResult.operator !=(CoreXml.Xbrl.XbrlTableResult? left, CoreXml.Xbrl.XbrlTableResult? right) -> bool
+static CoreXml.Xbrl.XbrlTableResult.operator ==(CoreXml.Xbrl.XbrlTableResult? left, CoreXml.Xbrl.XbrlTableResult? right) -> bool
+CoreXml.Xbrl.XbrlTableRuleNode
+CoreXml.Xbrl.XbrlTableRuleNode.<Clone>$() -> CoreXml.Xbrl.XbrlTableRuleNode!
+CoreXml.Xbrl.XbrlTableRuleNode.Concept.get -> CoreXml.XmlExpandedName?
+CoreXml.Xbrl.XbrlTableRuleNode.Concept.init -> void
+CoreXml.Xbrl.XbrlTableRuleNode.Deconstruct(out string! Id, out string! Label, out CoreXml.XmlExpandedName? Concept, out string? PeriodFilter, out System.Collections.Generic.IReadOnlyDictionary<CoreXml.XmlExpandedName!, CoreXml.XmlExpandedName!>? ExplicitDimensionFilters, out string? ValueXPath2Expression) -> void
+CoreXml.Xbrl.XbrlTableRuleNode.Equals(CoreXml.Xbrl.XbrlTableRuleNode? other) -> bool
+CoreXml.Xbrl.XbrlTableRuleNode.ExplicitDimensionFilters.get -> System.Collections.Generic.IReadOnlyDictionary<CoreXml.XmlExpandedName!, CoreXml.XmlExpandedName!>?
+CoreXml.Xbrl.XbrlTableRuleNode.ExplicitDimensionFilters.init -> void
+CoreXml.Xbrl.XbrlTableRuleNode.Id.get -> string!
+CoreXml.Xbrl.XbrlTableRuleNode.Id.init -> void
+CoreXml.Xbrl.XbrlTableRuleNode.Label.get -> string!
+CoreXml.Xbrl.XbrlTableRuleNode.Label.init -> void
+CoreXml.Xbrl.XbrlTableRuleNode.PeriodFilter.get -> string?
+CoreXml.Xbrl.XbrlTableRuleNode.PeriodFilter.init -> void
+CoreXml.Xbrl.XbrlTableRuleNode.ValueXPath2Expression.get -> string?
+CoreXml.Xbrl.XbrlTableRuleNode.ValueXPath2Expression.init -> void
+CoreXml.Xbrl.XbrlTableRuleNode.XbrlTableRuleNode(string! Id, string! Label, CoreXml.XmlExpandedName? Concept = null, string? PeriodFilter = null, System.Collections.Generic.IReadOnlyDictionary<CoreXml.XmlExpandedName!, CoreXml.XmlExpandedName!>? ExplicitDimensionFilters = null, string? ValueXPath2Expression = null) -> void
+override CoreXml.Xbrl.XbrlTableRuleNode.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlTableRuleNode.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlTableRuleNode.ToString() -> string!
+static CoreXml.Xbrl.XbrlTableRuleNode.operator !=(CoreXml.Xbrl.XbrlTableRuleNode? left, CoreXml.Xbrl.XbrlTableRuleNode? right) -> bool
+static CoreXml.Xbrl.XbrlTableRuleNode.operator ==(CoreXml.Xbrl.XbrlTableRuleNode? left, CoreXml.Xbrl.XbrlTableRuleNode? right) -> bool
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.<Clone>$() -> CoreXml.Xbrl.XbrlTaxonomyEntryPoint!
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Deconstruct(out string! Name, out string? Description, out string? Version, out System.Collections.Generic.IReadOnlyList<string!>! Documents, out System.Collections.Generic.IReadOnlyList<string!>! Languages) -> void
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Description.get -> string?
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Description.init -> void
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Documents.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Documents.init -> void
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Equals(CoreXml.Xbrl.XbrlTaxonomyEntryPoint? other) -> bool
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Languages.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Languages.init -> void
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Name.get -> string!
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Name.init -> void
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Version.get -> string?
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Version.init -> void
+CoreXml.Xbrl.XbrlTaxonomyEntryPoint.XbrlTaxonomyEntryPoint(string! Name, string? Description, string? Version, System.Collections.Generic.IReadOnlyList<string!>! Documents, System.Collections.Generic.IReadOnlyList<string!>! Languages) -> void
+override CoreXml.Xbrl.XbrlTaxonomyEntryPoint.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlTaxonomyEntryPoint.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlTaxonomyEntryPoint.ToString() -> string!
+static CoreXml.Xbrl.XbrlTaxonomyEntryPoint.operator !=(CoreXml.Xbrl.XbrlTaxonomyEntryPoint? left, CoreXml.Xbrl.XbrlTaxonomyEntryPoint? right) -> bool
+static CoreXml.Xbrl.XbrlTaxonomyEntryPoint.operator ==(CoreXml.Xbrl.XbrlTaxonomyEntryPoint? left, CoreXml.Xbrl.XbrlTaxonomyEntryPoint? right) -> bool
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.<Clone>$() -> CoreXml.Xbrl.XbrlTaxonomyPackageMetadata!
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Deconstruct(out string! Identifier, out string! Name, out string? Description, out string? Version, out string? Publisher, out string? PublisherUrl, out string? PublicationDate, out System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTaxonomyEntryPoint!>! EntryPoints) -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Description.get -> string?
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Description.init -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.EntryPoints.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTaxonomyEntryPoint!>!
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.EntryPoints.init -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Equals(CoreXml.Xbrl.XbrlTaxonomyPackageMetadata? other) -> bool
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Identifier.get -> string!
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Identifier.init -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Name.get -> string!
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Name.init -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.PublicationDate.get -> string?
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.PublicationDate.init -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Publisher.get -> string?
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Publisher.init -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.PublisherUrl.get -> string?
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.PublisherUrl.init -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Version.get -> string?
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Version.init -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.XbrlTaxonomyPackageMetadata(string! Identifier, string! Name, string? Description, string? Version, string? Publisher, string? PublisherUrl, string? PublicationDate, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XbrlTaxonomyEntryPoint!>! EntryPoints) -> void
+override CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.ToString() -> string!
+static CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.operator !=(CoreXml.Xbrl.XbrlTaxonomyPackageMetadata? left, CoreXml.Xbrl.XbrlTaxonomyPackageMetadata? right) -> bool
+static CoreXml.Xbrl.XbrlTaxonomyPackageMetadata.operator ==(CoreXml.Xbrl.XbrlTaxonomyPackageMetadata? left, CoreXml.Xbrl.XbrlTaxonomyPackageMetadata? right) -> bool
+CoreXml.Xbrl.XbrlTaxonomyPackageReader
+CoreXml.Xbrl.XbrlTaxonomyPackageReader.Catalog.get -> CoreXml.Catalogs.XmlCatalog!
+CoreXml.Xbrl.XbrlTaxonomyPackageReader.CreateCatalogResolver(CoreXml.Catalogs.XmlCatalogOptions? options = null) -> CoreXml.Catalogs.CatalogRestrictedResolver!
+CoreXml.Xbrl.XbrlTaxonomyPackageReader.Dispose() -> void
+CoreXml.Xbrl.XbrlTaxonomyPackageReader.Entries.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Packaging.Zip.XmlZipEntryInfo!>!
+CoreXml.Xbrl.XbrlTaxonomyPackageReader.Metadata.get -> CoreXml.Xbrl.XbrlTaxonomyPackageMetadata!
+CoreXml.Xbrl.XbrlTaxonomyPackageReader.PackageRoot.get -> string!
+CoreXml.Xbrl.XbrlTaxonomyPackageReader.ReadEntryBytes(string! entryPath) -> byte[]!
+CoreXml.Xbrl.XbrlTaxonomyPackageReader.ReadXmlDocument(string! entryPath) -> CoreXml.Dom.XmlDocument!
+CoreXml.Xbrl.XbrlTaxonomyPackageReader.TryResolveResource(string! logicalOrRelativeUri, out string! resolvedEntryPath, out byte[]! bytes) -> bool
+static CoreXml.Xbrl.XbrlTaxonomyPackageReader.Open(System.IO.Stream! stream, CoreXml.Xbrl.XbrlLimits? limits = null, bool leaveOpen = false) -> CoreXml.Xbrl.XbrlTaxonomyPackageReader!
+static CoreXml.Xbrl.XbrlTaxonomyPackageReader.OpenFile(string! filePath, CoreXml.Xbrl.XbrlLimits? limits = null) -> CoreXml.Xbrl.XbrlTaxonomyPackageReader!
+CoreXml.Xbrl.XbrlUnit
+CoreXml.Xbrl.XbrlUnit.<Clone>$() -> CoreXml.Xbrl.XbrlUnit!
+CoreXml.Xbrl.XbrlUnit.Deconstruct(out string! Id, out System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>! NumeratorMeasures, out System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>! DenominatorMeasures) -> void
+CoreXml.Xbrl.XbrlUnit.Equals(CoreXml.Xbrl.XbrlUnit? other) -> bool
+CoreXml.Xbrl.XbrlUnit.Id.get -> string!
+CoreXml.Xbrl.XbrlUnit.Id.init -> void
+CoreXml.Xbrl.XbrlUnit.IsDivide.get -> bool
+CoreXml.Xbrl.XbrlUnit.NumeratorMeasures.get -> System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>!
+CoreXml.Xbrl.XbrlUnit.NumeratorMeasures.init -> void
+CoreXml.Xbrl.XbrlUnit.DenominatorMeasures.get -> System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>!
+CoreXml.Xbrl.XbrlUnit.DenominatorMeasures.init -> void
+CoreXml.Xbrl.XbrlUnit.XbrlUnit(string! Id, System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>! NumeratorMeasures, System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>! DenominatorMeasures) -> void
+override CoreXml.Xbrl.XbrlUnit.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XbrlUnit.GetHashCode() -> int
+override CoreXml.Xbrl.XbrlUnit.ToString() -> string!
+static CoreXml.Xbrl.XbrlUnit.operator !=(CoreXml.Xbrl.XbrlUnit? left, CoreXml.Xbrl.XbrlUnit? right) -> bool
+static CoreXml.Xbrl.XbrlUnit.operator ==(CoreXml.Xbrl.XbrlUnit? left, CoreXml.Xbrl.XbrlUnit? right) -> bool
+CoreXml.Xbrl.XdtDimensionDefinition
+CoreXml.Xbrl.XdtDimensionDefinition.<Clone>$() -> CoreXml.Xbrl.XdtDimensionDefinition!
+CoreXml.Xbrl.XdtDimensionDefinition.AllowedMembers.get -> System.Collections.Generic.IReadOnlySet<CoreXml.XmlExpandedName!>?
+CoreXml.Xbrl.XdtDimensionDefinition.AllowedMembers.init -> void
+CoreXml.Xbrl.XdtDimensionDefinition.Deconstruct(out CoreXml.XmlExpandedName! Name, out bool IsTyped, out System.Collections.Generic.IReadOnlySet<CoreXml.XmlExpandedName!>? AllowedMembers, out CoreXml.XmlExpandedName? DefaultMember, out CoreXml.XmlExpandedName? TypedDomainElement) -> void
+CoreXml.Xbrl.XdtDimensionDefinition.DefaultMember.get -> CoreXml.XmlExpandedName?
+CoreXml.Xbrl.XdtDimensionDefinition.DefaultMember.init -> void
+CoreXml.Xbrl.XdtDimensionDefinition.Equals(CoreXml.Xbrl.XdtDimensionDefinition? other) -> bool
+CoreXml.Xbrl.XdtDimensionDefinition.IsTyped.get -> bool
+CoreXml.Xbrl.XdtDimensionDefinition.IsTyped.init -> void
+CoreXml.Xbrl.XdtDimensionDefinition.Name.get -> CoreXml.XmlExpandedName!
+CoreXml.Xbrl.XdtDimensionDefinition.Name.init -> void
+CoreXml.Xbrl.XdtDimensionDefinition.TypedDomainElement.get -> CoreXml.XmlExpandedName?
+CoreXml.Xbrl.XdtDimensionDefinition.TypedDomainElement.init -> void
+CoreXml.Xbrl.XdtDimensionDefinition.XdtDimensionDefinition(CoreXml.XmlExpandedName! Name, bool IsTyped, System.Collections.Generic.IReadOnlySet<CoreXml.XmlExpandedName!>? AllowedMembers = null, CoreXml.XmlExpandedName? DefaultMember = null, CoreXml.XmlExpandedName? TypedDomainElement = null) -> void
+override CoreXml.Xbrl.XdtDimensionDefinition.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XdtDimensionDefinition.GetHashCode() -> int
+override CoreXml.Xbrl.XdtDimensionDefinition.ToString() -> string!
+static CoreXml.Xbrl.XdtDimensionDefinition.operator !=(CoreXml.Xbrl.XdtDimensionDefinition? left, CoreXml.Xbrl.XdtDimensionDefinition? right) -> bool
+static CoreXml.Xbrl.XdtDimensionDefinition.operator ==(CoreXml.Xbrl.XdtDimensionDefinition? left, CoreXml.Xbrl.XdtDimensionDefinition? right) -> bool
+CoreXml.Xbrl.XdtDimensionValidator
+static CoreXml.Xbrl.XdtDimensionValidator.Validate(CoreXml.Xbrl.XbrlInstance! instance, CoreXml.Xbrl.XdtSchema! schema) -> CoreXml.Xbrl.XdtValidationResult!
+CoreXml.Xbrl.XdtHypercube
+CoreXml.Xbrl.XdtHypercube.<Clone>$() -> CoreXml.Xbrl.XdtHypercube!
+CoreXml.Xbrl.XdtHypercube.Closed.get -> bool
+CoreXml.Xbrl.XdtHypercube.Closed.init -> void
+CoreXml.Xbrl.XdtHypercube.Deconstruct(out CoreXml.XmlExpandedName! Name, out bool Closed, out System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>! Dimensions) -> void
+CoreXml.Xbrl.XdtHypercube.Dimensions.get -> System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>!
+CoreXml.Xbrl.XdtHypercube.Dimensions.init -> void
+CoreXml.Xbrl.XdtHypercube.Equals(CoreXml.Xbrl.XdtHypercube? other) -> bool
+CoreXml.Xbrl.XdtHypercube.Name.get -> CoreXml.XmlExpandedName!
+CoreXml.Xbrl.XdtHypercube.Name.init -> void
+CoreXml.Xbrl.XdtHypercube.XdtHypercube(CoreXml.XmlExpandedName! Name, bool Closed, System.Collections.Generic.IReadOnlyList<CoreXml.XmlExpandedName!>! Dimensions) -> void
+override CoreXml.Xbrl.XdtHypercube.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XdtHypercube.GetHashCode() -> int
+override CoreXml.Xbrl.XdtHypercube.ToString() -> string!
+static CoreXml.Xbrl.XdtHypercube.operator !=(CoreXml.Xbrl.XdtHypercube? left, CoreXml.Xbrl.XdtHypercube? right) -> bool
+static CoreXml.Xbrl.XdtHypercube.operator ==(CoreXml.Xbrl.XdtHypercube? left, CoreXml.Xbrl.XdtHypercube? right) -> bool
+CoreXml.Xbrl.XdtPrimaryItemRule
+CoreXml.Xbrl.XdtPrimaryItemRule.<Clone>$() -> CoreXml.Xbrl.XdtPrimaryItemRule!
+CoreXml.Xbrl.XdtPrimaryItemRule.Concept.get -> CoreXml.XmlExpandedName!
+CoreXml.Xbrl.XdtPrimaryItemRule.Concept.init -> void
+CoreXml.Xbrl.XdtPrimaryItemRule.ContextElement.get -> string!
+CoreXml.Xbrl.XdtPrimaryItemRule.ContextElement.init -> void
+CoreXml.Xbrl.XdtPrimaryItemRule.Deconstruct(out CoreXml.XmlExpandedName! Concept, out bool IsAll, out string! ContextElement, out CoreXml.Xbrl.XdtHypercube! Hypercube) -> void
+CoreXml.Xbrl.XdtPrimaryItemRule.Equals(CoreXml.Xbrl.XdtPrimaryItemRule? other) -> bool
+CoreXml.Xbrl.XdtPrimaryItemRule.Hypercube.get -> CoreXml.Xbrl.XdtHypercube!
+CoreXml.Xbrl.XdtPrimaryItemRule.Hypercube.init -> void
+CoreXml.Xbrl.XdtPrimaryItemRule.IsAll.get -> bool
+CoreXml.Xbrl.XdtPrimaryItemRule.IsAll.init -> void
+CoreXml.Xbrl.XdtPrimaryItemRule.XdtPrimaryItemRule(CoreXml.XmlExpandedName! Concept, bool IsAll, string! ContextElement, CoreXml.Xbrl.XdtHypercube! Hypercube) -> void
+override CoreXml.Xbrl.XdtPrimaryItemRule.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XdtPrimaryItemRule.GetHashCode() -> int
+override CoreXml.Xbrl.XdtPrimaryItemRule.ToString() -> string!
+static CoreXml.Xbrl.XdtPrimaryItemRule.operator !=(CoreXml.Xbrl.XdtPrimaryItemRule? left, CoreXml.Xbrl.XdtPrimaryItemRule? right) -> bool
+static CoreXml.Xbrl.XdtPrimaryItemRule.operator ==(CoreXml.Xbrl.XdtPrimaryItemRule? left, CoreXml.Xbrl.XdtPrimaryItemRule? right) -> bool
+CoreXml.Xbrl.XdtSchema
+CoreXml.Xbrl.XdtSchema.Dimensions.get -> System.Collections.Generic.IReadOnlyDictionary<CoreXml.XmlExpandedName!, CoreXml.Xbrl.XdtDimensionDefinition!>!
+static CoreXml.Xbrl.XdtSchema.FromDts(CoreXml.Xbrl.XbrlDts! dts, CoreXml.Xbrl.XbrlLimits? limits = null) -> CoreXml.Xbrl.XdtSchema!
+CoreXml.Xbrl.XdtSchema.Hypercubes.get -> System.Collections.Generic.IReadOnlyDictionary<CoreXml.XmlExpandedName!, CoreXml.Xbrl.XdtHypercube!>!
+CoreXml.Xbrl.XdtSchema.PrimaryItemRules.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XdtPrimaryItemRule!>!
+CoreXml.Xbrl.XdtSchema.XdtSchema(System.Collections.Generic.IReadOnlyDictionary<CoreXml.XmlExpandedName!, CoreXml.Xbrl.XdtDimensionDefinition!>! dimensions, System.Collections.Generic.IReadOnlyDictionary<CoreXml.XmlExpandedName!, CoreXml.Xbrl.XdtHypercube!>! hypercubes, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XdtPrimaryItemRule!>! primaryItemRules) -> void
+CoreXml.Xbrl.XdtValidationFinding
+CoreXml.Xbrl.XdtValidationFinding.<Clone>$() -> CoreXml.Xbrl.XdtValidationFinding!
+CoreXml.Xbrl.XdtValidationFinding.Code.get -> string!
+CoreXml.Xbrl.XdtValidationFinding.Code.init -> void
+CoreXml.Xbrl.XdtValidationFinding.ContextId.get -> string!
+CoreXml.Xbrl.XdtValidationFinding.ContextId.init -> void
+CoreXml.Xbrl.XdtValidationFinding.Deconstruct(out string! Code, out string! ContextId, out CoreXml.XmlExpandedName? FactName, out CoreXml.XmlExpandedName? Dimension, out string! Message) -> void
+CoreXml.Xbrl.XdtValidationFinding.Dimension.get -> CoreXml.XmlExpandedName?
+CoreXml.Xbrl.XdtValidationFinding.Dimension.init -> void
+CoreXml.Xbrl.XdtValidationFinding.Equals(CoreXml.Xbrl.XdtValidationFinding? other) -> bool
+CoreXml.Xbrl.XdtValidationFinding.FactName.get -> CoreXml.XmlExpandedName?
+CoreXml.Xbrl.XdtValidationFinding.FactName.init -> void
+CoreXml.Xbrl.XdtValidationFinding.Message.get -> string!
+CoreXml.Xbrl.XdtValidationFinding.Message.init -> void
+CoreXml.Xbrl.XdtValidationFinding.XdtValidationFinding(string! Code, string! ContextId, CoreXml.XmlExpandedName? FactName, CoreXml.XmlExpandedName? Dimension, string! Message) -> void
+override CoreXml.Xbrl.XdtValidationFinding.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XdtValidationFinding.GetHashCode() -> int
+override CoreXml.Xbrl.XdtValidationFinding.ToString() -> string!
+static CoreXml.Xbrl.XdtValidationFinding.operator !=(CoreXml.Xbrl.XdtValidationFinding? left, CoreXml.Xbrl.XdtValidationFinding? right) -> bool
+static CoreXml.Xbrl.XdtValidationFinding.operator ==(CoreXml.Xbrl.XdtValidationFinding? left, CoreXml.Xbrl.XdtValidationFinding? right) -> bool
+CoreXml.Xbrl.XdtValidationResult
+CoreXml.Xbrl.XdtValidationResult.<Clone>$() -> CoreXml.Xbrl.XdtValidationResult!
+CoreXml.Xbrl.XdtValidationResult.Deconstruct(out bool IsValid, out System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XdtValidationFinding!>! Findings) -> void
+CoreXml.Xbrl.XdtValidationResult.Equals(CoreXml.Xbrl.XdtValidationResult? other) -> bool
+CoreXml.Xbrl.XdtValidationResult.Findings.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XdtValidationFinding!>!
+CoreXml.Xbrl.XdtValidationResult.Findings.init -> void
+CoreXml.Xbrl.XdtValidationResult.IsValid.get -> bool
+CoreXml.Xbrl.XdtValidationResult.IsValid.init -> void
+CoreXml.Xbrl.XdtValidationResult.XdtValidationResult(bool IsValid, System.Collections.Generic.IReadOnlyList<CoreXml.Xbrl.XdtValidationFinding!>! Findings) -> void
+override CoreXml.Xbrl.XdtValidationResult.Equals(object? obj) -> bool
+override CoreXml.Xbrl.XdtValidationResult.GetHashCode() -> int
+override CoreXml.Xbrl.XdtValidationResult.ToString() -> string!
+static CoreXml.Xbrl.XdtValidationResult.operator !=(CoreXml.Xbrl.XdtValidationResult? left, CoreXml.Xbrl.XdtValidationResult? right) -> bool
+static CoreXml.Xbrl.XdtValidationResult.operator ==(CoreXml.Xbrl.XdtValidationResult? left, CoreXml.Xbrl.XdtValidationResult? right) -> bool

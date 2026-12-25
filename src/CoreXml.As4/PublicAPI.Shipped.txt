@@ -1,1 +1,529 @@
 #nullable enable
+CoreXml.As4.As4AttachmentInput
+CoreXml.As4.As4AttachmentInput.AdditionalProperties.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Property!>?
+CoreXml.As4.As4AttachmentInput.As4AttachmentInput(string! contentId, string! contentType, System.IO.Stream! payloadStream, bool? compress = null, System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Property!>? additionalProperties = null) -> void
+CoreXml.As4.As4AttachmentInput.As4AttachmentInput(string! contentId, string! contentType, System.ReadOnlyMemory<byte> payload, bool? compress = null, System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Property!>? additionalProperties = null) -> void
+CoreXml.As4.As4AttachmentInput.Compress.get -> bool?
+CoreXml.As4.As4AttachmentInput.ContentId.get -> string!
+CoreXml.As4.As4AttachmentInput.ContentType.get -> string!
+CoreXml.As4.As4AttachmentInput.Payload.get -> System.ReadOnlyMemory<byte>
+CoreXml.As4.As4AttachmentInput.PayloadStream.get -> System.IO.Stream?
+CoreXml.As4.As4Exception
+CoreXml.As4.As4Exception.As4Exception(CoreXml.As4.As4FailureKind failureKind, string! failureCode, string! message, System.Exception? innerException = null) -> void
+CoreXml.As4.As4Exception.FailureCode.get -> string!
+CoreXml.As4.As4Exception.FailureKind.get -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.AlgorithmNotAllowed = 11 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.CompressionLimitExceeded = 7 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.CompressionRatioExceeded = 8 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.DecryptionFailed = 16 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.DuplicateContentId = 3 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.DuplicateElement = 2 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.InvalidGzip = 9 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.InvalidMessage = 1 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.LimitExceeded = 18 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.MimeInjection = 4 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.MissingAttachment = 5 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.PModeMismatch = 19 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.ReceiptMismatch = 17 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.ReplayDetected = 14 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.SecurityDowngrade = 10 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.SignatureFailed = 15 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.TimestampInvalid = 13 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.UnreferencedAttachment = 6 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4FailureKind.UnsupportedProvider = 12 -> CoreXml.As4.As4FailureKind
+CoreXml.As4.As4GzipCodec
+CoreXml.As4.As4Limits
+CoreXml.As4.As4Limits.As4Limits() -> void
+CoreXml.As4.As4Limits.InMemoryThresholdBytes.get -> int
+CoreXml.As4.As4Limits.InMemoryThresholdBytes.init -> void
+CoreXml.As4.As4Limits.MaxAttachmentBytes.get -> long
+CoreXml.As4.As4Limits.MaxAttachmentBytes.init -> void
+CoreXml.As4.As4Limits.MaxAttachments.get -> int
+CoreXml.As4.As4Limits.MaxAttachments.init -> void
+CoreXml.As4.As4Limits.MaxCandidateVerificationAttempts.get -> int
+CoreXml.As4.As4Limits.MaxCandidateVerificationAttempts.init -> void
+CoreXml.As4.As4Limits.MaxCompressionRatio.get -> double
+CoreXml.As4.As4Limits.MaxCompressionRatio.init -> void
+CoreXml.As4.As4Limits.MaxCryptoInputBytes.get -> int
+CoreXml.As4.As4Limits.MaxCryptoInputBytes.init -> void
+CoreXml.As4.As4Limits.MaxEnvelopeBytes.get -> int
+CoreXml.As4.As4Limits.MaxEnvelopeBytes.init -> void
+CoreXml.As4.As4Limits.MaxHeaderBytes.get -> int
+CoreXml.As4.As4Limits.MaxHeaderBytes.init -> void
+CoreXml.As4.As4Limits.MaxTotalAttachmentBytes.get -> long
+CoreXml.As4.As4Limits.MaxTotalAttachmentBytes.init -> void
+CoreXml.As4.As4Limits.MaxUncompressedBytes.get -> long
+CoreXml.As4.As4Limits.MaxUncompressedBytes.init -> void
+CoreXml.As4.As4Limits.MaxXmlAttributes.get -> int
+CoreXml.As4.As4Limits.MaxXmlAttributes.init -> void
+CoreXml.As4.As4Limits.MaxXmlDepth.get -> int
+CoreXml.As4.As4Limits.MaxXmlDepth.init -> void
+CoreXml.As4.As4Mep
+CoreXml.As4.As4Mep.OneWayPull = 2 -> CoreXml.As4.As4Mep
+CoreXml.As4.As4Mep.OneWayPush = 1 -> CoreXml.As4.As4Mep
+CoreXml.As4.As4Mep.TwoWayAsync = 4 -> CoreXml.As4.As4Mep
+CoreXml.As4.As4Mep.TwoWaySync = 3 -> CoreXml.As4.As4Mep
+CoreXml.As4.As4MessageProtector
+CoreXml.As4.As4MessageValidator
+CoreXml.As4.As4Namespaces
+CoreXml.As4.As4PMode
+CoreXml.As4.As4PMode.AllowedCompressionTypes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.As4.As4PMode.As4PMode(string! id, CoreXml.As4.As4Mep mep, CoreXml.As4.As4SecurityProfile! securityProfile, CoreXml.Cryptography.XmlSignatureAlgorithm? signatureAlgorithm = null, CoreXml.Cryptography.XmlDigestAlgorithm? digestAlgorithm = null, CoreXml.Cryptography.XmlCanonicalizationAlgorithm? canonicalizationAlgorithm = null, CoreXml.Cryptography.XmlContentEncryptionAlgorithm? contentEncryptionAlgorithm = null, CoreXml.Cryptography.XmlKeyManagementAlgorithm? keyManagementAlgorithm = null, System.Collections.Generic.IEnumerable<string!>? allowedCompressionTypes = null) -> void
+CoreXml.As4.As4PMode.CanonicalizationAlgorithm.get -> CoreXml.Cryptography.XmlCanonicalizationAlgorithm
+CoreXml.As4.As4PMode.CompressionEnabled.get -> bool
+CoreXml.As4.As4PMode.CompressionEnabled.init -> void
+CoreXml.As4.As4PMode.ContentEncryptionAlgorithm.get -> CoreXml.Cryptography.XmlContentEncryptionAlgorithm
+CoreXml.As4.As4PMode.DigestAlgorithm.get -> CoreXml.Cryptography.XmlDigestAlgorithm
+CoreXml.As4.As4PMode.ExpectedAction.get -> string?
+CoreXml.As4.As4PMode.ExpectedAction.init -> void
+CoreXml.As4.As4PMode.ExpectedAgreementRef.get -> string?
+CoreXml.As4.As4PMode.ExpectedAgreementRef.init -> void
+CoreXml.As4.As4PMode.ExpectedFromPartyId.get -> string?
+CoreXml.As4.As4PMode.ExpectedFromPartyId.init -> void
+CoreXml.As4.As4PMode.ExpectedFromRole.get -> string?
+CoreXml.As4.As4PMode.ExpectedFromRole.init -> void
+CoreXml.As4.As4PMode.ExpectedService.get -> string?
+CoreXml.As4.As4PMode.ExpectedService.init -> void
+CoreXml.As4.As4PMode.ExpectedToPartyId.get -> string?
+CoreXml.As4.As4PMode.ExpectedToPartyId.init -> void
+CoreXml.As4.As4PMode.ExpectedToRole.get -> string?
+CoreXml.As4.As4PMode.ExpectedToRole.init -> void
+CoreXml.As4.As4PMode.Id.get -> string!
+CoreXml.As4.As4PMode.KeyManagementAlgorithm.get -> CoreXml.Cryptography.XmlKeyManagementAlgorithm
+CoreXml.As4.As4PMode.Limits.get -> CoreXml.As4.As4Limits!
+CoreXml.As4.As4PMode.Limits.init -> void
+CoreXml.As4.As4PMode.MaxMessageAge.get -> System.TimeSpan
+CoreXml.As4.As4PMode.MaxMessageAge.init -> void
+CoreXml.As4.As4PMode.MaxTimestampSkew.get -> System.TimeSpan
+CoreXml.As4.As4PMode.MaxTimestampSkew.init -> void
+CoreXml.As4.As4PMode.Mep.get -> CoreXml.As4.As4Mep
+CoreXml.As4.As4PMode.Mpc.get -> string?
+CoreXml.As4.As4PMode.Mpc.init -> void
+CoreXml.As4.As4PMode.RequireEncryption.get -> bool
+CoreXml.As4.As4PMode.RequireEncryption.init -> void
+CoreXml.As4.As4PMode.RequireReceipt.get -> bool
+CoreXml.As4.As4PMode.RequireReceipt.init -> void
+CoreXml.As4.As4PMode.RequireSignature.get -> bool
+CoreXml.As4.As4PMode.RequireSignature.init -> void
+CoreXml.As4.As4PMode.RequireSignedReceipt.get -> bool
+CoreXml.As4.As4PMode.RequireSignedReceipt.init -> void
+CoreXml.As4.As4PMode.RequireTimestamp.get -> bool
+CoreXml.As4.As4PMode.RequireTimestamp.init -> void
+CoreXml.As4.As4PMode.SecurityProfile.get -> CoreXml.As4.As4SecurityProfile!
+CoreXml.As4.As4PMode.SignatureAlgorithm.get -> CoreXml.Cryptography.XmlSignatureAlgorithm
+CoreXml.As4.As4ProfileVersion
+CoreXml.As4.As4ProfileVersion.EDelivery115 = 1 -> CoreXml.As4.As4ProfileVersion
+CoreXml.As4.As4ProfileVersion.EDelivery20 = 2 -> CoreXml.As4.As4ProfileVersion
+CoreXml.As4.As4ProtectRequest
+CoreXml.As4.As4ProtectRequest.As4ProtectRequest() -> void
+CoreXml.As4.As4ProtectRequest.Attachments.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.As4AttachmentInput!>?
+CoreXml.As4.As4ProtectRequest.Attachments.init -> void
+CoreXml.As4.As4ProtectRequest.BodyInnerXmlUtf8.get -> System.ReadOnlyMemory<byte>
+CoreXml.As4.As4ProtectRequest.BodyInnerXmlUtf8.init -> void
+CoreXml.As4.As4ProtectRequest.CompressionLevel.get -> System.IO.Compression.CompressionLevel
+CoreXml.As4.As4ProtectRequest.CompressionLevel.init -> void
+CoreXml.As4.As4ProtectRequest.CustomSignatureProvider.get -> CoreXml.Cryptography.IXmlCustomSignatureProvider?
+CoreXml.As4.As4ProtectRequest.CustomSignatureProvider.init -> void
+CoreXml.As4.As4ProtectRequest.EncryptionRecipient.get -> CoreXml.Cryptography.XmlEncryptionRecipient?
+CoreXml.As4.As4ProtectRequest.EncryptionRecipient.init -> void
+CoreXml.As4.As4ProtectRequest.KeyAgreementProvider.get -> CoreXml.Cryptography.IXmlKeyAgreementProvider?
+CoreXml.As4.As4ProtectRequest.KeyAgreementProvider.init -> void
+CoreXml.As4.As4ProtectRequest.Messaging.get -> CoreXml.As4.EbMs3Messaging!
+CoreXml.As4.As4ProtectRequest.Messaging.init -> void
+CoreXml.As4.As4ProtectRequest.PMode.get -> CoreXml.As4.As4PMode!
+CoreXml.As4.As4ProtectRequest.PMode.init -> void
+CoreXml.As4.As4ProtectRequest.SigningCredentials.get -> CoreXml.Cryptography.XmlSigningCredentials?
+CoreXml.As4.As4ProtectRequest.SigningCredentials.init -> void
+CoreXml.As4.As4ProtectRequest.TimeProvider.get -> System.TimeProvider?
+CoreXml.As4.As4ProtectRequest.TimeProvider.init -> void
+CoreXml.As4.As4ProtectRequest.TimestampTtl.get -> System.TimeSpan
+CoreXml.As4.As4ProtectRequest.TimestampTtl.init -> void
+CoreXml.As4.As4ProtectedMessage
+CoreXml.As4.As4ProtectedMessage.Boundary.get -> string!
+CoreXml.As4.As4ProtectedMessage.ContentTypeHeader.get -> string!
+CoreXml.As4.As4ProtectedMessage.Dispose() -> void
+CoreXml.As4.As4ProtectedMessage.DisposeAsync() -> System.Threading.Tasks.ValueTask
+CoreXml.As4.As4ProtectedMessage.HasDiskSpilledAttachment.get -> bool
+CoreXml.As4.As4ProtectedMessage.MessageId.get -> string!
+CoreXml.As4.As4ProtectedMessage.SoapEnvelopeUtf8.get -> System.ReadOnlyMemory<byte>
+CoreXml.As4.As4ProtectedMessage.StartContentId.get -> string!
+CoreXml.As4.As4ProtectedMessage.ToWireBytesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
+CoreXml.As4.As4ProtectedMessage.WriteToAsync(System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.As4.As4ReceiptBuilder
+CoreXml.As4.As4SecurityProfile
+CoreXml.As4.As4SecurityProfile.AllowedCanonicalizationAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlCanonicalizationAlgorithm>!
+CoreXml.As4.As4SecurityProfile.AllowedContentEncryptionAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlContentEncryptionAlgorithm>!
+CoreXml.As4.As4SecurityProfile.AllowedDigestAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlDigestAlgorithm>!
+CoreXml.As4.As4SecurityProfile.AllowedKeyManagementAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlKeyManagementAlgorithm>!
+CoreXml.As4.As4SecurityProfile.AllowedSignatureAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlSignatureAlgorithm>!
+CoreXml.As4.As4SecurityProfile.Allows(CoreXml.Cryptography.XmlCanonicalizationAlgorithm algorithm) -> bool
+CoreXml.As4.As4SecurityProfile.Allows(CoreXml.Cryptography.XmlContentEncryptionAlgorithm algorithm) -> bool
+CoreXml.As4.As4SecurityProfile.Allows(CoreXml.Cryptography.XmlDigestAlgorithm algorithm) -> bool
+CoreXml.As4.As4SecurityProfile.Allows(CoreXml.Cryptography.XmlKeyManagementAlgorithm algorithm) -> bool
+CoreXml.As4.As4SecurityProfile.Allows(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+CoreXml.As4.As4SecurityProfile.As4SecurityProfile(string! name, CoreXml.As4.As4ProfileVersion version, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlSignatureAlgorithm>! allowedSignatureAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlDigestAlgorithm>! allowedDigestAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlCanonicalizationAlgorithm>! allowedCanonicalizationAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlContentEncryptionAlgorithm>! allowedContentEncryptionAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlKeyManagementAlgorithm>! allowedKeyManagementAlgorithms, int minimumRsaKeySizeBits = 2048) -> void
+CoreXml.As4.As4SecurityProfile.EncryptionProfile.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+CoreXml.As4.As4SecurityProfile.MinimumRsaKeySizeBits.get -> int
+CoreXml.As4.As4SecurityProfile.Name.get -> string!
+CoreXml.As4.As4SecurityProfile.SignatureProfile.get -> CoreXml.Cryptography.XmlSignatureProfile!
+CoreXml.As4.As4SecurityProfile.Version.get -> CoreXml.As4.As4ProfileVersion
+CoreXml.As4.As4ValidatedMessage
+CoreXml.As4.As4ValidatedMessage.Attachments.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.As4VerifiedAttachment!>!
+CoreXml.As4.As4ValidatedMessage.BodyElementUtf8.get -> System.ReadOnlyMemory<byte>
+CoreXml.As4.As4ValidatedMessage.CreatedUtc.get -> System.DateTimeOffset?
+CoreXml.As4.As4ValidatedMessage.Dispose() -> void
+CoreXml.As4.As4ValidatedMessage.DisposeAsync() -> System.Threading.Tasks.ValueTask
+CoreXml.As4.As4ValidatedMessage.ExpiresUtc.get -> System.DateTimeOffset?
+CoreXml.As4.As4ValidatedMessage.Messaging.get -> CoreXml.As4.EbMs3Messaging!
+CoreXml.As4.As4ValidatedMessage.VerifiedReferences.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3NonRepudiationReference!>!
+CoreXml.As4.As4ValidatedMessage.VerifiedSigner.get -> CoreXml.Cryptography.XmlVerifiedSigner?
+CoreXml.As4.As4ValidatedMessage.WasEncrypted.get -> bool
+CoreXml.As4.As4ValidatedMessage.WasSigned.get -> bool
+CoreXml.As4.As4ValidationOptions
+CoreXml.As4.As4ValidationOptions.As4ValidationOptions() -> void
+CoreXml.As4.As4ValidationOptions.CustomSignatureProvider.get -> CoreXml.Cryptography.IXmlCustomSignatureProvider?
+CoreXml.As4.As4ValidationOptions.CustomSignatureProvider.init -> void
+CoreXml.As4.As4ValidationOptions.KeyAgreementDecryptionKeyResolver.get -> CoreXml.Cryptography.IXmlKeyAgreementDecryptionKeyResolver?
+CoreXml.As4.As4ValidationOptions.KeyAgreementDecryptionKeyResolver.init -> void
+CoreXml.As4.As4ValidationOptions.KeyAgreementProvider.get -> CoreXml.Cryptography.IXmlKeyAgreementProvider?
+CoreXml.As4.As4ValidationOptions.KeyAgreementProvider.init -> void
+CoreXml.As4.As4ValidationOptions.PMode.get -> CoreXml.As4.As4PMode!
+CoreXml.As4.As4ValidationOptions.PMode.init -> void
+CoreXml.As4.As4ValidationOptions.ReplayCache.get -> CoreXml.As4.IAs4ReplayCache?
+CoreXml.As4.As4ValidationOptions.ReplayCache.init -> void
+CoreXml.As4.As4ValidationOptions.RsaDecryptionKeyResolver.get -> CoreXml.Cryptography.IXmlDecryptionKeyResolver?
+CoreXml.As4.As4ValidationOptions.RsaDecryptionKeyResolver.init -> void
+CoreXml.As4.As4ValidationOptions.TimeProvider.get -> System.TimeProvider!
+CoreXml.As4.As4ValidationOptions.TimeProvider.init -> void
+CoreXml.As4.As4ValidationOptions.TrustPolicy.get -> CoreXml.Cryptography.IXmlSignerTrustPolicy?
+CoreXml.As4.As4ValidationOptions.TrustPolicy.init -> void
+CoreXml.As4.As4VerifiedAttachment
+CoreXml.As4.As4VerifiedAttachment.ContentId.get -> string!
+CoreXml.As4.As4VerifiedAttachment.ContentType.get -> string!
+CoreXml.As4.As4VerifiedAttachment.Dispose() -> void
+CoreXml.As4.As4VerifiedAttachment.DisposeAsync() -> System.Threading.Tasks.ValueTask
+CoreXml.As4.As4VerifiedAttachment.IsSpilledToDisk.get -> bool
+CoreXml.As4.As4VerifiedAttachment.Length.get -> long
+CoreXml.As4.As4VerifiedAttachment.OpenReadStream() -> System.IO.Stream!
+CoreXml.As4.As4VerifiedAttachment.ToArray() -> byte[]!
+CoreXml.As4.As4VerifiedAttachment.WasCompressed.get -> bool
+CoreXml.As4.As4VerifiedAttachment.WasEncrypted.get -> bool
+CoreXml.As4.BoundedAs4ReplayCache
+CoreXml.As4.BoundedAs4ReplayCache.BoundedAs4ReplayCache(int maxEntries = 10000, System.TimeProvider? timeProvider = null) -> void
+CoreXml.As4.BoundedAs4ReplayCache.Count.get -> int
+CoreXml.As4.BoundedAs4ReplayCache.MaxEntries.get -> int
+CoreXml.As4.BoundedAs4ReplayCache.TryAccept(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc) -> bool
+CoreXml.As4.EbMs3AgreementRef
+CoreXml.As4.EbMs3AgreementRef.<Clone>$() -> CoreXml.As4.EbMs3AgreementRef!
+CoreXml.As4.EbMs3AgreementRef.Deconstruct(out string! Value, out string? Type, out string? PMode) -> void
+CoreXml.As4.EbMs3AgreementRef.EbMs3AgreementRef(string! Value, string? Type = null, string? PMode = null) -> void
+CoreXml.As4.EbMs3AgreementRef.Equals(CoreXml.As4.EbMs3AgreementRef? other) -> bool
+CoreXml.As4.EbMs3AgreementRef.PMode.get -> string?
+CoreXml.As4.EbMs3AgreementRef.PMode.init -> void
+CoreXml.As4.EbMs3AgreementRef.Type.get -> string?
+CoreXml.As4.EbMs3AgreementRef.Type.init -> void
+CoreXml.As4.EbMs3AgreementRef.Value.get -> string!
+CoreXml.As4.EbMs3AgreementRef.Value.init -> void
+CoreXml.As4.EbMs3CollaborationInfo
+CoreXml.As4.EbMs3CollaborationInfo.<Clone>$() -> CoreXml.As4.EbMs3CollaborationInfo!
+CoreXml.As4.EbMs3CollaborationInfo.Action.get -> string!
+CoreXml.As4.EbMs3CollaborationInfo.Action.init -> void
+CoreXml.As4.EbMs3CollaborationInfo.AgreementRef.get -> CoreXml.As4.EbMs3AgreementRef?
+CoreXml.As4.EbMs3CollaborationInfo.AgreementRef.init -> void
+CoreXml.As4.EbMs3CollaborationInfo.ConversationId.get -> string!
+CoreXml.As4.EbMs3CollaborationInfo.ConversationId.init -> void
+CoreXml.As4.EbMs3CollaborationInfo.Deconstruct(out CoreXml.As4.EbMs3Service! Service, out string! Action, out string! ConversationId, out CoreXml.As4.EbMs3AgreementRef? AgreementRef) -> void
+CoreXml.As4.EbMs3CollaborationInfo.EbMs3CollaborationInfo(CoreXml.As4.EbMs3Service! Service, string! Action, string! ConversationId, CoreXml.As4.EbMs3AgreementRef? AgreementRef = null) -> void
+CoreXml.As4.EbMs3CollaborationInfo.Equals(CoreXml.As4.EbMs3CollaborationInfo? other) -> bool
+CoreXml.As4.EbMs3CollaborationInfo.Service.get -> CoreXml.As4.EbMs3Service!
+CoreXml.As4.EbMs3CollaborationInfo.Service.init -> void
+CoreXml.As4.EbMs3Error
+CoreXml.As4.EbMs3Error.<Clone>$() -> CoreXml.As4.EbMs3Error!
+CoreXml.As4.EbMs3Error.Category.get -> string?
+CoreXml.As4.EbMs3Error.Category.init -> void
+CoreXml.As4.EbMs3Error.Deconstruct(out string! ErrorCode, out string! Severity, out string? ShortDescription, out string? Description, out string? RefToMessageInError, out string? Category, out string? Origin, out string? DescriptionLanguage) -> void
+CoreXml.As4.EbMs3Error.Description.get -> string?
+CoreXml.As4.EbMs3Error.Description.init -> void
+CoreXml.As4.EbMs3Error.DescriptionLanguage.get -> string?
+CoreXml.As4.EbMs3Error.DescriptionLanguage.init -> void
+CoreXml.As4.EbMs3Error.EbMs3Error(string! ErrorCode, string! Severity, string? ShortDescription = null, string? Description = null, string? RefToMessageInError = null, string? Category = null, string? Origin = null, string? DescriptionLanguage = null) -> void
+CoreXml.As4.EbMs3Error.Equals(CoreXml.As4.EbMs3Error? other) -> bool
+CoreXml.As4.EbMs3Error.ErrorCode.get -> string!
+CoreXml.As4.EbMs3Error.ErrorCode.init -> void
+CoreXml.As4.EbMs3Error.Origin.get -> string?
+CoreXml.As4.EbMs3Error.Origin.init -> void
+CoreXml.As4.EbMs3Error.RefToMessageInError.get -> string?
+CoreXml.As4.EbMs3Error.RefToMessageInError.init -> void
+CoreXml.As4.EbMs3Error.Severity.get -> string!
+CoreXml.As4.EbMs3Error.Severity.init -> void
+CoreXml.As4.EbMs3Error.ShortDescription.get -> string?
+CoreXml.As4.EbMs3Error.ShortDescription.init -> void
+CoreXml.As4.EbMs3HeaderSerializer
+CoreXml.As4.EbMs3MessageInfo
+CoreXml.As4.EbMs3MessageInfo.<Clone>$() -> CoreXml.As4.EbMs3MessageInfo!
+CoreXml.As4.EbMs3MessageInfo.Deconstruct(out System.DateTimeOffset Timestamp, out string! MessageId, out string? RefToMessageId) -> void
+CoreXml.As4.EbMs3MessageInfo.EbMs3MessageInfo(System.DateTimeOffset Timestamp, string! MessageId, string? RefToMessageId = null) -> void
+CoreXml.As4.EbMs3MessageInfo.Equals(CoreXml.As4.EbMs3MessageInfo? other) -> bool
+CoreXml.As4.EbMs3MessageInfo.MessageId.get -> string!
+CoreXml.As4.EbMs3MessageInfo.MessageId.init -> void
+CoreXml.As4.EbMs3MessageInfo.RefToMessageId.get -> string?
+CoreXml.As4.EbMs3MessageInfo.RefToMessageId.init -> void
+CoreXml.As4.EbMs3MessageInfo.Timestamp.get -> System.DateTimeOffset
+CoreXml.As4.EbMs3MessageInfo.Timestamp.init -> void
+CoreXml.As4.EbMs3Messaging
+CoreXml.As4.EbMs3Messaging.<Clone>$() -> CoreXml.As4.EbMs3Messaging!
+CoreXml.As4.EbMs3Messaging.Deconstruct(out CoreXml.As4.EbMs3UserMessage? UserMessage, out CoreXml.As4.EbMs3SignalMessage? SignalMessage, out string? WsuId) -> void
+CoreXml.As4.EbMs3Messaging.EbMs3Messaging(CoreXml.As4.EbMs3UserMessage? UserMessage = null, CoreXml.As4.EbMs3SignalMessage? SignalMessage = null, string? WsuId = null) -> void
+CoreXml.As4.EbMs3Messaging.Equals(CoreXml.As4.EbMs3Messaging? other) -> bool
+CoreXml.As4.EbMs3Messaging.SignalMessage.get -> CoreXml.As4.EbMs3SignalMessage?
+CoreXml.As4.EbMs3Messaging.SignalMessage.init -> void
+CoreXml.As4.EbMs3Messaging.UserMessage.get -> CoreXml.As4.EbMs3UserMessage?
+CoreXml.As4.EbMs3Messaging.UserMessage.init -> void
+CoreXml.As4.EbMs3Messaging.WsuId.get -> string?
+CoreXml.As4.EbMs3Messaging.WsuId.init -> void
+CoreXml.As4.EbMs3NonRepudiationReference
+CoreXml.As4.EbMs3NonRepudiationReference.<Clone>$() -> CoreXml.As4.EbMs3NonRepudiationReference!
+CoreXml.As4.EbMs3NonRepudiationReference.Deconstruct(out string! Uri, out string! DigestMethodAlgorithm, out string! DigestValueBase64, out System.Collections.Generic.IReadOnlyList<string!>? TransformAlgorithms, out string? InclusiveNamespacesPrefixList) -> void
+CoreXml.As4.EbMs3NonRepudiationReference.DigestMethodAlgorithm.get -> string!
+CoreXml.As4.EbMs3NonRepudiationReference.DigestMethodAlgorithm.init -> void
+CoreXml.As4.EbMs3NonRepudiationReference.DigestValueBase64.get -> string!
+CoreXml.As4.EbMs3NonRepudiationReference.DigestValueBase64.init -> void
+CoreXml.As4.EbMs3NonRepudiationReference.EbMs3NonRepudiationReference(string! Uri, string! DigestMethodAlgorithm, string! DigestValueBase64, System.Collections.Generic.IReadOnlyList<string!>? TransformAlgorithms = null, string? InclusiveNamespacesPrefixList = null) -> void
+CoreXml.As4.EbMs3NonRepudiationReference.Equals(CoreXml.As4.EbMs3NonRepudiationReference? other) -> bool
+CoreXml.As4.EbMs3NonRepudiationReference.InclusiveNamespacesPrefixList.get -> string?
+CoreXml.As4.EbMs3NonRepudiationReference.InclusiveNamespacesPrefixList.init -> void
+CoreXml.As4.EbMs3NonRepudiationReference.TransformAlgorithms.get -> System.Collections.Generic.IReadOnlyList<string!>?
+CoreXml.As4.EbMs3NonRepudiationReference.TransformAlgorithms.init -> void
+CoreXml.As4.EbMs3NonRepudiationReference.Uri.get -> string!
+CoreXml.As4.EbMs3NonRepudiationReference.Uri.init -> void
+CoreXml.As4.EbMs3PartInfo
+CoreXml.As4.EbMs3PartInfo.<Clone>$() -> CoreXml.As4.EbMs3PartInfo!
+CoreXml.As4.EbMs3PartInfo.Deconstruct(out string? Href, out System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Property!>? PartProperties) -> void
+CoreXml.As4.EbMs3PartInfo.EbMs3PartInfo(string? Href, System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Property!>? PartProperties = null) -> void
+CoreXml.As4.EbMs3PartInfo.Equals(CoreXml.As4.EbMs3PartInfo? other) -> bool
+CoreXml.As4.EbMs3PartInfo.Href.get -> string?
+CoreXml.As4.EbMs3PartInfo.Href.init -> void
+CoreXml.As4.EbMs3PartInfo.PartProperties.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Property!>?
+CoreXml.As4.EbMs3PartInfo.PartProperties.init -> void
+CoreXml.As4.EbMs3Party
+CoreXml.As4.EbMs3Party.<Clone>$() -> CoreXml.As4.EbMs3Party!
+CoreXml.As4.EbMs3Party.Deconstruct(out System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3PartyId!>! PartyIds, out string! Role) -> void
+CoreXml.As4.EbMs3Party.EbMs3Party(System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3PartyId!>! PartyIds, string! Role) -> void
+CoreXml.As4.EbMs3Party.Equals(CoreXml.As4.EbMs3Party? other) -> bool
+CoreXml.As4.EbMs3Party.PartyIds.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3PartyId!>!
+CoreXml.As4.EbMs3Party.PartyIds.init -> void
+CoreXml.As4.EbMs3Party.Role.get -> string!
+CoreXml.As4.EbMs3Party.Role.init -> void
+CoreXml.As4.EbMs3PartyId
+CoreXml.As4.EbMs3PartyId.<Clone>$() -> CoreXml.As4.EbMs3PartyId!
+CoreXml.As4.EbMs3PartyId.Deconstruct(out string! Value, out string? Type) -> void
+CoreXml.As4.EbMs3PartyId.EbMs3PartyId(string! Value, string? Type = null) -> void
+CoreXml.As4.EbMs3PartyId.Equals(CoreXml.As4.EbMs3PartyId? other) -> bool
+CoreXml.As4.EbMs3PartyId.Type.get -> string?
+CoreXml.As4.EbMs3PartyId.Type.init -> void
+CoreXml.As4.EbMs3PartyId.Value.get -> string!
+CoreXml.As4.EbMs3PartyId.Value.init -> void
+CoreXml.As4.EbMs3PartyInfo
+CoreXml.As4.EbMs3PartyInfo.<Clone>$() -> CoreXml.As4.EbMs3PartyInfo!
+CoreXml.As4.EbMs3PartyInfo.Deconstruct(out CoreXml.As4.EbMs3Party! From, out CoreXml.As4.EbMs3Party! To) -> void
+CoreXml.As4.EbMs3PartyInfo.EbMs3PartyInfo(CoreXml.As4.EbMs3Party! From, CoreXml.As4.EbMs3Party! To) -> void
+CoreXml.As4.EbMs3PartyInfo.Equals(CoreXml.As4.EbMs3PartyInfo? other) -> bool
+CoreXml.As4.EbMs3PartyInfo.From.get -> CoreXml.As4.EbMs3Party!
+CoreXml.As4.EbMs3PartyInfo.From.init -> void
+CoreXml.As4.EbMs3PartyInfo.To.get -> CoreXml.As4.EbMs3Party!
+CoreXml.As4.EbMs3PartyInfo.To.init -> void
+CoreXml.As4.EbMs3Property
+CoreXml.As4.EbMs3Property.<Clone>$() -> CoreXml.As4.EbMs3Property!
+CoreXml.As4.EbMs3Property.Deconstruct(out string! Name, out string! Value, out string? Type) -> void
+CoreXml.As4.EbMs3Property.EbMs3Property(string! Name, string! Value, string? Type = null) -> void
+CoreXml.As4.EbMs3Property.Equals(CoreXml.As4.EbMs3Property? other) -> bool
+CoreXml.As4.EbMs3Property.Name.get -> string!
+CoreXml.As4.EbMs3Property.Name.init -> void
+CoreXml.As4.EbMs3Property.Type.get -> string?
+CoreXml.As4.EbMs3Property.Type.init -> void
+CoreXml.As4.EbMs3Property.Value.get -> string!
+CoreXml.As4.EbMs3Property.Value.init -> void
+CoreXml.As4.EbMs3PullRequest
+CoreXml.As4.EbMs3PullRequest.<Clone>$() -> CoreXml.As4.EbMs3PullRequest!
+CoreXml.As4.EbMs3PullRequest.Deconstruct(out string? Mpc) -> void
+CoreXml.As4.EbMs3PullRequest.EbMs3PullRequest(string? Mpc = null) -> void
+CoreXml.As4.EbMs3PullRequest.Equals(CoreXml.As4.EbMs3PullRequest? other) -> bool
+CoreXml.As4.EbMs3PullRequest.Mpc.get -> string?
+CoreXml.As4.EbMs3PullRequest.Mpc.init -> void
+CoreXml.As4.EbMs3Receipt
+CoreXml.As4.EbMs3Receipt.<Clone>$() -> CoreXml.As4.EbMs3Receipt!
+CoreXml.As4.EbMs3Receipt.Deconstruct(out System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3NonRepudiationReference!>! References) -> void
+CoreXml.As4.EbMs3Receipt.EbMs3Receipt(System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3NonRepudiationReference!>! References) -> void
+CoreXml.As4.EbMs3Receipt.Equals(CoreXml.As4.EbMs3Receipt? other) -> bool
+CoreXml.As4.EbMs3Receipt.References.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3NonRepudiationReference!>!
+CoreXml.As4.EbMs3Receipt.References.init -> void
+CoreXml.As4.EbMs3Service
+CoreXml.As4.EbMs3Service.<Clone>$() -> CoreXml.As4.EbMs3Service!
+CoreXml.As4.EbMs3Service.Deconstruct(out string! Value, out string? Type) -> void
+CoreXml.As4.EbMs3Service.EbMs3Service(string! Value, string? Type = null) -> void
+CoreXml.As4.EbMs3Service.Equals(CoreXml.As4.EbMs3Service? other) -> bool
+CoreXml.As4.EbMs3Service.Type.get -> string?
+CoreXml.As4.EbMs3Service.Type.init -> void
+CoreXml.As4.EbMs3Service.Value.get -> string!
+CoreXml.As4.EbMs3Service.Value.init -> void
+CoreXml.As4.EbMs3SignalMessage
+CoreXml.As4.EbMs3SignalMessage.<Clone>$() -> CoreXml.As4.EbMs3SignalMessage!
+CoreXml.As4.EbMs3SignalMessage.Deconstruct(out CoreXml.As4.EbMs3MessageInfo! MessageInfo, out CoreXml.As4.EbMs3Receipt? Receipt, out CoreXml.As4.EbMs3PullRequest? PullRequest, out System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Error!>? Errors) -> void
+CoreXml.As4.EbMs3SignalMessage.EbMs3SignalMessage(CoreXml.As4.EbMs3MessageInfo! MessageInfo, CoreXml.As4.EbMs3Receipt? Receipt = null, CoreXml.As4.EbMs3PullRequest? PullRequest = null, System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Error!>? Errors = null) -> void
+CoreXml.As4.EbMs3SignalMessage.Equals(CoreXml.As4.EbMs3SignalMessage? other) -> bool
+CoreXml.As4.EbMs3SignalMessage.Errors.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Error!>?
+CoreXml.As4.EbMs3SignalMessage.Errors.init -> void
+CoreXml.As4.EbMs3SignalMessage.MessageInfo.get -> CoreXml.As4.EbMs3MessageInfo!
+CoreXml.As4.EbMs3SignalMessage.MessageInfo.init -> void
+CoreXml.As4.EbMs3SignalMessage.PullRequest.get -> CoreXml.As4.EbMs3PullRequest?
+CoreXml.As4.EbMs3SignalMessage.PullRequest.init -> void
+CoreXml.As4.EbMs3SignalMessage.Receipt.get -> CoreXml.As4.EbMs3Receipt?
+CoreXml.As4.EbMs3SignalMessage.Receipt.init -> void
+CoreXml.As4.EbMs3UserMessage
+CoreXml.As4.EbMs3UserMessage.<Clone>$() -> CoreXml.As4.EbMs3UserMessage!
+CoreXml.As4.EbMs3UserMessage.CollaborationInfo.get -> CoreXml.As4.EbMs3CollaborationInfo!
+CoreXml.As4.EbMs3UserMessage.CollaborationInfo.init -> void
+CoreXml.As4.EbMs3UserMessage.Deconstruct(out CoreXml.As4.EbMs3MessageInfo! MessageInfo, out CoreXml.As4.EbMs3PartyInfo! PartyInfo, out CoreXml.As4.EbMs3CollaborationInfo! CollaborationInfo, out System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Property!>? MessageProperties, out System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3PartInfo!>? PayloadInfo, out string? Mpc) -> void
+CoreXml.As4.EbMs3UserMessage.EbMs3UserMessage(CoreXml.As4.EbMs3MessageInfo! MessageInfo, CoreXml.As4.EbMs3PartyInfo! PartyInfo, CoreXml.As4.EbMs3CollaborationInfo! CollaborationInfo, System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Property!>? MessageProperties = null, System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3PartInfo!>? PayloadInfo = null, string? Mpc = null) -> void
+CoreXml.As4.EbMs3UserMessage.Equals(CoreXml.As4.EbMs3UserMessage? other) -> bool
+CoreXml.As4.EbMs3UserMessage.MessageInfo.get -> CoreXml.As4.EbMs3MessageInfo!
+CoreXml.As4.EbMs3UserMessage.MessageInfo.init -> void
+CoreXml.As4.EbMs3UserMessage.MessageProperties.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3Property!>?
+CoreXml.As4.EbMs3UserMessage.MessageProperties.init -> void
+CoreXml.As4.EbMs3UserMessage.Mpc.get -> string?
+CoreXml.As4.EbMs3UserMessage.Mpc.init -> void
+CoreXml.As4.EbMs3UserMessage.PartyInfo.get -> CoreXml.As4.EbMs3PartyInfo!
+CoreXml.As4.EbMs3UserMessage.PartyInfo.init -> void
+CoreXml.As4.EbMs3UserMessage.PayloadInfo.get -> System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3PartInfo!>?
+CoreXml.As4.EbMs3UserMessage.PayloadInfo.init -> void
+CoreXml.As4.IAs4ReplayCache
+CoreXml.As4.IAs4ReplayCache.TryAccept(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc) -> bool
+const CoreXml.As4.As4Namespaces.ApplicationGzip = "application/gzip" -> string!
+const CoreXml.As4.As4Namespaces.CompressionTypeProperty = "CompressionType" -> string!
+const CoreXml.As4.As4Namespaces.DefaultMpc = "http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/defaultMPC" -> string!
+const CoreXml.As4.As4Namespaces.DefaultRole = "http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/defaultRole" -> string!
+const CoreXml.As4.As4Namespaces.EbMs3 = "http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" -> string!
+const CoreXml.As4.As4Namespaces.EbbpSignals20 = "http://docs.oasis-open.org/ebxml-bp/ebbp-signals-2.0" -> string!
+const CoreXml.As4.As4Namespaces.MimeTypeProperty = "MimeType" -> string!
+const CoreXml.As4.As4Namespaces.Soap12 = "http://www.w3.org/2003/05/soap-envelope" -> string!
+const CoreXml.As4.As4Namespaces.SwA11AttachmentContentOnly = "http://docs.oasis-open.org/wss/oasis-wss-SwAProfile-1.1#Attachment-Content-Only" -> string!
+const CoreXml.As4.As4Namespaces.TestAction = "http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/test" -> string!
+const CoreXml.As4.As4Namespaces.TestService = "http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/service" -> string!
+const CoreXml.As4.As4Namespaces.Wsse = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" -> string!
+const CoreXml.As4.As4Namespaces.Wsu = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd" -> string!
+const CoreXml.As4.As4Namespaces.XmlDsig = "http://www.w3.org/2000/09/xmldsig#" -> string!
+const CoreXml.As4.As4Namespaces.XmlEnc = "http://www.w3.org/2001/04/xmlenc#" -> string!
+const CoreXml.As4.As4Namespaces.XmlEnc11 = "http://www.w3.org/2009/xmlenc11#" -> string!
+override CoreXml.As4.EbMs3AgreementRef.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3AgreementRef.GetHashCode() -> int
+override CoreXml.As4.EbMs3AgreementRef.ToString() -> string!
+override CoreXml.As4.EbMs3CollaborationInfo.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3CollaborationInfo.GetHashCode() -> int
+override CoreXml.As4.EbMs3CollaborationInfo.ToString() -> string!
+override CoreXml.As4.EbMs3Error.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3Error.GetHashCode() -> int
+override CoreXml.As4.EbMs3Error.ToString() -> string!
+override CoreXml.As4.EbMs3MessageInfo.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3MessageInfo.GetHashCode() -> int
+override CoreXml.As4.EbMs3MessageInfo.ToString() -> string!
+override CoreXml.As4.EbMs3Messaging.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3Messaging.GetHashCode() -> int
+override CoreXml.As4.EbMs3Messaging.ToString() -> string!
+override CoreXml.As4.EbMs3NonRepudiationReference.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3NonRepudiationReference.GetHashCode() -> int
+override CoreXml.As4.EbMs3NonRepudiationReference.ToString() -> string!
+override CoreXml.As4.EbMs3PartInfo.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3PartInfo.GetHashCode() -> int
+override CoreXml.As4.EbMs3PartInfo.ToString() -> string!
+override CoreXml.As4.EbMs3Party.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3Party.GetHashCode() -> int
+override CoreXml.As4.EbMs3Party.ToString() -> string!
+override CoreXml.As4.EbMs3PartyId.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3PartyId.GetHashCode() -> int
+override CoreXml.As4.EbMs3PartyId.ToString() -> string!
+override CoreXml.As4.EbMs3PartyInfo.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3PartyInfo.GetHashCode() -> int
+override CoreXml.As4.EbMs3PartyInfo.ToString() -> string!
+override CoreXml.As4.EbMs3Property.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3Property.GetHashCode() -> int
+override CoreXml.As4.EbMs3Property.ToString() -> string!
+override CoreXml.As4.EbMs3PullRequest.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3PullRequest.GetHashCode() -> int
+override CoreXml.As4.EbMs3PullRequest.ToString() -> string!
+override CoreXml.As4.EbMs3Receipt.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3Receipt.GetHashCode() -> int
+override CoreXml.As4.EbMs3Receipt.ToString() -> string!
+override CoreXml.As4.EbMs3Service.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3Service.GetHashCode() -> int
+override CoreXml.As4.EbMs3Service.ToString() -> string!
+override CoreXml.As4.EbMs3SignalMessage.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3SignalMessage.GetHashCode() -> int
+override CoreXml.As4.EbMs3SignalMessage.ToString() -> string!
+override CoreXml.As4.EbMs3UserMessage.Equals(object? obj) -> bool
+override CoreXml.As4.EbMs3UserMessage.GetHashCode() -> int
+override CoreXml.As4.EbMs3UserMessage.ToString() -> string!
+static CoreXml.As4.As4GzipCodec.Compress(System.ReadOnlySpan<byte> input, int maxOutputBytes, System.IO.Compression.CompressionLevel compressionLevel = System.IO.Compression.CompressionLevel.Fastest) -> byte[]!
+static CoreXml.As4.As4GzipCodec.CompressAsync(System.IO.Stream! input, System.IO.Stream! output, long maxOutputBytes, System.IO.Compression.CompressionLevel compressionLevel = System.IO.Compression.CompressionLevel.Fastest, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<long>
+static CoreXml.As4.As4GzipCodec.Decompress(System.ReadOnlySpan<byte> compressed, long maxUncompressedBytes, double maxCompressionRatio) -> byte[]!
+static CoreXml.As4.As4GzipCodec.DecompressAsync(System.IO.Stream! compressedInput, System.IO.Stream! output, long maxUncompressedBytes, double maxCompressionRatio, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<long>
+static CoreXml.As4.As4Limits.Default.get -> CoreXml.As4.As4Limits!
+static CoreXml.As4.As4MessageProtector.ProtectAsync(CoreXml.As4.As4ProtectRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.As4.As4ProtectedMessage!>
+static CoreXml.As4.As4MessageValidator.ValidateAsync(System.IO.Stream! multipartStream, string! contentTypeHeader, CoreXml.As4.As4ValidationOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.As4.As4ValidatedMessage!>
+static CoreXml.As4.As4MessageValidator.ValidateEnvelopeAsync(System.ReadOnlyMemory<byte> soapEnvelopeUtf8, CoreXml.As4.As4ValidationOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.As4.As4ValidatedMessage!>
+static CoreXml.As4.As4PMode.CreateEDelivery115(string! id = "edelivery-1.15-default", CoreXml.As4.As4Mep mep = CoreXml.As4.As4Mep.OneWayPush, bool compressionEnabled = false, CoreXml.As4.As4Limits? limits = null) -> CoreXml.As4.As4PMode!
+static CoreXml.As4.As4PMode.CreateEDelivery20(string! id = "edelivery-2.0-default", CoreXml.As4.As4Mep mep = CoreXml.As4.As4Mep.OneWayPush, bool compressionEnabled = false, CoreXml.As4.As4Limits? limits = null) -> CoreXml.As4.As4PMode!
+static CoreXml.As4.As4ReceiptBuilder.BuildReceiptSignal(CoreXml.As4.As4ValidatedMessage! verifiedMessage, string! receiptMessageId, System.DateTimeOffset? timestamp = null) -> CoreXml.As4.EbMs3Messaging!
+static CoreXml.As4.As4ReceiptBuilder.BuildReceiptSoapAsync(CoreXml.As4.As4ValidatedMessage! verifiedMessage, string! receiptMessageId, CoreXml.As4.As4PMode! pMode, CoreXml.Cryptography.XmlSigningCredentials? signingCredentials = null, System.TimeProvider? timeProvider = null, CoreXml.Cryptography.IXmlCustomSignatureProvider? customSignatureProvider = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]!>
+static CoreXml.As4.As4ReceiptBuilder.VerifyReceiptMatchesReferences(CoreXml.As4.EbMs3SignalMessage! receiptSignal, string! expectedRefToMessageId, System.Collections.Generic.IReadOnlyList<CoreXml.As4.EbMs3NonRepudiationReference!>! expectedReferences) -> void
+static CoreXml.As4.As4SecurityProfile.EDelivery115.get -> CoreXml.As4.As4SecurityProfile!
+static CoreXml.As4.As4SecurityProfile.EDelivery20.get -> CoreXml.As4.As4SecurityProfile!
+static CoreXml.As4.As4SecurityProfile.EDelivery20Curve25519.get -> CoreXml.As4.As4SecurityProfile!
+static CoreXml.As4.As4SecurityProfile.IsPermanentlyBannedUri(string? uri) -> bool
+static CoreXml.As4.EbMs3AgreementRef.operator !=(CoreXml.As4.EbMs3AgreementRef? left, CoreXml.As4.EbMs3AgreementRef? right) -> bool
+static CoreXml.As4.EbMs3AgreementRef.operator ==(CoreXml.As4.EbMs3AgreementRef? left, CoreXml.As4.EbMs3AgreementRef? right) -> bool
+static CoreXml.As4.EbMs3CollaborationInfo.operator !=(CoreXml.As4.EbMs3CollaborationInfo? left, CoreXml.As4.EbMs3CollaborationInfo? right) -> bool
+static CoreXml.As4.EbMs3CollaborationInfo.operator ==(CoreXml.As4.EbMs3CollaborationInfo? left, CoreXml.As4.EbMs3CollaborationInfo? right) -> bool
+static CoreXml.As4.EbMs3Error.operator !=(CoreXml.As4.EbMs3Error? left, CoreXml.As4.EbMs3Error? right) -> bool
+static CoreXml.As4.EbMs3Error.operator ==(CoreXml.As4.EbMs3Error? left, CoreXml.As4.EbMs3Error? right) -> bool
+static CoreXml.As4.EbMs3HeaderSerializer.Parse(System.ReadOnlySpan<byte> utf8Xml, CoreXml.As4.As4Limits? limits = null) -> CoreXml.As4.EbMs3Messaging!
+static CoreXml.As4.EbMs3HeaderSerializer.SerializeToUtf8Bytes(CoreXml.As4.EbMs3Messaging! messaging, bool includeSoapMustUnderstand = true, bool includeWsuNamespace = false) -> byte[]!
+static CoreXml.As4.EbMs3HeaderSerializer.WriteTo(CoreXml.Utf8XmlWriter! writer, CoreXml.As4.EbMs3Messaging! messaging, bool includeSoapMustUnderstand = true, bool includeWsuNamespace = false) -> void
+static CoreXml.As4.EbMs3MessageInfo.operator !=(CoreXml.As4.EbMs3MessageInfo? left, CoreXml.As4.EbMs3MessageInfo? right) -> bool
+static CoreXml.As4.EbMs3MessageInfo.operator ==(CoreXml.As4.EbMs3MessageInfo? left, CoreXml.As4.EbMs3MessageInfo? right) -> bool
+static CoreXml.As4.EbMs3Messaging.operator !=(CoreXml.As4.EbMs3Messaging? left, CoreXml.As4.EbMs3Messaging? right) -> bool
+static CoreXml.As4.EbMs3Messaging.operator ==(CoreXml.As4.EbMs3Messaging? left, CoreXml.As4.EbMs3Messaging? right) -> bool
+static CoreXml.As4.EbMs3NonRepudiationReference.operator !=(CoreXml.As4.EbMs3NonRepudiationReference? left, CoreXml.As4.EbMs3NonRepudiationReference? right) -> bool
+static CoreXml.As4.EbMs3NonRepudiationReference.operator ==(CoreXml.As4.EbMs3NonRepudiationReference? left, CoreXml.As4.EbMs3NonRepudiationReference? right) -> bool
+static CoreXml.As4.EbMs3PartInfo.operator !=(CoreXml.As4.EbMs3PartInfo? left, CoreXml.As4.EbMs3PartInfo? right) -> bool
+static CoreXml.As4.EbMs3PartInfo.operator ==(CoreXml.As4.EbMs3PartInfo? left, CoreXml.As4.EbMs3PartInfo? right) -> bool
+static CoreXml.As4.EbMs3Party.operator !=(CoreXml.As4.EbMs3Party? left, CoreXml.As4.EbMs3Party? right) -> bool
+static CoreXml.As4.EbMs3Party.operator ==(CoreXml.As4.EbMs3Party? left, CoreXml.As4.EbMs3Party? right) -> bool
+static CoreXml.As4.EbMs3PartyId.operator !=(CoreXml.As4.EbMs3PartyId? left, CoreXml.As4.EbMs3PartyId? right) -> bool
+static CoreXml.As4.EbMs3PartyId.operator ==(CoreXml.As4.EbMs3PartyId? left, CoreXml.As4.EbMs3PartyId? right) -> bool
+static CoreXml.As4.EbMs3PartyInfo.operator !=(CoreXml.As4.EbMs3PartyInfo? left, CoreXml.As4.EbMs3PartyInfo? right) -> bool
+static CoreXml.As4.EbMs3PartyInfo.operator ==(CoreXml.As4.EbMs3PartyInfo? left, CoreXml.As4.EbMs3PartyInfo? right) -> bool
+static CoreXml.As4.EbMs3Property.operator !=(CoreXml.As4.EbMs3Property? left, CoreXml.As4.EbMs3Property? right) -> bool
+static CoreXml.As4.EbMs3Property.operator ==(CoreXml.As4.EbMs3Property? left, CoreXml.As4.EbMs3Property? right) -> bool
+static CoreXml.As4.EbMs3PullRequest.operator !=(CoreXml.As4.EbMs3PullRequest? left, CoreXml.As4.EbMs3PullRequest? right) -> bool
+static CoreXml.As4.EbMs3PullRequest.operator ==(CoreXml.As4.EbMs3PullRequest? left, CoreXml.As4.EbMs3PullRequest? right) -> bool
+static CoreXml.As4.EbMs3Receipt.operator !=(CoreXml.As4.EbMs3Receipt? left, CoreXml.As4.EbMs3Receipt? right) -> bool
+static CoreXml.As4.EbMs3Receipt.operator ==(CoreXml.As4.EbMs3Receipt? left, CoreXml.As4.EbMs3Receipt? right) -> bool
+static CoreXml.As4.EbMs3Service.operator !=(CoreXml.As4.EbMs3Service? left, CoreXml.As4.EbMs3Service? right) -> bool
+static CoreXml.As4.EbMs3Service.operator ==(CoreXml.As4.EbMs3Service? left, CoreXml.As4.EbMs3Service? right) -> bool
+static CoreXml.As4.EbMs3SignalMessage.operator !=(CoreXml.As4.EbMs3SignalMessage? left, CoreXml.As4.EbMs3SignalMessage? right) -> bool
+static CoreXml.As4.EbMs3SignalMessage.operator ==(CoreXml.As4.EbMs3SignalMessage? left, CoreXml.As4.EbMs3SignalMessage? right) -> bool
+static CoreXml.As4.EbMs3UserMessage.operator !=(CoreXml.As4.EbMs3UserMessage? left, CoreXml.As4.EbMs3UserMessage? right) -> bool
+static CoreXml.As4.EbMs3UserMessage.operator ==(CoreXml.As4.EbMs3UserMessage? left, CoreXml.As4.EbMs3UserMessage? right) -> bool
+CoreXml.As4.As4SecurityProfile.As4SecurityProfile(string! name, CoreXml.As4.As4ProfileVersion version, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlSignatureAlgorithm>! allowedSignatureAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlDigestAlgorithm>! allowedDigestAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlCanonicalizationAlgorithm>! allowedCanonicalizationAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlContentEncryptionAlgorithm>! allowedContentEncryptionAlgorithms, System.Collections.Generic.IEnumerable<CoreXml.Cryptography.XmlKeyManagementAlgorithm>! allowedKeyManagementAlgorithms, int minimumRsaKeySizeBits, CoreXml.Cryptography.XmlKeyConstraintPolicy? keyConstraints) -> void
+CoreXml.As4.As4SecurityProfile.KeyConstraints.get -> CoreXml.Cryptography.XmlKeyConstraintPolicy!
+static CoreXml.As4.As4PMode.CreateEDelivery115StrictClassical(string! id = "edelivery-1.15-strict-classical", CoreXml.As4.As4Mep mep = CoreXml.As4.As4Mep.OneWayPush, bool compressionEnabled = false, CoreXml.As4.As4Limits? limits = null) -> CoreXml.As4.As4PMode!
+static CoreXml.As4.As4PMode.CreateEDelivery20StrictClassical(string! id = "edelivery-2.0-strict-classical", CoreXml.As4.As4Mep mep = CoreXml.As4.As4Mep.OneWayPush, bool compressionEnabled = false, CoreXml.As4.As4Limits? limits = null) -> CoreXml.As4.As4PMode!
+static CoreXml.As4.As4SecurityProfile.EDelivery115StrictClassical.get -> CoreXml.As4.As4SecurityProfile!
+static CoreXml.As4.As4SecurityProfile.EDelivery20StrictClassical.get -> CoreXml.As4.As4SecurityProfile!
+CoreXml.As4.As4ValidationOptions.KeyMaterialResolver.get -> CoreXml.Cryptography.IXmlKeyMaterialResolver?
+CoreXml.As4.As4ValidationOptions.KeyMaterialResolver.init -> void
+[CXMLPQC001]static CoreXml.As4.As4PMode.CreateCnsa20(string! id = "edelivery-cnsa20", CoreXml.As4.As4Mep mep = CoreXml.As4.As4Mep.OneWayPush, bool compressionEnabled = false, CoreXml.As4.As4Limits? limits = null) -> CoreXml.As4.As4PMode!
+[CXMLPQC001]static CoreXml.As4.As4SecurityProfile.Cnsa20.get -> CoreXml.As4.As4SecurityProfile!
+[CXMLPQC001]static CoreXml.As4.As4SecurityProfile.PostQuantum.get -> CoreXml.As4.As4SecurityProfile!
+[CXMLPQC001]static CoreXml.As4.As4SecurityProfile.TransitionPostQuantumStrictClassical.get -> CoreXml.As4.As4SecurityProfile!

@@ -1,1 +1,63 @@
 #nullable enable
+CoreXml.Compression.ZstandardPipeReader
+CoreXml.Compression.ZstandardPipeReader.Dispose() -> void
+CoreXml.Compression.ZstandardPipeReader.Reset(System.IO.Pipelines.PipeReader! source) -> void
+CoreXml.Compression.ZstandardPipeReader.SetPrefix(System.ReadOnlyMemory<byte> prefix) -> void
+CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, System.IO.Compression.ZstandardDecompressionOptions? options = null, bool leaveOpen = true, long maxDecompressedBytes = 9223372036854775807) -> void
+CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, System.IO.Compression.ZstandardDecompressionOptions? options, bool leaveOpen, long maxDecompressedBytes, long maxCompressedBytes) -> void
+CoreXml.Compression.ZstandardPipeWriter
+CoreXml.Compression.ZstandardPipeWriter.Dispose() -> void
+CoreXml.Compression.ZstandardPipeWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
+CoreXml.Compression.ZstandardPipeWriter.Reset(System.IO.Pipelines.PipeWriter! destination) -> void
+CoreXml.Compression.ZstandardPipeWriter.SerializeAsync<T>(T value, CoreXml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+CoreXml.Compression.ZstandardPipeWriter.SerializeAsync<T>(T value, CoreXml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+CoreXml.Compression.ZstandardPipeWriter.SetPrefix(System.ReadOnlyMemory<byte> prefix) -> void
+CoreXml.Compression.ZstandardPipeWriter.SetSourceLength(long length) -> void
+CoreXml.Compression.ZstandardPipeWriter.ZstandardPipeWriter(System.IO.Pipelines.PipeWriter! destination, System.IO.Compression.ZstandardCompressionOptions? options = null, bool leaveOpen = true, int flushThreshold = 16384) -> void
+CoreXml.Compression.ZstdXmlDictionary
+CoreXml.Compression.ZstdXmlDictionary.AvailableDictionary.get -> string?
+CoreXml.Compression.ZstdXmlDictionary.Export() -> byte[]!
+CoreXml.Compression.ZstdXmlDictionary.Id.get -> string?
+CoreXml.Compression.ZstdXmlDictionary.Length.get -> int
+CoreXml.Compression.ZstdXmlDirectoryBuilder<TKey>
+CoreXml.Compression.ZstdXmlDirectoryBuilder<TKey>.Add(TKey key, System.ReadOnlySpan<byte> utf8Xml) -> void
+CoreXml.Compression.ZstdXmlDirectoryBuilder<TKey>.Add<T>(TKey key, T entry, CoreXml.Serialization.XmlSerializerContext! context) -> void
+CoreXml.Compression.ZstdXmlDirectoryBuilder<TKey>.AddPage(TKey key, System.ReadOnlySpan<System.ReadOnlyMemory<byte>> entries) -> void
+CoreXml.Compression.ZstdXmlDirectoryBuilder<TKey>.Build(long version) -> CoreXml.Compression.ZstdXmlDirectoryStore<TKey>!
+CoreXml.Compression.ZstdXmlDirectoryBuilder<TKey>.Dispose() -> void
+CoreXml.Compression.ZstdXmlDirectoryBuilder<TKey>.SetEmptyDocument(System.ReadOnlySpan<byte> utf8Xml) -> void
+CoreXml.Compression.ZstdXmlDirectoryBuilder<TKey>.ZstdXmlDirectoryBuilder(System.ReadOnlySpan<byte> header, System.ReadOnlySpan<byte> footer, CoreXml.Compression.ZstdXmlDictionary? dictionary = null) -> void
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.CompressedBytes.get -> long
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.Count.get -> int
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.Dictionary.get -> CoreXml.Compression.ZstdXmlDictionary?
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.Dispose() -> void
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.SlabBytes.get -> long
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.TrySelectHttpEncoding(string? acceptEncoding, string? availableDictionary, bool allowDictionary, out string? contentEncoding) -> bool
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.TryWriteHttpAsync(System.IO.Pipelines.PipeWriter! output, string? acceptEncoding, string? availableDictionary, bool allowDictionary, System.Action<string?, string!>! applyHeaders, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.Vary.get -> string!
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.Version.get -> long
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.WriteConcatenatedFramesAsync(System.IO.Pipelines.PipeWriter! output, System.ReadOnlyMemory<TKey> keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.WriteConcatenatedFramesAsync(System.IO.Pipelines.PipeWriter! output, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.WriteDecompressedAsync(System.IO.Pipelines.PipeWriter! output, System.ReadOnlyMemory<TKey> keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.WriteDecompressedAsync(System.IO.Pipelines.PipeWriter! output, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.XmlBytes.get -> long
+override CoreXml.Compression.ZstandardPipeReader.AdvanceTo(System.SequencePosition consumed) -> void
+override CoreXml.Compression.ZstandardPipeReader.AdvanceTo(System.SequencePosition consumed, System.SequencePosition examined) -> void
+override CoreXml.Compression.ZstandardPipeReader.CancelPendingRead() -> void
+override CoreXml.Compression.ZstandardPipeReader.Complete(System.Exception? exception = null) -> void
+override CoreXml.Compression.ZstandardPipeReader.CompleteAsync(System.Exception? exception = null) -> System.Threading.Tasks.ValueTask
+override CoreXml.Compression.ZstandardPipeReader.ReadAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Pipelines.ReadResult>
+override CoreXml.Compression.ZstandardPipeReader.TryRead(out System.IO.Pipelines.ReadResult result) -> bool
+override CoreXml.Compression.ZstandardPipeWriter.Advance(int bytes) -> void
+override CoreXml.Compression.ZstandardPipeWriter.CanGetUnflushedBytes.get -> bool
+override CoreXml.Compression.ZstandardPipeWriter.CancelPendingFlush() -> void
+override CoreXml.Compression.ZstandardPipeWriter.Complete(System.Exception? exception = null) -> void
+override CoreXml.Compression.ZstandardPipeWriter.CompleteAsync(System.Exception? exception = null) -> System.Threading.Tasks.ValueTask
+override CoreXml.Compression.ZstandardPipeWriter.FlushAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Pipelines.FlushResult>
+override CoreXml.Compression.ZstandardPipeWriter.GetMemory(int sizeHint = 0) -> System.Memory<byte>
+override CoreXml.Compression.ZstandardPipeWriter.GetSpan(int sizeHint = 0) -> System.Span<byte>
+override CoreXml.Compression.ZstandardPipeWriter.UnflushedBytes.get -> long
+override CoreXml.Compression.ZstandardPipeWriter.WriteAsync(System.ReadOnlyMemory<byte> source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Pipelines.FlushResult>
+static CoreXml.Compression.ZstdXmlDictionary.ForHttp(System.ReadOnlySpan<byte> bytes) -> CoreXml.Compression.ZstdXmlDictionary!
+static CoreXml.Compression.ZstdXmlDictionary.Train(string! id, System.ReadOnlySpan<byte> samples, System.ReadOnlySpan<int> sampleSizes, int capacity = 32768) -> CoreXml.Compression.ZstdXmlDictionary!

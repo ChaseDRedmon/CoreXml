@@ -1,1 +1,109 @@
 #nullable enable
+CoreXml.Schematron.DictionarySchematronIncludeResolver
+CoreXml.Schematron.DictionarySchematronIncludeResolver.Add(string! href, System.ReadOnlyMemory<byte> utf8Xml) -> CoreXml.Schematron.DictionarySchematronIncludeResolver!
+CoreXml.Schematron.DictionarySchematronIncludeResolver.Add(string! href, string! xml) -> CoreXml.Schematron.DictionarySchematronIncludeResolver!
+CoreXml.Schematron.DictionarySchematronIncludeResolver.DictionarySchematronIncludeResolver() -> void
+CoreXml.Schematron.DictionarySchematronIncludeResolver.ResolveInclude(string! href) -> System.ReadOnlyMemory<byte>?
+CoreXml.Schematron.ISchematronCompiledExpression
+CoreXml.Schematron.ISchematronCompiledExpression.EvaluateBoolean(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.Schematron.ISchematronQueryScope! scope) -> bool
+CoreXml.Schematron.ISchematronCompiledExpression.EvaluateNodeSet(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.Schematron.ISchematronQueryScope! scope) -> System.Collections.Generic.IReadOnlyList<CoreXml.XPath.XmlXPathNode>!
+CoreXml.Schematron.ISchematronCompiledExpression.EvaluateString(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.Schematron.ISchematronQueryScope! scope) -> string!
+CoreXml.Schematron.ISchematronCompiledExpression.EvaluateVariable(CoreXml.XPath.XmlXPathNode contextNode, CoreXml.Schematron.ISchematronQueryScope! scope) -> object?
+CoreXml.Schematron.ISchematronIncludeResolver
+CoreXml.Schematron.ISchematronIncludeResolver.ResolveInclude(string! href) -> System.ReadOnlyMemory<byte>?
+CoreXml.Schematron.ISchematronQueryBinding
+CoreXml.Schematron.ISchematronQueryBinding.Compile(string! expression, CoreXml.XPath.XmlNamespaceContext! namespaces, CoreXml.XPath.XmlXPathOptions! options, string! site) -> CoreXml.Schematron.ISchematronCompiledExpression!
+CoreXml.Schematron.ISchematronQueryBinding.CompileContextPattern(string! contextPattern, CoreXml.XPath.XmlNamespaceContext! namespaces, CoreXml.XPath.XmlXPathOptions! options) -> CoreXml.Schematron.ISchematronCompiledExpression!
+CoreXml.Schematron.ISchematronQueryBinding.CreateRootScope(CoreXml.XPath.XmlXPathDocument! document, CoreXml.Schematron.SchematronValidationOptions! options, CoreXml.XPath.XmlXPathExecutionBudget! budget) -> CoreXml.Schematron.ISchematronQueryScope!
+CoreXml.Schematron.ISchematronQueryBinding.SupportsQueryBinding(string! queryBinding) -> bool
+CoreXml.Schematron.ISchematronQueryScope
+CoreXml.Schematron.ISchematronQueryScope.Budget.get -> CoreXml.XPath.XmlXPathExecutionBudget?
+CoreXml.Schematron.ISchematronQueryScope.CancellationToken.get -> System.Threading.CancellationToken
+CoreXml.Schematron.ISchematronQueryScope.CreateChildScope(CoreXml.XPath.XmlXPathNode? currentNode = null) -> CoreXml.Schematron.ISchematronQueryScope!
+CoreXml.Schematron.ISchematronQueryScope.CurrentNode.get -> CoreXml.XPath.XmlXPathNode?
+CoreXml.Schematron.ISchematronQueryScope.SetVariable(string! localName, object? value, string! namespaceUri = "") -> void
+CoreXml.Schematron.ISchematronQueryScope.TryGetVariable(string! namespaceUri, string! localName, out object? value) -> bool
+CoreXml.Schematron.SchematronCompilationOptions
+CoreXml.Schematron.SchematronCompilationOptions.IncludeResolver.get -> CoreXml.Schematron.ISchematronIncludeResolver?
+CoreXml.Schematron.SchematronCompilationOptions.IncludeResolver.set -> void
+CoreXml.Schematron.SchematronCompilationOptions.MaxAbstractExpansionDepth.get -> int
+CoreXml.Schematron.SchematronCompilationOptions.MaxAbstractExpansionDepth.set -> void
+CoreXml.Schematron.SchematronCompilationOptions.MaxAssertions.get -> int
+CoreXml.Schematron.SchematronCompilationOptions.MaxAssertions.set -> void
+CoreXml.Schematron.SchematronCompilationOptions.MaxIncludeDepth.get -> int
+CoreXml.Schematron.SchematronCompilationOptions.MaxIncludeDepth.set -> void
+CoreXml.Schematron.SchematronCompilationOptions.MaxPatterns.get -> int
+CoreXml.Schematron.SchematronCompilationOptions.MaxPatterns.set -> void
+CoreXml.Schematron.SchematronCompilationOptions.MaxRules.get -> int
+CoreXml.Schematron.SchematronCompilationOptions.MaxRules.set -> void
+CoreXml.Schematron.SchematronCompilationOptions.MaxTotalSchemaBytes.get -> long
+CoreXml.Schematron.SchematronCompilationOptions.MaxTotalSchemaBytes.set -> void
+CoreXml.Schematron.SchematronCompilationOptions.QueryBinding.get -> CoreXml.Schematron.ISchematronQueryBinding?
+CoreXml.Schematron.SchematronCompilationOptions.QueryBinding.set -> void
+CoreXml.Schematron.SchematronCompilationOptions.SchematronCompilationOptions() -> void
+CoreXml.Schematron.SchematronCompilationOptions.XPathOptions.get -> CoreXml.XPath.XmlXPathOptions!
+CoreXml.Schematron.SchematronCompilationOptions.XPathOptions.set -> void
+CoreXml.Schematron.SchematronException
+CoreXml.Schematron.SchematronException.FailureCode.get -> string!
+CoreXml.Schematron.SchematronException.SchematronException(string! failureCode, string! message, System.Exception? innerException = null) -> void
+CoreXml.Schematron.SchematronFinding
+CoreXml.Schematron.SchematronFinding.AssertionId.get -> string?
+CoreXml.Schematron.SchematronFinding.ByteOffset.get -> int?
+CoreXml.Schematron.SchematronFinding.DiagnosticIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Schematron.SchematronFinding.Flag.get -> string?
+CoreXml.Schematron.SchematronFinding.Kind.get -> CoreXml.Schematron.SchematronFindingKind
+CoreXml.Schematron.SchematronFinding.Location.get -> string!
+CoreXml.Schematron.SchematronFinding.Message.get -> string!
+CoreXml.Schematron.SchematronFinding.PatternId.get -> string?
+CoreXml.Schematron.SchematronFinding.Phase.get -> string!
+CoreXml.Schematron.SchematronFinding.Role.get -> string?
+CoreXml.Schematron.SchematronFinding.RuleContext.get -> string!
+CoreXml.Schematron.SchematronFinding.RuleId.get -> string?
+CoreXml.Schematron.SchematronFinding.SchematronFinding(CoreXml.Schematron.SchematronFindingKind kind, CoreXml.Schematron.SchematronSeverity severity, string! phase, string? patternId, string? ruleId, string! ruleContext, string? assertionId, string? role, string? flag, string! test, string! location, string! message, System.Collections.Generic.IReadOnlyList<string!>! diagnosticIds, int? byteOffset) -> void
+CoreXml.Schematron.SchematronFinding.Severity.get -> CoreXml.Schematron.SchematronSeverity
+CoreXml.Schematron.SchematronFinding.Test.get -> string!
+override CoreXml.Schematron.SchematronFinding.ToString() -> string!
+CoreXml.Schematron.SchematronFindingKind
+CoreXml.Schematron.SchematronFindingKind.FailedAssert = 0 -> CoreXml.Schematron.SchematronFindingKind
+CoreXml.Schematron.SchematronFindingKind.SuccessfulReport = 1 -> CoreXml.Schematron.SchematronFindingKind
+CoreXml.Schematron.SchematronReport
+CoreXml.Schematron.SchematronReport.AssertionsEvaluated.get -> long
+CoreXml.Schematron.SchematronReport.Findings.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Schematron.SchematronFinding!>!
+CoreXml.Schematron.SchematronReport.IsValid.get -> bool
+CoreXml.Schematron.SchematronReport.Phase.get -> string!
+CoreXml.Schematron.SchematronReport.RulesEvaluated.get -> long
+CoreXml.Schematron.SchematronReport.SchematronReport(string! phase, string? title, System.Collections.Generic.IReadOnlyList<CoreXml.Schematron.SchematronFinding!>! findings, long rulesEvaluated, long assertionsEvaluated, long xpathStepsEvaluated, bool truncated) -> void
+CoreXml.Schematron.SchematronReport.Title.get -> string?
+CoreXml.Schematron.SchematronReport.Truncated.get -> bool
+CoreXml.Schematron.SchematronReport.XPathStepsEvaluated.get -> long
+CoreXml.Schematron.SchematronSchema
+CoreXml.Schematron.SchematronSchema.DefaultPhase.get -> string?
+CoreXml.Schematron.SchematronSchema.PatternCount.get -> int
+CoreXml.Schematron.SchematronSchema.Phases.get -> System.Collections.Generic.IReadOnlyList<string!>!
+CoreXml.Schematron.SchematronSchema.Title.get -> string?
+CoreXml.Schematron.SchematronSchema.Validate(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Schematron.SchematronValidationOptions? options = null) -> CoreXml.Schematron.SchematronReport!
+CoreXml.Schematron.SchematronSchema.Validate(CoreXml.Dom.XmlDocument! document, CoreXml.Schematron.SchematronValidationOptions? options = null) -> CoreXml.Schematron.SchematronReport!
+CoreXml.Schematron.SchematronSchema.Validate(string! xml, CoreXml.Schematron.SchematronValidationOptions? options = null) -> CoreXml.Schematron.SchematronReport!
+static CoreXml.Schematron.SchematronSchema.Compile(System.ReadOnlySpan<byte> utf8Schematron, CoreXml.Schematron.SchematronCompilationOptions? options = null) -> CoreXml.Schematron.SchematronSchema!
+static CoreXml.Schematron.SchematronSchema.Compile(CoreXml.Dom.XmlDocument! schematronDoc, CoreXml.Schematron.SchematronCompilationOptions? options = null) -> CoreXml.Schematron.SchematronSchema!
+static CoreXml.Schematron.SchematronSchema.Compile(string! schematronXml, CoreXml.Schematron.SchematronCompilationOptions? options = null) -> CoreXml.Schematron.SchematronSchema!
+CoreXml.Schematron.SchematronSeverity
+CoreXml.Schematron.SchematronSeverity.Error = 0 -> CoreXml.Schematron.SchematronSeverity
+CoreXml.Schematron.SchematronSeverity.Information = 2 -> CoreXml.Schematron.SchematronSeverity
+CoreXml.Schematron.SchematronSeverity.Warning = 1 -> CoreXml.Schematron.SchematronSeverity
+CoreXml.Schematron.SchematronValidationOptions
+CoreXml.Schematron.SchematronValidationOptions.CancellationToken.get -> System.Threading.CancellationToken
+CoreXml.Schematron.SchematronValidationOptions.CancellationToken.set -> void
+CoreXml.Schematron.SchematronValidationOptions.MaxEvaluatedAssertions.get -> long
+CoreXml.Schematron.SchematronValidationOptions.MaxEvaluatedAssertions.set -> void
+CoreXml.Schematron.SchematronValidationOptions.MaxEvaluatedRules.get -> long
+CoreXml.Schematron.SchematronValidationOptions.MaxEvaluatedRules.set -> void
+CoreXml.Schematron.SchematronValidationOptions.MaxFindings.get -> int
+CoreXml.Schematron.SchematronValidationOptions.MaxFindings.set -> void
+CoreXml.Schematron.SchematronValidationOptions.MaxXPathSteps.get -> long
+CoreXml.Schematron.SchematronValidationOptions.MaxXPathSteps.set -> void
+CoreXml.Schematron.SchematronValidationOptions.Phase.get -> string?
+CoreXml.Schematron.SchematronValidationOptions.Phase.set -> void
+CoreXml.Schematron.SchematronValidationOptions.SchematronValidationOptions() -> void
+CoreXml.Schematron.SchematronValidationOptions.XPathOptions.get -> CoreXml.XPath.XmlXPathOptions!
+CoreXml.Schematron.SchematronValidationOptions.XPathOptions.set -> void

@@ -1,1 +1,93 @@
 #nullable enable
+const CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris.Aes128Cbc = "http://www.w3.org/2001/04/xmlenc#aes128-cbc" -> string!
+const CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris.Aes256Cbc = "http://www.w3.org/2001/04/xmlenc#aes256-cbc" -> string!
+const CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris.Rsa15 = "http://www.w3.org/2001/04/xmlenc#rsa-1_5" -> string!
+const CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris.RsaOaepMgf1p = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p" -> string!
+const CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris.RsaSha1 = "http://www.w3.org/2000/09/xmldsig#rsa-sha1" -> string!
+const CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris.Sha1 = "http://www.w3.org/2000/09/xmldsig#sha1" -> string!
+const CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris.Stage2Aes128Gcm = "http://www.w3.org/2009/xmlenc11#aes128-gcm" -> string!
+const CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris.Stage2EcdsaSha256 = "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256" -> string!
+const CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris.Stage2RsaSha256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" -> string!
+static CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.Aes256Only.get -> CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider!
+static CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.Default.get -> CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider!
+static CoreXml.Cryptography.Legacy.XmlLegacyEncryptionPolicy.EnsureOuterSignatureIfUnauthenticated(string! contentEncryptionAlgorithmUri, bool hasVerifiedOuterSignature, bool requireOuterSignature = true) -> void
+static CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.Default.get -> CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider!
+static CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.Rsa15Only.get -> CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider!
+static CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.RsaOaepMgf1pOnly.get -> CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.CarequalityAes256CbcRsa15Encryption.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.CarequalitySamlInbound.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.CarequalitySamlOutbound.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.CarequalityWsSecurityBasic256.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.CreateLegacyEncryptionProviderSet() -> CoreXml.Cryptography.XmlCryptoProviderSet!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.CreateRsaSha1ProviderSet(int minimumRsaKeySizeBits = 2048) -> CoreXml.Cryptography.XmlCryptoProviderSet!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorDetachedEncryption.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorEcdhP256Encryption.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorEncryption.get -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorMultiReferenceSignature.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSaml2Signature.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignatureC14n11.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorWsSecuritySignature.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.TefcaSamlInbound.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.TefcaSamlOutbound.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.TefcaWsSecurityBasic256Sha256.get -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.WithLegacyAesCbcRsa15(this CoreXml.Cryptography.XmlEncryptionProfile! profile) -> CoreXml.Cryptography.XmlEncryptionProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyProfiles.WithLegacyRsaSha1(this CoreXml.Cryptography.XmlSignatureProfile! profile, int minimumRsaKeySizeBits = 2048) -> CoreXml.Cryptography.XmlSignatureProfile!
+static CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.Default.get -> CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider!
+static CoreXml.Cryptography.Legacy.XmlLegacySha1DigestProvider.Instance.get -> CoreXml.Cryptography.Legacy.XmlLegacySha1DigestProvider!
+static CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider.Instance.get -> CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider!
+static CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider.Instance.get -> CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider!
+CoreXml.Cryptography.Legacy.XmlLegacyAlgorithmUris
+CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider
+CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.Decrypt(System.ReadOnlySpan<byte> ciphertext, System.ReadOnlySpan<byte> key, string! algorithmUri, System.Span<byte> plaintextDestination) -> int
+CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.Encrypt(System.ReadOnlySpan<byte> plaintext, System.ReadOnlySpan<byte> key, string! algorithmUri) -> byte[]!
+CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.GetKeyByteLength(string! algorithmUri) -> int
+CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.IsAuthenticatedEncryption(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacyCbcEncryptionProvider.XmlLegacyCbcEncryptionProvider(System.Collections.Generic.IEnumerable<string!>! allowedAlgorithmUris) -> void
+CoreXml.Cryptography.Legacy.XmlLegacyEncryptionPolicy
+CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider
+CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.Mode.get -> CoreXml.Cryptography.XmlKeyManagementMode
+CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.UnwrapKey(CoreXml.Cryptography.XmlEncryptedKeyWireData! wireData, CoreXml.Cryptography.XmlEncryptedKeyHint hint, CoreXml.Cryptography.IXmlKeyMaterialResolver! keyResolver, System.Span<byte> cekDestination, CoreXml.Cryptography.XmlKeyManagementContext! context) -> string!
+CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.WrapKey(System.ReadOnlySpan<byte> cek, string! algorithmUri, CoreXml.Cryptography.XmlEncryptionRecipient! recipient, CoreXml.Cryptography.XmlKeyManagementContext! context) -> CoreXml.Cryptography.XmlWrappedKeyResult!
+CoreXml.Cryptography.Legacy.XmlLegacyKeyManagementProvider.XmlLegacyKeyManagementProvider(System.Collections.Generic.IEnumerable<string!>! allowedAlgorithmUris) -> void
+CoreXml.Cryptography.Legacy.XmlLegacyProfiles
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.IsSignatureLengthValid(string! algorithmUri, int signatureByteLength, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.Sign(System.ReadOnlySpan<byte> canonicalSignedInfo, string! algorithmUri, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> byte[]!
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.ValidateSigningKey(string! algorithmUri, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> void
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.ValidateVerificationKey(string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> CoreXml.Cryptography.XmlTrustDecision!
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.Verify(System.ReadOnlySpan<byte> canonicalSignedInfo, System.ReadOnlySpan<byte> signatureBytes, string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! signerCertificate, CoreXml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacyRsaSha1SignatureProvider.XmlLegacyRsaSha1SignatureProvider(int minimumRsaKeySizeBits = 2048) -> void
+CoreXml.Cryptography.Legacy.XmlLegacySha1DigestProvider
+CoreXml.Cryptography.Legacy.XmlLegacySha1DigestProvider.CreateIncrementalHash(string! algorithmUri) -> System.Security.Cryptography.IncrementalHash!
+CoreXml.Cryptography.Legacy.XmlLegacySha1DigestProvider.GetDigestByteLength(string! algorithmUri) -> int
+CoreXml.Cryptography.Legacy.XmlLegacySha1DigestProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlLegacySha1DigestProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.Legacy.XmlLegacySha1DigestProvider.TryComputeHash(string! algorithmUri, System.ReadOnlySpan<byte> data, System.Span<byte> destination, out int bytesWritten) -> bool
+CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider
+CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider.Decrypt(System.ReadOnlySpan<byte> ciphertext, System.ReadOnlySpan<byte> key, string! algorithmUri, System.Span<byte> plaintextDestination) -> int
+CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider.Encrypt(System.ReadOnlySpan<byte> plaintext, System.ReadOnlySpan<byte> key, string! algorithmUri) -> byte[]!
+CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider.GetKeyByteLength(string! algorithmUri) -> int
+CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider.IsAuthenticatedEncryption(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.Legacy.XmlStage2Aes128GcmEncryptionProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider
+CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider.IsSignatureLengthValid(string! algorithmUri, int signatureByteLength, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> bool
+CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider.IsSupportedOnCurrentPlatform(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider.Sign(System.ReadOnlySpan<byte> canonicalSignedInfo, string! algorithmUri, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> byte[]!
+CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider.SupportedAlgorithms.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Cryptography.XmlAlgorithmUri>!
+CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider.Supports(string! algorithmUri) -> bool
+CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider.ValidateSigningKey(string! algorithmUri, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> void
+CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider.ValidateVerificationKey(string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, CoreXml.Cryptography.XmlKeyConstraintPolicy! keyConstraints) -> CoreXml.Cryptography.XmlTrustDecision!
+CoreXml.Cryptography.Legacy.XmlStage2ClassicalSignatureProvider.Verify(System.ReadOnlySpan<byte> canonicalSignedInfo, System.ReadOnlySpan<byte> signatureBytes, string! algorithmUri, System.Security.Cryptography.X509Certificates.X509Certificate2! signerCertificate, CoreXml.Cryptography.XmlSignatureMethodParameters? parameters = null) -> bool
