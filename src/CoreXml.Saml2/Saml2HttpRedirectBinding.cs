@@ -571,11 +571,47 @@ public static class Saml2HttpRedirectBinding
             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_BASE64_BYTES");
         try
         {
-            return Convert.FromBase64String(base64);
+            byte[] decoded = Convert.FromBase64String(base64);
+            if (!HasCanonicalBase64Padding(base64.AsSpan()))
+                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_BASE64");
+            return decoded;
         }
         catch (FormatException ex)
         {
             throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_BASE64", ex);
         }
+    }
+
+    internal static bool HasCanonicalBase64Padding(ReadOnlySpan<char> base64)
+    {
+        int nonWsLen = 0;
+        char last1 = '\0';
+        char last2 = '\0';
+        char last3 = '\0';
+        for (int i = 0; i < base64.Length; i++)
+        {
+            char c = base64[i];
+            if (!char.IsWhiteSpace(c))
+            {
+                nonWsLen++;
+                last3 = last2;
+                last2 = last1;
+                last1 = c;
+            }
+        }
+
+        if (nonWsLen == 0)
+            return true;
+        if (nonWsLen < 4 || (nonWsLen & 3) != 0)
+            return false;
+        if (last1 != '=')
+            return true;
+        if (last2 == '=')
+            return last3 is 'A' or 'Q' or 'g' or 'w';
+
+        return last2 is 'A' or 'E' or 'I' or 'M'
+            or 'Q' or 'U' or 'Y' or 'c'
+            or 'g' or 'k' or 'o' or 's'
+            or 'w' or '0' or '4' or '8';
     }
 }

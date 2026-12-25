@@ -1840,7 +1840,8 @@ public static partial class XmlEncryption
 
             byte[] decoded = new byte[expected];
             OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(src, decoded, out int consumed, out int written, isFinalBlock: true);
-            if (status != OperationStatus.Done || consumed != src.Length || written != expected)
+            if (status != OperationStatus.Done || consumed != src.Length || written != expected ||
+                !XmlKeyInfoMatcher.HasCanonicalBase64Padding(src))
             {
                 CryptographicOperations.ZeroMemory(decoded);
                 throw XmlSecurityException.Create(failureKind, failureCode);

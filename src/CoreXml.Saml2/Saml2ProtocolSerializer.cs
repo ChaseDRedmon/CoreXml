@@ -216,8 +216,7 @@ public static class Saml2ProtocolSerializer
 
     internal static XmlDocument ParseStrictDocument(ReadOnlySpan<byte> utf8Xml, Saml2Limits limits)
     {
-        if (utf8Xml.Length >= 3 && utf8Xml[0] == 0xEF && utf8Xml[1] == 0xBB && utf8Xml[2] == 0xBF)
-            utf8Xml = utf8Xml[3..];
+        utf8Xml = Saml2XmlScanner.StripSingleUtf8Bom(utf8Xml);
         try
         {
             return XmlDocument.Parse(utf8Xml, new XmlDocumentOptions

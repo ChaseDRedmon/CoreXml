@@ -946,7 +946,8 @@ public static class EbMs3HeaderSerializer
         {
             StackBuffer128<byte> b64CheckStorage = default;
             Span<byte> b64Check = b64CheckStorage.AsSpan();
-            return Convert.TryFromBase64String(digestValue, b64Check, out _);
+            return Convert.TryFromBase64String(digestValue, b64Check, out _) &&
+                As4ReceiptSignatureHelper.HasCanonicalBase64Padding(digestValue.AsSpan());
         }
 
         private EbMs3Error ParseError(Dictionary<string, string> attrs)

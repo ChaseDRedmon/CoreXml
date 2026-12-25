@@ -7,6 +7,20 @@ namespace CoreXml.CoreWCF.Security;
 
 public static partial class SoapAttachmentProcessor
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    private static string DecodeStrictUtf8Header(ReadOnlySpan<byte> utf8)
+    {
+        try
+        {
+            return StrictUtf8.GetString(utf8);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+        }
+    }
+
     private static async ValueTask<(StagedAttachment Encrypted, byte[] EncryptedDataUtf8)> EncryptStagedAttachmentAsync(
         StagedAttachment plain,
         SoapAttachmentSecurityProfile profile,
@@ -188,8 +202,11 @@ public static partial class SoapAttachmentProcessor
                         int colon = line.IndexOf((byte)':');
                         if (colon <= 0)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
-                        string hName = Encoding.UTF8.GetString(XmlWhitespace.Trim(line[..colon]));
-                        string hVal = Encoding.UTF8.GetString(XmlWhitespace.Trim(line[(colon + 1)..]));
+                        ReadOnlySpan<byte> nameSpan = XmlWhitespace.Trim(line[..colon]);
+                        if (nameSpan.IsEmpty)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                        string hName = DecodeStrictUtf8Header(nameSpan);
+                        string hVal = DecodeStrictUtf8Header(XmlWhitespace.Trim(line[(colon + 1)..]));
                         restoredHeaders[hName] = hVal;
                     }
                     contentOffset = splitIdx + 4;
