@@ -155,21 +155,110 @@ public sealed partial class XmlSerializerGenerator
         return null;
     }
 
+    private enum FastCollectionKind
+    {
+        None = 0,
+        Array = 1,
+        ExactList = 2,
+        ListInterface = 3,
+        ObjectModelCollection = 4,
+        HashSet = 5,
+        ImmutableArray = 6,
+    }
+
+    private static bool TryClassifyFastCollection(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol type,
+        out FastCollectionKind kind,
+        out ITypeSymbol itemType)
+    {
+        var unwrapped = UnwrapNullable(coreAssembly, type);
+        if (unwrapped is IArrayTypeSymbol array)
+        {
+            if (array.IsSZArray && !IsByteArray(array))
+            {
+                kind = FastCollectionKind.Array;
+                itemType = array.ElementType;
+                return true;
+            }
+            kind = FastCollectionKind.None;
+            itemType = null!;
+            return false;
+        }
+        if (unwrapped is INamedTypeSymbol named && TryClassifyNamedCollectionType(module, named, out kind))
+        {
+            itemType = named.TypeArguments[0];
+            return true;
+        }
+        kind = FastCollectionKind.None;
+        itemType = null!;
+        return false;
+    }
+
+    private static bool TryClassifyNamedCollectionType(IModuleSymbol module, INamedTypeSymbol named, out FastCollectionKind kind)
+    {
+        if (!named.IsGenericType || named.TypeArguments.Length != 1)
+        {
+            kind = FastCollectionKind.None;
+            return false;
+        }
+        var orig = named.OriginalDefinition;
+        var modCache = ModuleTypeCache.Get(module);
+        if (modCache.IsFrameworkType(orig, "System.Collections.Generic.List`1"))
+        {
+            kind = FastCollectionKind.ExactList;
+            return true;
+        }
+        if (modCache.IsFrameworkType(orig, "System.Collections.Generic.IList`1")
+            || modCache.IsFrameworkType(orig, "System.Collections.Generic.IReadOnlyList`1")
+            || modCache.IsFrameworkType(orig, "System.Collections.Generic.ICollection`1")
+            || modCache.IsFrameworkType(orig, "System.Collections.Generic.IEnumerable`1")
+            || modCache.IsFrameworkType(orig, "System.Collections.Generic.IReadOnlyCollection`1"))
+        {
+            kind = FastCollectionKind.ListInterface;
+            return true;
+        }
+        if (modCache.IsFrameworkType(orig, "System.Collections.ObjectModel.Collection`1"))
+        {
+            kind = FastCollectionKind.ObjectModelCollection;
+            return true;
+        }
+        if (modCache.IsFrameworkType(orig, "System.Collections.Generic.HashSet`1")
+            || modCache.IsFrameworkType(orig, "System.Collections.Generic.ISet`1")
+            || modCache.IsFrameworkType(orig, "System.Collections.Generic.IReadOnlySet`1"))
+        {
+            kind = FastCollectionKind.HashSet;
+            return true;
+        }
+        if (modCache.IsFrameworkType(orig, "System.Collections.Immutable.ImmutableArray`1"))
+        {
+            kind = FastCollectionKind.ImmutableArray;
+            return true;
+        }
+        kind = FastCollectionKind.None;
+        return false;
+    }
+
+    private static bool CanUseImmutableCollectionsMarshal(IModuleSymbol module) =>
+        ModuleTypeCache.Get(module).GetUniqueFrameworkType("System.Runtime.InteropServices.ImmutableCollectionsMarshal") is not null &&
+        module.ContainingAssembly.GetTypeByMetadataName("System.Runtime.InteropServices.ImmutableCollectionsMarshal") is null;
+
     private static string? IsReadSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
+        if (TryClassifyFastCollection(coreAssembly, module, type, out _, out var itemType))
+            return IsReadSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, itemType, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
         type = UnwrapNullable(coreAssembly, type);
         if (type is IArrayTypeSymbol array)
         {
             if (IsByteArray(array))
                 return fastBase64 ? null : "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
-            return IsReadSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, array.ElementType, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
+            return "array type '" + type.ToDisplayString() + "' is not a supported one-dimensional SZ array";
         }
         if (type is INamedTypeSymbol named)
         {
             if (IsReadSupportedScalarOrEnum(coreAssembly, named)) return null;
-            if (IsSupportedCollectionType(module, named))
-                return IsReadSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, named.TypeArguments[0], fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
             if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
@@ -198,23 +287,14 @@ public sealed partial class XmlSerializerGenerator
     private static string FastMethodName(INamedTypeSymbol model) =>
         ModelSymbolCache.Get(model).FastMethodName;
 
-    /// <summary>Supported collection container types (single-generic list/interface types); arrays are handled by callers.</summary>
-    private static bool IsSupportedCollectionType(IModuleSymbol module, INamedTypeSymbol named)
-    {
-        if (!named.IsGenericType || named.TypeArguments.Length != 1) return false;
-        return IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.List`1")
-            || IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IList`1")
-            || IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IReadOnlyList`1")
-            || IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.ICollection`1")
-            || IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IEnumerable`1");
-    }
-
-    /// <summary>Collection element types: non-nullable scalars or registered models (null elements cannot be represented in a non-nullable element type).</summary>
+    /// <summary>Collection element types: scalars (including Nullable&lt;T&gt; and byte[]), fast enums (including Nullable&lt;TEnum&gt;), or registered models.</summary>
     private static string? IsReadSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
-        if (!SymbolEqualityComparer.Default.Equals(UnwrapNullable(coreAssembly, itemType), itemType)) return "collection item type is nullable; use a non-nullable element type";
-        if (itemType is INamedTypeSymbol named)
+        var unwrapped = UnwrapNullable(coreAssembly, itemType);
+        if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
+            return fastBase64 ? null : "byte[] collection item is not supported without TryReadBase64";
+        if (unwrapped is INamedTypeSymbol named)
         {
             if (IsReadSupportedScalarOrEnum(coreAssembly, named)) return null;
             if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
@@ -234,8 +314,10 @@ public sealed partial class XmlSerializerGenerator
     private static string? IsWriteSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool extendedWriteScalars, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
-        if (!SymbolEqualityComparer.Default.Equals(UnwrapNullable(coreAssembly, itemType), itemType)) return "collection item type is nullable; use a non-nullable element type";
-        if (itemType is INamedTypeSymbol named)
+        var unwrapped = UnwrapNullable(coreAssembly, itemType);
+        if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
+            return fastBase64 ? null : "byte[] collection item is not supported without WriteBase64";
+        if (unwrapped is INamedTypeSymbol named)
         {
             if (IsWriteSupportedScalarOrEnum(coreAssembly, named, extendedWriteScalars)) return null;
             if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
@@ -529,13 +611,8 @@ public sealed partial class XmlSerializerGenerator
 
     private static INamedTypeSymbol? TryGetCollectionItemModel(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol unwrappedType, HashSet<INamedTypeSymbol> readSet)
     {
-        ITypeSymbol? itemType = unwrappedType switch
-        {
-            IArrayTypeSymbol arr => arr.ElementType,
-            INamedTypeSymbol listed when IsSupportedCollectionType(module, listed) => listed.TypeArguments[0],
-            _ => null
-        };
-        if (itemType is null) return null;
+        if (!TryClassifyFastCollection(coreAssembly, module, unwrappedType, out _, out var itemType))
+            return null;
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
         return itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && readSet.Contains(nn) ? nn : null;
     }
@@ -543,14 +620,8 @@ public sealed partial class XmlSerializerGenerator
     private static bool UsesPendingBuffer(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol propType, HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer)
     {
         if (!canPendingBuffer) return false;
-        var t = UnwrapNullable(coreAssembly, propType);
-        ITypeSymbol? itemType = t switch
-        {
-            IArrayTypeSymbol arr => arr.ElementType,
-            INamedTypeSymbol listed when IsSupportedCollectionType(module, listed) => listed.TypeArguments[0],
-            _ => null
-        };
-        if (itemType is null) return false;
+        if (!TryClassifyFastCollection(coreAssembly, module, propType, out _, out var itemType))
+            return false;
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
         return itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && structModels.Contains(nn);
     }
@@ -734,8 +805,8 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) continue;
                     var t = UnwrapNullable(coreAssembly, p.Type);
-                    if (t is IArrayTypeSymbol array) t = array.ElementType;
-                    else if (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)) t = listed.TypeArguments[0];
+                    if (TryClassifyFastCollection(coreAssembly, module, p.Type, out _, out var itemType))
+                        t = UnwrapNullable(coreAssembly, itemType);
                     if (t is INamedTypeSymbol named && modelSet.Contains(named) && set.Add(named))
                         changed = true;
                 }
@@ -832,11 +903,12 @@ public sealed partial class XmlSerializerGenerator
             {
                 var pType = props[i].Type;
                 bool isBufField = UsesPendingBuffer(coreAssembly, module, pType, structModels, canPendingBuffer);
+                bool isFastCollection = TryClassifyFastCollection(coreAssembly, module, pType, out _, out _);
                 var unwrapped = UnwrapNullable(coreAssembly, pType);
                 bool isNestedStruct = unwrapped is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && structModels.Contains(nm);
                 b.Append("    public ").Append(PendingType(coreAssembly, module, pType, readModels, structModels, canPendingBuffer)).Append(" B").Append(i);
                 if (!isStruct && !isBufField && !isNestedStruct)
-                    b.Append(" = ").Append(pType.IsReferenceType ? "null!" : "default");
+                    b.Append(" = ").Append((pType.IsReferenceType || isFastCollection) ? "null!" : "default");
                 b.Append(';');
                 b.AppendLine();
                 b.Append("    public bool B").Append(i).Append("Seen;");
@@ -903,28 +975,16 @@ public sealed partial class XmlSerializerGenerator
     private static string PendingType(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer)
     {
+        if (TryClassifyFastCollection(coreAssembly, module, type, out _, out var itemType))
+        {
+            var itemNamed = UnwrapNullable(coreAssembly, itemType);
+            if (canPendingBuffer && itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && structModels.Contains(nm))
+                return "global::CoreXml.Internal.PendingBuffer<Pending" + FastMethodName(nm) + ">";
+            return "System.Collections.Generic.List<" + PendingType(coreAssembly, module, itemType, readModels, structModels, canPendingBuffer) + ">";
+        }
         var t = UnwrapNullable(coreAssembly, type);
-        if (t is INamedTypeSymbol named)
-        {
-            if (IsReadSupportedScalarOrEnum(coreAssembly, named)) return type.ToDisplayString(NullableFullyQualifiedFormat);
-            if (named.TypeKind == TypeKind.Class && readModels.Contains(named)) return "Pending" + FastMethodName(named);
-        }
-        if (IsByteArray(t))
-            return type.ToDisplayString(NullableFullyQualifiedFormat);
-        if (t is IArrayTypeSymbol array)
-        {
-            var itemNamed = UnwrapNullable(coreAssembly, array.ElementType);
-            if (canPendingBuffer && itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && structModels.Contains(nm))
-                return "global::CoreXml.Internal.PendingBuffer<Pending" + FastMethodName(nm) + ">";
-            return "System.Collections.Generic.List<" + PendingType(coreAssembly, module, array.ElementType, readModels, structModels, canPendingBuffer) + ">";
-        }
-        if (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed))
-        {
-            var itemNamed = UnwrapNullable(coreAssembly, listed.TypeArguments[0]);
-            if (canPendingBuffer && itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && structModels.Contains(nm))
-                return "global::CoreXml.Internal.PendingBuffer<Pending" + FastMethodName(nm) + ">";
-            return "System.Collections.Generic.List<" + PendingType(coreAssembly, module, listed.TypeArguments[0], readModels, structModels, canPendingBuffer) + ">";
-        }
+        if (t is INamedTypeSymbol named && !IsReadSupportedScalarOrEnum(coreAssembly, named) && named.TypeKind == TypeKind.Class && readModels.Contains(named))
+            return "Pending" + FastMethodName(named);
         return type.ToDisplayString(NullableFullyQualifiedFormat);
     }
 
@@ -1401,7 +1461,7 @@ public sealed partial class XmlSerializerGenerator
             }
             b.AppendLine();
         }
-        else if (t is IArrayTypeSymbol || (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)))
+        else if (TryClassifyFastCollection(coreAssembly, module, p.Type, out _, out _))
         {
             EmitMaterializeCollection(b, coreAssembly, module, model, modelIndex, plan, metaProps, p, readModels, structModels, canPendingBuffer, i);
         }
@@ -1411,11 +1471,12 @@ public sealed partial class XmlSerializerGenerator
         FastReadConstructionPlan plan, IPropertySymbol[] metaProps, IPropertySymbol p,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer, int i)
     {
-        var t = UnwrapNullable(coreAssembly, p.Type);
-        var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
-        var isList = t is INamedTypeSymbol listed && listed.IsGenericType;
+        TryClassifyFastCollection(coreAssembly, module, p.Type, out var colKind, out var itemType);
+        var itemDisplay = itemType.ToDisplayString(NullableFullyQualifiedFormat);
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
         var isNestedPending = itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && readModels.Contains(nn);
+        bool isNullableVal = IsNullableValueType(p.Type);
+        string nullAssignExpr = isNullableVal ? "null" : "null!";
         if (isNestedPending)
         {
             bool isStructItem = structModels.Contains((INamedTypeSymbol)itemNamed);
@@ -1427,35 +1488,39 @@ public sealed partial class XmlSerializerGenerator
                 bool hasNullFlag = MemberNullable(p, p.Type, output: false) && !IsUnwrappedElement(coreAssembly, p);
                 if (hasNullFlag)
                 {
-                    b.Append("        if (p.B").Append(i).Append("Null) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "null!"));
+                    b.Append("        if (p.B").Append(i).Append("Null) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, nullAssignExpr));
                     b.AppendLine();
                     b.Append("        else {");
                     b.AppendLine();
                 }
                 b.Append("            var __span = p.B").Append(i).Append(".Span;");
                 b.AppendLine();
-                if (isList)
+                if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
                 {
-                    b.Append("            var __items = new System.Collections.Generic.List<").Append(itemType.ToDisplayString(NullableFullyQualifiedFormat)).Append(">(__span.Length);");
+                    string emptyExpr = colKind == FastCollectionKind.ImmutableArray
+                        ? "global::System.Collections.Immutable.ImmutableArray<" + itemDisplay + ">.Empty"
+                        : "global::System.Array.Empty<" + itemDisplay + ">()";
+                    string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
+                    b.Append("            if (__span.Length == 0) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, emptyExpr));
                     b.AppendLine();
-                    b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __span[__j]));");
+                    b.Append("            else {");
                     b.AppendLine();
-                    b.Append("            ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "__items"));
+                    b.Append("                var __arr = new ").Append(itemDisplay).Append("[__span.Length];");
+                    b.AppendLine();
+                    b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __span[__j]);");
+                    b.AppendLine();
+                    b.Append("                ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, arrExpr));
+                    b.AppendLine();
+                    b.Append("            }");
                     b.AppendLine();
                 }
                 else
                 {
-                    b.Append("            if (__span.Length == 0) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "global::System.Array.Empty<" + itemType.ToDisplayString(NullableFullyQualifiedFormat) + ">()"));
+                    b.Append("            var __items = new System.Collections.Generic.List<").Append(itemDisplay).Append(">(__span.Length);");
                     b.AppendLine();
-                    b.Append("            else {");
+                    b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __span[__j]));");
                     b.AppendLine();
-                    b.Append("                var __arr = new ").Append(itemType.ToDisplayString(NullableFullyQualifiedFormat)).Append("[__span.Length];");
-                    b.AppendLine();
-                    b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __span[__j]);");
-                    b.AppendLine();
-                    b.Append("                ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "__arr"));
-                    b.AppendLine();
-                    b.Append("            }");
+                    b.Append("            ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, FormatCoreMaterializeCollectionExpr("__items", colKind)));
                     b.AppendLine();
                 }
                 if (hasNullFlag)
@@ -1468,31 +1533,48 @@ public sealed partial class XmlSerializerGenerator
             {
                 b.Append("        if (p.B").Append(i).Append(" is not null) {");
                 b.AppendLine();
-                if (isList)
+                if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
                 {
-                    b.Append("            var __items = new System.Collections.Generic.List<").Append(itemType.ToDisplayString(NullableFullyQualifiedFormat)).Append(">(p.B").Append(i).Append(".Count);");
+                    string emptyExpr = colKind == FastCollectionKind.ImmutableArray
+                        ? "global::System.Collections.Immutable.ImmutableArray<" + itemDisplay + ">.Empty"
+                        : "global::System.Array.Empty<" + itemDisplay + ">()";
+                    string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
+                    b.Append("            if (p.B").Append(i).Append(".Count == 0) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, emptyExpr));
+                    b.AppendLine();
+                    b.Append("            else {");
+                    b.AppendLine();
+                    b.Append("                var __arr = new ").Append(itemDisplay).Append("[p.B").Append(i).Append(".Count];");
+                    b.AppendLine();
+                    if (isStructItem)
+                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __it); }");
+                    else
+                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(p.B").Append(i).Append("[__j]);");
+                    b.AppendLine();
+                    b.Append("                ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, arrExpr));
+                    b.AppendLine();
+                    b.Append("            }");
+                    b.AppendLine();
+                }
+                else
+                {
+                    b.Append("            var __items = new System.Collections.Generic.List<").Append(itemDisplay).Append(">(p.B").Append(i).Append(".Count);");
                     b.AppendLine();
                     if (isStructItem)
                         b.Append("            for (int __j = 0; __j < p.B").Append(i).Append(".Count; __j++) { var __it = p.B").Append(i).Append("[__j]; __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __it)); }");
                     else
                         b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(__it));");
                     b.AppendLine();
-                    b.Append("            ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "__items"));
+                    b.Append("            ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, FormatCoreMaterializeCollectionExpr("__items", colKind)));
                     b.AppendLine();
+                }
+                if (colKind == FastCollectionKind.ImmutableArray && !isNullableVal)
+                {
+                    b.Append("        }");
                 }
                 else
                 {
-                    b.Append("            var __arr = new ").Append(itemType.ToDisplayString(NullableFullyQualifiedFormat)).Append("[p.B").Append(i).Append(".Count];");
-                    b.AppendLine();
-                    if (isStructItem)
-                        b.Append("            for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __it); }");
-                    else
-                        b.Append("            for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(p.B").Append(i).Append("[__j]);");
-                    b.AppendLine();
-                    b.Append("            ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "__arr"));
-                    b.AppendLine();
+                    b.Append("        } else ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, nullAssignExpr));
                 }
-                b.Append("        } else ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "null!"));
                 b.AppendLine();
             }
             b.Append("    }");
@@ -1500,10 +1582,30 @@ public sealed partial class XmlSerializerGenerator
         }
         else
         {
-            if (isList)
-                b.Append("    if (p.B").Append(i).Append("Seen) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"p.B{i}!")));
+            string bVar = string.Create(CultureInfo.InvariantCulture, $"p.B{i}");
+            if (colKind is FastCollectionKind.ExactList or FastCollectionKind.ListInterface)
+            {
+                b.Append("    if (").Append(bVar).Append("Seen) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, bVar + "!"));
+            }
+            else if (colKind == FastCollectionKind.ImmutableArray)
+            {
+                if (isNullableVal)
+                {
+                    b.Append("    if (").Append(bVar).Append("Seen) { if (").Append(bVar).Append(" is null) ")
+                        .Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "null"))
+                        .Append(" else ")
+                        .Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "__ToImmutableArray(" + bVar + ")"))
+                        .Append(" }");
+                }
+                else
+                {
+                    b.Append("    if (").Append(bVar).Append("Seen) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, "__ToImmutableArray(" + bVar + "!)"));
+                }
+            }
             else
-                b.Append("    if (p.B").Append(i).Append("Seen) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"p.B{i} is null ? null! : p.B{i}.ToArray()")));
+            {
+                b.Append("    if (").Append(bVar).Append("Seen) ").Append(FormatFastMaterializeAssign(model, p, modelIndex, plan, metaProps, bVar + " is null ? null! : " + FormatCoreMaterializeCollectionExpr(bVar, colKind)));
+            }
             b.AppendLine();
         }
     }
@@ -1581,7 +1683,7 @@ public sealed partial class XmlSerializerGenerator
         }
         bool covNested = !branchAttrSelfClosing && covObj is not null && covObj.TypeKind == TypeKind.Class && readModels.Contains(covObj)
             && GetTextMember(coreAssembly, covObj) is null && !HasEffectiveRequiredMember(coreAssembly, module, covObj, contextPreserveInitOnly);
-        bool covColl = !covNested && !branchAttrSelfClosing && !IsByteArray(t) && (t is IArrayTypeSymbol || (t is INamedTypeSymbol covListed && IsSupportedCollectionType(module, covListed)));
+        bool covColl = !covNested && !branchAttrSelfClosing && TryClassifyFastCollection(coreAssembly, module, p.Type, out _, out _);
         if (covNested || covColl)
         {
             b.Append("        if (!r.HasAttributes && r.IsSelfClosing) {");
@@ -1697,7 +1799,7 @@ public sealed partial class XmlSerializerGenerator
                 b.AppendLine();
             }
         }
-        else if (t is IArrayTypeSymbol || (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)))
+        else if (TryClassifyFastCollection(coreAssembly, module, p.Type, out _, out _))
         {
             EmitReadCollection(b, coreAssembly, module, p, readModels, structModels, nsModels, model, bufferVar, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, contextPreserveInitOnly, failStmt);
         }
@@ -1711,12 +1813,12 @@ public sealed partial class XmlSerializerGenerator
         b.AppendLine();
     }
 
-    private static string CollectionItemDisplay(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol t, List<INamedTypeSymbol> readModels)
+    private static string CollectionItemDisplay(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol propType, List<INamedTypeSymbol> readModels)
     {
-        var itemType = t is IArrayTypeSymbol array ? (ITypeSymbol)array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+        TryClassifyFastCollection(coreAssembly, module, propType, out _, out var itemType);
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
         return itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && readModels.Contains(nm)
-            ? "Pending" + FastMethodName((INamedTypeSymbol)itemNamed)
+            ? "Pending" + FastMethodName(nm)
             : itemType.ToDisplayString(NullableFullyQualifiedFormat);
     }
 
@@ -1724,13 +1826,15 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model,
         string bufferVar, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool contextPreserveInitOnly, string failStmt)
     {
-        var t = UnwrapNullable(coreAssembly, p.Type);
-        var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+        TryClassifyFastCollection(coreAssembly, module, p.Type, out _, out var itemType);
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        bool isNullableVal = IsNullableValueType(itemType);
+        bool itemCanBeNull = isNullableVal || itemType.IsReferenceType;
+        bool itemIsScalarOrEnum = (itemNamed is INamedTypeSymbol ns && IsReadSupportedScalarOrEnum(coreAssembly, ns)) || IsByteArray(itemNamed);
         bool isBuf = UsesPendingBuffer(coreAssembly, module, p.Type, structModels, canPendingBuffer);
         if (!isBuf)
         {
-            var itemDisplay = CollectionItemDisplay(coreAssembly, module, t, readModels);
+            var itemDisplay = CollectionItemDisplay(coreAssembly, module, p.Type, readModels);
             b.Append("var __list = new System.Collections.Generic.List<").Append(itemDisplay).Append(">();");
             b.AppendLine();
             b.Append(bufferVar).Append(" = __list;");
@@ -1753,16 +1857,18 @@ public sealed partial class XmlSerializerGenerator
             ? " || " + itNsVar + " != null"
             : " || !string.Equals(" + itNsVar + ", " + Literal(itemNs) + ", global::System.StringComparison.Ordinal)";
         var itemCache = CoreAssemblyCache.Get(coreAssembly);
-        bool itemIsRefExtScalar = itemNamed is INamedTypeSymbol refExt && (itemCache.IsUriType(refExt) || itemCache.IsVersionType(refExt));
         string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed);
-        if (itemIsRefExtScalar)
+        if (itemIsScalarOrEnum)
         {
             b.Append("    if (!").Append(TagEqualsExpr(itTagVar, itemName, supportsUtf8Literals)).Append(itPrefixGuard).Append(itemNsCheck).Append(") ").Append(failStmt);
             b.AppendLine();
-            b.Append("    if (r.IsNilElement()) { ");
-            b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-            b.Append(" __list.Add(null!); continue; }");
-            b.AppendLine();
+            if (itemCanBeNull)
+            {
+                b.Append("    if (r.IsNilElement()) { ");
+                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+                b.Append(" __list.Add(").Append(isNullableVal ? "null" : "null!").Append("); continue; }");
+                b.AppendLine();
+            }
             if (itemEmptyExpr is not null)
             {
                 b.Append("    if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
@@ -1773,12 +1879,6 @@ public sealed partial class XmlSerializerGenerator
             {
                 b.Append("    if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
             }
-        }
-        else if (itemEmptyExpr is not null)
-        {
-            b.Append("    if (!").Append(TagEqualsExpr(itTagVar, itemName, supportsUtf8Literals)).Append(" || r.HasAttributes").Append(itPrefixGuard).Append(itemNsCheck).Append(") ").Append(failStmt);
-            b.AppendLine();
-            b.Append("    if (r.IsSelfClosing) { __list.Add(").Append(itemEmptyExpr).Append("); continue; }");
         }
         else if (itemNamed is INamedTypeSymbol attrItem && attrItem.TypeKind == TypeKind.Class && readModels.Contains(attrItem)
             && HasAttributeProperties(coreAssembly, attrItem) && GetTextMember(coreAssembly, attrItem) is null)
@@ -1811,7 +1911,14 @@ public sealed partial class XmlSerializerGenerator
             }
         }
         b.AppendLine();
-        if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalarOrEnum(coreAssembly, n))
+        if (IsByteArray(itemNamed))
+        {
+            b.Append("    if (!r.TryReadBase64(out var __isv)) ").Append(failStmt);
+            b.AppendLine();
+            b.Append("    __list.Add(__isv);");
+            b.AppendLine();
+        }
+        else if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalarOrEnum(coreAssembly, n))
         {
             if (n.TypeKind == TypeKind.Enum)
             {
@@ -1886,47 +1993,31 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
         string bufferVar, string ordPush, bool canConsumeNilBody, bool canFastScalars, bool isBuf, bool contextPreserveInitOnly, string failStmt)
     {
-        var t = UnwrapNullable(coreAssembly, p.Type);
-        var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+        TryClassifyFastCollection(coreAssembly, module, p.Type, out _, out var itemType);
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        bool isNullableVal = IsNullableValueType(itemType);
+        bool itemCanBeNull = isNullableVal || itemType.IsReferenceType;
+        bool itemIsScalarOrEnum = (itemNamed is INamedTypeSymbol ns && IsReadSupportedScalarOrEnum(coreAssembly, ns)) || IsByteArray(itemNamed);
 
         b.Append("        if (!").Append(bufferVar).Append("Seen) { ");
         b.Append(ordPush).Append(' ').Append(bufferVar).Append("Seen = true; }");
         b.AppendLine();
         if (!isBuf)
         {
-            var itemDisplay = CollectionItemDisplay(coreAssembly, module, t, readModels);
+            var itemDisplay = CollectionItemDisplay(coreAssembly, module, p.Type, readModels);
             b.Append("        var __ulist = ").Append(bufferVar).Append(" ??= new System.Collections.Generic.List<").Append(itemDisplay).Append(">();");
             b.AppendLine();
         }
 
-        if (itemNamed is INamedTypeSymbol si && si.SpecialType == SpecialType.System_String)
-        {
-            b.Append("        if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("        if (r.IsSelfClosing) { __ulist.Add(string.Empty); continue; }");
-            b.AppendLine();
-            b.Append("        var __uTxt = r.ReadText();");
-            b.AppendLine();
-            b.Append("        if (r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("        __ulist.Add(__uTxt);");
-            b.AppendLine();
-            b.Append("        continue;");
-            b.AppendLine();
-            return;
-        }
-
-        if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalarOrEnum(coreAssembly, n))
+        if (itemIsScalarOrEnum)
         {
             var itemCache = CoreAssemblyCache.Get(coreAssembly);
-            bool itemIsRefExtScalar = itemCache.IsUriType(n) || itemCache.IsVersionType(n);
-            string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, n);
-            if (itemIsRefExtScalar)
+            string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed);
+            if (itemCanBeNull)
             {
                 b.Append("        if (r.IsNilElement()) { ");
                 b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                b.Append(" __ulist.Add(null!); continue; }");
+                b.Append(" __ulist.Add(").Append(isNullableVal ? "null" : "null!").Append("); continue; }");
                 b.AppendLine();
             }
             if (itemEmptyExpr is not null)
@@ -1941,38 +2032,47 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("        if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
                 b.AppendLine();
             }
-            if (n.TypeKind == TypeKind.Enum)
+            if (IsByteArray(itemNamed))
             {
-                b.Append("        var __uTxt = r.ReadText();");
-                b.AppendLine();
-                b.Append("        if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(n)).Append("(__uTxt, out var __uev)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("        __ulist.Add(__uev);");
-            }
-            else if (itemCache.IsUriType(n))
-            {
-                b.Append("        var __uTxt = r.ReadText();");
-                b.AppendLine();
-                b.Append("        if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__uTxt, out var __usv)) ").Append(failStmt);
+                b.Append("        if (!r.TryReadBase64(out var __usv)) ").Append(failStmt);
                 b.AppendLine();
                 b.Append("        __ulist.Add(__usv);");
             }
-            else
+            else if (itemNamed is INamedTypeSymbol n)
             {
-                string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
-                if (fastRead is not null)
+                if (n.TypeKind == TypeKind.Enum)
                 {
-                    b.Append("        if (!r.").Append(fastRead).Append("(out var __usv)) ").Append(failStmt);
+                    b.Append("        var __uTxt = r.ReadText();");
+                    b.AppendLine();
+                    b.Append("        if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(n)).Append("(__uTxt, out var __uev)) ").Append(failStmt);
+                    b.AppendLine();
+                    b.Append("        __ulist.Add(__uev);");
+                }
+                else if (itemCache.IsUriType(n))
+                {
+                    b.Append("        var __uTxt = r.ReadText();");
+                    b.AppendLine();
+                    b.Append("        if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__uTxt, out var __usv)) ").Append(failStmt);
                     b.AppendLine();
                     b.Append("        __ulist.Add(__usv);");
                 }
                 else
                 {
-                    b.Append("        var __uTxt = r.ReadText();");
-                    b.AppendLine();
-                    b.Append("        if (r.StructuralError) ").Append(failStmt);
-                    b.AppendLine();
-                    b.Append("        __ulist.Add(").Append(EmitScalarParse(coreAssembly, itemType, "__uTxt")).Append(");");
+                    string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
+                    if (fastRead is not null)
+                    {
+                        b.Append("        if (!r.").Append(fastRead).Append("(out var __usv)) ").Append(failStmt);
+                        b.AppendLine();
+                        b.Append("        __ulist.Add(__usv);");
+                    }
+                    else
+                    {
+                        b.Append("        var __uTxt = r.ReadText();");
+                        b.AppendLine();
+                        b.Append("        if (r.StructuralError) ").Append(failStmt);
+                        b.AppendLine();
+                        b.Append("        __ulist.Add(").Append(EmitScalarParse(coreAssembly, itemType, "__uTxt")).Append(");");
+                    }
                 }
             }
             b.AppendLine();

@@ -773,10 +773,8 @@ public sealed partial class XmlSerializerGenerator
         void TryAdd(ITypeSymbol type)
         {
             var t = UnwrapNullable(coreAssembly, type);
-            if (t is IArrayTypeSymbol arr && !IsByteArray(arr))
-                t = UnwrapNullable(coreAssembly, arr.ElementType);
-            else if (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed))
-                t = UnwrapNullable(coreAssembly, listed.TypeArguments[0]);
+            if (TryClassifyFastCollection(coreAssembly, module, type, out _, out var itemType))
+                t = UnwrapNullable(coreAssembly, itemType);
 
             if (t is INamedTypeSymbol named && named.TypeKind == TypeKind.Enum && seen.Add(named) &&
                 TryAnalyzeFastEnum(coreAssembly, named, out var plan) && plan is not null)

@@ -27,6 +27,7 @@ public sealed partial class XmlSerializerGenerator
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         List<INamedTypeSymbol> writeModels,
+        HashSet<INamedTypeSymbol> modelsWithNonNullableImmutableArray,
         string editionCheck,
         string writeInteropCheck,
         bool contextPreserveInitOnly)
@@ -47,9 +48,9 @@ public sealed partial class XmlSerializerGenerator
             w.WriteIndented("if (")
                 .Append(editionCheck).Append(writeInteropCheck)
                 .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "writer.XopResolver is not null || " : "")
-                .AppendLine("Options.WriteIndented || Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
-            w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.Never;");
-            w.WriteLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
+                .AppendLine("Options.WriteIndented || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
+            w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");
+            w.WriteLine("bool __ignoreDefault = (int)Options.DefaultIgnoreCondition == 2;");
 
             foreach (var m in writeModels)
             {
@@ -58,6 +59,8 @@ public sealed partial class XmlSerializerGenerator
                 var rootNs = GetRootNamespace(coreAssembly, m);
                 using (w.If($"type == typeof({full})"))
                 {
+                    if (modelsWithNonNullableImmutableArray.Contains(m))
+                        w.WriteLine("if (__ignoreDefault) return false;");
                     w.WriteLine($"var __v = value as {full};");
                     w.WriteLine($"if (__v is null || ((global::System.Object)__v).GetType() != typeof({full})) return false;");
                     w.WriteCall("writer.WriteStartElement", SourceWriter.Literal(rootName), SourceWriter.Literal(rootNs));
@@ -317,22 +320,8 @@ public sealed partial class XmlSerializerGenerator
             return;
         }
 
-        // Collection (SZArray or List<T> / IList<T> / ICollection<T> / IEnumerable<T>)
-        ITypeSymbol? itemType = null;
-        bool isArray = false;
-        bool isList = false;
-        if (unwrapped is IArrayTypeSymbol colArr)
-        {
-            itemType = colArr.ElementType;
-            isArray = true;
-        }
-        else if (unwrapped is INamedTypeSymbol colNamed && IsSupportedCollectionType(module, colNamed))
-        {
-            itemType = colNamed.TypeArguments[0];
-            isList = string.Equals(colNamed.OriginalDefinition.ToDisplayString(), "System.Collections.Generic.List<T>", StringComparison.Ordinal);
-        }
-
-        if (itemType is null) return;
+        // Collection (SZArray, List<T>, interfaces, Collection<T>, HashSet/ISet/IReadOnlySet, ImmutableArray<T>/ImmutableArray<T>?)
+        if (!TryClassifyFastCollection(coreAssembly, module, type, out var colKind, out var itemType)) return;
 
         string itemName;
         string itemNs;
@@ -348,18 +337,36 @@ public sealed partial class XmlSerializerGenerator
             itemNs = Literal(customItemNs ?? string.Empty);
         }
 
+        if (colKind == FastCollectionKind.ImmutableArray && !nullableVal)
+        {
+            b.Append("{ var __c").Append(suffix).Append(" = ").Append(propExpr).AppendLine(";");
+            b.Append("if (__c").Append(suffix).AppendLine(".IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+            if (!isUnwrapped)
+                b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
+            b.Append("for (int __i").Append(suffix).Append(" = 0; __i").Append(suffix).Append(" < __c").Append(suffix).Append(".Length; __i").Append(suffix).AppendLine("++) {");
+            b.Append("var __it").Append(suffix).Append(" = __c").Append(suffix).Append("[__i").Append(suffix).AppendLine("];");
+            EmitCoreWriteCollectionItem(b, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, suffix);
+            b.AppendLine("}");
+            if (!isUnwrapped)
+                b.AppendLine("w.WriteEndElement();");
+            b.AppendLine("}");
+            return;
+        }
+
         b.Append("if (").Append(propExpr).Append(" is { } __c").Append(suffix).AppendLine(") {");
+        if (colKind == FastCollectionKind.ImmutableArray)
+            b.Append("if (__c").Append(suffix).AppendLine(".IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
         if (!isUnwrapped)
         {
             b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
         }
 
-        if (isArray)
+        if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
         {
             b.Append("for (int __i").Append(suffix).Append(" = 0; __i").Append(suffix).Append(" < __c").Append(suffix).Append(".Length; __i").Append(suffix).AppendLine("++) {");
             b.Append("var __it").Append(suffix).Append(" = __c").Append(suffix).Append("[__i").Append(suffix).AppendLine("];");
         }
-        else if (isList)
+        else if (colKind == FastCollectionKind.ExactList)
         {
             b.Append("for (int __i").Append(suffix).Append(" = 0; __i").Append(suffix).Append(" < __c").Append(suffix).Append(".Count; __i").Append(suffix).AppendLine("++) {");
             b.Append("var __it").Append(suffix).Append(" = __c").Append(suffix).Append("[__i").Append(suffix).AppendLine("];");
@@ -503,10 +510,8 @@ public sealed partial class XmlSerializerGenerator
         void ScanType(ITypeSymbol raw)
         {
             var t = UnwrapNullable(coreAssembly, raw);
-            if (t is IArrayTypeSymbol arr && !IsByteArray(arr))
-                t = UnwrapNullable(coreAssembly, arr.ElementType);
-            else if (t is INamedTypeSymbol col && IsSupportedCollectionType(module, col))
-                t = UnwrapNullable(coreAssembly, col.TypeArguments[0]);
+            if (TryClassifyFastCollection(coreAssembly, module, raw, out _, out var itemType))
+                t = UnwrapNullable(coreAssembly, itemType);
 
             if (t.SpecialType == SpecialType.System_Single) { needSingle = true; return; }
             if (t.SpecialType == SpecialType.System_Double) { needDouble = true; return; }
