@@ -247,8 +247,19 @@ public sealed class XmlXPath2Context
     /// <summary>Gets or initializes an optional explicit <c>current()</c> node override.</summary>
     public XmlXPathNode? CurrentNode { get; init; }
 
+    private readonly TimeSpan _implicitTimezone = TimeSpan.Zero;
+
     /// <summary>Gets or initializes the implicit timezone used when comparing zoned and unzoned temporal values (default UTC).</summary>
-    public TimeSpan ImplicitTimezone { get; init; } = TimeSpan.Zero;
+    public TimeSpan ImplicitTimezone
+    {
+        get => _implicitTimezone;
+        init
+        {
+            if (!XdmTemporalHelpers.IsValidTimezone(value))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Implicit timezone offset must be a whole number of minutes between -14:00 and +14:00.");
+            _implicitTimezone = value;
+        }
+    }
 
     /// <summary>Gets or initializes the cancellation token checked during evaluation.</summary>
     public CancellationToken CancellationToken { get; init; }

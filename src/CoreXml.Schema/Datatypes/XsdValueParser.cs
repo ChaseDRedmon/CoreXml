@@ -12,14 +12,16 @@ namespace CoreXml.Schema.Datatypes;
 /// </summary>
 internal readonly struct XsdTypedValue : IEquatable<XsdTypedValue>
 {
+    private readonly object? _temporalValue;
+
     internal XsdBuiltInType PrimitiveKind { get; }
     internal string? TextValue { get; }
     internal string? SecondaryText { get; } // namespace URI for QName
     internal bool BoolValue { get; }
     internal XsdDecimalValue DecimalValue { get; }
     internal double FloatValue { get; }
-    internal XsdDateTimeValue DateTimeValue { get; }
-    internal XsdDurationValue DurationValue { get; }
+    internal XsdDateTimeValue DateTimeValue => _temporalValue is XsdDateTimeValue dt ? dt : default;
+    internal XsdDurationValue DurationValue => _temporalValue is XsdDurationValue dur ? dur : default;
     internal byte[]? BinaryValue { get; }
     internal XsdTypedValue[]? ListItems { get; }
     internal int CharacterOrByteLength { get; }
@@ -31,8 +33,7 @@ internal readonly struct XsdTypedValue : IEquatable<XsdTypedValue>
         bool boolValue = false,
         XsdDecimalValue decimalValue = default,
         double floatValue = 0,
-        XsdDateTimeValue dateTimeValue = default,
-        XsdDurationValue durationValue = default,
+        object? temporalValue = null,
         byte[]? binaryValue = null,
         XsdTypedValue[]? listItems = null,
         int length = 0)
@@ -43,8 +44,7 @@ internal readonly struct XsdTypedValue : IEquatable<XsdTypedValue>
         BoolValue = boolValue;
         DecimalValue = decimalValue;
         FloatValue = floatValue;
-        DateTimeValue = dateTimeValue;
-        DurationValue = durationValue;
+        _temporalValue = temporalValue;
         BinaryValue = binaryValue;
         ListItems = listItems;
         CharacterOrByteLength = length;
@@ -66,10 +66,10 @@ internal readonly struct XsdTypedValue : IEquatable<XsdTypedValue>
         new(kind, floatValue: value);
 
     internal static XsdTypedValue FromDateTime(XsdBuiltInType kind, XsdDateTimeValue value) =>
-        new(kind, dateTimeValue: value);
+        new(kind, temporalValue: value);
 
     internal static XsdTypedValue FromDuration(XsdDurationValue value) =>
-        new(XsdBuiltInType.Duration, durationValue: value);
+        new(XsdBuiltInType.Duration, temporalValue: value);
 
     internal static XsdTypedValue FromBinary(XsdBuiltInType kind, byte[] bytes) =>
         new(kind, binaryValue: bytes, length: bytes.Length);
@@ -372,46 +372,68 @@ internal readonly struct XsdDecimalValue : IEquatable<XsdDecimalValue>
     public static bool operator !=(XsdDecimalValue left, XsdDecimalValue right) => !left.Equals(right);
 }
 
-/// <summary>XSD 1.0 dateTime / date / time / g* value supporting year 0000 rejection, 24:00:00, ±14:00, and partial ordering.</summary>
+/// <summary>XSD 1.0 dateTime / date / time / g* value supporting year 0000 rejection, full ±int.MaxValue years, >7-digit fractional precision, 24:00:00, ±14:00, and partial ordering.</summary>
 [StructLayout(LayoutKind.Auto)]
 internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
 {
-    private const long TicksPerHour = TimeSpan.TicksPerHour;
-    private const long FourteenHoursTicks = 14L * TicksPerHour;
+    private static readonly Int128 FourteenHoursTicks = (Int128)14L * TimeSpan.TicksPerHour;
 
-    internal long UtcTicks { get; }
+    internal Int128 UtcTicks { get; }
+    internal string SubTickDigits { get; }
     internal bool HasTimezone { get; }
 
-    private XsdDateTimeValue(long utcTicks, bool hasTimezone)
+    private XsdDateTimeValue(Int128 utcTicks, string subTickDigits, bool hasTimezone)
     {
         UtcTicks = utcTicks;
+        SubTickDigits = subTickDigits;
         HasTimezone = hasTimezone;
+    }
+
+    private static int CompareInstant(Int128 leftTicks, string leftSub, Int128 rightTicks, string rightSub)
+    {
+        int cmp = leftTicks.CompareTo(rightTicks);
+        return cmp != 0 ? cmp : string.CompareOrdinal(leftSub, rightSub);
     }
 
     internal int? CompareTo(XsdDateTimeValue other)
     {
+        string lSub = SubTickDigits ?? string.Empty;
+        string rSub = other.SubTickDigits ?? string.Empty;
+
         if (HasTimezone == other.HasTimezone)
-            return UtcTicks.CompareTo(other.UtcTicks);
+            return CompareInstant(UtcTicks, lSub, other.UtcTicks, rSub);
 
         // XSD 1.0 §3.2.7.4: unzoned instant represents [t - 14h, t + 14h] relative to UTC.
         if (HasTimezone)
         {
             // this is zoned (P), other is unzoned (Q)
-            if (UtcTicks < other.UtcTicks - FourteenHoursTicks) return -1;
-            if (UtcTicks > other.UtcTicks + FourteenHoursTicks) return 1;
+            if (other.UtcTicks >= Int128.MinValue + FourteenHoursTicks &&
+                CompareInstant(UtcTicks, lSub, other.UtcTicks - FourteenHoursTicks, rSub) < 0)
+                return -1;
+            if (other.UtcTicks <= Int128.MaxValue - FourteenHoursTicks &&
+                CompareInstant(UtcTicks, lSub, other.UtcTicks + FourteenHoursTicks, rSub) > 0)
+                return 1;
             return null;
         }
         // this is unzoned (P), other is zoned (Q)
-        if (UtcTicks + FourteenHoursTicks < other.UtcTicks) return -1;
-        if (UtcTicks - FourteenHoursTicks > other.UtcTicks) return 1;
+        if (UtcTicks <= Int128.MaxValue - FourteenHoursTicks &&
+            CompareInstant(UtcTicks + FourteenHoursTicks, lSub, other.UtcTicks, rSub) < 0)
+            return -1;
+        if (UtcTicks >= Int128.MinValue + FourteenHoursTicks &&
+            CompareInstant(UtcTicks - FourteenHoursTicks, lSub, other.UtcTicks, rSub) > 0)
+            return 1;
         return null;
     }
 
-    public bool Equals(XsdDateTimeValue other) => UtcTicks == other.UtcTicks && HasTimezone == other.HasTimezone;
+    public bool Equals(XsdDateTimeValue other) =>
+        UtcTicks == other.UtcTicks &&
+        HasTimezone == other.HasTimezone &&
+        string.Equals(SubTickDigits ?? string.Empty, other.SubTickDigits ?? string.Empty, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => obj is XsdDateTimeValue other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(UtcTicks, HasTimezone);
+    public override int GetHashCode() =>
+        HashCode.Combine(UtcTicks, HasTimezone, StringComparer.Ordinal.GetHashCode(SubTickDigits ?? string.Empty));
 
     public static bool operator ==(XsdDateTimeValue left, XsdDateTimeValue right) => left.Equals(right);
 
@@ -443,12 +465,12 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         if (pos >= s.Length || s[pos] != 'T')
             return false;
         pos++;
-        if (!TryParseTimePart(s, ref pos, out int hour, out int minute, out int second, out long fracTicks, out bool is24))
+        if (!TryParseTimePart(s, ref pos, out int hour, out int minute, out int second, out long fracTicks, out string subTickDigits, out bool is24))
             return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tzOffsetTicks) || pos != s.Length)
             return false;
 
-        return TryBuildTicks(year, month, day, hour, minute, second, fracTicks, is24, hasTz, tzOffsetTicks, out result);
+        return TryBuildTicks(year, month, day, hour, minute, second, fracTicks, subTickDigits, is24, hasTz, tzOffsetTicks, out result);
     }
 
     private static bool TryParseDate(ReadOnlySpan<char> s, out XsdDateTimeValue result)
@@ -459,19 +481,19 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
             return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tzOffsetTicks) || pos != s.Length)
             return false;
-        return TryBuildTicks(year, month, day, 0, 0, 0, 0, is24: false, hasTz, tzOffsetTicks, out result);
+        return TryBuildTicks(year, month, day, 0, 0, 0, 0, string.Empty, is24: false, hasTz, tzOffsetTicks, out result);
     }
 
     private static bool TryParseTime(ReadOnlySpan<char> s, out XsdDateTimeValue result)
     {
         result = default;
         int pos = 0;
-        if (!TryParseTimePart(s, ref pos, out int hour, out int minute, out int second, out long fracTicks, out _))
+        if (!TryParseTimePart(s, ref pos, out int hour, out int minute, out int second, out long fracTicks, out string subTickDigits, out _))
             return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tzOffsetTicks) || pos != s.Length)
             return false;
         // Per XSD 1.0 §3.2.8, 24:00:00 equals 00:00:00 for xs:time (no day rollover)
-        return TryBuildTicks(1972, 12, 31, hour, minute, second, fracTicks, is24: false, hasTz, tzOffsetTicks, out result);
+        return TryBuildTicks(1972, 12, 31, hour, minute, second, fracTicks, subTickDigits, is24: false, hasTz, tzOffsetTicks, out result);
     }
 
     private static bool TryParseGYearMonth(ReadOnlySpan<char> s, out XsdDateTimeValue result)
@@ -482,7 +504,7 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         if (pos >= s.Length || s[pos++] != '-') return false;
         if (!TryParseTwoDigits(s, ref pos, out int month) || month is < 1 or > 12) return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tz) || pos != s.Length) return false;
-        return TryBuildTicks(year, month, 1, 0, 0, 0, 0, false, hasTz, tz, out result);
+        return TryBuildTicks(year, month, 1, 0, 0, 0, 0, string.Empty, false, hasTz, tz, out result);
     }
 
     private static bool TryParseGYear(ReadOnlySpan<char> s, out XsdDateTimeValue result)
@@ -491,7 +513,7 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         int pos = 0;
         if (!TryParseYear(s, ref pos, out int year)) return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tz) || pos != s.Length) return false;
-        return TryBuildTicks(year, 1, 1, 0, 0, 0, 0, false, hasTz, tz, out result);
+        return TryBuildTicks(year, 1, 1, 0, 0, 0, 0, string.Empty, false, hasTz, tz, out result);
     }
 
     private static bool TryParseGMonthDay(ReadOnlySpan<char> s, out XsdDateTimeValue result)
@@ -504,7 +526,7 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         if (pos >= s.Length || s[pos++] != '-') return false;
         if (!TryParseTwoDigits(s, ref pos, out int day) || day < 1 || day > DateTime.DaysInMonth(1972, month)) return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tz) || pos != s.Length) return false;
-        return TryBuildTicks(1972, month, day, 0, 0, 0, 0, false, hasTz, tz, out result);
+        return TryBuildTicks(1972, month, day, 0, 0, 0, 0, string.Empty, false, hasTz, tz, out result);
     }
 
     private static bool TryParseGDay(ReadOnlySpan<char> s, out XsdDateTimeValue result)
@@ -515,7 +537,7 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         pos = 3;
         if (!TryParseTwoDigits(s, ref pos, out int day) || day is < 1 or > 31) return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tz) || pos != s.Length) return false;
-        return TryBuildTicks(1972, 12, day, 0, 0, 0, 0, false, hasTz, tz, out result);
+        return TryBuildTicks(1972, 12, day, 0, 0, 0, 0, string.Empty, false, hasTz, tz, out result);
     }
 
     private static bool TryParseGMonth(ReadOnlySpan<char> s, out XsdDateTimeValue result)
@@ -526,7 +548,7 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         pos = 2;
         if (!TryParseTwoDigits(s, ref pos, out int month) || month is < 1 or > 12) return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tz) || pos != s.Length) return false;
-        return TryBuildTicks(1972, month, 1, 0, 0, 0, 0, false, hasTz, tz, out result);
+        return TryBuildTicks(1972, month, 1, 0, 0, 0, 0, string.Empty, false, hasTz, tz, out result);
     }
 
     private static bool TryParseYear(ReadOnlySpan<char> s, ref int pos, out int year)
@@ -560,10 +582,11 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         return true;
     }
 
-    private static bool TryParseTimePart(ReadOnlySpan<char> s, ref int pos, out int hour, out int minute, out int second, out long fracTicks, out bool is24)
+    private static bool TryParseTimePart(ReadOnlySpan<char> s, ref int pos, out int hour, out int minute, out int second, out long fracTicks, out string subTickDigits, out bool is24)
     {
         hour = minute = second = 0;
         fracTicks = 0;
+        subTickDigits = string.Empty;
         is24 = false;
         if (!TryParseTwoDigits(s, ref pos, out hour)) return false;
         if (pos >= s.Length || s[pos++] != ':') return false;
@@ -588,11 +611,14 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
             if (hour == 24)
             {
                 // 24:00:00.000... is valid only if every fractional digit is '0'
-                for (int i = 0; i < fracLen; i++)
-                {
-                    if (s[fracStart + i] != '0')
-                        return false;
-                }
+                if (s.Slice(fracStart, fracLen).ContainsAnyExcept('0'))
+                    return false;
+            }
+            else if (fracLen > 7)
+            {
+                ReadOnlySpan<char> sub = s.Slice(fracStart + 7, fracLen - 7).TrimEnd('0');
+                if (!sub.IsEmpty)
+                    subTickDigits = sub.ToString();
             }
         }
 
@@ -635,17 +661,17 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
 
     private static bool TryBuildTicks(
         int year, int month, int day, int hour, int minute, int second, long fracTicks,
-        bool is24, bool hasTz, long tzOffsetTicks, out XsdDateTimeValue result)
+        string subTickDigits, bool is24, bool hasTz, long tzOffsetTicks, out XsdDateTimeValue result)
     {
-        // Map years 1..9999 accurately via DateTime ticks; outside that range compute proleptic days.
-        long days;
+        // Map years 1..9999 accurately via DateTime ticks; outside that range compute proleptic days in Int128.
+        Int128 days;
         if (year is >= 1 and <= 9999)
         {
             days = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc).Ticks / TimeSpan.TicksPerDay;
         }
         else
         {
-            int astroYear = year < 0 ? year + 1 : year;
+            long astroYear = year < 0 ? (long)year + 1 : year;
             days = ProlepticDaysFromEpoch(astroYear, month, day);
         }
 
@@ -655,8 +681,8 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         try
         {
             long timeTicks = ((hour * 3600L + minute * 60L + second) * TimeSpan.TicksPerSecond) + fracTicks;
-            long utcTicks = checked(days * TimeSpan.TicksPerDay + timeTicks - tzOffsetTicks);
-            result = new XsdDateTimeValue(utcTicks, hasTz);
+            Int128 utcTicks = checked(days * TimeSpan.TicksPerDay + timeTicks - tzOffsetTicks);
+            result = new XsdDateTimeValue(utcTicks, subTickDigits, hasTz);
             return true;
         }
         catch (OverflowException)
@@ -666,37 +692,42 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
         }
     }
 
-    private static long ProlepticDaysFromEpoch(int y, int m, int d)
+    internal static Int128 ProlepticDaysFromEpoch(long y, int m, int d)
     {
         // Shift epoch so astronomical (1, 1, 1) == 0, matching DateTime(1, 1, 1).Ticks / TicksPerDay.
         if (m <= 2) { y--; m += 12; }
-        long era = (y >= 0 ? y : y - 399) / 400;
-        long yoe = y - era * 400;
-        long doy = (153 * (m - 3) + 2) / 5 + d - 1;
-        long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        Int128 y128 = y;
+        Int128 era = y128 >= 0 ? y128 / 400 : (y128 - 399) / 400;
+        Int128 yoe = y128 - era * 400;
+        Int128 doy = (153 * (m - 3) + 2) / 5 + d - 1;
+        Int128 doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
         return (era * 146097 + doe) - 306;
     }
 }
 
-/// <summary>XSD 1.0 duration with 4-reference-date partial order per W3C XML Schema Part 2 §3.2.6.2.</summary>
+/// <summary>XSD 1.0 duration with exact overflow-safe 4-reference-date partial order per W3C XML Schema Part 2 §3.2.6.2.</summary>
 [StructLayout(LayoutKind.Auto)]
 internal readonly struct XsdDurationValue : IEquatable<XsdDurationValue>
 {
-    private static readonly DateTime[] ReferenceDates =
+    private static readonly (int Year, int Month)[] ReferenceDates =
     [
-        new(1696, 9, 1, 0, 0, 0, DateTimeKind.Utc),
-        new(1697, 2, 1, 0, 0, 0, DateTimeKind.Utc),
-        new(1903, 3, 1, 0, 0, 0, DateTimeKind.Utc),
-        new(1903, 7, 1, 0, 0, 0, DateTimeKind.Utc),
+        (1696, 9),
+        (1697, 2),
+        (1903, 3),
+        (1903, 7),
     ];
 
-    internal int Months { get; }
-    internal long Ticks { get; }
+    internal long Months { get; }
+    internal Int128 Ticks { get; }
+    internal string SubTickDigits { get; }
+    internal bool SubTickNegative { get; }
 
-    private XsdDurationValue(int months, long ticks)
+    private XsdDurationValue(long months, Int128 ticks, string subTickDigits, bool subTickNegative)
     {
         Months = months;
         Ticks = ticks;
+        SubTickDigits = subTickDigits;
+        SubTickNegative = subTickDigits.Length > 0 && subTickNegative;
     }
 
     internal static bool TryParse(ReadOnlySpan<char> s, out XsdDurationValue result)
@@ -716,87 +747,101 @@ internal readonly struct XsdDurationValue : IEquatable<XsdDurationValue>
         bool inTime = false;
         bool anyComponent = false;
         int stage = 0; // 1=Y,2=M,3=D,4=H,5=Min,6=S
-        long years = 0, months = 0, days = 0, hours = 0, minutes = 0;
-        long secTicks = 0;
-
-        while (pos < s.Length)
-        {
-            if (s[pos] == 'T')
-            {
-                if (inTime || pos + 1 >= s.Length) return false;
-                inTime = true;
-                pos++;
-                continue;
-            }
-
-            int numStart = pos;
-            while (pos < s.Length && s[pos] is >= '0' and <= '9')
-                pos++;
-            int intLen = pos - numStart;
-            if (intLen == 0) return false;
-
-            long fracTicks = 0;
-            bool hasFrac = false;
-            if (pos < s.Length && s[pos] == '.')
-            {
-                hasFrac = true;
-                pos++;
-                int fracStart = pos;
-                while (pos < s.Length && s[pos] is >= '0' and <= '9')
-                    pos++;
-                int fracLen = pos - fracStart;
-                if (fracLen == 0) return false;
-                long scale = 1_000_000;
-                for (int k = 0; k < Math.Min(fracLen, 7); k++)
-                {
-                    fracTicks += (s[fracStart + k] - '0') * scale;
-                    scale /= 10;
-                }
-            }
-
-            if (pos >= s.Length) return false;
-            char designator = s[pos++];
-            if (!long.TryParse(s.Slice(numStart, intLen), NumberStyles.None, CultureInfo.InvariantCulture, out long val))
-                return false;
-
-            if (!inTime)
-            {
-                if (hasFrac) return false;
-                switch (designator)
-                {
-                    case 'Y' when stage < 1: years = val; stage = 1; break;
-                    case 'M' when stage < 2: months = val; stage = 2; break;
-                    case 'D' when stage < 3: days = val; stage = 3; break;
-                    default: return false;
-                }
-            }
-            else
-            {
-                switch (designator)
-                {
-                    case 'H' when !hasFrac && stage < 4: hours = val; stage = 4; break;
-                    case 'M' when !hasFrac && stage < 5: minutes = val; stage = 5; break;
-                    case 'S' when stage < 6:
-                        if (val >= long.MaxValue / TimeSpan.TicksPerSecond) return false;
-                        secTicks = val * TimeSpan.TicksPerSecond + fracTicks;
-                        stage = 6;
-                        break;
-                    default: return false;
-                }
-            }
-            anyComponent = true;
-        }
-
-        if (!anyComponent) return false;
+        Int128 years = 0, months = 0, days = 0, hours = 0, minutes = 0;
+        Int128 secTicks = 0;
+        string subTickDigits = string.Empty;
 
         try
         {
-            long totalMonths = checked(years * 12L + months);
-            if (totalMonths > int.MaxValue) return false;
-            long totalTicks = checked(days * TimeSpan.TicksPerDay + hours * TimeSpan.TicksPerHour + minutes * TimeSpan.TicksPerMinute + secTicks);
-            int signedMonths = negative ? -(int)totalMonths : (int)totalMonths;
-            long signedTicks = negative ? -totalTicks : totalTicks;
-            result = new XsdDurationValue(signedMonths, signedTicks);
+            while (pos < s.Length)
+            {
+                if (s[pos] == 'T')
+                {
+                    if (inTime || pos + 1 >= s.Length) return false;
+                    inTime = true;
+                    pos++;
+                    continue;
+                }
+
+                int numStart = pos;
+                while (pos < s.Length && s[pos] is >= '0' and <= '9')
+                    pos++;
+                int intLen = pos - numStart;
+                if (intLen == 0) return false;
+
+                long fracTicks = 0;
+                string compSubTick = string.Empty;
+                bool hasFrac = false;
+                if (pos < s.Length && s[pos] == '.')
+                {
+                    hasFrac = true;
+                    pos++;
+                    int fracStart = pos;
+                    while (pos < s.Length && s[pos] is >= '0' and <= '9')
+                        pos++;
+                    int fracLen = pos - fracStart;
+                    if (fracLen == 0) return false;
+                    long scale = 1_000_000;
+                    for (int k = 0; k < Math.Min(fracLen, 7); k++)
+                    {
+                        fracTicks += (s[fracStart + k] - '0') * scale;
+                        scale /= 10;
+                    }
+                    if (fracLen > 7)
+                    {
+                        ReadOnlySpan<char> sub = s.Slice(fracStart + 7, fracLen - 7).TrimEnd('0');
+                        if (!sub.IsEmpty)
+                            compSubTick = sub.ToString();
+                    }
+                }
+
+                if (pos >= s.Length) return false;
+                char designator = s[pos++];
+                ReadOnlySpan<char> sigInt = s.Slice(numStart, intLen).TrimStart('0');
+                Int128 val = 0;
+                if (!sigInt.IsEmpty && (sigInt.Length > 39 || !Int128.TryParse(sigInt, NumberStyles.None, CultureInfo.InvariantCulture, out val)))
+                    return false;
+
+                if (!inTime)
+                {
+                    if (hasFrac) return false;
+                    switch (designator)
+                    {
+                        case 'Y' when stage < 1: years = val; stage = 1; break;
+                        case 'M' when stage < 2: months = val; stage = 2; break;
+                        case 'D' when stage < 3: days = val; stage = 3; break;
+                        default: return false;
+                    }
+                }
+                else
+                {
+                    switch (designator)
+                    {
+                        case 'H' when !hasFrac && stage < 4: hours = val; stage = 4; break;
+                        case 'M' when !hasFrac && stage < 5: minutes = val; stage = 5; break;
+                        case 'S' when stage < 6:
+                            secTicks = checked(val * TimeSpan.TicksPerSecond + fracTicks);
+                            subTickDigits = compSubTick;
+                            stage = 6;
+                            break;
+                        default: return false;
+                    }
+                }
+                anyComponent = true;
+            }
+
+            if (!anyComponent) return false;
+
+            Int128 totalMonths = checked(years * 12 + months);
+            if (totalMonths > long.MaxValue) return false;
+            Int128 totalTicks = checked(
+                days * TimeSpan.TicksPerDay +
+                hours * TimeSpan.TicksPerHour +
+                minutes * TimeSpan.TicksPerMinute +
+                secTicks);
+            long signedMonths = negative ? -(long)totalMonths : (long)totalMonths;
+            Int128 signedTicks = negative ? checked(-totalTicks) : totalTicks;
+            result = new XsdDurationValue(signedMonths, signedTicks, subTickDigits, negative);
             return true;
         }
         catch (OverflowException)
@@ -808,25 +853,21 @@ internal readonly struct XsdDurationValue : IEquatable<XsdDurationValue>
     internal int? CompareTo(XsdDurationValue other)
     {
         if (Months == other.Months)
-            return Ticks.CompareTo(other.Ticks);
-
-        // Guard DateTime.AddMonths against out-of-range extreme durations (1696-09-01 is ~20,352 months after 0001-01-01)
-        if (Math.Abs((long)Months) > 20_000 || Math.Abs((long)other.Months) > 20_000)
         {
-            long dMonths = (long)Months - other.Months;
-            long dTicks = Ticks - other.Ticks;
-            if (dMonths > 0 && dTicks >= 0) return 1;
-            if (dMonths < 0 && dTicks <= 0) return -1;
-            return null;
+            int tickCmp = Ticks.CompareTo(other.Ticks);
+            return tickCmp != 0 ? tickCmp : CompareSignedSubTicks(this, other);
         }
 
         int? agreed = null;
         for (int i = 0; i < ReferenceDates.Length; i++)
         {
-            DateTime r = ReferenceDates[i];
-            long a = r.AddMonths(Months).Ticks + Ticks;
-            long b = r.AddMonths(other.Months).Ticks + other.Ticks;
-            int cmp = a.CompareTo(b);
+            (int refYear, int refMonth) = ReferenceDates[i];
+            Int128 daysA = AddMonthsFromRef(refYear, refMonth, Months);
+            Int128 daysB = AddMonthsFromRef(refYear, refMonth, other.Months);
+            Int128 dMonthTicks = (daysA - daysB) * TimeSpan.TicksPerDay;
+            int cmp = CompareSum(dMonthTicks, Ticks, other.Ticks);
+            if (cmp == 0)
+                cmp = CompareSignedSubTicks(this, other);
             if (agreed is null)
                 agreed = cmp;
             else if (agreed.Value != cmp)
@@ -835,11 +876,74 @@ internal readonly struct XsdDurationValue : IEquatable<XsdDurationValue>
         return agreed;
     }
 
-    public bool Equals(XsdDurationValue other) => Months == other.Months && Ticks == other.Ticks;
+    private static Int128 AddMonthsFromRef(int refYear, int refMonth, long months)
+    {
+        Int128 total = (Int128)refYear * 12 + (refMonth - 1) + months;
+        Int128 newAstroYear = total >= 0 ? total / 12 : (total - 11) / 12;
+        int newMonth = (int)(total - newAstroYear * 12) + 1;
+        return XsdDateTimeValue.ProlepticDaysFromEpoch((long)newAstroYear, newMonth, 1);
+    }
+
+    private static int CompareSum(Int128 dMonthTicks, Int128 leftTicks, Int128 rightTicks)
+    {
+        // Computes sign(dMonthTicks + leftTicks - rightTicks) without overflow for durations bounded by long months
+        // (|dMonthTicks| <= 4.85e32, well within Int128 range).
+        if (dMonthTicks >= 0 && leftTicks >= rightTicks)
+            return (dMonthTicks == 0 && leftTicks == rightTicks) ? 0 : 1;
+        if (dMonthTicks <= 0 && leftTicks <= rightTicks)
+            return (dMonthTicks == 0 && leftTicks == rightTicks) ? 0 : -1;
+
+        if (rightTicks > 0 && leftTicks < Int128.MinValue + rightTicks)
+            return -1;
+        if (rightTicks < 0 && leftTicks > Int128.MaxValue + rightTicks)
+            return 1;
+
+        Int128 dTicks = leftTicks - rightTicks;
+        if (dTicks > 0 && dMonthTicks > Int128.MaxValue - dTicks)
+            return 1;
+        if (dTicks < 0 && dMonthTicks < Int128.MinValue - dTicks)
+            return -1;
+
+        return (dMonthTicks + dTicks).CompareTo(Int128.Zero);
+    }
+
+    private static int CompareSignedSubTicks(XsdDurationValue left, XsdDurationValue right)
+    {
+        string lSub = left.SubTickDigits ?? string.Empty;
+        string rSub = right.SubTickDigits ?? string.Empty;
+        bool lEmpty = lSub.Length == 0;
+        bool rEmpty = rSub.Length == 0;
+        if (lEmpty && rEmpty) return 0;
+        if (lEmpty) return right.SubTickNegative ? 1 : -1;
+        if (rEmpty) return left.SubTickNegative ? -1 : 1;
+        if (left.SubTickNegative != right.SubTickNegative)
+            return left.SubTickNegative ? -1 : 1;
+        int cmp = string.CompareOrdinal(lSub, rSub);
+        return left.SubTickNegative ? -cmp : cmp;
+    }
+
+    public bool Equals(XsdDurationValue other) => CompareTo(other) == 0;
 
     public override bool Equals(object? obj) => obj is XsdDurationValue other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(Months, Ticks);
+    public override int GetHashCode()
+    {
+        // Hash the exact value at reference date 1696-09-01 using Euclidean day/tick normalization
+        // (remTicks in [0, TicksPerDay)). Any two durations with Equals == true agree on all 4 reference
+        // dates and therefore agree identically at 1696-09-01 (covering P1Y365D == P2Y, -P1Y365D == -P2Y,
+        // P400Y == P146097D, etc.).
+        Int128 dayShift = Ticks / TimeSpan.TicksPerDay;
+        long remTicks = (long)(Ticks % TimeSpan.TicksPerDay);
+        if (remTicks < 0)
+        {
+            dayShift--;
+            remTicks += TimeSpan.TicksPerDay;
+        }
+        Int128 refDays = AddMonthsFromRef(1696, 9, Months) + dayShift;
+        string sub = SubTickDigits ?? string.Empty;
+        bool subNeg = sub.Length > 0 && SubTickNegative;
+        return HashCode.Combine(refDays, remTicks, subNeg, StringComparer.Ordinal.GetHashCode(sub));
+    }
 
     public static bool operator ==(XsdDurationValue left, XsdDurationValue right) => left.Equals(right);
 
