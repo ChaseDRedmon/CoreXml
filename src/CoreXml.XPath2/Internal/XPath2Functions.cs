@@ -709,7 +709,8 @@ internal static class XPath2Functions
                 if (seq.Count == 0) return true;
                 XdmDateTime dt = RequireSingle(seq, fn).AsDateTime();
                 TimeSpan? targetTz = ResolveTargetTimezone(evaluator, argExprs, in frame, state, fn);
-                result = XdmSequence.Singleton(XdmItem.FromDateTime(dt.AdjustTimezone(targetTz)));
+                try { result = XdmSequence.Singleton(XdmItem.FromDateTime(dt.AdjustTimezone(targetTz))); }
+                catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0001", ex.Message, innerException: ex); }
                 return true;
             }
             case "adjust-date-to-timezone":
@@ -719,7 +720,8 @@ internal static class XPath2Functions
                 if (seq.Count == 0) return true;
                 XdmDate d = RequireSingle(seq, fn).AsDate();
                 TimeSpan? targetTz = ResolveTargetTimezone(evaluator, argExprs, in frame, state, fn);
-                result = XdmSequence.Singleton(XdmItem.FromDate(d.AdjustTimezone(targetTz)));
+                try { result = XdmSequence.Singleton(XdmItem.FromDate(d.AdjustTimezone(targetTz))); }
+                catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0001", ex.Message, innerException: ex); }
                 return true;
             }
             case "adjust-time-to-timezone":
@@ -729,7 +731,8 @@ internal static class XPath2Functions
                 if (seq.Count == 0) return true;
                 XdmTime t = RequireSingle(seq, fn).AsTime();
                 TimeSpan? targetTz = ResolveTargetTimezone(evaluator, argExprs, in frame, state, fn);
-                result = XdmSequence.Singleton(XdmItem.FromTime(t.AdjustTimezone(targetTz)));
+                try { result = XdmSequence.Singleton(XdmItem.FromTime(t.AdjustTimezone(targetTz))); }
+                catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0001", ex.Message, innerException: ex); }
                 return true;
             }
 
@@ -2046,13 +2049,13 @@ internal static class XPath2Functions
         XdmSequence tzSeq = evaluator.Eval(argExprs[1], in frame);
         if (tzSeq.Count == 0)
             return null;
-        XdmDuration dur = RequireSingle(tzSeq, fn).AsDuration();
-        if (dur.TotalMonths != 0 || dur.TotalSeconds % 60m != 0m)
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0003", "Timezone duration must be an integral number of minutes.");
-        TimeSpan ts = TimeSpan.FromSeconds((double)dur.TotalSeconds);
-        if (!XdmTemporalHelpers.IsValidTimezone(ts))
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0003", "Timezone offset must be between -14:00 and +14:00.");
-        return ts;
+        XdmItem tzItem = RequireSingle(tzSeq, fn);
+        if (!tzItem.IsAtomic || tzItem.AtomicType != XdmAtomicType.DayTimeDuration)
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Function '{fn}()' timezone argument must be xs:dayTimeDuration.");
+        XdmDuration dur = tzItem.AsDuration();
+        if (Math.Abs(dur.TotalSeconds) > 14 * 3600m || dur.TotalSeconds % 60m != 0m)
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0003", "Timezone offset must be a whole number of minutes between -14:00 and +14:00.");
+        return TimeSpan.FromMinutes((double)(dur.TotalSeconds / 60m));
     }
 
     private static bool ExtractDateTime(XPath2Evaluator eval, XPath2Expr[] args, in XPath2EvalFrame frame, string fn, Func<XdmDateTime, XdmItem> selector, out XdmSequence result)

@@ -178,13 +178,13 @@ public sealed class ReviewRegressionTests
     public void Defect7_XsdDatatypeEdgeCases_Date_DateTime_EnumWhitespace_DecimalBound_AndFacetKeyCollision()
     {
         RelaxNgSchema dtSchema = RelaxNgSchema.CompileCompact("element d { xsd:dateTime }");
-        Assert.False(dtSchema.Validate("<d>0001-01-01T00:00:00+14:00</d>").IsValid);
-        Assert.False(dtSchema.Validate("<d>9999-12-31T24:00:00Z</d>").IsValid);
+        Assert.True(dtSchema.Validate("<d>0001-01-01T00:00:00+14:00</d>").IsValid);
+        Assert.True(dtSchema.Validate("<d>9999-12-31T24:00:00Z</d>").IsValid);
         Assert.True(dtSchema.Validate("<d>2026-12-19T24:00:00Z</d>").IsValid);
 
         RelaxNgSchema dateSchema = RelaxNgSchema.CompileCompact("element d { xsd:date }");
         Assert.False(dateSchema.Validate("<d>0000-01-01</d>").IsValid);
-        Assert.False(dateSchema.Validate("<d>10000-01-01</d>").IsValid);
+        Assert.True(dateSchema.Validate("<d>10000-01-01</d>").IsValid);
 
         RelaxNgSchema enumSchema = RelaxNgSchema.CompileCompact("element t { xsd:token { enumeration = \"  hello   world  \" } }");
         Assert.True(enumSchema.Validate("<t>hello world</t>").IsValid);
