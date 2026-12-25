@@ -120,14 +120,13 @@ internal static class ManufacturingDecimalParser
     internal static bool TryParseSafeDateTimeOffset(ReadOnlySpan<char> text, out DateTimeOffset value)
     {
         text = text.Trim(" \t\r\n");
-        value = default;
-        if (text.Length < 19 || text.Length > 64 ||
-            text[4] != '-' || text[7] != '-' || text[10] != 'T' || text[^1] == 'z')
+        if (text.Length > 64)
         {
+            value = default;
             return false;
         }
 
-        return XmlScalar.TryParseDateTimeOffset(text, TimeSpan.Zero, out value);
+        return XmlScalar.TryParseXsdDateTime(text, out value);
     }
 }
 

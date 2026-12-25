@@ -1073,9 +1073,7 @@ public sealed class GpxReader : IDisposable
 
     private static DateTimeOffset ParseTimestamp(string text)
     {
-        ReadOnlySpan<char> trimmed = text.AsSpan().Trim(" \t\r\n");
-        if (trimmed.Length < 19 || trimmed[4] != '-' || trimmed[7] != '-' || trimmed[10] != 'T' || trimmed[^1] == 'z' ||
-            !XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto))
+        if (!XmlScalar.TryParseXsdDateTime(text.AsSpan(), out DateTimeOffset dto))
         {
             throw new GpxException(GpxFailureKind.InvalidValue, $"Invalid ISO-8601 timestamp '{text}'.");
         }

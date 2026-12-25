@@ -1736,7 +1736,7 @@ internal static class RelaxNgStreamingRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
-        RelaxNgStreamingRetryState retryState = default;
+        XmlStreamingRetryState retryState = default;
 
         try
         {
@@ -1825,7 +1825,7 @@ internal static class RelaxNgStreamingRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
-        RelaxNgStreamingRetryState retryState = default;
+        XmlStreamingRetryState retryState = default;
 
         try
         {
@@ -1921,7 +1921,7 @@ internal static class RelaxNgStreamingRunner
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
         long totalConsumed = 0;
-        RelaxNgStreamingRetryState retryState = default;
+        XmlStreamingRetryState retryState = default;
 
         while (!state.ShouldStopEarly)
         {

@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
+using CoreXml.Internal;
 using CoreXml.Schema.Model;
 
 namespace CoreXml.Schema.Engine;
@@ -74,7 +75,7 @@ internal static class StreamingValidationRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
-        SchemaStreamingRetryState retryState = default;
+        XmlStreamingRetryState retryState = default;
 
         try
         {
@@ -153,7 +154,7 @@ internal static class StreamingValidationRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
-        SchemaStreamingRetryState retryState = default;
+        XmlStreamingRetryState retryState = default;
 
         try
         {
@@ -230,7 +231,7 @@ internal static class StreamingValidationRunner
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
         long totalConsumed = 0;
-        SchemaStreamingRetryState retryState = default;
+        XmlStreamingRetryState retryState = default;
 
         while (!state.ShouldStopEarly)
         {

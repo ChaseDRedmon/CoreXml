@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using CoreXml.Dom;
 
@@ -931,6 +932,8 @@ public static class ApplicabilityEvaluator
 
     private const int MaxRegexPatternLength = 256;
     private const int MaxRegexQuantifierBound = 1024;
+    private const int MaxCachedRegexCount = 64;
+    private static readonly ConcurrentDictionary<string, Regex> s_regexCache = new(StringComparer.Ordinal);
 
     internal static bool MatchesSafeRegex(ReadOnlySpan<char> input, string pattern, bool privacySafe)
     {
@@ -947,10 +950,16 @@ public static class ApplicabilityEvaluator
 
         try
         {
-            var regex = new Regex(
-                pattern,
-                RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
-                s_regexTimeout);
+            if (!s_regexCache.TryGetValue(pattern, out Regex? regex))
+            {
+                regex = new Regex(
+                    pattern,
+                    RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
+                    s_regexTimeout);
+                if (s_regexCache.Count >= MaxCachedRegexCount)
+                    s_regexCache.Clear();
+                s_regexCache.TryAdd(pattern, regex);
+            }
             return regex.IsMatch(input);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or RegexMatchTimeoutException)

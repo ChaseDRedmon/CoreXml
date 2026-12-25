@@ -495,6 +495,23 @@ namespace CoreXml.CoreWCF
                 try { inner.WriteByte(value); }
                 catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
             }
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                ValueTask vt;
+                try { vt = inner.WriteAsync(buffer, cancellationToken); }
+                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
+                return vt.IsCompletedSuccessfully ? vt : AwaitOverflowAsync(vt);
+            }
+            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            {
+                ValidateBufferArguments(buffer, offset, count);
+                return WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+            }
+            private async ValueTask AwaitOverflowAsync(ValueTask vt)
+            {
+                try { await vt.ConfigureAwait(false); }
+                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
+            }
             protected override void Dispose(bool disposing)
             {
                 if (disposing) inner.Dispose();

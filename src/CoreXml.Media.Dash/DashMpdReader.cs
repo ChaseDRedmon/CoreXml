@@ -528,9 +528,7 @@ public static class DashMpdReader
 
     internal static bool TryParseTimestampUtc(ReadOnlySpan<char> raw, out DateTimeOffset value)
     {
-        ReadOnlySpan<char> trimmed = raw.Trim(" \t\r\n");
-        if (trimmed.Length < 19 || trimmed[4] != '-' || trimmed[7] != '-' || trimmed[10] != 'T' || trimmed[^1] == 'z' ||
-            !XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto))
+        if (!XmlScalar.TryParseXsdDateTime(raw, out DateTimeOffset dto))
         {
             value = default;
             return false;

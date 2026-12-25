@@ -134,19 +134,25 @@ internal static class XadesXmlHelpers
         // Check self-closing root element `<Root .../>`
         if (startTagEnd >= rawStart + 2 && hostUtf8[startTagEnd - 2] == (byte)'/' && hostUtf8[startTagEnd - 1] == (byte)'>')
         {
-            string qName = root.Prefix.Length > 0 ? root.Prefix + ":" + root.LocalName : root.LocalName;
-            byte[] qNameUtf8 = Encoding.UTF8.GetBytes(qName);
+            int prefixLen = root.Prefix.Length > 0 ? Encoding.UTF8.GetByteCount(root.Prefix) + 1 : 0;
+            int localLen = Encoding.UTF8.GetByteCount(root.LocalName);
+            int qNameLen = prefixLen + localLen;
             int slashIdx = startTagEnd - 2;
             ReadOnlySpan<byte> prefix = hostUtf8[..slashIdx];
             ReadOnlySpan<byte> suffix = hostUtf8[startTagEnd..];
-            byte[] expanded = new byte[prefix.Length + 1 + insertionUtf8.Length + 2 + qNameUtf8.Length + 1 + suffix.Length];
+            byte[] expanded = new byte[prefix.Length + 1 + insertionUtf8.Length + 2 + qNameLen + 1 + suffix.Length];
             int pos = 0;
             prefix.CopyTo(expanded.AsSpan(pos)); pos += prefix.Length;
             expanded[pos++] = (byte)'>';
             insertionUtf8.CopyTo(expanded.AsSpan(pos)); pos += insertionUtf8.Length;
             expanded[pos++] = (byte)'<';
             expanded[pos++] = (byte)'/';
-            qNameUtf8.CopyTo(expanded.AsSpan(pos)); pos += qNameUtf8.Length;
+            if (root.Prefix.Length > 0)
+            {
+                pos += Encoding.UTF8.GetBytes(root.Prefix, expanded.AsSpan(pos));
+                expanded[pos++] = (byte)':';
+            }
+            pos += Encoding.UTF8.GetBytes(root.LocalName, expanded.AsSpan(pos));
             expanded[pos++] = (byte)'>';
             suffix.CopyTo(expanded.AsSpan(pos));
             return expanded;

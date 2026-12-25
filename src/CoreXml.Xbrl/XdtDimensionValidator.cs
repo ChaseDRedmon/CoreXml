@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Runtime.InteropServices;
 using CoreXml.Dom;
 using CoreXml.Linking;
@@ -231,7 +232,7 @@ public sealed class XdtSchema
 /// </summary>
 public static class XdtDimensionValidator
 {
-    private static readonly HashSet<XmlExpandedName> EmptyDimensionSet = [];
+    private static readonly FrozenSet<XmlExpandedName> EmptyDimensionSet = FrozenSet<XmlExpandedName>.Empty;
 
     /// <summary>Validates <paramref name="instance"/> against <paramref name="schema"/>.</summary>
     public static XdtValidationResult Validate(XbrlInstance instance, XdtSchema schema)
@@ -331,8 +332,8 @@ public static class XdtDimensionValidator
                 (bucket.NotAll ??= []).Add(rule);
         }
 
-        var contextDimCache = new Dictionary<string, (HashSet<XmlExpandedName> Segment, HashSet<XmlExpandedName> Scenario)>(StringComparer.Ordinal);
-        var hypercubeDimCache = new Dictionary<XdtHypercube, HashSet<XmlExpandedName>>(ReferenceEqualityComparer.Instance);
+        var contextDimCache = new Dictionary<string, (IReadOnlySet<XmlExpandedName> Segment, IReadOnlySet<XmlExpandedName> Scenario)>(StringComparer.Ordinal);
+        var hypercubeDimCache = new Dictionary<XdtHypercube, IReadOnlySet<XmlExpandedName>>(ReferenceEqualityComparer.Instance);
 
         foreach (XbrlFact fact in instance.Facts)
         {
@@ -341,24 +342,26 @@ public static class XdtDimensionValidator
             if (!rulesByConcept.TryGetValue(fact.Name, out (List<XdtPrimaryItemRule>? All, List<XdtPrimaryItemRule>? NotAll) conceptRules))
                 continue;
 
-            ref (HashSet<XmlExpandedName> Segment, HashSet<XmlExpandedName> Scenario) dims =
+            ref (IReadOnlySet<XmlExpandedName> Segment, IReadOnlySet<XmlExpandedName> Scenario) dims =
                 ref CollectionsMarshal.GetValueRefOrAddDefault(contextDimCache, ctx.Id, out bool dimsCached);
             if (!dimsCached)
             {
-                HashSet<XmlExpandedName> segDims = EmptyDimensionSet;
+                IReadOnlySet<XmlExpandedName> segDims = EmptyDimensionSet;
                 if (ctx.Entity.SegmentDimensions.Count > 0)
                 {
-                    segDims = new HashSet<XmlExpandedName>(ctx.Entity.SegmentDimensions.Count);
+                    var segSet = new HashSet<XmlExpandedName>(ctx.Entity.SegmentDimensions.Count);
                     foreach (XbrlDimensionMember d in ctx.Entity.SegmentDimensions)
-                        segDims.Add(d.Dimension);
+                        segSet.Add(d.Dimension);
+                    segDims = segSet;
                 }
 
-                HashSet<XmlExpandedName> scenDims = EmptyDimensionSet;
+                IReadOnlySet<XmlExpandedName> scenDims = EmptyDimensionSet;
                 if (ctx.ScenarioDimensions.Count > 0)
                 {
-                    scenDims = new HashSet<XmlExpandedName>(ctx.ScenarioDimensions.Count);
+                    var scenSet = new HashSet<XmlExpandedName>(ctx.ScenarioDimensions.Count);
                     foreach (XbrlDimensionMember d in ctx.ScenarioDimensions)
-                        scenDims.Add(d.Dimension);
+                        scenSet.Add(d.Dimension);
+                    scenDims = scenSet;
                 }
 
                 dims = (segDims, scenDims);
@@ -369,7 +372,7 @@ public static class XdtDimensionValidator
                 bool matchedAnyAll = false;
                 foreach (XdtPrimaryItemRule allRule in allRules)
                 {
-                    HashSet<XmlExpandedName> hcDimSet = GetOrBuildHypercubeDimensions(hypercubeDimCache, allRule.Hypercube);
+                    IReadOnlySet<XmlExpandedName> hcDimSet = GetOrBuildHypercubeDimensions(hypercubeDimCache, allRule.Hypercube);
                     if (MatchesHypercube(allRule, dims.Segment, dims.Scenario, hcDimSet, schema.Dimensions, out _))
                     {
                         matchedAnyAll = true;
@@ -380,7 +383,7 @@ public static class XdtDimensionValidator
                 if (!matchedAnyAll)
                 {
                     XdtPrimaryItemRule primary = allRules[0];
-                    HashSet<XmlExpandedName> primaryHcDims = GetOrBuildHypercubeDimensions(hypercubeDimCache, primary.Hypercube);
+                    IReadOnlySet<XmlExpandedName> primaryHcDims = GetOrBuildHypercubeDimensions(hypercubeDimCache, primary.Hypercube);
                     _ = MatchesHypercube(primary, dims.Segment, dims.Scenario, primaryHcDims, schema.Dimensions, out string reason);
                     findings.Add(new XdtValidationFinding(
                         "CXML_XDT_ALL_HYPERCUBE",
@@ -395,7 +398,7 @@ public static class XdtDimensionValidator
             {
                 foreach (XdtPrimaryItemRule notAllRule in notAllRules)
                 {
-                    HashSet<XmlExpandedName> hcDimSet = GetOrBuildHypercubeDimensions(hypercubeDimCache, notAllRule.Hypercube);
+                    IReadOnlySet<XmlExpandedName> hcDimSet = GetOrBuildHypercubeDimensions(hypercubeDimCache, notAllRule.Hypercube);
                     if (MatchesHypercube(notAllRule, dims.Segment, dims.Scenario, hcDimSet, schema.Dimensions, out _))
                     {
                         findings.Add(new XdtValidationFinding(
@@ -412,13 +415,13 @@ public static class XdtDimensionValidator
         return new XdtValidationResult(findings.Count == 0, findings);
     }
 
-    private static HashSet<XmlExpandedName> GetOrBuildHypercubeDimensions(
-        Dictionary<XdtHypercube, HashSet<XmlExpandedName>> cache,
+    private static IReadOnlySet<XmlExpandedName> GetOrBuildHypercubeDimensions(
+        Dictionary<XdtHypercube, IReadOnlySet<XmlExpandedName>> cache,
         XdtHypercube hypercube)
     {
         if (hypercube.Dimensions.Count == 0)
             return EmptyDimensionSet;
-        ref HashSet<XmlExpandedName>? cached = ref CollectionsMarshal.GetValueRefOrAddDefault(cache, hypercube, out bool exists);
+        ref IReadOnlySet<XmlExpandedName>? cached = ref CollectionsMarshal.GetValueRefOrAddDefault(cache, hypercube, out bool exists);
         if (!exists)
             cached = new HashSet<XmlExpandedName>(hypercube.Dimensions);
         return cached!;
@@ -426,16 +429,16 @@ public static class XdtDimensionValidator
 
     private static bool MatchesHypercube(
         XdtPrimaryItemRule rule,
-        HashSet<XmlExpandedName> segmentDims,
-        HashSet<XmlExpandedName> scenarioDims,
-        HashSet<XmlExpandedName> hcDimSet,
+        IReadOnlySet<XmlExpandedName> segmentDims,
+        IReadOnlySet<XmlExpandedName> scenarioDims,
+        IReadOnlySet<XmlExpandedName> hcDimSet,
         IReadOnlyDictionary<XmlExpandedName, XdtDimensionDefinition> definitions,
         out string reason)
     {
         reason = string.Empty;
         bool isScenario = string.Equals(rule.ContextElement, "scenario", StringComparison.Ordinal);
-        HashSet<XmlExpandedName> targetDims = isScenario ? scenarioDims : segmentDims;
-        HashSet<XmlExpandedName> otherDims = isScenario ? segmentDims : scenarioDims;
+        IReadOnlySet<XmlExpandedName> targetDims = isScenario ? scenarioDims : segmentDims;
+        IReadOnlySet<XmlExpandedName> otherDims = isScenario ? segmentDims : scenarioDims;
         XdtHypercube hypercube = rule.Hypercube;
 
         foreach (XmlExpandedName wrongContainerDim in otherDims)
