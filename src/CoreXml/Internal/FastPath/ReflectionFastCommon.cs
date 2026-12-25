@@ -44,6 +44,7 @@ internal enum FastScalarKind : byte
     Version,
     ExtendedEnum,
     DataContractEnum,
+    DataContractDateTimeOffset,
     ExtendedNumeric
 }
 
@@ -131,13 +132,18 @@ internal static class ReflectionFastCommon
         int count = converters.Count;
         if (count == 0)
             return true;
+        bool sawDto = false;
+        bool sawNullDto = false;
         for (int i = 0; i < count; i++)
         {
             XmlConverter c = converters[i];
-            if (ReferenceEquals(c, DataContractDateTimeOffsetConverter.Instance) ||
-                ReferenceEquals(c, DataContractNullableDateTimeOffsetConverter.Instance))
+            if (ReferenceEquals(c, DataContractDateTimeOffsetConverter.Instance))
             {
-                hasDataContractDateTimeOffsetConverter = true;
+                sawDto = true;
+            }
+            else if (ReferenceEquals(c, DataContractNullableDateTimeOffsetConverter.Instance))
+            {
+                sawNullDto = true;
             }
             else if (ReferenceEquals(c, DataContractEnumConverterFactory.Instance))
             {
@@ -148,6 +154,9 @@ internal static class ReflectionFastCommon
                 return false;
             }
         }
+        if (sawDto != sawNullDto)
+            return false;
+        hasDataContractDateTimeOffsetConverter = sawDto;
         return true;
     }
 
@@ -241,7 +250,7 @@ internal static class ReflectionFastCommon
     {
         if (plan.HasNestedChildren && !allowNested) return false;
         if (plan.HasImmutableArray && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault) return false;
-        if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
+        if (plan.HasDateTimeOffset && plan.UseDataContractDateTimeOffset != hasDataContractDateTimeOffsetConverter) return false;
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.ReferenceHandler is not null && plan.HasIsReference) return false;
         if (options.MaxDepth < extraDepth + plan.RequiredMaxDepth) return false;
@@ -310,6 +319,23 @@ internal static class ReflectionFastCommon
         return false;
     }
 
+    internal static bool HasDisallowedRootConverter(
+        Type type,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        FastScalarKind scalarKind)
+    {
+        XmlConverter? conv = options.FindConverter(type, rootInfo);
+        if (conv is null) return false;
+        if (scalarKind == FastScalarKind.DataContractDateTimeOffset &&
+            (ReferenceEquals(conv, DataContractDateTimeOffsetConverter.Instance) ||
+             ReferenceEquals(conv, DataContractNullableDateTimeOffsetConverter.Instance)))
+        {
+            return false;
+        }
+        return true;
+    }
+
     internal static bool TryResolveFastRootScalarOrCollectionName(
         Type type,
         XmlSerializerOptions options,
@@ -317,7 +343,8 @@ internal static class ReflectionFastCommon
         bool isWrite,
         out string rootName,
         out string rootNs,
-        out bool valid4e)
+        out bool valid4e,
+        FastScalarKind scalarKind = FastScalarKind.None)
     {
         rootName = string.Empty;
         rootNs = string.Empty;
@@ -334,7 +361,7 @@ internal static class ReflectionFastCommon
                 rootInfo.UnmappedMemberHandling is not null ||
                 rootInfo.Converter is not null ||
                 (isWrite && rootInfo.SerializeHandler is not null) ||
-                options.FindConverter(type, rootInfo) is not null)
+                HasDisallowedRootConverter(type, options, rootInfo, scalarKind))
             {
                 return false;
             }
@@ -345,7 +372,7 @@ internal static class ReflectionFastCommon
         {
             if (options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext))
                 return false;
-            if (options.FindConverter(type, rootInfo: null) is not null)
+            if (HasDisallowedRootConverter(type, options, rootInfo: null, scalarKind))
                 return false;
             if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider)
             {
@@ -400,7 +427,7 @@ internal static class ReflectionFastCommon
     {
         if (plan.HasNestedChildren && !allowNested) return false;
         if (plan.IsParameterized && options.PreserveInitOnlyPropertyDefaults) return false;
-        if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
+        if (plan.HasDateTimeOffset && plan.UseDataContractDateTimeOffset != hasDataContractDateTimeOffsetConverter) return false;
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.PreservesReferences && plan.HasIsReference) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
@@ -417,7 +444,7 @@ internal static class ReflectionFastCommon
             or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.XmlHexBinary
             or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
 
-    internal static FastScalarKind GetScalarKind(Type type, bool useDataContractEnums = false)
+    internal static FastScalarKind GetScalarKind(Type type, bool useDataContractEnums = false, bool useDataContractDateTimeOffset = false)
     {
         if (type == typeof(string)) return FastScalarKind.String;
         if (type == typeof(bool)) return FastScalarKind.Boolean;
@@ -434,7 +461,7 @@ internal static class ReflectionFastCommon
         if (type == typeof(decimal)) return FastScalarKind.Decimal;
         if (type == typeof(Guid)) return FastScalarKind.Guid;
         if (type == typeof(DateTime)) return FastScalarKind.DateTime;
-        if (type == typeof(DateTimeOffset)) return FastScalarKind.DateTimeOffset;
+        if (type == typeof(DateTimeOffset)) return useDataContractDateTimeOffset ? FastScalarKind.DataContractDateTimeOffset : FastScalarKind.DateTimeOffset;
         if (type == typeof(TimeSpan)) return FastScalarKind.TimeSpan;
         if (type == typeof(byte[])) return FastScalarKind.ByteArray;
         if (type == typeof(char)) return FastScalarKind.Char;

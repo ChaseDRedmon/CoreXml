@@ -50,9 +50,11 @@ internal static partial class ReflectionFastWrite
     private static readonly MethodInfo s_writeEnumElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteEnumElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeExtendedEnumElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteExtendedEnumElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeDataContractEnumElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteDataContractEnumElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeDcDateTimeOffsetElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteDataContractDateTimeOffsetElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeExtendedNumericElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteExtendedNumericElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNullableScalarElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNullableDataContractEnumElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableDataContractEnumElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNullableDcDateTimeOffsetElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableDataContractDateTimeOffsetElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeStringArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeStringListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeByteArrayArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteArrayArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -104,7 +106,7 @@ internal static partial class ReflectionFastWrite
             {
                 if (p.Scalar == FastScalarKind.None) return null;
                 if (!p.IsNullableValueType &&
-                    p.Scalar is not (FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.ExtendedNumeric) &&
+                    p.Scalar is not (FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.DataContractDateTimeOffset or FastScalarKind.ExtendedNumeric) &&
                     GetCompiledScalarHelper(p.Scalar) is null)
                     return null;
             }
@@ -173,7 +175,28 @@ internal static partial class ReflectionFastWrite
 
             if (p.Kind == FastPropKind.ScalarElement)
             {
-                if (p.IsNullableValueType)
+                if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
+                {
+                    string elemDefaultNs = p.HasPrefix ? plan.BodyDefaultNamespace : p.NamespaceUri;
+                    il.Emit(OpCodes.Ldarg_2); // ref sb
+                    EmitLoadPropMember(il, typedLocal, p);
+                    EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
+                    EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
+                    if (p.IsNullableValueType)
+                    {
+                        EmitLoadLiteral(il, literalsLocal, litBase + 3); // NilTag / NilWithNsTag
+                        il.Emit(OpCodes.Ldstr, elemDefaultNs);
+                        EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 4);
+                        il.Emit(OpCodes.Call, s_writeNullableDcDateTimeOffsetElem);
+                    }
+                    else
+                    {
+                        il.Emit(OpCodes.Ldstr, elemDefaultNs);
+                        EmitEffectiveIgnoreDefault(il, p.IgnoreMode, optIgnoreDefaultArg: 5);
+                        il.Emit(OpCodes.Call, s_writeDcDateTimeOffsetElem);
+                    }
+                }
+                else if (p.IsNullableValueType)
                 {
                     MethodInfo helper = (p.Scalar == FastScalarKind.DataContractEnum
                         ? s_writeNullableDataContractEnumElem
@@ -548,6 +571,30 @@ internal static partial class ReflectionFastWrite
         if (ignoreDefault && value == default) return;
         sb.WriteBytes(openTag);
         sb.WriteFormat(value);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteDataContractDateTimeOffsetElementHelper(
+        ref FastUtf8Buffer sb, DateTimeOffset value, byte[] openTag, byte[] closeTag, string elemDefaultNs, bool ignoreDefault)
+    {
+        if (ignoreDefault && value == default) return;
+        sb.WriteBytes(openTag);
+        DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, value, elemDefaultNs, indented: false, options: null, depth: 0);
+        sb.WriteBytes(closeTag);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteNullableDataContractDateTimeOffsetElementHelper(
+        ref FastUtf8Buffer sb, DateTimeOffset? value, byte[] openTag, byte[] closeTag, byte[] nilTag, string elemDefaultNs, bool ignoreNull)
+    {
+        if (!value.HasValue)
+        {
+            if (!ignoreNull) sb.WriteBytes(nilTag);
+            return;
+        }
+        sb.WriteBytes(openTag);
+        DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, value.Value, elemDefaultNs, indented: false, options: null, depth: 0);
         sb.WriteBytes(closeTag);
     }
 
@@ -1066,6 +1113,18 @@ internal static partial class ReflectionFastWrite
         byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
         byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
         byte[] itemClose = p.ItemCloseTag;
+        if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
+        {
+            string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
+            for (int i = 0; i < span.Length; i++)
+            {
+                sb.WriteBytes(itemOpen);
+                DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, (DateTimeOffset)(object)span[i], itemDefaultNs, indented: false, options: null, depth: 0);
+                sb.WriteBytes(itemClose);
+            }
+            if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+            return;
+        }
         bool useDcEnum = p.Scalar == FastScalarKind.DataContractEnum;
         bool mayBeEmpty = ReflectionFastCommon.IsVariableLengthScalar(p.Scalar);
         for (int i = 0; i < span.Length; i++)
@@ -1140,6 +1199,26 @@ internal static partial class ReflectionFastWrite
         byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
         byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
         byte[] itemClose = p.ItemCloseTag;
+        if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
+        {
+            string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
+            for (int i = 0; i < span.Length; i++)
+            {
+                T? item = span[i];
+                if (!item.HasValue)
+                {
+                    sb.WriteBytes(itemNil);
+                }
+                else
+                {
+                    sb.WriteBytes(itemOpen);
+                    DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, (DateTimeOffset)(object)item.Value, itemDefaultNs, indented: false, options: null, depth: 0);
+                    sb.WriteBytes(itemClose);
+                }
+            }
+            if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+            return;
+        }
         bool useDcEnum = p.Scalar == FastScalarKind.DataContractEnum;
         bool mayBeEmpty = ReflectionFastCommon.IsVariableLengthScalar(p.Scalar);
         for (int i = 0; i < span.Length; i++)
@@ -1571,6 +1650,8 @@ internal static partial class ReflectionFastWrite
         byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
         byte[] itemClose = p.ItemCloseTag;
         bool useDcEnum = p.Scalar == FastScalarKind.DataContractEnum;
+        bool useDcDto = p.Scalar == FastScalarKind.DataContractDateTimeOffset;
+        string itemDefaultNs = useDcDto ? (p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace) : string.Empty;
         bool mayBeEmpty = ReflectionFastCommon.IsVariableLengthScalar(p.Scalar);
 
         if (seq is HashSet<T> hs && hs.GetType() == typeof(HashSet<T>))
@@ -1582,7 +1663,7 @@ internal static partial class ReflectionFastWrite
             }
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
             foreach (T item in hs)
-                WriteSingleScalarSeqItem(ref sb, item, itemOpen, itemEmpty, itemClose, useDcEnum, mayBeEmpty);
+                WriteSingleScalarSeqItem(ref sb, item, itemOpen, itemEmpty, itemClose, useDcEnum, useDcDto, itemDefaultNs, mayBeEmpty);
             if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
             return;
         }
@@ -1592,7 +1673,7 @@ internal static partial class ReflectionFastWrite
         {
             if (!any && !p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
             any = true;
-            WriteSingleScalarSeqItem(ref sb, item, itemOpen, itemEmpty, itemClose, useDcEnum, mayBeEmpty);
+            WriteSingleScalarSeqItem(ref sb, item, itemOpen, itemEmpty, itemClose, useDcEnum, useDcDto, itemDefaultNs, mayBeEmpty);
         }
         if (!p.IsUnwrapped)
             sb.WriteBytes(any ? p.CloseTag : sameNs ? p.EmptyTag : p.EmptyWithNsTag);
@@ -1600,10 +1681,17 @@ internal static partial class ReflectionFastWrite
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void WriteSingleScalarSeqItem<T>(
-        ref FastUtf8Buffer sb, T item, byte[] itemOpen, byte[] itemEmpty, byte[] itemClose, bool useDcEnum, bool mayBeEmpty)
+        ref FastUtf8Buffer sb, T item, byte[] itemOpen, byte[] itemEmpty, byte[] itemClose,
+        bool useDcEnum, bool useDcDto, string itemDefaultNs, bool mayBeEmpty)
         where T : struct
     {
-        if (!mayBeEmpty)
+        if (useDcDto)
+        {
+            sb.WriteBytes(itemOpen);
+            DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, (DateTimeOffset)(object)item, itemDefaultNs, indented: false, options: null, depth: 0);
+            sb.WriteBytes(itemClose);
+        }
+        else if (!mayBeEmpty)
         {
             sb.WriteBytes(itemOpen);
             WriteScalarValue(ref sb, item);

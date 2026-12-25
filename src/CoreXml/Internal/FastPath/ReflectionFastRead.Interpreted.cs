@@ -501,6 +501,7 @@ internal static partial class ReflectionFastRead
             case FastScalarKind.Guid: if (r.TryReadGuid(out Guid g)) { value = g; return true; } return false;
             case FastScalarKind.DateTime: if (r.TryReadDateTime(out DateTime dt)) { value = dt; return true; } return false;
             case FastScalarKind.DateTimeOffset: if (r.TryReadDateTimeOffset(out DateTimeOffset dto)) { value = dto; return true; } return false;
+            case FastScalarKind.DataContractDateTimeOffset: if (DataContractFastHelper.TryReadDataContractDateTimeOffset(ref r, out DateTimeOffset dcDto)) { value = dcDto; return true; } return false;
             case FastScalarKind.TimeSpan: if (r.TryReadTimeSpan(out TimeSpan ts)) { value = ts; return true; } return false;
             case FastScalarKind.Char: if (r.TryReadChar(out char ch)) { value = ch; return true; } return false;
             case FastScalarKind.Half: if (r.TryReadHalf(out Half h)) { value = h; return true; } return false;

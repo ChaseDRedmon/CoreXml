@@ -22,6 +22,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool ValidForFourthEdition;
         internal readonly int RequiredMaxDepth;
         internal readonly bool HasDateTimeOffset;
+        internal readonly bool UseDataContractDateTimeOffset;
         internal readonly bool HasEnums;
         internal readonly bool UseDataContractEnums;
         internal readonly bool HasIsReference;
@@ -36,6 +37,7 @@ internal static partial class ReflectionFastWrite
             bool valid4e,
             int requiredMaxDepth,
             bool hasDateTimeOffset,
+            bool useDataContractDateTimeOffset,
             bool hasEnums,
             bool useDataContractEnums,
             bool hasIsReference,
@@ -49,6 +51,7 @@ internal static partial class ReflectionFastWrite
             ValidForFourthEdition = valid4e;
             RequiredMaxDepth = requiredMaxDepth;
             HasDateTimeOffset = hasDateTimeOffset;
+            UseDataContractDateTimeOffset = useDataContractDateTimeOffset;
             HasEnums = hasEnums;
             UseDataContractEnums = useDataContractEnums;
             HasIsReference = hasIsReference;
@@ -60,26 +63,27 @@ internal static partial class ReflectionFastWrite
         }
     }
 
-    private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums), FastRootWriteEntry?> s_rootScalarWriteCache = new();
-    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums), object>> s_contextRootCollectionWriteCache = new();
-    private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums), object>> s_dcRootCollectionWriteCache = new();
-    private static readonly ConcurrentDictionary<(Type Type, bool UseDcEnums), object> s_globalRootCollectionWriteCache = new();
+    private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums, bool UseDcDto), FastRootWriteEntry?> s_rootScalarWriteCache = new();
+    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_contextRootCollectionWriteCache = new();
+    private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_dcRootCollectionWriteCache = new();
+    private static readonly ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object> s_globalRootCollectionWriteCache = new();
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static FastRootWriteEntry? GetOrBuildCachedRootCollectionWriteEntry(
-        ConcurrentDictionary<(Type Type, bool UseDcEnums), object> cache,
+        ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object> cache,
         Type type,
         FastCollectionKind colKind,
         Type elemType,
         XmlSerializerOptions options,
-        bool hasDcEnum)
+        bool hasDcEnum,
+        bool hasDcDto)
     {
-        var key = (type, hasDcEnum);
+        var key = (type, hasDcEnum, hasDcDto);
         if (cache.TryGetValue(key, out object? cached))
             return ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootWriteEntry)cached;
 
-        FastRootWriteEntry? built = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, out bool cacheable);
+        FastRootWriteEntry? built = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out bool cacheable);
         if (cacheable)
             cache.TryAdd(key, (object?)built ?? s_ineligibleSentinel);
         return built;
@@ -222,7 +226,7 @@ internal static partial class ReflectionFastWrite
 
         if (entry.IsScalar)
         {
-            WriteScalarElementInterpreted(p, sameNs, value, ref sb);
+            WriteScalarElementInterpreted(p, sameNs, value, ref sb, parentNs: p.NamespaceUri, depth: 0, options: options, indented: options.WriteIndented);
             return;
         }
 
@@ -263,12 +267,10 @@ internal static partial class ReflectionFastWrite
             return false;
 
         Type actualType = Nullable.GetUnderlyingType(type) ?? type;
-        FastScalarKind rootScalar = ReflectionFastCommon.GetScalarKind(actualType, hasDcEnum);
+        FastScalarKind rootScalar = ReflectionFastCommon.GetScalarKind(actualType, hasDcEnum, hasDcDto);
         if (rootScalar != FastScalarKind.None)
         {
             if (value is not null && value.GetType() != actualType)
-                return false;
-            if (hasDcDto && rootScalar == FastScalarKind.DateTimeOffset)
                 return false;
 
             FastRootWriteEntry? resolvedScalar;
@@ -276,16 +278,16 @@ internal static partial class ReflectionFastWrite
             {
                 if (options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext))
                     return false;
-                if (options.FindConverter(type, rootInfo: null) is not null)
+                if (ReflectionFastCommon.HasDisallowedRootConverter(type, options, rootInfo: null, rootScalar))
                     return false;
                 bool isDc = options.TypeInfoResolver is IDataContractMetadataProvider;
                 resolvedScalar = s_rootScalarWriteCache.GetOrAdd(
-                    (type, isDc, hasDcEnum),
-                    _ => BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo: null, hasDcEnum));
+                    (type, isDc, hasDcEnum, hasDcDto),
+                    _ => BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo: null, hasDcEnum, hasDcDto));
             }
             else
             {
-                resolvedScalar = BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo, hasDcEnum);
+                resolvedScalar = BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo, hasDcEnum, hasDcDto);
             }
 
             if (resolvedScalar is null)
@@ -337,26 +339,26 @@ internal static partial class ReflectionFastWrite
         if (canCacheRootCol && options.TypeInfoResolver is XmlSerializerContext ctx)
         {
             resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
-                s_contextRootCollectionWriteCache.GetOrCreateValue(ctx), type, colKind, elemType, options, hasDcEnum);
+                s_contextRootCollectionWriteCache.GetOrCreateValue(ctx), type, colKind, elemType, options, hasDcEnum, hasDcDto);
         }
         else if (canCacheRootCol && options.TypeInfoResolver is DataContractXmlTypeInfoResolver dcResolver)
         {
             resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
-                s_dcRootCollectionWriteCache.GetOrCreateValue(dcResolver), type, colKind, elemType, options, hasDcEnum);
+                s_dcRootCollectionWriteCache.GetOrCreateValue(dcResolver), type, colKind, elemType, options, hasDcEnum, hasDcDto);
         }
         else if (canCacheRootCol && options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver)
         {
             resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
-                s_globalRootCollectionWriteCache, type, colKind, elemType, options, hasDcEnum);
+                s_globalRootCollectionWriteCache, type, colKind, elemType, options, hasDcEnum, hasDcDto);
         }
         else
         {
-            resolvedCol = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo, hasDcEnum, out _);
+            resolvedCol = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo, hasDcEnum, hasDcDto, out _);
         }
 
         if (resolvedCol is null)
             return false;
-        if (hasDcDto && resolvedCol.HasDateTimeOffset)
+        if (resolvedCol.HasDateTimeOffset && resolvedCol.UseDataContractDateTimeOffset != hasDcDto)
             return false;
         if (resolvedCol.HasEnums && resolvedCol.UseDataContractEnums != hasDcEnum)
             return false;
@@ -381,16 +383,17 @@ internal static partial class ReflectionFastWrite
         FastScalarKind scalarKind,
         XmlSerializerOptions options,
         XmlTypeInfo? rootInfo,
-        bool useDcEnums)
+        bool useDcEnums,
+        bool useDcDto)
     {
         if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
-                type, options, rootInfo, isWrite: true, out string rootName, out string rootNs, out bool valid4e))
+                type, options, rootInfo, isWrite: true, out string rootName, out string rootNs, out bool valid4e, scalarKind))
         {
             return null;
         }
 
         bool isNullable = Nullable.GetUnderlyingType(type) is not null;
-        bool hasDto = scalarKind == FastScalarKind.DateTimeOffset;
+        bool hasDto = scalarKind is FastScalarKind.DateTimeOffset or FastScalarKind.DataContractDateTimeOffset;
         bool hasEnums = scalarKind is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
         var prop = new FastWriteProp(
             FastPropKind.ScalarElement,
@@ -412,8 +415,9 @@ internal static partial class ReflectionFastWrite
         return new FastRootWriteEntry(
             isScalar: true,
             valid4e: valid4e,
-            requiredMaxDepth: 1,
+            requiredMaxDepth: scalarKind == FastScalarKind.DataContractDateTimeOffset ? 2 : 1,
             hasDateTimeOffset: hasDto,
+            useDataContractDateTimeOffset: useDcDto,
             hasEnums: hasEnums,
             useDataContractEnums: useDcEnums,
             hasIsReference: false,
@@ -433,6 +437,7 @@ internal static partial class ReflectionFastWrite
         XmlSerializerOptions options,
         XmlTypeInfo? rootInfo,
         bool useDcEnums,
+        bool useDcDto,
         out bool cacheable)
     {
         cacheable = true;
@@ -458,10 +463,10 @@ internal static partial class ReflectionFastWrite
         bool isArray = colKind == FastCollectionKind.Array;
         Type actualItem = Nullable.GetUnderlyingType(elemType) ?? elemType;
         bool nullableItem = Nullable.GetUnderlyingType(elemType) is not null;
-        FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, useDcEnums);
+        FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, useDcEnums, useDcDto);
         if (itemScalar != FastScalarKind.None)
         {
-            bool hasDto = itemScalar == FastScalarKind.DateTimeOffset;
+            bool hasDto = itemScalar is FastScalarKind.DateTimeOffset or FastScalarKind.DataContractDateTimeOffset;
             bool hasEnums = itemScalar is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
             var prop = new FastWriteProp(
                 isArray ? FastPropKind.ScalarArray : FastPropKind.ScalarList,
@@ -489,8 +494,9 @@ internal static partial class ReflectionFastWrite
             return new FastRootWriteEntry(
                 isScalar: false,
                 valid4e: valid4e,
-                requiredMaxDepth: 2,
+                requiredMaxDepth: itemScalar == FastScalarKind.DataContractDateTimeOffset ? 3 : 2,
                 hasDateTimeOffset: hasDto,
+                useDataContractDateTimeOffset: useDcDto,
                 hasEnums: hasEnums,
                 useDataContractEnums: useDcEnums,
                 hasIsReference: false,
@@ -516,7 +522,7 @@ internal static partial class ReflectionFastWrite
             cacheable = false;
             return null;
         }
-        FastWritePlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums);
+        FastWritePlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto);
         if (cp is null)
             return null;
 
@@ -552,6 +558,7 @@ internal static partial class ReflectionFastWrite
             valid4e: valid4e,
             requiredMaxDepth: 1 + cp.RequiredMaxDepth,
             hasDateTimeOffset: cp.HasDateTimeOffset,
+            useDataContractDateTimeOffset: useDcDto,
             hasEnums: cp.HasEnums,
             useDataContractEnums: useDcEnums,
             hasIsReference: cp.HasIsReference,

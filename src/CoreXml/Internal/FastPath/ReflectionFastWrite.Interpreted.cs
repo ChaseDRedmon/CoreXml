@@ -111,7 +111,7 @@ internal static partial class ReflectionFastWrite
                 if (p.EffectiveIgnoreDefault(ignoreDefault) && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
                 if (indented) AppendLayout(ref sb, options, depth + 1);
                 bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-                WriteScalarElementInterpreted(p, sameNs, member, ref sb);
+                WriteScalarElementInterpreted(p, sameNs, member, ref sb, parentNs, depth + 1, options, indented);
                 wrote = true;
                 continue;
             }
@@ -185,7 +185,7 @@ internal static partial class ReflectionFastWrite
                 for (int i = 0; i < count; i++)
                 {
                     if (indented) AppendLayout(ref sb, options, itemDepth);
-                    WriteScalarItem(p, arr.GetValue(i), itemSameNs, ref sb);
+                    WriteScalarItem(p, arr.GetValue(i), itemSameNs, itemDefaultNs, itemDepth, options, indented, ref sb);
                 }
             }
             else
@@ -222,7 +222,7 @@ internal static partial class ReflectionFastWrite
                 int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
                 if (indented) AppendLayout(ref sb, options, itemDepth);
                 if (p.Kind == FastPropKind.ScalarList)
-                    WriteScalarItem(p, item, itemSameNs, ref sb);
+                    WriteScalarItem(p, item, itemSameNs, itemDefaultNs, itemDepth, options, indented, ref sb);
                 else
                     WriteNestedItem(p, p.ChildPlan!, item, itemSameNs, itemDefaultNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
             }
@@ -259,7 +259,7 @@ internal static partial class ReflectionFastWrite
             for (int i = 0; i < listCount; i++)
             {
                 if (indented) AppendLayout(ref sb, options, listItemDepth);
-                WriteScalarItem(p, list[i], itemSameNs, ref sb);
+                WriteScalarItem(p, list[i], itemSameNs, itemDefaultNs, listItemDepth, options, indented, ref sb);
             }
         }
         else
@@ -279,9 +279,19 @@ internal static partial class ReflectionFastWrite
         return true;
     }
 
-    private static void WriteScalarElementInterpreted(FastWriteProp p, bool sameNs, object member, ref FastUtf8Buffer sb)
+    private static void WriteScalarElementInterpreted(
+        FastWriteProp p, bool sameNs, object member, ref FastUtf8Buffer sb,
+        string parentNs = "", int depth = 0, XmlSerializerOptions? options = null, bool indented = false)
     {
         byte[] openTag = sameNs ? p.OpenTag : p.OpenWithNsTag;
+        if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
+        {
+            sb.WriteBytes(openTag);
+            string elemDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
+            DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, (DateTimeOffset)member, elemDefaultNs, indented, options, depth);
+            sb.WriteBytes(p.CloseTag);
+            return;
+        }
         if (!ReflectionFastCommon.IsVariableLengthScalar(p.Scalar))
         {
             sb.WriteBytes(openTag);
@@ -304,11 +314,21 @@ internal static partial class ReflectionFastWrite
         }
     }
 
-    private static void WriteScalarItem(FastWriteProp p, object? item, bool itemSameNs, ref FastUtf8Buffer sb)
+    private static void WriteScalarItem(
+        FastWriteProp p, object? item, bool itemSameNs, string itemDefaultNs,
+        int itemDepth, XmlSerializerOptions? options, bool indented, ref FastUtf8Buffer sb)
     {
         if (item is null)
         {
             sb.WriteBytes(itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag);
+            return;
+        }
+        if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
+        {
+            if (itemSameNs) sb.WriteBytes(p.ItemOpenTag);
+            else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.WriteByte((byte)'>'); }
+            DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, (DateTimeOffset)item, itemDefaultNs, indented, options, itemDepth);
+            sb.WriteBytes(p.ItemCloseTag);
             return;
         }
         if (!ReflectionFastCommon.IsVariableLengthScalar(p.Scalar))
@@ -443,7 +463,7 @@ internal static partial class ReflectionFastWrite
         FastScalarKind.Decimal => (decimal)value == 0m,
         FastScalarKind.Guid => (Guid)value == Guid.Empty,
         FastScalarKind.DateTime => (DateTime)value == default,
-        FastScalarKind.DateTimeOffset => (DateTimeOffset)value == default,
+        FastScalarKind.DateTimeOffset or FastScalarKind.DataContractDateTimeOffset => (DateTimeOffset)value == default,
         FastScalarKind.TimeSpan => (TimeSpan)value == TimeSpan.Zero,
         FastScalarKind.Char => (char)value == '\0',
         FastScalarKind.Half => (Half)value == default(Half),

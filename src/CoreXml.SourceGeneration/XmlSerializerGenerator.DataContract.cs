@@ -126,7 +126,7 @@ public sealed partial class XmlSerializerGenerator
                     enums.Add(named);
                 return;
             }
-            if (TryGetDcPrimitiveWireName(named, out _, out _) || IsStreamType(named))
+            if (TryGetDcPrimitiveWireName(named, out _, out _) || IsStreamType(named) || IsScalar(coreAssembly, actual))
                 return;
             if (TryGetDcDictionaryTypes(named, out ITypeSymbol? kType, out ITypeSymbol? vType))
             {
@@ -140,13 +140,22 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (ownerCollections is not null)
                 {
-                    if (!named.IsAbstract && named.TypeKind == TypeKind.Class)
+                    string elemFqn = itemType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    string orig = named.IsGenericType ? named.OriginalDefinition.ToDisplayString() : string.Empty;
+                    if (orig is "System.Collections.Immutable.ImmutableArray<T>")
+                    {
+                        ownerCollections.Add(ImmutableArrayPrefix + elemFqn + ">");
+                    }
+                    else if (orig is "System.Collections.Generic.ISet<T>" or "System.Collections.Generic.IReadOnlySet<T>")
+                    {
+                        ownerCollections.Add($"global::System.Collections.Generic.HashSet<{elemFqn}>");
+                    }
+                    else if (!named.IsAbstract && named.TypeKind == TypeKind.Class)
                     {
                         ownerCollections.Add(named.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
                     }
                     else
                     {
-                        string elemFqn = itemType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                         ownerCollections.Add($"global::System.Collections.Generic.List<{elemFqn}>");
                     }
                 }
@@ -210,7 +219,7 @@ public sealed partial class XmlSerializerGenerator
             plans.Add(plan);
         }
 
-        string[]? propNames = ComputeDcPropertyNames(contextType, models, plans, registrations, collections, diagnostics, cancellationToken);
+        string[]? propNames = ComputeDcPropertyNames(contextType, models, plans, enums, registrations, collections, diagnostics, cancellationToken);
         if (propNames is null)
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         string source = EmitDataContractContext(coreAssembly, module, contextType, plans, planByType, requests, propNames, collections, enums, dictionaries, defaults, preserveAllRefs, contextMetadataOnly, supportsUtf8Literals, cancellationToken);
@@ -221,6 +230,7 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol contextType,
         List<INamedTypeSymbol> models,
         List<DcModelPlan> plans,
+        List<INamedTypeSymbol> enums,
         AttributeData[] registrations,
         Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
         DiagnosticBag diagnostics,
@@ -292,6 +302,14 @@ public sealed partial class XmlSerializerGenerator
             if (collections[plan.Type].Count != 0)
                 reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"));
             CollectDcUnsafeAccessorMemberNames(reserved, i, plan);
+        }
+
+        for (int e = 0; e < enums.Count; e++)
+        {
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcEnumConv_{e}"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcNullEnumConv_{e}"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcWriteEnum_{e}"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcTryParseEnum_{e}"));
         }
 
         foreach (string name in reserved)
@@ -407,6 +425,32 @@ public sealed partial class XmlSerializerGenerator
             b.Append("public ").Append(Escape(contextType.Name)).AppendLine("(global::CoreXml.XmlSerializerOptions? options) : base(options) { }");
         }
 
+        // Shared immutable DataContract enum converter instances (also used by fast-path converter guard).
+        for (int e = 0; e < enums.Count; e++)
+        {
+            INamedTypeSymbol enumSym = enums[e];
+            string enumFqn = enumSym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            bool isDcEnum = HasAttribute(enumSym, DcAttrName);
+            bool isFlags = HasAttribute(enumSym, "System.FlagsAttribute");
+            b.Append("private static readonly global::CoreXml.Serialization.DataContractEnumConverter<").Append(enumFqn)
+                .Append("> __xmlDcEnumConv_").Append(e)
+                .Append(" = new(new global::System.Collections.Generic.KeyValuePair<").Append(enumFqn).Append(", string>[] { ");
+            bool firstField = true;
+            foreach (IFieldSymbol f in enumSym.GetMembers().OfType<IFieldSymbol>())
+            {
+                if (!f.HasConstantValue) continue;
+                AttributeData? emAttr = FindAttribute(f, EnumMemberAttrName);
+                if (isDcEnum && emAttr is null) continue;
+                string wireName = GetNamedString(emAttr, "Value") ?? f.Name;
+                if (!firstField) b.Append(", ");
+                firstField = false;
+                b.Append("new(").Append(enumFqn).Append('.').Append(Escape(f.Name)).Append(", ").Append(Literal(wireName)).Append(')');
+            }
+            b.Append(" }, ").Append(isFlags ? "true" : "false").AppendLine(");");
+            b.Append("private static readonly global::CoreXml.Serialization.DataContractNullableEnumConverter<").Append(enumFqn)
+                .Append("> __xmlDcNullEnumConv_").Append(e).Append(" = new(__xmlDcEnumConv_").Append(e).AppendLine(");");
+        }
+
         // CreateGeneratedOptions()
         b.AppendLine("protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() {");
         b.Append("var __opts = new global::CoreXml.XmlSerializerOptions { ");
@@ -422,25 +466,8 @@ public sealed partial class XmlSerializerGenerator
         b.AppendLine("__opts.Converters.Add(global::CoreXml.Serialization.DataContractNullableDateTimeOffsetConverter.Instance);");
         for (int e = 0; e < enums.Count; e++)
         {
-            INamedTypeSymbol enumSym = enums[e];
-            string enumFqn = enumSym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            bool isDcEnum = HasAttribute(enumSym, DcAttrName);
-            bool isFlags = HasAttribute(enumSym, "System.FlagsAttribute");
-            b.Append("var __dcEnum").Append(e).Append(" = new global::CoreXml.Serialization.DataContractEnumConverter<").Append(enumFqn).Append(">(new global::System.Collections.Generic.KeyValuePair<").Append(enumFqn).Append(", string>[] { ");
-            bool firstField = true;
-            foreach (IFieldSymbol f in enumSym.GetMembers().OfType<IFieldSymbol>())
-            {
-                if (!f.HasConstantValue) continue;
-                AttributeData? emAttr = FindAttribute(f, EnumMemberAttrName);
-                if (isDcEnum && emAttr is null) continue;
-                string wireName = GetNamedString(emAttr, "Value") ?? f.Name;
-                if (!firstField) b.Append(", ");
-                firstField = false;
-                b.Append("new(").Append(enumFqn).Append('.').Append(Escape(f.Name)).Append(", ").Append(Literal(wireName)).Append(')');
-            }
-            b.Append(" }, ").Append(isFlags ? "true" : "false").AppendLine(");");
-            b.Append("__opts.Converters.Add(__dcEnum").Append(e).AppendLine(");");
-            b.Append("__opts.Converters.Add(new global::CoreXml.Serialization.DataContractNullableEnumConverter<").Append(enumFqn).Append(">(__dcEnum").Append(e).AppendLine("));");
+            b.Append("__opts.Converters.Add(__xmlDcEnumConv_").Append(e).AppendLine(");");
+            b.Append("__opts.Converters.Add(__xmlDcNullEnumConv_").Append(e).AppendLine(");");
         }
         for (int d = 0; d < dictionaries.Count; d++)
         {
@@ -480,6 +507,8 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"))).AppendLine(")]");
                 foreach (string colFqn in collections[plan.Type])
                 {
+                    if (colFqn.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal))
+                        continue;
                     b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(").Append(colFqn).AppendLine("))]");
                     if (colFqn.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal))
                         b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"AddLast\", typeof(").Append(colFqn).AppendLine("))]");
@@ -509,7 +538,7 @@ public sealed partial class XmlSerializerGenerator
             for (int m = 0; m < plan.Members.Count; m++)
             {
                 if (m > 0) b.Append(", ");
-                EmitDcPropertyInfoExpr(b, i, m, plan.Type, plan.Members[m]);
+                EmitDcPropertyInfoExpr(b, coreAssembly, i, m, plan.Type, plan.Members[m]);
             }
             b.AppendLine("];");
 
@@ -568,6 +597,14 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("private static void __xmlInfo").Append(i).AppendLine("Collections() {");
                 foreach (string colFqn in collections[plan.Type])
                 {
+                    if (colFqn.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal))
+                    {
+                        int argStart = ImmutableArrayPrefix.Length;
+                        int argLen = colFqn.Length - argStart;
+                        b.Append(ImmutableArrayPrefix, 0, argStart - 1).Append(".CreateRange<").Append(colFqn, argStart, argLen)
+                            .Append("(new global::System.Collections.Generic.List<").Append(colFqn, argStart, argLen).AppendLine("());");
+                        continue;
+                    }
                     b.Append("new ").Append(colFqn).AppendLine(
                         colFqn.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal) ? "().AddLast(value: default!);"
                         : (colFqn.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) || colFqn.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal)) ? "().Add(default!);"
@@ -584,24 +621,15 @@ public sealed partial class XmlSerializerGenerator
         {
             DcModelPlan plan = plans[i];
             bool excludeFromFastPath = false;
-            if (!plan.Type.IsAbstract && plan.Type.TypeKind == TypeKind.Class && HasCSharpRequiredMembers(plan.Type))
+            for (int m = 0; m < plan.Members.Count; m++)
             {
-                IMethodSymbol? paramless = plan.Type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
-                if (paramless is { DeclaredAccessibility: Accessibility.Public } && !SetsRequiredMembers(paramless))
-                    excludeFromFastPath = true;
-            }
-            if (!excludeFromFastPath)
-            {
-                for (int m = 0; m < plan.Members.Count; m++)
+                DcMemberPlan member = plan.Members[m];
+                INamedTypeSymbol decl = member.DeclaringType;
+                if ((decl.IsGenericType && !SymbolEqualityComparer.Default.Equals(decl, plan.Type)) ||
+                    HasAnnotatedGenericModelType(module, member.MemberType))
                 {
-                    DcMemberPlan member = plan.Members[m];
-                    INamedTypeSymbol decl = member.DeclaringType;
-                    if ((decl.IsGenericType && !SymbolEqualityComparer.Default.Equals(decl, plan.Type)) ||
-                        HasAnnotatedGenericModelType(module, member.MemberType))
-                    {
-                        excludeFromFastPath = true;
-                        break;
-                    }
+                    excludeFromFastPath = true;
+                    break;
                 }
             }
             if (excludeFromFastPath)
@@ -762,7 +790,7 @@ public sealed partial class XmlSerializerGenerator
         return sb.ToString();
     }
 
-    private static void EmitDcPropertyInfoExpr(StringBuilder b, int modelIdx, int memberIdx, INamedTypeSymbol ownerType, DcMemberPlan member)
+    private static void EmitDcPropertyInfoExpr(StringBuilder b, IAssemblySymbol coreAssembly, int modelIdx, int memberIdx, INamedTypeSymbol ownerType, DcMemberPlan member)
     {
         string declFqn = member.DeclaringType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string typeFqn = member.MemberType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -810,8 +838,7 @@ public sealed partial class XmlSerializerGenerator
         }
 
         bool isNonScalarStruct = member.MemberType.IsValueType && !isNullableVal &&
-                                 !TryGetDcPrimitiveWireName(member.MemberType, out _, out _) &&
-                                 member.MemberType.TypeKind != TypeKind.Enum;
+                                 !IsScalar(coreAssembly, member.MemberType);
 
         string shouldSerializeExpr = "null";
         string ignoreCondExpr;
@@ -1196,7 +1223,7 @@ public sealed partial class XmlSerializerGenerator
             case SpecialType.System_Char: wireName = "char"; wireNs = DcSerializationNs; return true;
             case SpecialType.System_Object: wireName = "anyType"; wireNs = DcSerializationNs; return true;
         }
-        string display = type.ToDisplayString();
+        string display = type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString();
         if (string.Equals(display, "System.Guid", StringComparison.Ordinal)) { wireName = "guid"; wireNs = DcSerializationNs; return true; }
         if (string.Equals(display, "System.TimeSpan", StringComparison.Ordinal)) { wireName = "duration"; wireNs = DcSerializationNs; return true; }
         if (string.Equals(display, "System.Uri", StringComparison.Ordinal)) { wireName = "anyURI"; wireNs = DcSerializationNs; return true; }
@@ -1245,6 +1272,12 @@ public sealed partial class XmlSerializerGenerator
             itemType = null;
             return false;
         }
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableType &&
+            nullableType.TypeArguments[0] is INamedTypeSymbol { IsGenericType: true } underlyingImm &&
+            string.Equals(underlyingImm.OriginalDefinition.ToDisplayString(), "System.Collections.Immutable.ImmutableArray<T>", StringComparison.Ordinal))
+        {
+            type = underlyingImm;
+        }
         if (type is IArrayTypeSymbol arr)
         {
             if (arr.ElementType.SpecialType == SpecialType.System_Byte || arr.Rank != 1)
@@ -1272,8 +1305,12 @@ public sealed partial class XmlSerializerGenerator
                     or "System.Collections.Generic.IReadOnlyList<T>"
                     or "System.Collections.Generic.IReadOnlyCollection<T>"
                     or "System.Collections.Generic.HashSet<T>"
+                    or "System.Collections.Generic.ISet<T>"
+                    or "System.Collections.Generic.IReadOnlySet<T>"
                     or "System.Collections.Generic.Queue<T>"
-                    or "System.Collections.Generic.Stack<T>")
+                    or "System.Collections.Generic.Stack<T>"
+                    or "System.Collections.ObjectModel.Collection<T>"
+                    or "System.Collections.Immutable.ImmutableArray<T>")
                 {
                     itemType = named.TypeArguments[0];
                     return true;

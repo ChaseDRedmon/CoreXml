@@ -360,29 +360,42 @@ public sealed class DataContractFastPathTests
         XmlSerializerOptions options = DataContractXmlTypeInfoResolver.CreateOptions();
         options.MakeReadOnly();
 
-        // 1. DateTimeOffset property must use DataContractDateTimeOffsetConverter (<DateTime> + <OffsetMinutes>).
+        // 1. DateTimeOffset property must engage ReflectionFastWrite & ReflectionFastRead with DataContract <DateTime> + <OffsetMinutes>.
         var dtoOffset = new DcDtoWithOffset
         {
             Label = "utc-5",
             Timestamp = new DateTimeOffset(2026, 6, 15, 10, 30, 0, TimeSpan.FromHours(-5))
         };
-        Assert.False(ReflectionFastWrite.TryGetEligiblePlan(dtoOffset, typeof(DcDtoWithOffset), options, rootInfo: null, out _));
-        byte[] offsetBytes = XmlSerializer.SerializeToUtf8Bytes(dtoOffset, options);
-        string offsetXml = Encoding.UTF8.GetString(offsetBytes);
-        Assert.Contains("<DateTime", offsetXml, StringComparison.Ordinal);
-        Assert.Contains("<OffsetMinutes", offsetXml, StringComparison.Ordinal);
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(offsetBytes.AsSpan(), typeof(DcDtoWithOffset), options, rootInfo: null, out _));
-        DcDtoWithOffset roundOffset = XmlSerializer.Deserialize<DcDtoWithOffset>(offsetBytes.AsSpan(), options)!;
-        Assert.Equal(dtoOffset.Timestamp, roundOffset.Timestamp);
+        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(dtoOffset, typeof(DcDtoWithOffset), options, rootInfo: null, out _));
+        for (int i = 0; i < 4; i++)
+        {
+            byte[] offsetBytes = XmlSerializer.SerializeToUtf8Bytes(dtoOffset, options);
+            string offsetXml = Encoding.UTF8.GetString(offsetBytes);
+            Assert.Contains("<DateTime", offsetXml, StringComparison.Ordinal);
+            Assert.Contains("<OffsetMinutes", offsetXml, StringComparison.Ordinal);
+            Assert.True(ReflectionFastRead.TryDeserializeSpan(offsetBytes.AsSpan(), typeof(DcDtoWithOffset), options, rootInfo: null, out object? fastOffsetObj));
+            var fastOffset = Assert.IsType<DcDtoWithOffset>(fastOffsetObj);
+            Assert.Equal(dtoOffset.Label, fastOffset.Label);
+            Assert.Equal(dtoOffset.Timestamp, fastOffset.Timestamp);
+            DcDtoWithOffset roundOffset = XmlSerializer.Deserialize<DcDtoWithOffset>(offsetBytes.AsSpan(), options)!;
+            Assert.Equal(dtoOffset.Timestamp, roundOffset.Timestamp);
+        }
 
-        // 2. List<DateTimeOffset> must also fall back to DataContractDateTimeOffsetConverter.
+        // 2. List<DateTimeOffset> must also engage ReflectionFastWrite & ReflectionFastRead with DataContract <DateTime> + <OffsetMinutes>.
         var dtoOffsetList = new DcDtoWithOffsetList { Stamps = [dtoOffset.Timestamp] };
-        Assert.False(ReflectionFastWrite.TryGetEligiblePlan(dtoOffsetList, typeof(DcDtoWithOffsetList), options, rootInfo: null, out _));
-        byte[] listOffsetBytes = XmlSerializer.SerializeToUtf8Bytes(dtoOffsetList, options);
-        Assert.Contains("<OffsetMinutes", Encoding.UTF8.GetString(listOffsetBytes), StringComparison.Ordinal);
-        DcDtoWithOffsetList roundListOffset = XmlSerializer.Deserialize<DcDtoWithOffsetList>(listOffsetBytes.AsSpan(), options)!;
-        Assert.Single(roundListOffset.Stamps!);
-        Assert.Equal(dtoOffset.Timestamp, roundListOffset.Stamps![0]);
+        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(dtoOffsetList, typeof(DcDtoWithOffsetList), options, rootInfo: null, out _));
+        for (int i = 0; i < 4; i++)
+        {
+            byte[] listOffsetBytes = XmlSerializer.SerializeToUtf8Bytes(dtoOffsetList, options);
+            Assert.Contains("<OffsetMinutes", Encoding.UTF8.GetString(listOffsetBytes), StringComparison.Ordinal);
+            Assert.True(ReflectionFastRead.TryDeserializeSpan(listOffsetBytes.AsSpan(), typeof(DcDtoWithOffsetList), options, rootInfo: null, out object? fastListObj));
+            var fastList = Assert.IsType<DcDtoWithOffsetList>(fastListObj);
+            Assert.Single(fastList.Stamps!);
+            Assert.Equal(dtoOffset.Timestamp, fastList.Stamps![0]);
+            DcDtoWithOffsetList roundListOffset = XmlSerializer.Deserialize<DcDtoWithOffsetList>(listOffsetBytes.AsSpan(), options)!;
+            Assert.Single(roundListOffset.Stamps!);
+            Assert.Equal(dtoOffset.Timestamp, roundListOffset.Stamps![0]);
+        }
 
         // 3. [DataContract(IsReference = true)] nested child must emit z:Id / z:Ref and round-trip identity.
         var shared = new DcRefNode { Label = "shared" };
@@ -681,11 +694,16 @@ public sealed class DataContractFastPathTests
         {
             OptionalStamp = new DateTimeOffset(2026, 7, 1, 8, 0, 0, TimeSpan.FromHours(2))
         };
-        Assert.False(ReflectionFastWrite.TryGetEligiblePlan(nullableOffset, typeof(DcNullableOffsetDto), options, rootInfo: null, out _));
-        byte[] nullableBytes = XmlSerializer.SerializeToUtf8Bytes(nullableOffset, options);
-        Assert.Contains("<OffsetMinutes", Encoding.UTF8.GetString(nullableBytes), StringComparison.Ordinal);
-        DcNullableOffsetDto roundNullable = XmlSerializer.Deserialize<DcNullableOffsetDto>(nullableBytes.AsSpan(), options)!;
-        Assert.Equal(nullableOffset.OptionalStamp, roundNullable.OptionalStamp);
+        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(nullableOffset, typeof(DcNullableOffsetDto), options, rootInfo: null, out _));
+        for (int i = 0; i < 4; i++)
+        {
+            byte[] nullableBytes = XmlSerializer.SerializeToUtf8Bytes(nullableOffset, options);
+            Assert.Contains("<OffsetMinutes", Encoding.UTF8.GetString(nullableBytes), StringComparison.Ordinal);
+            Assert.True(ReflectionFastRead.TryDeserializeSpan(nullableBytes.AsSpan(), typeof(DcNullableOffsetDto), options, rootInfo: null, out object? fastNullableObj));
+            Assert.Equal(nullableOffset.OptionalStamp, Assert.IsType<DcNullableOffsetDto>(fastNullableObj).OptionalStamp);
+            DcNullableOffsetDto roundNullable = XmlSerializer.Deserialize<DcNullableOffsetDto>(nullableBytes.AsSpan(), options)!;
+            Assert.Equal(nullableOffset.OptionalStamp, roundNullable.OptionalStamp);
+        }
 
         // Private [DataMember] auto-property
         var priv = new DcPrivatePropDto("top-secret");

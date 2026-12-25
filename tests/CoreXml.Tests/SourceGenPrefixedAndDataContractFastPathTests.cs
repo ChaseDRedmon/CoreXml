@@ -206,11 +206,15 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
         var refRt = XmlSerializer.Deserialize<DcRefItem>(refXml, ctx);
         Assert.Equal("shared", refRt!.Name);
 
-        // Model with DateTimeOffset declines fast path and preserves DataContract <DateTime>+<OffsetMinutes> format
+        // Model with DateTimeOffset engages fast path and preserves DataContract <DateTime>+<OffsetMinutes> format
         var dtoModel = new DcWithDateTimeOffset { Stamp = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.FromHours(-5)) };
-        Assert.False(ctx.TrySerialize(typeof(DcWithDateTimeOffset), dtoModel, out _));
+        Assert.True(ctx.TrySerialize(typeof(DcWithDateTimeOffset), dtoModel, out byte[]? dtoFastBytes));
         string dtoXml = XmlSerializer.Serialize(dtoModel, ctx);
+        Assert.Equal(dtoXml, Encoding.UTF8.GetString(dtoFastBytes!));
+        Assert.Contains("<DateTime", dtoXml, StringComparison.Ordinal);
         Assert.Contains("OffsetMinutes", dtoXml, StringComparison.Ordinal);
+        Assert.True(ctx.TryDeserialize(typeof(DcWithDateTimeOffset), dtoFastBytes!, out object? dtoFastRt));
+        Assert.Equal(dtoModel.Stamp, Assert.IsType<DcWithDateTimeOffset>(dtoFastRt).Stamp);
         var dtoRt = XmlSerializer.Deserialize<DcWithDateTimeOffset>(dtoXml, ctx);
         Assert.Equal(dtoModel.Stamp, dtoRt!.Stamp);
 
@@ -312,10 +316,12 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
         Assert.Contains(">30<", listXml, StringComparison.Ordinal);
         Assert.DoesNotContain("Capacity", listXml, StringComparison.Ordinal);
 
-        // 4. Public init-only [DataMember] declines fast read (no CS8852) and still round-trips via metadata
+        // 4. Public init-only [DataMember] engages fast read via UnsafeAccessor setter and round-trips cleanly
         var initModel = new DcInitOnlyModel { Label = "init-ok" };
-        Assert.False(ctx.TryDeserialize(typeof(DcInitOnlyModel), Encoding.UTF8.GetBytes(XmlSerializer.Serialize(initModel, ctx)), out _));
-        Assert.Equal("init-ok", XmlSerializer.Deserialize<DcInitOnlyModel>(XmlSerializer.Serialize(initModel, ctx), ctx)!.Label);
+        byte[] initBytes = Encoding.UTF8.GetBytes(XmlSerializer.Serialize(initModel, ctx));
+        Assert.True(ctx.TryDeserialize(typeof(DcInitOnlyModel), initBytes, out object? initFastObj));
+        Assert.Equal("init-ok", Assert.IsType<DcInitOnlyModel>(initFastObj).Label);
+        Assert.Equal("init-ok", XmlSerializer.Deserialize<DcInitOnlyModel>(initBytes.AsSpan(), ctx)!.Label);
 
         // 5. GenerationMode = Metadata (per-type & context-wide) must exclude fast paths without omitting nested data
         var metaCtx = DcMetadataOnlyContext.Default;
