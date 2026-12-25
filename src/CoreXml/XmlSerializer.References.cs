@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using CoreXml.Serialization;
@@ -21,7 +22,7 @@ public static partial class XmlSerializer
         return resolver;
     }
 
-    internal static bool ShouldTrackReference(Type actualType, XmlTypeInfo? typeInfo, XmlSerializerOptions options)
+    internal static bool ShouldTrackReference(Type actualType, XmlTypeInfo? typeInfo, XmlSerializerOptions options, XmlConverter? resolvedConverter = null)
     {
         if (actualType.IsValueType || Scalar.IsSupported(actualType))
             return false;
@@ -29,6 +30,8 @@ public static partial class XmlSerializer
         {
             if (typeInfo is not null && typeInfo.Type == actualType)
                 return typeInfo.IsReference;
+            if (resolvedConverter is IDataContractReferenceAwareConverter)
+                return false;
             if (options.GetCollection(actualType).ItemType is not null)
                 return false;
             if (options.TryGetTypeInfoCore(actualType, out XmlTypeInfo? resolved))
@@ -336,15 +339,54 @@ public static partial class XmlSerializer
         return false;
     }
 
+    private static bool TryGetGenuineBclFrozenBase(
+        Type runtimeType,
+        out bool isDictionary,
+        out Type? keyType,
+        out Type? itemType)
+    {
+        if (runtimeType.Assembly == typeof(FrozenSet<>).Assembly)
+        {
+            for (Type? cur = runtimeType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+            {
+                if (!cur.IsGenericType)
+                    continue;
+                Type def = cur.GetGenericTypeDefinition();
+                if (def == typeof(FrozenDictionary<,>))
+                {
+                    Type[] args = cur.GetGenericArguments();
+                    isDictionary = true;
+                    keyType = args[0];
+                    itemType = args[1];
+                    return true;
+                }
+                if (def == typeof(FrozenSet<>))
+                {
+                    isDictionary = false;
+                    keyType = null;
+                    itemType = cur.GetGenericArguments()[0];
+                    return true;
+                }
+            }
+        }
+        isDictionary = false;
+        keyType = null;
+        itemType = null;
+        return false;
+    }
+
     private static bool IsAllowedStandardCollectionRuntimeType(Type runtimeType)
     {
         if (runtimeType.IsSZArray)
+            return true;
+        if (TryGetGenuineBclFrozenBase(runtimeType, out _, out _, out _))
             return true;
         if (!runtimeType.IsGenericType)
             return false;
         Type def = runtimeType.GetGenericTypeDefinition();
         return def == typeof(List<>) ||
                def == typeof(System.Collections.ObjectModel.Collection<>) ||
+               def == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>) ||
                def == typeof(HashSet<>) ||
                def == typeof(SortedSet<>) ||
                def == typeof(LinkedList<>) ||
@@ -398,6 +440,8 @@ public static partial class XmlSerializer
             itemType = runtimeType.GetElementType();
             return itemType is not null;
         }
+        if (TryGetGenuineBclFrozenBase(runtimeType, out isDictionary, out keyType, out itemType))
+            return true;
         if (runtimeType.IsGenericType)
         {
             Type[] args = runtimeType.GetGenericArguments();
@@ -432,7 +476,10 @@ public static partial class XmlSerializer
         if (expectedType.IsGenericType)
         {
             Type def = expectedType.GetGenericTypeDefinition();
-            if (def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>) || def == typeof(IImmutableDictionary<,>))
+            if (def == typeof(IDictionary<,>) ||
+                def == typeof(IReadOnlyDictionary<,>) ||
+                def == typeof(IImmutableDictionary<,>) ||
+                def == typeof(FrozenDictionary<,>))
             {
                 Type[] args = expectedType.GetGenericArguments();
                 isDictionary = true;
@@ -447,6 +494,7 @@ public static partial class XmlSerializer
                 def == typeof(IReadOnlyList<>) ||
                 def == typeof(ISet<>) ||
                 def == typeof(IReadOnlySet<>) ||
+                def == typeof(FrozenSet<>) ||
                 def == typeof(IImmutableList<>) ||
                 def == typeof(IImmutableSet<>) ||
                 def == typeof(IImmutableQueue<>) ||
@@ -513,7 +561,7 @@ public static partial class XmlSerializer
                     requiresComparison = true;
                     return true;
                 }
-                if (def == typeof(HashSet<>) || def == typeof(ImmutableHashSet<>))
+                if (def == typeof(HashSet<>) || def == typeof(ImmutableHashSet<>) || def == typeof(FrozenSet<>))
                     return true;
             }
         }
