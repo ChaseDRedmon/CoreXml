@@ -1,1 +1,105 @@
 #nullable enable
+CoreXml.TaxFiling.CbcV2Validator
+static CoreXml.TaxFiling.CbcV2Validator.Validate(System.IO.Stream! utf8Stream, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.CbcV2Validator.Validate(System.ReadOnlySpan<byte> utf8Xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.CbcV2Validator.Validate(string! xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+CoreXml.TaxFiling.CrsV3Validator
+static CoreXml.TaxFiling.CrsV3Validator.Validate(System.IO.Stream! utf8Stream, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.CrsV3Validator.Validate(System.ReadOnlySpan<byte> utf8Xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.CrsV3Validator.Validate(string! xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+CoreXml.TaxFiling.Fatca201Validator
+static CoreXml.TaxFiling.Fatca201Validator.Validate(System.IO.Stream! utf8Stream, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.Fatca201Validator.Validate(System.ReadOnlySpan<byte> utf8Xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.Fatca201Validator.Validate(string! xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+CoreXml.TaxFiling.IrsMefValidator
+static CoreXml.TaxFiling.IrsMefValidator.ValidateManifest(System.IO.Stream! utf8Stream, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.IrsMefValidator.ValidateManifest(System.ReadOnlySpan<byte> utf8Xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.IrsMefValidator.ValidateManifest(string! xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.IrsMefValidator.ValidateSubmissionZip(System.IO.Stream! zipStream, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null, bool leaveOpen = false) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+CoreXml.TaxFiling.Saft20Validator
+static CoreXml.TaxFiling.Saft20Validator.Validate(System.IO.Stream! utf8Stream, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.Saft20Validator.Validate(System.ReadOnlySpan<byte> utf8Xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+static CoreXml.TaxFiling.Saft20Validator.Validate(string! xml, CoreXml.TaxFiling.TaxFilingValidationOptions? options = null) -> CoreXml.TaxFiling.TaxFilingValidationResult!
+CoreXml.TaxFiling.TaxDiagnosticSeverity
+CoreXml.TaxFiling.TaxDiagnosticSeverity.Error = 0 -> CoreXml.TaxFiling.TaxDiagnosticSeverity
+CoreXml.TaxFiling.TaxDiagnosticSeverity.Information = 2 -> CoreXml.TaxFiling.TaxDiagnosticSeverity
+CoreXml.TaxFiling.TaxDiagnosticSeverity.Warning = 1 -> CoreXml.TaxFiling.TaxDiagnosticSeverity
+CoreXml.TaxFiling.TaxFilingConstants
+const CoreXml.TaxFiling.TaxFilingConstants.CbcV1Namespace = "urn:oecd:ties:cbc:v1" -> string!
+const CoreXml.TaxFiling.TaxFilingConstants.CbcV2Namespace = "urn:oecd:ties:cbc:v2" -> string!
+const CoreXml.TaxFiling.TaxFilingConstants.CrsV1Namespace = "urn:oecd:ties:crs:v1" -> string!
+const CoreXml.TaxFiling.TaxFilingConstants.CrsV2Namespace = "urn:oecd:ties:crs:v2" -> string!
+const CoreXml.TaxFiling.TaxFilingConstants.CrsV3Namespace = "urn:oecd:ties:crs:v3" -> string!
+const CoreXml.TaxFiling.TaxFilingConstants.FatcaV2Namespace = "urn:oecd:ties:fatca:v2" -> string!
+const CoreXml.TaxFiling.TaxFilingConstants.IrsMefNamespace = "http://www.irs.gov/efile" -> string!
+const CoreXml.TaxFiling.TaxFilingConstants.SaftV2Namespace = "urn:OECD:StandardAuditFile-Tax:2.00" -> string!
+CoreXml.TaxFiling.TaxFilingDiagnostic
+CoreXml.TaxFiling.TaxFilingDiagnostic.<Clone>$() -> CoreXml.TaxFiling.TaxFilingDiagnostic!
+CoreXml.TaxFiling.TaxFilingDiagnostic.ByteOffset.get -> long
+CoreXml.TaxFiling.TaxFilingDiagnostic.ByteOffset.init -> void
+CoreXml.TaxFiling.TaxFilingDiagnostic.Code.get -> string!
+CoreXml.TaxFiling.TaxFilingDiagnostic.Code.init -> void
+CoreXml.TaxFiling.TaxFilingDiagnostic.Deconstruct(out string! Code, out CoreXml.TaxFiling.TaxDiagnosticSeverity Severity, out long ByteOffset, out int Depth, out string! Path, out string! Message) -> void
+CoreXml.TaxFiling.TaxFilingDiagnostic.Depth.get -> int
+CoreXml.TaxFiling.TaxFilingDiagnostic.Depth.init -> void
+CoreXml.TaxFiling.TaxFilingDiagnostic.Equals(CoreXml.TaxFiling.TaxFilingDiagnostic? other) -> bool
+CoreXml.TaxFiling.TaxFilingDiagnostic.Message.get -> string!
+CoreXml.TaxFiling.TaxFilingDiagnostic.Message.init -> void
+CoreXml.TaxFiling.TaxFilingDiagnostic.Path.get -> string!
+CoreXml.TaxFiling.TaxFilingDiagnostic.Path.init -> void
+CoreXml.TaxFiling.TaxFilingDiagnostic.Severity.get -> CoreXml.TaxFiling.TaxDiagnosticSeverity
+CoreXml.TaxFiling.TaxFilingDiagnostic.Severity.init -> void
+CoreXml.TaxFiling.TaxFilingDiagnostic.TaxFilingDiagnostic(string! Code, CoreXml.TaxFiling.TaxDiagnosticSeverity Severity, long ByteOffset, int Depth, string! Path, string! Message) -> void
+override CoreXml.TaxFiling.TaxFilingDiagnostic.Equals(object? obj) -> bool
+override CoreXml.TaxFiling.TaxFilingDiagnostic.GetHashCode() -> int
+override CoreXml.TaxFiling.TaxFilingDiagnostic.ToString() -> string!
+static CoreXml.TaxFiling.TaxFilingDiagnostic.operator !=(CoreXml.TaxFiling.TaxFilingDiagnostic? left, CoreXml.TaxFiling.TaxFilingDiagnostic? right) -> bool
+static CoreXml.TaxFiling.TaxFilingDiagnostic.operator ==(CoreXml.TaxFiling.TaxFilingDiagnostic? left, CoreXml.TaxFiling.TaxFilingDiagnostic? right) -> bool
+CoreXml.TaxFiling.TaxFilingFormat
+CoreXml.TaxFiling.TaxFilingFormat.Cbc20 = 2 -> CoreXml.TaxFiling.TaxFilingFormat
+CoreXml.TaxFiling.TaxFilingFormat.Crs30 = 0 -> CoreXml.TaxFiling.TaxFilingFormat
+CoreXml.TaxFiling.TaxFilingFormat.Fatca201 = 1 -> CoreXml.TaxFiling.TaxFilingFormat
+CoreXml.TaxFiling.TaxFilingFormat.IrsMef = 4 -> CoreXml.TaxFiling.TaxFilingFormat
+CoreXml.TaxFiling.TaxFilingFormat.Saft20 = 3 -> CoreXml.TaxFiling.TaxFilingFormat
+CoreXml.TaxFiling.TaxFilingValidationOptions
+CoreXml.TaxFiling.TaxFilingValidationOptions.BufferSize.get -> int
+CoreXml.TaxFiling.TaxFilingValidationOptions.BufferSize.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.CancellationToken.get -> System.Threading.CancellationToken
+CoreXml.TaxFiling.TaxFilingValidationOptions.CancellationToken.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxAttributes.get -> int
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxAttributes.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxDepth.get -> int
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxDepth.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxDiagnostics.get -> int
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxDiagnostics.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxDocumentBytes.get -> long
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxDocumentBytes.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxNameLength.get -> int
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxNameLength.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxTextBytes.get -> int
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxTextBytes.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxZipCompressionRatio.get -> double
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxZipCompressionRatio.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxZipEntries.get -> int
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxZipEntries.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxZipEntryBytes.get -> long
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxZipEntryBytes.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxZipTotalBytes.get -> long
+CoreXml.TaxFiling.TaxFilingValidationOptions.MaxZipTotalBytes.set -> void
+CoreXml.TaxFiling.TaxFilingValidationOptions.TaxFilingValidationOptions() -> void
+CoreXml.TaxFiling.TaxFilingValidationResult
+CoreXml.TaxFiling.TaxFilingValidationResult.BytesProcessed.get -> long
+CoreXml.TaxFiling.TaxFilingValidationResult.ControlTotal.get -> decimal?
+CoreXml.TaxFiling.TaxFilingValidationResult.CreditTotal.get -> decimal?
+CoreXml.TaxFiling.TaxFilingValidationResult.DebitTotal.get -> decimal?
+CoreXml.TaxFiling.TaxFilingValidationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<CoreXml.TaxFiling.TaxFilingDiagnostic!>!
+CoreXml.TaxFiling.TaxFilingValidationResult.ElementsProcessed.get -> long
+CoreXml.TaxFiling.TaxFilingValidationResult.Format.get -> CoreXml.TaxFiling.TaxFilingFormat
+CoreXml.TaxFiling.TaxFilingValidationResult.IsValid.get -> bool
+CoreXml.TaxFiling.TaxFilingValidationResult.MaxDepthObserved.get -> int
+CoreXml.TaxFiling.TaxFilingValidationResult.RecordCount.get -> long
+CoreXml.TaxFiling.TaxFilingValidationResult.SchemaVersion.get -> string?
+CoreXml.TaxFiling.TaxFilingValidationResult.SubmissionId.get -> string?
+CoreXml.TaxFiling.TaxFilingValidationResult.TaxFilingValidationResult(CoreXml.TaxFiling.TaxFilingFormat format, string? schemaVersion, System.Collections.Generic.IReadOnlyList<CoreXml.TaxFiling.TaxFilingDiagnostic!>! diagnostics, long bytesProcessed, long elementsProcessed, long recordCount, int maxDepthObserved, bool truncated = false, decimal? controlTotal = null, decimal? debitTotal = null, decimal? creditTotal = null, string? submissionId = null, int zipEntryCount = 0) -> void
+CoreXml.TaxFiling.TaxFilingValidationResult.Truncated.get -> bool
+CoreXml.TaxFiling.TaxFilingValidationResult.ZipEntryCount.get -> int

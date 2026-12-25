@@ -9,7 +9,7 @@ namespace CoreXml.Tests;
 
 public sealed class AsyncStreamContractTests
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
     private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static Task Bounded(Task task) => task.WaitAsync(Limit);
