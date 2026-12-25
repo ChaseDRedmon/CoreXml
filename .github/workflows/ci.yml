@@ -12,7 +12,152 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code_changed: ${{ steps.filter.outputs.code_changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Detect whether non-documentation files changed
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import os, subprocess, sys
+
+          event = os.environ.get("EVENT_NAME", "")
+          before_sha = os.environ.get("BEFORE_SHA", "")
+          head_sha = os.environ.get("HEAD_SHA", "")
+          zero_sha = "0" * 40
+
+          def emit(code_changed: bool, reason: str, entries: list[tuple[str, str]] | None = None) -> None:
+              val = "true" if code_changed else "false"
+              print(f"code_changed={val} ({reason})")
+              if entries is not None:
+                  print(f"Changed entries ({len(entries)}):")
+                  for status, path in entries[:50]:
+                      print(f"  - {status} {path!r}")
+                  if len(entries) > 50:
+                      print(f"  ... ({len(entries) - 50} more)")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write(f"code_changed={val}\n")
+              sys.exit(0)
+
+          def rev_parse(ref: str) -> str | None:
+              proc = subprocess.run(["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], capture_output=True, text=True)
+              return proc.stdout.strip() if proc.returncode == 0 else None
+
+          if event == "workflow_dispatch":
+              emit(True, "manual workflow_dispatch always runs full verification")
+
+          head_commit = rev_parse("HEAD")
+          if head_commit is None or (head_sha and head_commit != head_sha):
+              emit(True, "fail-closed: HEAD mismatch or unavailable")
+
+          if event == "pull_request":
+              if rev_parse("HEAD^1") is None or rev_parse("HEAD^2") is None:
+                  emit(True, "fail-closed: PR merge parents unavailable")
+              diff_range = ("HEAD^1", "HEAD")
+          elif event == "push":
+              parent = rev_parse("HEAD^1")
+              if not before_sha or before_sha == zero_sha or parent is None or parent != before_sha:
+                  emit(True, "fail-closed: multi-commit or non-linear push")
+              diff_range = ("HEAD^1", "HEAD")
+          else:
+              emit(True, f"fail-closed: unhandled event {event!r}")
+
+          # Plumbing diff-tree with --no-renames splits renames into D + A, ignores user diff drivers,
+          # and reports exact git file modes so symlinks (120000), executables (100755), and gitlinks (160000)
+          # cannot slip past the docs-only fast-path.
+          proc = subprocess.run(
+              ["git", "diff-tree", "-r", "--no-renames", "--raw", "-z", diff_range[0], diff_range[1]],
+              capture_output=True,
+          )
+          if proc.returncode != 0:
+              emit(True, f"fail-closed: git diff-tree exited {proc.returncode}")
+
+          tokens = proc.stdout.split(b"\0")
+          if not tokens or (len(tokens) == 1 and tokens[0] == b""):
+              emit(True, "fail-closed: empty diff")
+          if tokens[-1] == b"":
+              tokens.pop()
+          if len(tokens) % 2 != 0:
+              emit(True, "fail-closed: unexpected raw diff-tree token count")
+
+          # Only pure repository documentation that is neither compiled/analyzed by MSBuild/Roslyn
+          # nor packed into .nupkg packages may skip the heavy verification matrix.
+          # Note: docs/analyzers/** is validated by DocumentationAndReleaseTrackingTests,
+          # src/**/README.md is packed into .nupkg, src/**/AnalyzerReleases.*.md and PublicAPI.*.txt
+          # are Roslyn AdditionalFiles, and deleting README.md/LICENSE breaks packaging/provenance checks.
+          docs_exact = {
+              "README.md",
+              "CHANGELOG.md",
+              "CONTRIBUTING.md",
+              "CODE_OF_CONDUCT.md",
+              "SECURITY.md",
+              "AGENTS.md",
+              "LICENSE",
+              ".github/PULL_REQUEST_TEMPLATE.md",
+          }
+
+          def is_safe_repo_path(path: str) -> bool:
+              if not path or path.startswith("/") or "\\" in path:
+                  return False
+              parts = path.split("/")
+              return all(seg not in ("", ".", "..") for seg in parts)
+
+          def is_docs_only(status: str, old_mode: str, new_mode: str, path: str) -> bool:
+              if not is_safe_repo_path(path):
+                  return False
+              if status not in ("A", "M", "D"):
+                  return False
+              if old_mode not in ("000000", "100644") or new_mode not in ("000000", "100644"):
+                  return False
+              if path in docs_exact:
+                  # Never skip CI when deleting top-level docs (e.g. README.md / LICENSE).
+                  return status != "D"
+              lower = path.lower()
+              if lower.startswith(".github/issue_template/"):
+                  return lower.endswith((".md", ".yml", ".yaml"))
+              if lower.startswith("docs/") and not lower.startswith("docs/analyzers/") and lower.endswith(".md"):
+                  return True
+              return False
+
+          entries: list[tuple[str, str]] = []
+          non_doc: list[tuple[str, str]] = []
+          for i in range(0, len(tokens), 2):
+              try:
+                  meta = tokens[i].decode("ascii")
+                  path = tokens[i + 1].decode("utf-8")
+              except UnicodeDecodeError:
+                  emit(True, "fail-closed: non-UTF-8 path in diff-tree")
+              if not meta.startswith(":"):
+                  emit(True, "fail-closed: malformed diff-tree header")
+              fields = meta[1:].split()
+              if len(fields) != 5:
+                  emit(True, "fail-closed: unexpected diff-tree header field count")
+              old_mode, new_mode, _old_oid, _new_oid, status = fields
+              entries.append((status, path))
+              if not is_docs_only(status, old_mode, new_mode, path):
+                  non_doc.append((status, path))
+
+          if non_doc:
+              first_status, first_path = non_doc[0]
+              emit(True, f"{len(non_doc)} non-doc change(s) detected (first: {first_status} {first_path!r})", entries)
+          emit(False, "docs-only change; skipping heavy build/test matrix", entries)
+          PY
   corewcf-adapter:
+    needs: changes
+    if: needs.changes.outputs.code_changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -31,6 +176,8 @@ jobs:
       - name: Verify E2E ASP.NET Core and CoreWCF integration benchmark harness (no timings)
         run: dotnet run --project benchmarks/CoreXml.IntegrationBenchmarks/CoreXml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
   companion-suites:
+    needs: changes
+    if: needs.changes.outputs.code_changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -146,6 +293,8 @@ jobs:
             done
           done
   cross-platform-sanity:
+    needs: changes
+    if: needs.changes.outputs.code_changed == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -211,6 +360,8 @@ jobs:
         shell: bash
         run: bash tools/stx-workflow/run-simd-matrix.sh -c Release
   aspnetcore-adapter:
+    needs: changes
+    if: needs.changes.outputs.code_changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -232,8 +383,10 @@ jobs:
         if: matrix.configuration == 'Release'
         run: dotnet pack src/CoreXml.AspNetCore/CoreXml.AspNetCore.csproj -c Release -o "$RUNNER_TEMP/aspnetcore-pack"
   test-build:
+    needs: changes
+    if: needs.changes.outputs.code_changed == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       STX_XML_AUDIT_REFERENCE_PROFILE: official-sdk-10.0.405-linux-x64
     strategy:
@@ -299,10 +452,15 @@ jobs:
           STX_XML_TEST_SOURCE_ROOT: ${{ github.workspace }}
         run: |
           set -euo pipefail
+          dotnet build tests/CoreXml.Tests/CoreXml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+          for tfm in net10.0 net11.0; do
+            img_root="$(mktemp -d "$RUNNER_TEMP/stx-images-${tfm}.XXXXXXXX")"
+            echo "::group::dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c ${{ matrix.configuration }} -f $tfm"
+            STX_XML_TEST_IMAGE_ROOT="$img_root" dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c ${{ matrix.configuration }} -f "$tfm" --no-build
+            echo "::endgroup::"
+          done
           STX_XML_TEST_IMAGE_ROOT="$(mktemp -d "$RUNNER_TEMP/stx-images.XXXXXXXX")"
-          export STX_XML_TEST_IMAGE_ROOT
           printf 'STX_XML_TEST_IMAGE_ROOT=%s\n' "$STX_XML_TEST_IMAGE_ROOT" >> "$GITHUB_ENV"
-          dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
       - run: dotnet build CoreXml.slnx -c ${{ matrix.configuration }} --no-restore
       - name: Run process-isolated SIMD width-forcing test matrix
         run: bash tools/stx-workflow/run-simd-matrix.sh -c ${{ matrix.configuration }}
@@ -324,3 +482,70 @@ jobs:
         run: dotnet benchmarks/CoreXml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/CoreXml.Benchmarks.dll --token-peak-verify
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug
+  verify-complete:
+    name: verify-complete
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    needs:
+      - changes
+      - corewcf-adapter
+      - companion-suites
+      - cross-platform-sanity
+      - aspnetcore-adapter
+      - test-build
+    if: always()
+    steps:
+      - name: Evaluate verification results
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code_changed }}
+          COREWCF_RESULT: ${{ needs.corewcf-adapter.result }}
+          COMPANION_RESULT: ${{ needs.companion-suites.result }}
+          CROSS_PLATFORM_RESULT: ${{ needs.cross-platform-sanity.result }}
+          ASPNETCORE_RESULT: ${{ needs.aspnetcore-adapter.result }}
+          TEST_BUILD_RESULT: ${{ needs.test-build.result }}
+        run: |
+          set -euo pipefail
+          printf 'changes=%s code_changed=%s\n' "$CHANGES_RESULT" "$CODE_CHANGED"
+          printf 'corewcf-adapter=%s\ncompanion-suites=%s\ncross-platform-sanity=%s\naspnetcore-adapter=%s\ntest-build=%s\n' \
+            "$COREWCF_RESULT" "$COMPANION_RESULT" "$CROSS_PLATFORM_RESULT" "$ASPNETCORE_RESULT" "$TEST_BUILD_RESULT"
+
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "ERROR: changes job did not succeed ($CHANGES_RESULT)." >&2
+            exit 1
+          fi
+
+          results=(
+            "corewcf-adapter:$COREWCF_RESULT"
+            "companion-suites:$COMPANION_RESULT"
+            "cross-platform-sanity:$CROSS_PLATFORM_RESULT"
+            "aspnetcore-adapter:$ASPNETCORE_RESULT"
+            "test-build:$TEST_BUILD_RESULT"
+          )
+
+          if [ "$CODE_CHANGED" = "true" ]; then
+            for entry in "${results[@]}"; do
+              name="${entry%%:*}"
+              res="${entry#*:}"
+              if [ "$res" != "success" ]; then
+                echo "ERROR: required verification job '$name' finished with '$res' (expected 'success')." >&2
+                exit 1
+              fi
+            done
+            echo "All verification jobs succeeded."
+          elif [ "$CODE_CHANGED" = "false" ]; then
+            for entry in "${results[@]}"; do
+              name="${entry%%:*}"
+              res="${entry#*:}"
+              if [ "$res" != "skipped" ] && [ "$res" != "success" ]; then
+                echo "ERROR: job '$name' unexpectedly finished with '$res' on docs-only change." >&2
+                exit 1
+              fi
+            done
+            echo "Docs-only fast-path passed (heavy build/test matrix skipped)."
+          else
+            echo "ERROR: unexpected code_changed output '$CODE_CHANGED'." >&2
+            exit 1
+          fi
