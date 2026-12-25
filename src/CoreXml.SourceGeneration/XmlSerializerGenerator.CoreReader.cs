@@ -138,11 +138,16 @@ public sealed partial class XmlSerializerGenerator
         }
 
         var w = new SourceWriter(b);
+        bool hasXsiGuard = readInteropCheck.Contains("Options.UseXsiTypeDiscriminator", StringComparison.Ordinal);
+        bool hasCustomDiscGuard = readInteropCheck.Contains("Options.TypeDiscriminatorAttribute", StringComparison.Ordinal);
+        string coreReaderDiscriminatorGuard =
+            (!hasXsiGuard && CanEmitXsiTypeDiscriminatorOptionGuard(coreAssembly) ? "Options.UseXsiTypeDiscriminator || " : "") +
+            (!hasCustomDiscGuard && CanEmitTypeDiscriminatorAttributeOptionGuard(coreAssembly) ? "Options.TypeDiscriminatorAttribute is not null || " : "");
         using (w.Method("public override bool TryDeserialize(global::System.Type type, global::CoreXml.CoreXmlReader reader, out object? value)"))
         {
             w.WriteThrowIfNull("reader");
             w.WriteIndented("if (")
-                .Append(editionCheck).Append(readInteropCheck)
+                .Append(editionCheck).Append(readInteropCheck).Append(coreReaderDiscriminatorGuard)
                 .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "reader.XopResolver is not null || " : "")
                 .AppendLine("Options.Converters.Count != 0 || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = null; return false; }");
 

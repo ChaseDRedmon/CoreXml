@@ -142,11 +142,15 @@ internal sealed class Schema
     {
         Type actual = Nullable.GetUnderlyingType(type) ?? type;
         bool nullable = !type.IsValueType || actual != type;
+        if (property is not null)
+            nullable &= property.IsGetNullable && property.IsSetNullable;
         if (actual != typeof(byte[]) && ItemType(actual) is { } itemType)
         {
             if (property is null && supplied is null)
                 throw new NotSupportedException("Jagged or nested arrays require a contract wrapper.");
             bool unwrapped = property?.IsUnwrappedCollection == true;
+            if (property is not null && !property.IsCollectionNullable)
+                nullable = false;
             string itemName = unwrapped ? name : property?.CollectionItemName ?? (_useMemberName && property is not null ? name : "Item");
             string itemNs = unwrapped ? ns : property?.CollectionItemNamespace ?? (_useMemberName && property is not null ? ns : "");
             Field item = Build(itemType, itemName, itemNs, key, null, null);

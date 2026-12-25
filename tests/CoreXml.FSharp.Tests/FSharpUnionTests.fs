@@ -198,3 +198,42 @@ type FSharpUnionTests() =
 
         Assert.Throws<XmlProcessingException>(fun () ->
             XmlSerializer.Deserialize<Shape>("<Shape><Circle xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil=\"true\" /></Shape>") |> ignore) |> ignore
+
+    [<Fact>]
+    member _.``Multi-field F# DU rejects duplicate field elements on sync and async paths``() = task {
+        let dupTagged = "<Shape><Rectangle><height>1.0</height><height>2.0</height><length>3.0</length></Rectangle></Shape>"
+        Assert.Throws<XmlProcessingException>(fun () ->
+            XmlSerializer.Deserialize<Shape>(dupTagged) |> ignore) |> ignore
+
+        let dupDisc = "<DiscShape kind=\"Box\"><width>1.0</width><height>2.0</height><width>9.0</width></DiscShape>"
+        Assert.Throws<XmlProcessingException>(fun () ->
+            XmlSerializer.Deserialize<DiscShape>(dupDisc) |> ignore) |> ignore
+
+        let dupStruct = "<StructValue><PairVal><a>first</a><b>1</b><a>second</a></PairVal></StructValue>"
+        Assert.Throws<XmlProcessingException>(fun () ->
+            XmlSerializer.Deserialize<StructValue>(dupStruct) |> ignore) |> ignore
+
+        use ms = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(dupTagged))
+        let! _ = Assert.ThrowsAsync<XmlProcessingException>(fun () -> XmlSerializer.DeserializeAsync<Shape>(ms).AsTask())
+        ()
+    }
+
+    [<Fact>]
+    member _.``F# DU reference preservation allows valid cases and generic DUs``() =
+        let opts = XmlSerializerOptions(ReferenceHandler = XmlReferenceHandler.Preserve)
+        let shared = Circle 5.0
+        let env =
+            { Title = "Shared"
+              Primary = shared
+              Items = List<Shape>([ shared; Point ]) }
+        let xml = XmlSerializer.Serialize(env, opts)
+        let back = XmlSerializer.Deserialize<DrawingEnvelope>(xml, opts)
+        Assert.Same(back.Primary, back.Items.[0])
+        Assert.Equal(Circle 5.0, back.Primary)
+
+        let genericShared: MyResult<int, string> = Ok 42
+        let genericList = List<MyResult<int, string>>([ genericShared; genericShared ])
+        let gXml = XmlSerializer.Serialize(genericList, opts)
+        let gBack = XmlSerializer.Deserialize<List<MyResult<int, string>>>(gXml, opts)
+        Assert.Same(gBack.[0], gBack.[1])
+        Assert.Equal(Ok 42, gBack.[0])

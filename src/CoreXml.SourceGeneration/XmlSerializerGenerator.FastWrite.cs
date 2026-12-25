@@ -36,7 +36,72 @@ public sealed partial class XmlSerializerGenerator
             if (reason is null)
                 supported.Add(model);
         }
-        return models.Where(m => supported.Contains(m)).ToList();
+        var depthMemo = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
+        const int DefaultMaxDepth = 64;
+        var bounded = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var model in supported)
+        {
+            if (ComputeStaticMaxWriteDepth(coreAssembly, module, model, supported, depthMemo) <= DefaultMaxDepth)
+                bounded.Add(model);
+        }
+        return models.Where(m => bounded.Contains(m)).ToList();
+    }
+
+    private static int ComputeStaticMaxWriteDepth(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        HashSet<INamedTypeSymbol> supported,
+        Dictionary<INamedTypeSymbol, int> memo)
+    {
+        if (memo.TryGetValue(model, out int cached))
+            return cached;
+
+        memo[model] = 65; // Guard against unexpected cycles.
+        int maxChildDepth = 0;
+        foreach (var p in Properties(model))
+        {
+            if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
+                continue;
+
+            var t = UnwrapNullable(coreAssembly, p.Type);
+            int propDepth;
+            if (IsByteArray(t))
+            {
+                propDepth = 1;
+            }
+            else if (t is IArrayTypeSymbol arr)
+            {
+                var item = UnwrapNullable(coreAssembly, arr.ElementType);
+                int itemDepth = item is INamedTypeSymbol itemModel && itemModel.TypeKind == TypeKind.Class && supported.Contains(itemModel)
+                    ? ComputeStaticMaxWriteDepth(coreAssembly, module, itemModel, supported, memo)
+                    : 1;
+                propDepth = IsUnwrappedElement(coreAssembly, p) ? itemDepth : 1 + itemDepth;
+            }
+            else if (t is INamedTypeSymbol named && IsSupportedCollectionType(module, named))
+            {
+                var item = UnwrapNullable(coreAssembly, named.TypeArguments[0]);
+                int itemDepth = item is INamedTypeSymbol itemModel && itemModel.TypeKind == TypeKind.Class && supported.Contains(itemModel)
+                    ? ComputeStaticMaxWriteDepth(coreAssembly, module, itemModel, supported, memo)
+                    : 1;
+                propDepth = IsUnwrappedElement(coreAssembly, p) ? itemDepth : 1 + itemDepth;
+            }
+            else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && supported.Contains(nested))
+            {
+                propDepth = ComputeStaticMaxWriteDepth(coreAssembly, module, nested, supported, memo);
+            }
+            else
+            {
+                propDepth = 1;
+            }
+
+            if (propDepth > maxChildDepth)
+                maxChildDepth = propDepth;
+        }
+
+        int totalDepth = 1 + maxChildDepth;
+        memo[model] = totalDepth;
+        return totalDepth;
     }
 
     private static string? IsWriteSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
@@ -252,7 +317,7 @@ public sealed partial class XmlSerializerGenerator
     {
         var propAccess = FormatFastPropertyAccess(model, p, "o");
         var t = UnwrapNullable(coreAssembly, p.Type);
-        var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
+        var isNullable = MemberNullable(p, p.Type, output: true, model) || t.IsReferenceType;
         if (!isNullable)
         {
             if (t is INamedTypeSymbol namedScalar && namedScalar.SpecialType == SpecialType.System_String)
@@ -552,7 +617,7 @@ public sealed partial class XmlSerializerGenerator
             var propAccess = FormatFastPropertyAccess(model, p, "o");
             var xmlName = FastAttributeName(coreAssembly, p);
             var t = UnwrapNullable(coreAssembly, p.Type);
-            var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
+            var isNullable = MemberNullable(p, p.Type, output: true, model) || t.IsReferenceType;
             var isRequired = IsEffectivelyRequired(coreAssembly, module, model, p, contextPreserveInitOnly);
             var neverIgnore = isRequired || GetIgnoreCondition(coreAssembly, p) == 0;
             var local = "__a" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -618,7 +683,7 @@ public sealed partial class XmlSerializerGenerator
         var propAccess = FormatFastPropertyAccess(model, p, "o");
         var xmlName = GetMemberName(coreAssembly, p);
         var t = UnwrapNullable(coreAssembly, p.Type);
-        var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
+        var isNullable = MemberNullable(p, p.Type, output: true, model) || t.IsReferenceType;
         var condition = GetIgnoreCondition(coreAssembly, p);
         var isRequired = IsEffectivelyRequired(coreAssembly, module, model, p, contextPreserveInitOnly);
         var neverIgnore = isRequired || condition == 0;

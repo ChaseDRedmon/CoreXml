@@ -46,20 +46,64 @@ internal sealed partial class CoreXmlSubtreeReader
         _reader.MoveToElement();
         if (_reader.Depth == _initialDepth)
         {
-            if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement &&
-                await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                while (_reader.Depth > _initialDepth && _reader.ReadState == CoreXmlReadState.Interactive)
+            if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement)
+            {
+                if (_maxDepth >= 0)
+                {
+                    while (await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        CheckElementDepth();
+                        if (_reader.Depth <= _initialDepth)
+                            break;
+                    }
+                }
+                else if (await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    while (_reader.Depth > _initialDepth && _reader.ReadState == CoreXmlReadState.Interactive)
 #pragma warning disable CA2016, MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
-                    await (cancellationToken.CanBeCanceled ? _reader.SkipAsync(cancellationToken) : _reader.SkipAsync()).ConfigureAwait(ConfigureAwaitOptions.None);
+                        await (cancellationToken.CanBeCanceled ? _reader.SkipAsync(cancellationToken) : _reader.SkipAsync()).ConfigureAwait(ConfigureAwaitOptions.None);
 #pragma warning restore CA2016, MA0040
+                }
+            }
             SetEndOfFile();
             return;
         }
-        if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement) _namespaces.PopScope();
+        if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement)
+        {
+            _namespaces.PopScope();
+            if (_maxDepth >= 0)
+            {
+                int skipDepth = _reader.Depth;
+                while (await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    CheckElementDepth();
+                    if (_reader.Depth <= skipDepth && _reader.NodeType == CoreXmlNodeType.EndElement)
+                    {
+                        if (!await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                        {
+                            SetEmptyNode();
+                            return;
+                        }
+                        ProcessNamespaces();
+                        return;
+                    }
+                    if (_reader.Depth < skipDepth)
+                    {
+                        ProcessNamespaces();
+                        return;
+                    }
+                }
+                SetEmptyNode();
+                return;
+            }
+        }
 #pragma warning disable CA2016, MA0040 // Preserve virtual dispatch to parameterless override when token cannot be canceled.
         await (cancellationToken.CanBeCanceled ? _reader.SkipAsync(cancellationToken) : _reader.SkipAsync()).ConfigureAwait(ConfigureAwaitOptions.None);
 #pragma warning restore CA2016, MA0040
-        ProcessNamespaces();
+        if (_reader.ReadState != CoreXmlReadState.Interactive)
+            SetEmptyNode();
+        else
+            ProcessNamespaces();
     }
 
     public override Task<object> ReadContentAsObjectAsync() => ReadContentAsObjectAsync(CancellationToken.None);

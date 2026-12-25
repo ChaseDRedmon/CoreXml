@@ -408,9 +408,12 @@ public static partial class XmlSerializer
             string? remainingConvRefId = convRefId;
             var prevReadCtx = s_converterReadContext;
             s_converterReadContext = new ConverterReadContext(refResolver, namespaceBudget, currentDepth, active: true, pendingRefId: convRefId);
+            int remainingDepth = options.MaxDepth - currentDepth;
+            if (remainingDepth <= 0)
+                ThrowDepthExceeded(reader, options.MaxDepth);
             try
             {
-                using (var subtree = reader.ReadSubtree())
+                using (var subtree = new CoreXmlSubtreeReader(reader, remainingDepth))
                 {
                     subtree.Read();
                     result = converter.ReadCore(subtree, options);
@@ -1642,6 +1645,12 @@ public static partial class XmlSerializer
         public readonly bool Active = active;
         public string? PendingRefId = pendingRefId;
     }
+
+    internal static int GetCurrentConverterReadDepth() =>
+        s_converterReadContext.Active ? s_converterReadContext.CurrentDepth : 0;
+
+    internal static int GetCurrentConverterWriteDepth() =>
+        s_converterWriteContext.Depth;
 
     internal static bool TryRegisterConverterInstance(CoreXmlReader reader, object instance)
     {
