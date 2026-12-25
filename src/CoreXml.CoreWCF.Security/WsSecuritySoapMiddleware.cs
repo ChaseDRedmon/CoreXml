@@ -494,12 +494,19 @@ public sealed class WsSecuritySoapMiddleware
         }
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            try { return inner.WriteAsync(buffer, cancellationToken); }
+            ValueTask vt;
+            try { vt = inner.WriteAsync(buffer, cancellationToken); }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
+            return vt.IsCompletedSuccessfully ? vt : AwaitOverflowAsync(vt);
         }
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         {
-            try { return inner.WriteAsync(buffer, offset, count, cancellationToken); }
+            ValidateBufferArguments(buffer, offset, count);
+            return WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+        private async ValueTask AwaitOverflowAsync(ValueTask vt)
+        {
+            try { await vt.ConfigureAwait(false); }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
         }
         protected override void Dispose(bool disposing)

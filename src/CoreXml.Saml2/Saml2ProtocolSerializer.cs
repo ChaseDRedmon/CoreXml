@@ -800,77 +800,12 @@ public static class Saml2ProtocolSerializer
 
     internal static bool TryParseStrictSaml2UtcInstant(ReadOnlySpan<char> value, out DateTimeOffset result)
     {
-        result = default;
-        ReadOnlySpan<char> s = XmlWhitespace.Trim(value);
-        // OASIS SAML 2.0 Core §1.3.3: strict UTC xs:dateTime YYYY-MM-DD'T'HH:mm:ss('.'[0-9]+)?'Z'.
-        if (s.Length < 20 || s[^1] != 'Z' ||
-            s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':' || s[16] != ':')
+        if (!XmlScalar.TryParseXsdDateTime(value, out DateTimeOffset parsed, requireTimezone: true, requireUtcZ: true))
         {
+            result = default;
             return false;
         }
-
-        if (!TryParseFixedDigits(s, 0, 4, out int year) ||
-            !TryParseFixedDigits(s, 5, 2, out int month) ||
-            !TryParseFixedDigits(s, 8, 2, out int day) ||
-            !TryParseFixedDigits(s, 11, 2, out int hour) ||
-            !TryParseFixedDigits(s, 14, 2, out int minute) ||
-            !TryParseFixedDigits(s, 17, 2, out int second))
-        {
-            return false;
-        }
-
-        if (year < 1 || month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
-            return false;
-
-        long fracTicks = 0;
-        bool allFracZero = true;
-        if (s.Length > 20)
-        {
-            if (s[19] != '.' || s.Length < 22)
-                return false;
-
-            long scale = TimeSpan.TicksPerSecond / 10;
-            for (int i = 20; i < s.Length - 1; i++)
-            {
-                char c = s[i];
-                if (!char.IsAsciiDigit(c))
-                    return false;
-                int d = c - '0';
-                if (d != 0)
-                    allFracZero = false;
-                if (scale > 0)
-                {
-                    fracTicks += d * scale;
-                    scale /= 10;
-                }
-            }
-        }
-
-        if (hour == 24)
-        {
-            if (minute != 0 || second != 0 || !allFracZero || (year == 9999 && month == 12 && day == 31))
-                return false;
-            result = new DateTimeOffset(year, month, day, 0, 0, 0, TimeSpan.Zero).AddDays(1);
-            return true;
-        }
-
-        if (hour > 23 || minute > 59 || second > 59)
-            return false;
-
-        result = new DateTimeOffset(year, month, day, hour, minute, second, TimeSpan.Zero).AddTicks(fracTicks);
-        return true;
-    }
-
-    private static bool TryParseFixedDigits(ReadOnlySpan<char> s, int start, int count, out int value)
-    {
-        value = 0;
-        for (int i = 0; i < count; i++)
-        {
-            char c = s[start + i];
-            if (!char.IsAsciiDigit(c))
-                return false;
-            value = value * 10 + (c - '0');
-        }
+        result = parsed;
         return true;
     }
 

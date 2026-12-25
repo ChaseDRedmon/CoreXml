@@ -304,57 +304,53 @@ CoreXml.Internal.StackBuffer1024<T>
 CoreXml.Internal.StackBuffer1024<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer1024<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer1024<T>.StackBuffer1024() -> void
-CoreXml.Internal.StackBuffer1024<T>.this[int index].get -> T
 CoreXml.Internal.StackBuffer128<T>
 CoreXml.Internal.StackBuffer128<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer128<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer128<T>.StackBuffer128() -> void
-CoreXml.Internal.StackBuffer128<T>.this[int index].get -> T
 CoreXml.Internal.StackBuffer16<T>
 CoreXml.Internal.StackBuffer16<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer16<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer16<T>.StackBuffer16() -> void
-CoreXml.Internal.StackBuffer16<T>.this[int index].get -> T
-CoreXml.Internal.StackBuffer2048<T>
-CoreXml.Internal.StackBuffer2048<T>.AsSpan() -> System.Span<T>
-CoreXml.Internal.StackBuffer2048<T>.AsSpan(int length) -> System.Span<T>
-CoreXml.Internal.StackBuffer2048<T>.StackBuffer2048() -> void
-CoreXml.Internal.StackBuffer2048<T>.this[int index].get -> T
 CoreXml.Internal.StackBuffer256<T>
 CoreXml.Internal.StackBuffer256<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer256<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer256<T>.StackBuffer256() -> void
-CoreXml.Internal.StackBuffer256<T>.this[int index].get -> T
 CoreXml.Internal.StackBuffer32<T>
 CoreXml.Internal.StackBuffer32<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer32<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer32<T>.StackBuffer32() -> void
-CoreXml.Internal.StackBuffer32<T>.this[int index].get -> T
 CoreXml.Internal.StackBuffer4096<T>
 CoreXml.Internal.StackBuffer4096<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer4096<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer4096<T>.StackBuffer4096() -> void
-CoreXml.Internal.StackBuffer4096<T>.this[int index].get -> T
 CoreXml.Internal.StackBuffer4<T>
 CoreXml.Internal.StackBuffer4<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer4<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer4<T>.StackBuffer4() -> void
-CoreXml.Internal.StackBuffer4<T>.this[int index].get -> T
 CoreXml.Internal.StackBuffer512<T>
 CoreXml.Internal.StackBuffer512<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer512<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer512<T>.StackBuffer512() -> void
-CoreXml.Internal.StackBuffer512<T>.this[int index].get -> T
 CoreXml.Internal.StackBuffer64<T>
 CoreXml.Internal.StackBuffer64<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer64<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer64<T>.StackBuffer64() -> void
-CoreXml.Internal.StackBuffer64<T>.this[int index].get -> T
 CoreXml.Internal.StackBuffer8<T>
 CoreXml.Internal.StackBuffer8<T>.AsSpan() -> System.Span<T>
 CoreXml.Internal.StackBuffer8<T>.AsSpan(int length) -> System.Span<T>
 CoreXml.Internal.StackBuffer8<T>.StackBuffer8() -> void
-CoreXml.Internal.StackBuffer8<T>.this[int index].get -> T
+CoreXml.Internal.Utf8LineTracker
+CoreXml.Internal.Utf8LineTracker.AdvanceChunk(System.ReadOnlySpan<byte> chunk) -> void
+CoreXml.Internal.Utf8LineTracker.CurrentPosition.get -> (int Line, int Column)
+CoreXml.Internal.Utf8LineTracker.Utf8LineTracker() -> void
+CoreXml.Internal.XmlStreamingRetryState
+CoreXml.Internal.XmlStreamingRetryState.Reset() -> void
+CoreXml.Internal.XmlStreamingRetryState.ShouldDefer(System.ReadOnlySpan<byte> unconsumed, bool isFinalBlock) -> bool
+CoreXml.Internal.XmlStreamingRetryState.ShouldDefer(in System.Buffers.ReadOnlySequence<byte> unconsumed, bool isFinalBlock) -> bool
+CoreXml.Internal.XmlStreamingRetryState.UpdateAfterPass(System.ReadOnlySpan<byte> remainingUnconsumed, bool madeProgress, bool isFinalBlock, long maxLimit = 9223372036854775807) -> void
+CoreXml.Internal.XmlStreamingRetryState.UpdateAfterPass(in System.Buffers.ReadOnlySequence<byte> remainingUnconsumed, bool madeProgress, bool isFinalBlock, long maxLimit = 9223372036854775807) -> void
+CoreXml.Internal.XmlStreamingRetryState.XmlStreamingRetryState() -> void
 CoreXml.Internal.XmlThrowHelper
 CoreXml.Nodes.XmlAttributeNode
 CoreXml.Nodes.XmlAttributeNode.LocalName.get -> string!
@@ -2601,6 +2597,8 @@ static CoreXml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<byte> utf8Le
 static CoreXml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<byte> utf8Lexical, out System.DateTimeOffset value) -> bool
 static CoreXml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<char> lexical, System.TimeSpan defaultOffset, out System.DateTimeOffset value) -> bool
 static CoreXml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<char> lexical, out System.DateTimeOffset value) -> bool
+static CoreXml.XmlScalar.TryParseXsdDateTime(System.ReadOnlySpan<byte> utf8Lexical, out System.DateTimeOffset value, bool requireTimezone = false, bool requireUtcZ = false) -> bool
+static CoreXml.XmlScalar.TryParseXsdDateTime(System.ReadOnlySpan<char> lexical, out System.DateTimeOffset value, bool requireTimezone = false, bool requireUtcZ = false) -> bool
 static CoreXml.XmlScalar.TryParseInt64(System.ReadOnlySpan<byte> utf8Lexical, out long value) -> bool
 static CoreXml.XmlScalar.TryParseInt64(System.ReadOnlySpan<char> lexical, out long value) -> bool
 static CoreXml.XmlScalar.TryParseUInt64(System.ReadOnlySpan<byte> utf8Lexical, out ulong value) -> bool

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -16,8 +17,12 @@ internal enum XmlIncompleteWaitKind : byte
     QuoteOrGreaterThan = 7,
 }
 
+/// <summary>
+/// Tracks exponential-backoff retry state for incomplete multi-byte XML tokens across streaming chunks.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 [StructLayout(LayoutKind.Auto)]
-internal struct XmlStreamingRetryState
+public struct XmlStreamingRetryState
 {
     internal const int MinBackoffBytes = 4096;
 
@@ -25,10 +30,12 @@ internal struct XmlStreamingRetryState
     private long _scannedLength;
     private XmlIncompleteWaitKind _waitKind;
 
+    /// <summary>Resets all retry backoff state.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void Reset() => this = default;
+    public void Reset() => this = default;
 
-    internal bool ShouldDefer(ReadOnlySpan<byte> unconsumed, bool isFinalBlock)
+    /// <summary>Returns <see langword="true"/> when re-scanning <paramref name="unconsumed"/> should be deferred until more bytes arrive.</summary>
+    public bool ShouldDefer(ReadOnlySpan<byte> unconsumed, bool isFinalBlock)
     {
         if (isFinalBlock || _waitKind == XmlIncompleteWaitKind.None || unconsumed.Length >= _retryAt || unconsumed.Length <= _scannedLength)
             return false;
@@ -40,7 +47,8 @@ internal struct XmlStreamingRetryState
         return true;
     }
 
-    internal bool ShouldDefer(in ReadOnlySequence<byte> unconsumed, bool isFinalBlock)
+    /// <summary>Returns <see langword="true"/> when re-scanning <paramref name="unconsumed"/> should be deferred until more bytes arrive.</summary>
+    public bool ShouldDefer(in ReadOnlySequence<byte> unconsumed, bool isFinalBlock)
     {
         if (isFinalBlock || _waitKind == XmlIncompleteWaitKind.None || unconsumed.Length >= _retryAt || unconsumed.Length <= _scannedLength)
             return false;
@@ -52,7 +60,8 @@ internal struct XmlStreamingRetryState
         return true;
     }
 
-    internal void UpdateAfterPass(ReadOnlySpan<byte> remainingUnconsumed, bool madeProgress, bool isFinalBlock, long maxLimit = long.MaxValue)
+    /// <summary>Updates backoff state after a streaming parse pass over a contiguous buffer.</summary>
+    public void UpdateAfterPass(ReadOnlySpan<byte> remainingUnconsumed, bool madeProgress, bool isFinalBlock, long maxLimit = long.MaxValue)
     {
         if (madeProgress || isFinalBlock || remainingUnconsumed.Length < MinBackoffBytes)
         {
@@ -63,10 +72,11 @@ internal struct XmlStreamingRetryState
         _waitKind = XmlStreamingRetryGuard.ClassifyIncompleteToken(remainingUnconsumed);
         _scannedLength = remainingUnconsumed.Length;
         long doubled = (long)remainingUnconsumed.Length * 2L;
-        _retryAt = Math.Min(maxLimit, doubled);
+        _retryAt = Math.Min(Math.Max(MinBackoffBytes, maxLimit), doubled);
     }
 
-    internal void UpdateAfterPass(in ReadOnlySequence<byte> remainingUnconsumed, bool madeProgress, bool isFinalBlock, long maxLimit = long.MaxValue)
+    /// <summary>Updates backoff state after a streaming parse pass over a segmented sequence.</summary>
+    public void UpdateAfterPass(in ReadOnlySequence<byte> remainingUnconsumed, bool madeProgress, bool isFinalBlock, long maxLimit = long.MaxValue)
     {
         if (madeProgress || isFinalBlock || remainingUnconsumed.Length < MinBackoffBytes)
         {
@@ -79,7 +89,7 @@ internal struct XmlStreamingRetryState
             : XmlStreamingRetryGuard.ClassifyIncompleteToken(in remainingUnconsumed);
         _scannedLength = remainingUnconsumed.Length;
         long doubled = remainingUnconsumed.Length > long.MaxValue / 2 ? long.MaxValue : remainingUnconsumed.Length * 2L;
-        _retryAt = Math.Min(maxLimit, doubled);
+        _retryAt = Math.Min(Math.Max(MinBackoffBytes, maxLimit), doubled);
     }
 }
 
