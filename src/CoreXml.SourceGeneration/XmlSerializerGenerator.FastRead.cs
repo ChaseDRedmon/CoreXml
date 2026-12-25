@@ -24,9 +24,7 @@ public sealed partial class XmlSerializerGenerator
             null or 0 => true,
             // WhenWritingNull changes only the null branch of optional reference elements.
             3 => string.Equals(kind, "Element", StringComparison.Ordinal) && property.Type.IsReferenceType &&
-                 !IsEffectivelyRequired(coreAssembly, module, model, property, contextPreserveInitOnly) &&
-                 (property.Type.SpecialType == SpecialType.System_String || property.Type is not INamedTypeSymbol type ||
-                  !IsWriteSupportedScalar(coreAssembly, type, extendedWriteScalars: true)),
+                 !IsEffectivelyRequired(coreAssembly, module, model, property, contextPreserveInitOnly),
             _ => false,
         };
 
@@ -77,7 +75,7 @@ public sealed partial class XmlSerializerGenerator
         if (IsCSharpUnion(module, model)) return "model is a C# union";
         if (IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed)) return "model is polymorphic";
         if (HasIncludedMembers(coreAssembly, model)) return "model has XmlIncludeMember";
-        if (HasAnyP7FFeature(coreAssembly, module, model, contextPropertyNamingPolicy)) return "model uses P7F naming/ignore/converter/extension/numeric contracts";
+        if (HasAnyP7FFeature(coreAssembly, module, model, contextPropertyNamingPolicy, allowExtendedNumerics: CoreAssemblyCache.Get(coreAssembly).CanEmitExtendedFastReadScalars)) return "model uses P7F naming/ignore/converter/extension/numeric contracts";
         if (model.TypeKind != TypeKind.Class || model.IsAbstract ||
             IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model) ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable))
@@ -394,18 +392,52 @@ public sealed partial class XmlSerializerGenerator
     {
         var t = UnwrapNullable(coreAssembly, type);
         if (t is not INamedTypeSymbol named) return null;
-        return named.SpecialType switch
+        switch (named.SpecialType)
         {
-            SpecialType.System_Int32 => "TryReadInt32",
-            SpecialType.System_Int64 => "TryReadInt64",
-            SpecialType.System_Boolean => "TryReadBoolean",
-            SpecialType.System_Double => "TryReadDouble",
-            SpecialType.System_Single => "TryReadFloat",
-            SpecialType.System_Decimal => "TryReadDecimal",
-            SpecialType.System_DateTime => "TryReadDateTime",
-            _ => BindingCache.HasMetadataName(named, "System", "Guid") ? "TryReadGuid" :
-                 BindingCache.HasMetadataName(named, "System", "DateTimeOffset") ? "TryReadDateTimeOffset" : null
-        };
+            case SpecialType.System_Int32: return "TryReadInt32";
+            case SpecialType.System_Int64: return "TryReadInt64";
+            case SpecialType.System_Boolean: return "TryReadBoolean";
+            case SpecialType.System_Double: return "TryReadDouble";
+            case SpecialType.System_Single: return "TryReadFloat";
+            case SpecialType.System_Decimal: return "TryReadDecimal";
+            case SpecialType.System_DateTime: return "TryReadDateTime";
+        }
+        if (BindingCache.HasMetadataName(named, "System", "Guid")) return "TryReadGuid";
+        if (BindingCache.HasMetadataName(named, "System", "DateTimeOffset")) return "TryReadDateTimeOffset";
+
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        if (!cache.CanEmitExtendedFastReadScalars) return null;
+        switch (named.SpecialType)
+        {
+            case SpecialType.System_Byte: return "TryReadByte";
+            case SpecialType.System_SByte: return "TryReadSByte";
+            case SpecialType.System_Int16: return "TryReadInt16";
+            case SpecialType.System_UInt16: return "TryReadUInt16";
+            case SpecialType.System_UInt32: return "TryReadUInt32";
+            case SpecialType.System_UInt64: return "TryReadUInt64";
+            case SpecialType.System_Char: return "TryReadChar";
+        }
+        if (cache.IsXmlHexBinaryType(named)) return "TryReadHexBinary";
+        if (cache.IsMemoryByteType(named)) return "TryReadMemoryByte";
+        if (cache.IsReadOnlyMemoryByteType(named)) return "TryReadReadOnlyMemoryByte";
+        if (cache.IsVersionType(named)) return "TryReadVersion";
+        if (cache.IsNet11ExtendedNumeric(named))
+            return "TryReadExtendedNumeric<" + named.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">";
+        if (named.ContainingType is null &&
+            named.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+        {
+            return named.MetadataName switch
+            {
+                "TimeSpan" => "TryReadTimeSpan",
+                "Half" => "TryReadHalf",
+                "Int128" => "TryReadInt128",
+                "UInt128" => "TryReadUInt128",
+                "DateOnly" => "TryReadDateOnly",
+                "TimeOnly" => "TryReadTimeOnly",
+                _ => null,
+            };
+        }
+        return null;
     }
 
     private static bool CanEmitPendingBuffer(IAssemblySymbol coreAssembly) =>
@@ -629,7 +661,10 @@ public sealed partial class XmlSerializerGenerator
         if (!extendedWriteScalars) return false;
         if (named.SpecialType is SpecialType.System_Int64 or SpecialType.System_Single or SpecialType.System_Decimal)
             return true;
-        return CoreAssemblyCache.Get(coreAssembly).IsExtendedFastScalar(named);
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        if (cache.IsBaseExtendedFastScalar(named))
+            return true;
+        return cache.CanEmitExtendedFastWriteScalars && cache.IsExtendedFastScalar(named);
     }
 
     private static bool IsReadSupportedScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named)
@@ -639,7 +674,31 @@ public sealed partial class XmlSerializerGenerator
             SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or
             SpecialType.System_Decimal)
             return true;
-        return CoreAssemblyCache.Get(coreAssembly).IsExtendedFastScalar(named);
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        if (cache.IsBaseExtendedFastScalar(named))
+            return true;
+        return cache.CanEmitExtendedFastReadScalars && cache.IsExtendedFastScalar(named);
+    }
+
+    private static string? TryGetEmptySelfClosingScalarExpr(IAssemblySymbol coreAssembly, ITypeSymbol type)
+    {
+        var unwrapped = UnwrapNullable(coreAssembly, type);
+        if (unwrapped.SpecialType == SpecialType.System_String)
+            return "string.Empty";
+        if (IsByteArray(unwrapped))
+            return "global::System.Array.Empty<byte>()";
+        if (unwrapped is not INamedTypeSymbol named)
+            return null;
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        if (cache.IsUriType(named))
+            return "new global::System.Uri(\"\", global::System.UriKind.Relative)";
+        if (cache.IsXmlHexBinaryType(named))
+            return "new global::CoreXml.XmlHexBinary(global::System.Array.Empty<byte>())";
+        if (cache.IsMemoryByteType(named))
+            return "new global::System.Memory<byte>(global::System.Array.Empty<byte>())";
+        if (cache.IsReadOnlyMemoryByteType(named))
+            return "new global::System.ReadOnlyMemory<byte>(global::System.Array.Empty<byte>())";
+        return null;
     }
 
     /// <summary>Models whose generated read/write methods must handle namespaces: those that declare a namespaced element member, or
@@ -910,11 +969,31 @@ public sealed partial class XmlSerializerGenerator
             for (int i = 0; i < attrProps.Length; i++)
             {
                 var attrUnwrapped = UnwrapNullable(coreAssembly, attrProps[i].Type);
+                var cache = CoreAssemblyCache.Get(coreAssembly);
                 if (attrUnwrapped is INamedTypeSymbol attrEnum && attrEnum.TypeKind == TypeKind.Enum)
                 {
                     b.Append("if (__a").Append(i).Append(" is not null) { if (!__TryParseEnum_").Append(FastMethodName(attrEnum))
                         .Append("(__a").Append(i).Append(", out var __ae").Append(i).Append(")) ").Append(failStmt)
                         .Append(" p.A").Append(i).Append(" = __ae").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
+                }
+                else if (attrUnwrapped is INamedTypeSymbol attrNamed && cache.CanEmitExtendedFastReadScalars && cache.IsUriType(attrNamed))
+                {
+                    b.Append("if (__a").Append(i).Append(" is not null) { if (!global::CoreXml.Internal.FastScalar.TryParseUri(__a").Append(i)
+                        .Append(", out var __au").Append(i).Append(")) ").Append(failStmt)
+                        .Append(" p.A").Append(i).Append(" = __au").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
+                }
+                else if (attrUnwrapped is INamedTypeSymbol attrVer && cache.CanEmitExtendedFastReadScalars && cache.IsVersionType(attrVer))
+                {
+                    b.Append("if (__a").Append(i).Append(" is not null) { if (!global::CoreXml.Internal.FastScalar.TryParseVersion(__a").Append(i)
+                        .Append(", out var __av").Append(i).Append(")) ").Append(failStmt)
+                        .Append(" p.A").Append(i).Append(" = __av").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
+                }
+                else if (attrUnwrapped is INamedTypeSymbol attrNum && cache.CanEmitExtendedFastReadScalars && cache.IsNet11ExtendedNumeric(attrNum))
+                {
+                    var numFull = attrNum.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    b.Append("if (__a").Append(i).Append(" is not null) { if (!global::CoreXml.Internal.FastScalar.TryParseExtendedNumeric<").Append(numFull)
+                        .Append(">(__a").Append(i).Append(", out var __an").Append(i).Append(")) ").Append(failStmt)
+                        .Append(" p.A").Append(i).Append(" = __an").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
                 }
                 else
                 {
@@ -924,9 +1003,26 @@ public sealed partial class XmlSerializerGenerator
         }
         if (textMember is not null)
         {
+            var textUnwrapped = UnwrapNullable(coreAssembly, textMember.Type);
+            bool textNullableVal = IsNullableValueType(textMember.Type);
+            var textCache = CoreAssemblyCache.Get(coreAssembly);
             if (textMember.Type is IArrayTypeSymbol textArr && IsByteArray(textArr))
             {
                 b.Append("if (!r.TryReadBase64(out var __b0)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("p.B0 = __b0;");
+                b.AppendLine();
+                b.Append(isStruct ? "return true;" : "return p;");
+                b.AppendLine();
+            }
+            else if (!textNullableVal && canFastScalars && textCache.CanEmitExtendedFastReadScalars &&
+                     textUnwrapped is INamedTypeSymbol directTextNamed &&
+                     (textCache.IsMemoryByteType(directTextNamed) || textCache.IsReadOnlyMemoryByteType(directTextNamed) || textCache.IsXmlHexBinaryType(directTextNamed)))
+            {
+                string readMethod = textCache.IsXmlHexBinaryType(directTextNamed)
+                    ? "TryReadHexBinary"
+                    : textCache.IsMemoryByteType(directTextNamed) ? "TryReadMemoryByte" : "TryReadReadOnlyMemoryByte";
+                b.Append("if (!r.").Append(readMethod).Append("(out var __b0)) ").Append(failStmt);
                 b.AppendLine();
                 b.Append("p.B0 = __b0;");
                 b.AppendLine();
@@ -939,10 +1035,9 @@ public sealed partial class XmlSerializerGenerator
                 b.AppendLine();
                 b.Append("if (r.StructuralError) ").Append(failStmt);
                 b.AppendLine();
-                var textUnwrapped = UnwrapNullable(coreAssembly, textMember.Type);
                 if (textUnwrapped is INamedTypeSymbol textEnum && textEnum.TypeKind == TypeKind.Enum)
                 {
-                    if (IsNullableValueType(textMember.Type))
+                    if (textNullableVal)
                     {
                         b.Append("if (__t0.Length == 0) p.B0 = null; else { if (!__TryParseEnum_").Append(FastMethodName(textEnum))
                             .Append("(__t0, out var __et0)) ").Append(failStmt).Append(" p.B0 = __et0; }");
@@ -953,8 +1048,30 @@ public sealed partial class XmlSerializerGenerator
                             .Append("(__t0, out var __et0)) ").Append(failStmt).Append(" p.B0 = __et0;");
                     }
                 }
-                else if (IsNullableValueType(textMember.Type))
-                    b.Append("p.B0 = __t0.Length == 0 ? null : ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t0")).Append(';');
+                else if (textUnwrapped is INamedTypeSymbol textUri && textCache.CanEmitExtendedFastReadScalars && textCache.IsUriType(textUri))
+                {
+                    b.Append("if (!global::CoreXml.Internal.FastScalar.TryParseUri(__t0, out var __tu0)) ").Append(failStmt).Append(" p.B0 = __tu0;");
+                }
+                else if (textUnwrapped is INamedTypeSymbol textVer && textCache.CanEmitExtendedFastReadScalars && textCache.IsVersionType(textVer))
+                {
+                    b.Append("if (!global::CoreXml.Internal.FastScalar.TryParseVersion(__t0, out var __tv0)) ").Append(failStmt).Append(" p.B0 = __tv0;");
+                }
+                else if (textUnwrapped is INamedTypeSymbol textNum && textCache.CanEmitExtendedFastReadScalars && textCache.IsNet11ExtendedNumeric(textNum))
+                {
+                    var numFull = textNum.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    if (textNullableVal)
+                    {
+                        b.Append("if (__t0.Length == 0) p.B0 = null; else { if (!global::CoreXml.Internal.FastScalar.TryParseExtendedNumeric<").Append(numFull)
+                            .Append(">(__t0, out var __tn0)) ").Append(failStmt).Append(" p.B0 = __tn0; }");
+                    }
+                    else
+                    {
+                        b.Append("if (!global::CoreXml.Internal.FastScalar.TryParseExtendedNumeric<").Append(numFull)
+                            .Append(">(__t0, out var __tn0)) ").Append(failStmt).Append(" p.B0 = __tn0;");
+                    }
+                }
+                else if (textNullableVal)
+                    b.Append("if (__t0.Length == 0) p.B0 = null; else p.B0 = ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t0")).Append(';');
                 else
                     b.Append("p.B0 = ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t0")).Append(';');
                 b.AppendLine();
@@ -1401,7 +1518,7 @@ public sealed partial class XmlSerializerGenerator
         b.AppendLine();
         if (IsUnwrappedElement(coreAssembly, p))
         {
-            EmitReadUnwrappedCollectionItem(b, coreAssembly, module, p, readModels, structModels, bufferVar, ordPush, canFastScalars, isBufField, contextPreserveInitOnly, failStmt);
+            EmitReadUnwrappedCollectionItem(b, coreAssembly, module, p, readModels, structModels, bufferVar, ordPush, canConsumeNilBody, canFastScalars, isBufField, contextPreserveInitOnly, failStmt);
             b.Append("    }");
             b.AppendLine();
             return;
@@ -1434,30 +1551,14 @@ public sealed partial class XmlSerializerGenerator
         bool branchModelAttrs = covObj is not null && covObj.TypeKind == TypeKind.Class
             && readModels.Contains(covObj) && HasAttributeProperties(coreAssembly, covObj);
         bool branchAttrSelfClosing = branchModelAttrs && GetTextMember(coreAssembly, covObj!) is null;
-        if (covObj is not null && covObj.SpecialType == SpecialType.System_String)
+        string? emptyScalarExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, t);
+        if (emptyScalarExpr is not null)
         {
             b.Append("        if (!r.HasAttributes && r.IsSelfClosing) {");
             b.AppendLine();
             b.Append("            if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
             b.AppendLine();
-            b.Append("            ").Append(bufferVar).Append(" = string.Empty;");
-            b.AppendLine();
-            b.Append("            ").Append(ordPush);
-            b.AppendLine();
-            b.Append("            ").Append(bufferVar).Append("Seen = true;");
-            b.AppendLine();
-            b.Append("            continue;");
-            b.AppendLine();
-            b.Append("        }");
-            b.AppendLine();
-        }
-        else if (IsByteArray(t))
-        {
-            b.Append("        if (!r.HasAttributes && r.IsSelfClosing) {");
-            b.AppendLine();
-            b.Append("            if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("            ").Append(bufferVar).Append(" = global::System.Array.Empty<byte>();");
+            b.Append("            ").Append(bufferVar).Append(" = ").Append(emptyScalarExpr).Append(';');
             b.AppendLine();
             b.Append("            ").Append(ordPush);
             b.AppendLine();
@@ -1532,6 +1633,15 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("        ").Append(bufferVar).Append(" = __ev;");
                 b.AppendLine();
             }
+            else if (CoreAssemblyCache.Get(coreAssembly).IsUriType(namedScalar))
+            {
+                b.Append("        var __txt = r.ReadText();");
+                b.AppendLine();
+                b.Append("        if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__txt, out var __sv)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        ").Append(bufferVar).Append(" = __sv;");
+                b.AppendLine();
+            }
             else
             {
                 string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, p.Type) : null;
@@ -1579,7 +1689,7 @@ public sealed partial class XmlSerializerGenerator
         }
         else if (t is IArrayTypeSymbol || (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)))
         {
-            EmitReadCollection(b, coreAssembly, module, p, readModels, structModels, nsModels, model, bufferVar, supportsUtf8Literals, canFastScalars, canPendingBuffer, canResolveTag, contextPreserveInitOnly, failStmt);
+            EmitReadCollection(b, coreAssembly, module, p, readModels, structModels, nsModels, model, bufferVar, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, contextPreserveInitOnly, failStmt);
         }
         b.Append("        ").Append(ordPush);
         b.AppendLine();
@@ -1602,7 +1712,7 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitReadCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model,
-        string bufferVar, bool supportsUtf8Literals, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool contextPreserveInitOnly, string failStmt)
+        string bufferVar, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool contextPreserveInitOnly, string failStmt)
     {
         var t = UnwrapNullable(coreAssembly, p.Type);
         var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
@@ -1632,11 +1742,33 @@ public sealed partial class XmlSerializerGenerator
         var itemNsCheck = itemNs is null
             ? " || " + itNsVar + " != null"
             : " || !string.Equals(" + itNsVar + ", " + Literal(itemNs) + ", global::System.StringComparison.Ordinal)";
-        if (itemNamed is INamedTypeSymbol si && si.SpecialType == SpecialType.System_String)
+        var itemCache = CoreAssemblyCache.Get(coreAssembly);
+        bool itemIsRefExtScalar = itemNamed is INamedTypeSymbol refExt && (itemCache.IsUriType(refExt) || itemCache.IsVersionType(refExt));
+        string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed);
+        if (itemIsRefExtScalar)
+        {
+            b.Append("    if (!").Append(TagEqualsExpr(itTagVar, itemName, supportsUtf8Literals)).Append(itPrefixGuard).Append(itemNsCheck).Append(") ").Append(failStmt);
+            b.AppendLine();
+            b.Append("    if (r.IsNilElement()) { ");
+            b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+            b.Append(" __list.Add(null!); continue; }");
+            b.AppendLine();
+            if (itemEmptyExpr is not null)
+            {
+                b.Append("    if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("    if (r.IsSelfClosing) { __list.Add(").Append(itemEmptyExpr).Append("); continue; }");
+            }
+            else
+            {
+                b.Append("    if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+            }
+        }
+        else if (itemEmptyExpr is not null)
         {
             b.Append("    if (!").Append(TagEqualsExpr(itTagVar, itemName, supportsUtf8Literals)).Append(" || r.HasAttributes").Append(itPrefixGuard).Append(itemNsCheck).Append(") ").Append(failStmt);
             b.AppendLine();
-            b.Append("    if (r.IsSelfClosing) { __list.Add(string.Empty); continue; }");
+            b.Append("    if (r.IsSelfClosing) { __list.Add(").Append(itemEmptyExpr).Append("); continue; }");
         }
         else if (itemNamed is INamedTypeSymbol attrItem && attrItem.TypeKind == TypeKind.Class && readModels.Contains(attrItem)
             && HasAttributeProperties(coreAssembly, attrItem) && GetTextMember(coreAssembly, attrItem) is null)
@@ -1678,6 +1810,15 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("    if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(n)).Append("(__itTxt, out var __iev)) ").Append(failStmt);
                 b.AppendLine();
                 b.Append("    __list.Add(__iev);");
+                b.AppendLine();
+            }
+            else if (itemCache.IsUriType(n))
+            {
+                b.Append("    var __itTxt = r.ReadText();");
+                b.AppendLine();
+                b.Append("    if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__itTxt, out var __isv)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("    __list.Add(__isv);");
                 b.AppendLine();
             }
             else
@@ -1733,7 +1874,7 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitReadUnwrappedCollectionItem(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
-        string bufferVar, string ordPush, bool canFastScalars, bool isBuf, bool contextPreserveInitOnly, string failStmt)
+        string bufferVar, string ordPush, bool canConsumeNilBody, bool canFastScalars, bool isBuf, bool contextPreserveInitOnly, string failStmt)
     {
         var t = UnwrapNullable(coreAssembly, p.Type);
         var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
@@ -1768,8 +1909,28 @@ public sealed partial class XmlSerializerGenerator
 
         if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalarOrEnum(coreAssembly, n))
         {
-            b.Append("        if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
+            var itemCache = CoreAssemblyCache.Get(coreAssembly);
+            bool itemIsRefExtScalar = itemCache.IsUriType(n) || itemCache.IsVersionType(n);
+            string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, n);
+            if (itemIsRefExtScalar)
+            {
+                b.Append("        if (r.IsNilElement()) { ");
+                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+                b.Append(" __ulist.Add(null!); continue; }");
+                b.AppendLine();
+            }
+            if (itemEmptyExpr is not null)
+            {
+                b.Append("        if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        if (r.IsSelfClosing) { __ulist.Add(").Append(itemEmptyExpr).Append("); continue; }");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("        if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+            }
             if (n.TypeKind == TypeKind.Enum)
             {
                 b.Append("        var __uTxt = r.ReadText();");
@@ -1777,6 +1938,14 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("        if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(n)).Append("(__uTxt, out var __uev)) ").Append(failStmt);
                 b.AppendLine();
                 b.Append("        __ulist.Add(__uev);");
+            }
+            else if (itemCache.IsUriType(n))
+            {
+                b.Append("        var __uTxt = r.ReadText();");
+                b.AppendLine();
+                b.Append("        if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__uTxt, out var __usv)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        __ulist.Add(__usv);");
             }
             else
             {

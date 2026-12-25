@@ -34,6 +34,7 @@ public sealed partial class XmlSerializerGenerator
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         var coreWriteEnums = CollectFastEnums(coreAssembly, module, writeModels);
         EmitCoreWriteEnumHelpers(b, coreWriteEnums);
+        EmitCoreWriteScalarFormatHelpers(b, coreAssembly, module, writeModels);
         foreach (var m in writeModels)
         {
             EmitCoreWriteModelMethod(b, coreAssembly, module, m, writeSet, contextPreserveInitOnly);
@@ -97,6 +98,7 @@ public sealed partial class XmlSerializerGenerator
             bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
             bool neverIgnore = isRequired || pf.IgnoreCondition == 0;
 
+            var coreCache = CoreAssemblyCache.Get(coreAssembly);
             if (t.SpecialType == SpecialType.System_String)
             {
                 b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") ");
@@ -116,10 +118,20 @@ public sealed partial class XmlSerializerGenerator
                     b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(").Append(attrName).AppendLine(");");
                 }
             }
+            else if (t is INamedTypeSymbol uriAttr && coreCache.IsUriType(uriAttr))
+            {
+                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name)
+                    .Append(") global::CoreXml.Internal.CoreXmlFastHelper.WriteStringAttribute(w, ")
+                    .Append(attrName).Append(", __a_").Append(p.Name).AppendLine(".OriginalString);");
+                if (isRequired)
+                {
+                    b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(").Append(attrName).AppendLine(");");
+                }
+            }
             else if (nullableVal || !t.IsValueType)
             {
                 b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") ");
-                EmitCoreWriteFormattedAttribute(b, t, attrName, "__a_" + p.Name);
+                EmitCoreWriteFormattedAttribute(b, coreAssembly, t, attrName, "__a_" + p.Name);
                 b.AppendLine();
                 if (isRequired)
                 {
@@ -130,14 +142,15 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (neverIgnore)
                 {
-                    EmitCoreWriteFormattedAttribute(b, t, attrName, propExpr);
+                    EmitCoreWriteFormattedAttribute(b, coreAssembly, t, attrName, propExpr);
                     b.AppendLine();
                 }
                 else
                 {
-                    var actualFull = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    b.Append("if (!ignoreDefault || !global::System.Collections.Generic.EqualityComparer<").Append(actualFull).Append(">.Default.Equals(").Append(propExpr).Append(", default)) ");
-                    EmitCoreWriteFormattedAttribute(b, t, attrName, propExpr);
+                    string attrLocal = "__a_" + p.Name;
+                    b.Append("var ").Append(attrLocal).Append(" = ").Append(propExpr).AppendLine(";");
+                    b.Append("if (!ignoreDefault || ").Append(NonDefaultCondition(attrLocal, (INamedTypeSymbol)t)).Append(") ");
+                    EmitCoreWriteFormattedAttribute(b, coreAssembly, t, attrName, attrLocal);
                     b.AppendLine();
                 }
             }
@@ -150,34 +163,57 @@ public sealed partial class XmlSerializerGenerator
             var propExpr = FormatFastPropertyAccess(m, textMember, "v");
             var tt = UnwrapNullable(coreAssembly, textMember.Type);
             bool nullableVal = IsNullableValueType(textMember.Type);
+            var textCache = CoreAssemblyCache.Get(coreAssembly);
+            string textMemberName = GetMemberName(coreAssembly, textMember);
             if (tt.SpecialType == SpecialType.System_String)
             {
                 b.Append("if (").Append(propExpr).AppendLine(" is { } __tx) global::CoreXml.Internal.CoreXmlFastHelper.WriteTextString(w, __tx);");
-                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
+                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(textMemberName)).AppendLine(");");
+            }
+            else if (tt is INamedTypeSymbol textUri && textCache.IsUriType(textUri))
+            {
+                b.Append("if (").Append(propExpr).AppendLine(" is { } __tx) global::CoreXml.Internal.CoreXmlFastHelper.WriteTextString(w, __tx.OriginalString);");
+                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(textMemberName)).AppendLine(");");
             }
             else if (tt is IArrayTypeSymbol textArr && IsByteArray(textArr))
             {
                 b.Append("if (").Append(propExpr).AppendLine(" is { } __tx) global::CoreXml.Internal.CoreXmlFastHelper.WriteTextBase64(w, __tx);");
-                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
+                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(textMemberName)).AppendLine(");");
             }
             else if (nullableVal)
             {
-                b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
-                EmitCoreWriteTextFormatted(b, tt, "__tx");
-                b.AppendLine();
+                string? emptyCond = TryGetEmptyValueScalarCondition(coreAssembly, tt, "__tx");
+                if (emptyCond is not null)
+                {
+                    string emptyMsg = Literal($"Empty nullable text '{textMemberName}' would read as null; use an element member.");
+                    b.Append("if (").Append(propExpr).Append(" is { } __tx) { if (").Append(emptyCond)
+                        .Append(") throw new global::CoreXml.XmlProcessingException(").Append(emptyMsg).Append("); ");
+                    EmitCoreWriteTextFormatted(b, coreAssembly, tt, "__tx");
+                    b.AppendLine(" }");
+                }
+                else
+                {
+                    b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
+                    EmitCoreWriteTextFormatted(b, coreAssembly, tt, "__tx");
+                    b.AppendLine();
+                }
                 if (IsEffectivelyRequired(coreAssembly, module, m, textMember, contextPreserveInitOnly))
-                    b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
+                    b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(textMemberName)).AppendLine(");");
             }
             else if (!tt.IsValueType)
             {
                 b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
-                EmitCoreWriteTextFormatted(b, tt, "__tx");
+                EmitCoreWriteTextFormatted(b, coreAssembly, tt, "__tx");
                 b.AppendLine();
-                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
+                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(textMemberName)).AppendLine(");");
+            }
+            else if (tt is INamedTypeSymbol memText && (textCache.IsMemoryByteType(memText) || textCache.IsReadOnlyMemoryByteType(memText)))
+            {
+                b.Append("{ var __tx = ").Append(propExpr).AppendLine("; w.WriteString(__tx.IsEmpty ? string.Empty : __FormatCore_Base64Memory(__tx)); }");
             }
             else
             {
-                EmitCoreWriteTextFormatted(b, tt, propExpr);
+                EmitCoreWriteTextFormatted(b, coreAssembly, tt, propExpr);
                 b.AppendLine();
             }
             b.AppendLine("}");
@@ -234,6 +270,11 @@ public sealed partial class XmlSerializerGenerator
             b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(propExpr).Append(", ").Append(ignoreNullArg).AppendLine(");");
             return;
         }
+        if (unwrapped is INamedTypeSymbol uriElem && CoreAssemblyCache.Get(coreAssembly).IsUriType(uriElem))
+        {
+            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(propExpr).Append("?.OriginalString, ").Append(ignoreNullArg).AppendLine(");");
+            return;
+        }
         if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
         {
             b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(propExpr).Append(", ").Append(ignoreNullArg).AppendLine(");");
@@ -241,7 +282,7 @@ public sealed partial class XmlSerializerGenerator
         }
         if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true))
         {
-            EmitCoreWriteScalarValue(b, namedScalar, nullableVal, propExpr, elemName, elemNs, suffix, emitNilWhenNull: true, checkIgnoreDefault: !neverIgnore && !nullableVal && namedScalar.IsValueType, alwaysEmitNil: neverIgnore);
+            EmitCoreWriteScalarValue(b, coreAssembly, namedScalar, nullableVal, propExpr, elemName, elemNs, suffix, emitNilWhenNull: !omitNull, checkIgnoreDefault: !neverIgnore && !nullableVal && namedScalar.IsValueType, alwaysEmitNil: neverIgnore);
             return;
         }
 
@@ -364,6 +405,11 @@ public sealed partial class XmlSerializerGenerator
             b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine(", ignoreNull: false);");
             return;
         }
+        if (unwrapped is INamedTypeSymbol uriItem && CoreAssemblyCache.Get(coreAssembly).IsUriType(uriItem))
+        {
+            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine("?.OriginalString, ignoreNull: false);");
+            return;
+        }
         if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
         {
             b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine(", ignoreNull: false);");
@@ -371,7 +417,7 @@ public sealed partial class XmlSerializerGenerator
         }
         if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true))
         {
-            EmitCoreWriteScalarValue(b, namedScalar, nullableVal, itemExpr, itemName, itemNs, suffix + "i", emitNilWhenNull: true, checkIgnoreDefault: false, alwaysEmitNil: true);
+            EmitCoreWriteScalarValue(b, coreAssembly, namedScalar, nullableVal, itemExpr, itemName, itemNs, suffix + "i", emitNilWhenNull: true, checkIgnoreDefault: false, alwaysEmitNil: true);
             return;
         }
         if (unwrapped is INamedTypeSymbol namedModel && writeSet.Contains(namedModel))
@@ -389,6 +435,7 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitCoreWriteScalarValue(
         StringBuilder b,
+        IAssemblySymbol coreAssembly,
         INamedTypeSymbol namedScalar,
         bool nullableVal,
         string expr,
@@ -405,7 +452,7 @@ public sealed partial class XmlSerializerGenerator
         if (nullableVal || !namedScalar.IsValueType)
         {
             b.Append("if (").Append(expr).Append(" is { } __s").Append(suffix).AppendLine(") {");
-            EmitCoreWriteDirectScalar(b, namedScalar, "__s" + suffix, elemName, elemNs, full);
+            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, "__s" + suffix, elemName, elemNs, full);
             if (emitNilWhenNull)
             {
                 b.Append("} ").Append(nilGuard).Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
@@ -419,17 +466,108 @@ public sealed partial class XmlSerializerGenerator
 
         if (checkIgnoreDefault)
         {
-            b.Append("if (!ignoreDefault || !global::System.Collections.Generic.EqualityComparer<").Append(full).Append(">.Default.Equals(").Append(expr).AppendLine(", default)) {");
-            EmitCoreWriteDirectScalar(b, namedScalar, expr, elemName, elemNs, full);
+            string local = "__s" + suffix;
+            b.Append("var ").Append(local).Append(" = ").Append(expr).AppendLine(";");
+            b.Append("if (!ignoreDefault || ").Append(NonDefaultCondition(local, namedScalar)).AppendLine(") {");
+            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, local, elemName, elemNs, full);
             b.AppendLine("}");
         }
         else
         {
-            EmitCoreWriteDirectScalar(b, namedScalar, expr, elemName, elemNs, full);
+            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, expr, elemName, elemNs, full);
         }
     }
 
-    private static void EmitCoreWriteDirectScalar(StringBuilder b, INamedTypeSymbol namedScalar, string valExpr, string elemName, string elemNs, string full)
+    private static void EmitCoreWriteScalarFormatHelpers(
+        StringBuilder b,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> writeModels)
+    {
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        bool needSingle = false, needDouble = false, needDateTime = false, needDateTimeOffset = false,
+             needTimeSpan = false, needHalf = false, needHexBinary = false, needBase64Mem = false, needExtNumeric = false;
+
+        void ScanType(ITypeSymbol raw)
+        {
+            var t = UnwrapNullable(coreAssembly, raw);
+            if (t is IArrayTypeSymbol arr && !IsByteArray(arr))
+                t = UnwrapNullable(coreAssembly, arr.ElementType);
+            else if (t is INamedTypeSymbol col && IsSupportedCollectionType(module, col))
+                t = UnwrapNullable(coreAssembly, col.TypeArguments[0]);
+
+            if (t.SpecialType == SpecialType.System_Single) { needSingle = true; return; }
+            if (t.SpecialType == SpecialType.System_Double) { needDouble = true; return; }
+            if (t is not INamedTypeSymbol named) return;
+            if (cache.IsXmlHexBinaryType(named)) { needHexBinary = true; return; }
+            if (cache.IsMemoryByteType(named) || cache.IsReadOnlyMemoryByteType(named)) { needBase64Mem = true; return; }
+            if (cache.IsNet11ExtendedNumeric(named)) { needExtNumeric = true; return; }
+            if (named.ContainingType is null &&
+                named.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+            {
+                switch (named.MetadataName)
+                {
+                    case "DateTime": needDateTime = true; break;
+                    case "DateTimeOffset": needDateTimeOffset = true; break;
+                    case "TimeSpan": needTimeSpan = true; break;
+                    case "Half": needHalf = true; break;
+                }
+            }
+        }
+
+        foreach (var m in writeModels)
+        {
+            foreach (var p in Properties(m))
+            {
+                if (GetKind(coreAssembly, p) is not null)
+                    ScanType(p.Type);
+            }
+        }
+
+        static void EmitBufHelper(StringBuilder sb, string helperName, string paramType)
+        {
+            sb.Append("private static string ").Append(helperName).Append('(').Append(paramType).AppendLine(" v) {");
+            sb.AppendLine("global::CoreXml.Internal.StackBuffer64<byte> __buf = default;");
+            sb.AppendLine("var __sb = new global::CoreXml.Internal.FastUtf8Buffer(__buf.AsSpan());");
+            sb.AppendLine("try { __sb.WriteFormat(v); return __sb.ToUtf16String(); } finally { __sb.Dispose(); }");
+            sb.AppendLine("}");
+        }
+
+        bool canExtWrite = CanEmitExtendedWriteScalars(coreAssembly);
+        bool canExtFastWrite = cache.CanEmitExtendedFastWriteScalars;
+        if (needSingle && canExtWrite) EmitBufHelper(b, "__FormatCore_Single", "float");
+        if (needDouble) EmitBufHelper(b, "__FormatCore_Double", "double");
+        if (needDateTime && canExtWrite) EmitBufHelper(b, "__FormatCore_DateTime", "global::System.DateTime");
+        if (needDateTimeOffset && canExtWrite) EmitBufHelper(b, "__FormatCore_DateTimeOffset", "global::System.DateTimeOffset");
+        if (needTimeSpan && canExtWrite) EmitBufHelper(b, "__FormatCore_TimeSpan", "global::System.TimeSpan");
+        if (needHalf && canExtFastWrite) EmitBufHelper(b, "__FormatCore_Half", "global::System.Half");
+        if (needHexBinary)
+        {
+            b.AppendLine("private static string __FormatCore_HexBinary(global::CoreXml.XmlHexBinary v) {");
+            b.AppendLine("string s = global::System.Convert.ToHexString(v.Bytes.Span);");
+            b.AppendLine("if (global::System.Runtime.InteropServices.MemoryMarshal.TryGetMemoryManager<byte, global::System.Buffers.MemoryManager<byte>>(v.Bytes, out var __mgr)) global::System.GC.KeepAlive(__mgr);");
+            b.AppendLine("return s;");
+            b.AppendLine("}");
+        }
+        if (needBase64Mem)
+        {
+            b.AppendLine("private static string __FormatCore_Base64Memory(global::System.ReadOnlyMemory<byte> v) {");
+            b.AppendLine("string s = global::System.Convert.ToBase64String(v.Span);");
+            b.AppendLine("if (global::System.Runtime.InteropServices.MemoryMarshal.TryGetMemoryManager<byte, global::System.Buffers.MemoryManager<byte>>(v, out var __mgr)) global::System.GC.KeepAlive(__mgr);");
+            b.AppendLine("return s;");
+            b.AppendLine("}");
+        }
+        if (needExtNumeric && canExtFastWrite)
+        {
+            b.AppendLine("private static string __FormatCore_ExtendedNumeric<T>(T v) where T : struct {");
+            b.AppendLine("global::CoreXml.Internal.StackBuffer64<byte> __buf = default;");
+            b.AppendLine("var __sb = new global::CoreXml.Internal.FastUtf8Buffer(__buf.AsSpan());");
+            b.AppendLine("try { __sb.WriteExtendedNumeric(v); return __sb.ToUtf16String(); } finally { __sb.Dispose(); }");
+            b.AppendLine("}");
+        }
+    }
+
+    private static void EmitCoreWriteDirectScalar(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol namedScalar, string valExpr, string elemName, string elemNs, string full)
     {
         if (namedScalar.TypeKind == TypeKind.Enum)
         {
@@ -441,24 +579,44 @@ public sealed partial class XmlSerializerGenerator
         {
             case SpecialType.System_Int32:
                 b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteInt32Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
-                break;
+                return;
             case SpecialType.System_Int64:
                 b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteInt64Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
-                break;
+                return;
             case SpecialType.System_Boolean:
                 b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBooleanElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
-                break;
+                return;
             case SpecialType.System_Decimal:
                 b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteDecimalElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
-                break;
-            default:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteFormattedElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).Append(", typeof(").Append(full).AppendLine("));");
-                break;
+                return;
         }
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        if (cache.IsXmlHexBinaryType(namedScalar))
+        {
+            b.Append("{ var __hx = ").Append(valExpr).Append("; w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
+                .AppendLine("); if (!__hx.Bytes.IsEmpty) w.WriteString(__FormatCore_HexBinary(__hx)); w.WriteEndElement(); }");
+            return;
+        }
+        if (cache.IsMemoryByteType(namedScalar) || cache.IsReadOnlyMemoryByteType(namedScalar))
+        {
+            b.Append("{ var __bm = ").Append(valExpr).Append("; w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
+                .AppendLine("); if (!__bm.IsEmpty) w.WriteString(__FormatCore_Base64Memory(__bm)); w.WriteEndElement(); }");
+            return;
+        }
+        if (TryDirectFormattedExpr(coreAssembly, namedScalar, valExpr) is { } directExpr)
+        {
+            b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
+                .Append("); w.WriteString(").Append(directExpr).AppendLine("); w.WriteEndElement();");
+            return;
+        }
+        b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteFormattedElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).Append(", typeof(").Append(full).AppendLine("));");
     }
 
-    private static string? TryDirectFormattedExpr(ITypeSymbol scalarType, string valExpr)
+    private static string? TryDirectFormattedExpr(IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string valExpr)
     {
+        bool canExtWrite = CanEmitExtendedWriteScalars(coreAssembly);
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        bool canExtFastWrite = cache.CanEmitExtendedFastWriteScalars;
         switch (scalarType.SpecialType)
         {
             case SpecialType.System_Boolean:
@@ -474,31 +632,49 @@ public sealed partial class XmlSerializerGenerator
             case SpecialType.System_Int64:
             case SpecialType.System_UInt64:
                 return valExpr + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
+            case SpecialType.System_Single:
+                return canExtWrite ? "__FormatCore_Single(" + valExpr + ")" : null;
+            case SpecialType.System_Double:
+                return "__FormatCore_Double(" + valExpr + ")";
             case SpecialType.System_Decimal:
                 return valExpr + ".ToString(global::System.Globalization.NumberFormatInfo.InvariantInfo)";
-            default:
-                if (scalarType is INamedTypeSymbol
-                    {
-                        Name: "Guid",
-                        Arity: 0,
-                        ContainingType: null,
-                        ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                    })
-                {
-                    return valExpr + ".ToString()";
-                }
-                return null;
         }
+        if (scalarType is not INamedTypeSymbol named)
+            return null;
+        if (cache.IsXmlHexBinaryType(named))
+            return "__FormatCore_HexBinary(" + valExpr + ")";
+        if (cache.IsMemoryByteType(named) || cache.IsReadOnlyMemoryByteType(named))
+            return "__FormatCore_Base64Memory(" + valExpr + ")";
+        if (cache.IsNet11ExtendedNumeric(named))
+            return canExtFastWrite ? "__FormatCore_ExtendedNumeric(" + valExpr + ")" : null;
+        if (named.ContainingType is null &&
+            named.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+        {
+            return named.MetadataName switch
+            {
+                "Guid" => valExpr + ".ToString()",
+                "DateTime" when canExtWrite => "__FormatCore_DateTime(" + valExpr + ")",
+                "DateTimeOffset" when canExtWrite => "__FormatCore_DateTimeOffset(" + valExpr + ")",
+                "TimeSpan" when canExtWrite => "__FormatCore_TimeSpan(" + valExpr + ")",
+                "Half" when canExtFastWrite => "__FormatCore_Half(" + valExpr + ")",
+                "Int128" or "UInt128" => valExpr + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture)",
+                "DateOnly" => valExpr + ".ToString(\"yyyy-MM-dd\", global::System.Globalization.CultureInfo.InvariantCulture)",
+                "TimeOnly" => valExpr + ".ToString(\"HH:mm:ss.fffffff\", global::System.Globalization.CultureInfo.InvariantCulture)",
+                "Version" => valExpr + ".ToString()",
+                _ => null,
+            };
+        }
+        return null;
     }
 
-    private static void EmitCoreWriteFormattedAttribute(StringBuilder b, ITypeSymbol scalarType, string attrName, string valExpr)
+    private static void EmitCoreWriteFormattedAttribute(StringBuilder b, IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string attrName, string valExpr)
     {
         if (scalarType is INamedTypeSymbol enumAttr && enumAttr.TypeKind == TypeKind.Enum)
         {
             b.Append("w.WriteAttributeString(null, ").Append(attrName).Append(", string.Empty, __FormatEnum_")
                 .Append(FastMethodName(enumAttr)).Append('(').Append(valExpr).Append("));");
         }
-        else if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
+        else if (TryDirectFormattedExpr(coreAssembly, scalarType, valExpr) is { } formattedExpr)
         {
             b.Append("w.WriteAttributeString(null, ").Append(attrName).Append(", string.Empty, ").Append(formattedExpr).Append(");");
         }
@@ -510,13 +686,13 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void EmitCoreWriteTextFormatted(StringBuilder b, ITypeSymbol scalarType, string valExpr)
+    private static void EmitCoreWriteTextFormatted(StringBuilder b, IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string valExpr)
     {
         if (scalarType is INamedTypeSymbol enumText && enumText.TypeKind == TypeKind.Enum)
         {
             b.Append("w.WriteString(__FormatEnum_").Append(FastMethodName(enumText)).Append('(').Append(valExpr).Append("));");
         }
-        else if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
+        else if (TryDirectFormattedExpr(coreAssembly, scalarType, valExpr) is { } formattedExpr)
         {
             b.Append("w.WriteString(").Append(formattedExpr).Append(");");
         }

@@ -341,7 +341,7 @@ public sealed partial class XmlSerializerGenerator
                 b.Append('}');
                 b.AppendLine();
             }
-            if (writeModels.Exists(m => HasStringAttribute(coreAssembly, m)))
+            if (writeModels.Exists(m => HasEscapedAttribute(coreAssembly, m)))
             {
                 b.Append("private static void AppendEscapedAttr(ref global::CoreXml.Internal.FastUtf8Buffer sb, string? value) {");
                 b.AppendLine();

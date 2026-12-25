@@ -186,15 +186,15 @@ public sealed partial class XmlSerializerGenerator
         return policy is { } p ? ConvertKnownNamingPolicy(p, field.Name) : field.Name;
     }
 
-    private static bool TypeTreeHasP7FConverterOrNumeric(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type, int depth = 0)
+    private static bool TypeTreeHasP7FConverterOrNumeric(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type, int depth = 0, bool allowExtendedNumerics = false)
     {
         if (depth > 8) return false;
-        if (IsExtendedNumericType(module, type)) return true;
+        if (!allowExtendedNumerics && IsExtendedNumericType(module, type)) return true;
         ITypeSymbol unwrapped = UnwrapNullable(type);
         if (unwrapped is INamedTypeSymbol unwrappedNamed && FindDirectAttributeOrSubclass(coreAssembly, unwrappedNamed, ConverterAttr) is not null)
             return true;
         if (type is IArrayTypeSymbol array)
-            return TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, array.ElementType, depth + 1);
+            return TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, array.ElementType, depth + 1, allowExtendedNumerics);
         if (TryCollection(module, type, out ITypeSymbol? item, out _))
         {
             if (type is INamedTypeSymbol colNamed)
@@ -204,7 +204,7 @@ public sealed partial class XmlSerializerGenerator
                     (IsExtendedNumericType(module, concreteCol.TypeArguments[0]) || IsQualifiedNameType(module, concreteCol.TypeArguments[0])))
                     return true;
             }
-            if (item is not null && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, item, depth + 1))
+            if (item is not null && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, item, depth + 1, allowExtendedNumerics))
                 return true;
         }
         if (TryAsyncEnumerable(module, type, out _))
@@ -212,7 +212,7 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
-    private static bool HasAnyP7FFeature(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int contextPropertyNamingPolicy)
+    private static bool HasAnyP7FFeature(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int contextPropertyNamingPolicy, bool allowExtendedNumerics = false)
     {
         if (contextPropertyNamingPolicy != 0) return true;
         if (TryAsyncEnumerable(module, model, out _)) return true;
@@ -230,7 +230,7 @@ public sealed partial class XmlSerializerGenerator
             if (FindDirectAttributeOrSubclass(coreAssembly, p, ConverterAttr) is not null) return true;
             if (HasDefaultValueAttr(p)) return true;
             if (HasComplexArrayRules(PropertyFactsCache.Get(p, coreAssembly))) return true;
-            if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, p.Type)) return true;
+            if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, p.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
         }
         foreach (var f in AllMappedFields(coreAssembly, model))
         {
@@ -241,7 +241,7 @@ public sealed partial class XmlSerializerGenerator
             if (!GetFieldArrayNullability(coreAssembly, f)) return true;
             var fRules = GetMemberArrayItemRules(coreAssembly, f);
             if (fRules.Length > 1 || (fRules.Length == 1 && (fRules[0].ItemType is not null || !fRules[0].IsNullable || fRules[0].NestingLevel != 0))) return true;
-            if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, f.Type)) return true;
+            if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, f.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
         }
         return false;
     }

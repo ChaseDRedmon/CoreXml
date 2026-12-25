@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -88,7 +89,8 @@ public ref partial struct FastXmlReader
 
     private const NumberStyles UnsignedIntStyles = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
 
-    internal bool TryReadByte(out byte value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadByte(out byte value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -107,7 +109,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadSByte(out sbyte value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadSByte(out sbyte value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -126,7 +129,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadInt16(out short value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadInt16(out short value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -145,7 +149,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadUInt16(out ushort value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadUInt16(out ushort value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -164,7 +169,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadUInt32(out uint value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadUInt32(out uint value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -183,7 +189,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadUInt64(out ulong value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadUInt64(out ulong value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -202,7 +209,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadTimeSpan(out TimeSpan value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadTimeSpan(out TimeSpan value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -631,7 +639,8 @@ public ref partial struct FastXmlReader
         return SimpleReadStatus.Ok;
     }
 
-    internal bool TryReadChar(out char value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadChar(out char value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -656,7 +665,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadHalf(out Half value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadHalf(out Half value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -708,7 +718,8 @@ public ref partial struct FastXmlReader
         }
     }
 
-    internal bool TryReadInt128(out Int128 value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadInt128(out Int128 value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -727,7 +738,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadUInt128(out UInt128 value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadUInt128(out UInt128 value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -746,7 +758,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadDateOnly(out DateOnly value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadDateOnly(out DateOnly value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -765,7 +778,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadTimeOnly(out TimeOnly value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadTimeOnly(out TimeOnly value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -787,7 +801,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadHexBinary(out XmlHexBinary value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadHexBinary(out XmlHexBinary value)
     {
         if (StructuralError)
         {
@@ -880,7 +895,8 @@ public ref partial struct FastXmlReader
         _ => -1
     };
 
-    internal bool TryReadMemoryByte(out Memory<byte> value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadMemoryByte(out Memory<byte> value)
     {
         if (TryReadBase64(out byte[] bytes))
         {
@@ -891,7 +907,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadReadOnlyMemoryByte(out ReadOnlyMemory<byte> value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadReadOnlyMemoryByte(out ReadOnlyMemory<byte> value)
     {
         if (TryReadBase64(out byte[] bytes))
         {
@@ -902,7 +919,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadVersion([NotNullWhen(true)] out Version? value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadVersion([NotNullWhen(true)] out Version? value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -1033,7 +1051,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadExtendedNumeric<T>(out T value) where T : struct
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadExtendedNumeric<T>(out T value) where T : struct
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)

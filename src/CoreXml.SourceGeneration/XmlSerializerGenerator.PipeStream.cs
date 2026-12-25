@@ -242,7 +242,8 @@ public sealed partial class XmlSerializerGenerator
                 var t = UnwrapNullable(coreAssembly, p.Type);
                 if (IsFlatBoundedScalar(coreAssembly, t) ||
                     t.SpecialType == SpecialType.System_String ||
-                    IsPipeByteArrayProperty(coreAssembly, p))
+                    IsPipeByteArrayProperty(coreAssembly, p) ||
+                    IsPipeVariableLengthExtendedScalar(coreAssembly, t))
                 {
                     continue;
                 }
@@ -264,6 +265,10 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
+    private static bool IsPipeVariableLengthExtendedScalar(IAssemblySymbol coreAssembly, ITypeSymbol unwrappedType) =>
+        unwrappedType is INamedTypeSymbol named &&
+        CoreAssemblyCache.Get(coreAssembly).IsVariableLengthExtendedFastScalar(named);
+
     private static bool IsFlatBoundedScalar(IAssemblySymbol coreAssembly, ITypeSymbol t)
     {
         switch (t.SpecialType)
@@ -284,8 +289,39 @@ public sealed partial class XmlSerializerGenerator
                 return true;
         }
 
-        return t is INamedTypeSymbol named &&
-            (named.TypeKind == TypeKind.Enum || CoreAssemblyCache.Get(coreAssembly).IsExtendedFastScalar(named));
+        if (t is not INamedTypeSymbol named)
+            return false;
+        if (named.TypeKind == TypeKind.Enum)
+            return true;
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        return cache.IsExtendedFastScalar(named) && !cache.IsVariableLengthExtendedFastScalar(named);
+    }
+
+    private static void EmitPipeVariableLengthGuard(SourceWriter w, IAssemblySymbol coreAssembly, IPropertySymbol p, string propAccess, int idx)
+    {
+        var t = UnwrapNullable(coreAssembly, p.Type);
+        if (t is not INamedTypeSymbol named)
+            return;
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        string suffix = idx.ToString(CultureInfo.InvariantCulture);
+        if (cache.IsUriType(named))
+        {
+            w.WriteLine($"if ({propAccess} is {{ }} __pu{suffix} && __pu{suffix}.OriginalString.Length > 4096) return false;");
+        }
+        else if (cache.IsXmlHexBinaryType(named))
+        {
+            if (IsNullableValueType(p.Type))
+                w.WriteLine($"if ({propAccess} is {{ }} __ph{suffix} && __ph{suffix}.Bytes.Length > 2048) return false;");
+            else
+                w.WriteLine($"if ({propAccess}.Bytes.Length > 2048) return false;");
+        }
+        else if (cache.IsMemoryByteType(named) || cache.IsReadOnlyMemoryByteType(named))
+        {
+            if (IsNullableValueType(p.Type))
+                w.WriteLine($"if ({propAccess} is {{ }} __pm{suffix} && __pm{suffix}.Length > 3072) return false;");
+            else
+                w.WriteLine($"if ({propAccess}.Length > 3072) return false;");
+        }
     }
 
     private static bool HasFlatRuntimeCheck(
@@ -310,7 +346,9 @@ public sealed partial class XmlSerializerGenerator
                 }
 
                 var t = UnwrapNullable(coreAssembly, p.Type);
-                if (IsPipeByteArrayProperty(coreAssembly, p) || t.SpecialType == SpecialType.System_String)
+                if (IsPipeByteArrayProperty(coreAssembly, p) ||
+                    t.SpecialType == SpecialType.System_String ||
+                    IsPipeVariableLengthExtendedScalar(coreAssembly, t))
                     return true;
                 if (t is INamedTypeSymbol nested && writeSet.Contains(nested) && !streamable.Contains(nested) &&
                     HasFlatRuntimeCheck(coreAssembly, nested, writeSet, streamable, visiting))
@@ -337,6 +375,7 @@ public sealed partial class XmlSerializerGenerator
         var simple = FastMethodName(m);
         using (w.Method($"private static bool __IsSmallPipeFlat_{simple}({full} o)"))
         {
+            int propIdx = 0;
             foreach (var p in Properties(m))
             {
                 var kind = GetKind(coreAssembly, p);
@@ -356,6 +395,10 @@ public sealed partial class XmlSerializerGenerator
                 else if (t.SpecialType == SpecialType.System_String)
                 {
                     w.WriteLine($"if ({propAccess} is {{ Length: > 4096 }}) return false;");
+                }
+                else if (IsPipeVariableLengthExtendedScalar(coreAssembly, t))
+                {
+                    EmitPipeVariableLengthGuard(w, coreAssembly, p, propAccess, propIdx++);
                 }
                 else if (t is INamedTypeSymbol nested && writeSet.Contains(nested) && !streamable.Contains(nested) &&
                     HasFlatRuntimeCheck(coreAssembly, nested, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)))
@@ -395,6 +438,9 @@ public sealed partial class XmlSerializerGenerator
                     string.Equals(nt.OriginalDefinition.ToDisplayString(), "System.Collections.Generic.List<T>", StringComparison.Ordinal);
                 if (!isArr && !isList)
                     return false;
+                ITypeSymbol itemType = isArr ? ((IArrayTypeSymbol)t).ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+                if (IsPipeVariableLengthExtendedScalar(coreAssembly, UnwrapNullable(coreAssembly, itemType)))
+                    return false;
             }
         }
         return true;
@@ -432,6 +478,18 @@ public sealed partial class XmlSerializerGenerator
         {
             using (w.Method($"private static bool __IsSmallPipe_{simple}({full} o)"))
             {
+                int varIdx = 0;
+                foreach (var p in Properties(m))
+                {
+                    if (!string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal))
+                        continue;
+                    var attrAccess = FormatFastPropertyAccess(m, p, "o");
+                    var at = UnwrapNullable(coreAssembly, p.Type);
+                    if (at.SpecialType == SpecialType.System_String)
+                        w.WriteLine($"if ({attrAccess} is {{ Length: > 4096 }}) return false;");
+                    else if (IsPipeVariableLengthExtendedScalar(coreAssembly, at))
+                        EmitPipeVariableLengthGuard(w, coreAssembly, p, attrAccess, varIdx++);
+                }
                 foreach (var p in elemProps)
                 {
                     var propAccess = FormatFastPropertyAccess(m, p, "o");
@@ -448,6 +506,10 @@ public sealed partial class XmlSerializerGenerator
                     else if (t.SpecialType == SpecialType.System_String)
                     {
                         w.WriteLine($"if ({propAccess} is {{ Length: > 4096 }}) return false;");
+                    }
+                    else if (IsPipeVariableLengthExtendedScalar(coreAssembly, t))
+                    {
+                        EmitPipeVariableLengthGuard(w, coreAssembly, p, propAccess, varIdx++);
                     }
                 }
                 w.WriteReturn("true");
@@ -824,34 +886,7 @@ public sealed partial class XmlSerializerGenerator
 
         if (itemNamed is INamedTypeSymbol n && IsWriteSupportedScalarOrEnum(coreAssembly, n, extendedWriteScalars: true))
         {
-            if (n.SpecialType == SpecialType.System_String)
-            {
-                if (dynamicNs)
-                {
-                    w.WriteLine($"if (__it is {{ Length: > 0 }}) {{ sb.Write({Utf8BytesExpr("<" + itemName, supportsUtf8Literals)}); if ({NamespaceCondition(itemNsOrNull)}) sb.Write({Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)}); sb.WriteByte((byte)'>'); AppendEscaped(ref sb, __it); sb.Write({Utf8BytesExpr("</" + itemName + ">", supportsUtf8Literals)}); }}");
-                    w.WriteLine($"else if (__it is not null) {{ sb.Write({Utf8BytesExpr("<" + itemName, supportsUtf8Literals)}); if ({NamespaceCondition(itemNsOrNull)}) sb.Write({Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)}); sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
-                    w.WriteLine($"else {{ sb.Write({Utf8BytesExpr("<" + itemName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals)}); if ({NamespaceCondition(itemNsOrNull)}) sb.Write({Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)}); sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
-                }
-                else
-                {
-                    w.WriteLine($"if (__it is {{ Length: > 0 }}) {{ sb.Write({Utf8BytesExpr("<" + itemName + nsAttrLiteral + ">", supportsUtf8Literals)}); AppendEscaped(ref sb, __it); sb.Write({Utf8BytesExpr("</" + itemName + ">", supportsUtf8Literals)}); }}");
-                    w.WriteLine($"else if (__it is not null) sb.Write({Utf8BytesExpr("<" + itemName + nsAttrLiteral + " />", supportsUtf8Literals)});");
-                    w.WriteLine($"else sb.Write({Utf8BytesExpr("<" + itemName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + nsAttrLiteral + " />", supportsUtf8Literals)});");
-                }
-            }
-            else
-            {
-                if (dynamicNs)
-                {
-                    w.WriteIndented($"sb.Write({Utf8BytesExpr("<" + itemName, supportsUtf8Literals)}); if ({NamespaceCondition(itemNsOrNull)}) sb.Write({Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)}); sb.WriteByte((byte)'>'); ");
-                }
-                else
-                {
-                    w.WriteIndented($"sb.Write({Utf8BytesExpr("<" + itemName + nsAttrLiteral + ">", supportsUtf8Literals)}); ");
-                }
-                EmitWriteScalarValue(b, coreAssembly, itemType, "__it", supportsUtf8Literals);
-                w.AppendLine($" sb.Write({Utf8BytesExpr("</" + itemName + ">", supportsUtf8Literals)});");
-            }
+            EmitWriteScalarCollectionItem(b, coreAssembly, itemType, n, itemName, nsAttrLiteral, itemNsOrNull, dynamicNs, supportsUtf8Literals, "        ");
         }
         else if (itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && writeModels.Contains(nn))
         {
