@@ -308,7 +308,8 @@ public sealed class RuntimeTests
     {
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new RequiredCSharp { Name = "x" }));
         Assert.Throws<NotSupportedException>(() => Serializer.Deserialize<Hidden>("<Hidden/>"));
-        Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new InitOnly()));
+        Assert.Equal(5, Serializer.Deserialize<InitOnly>(Serializer.Serialize(new InitOnly { Value = 5 }))!.Value);
+        Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new PrivateInitOnly()));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new MixedContent()));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new UnknownHolder(), Generated()));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize<InheritedBase>(new InheritedRecord()));
@@ -327,6 +328,7 @@ public sealed class RuntimeTests
     public class Pair { public Child? Left { get; set; } public Child? Right { get; set; } }
     public class ConvertedPair { public int Value { get; set; } public string? Other { get; set; } }
     public class InitOnly { public int Value { get; init; } }
+    public class PrivateInitOnly { public int Value { get; private init; } }
     public class RequiredCSharp { public required string Name { get; set; } }
     public class MixedContent { [XmlText] public string Value { get; set; } = ""; public int Child { get; set; } }
     private sealed class Hidden { }

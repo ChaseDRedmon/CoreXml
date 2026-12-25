@@ -44,12 +44,14 @@ public sealed class InheritedConstructorTests
         Assert.Null(S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>"));
     }
     [Fact]
-    public void Overrides_hiders_generic_and_nested_bases_are_not_new_automatic_argument_plans()
+    public void Overrides_and_hiders_are_rejected_while_generic_and_nested_bases_are_admitted()
     {
-        foreach (var type in new[] { typeof(InheritedOverride), typeof(InheritedPublicHide), typeof(InheritedPrivateHide), typeof(InheritedStaticHide), typeof(InheritedIgnoredHide), typeof(InheritedMetadataIndexerHide), typeof(InheritedGenericRejected), typeof(InheritedNestedBaseRejected) })
+        foreach (var type in new[] { typeof(InheritedOverride), typeof(InheritedPublicHide), typeof(InheritedPrivateHide), typeof(InheritedStaticHide), typeof(InheritedIgnoredHide), typeof(InheritedMetadataIndexerHide) })
         {
             var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!; Assert.Null(info.CreateObject); Assert.Null(info.CreateObjectWithArgs); Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
         }
+        Assert.Equal(5, S.Deserialize<InheritedGenericRejected>("<InheritedGenericRejected><Value>5</Value></InheritedGenericRejected>")!.Value);
+        Assert.Equal(6, S.Deserialize<InheritedNestedBaseRejected>("<InheritedNestedBaseRejected><Id>6</Id></InheritedNestedBaseRejected>")!.Id);
         int before = InheritedMarkedHide.Zero; Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(InheritedMarkedHide))); Assert.Equal(before, InheritedMarkedHide.Zero);
     }
     [Fact]
@@ -66,7 +68,10 @@ public sealed class InheritedConstructorTests
         var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(InheritedLegacyZero))!; Assert.NotNull(info.CreateObject); Assert.Null(info.CreateObjectWithArgs); Assert.Equal(9, S.Deserialize<InheritedLegacyZero>("<InheritedLegacyZero><Id>9</Id></InheritedLegacyZero>")!.Id);
         Assert.Equal(9, S.Deserialize<InheritedLegacyOverride>("<InheritedLegacyOverride><Id>9</Id></InheritedLegacyOverride>")!.Id);
         var manual = new XmlTypeInfo<InheritedGenericRejected>("manual", () => new(8), []); Assert.Equal(8, S.Deserialize<InheritedGenericRejected>("<manual/>", new(), manual)!.Value);
-        int before = InheritedRootBase.Created; int parent = InheritedParent.Created; Assert.Throws<NotSupportedException>(() => S.Deserialize<InheritedParent>("<InheritedParent><Child id='3'/></InheritedParent>")); Assert.Equal(parent + 1, InheritedParent.Created); Assert.Equal(before, InheritedRootBase.Created);
+        int before = InheritedRootBase.Created; int parent = InheritedParent.Created;
+        var nestedParent = S.Deserialize<InheritedParent>("<InheritedParent><Child id='3'/></InheritedParent>")!;
+        Assert.Equal(parent + 1, InheritedParent.Created); Assert.Equal(before + 1, InheritedRootBase.Created);
+        Assert.NotNull(nestedParent.Child); Assert.Equal(3, nestedParent.Child.Id); Assert.Equal("fallback", nestedParent.Child.Name);
     }
     [Fact]
     public void Cached_inherited_definitions_keep_concurrent_operation_instances_and_state_separate()

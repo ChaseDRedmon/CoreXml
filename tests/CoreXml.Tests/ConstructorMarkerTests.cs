@@ -46,11 +46,11 @@ public sealed class ConstructorMarkerTests
         Assert.Throws<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedDuplicate)));
         // P7E (#135): attributed inaccessible [XmlConstructor] is selected and invoked rather than falling back to the public zero-arg constructor.
         Assert.Equal("private", Assert.Throws<Exception>(() => S.Deserialize<MarkedPrivate>("<MarkedPrivate><Value>1</Value></MarkedPrivate>")).Message);
-        foreach (var type in new[] { typeof(MarkedMismatch), typeof(MarkedCollection) })
-        {
-            Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type));
-            Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
-        }
+        Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedMismatch)));
+        Assert.Throws<NotSupportedException>(() => S.Deserialize("<MarkedMismatch/>", typeof(MarkedMismatch)));
+        // #1355: collection constructor parameter is admitted and selects [XmlConstructor] without falling back to the zero-arg constructor.
+        Assert.NotNull(ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedCollection))!.CreateObjectWithArgs);
+        Assert.Equal("not scalar", Assert.Throws<Exception>(() => S.Deserialize<MarkedCollection>("<MarkedCollection/>")).Message);
         Assert.Equal(beforePrivate, MarkedPrivate.Zero); Assert.Equal(beforeMismatch, MarkedMismatch.Zero); Assert.Equal(beforeCollection, MarkedCollection.Zero);
         Assert.Same(MarkedFault.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<MarkedFault>("<MarkedFault/>")));
     }
@@ -70,11 +70,12 @@ public sealed class ConstructorMarkerTests
         var options = new XmlSerializerOptions(); options.Converters.Add(new Opaque()); Assert.Equal(8, S.Deserialize<MarkedMismatch>("<MarkedMismatch/>", options)!.Value);
     }
     [Fact]
-    public void Marked_argument_children_are_not_automatically_enabled_as_nested_plans()
+    public void Marked_argument_children_are_constructed_as_nested_plans()
     {
         int before = MarkedRoot.Created; MarkedParent.Created = 0;
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<MarkedParent>("<MarkedParent><Child n='3'><label xmlns='urn:values'>A</label></Child></MarkedParent>"));
-        Assert.Equal(1, MarkedParent.Created); Assert.Equal(before, MarkedRoot.Created);
+        var parent = S.Deserialize<MarkedParent>("<MarkedParent><Child n='3'><label xmlns='urn:values'>A</label></Child></MarkedParent>")!;
+        Assert.Equal(1, MarkedParent.Created); Assert.Equal(before + 1, MarkedRoot.Created);
+        Assert.NotNull(parent.Child); Assert.Equal(3, parent.Child.Value); Assert.Equal("A", parent.Child.Label);
     }
     private sealed class Opaque : XmlConverter<MarkedMismatch>
     {

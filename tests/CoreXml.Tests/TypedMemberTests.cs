@@ -141,8 +141,9 @@ public sealed class TypedMemberTests
         var options = Options<PlanOdd>(XmlIgnoreCondition.WhenWritingDefault, v => v.N, n => new PlanOdd { N = n });
         PlanEffects.Reset(); Assert.Equal(9, S.Deserialize("<n><v>9</v></n>", options, info)!.Value.N); Assert.Equal(1, PlanEffects.Sets); Assert.Equal(0, PlanEffects.Gets + PlanEffects.Predicates + PlanEffects.Typed + PlanEffects.Boxed);
         int created = 0, before = 0, after = 0; var arrays = new List<object?[]>();
-        var slot = XmlPropertyInfo.Create<int>("v", o => { PlanEffects.Gets++; return ((PlanScalarOwner)o).Value; }, (o, v) => { PlanEffects.Sets++; ((PlanScalarOwner)o).Value = v; }); // Creator owners remain nongeneric/scalar-only.
-        Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<PlanValue<PlanOdd>>("n", null, [member], "", null, null, null, null, null, _ => new(), [member], [default(PlanOdd)]));
+        var slot = XmlPropertyInfo.Create<int>("v", o => { PlanEffects.Gets++; return ((PlanScalarOwner)o).Value; }, (o, v) => { PlanEffects.Sets++; ((PlanScalarOwner)o).Value = v; });
+        var genericCreator = new XmlTypeInfo<PlanValue<PlanOdd>>("n", null, [member], "", null, null, null, null, null, args => new() { Value = (PlanOdd)args[0]! }, [member], [default(PlanOdd)]);
+        PlanEffects.Reset(); Assert.Equal(9, S.Deserialize("<n><v>9</v></n>", options, genericCreator)!.Value.N); Assert.Equal(0, PlanEffects.Gets + PlanEffects.Predicates + PlanEffects.Typed + PlanEffects.Boxed);
         var creator = new XmlTypeInfo<PlanScalarOwner>("n", null, [slot], "", null, null, _ => before++, _ => after++, null,
             args => { created++; arrays.Add(args); return new() { Value = (int)args[0]! }; }, [slot], [0], [slot]);
         var strict = Options(); strict.RespectRequiredConstructorParameters = true;

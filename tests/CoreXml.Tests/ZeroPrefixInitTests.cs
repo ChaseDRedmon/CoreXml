@@ -48,9 +48,12 @@ public sealed class ZeroPrefixInitTests
         Assert.Equal(7, S.Deserialize<ZeroInitMarkedArgument>("<ZeroInitMarkedArgument/>")!.Value);
         Assert.Equal(8, S.Deserialize<ZeroInitMarkedArgument>("<ZeroInitMarkedArgument><Value>8</Value></ZeroInitMarkedArgument>")!.Value);
         foreach (Type t in new[] { typeof(InitOnlyMarkedZero), typeof(InitOnlyZeroPrivate), typeof(ZeroInitGetOnly),
-            typeof(ZeroInitPrivateSet), typeof(ZeroInitCollection), typeof(ZeroInitDerivedGeneric), typeof(ZeroInitGeneric<int>),
-            typeof(Nested), typeof(ZeroInitRequired), typeof(ZeroInitRequiredField), typeof(ZeroInitByRef), typeof(ZeroInitHidden), typeof(ZeroInitAbstract) })
+            typeof(ZeroInitPrivateSet), typeof(ZeroInitRequired), typeof(ZeroInitRequiredField), typeof(ZeroInitByRef), typeof(ZeroInitHidden), typeof(ZeroInitAbstract) })
             Assert.Throws<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(t));
+        Assert.Equal(new[] { 1, 2 }, S.Deserialize<ZeroInitCollection>("<ZeroInitCollection><Value>3</Value><Extra><Item>1</Item><Item>2</Item></Extra></ZeroInitCollection>")!.Extra);
+        Assert.Equal(4, S.Deserialize<ZeroInitDerivedGeneric>("<ZeroInitDerivedGeneric><Value>4</Value></ZeroInitDerivedGeneric>")!.Value);
+        Assert.Equal(5, S.Deserialize<ZeroInitGeneric<int>>("<ZeroInitGeneric_x0060_1><Value>5</Value></ZeroInitGeneric_x0060_1>")!.Value);
+        Assert.Equal(6, S.Deserialize<Nested>("<Nested><Value>6</Value></Nested>")!.Value);
         var legacy = new XmlSerializerOptions().GetTypeInfo(typeof(ZeroInitLegacy));
         Assert.NotNull(legacy.CreateObject); Assert.Null(legacy.CreateObjectWithArgs); Assert.Empty(legacy.ConstructorParameters);
         var old = S.Deserialize<ZeroInitLegacy>("<ZeroInitLegacy><Value>3</Value></ZeroInitLegacy>")!;
@@ -145,7 +148,7 @@ public sealed class ZeroPrefixInitTests
         scope.Phase = null; Packet(S.Deserialize(Wire, new XmlSerializerOptions(), info)!); Assert.Equal(new object?[] { false, 4, "A&B" }, escaped);
         int before = scope.Constructors;
         Assert.Null(S.Deserialize<ZeroInitPacket>("<zero xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", new(), info)); Assert.Equal(before, scope.Constructors);
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<ZeroInitParent>("<ZeroInitParent><Child/></ZeroInitParent>")); Assert.Equal(before, scope.Constructors);
+        var nestedParent = S.Deserialize<ZeroInitParent>("<ZeroInitParent><Child/></ZeroInitParent>")!; Assert.NotNull(nestedParent.Child); Assert.Equal(before + 1, scope.Constructors);
         var manual = new XmlTypeInfo<InitOnlyMarkedZero>("manual", () => new() { Value = 9 }, []);
         Assert.Equal(9, S.Deserialize("<manual/>", new XmlSerializerOptions(), manual)!.Value);
         var replacement = new XmlTypeInfo<ZeroInitPacket>("replacement", () => new() { Zeta = 8 }, []);
@@ -255,16 +258,18 @@ public sealed class ZeroPrefixInitTests
     [Fact]
     public void Hierarchy_exclusions_include_hidden_facts_required_members_and_every_read_ignored_slot()
     {
-        foreach (Type type in new[] { typeof(ZeroInitDerivedGeneric), typeof(ZeroHierarchyOverride), typeof(ZeroHierarchyPrivateHide),
+        foreach (Type type in new[] { typeof(ZeroHierarchyOverride), typeof(ZeroHierarchyPrivateHide),
             typeof(ZeroHierarchyStaticHide), typeof(ZeroHierarchyIgnoredHide), typeof(ZeroHierarchyRequiredPropertyLeaf), typeof(ZeroHierarchyRequiredFieldLeaf),
             typeof(ZeroHierarchyReadLeaf), typeof(ZeroHierarchyReadSecondLeaf), typeof(ZeroHierarchyGetOnlyLeaf), typeof(ZeroHierarchyPrivateInitLeaf),
-            typeof(ZeroHierarchyCollectionLeaf), typeof(ZeroHierarchyNestedLeaf), typeof(ZeroHierarchyMarkedZero) })
+            typeof(ZeroHierarchyNestedLeaf), typeof(ZeroHierarchyMarkedZero) })
             Assert.Throws<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(type));
         Assert.Equal(32, new XmlSerializerOptions().GetTypeInfo(typeof(ZeroHierarchyLimit32)).Properties.Count);
         Assert.Equal(0, S.Deserialize<ZeroHierarchyLimit32>("<ZeroHierarchyLimit32/>")!.P00);
         Assert.Throws<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(typeof(ZeroHierarchyLimit33)));
         Assert.Equal(7, S.Deserialize<ZeroHierarchyMarkedArgument>("<ZeroHierarchyMarkedArgument/>")!.Value);
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<ZeroHierarchyParent>("<ZeroHierarchyParent><Child/></ZeroHierarchyParent>"));
+        Assert.Equal(new[] { 8 }, S.Deserialize<ZeroHierarchyCollectionLeaf>("<ZeroHierarchyCollectionLeaf><Zeta>2</Zeta><Extra><Item>8</Item></Extra></ZeroHierarchyCollectionLeaf>")!.Extra);
+        var hierParent = S.Deserialize<ZeroHierarchyParent>("<ZeroHierarchyParent><Child/></ZeroHierarchyParent>")!;
+        Assert.NotNull(hierParent.Child); Assert.Equal(0, hierParent.Child.Alpha);
     }
 
     public sealed class Nested { public int Value { get; init; } }
