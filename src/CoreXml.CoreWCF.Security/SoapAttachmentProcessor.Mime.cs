@@ -273,8 +273,8 @@ public static partial class SoapAttachmentProcessor
             return buffer.ToArray();
         }
 
-        byte[] readBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
         using var b64Decoder = new Utf8XmlBase64Decoder(maxBytes, zeroBuffersOnDispose: true);
+        byte[] readBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
         try
         {
             while (true)
@@ -411,14 +411,13 @@ public static partial class SoapAttachmentProcessor
         FileStream? fileSink = null;
         string? tempPath = null;
         long totalWritten = 0;
-        byte[] readBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
         using Utf8XmlBase64Decoder? b64Decoder = decodeTransferEncoding == SoapAttachmentTransferEncoding.Base64
             ? new Utf8XmlBase64Decoder(maxAllowedPart, zeroBuffersOnDispose: true)
             : null;
         using XmlPooledBufferWriter? b64Chunk = b64Decoder is not null
             ? new XmlPooledBufferWriter(12 * 1024, zeroBuffersOnDispose: true)
             : null;
-
+        byte[] readBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
         try
         {
             while (true)
@@ -611,9 +610,10 @@ public static partial class SoapAttachmentProcessor
         if (part.TransferEncoding == SoapAttachmentTransferEncoding.Base64)
         {
             byte[] inBuf = ArrayPool<byte>.Shared.Rent(12 * 1024); // multiple of 3 for clean streaming Base64!
-            byte[] outBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
+            byte[]? outBuf = null;
             try
             {
+                outBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
                 while (true)
                 {
                     int total = await src.ReadAtLeastAsync(inBuf.AsMemory(0, 12 * 1024), 12 * 1024, throwOnEndOfStream: false, ct).ConfigureAwait(false);
@@ -625,7 +625,8 @@ public static partial class SoapAttachmentProcessor
             finally
             {
                 ArrayPool<byte>.Shared.Return(inBuf, clearArray: true);
-                ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
+                if (outBuf is not null)
+                    ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
             }
         }
         else

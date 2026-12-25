@@ -453,10 +453,8 @@ public static partial class SoapAttachmentProcessor
 
         using var tag = new Utf8XmlStartTag(512, 16, zeroBuffersOnDispose: true);
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
-        SoapVerifyStackFrame[] stack = ArrayPool<SoapVerifyStackFrame>.Shared.Rent(16);
-        int stackDepth = 0;
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
-
+        int stackDepth = 0;
         string? tsId = null, bodyId = null, actId = null, toId = null, midId = null, relId = null;
         int secStart = -1, secEnd = -1, headerCount = 0, bodyCount = 0, secCount = 0;
         int tsCount = 0, actCount = 0, toCount = 0, midCount = 0, relCount = 0;
@@ -465,7 +463,7 @@ public static partial class SoapAttachmentProcessor
         string? bodyEncType = null;
         long workUnits = 0;
         long decodedChars = 0;
-
+        SoapVerifyStackFrame[] stack = ArrayPool<SoapVerifyStackFrame>.Shared.Rent(16);
         try
         {
             bool more = reader.Read();

@@ -420,7 +420,7 @@ public sealed class SvgSanitizer
                                 {
                                     ReadOnlySpan<byte> styleTypeUtf8 = startTag.GetAttributeValueUtf8(i);
                                     ReadOnlySpan<char> styleTypeChars = DecodeValueChars(styleTypeUtf8, attrValBuf, out _).Trim();
-                                    if (!styleTypeChars.IsEmpty && !styleTypeChars.Equals("text/css".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                                    if (!styleTypeChars.IsEmpty && !Ascii.EqualsIgnoreCase(styleTypeChars, "text/css"))
                                     {
                                         styleTypeAllowed = false;
                                         break;

@@ -479,10 +479,9 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rentedStarts is not null)
-            {
                 ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
-                ArrayPool<int>.Shared.Return(rentedLengths!, clearArray: true);
-            }
+            if (rentedLengths is not null)
+                ArrayPool<int>.Shared.Return(rentedLengths, clearArray: true);
         }
     }
 
@@ -493,21 +492,38 @@ internal static class XmlCatalogIdentifier
         ref int[]? rentedLengths,
         int count)
     {
-        int newCap = starts.Length * 2;
+        int newCap = checked(starts.Length * 2);
         int[] newStarts = ArrayPool<int>.Shared.Rent(newCap);
-        int[] newLengths = ArrayPool<int>.Shared.Rent(newCap);
-        starts[..count].CopyTo(newStarts);
-        lengths[..count].CopyTo(newLengths);
-        if (rentedStarts is not null)
+        int[]? newLengths = null;
+        bool committed = false;
+        try
         {
-            ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
-            ArrayPool<int>.Shared.Return(rentedLengths!, clearArray: true);
-        }
+            newLengths = ArrayPool<int>.Shared.Rent(newCap);
+            starts[..count].CopyTo(newStarts);
+            lengths[..count].CopyTo(newLengths);
 
-        rentedStarts = newStarts;
-        rentedLengths = newLengths;
-        starts = newStarts;
-        lengths = newLengths;
+            int[]? oldStarts = rentedStarts;
+            int[]? oldLengths = rentedLengths;
+            rentedStarts = newStarts;
+            rentedLengths = newLengths;
+            starts = newStarts;
+            lengths = newLengths;
+            committed = true;
+
+            if (oldStarts is not null)
+                ArrayPool<int>.Shared.Return(oldStarts, clearArray: true);
+            if (oldLengths is not null)
+                ArrayPool<int>.Shared.Return(oldLengths, clearArray: true);
+        }
+        finally
+        {
+            if (!committed)
+            {
+                ArrayPool<int>.Shared.Return(newStarts, clearArray: true);
+                if (newLengths is not null)
+                    ArrayPool<int>.Shared.Return(newLengths, clearArray: true);
+            }
+        }
     }
 
     internal static string FormatInt(int value) => value.ToString(CultureInfo.InvariantCulture);
