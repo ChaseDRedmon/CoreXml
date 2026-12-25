@@ -368,10 +368,7 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
                         if (utcDateTime.HasValue)
                             throw new XmlProcessingException("Duplicate 'DateTime' element in DataContract DateTimeOffset.");
                         string text = reader.ReadElementContentAsString();
-                        DateTime parsed = ScalarCalendar.ParseDateTime(text);
-                        utcDateTime = parsed.Kind == DateTimeKind.Local
-                            ? parsed.ToUniversalTime()
-                            : DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
+                        utcDateTime = ScalarCalendar.ParseDataContractUtcDateTime(text);
                         continue;
                     }
                     if (string.Equals(reader.LocalName, "OffsetMinutes", StringComparison.Ordinal))
@@ -395,8 +392,24 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
         if (!utcDateTime.HasValue || !offsetMinutes.HasValue)
             throw new XmlProcessingException("DataContract DateTimeOffset element requires both DateTime and OffsetMinutes.");
 
-        var offset = TimeSpan.FromMinutes(offsetMinutes.Value);
-        return new DateTimeOffset(DateTime.SpecifyKind(utcDateTime.Value, DateTimeKind.Utc), TimeSpan.Zero).ToOffset(offset);
+        return CreateDateTimeOffset(utcDateTime.Value, offsetMinutes.Value);
+    }
+
+    private static DateTimeOffset CreateDateTimeOffset(DateTime utcDateTime, int offsetMinutes)
+    {
+        if (offsetMinutes is < -840 or > 840)
+            throw new XmlProcessingException("The DataContract DateTimeOffset OffsetMinutes value is out of range.", new ArgumentOutOfRangeException(nameof(offsetMinutes)));
+
+        return ApplyOffset(utcDateTime, TimeSpan.FromMinutes(offsetMinutes));
+    }
+
+    private static DateTimeOffset ApplyOffset(DateTime utcDateTime, TimeSpan offset)
+    {
+        long localTicks = utcDateTime.Ticks + offset.Ticks;
+        if (localTicks < DateTime.MinValue.Ticks || localTicks > DateTime.MaxValue.Ticks)
+            throw new XmlProcessingException("The DataContract DateTimeOffset value is outside the representable range.", new ArgumentOutOfRangeException(nameof(offset)));
+
+        return new DateTimeOffset(localTicks, offset);
     }
 
     internal static void WriteCoreDateTimeOffset(CoreXmlWriter writer, DateTimeOffset value)

@@ -264,6 +264,18 @@ public static partial class XmlSerializer
                     return dto;
                 return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
             }
+            if (actual == typeof(DateOnly))
+            {
+                if (XmlScalar.TryParseDateOnly(trimmed, out DateOnly dOnly))
+                    return dOnly;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(TimeOnly))
+            {
+                if (ScalarCalendar.TryParseTimeOnlyUtf8(trimmed, out TimeOnly tOnly))
+                    return tOnly;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
             if (actual == typeof(TimeSpan))
             {
                 if (ScalarDuration.TryParseUtf8(trimmed, out TimeSpan ts))
