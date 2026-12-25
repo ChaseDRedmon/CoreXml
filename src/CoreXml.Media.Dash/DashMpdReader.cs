@@ -144,7 +144,7 @@ public static class DashMpdReader
             {
                 case "id": period.Id = a.Value; break;
                 case "start": period.Start = DashDuration.Parse(a.Value); break;
-                case "duration": period.Duration = DashDuration.Parse(a.Value); break;
+                case "duration": period.Duration = ParseNonNegativeDuration(a.Value, "duration"); break;
                 default: period.ExtraAttributes[a.QualifiedName] = a.Value; break;
             }
         }
@@ -304,7 +304,7 @@ public static class DashMpdReader
                 case "media": st.Media = a.Value; break;
                 case "initialization": st.Initialization = a.Value; break;
                 case "availabilityTimeOffset":
-                    if (!decimal.TryParse(a.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal ato))
+                    if (!XmlScalar.TryParseExactDecimal(a.Value.AsSpan().Trim(), allowExponent: true, out decimal ato) || ato < 0)
                         throw new DashException("DASH_INVALID_ATTR", $"Invalid availabilityTimeOffset '{a.Value}'.");
                     st.AvailabilityTimeOffset = ato;
                     break;
@@ -398,11 +398,11 @@ public static class DashMpdReader
             {
                 case "type": mpd.Type = a.Value; break;
                 case "profiles": mpd.Profiles = a.Value; break;
-                case "mediaPresentationDuration": mpd.MediaPresentationDuration = DashDuration.Parse(a.Value); break;
-                case "minimumUpdatePeriod": mpd.MinimumUpdatePeriod = DashDuration.Parse(a.Value); break;
-                case "minBufferTime": mpd.MinBufferTime = DashDuration.Parse(a.Value); break;
-                case "timeShiftBufferDepth": mpd.TimeShiftBufferDepth = DashDuration.Parse(a.Value); break;
-                case "suggestedPresentationDelay": mpd.SuggestedPresentationDelay = DashDuration.Parse(a.Value); break;
+                case "mediaPresentationDuration": mpd.MediaPresentationDuration = ParseNonNegativeDuration(a.Value, "mediaPresentationDuration"); break;
+                case "minimumUpdatePeriod": mpd.MinimumUpdatePeriod = ParseNonNegativeDuration(a.Value, "minimumUpdatePeriod"); break;
+                case "minBufferTime": mpd.MinBufferTime = ParseNonNegativeDuration(a.Value, "minBufferTime"); break;
+                case "timeShiftBufferDepth": mpd.TimeShiftBufferDepth = ParseNonNegativeDuration(a.Value, "timeShiftBufferDepth"); break;
+                case "suggestedPresentationDelay": mpd.SuggestedPresentationDelay = ParseNonNegativeDuration(a.Value, "suggestedPresentationDelay"); break;
                 case "availabilityStartTime": mpd.AvailabilityStartTime = ParseDateTimeOffset(a.Value, "availabilityStartTime"); break;
                 case "publishTime": mpd.PublishTime = ParseDateTimeOffset(a.Value, "publishTime"); break;
                 default: mpd.ExtraAttributes[a.QualifiedName] = a.Value; break;
@@ -518,10 +518,19 @@ public static class DashMpdReader
         throw new DashException("DASH_INVALID_ATTR", $"Invalid boolean attribute value '{value}'.");
     }
 
+    internal static DashDuration ParseNonNegativeDuration(string value, string attrName)
+    {
+        DashDuration duration = DashDuration.Parse(value);
+        if (duration.IsNegative)
+            throw new DashException("DASH_INVALID_DURATION", $"Duration attribute '{attrName}' cannot be negative ('{value}').");
+        return duration;
+    }
+
     internal static bool TryParseTimestampUtc(ReadOnlySpan<char> raw, out DateTimeOffset value)
     {
         ReadOnlySpan<char> trimmed = raw.Trim(" \t\r\n");
-        if (!XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto))
+        if (trimmed.Length < 19 || trimmed[4] != '-' || trimmed[7] != '-' || trimmed[10] != 'T' || trimmed[^1] == 'z' ||
+            !XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto))
         {
             value = default;
             return false;

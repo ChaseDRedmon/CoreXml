@@ -378,13 +378,19 @@ public sealed class AkomaNtosoDocument
                     {
                         string? eid = ev.GetAttribute("eId");
                         string? dateText = ev.GetAttribute("date");
-                        if (!string.IsNullOrEmpty(eid) &&
-                            dateText is not null &&
-                            XmlScalar.TryParseDateOnly(dateText.AsSpan(), out DateOnly d))
+                        if (dateText is null || !XmlScalar.TryParseDateOnly(dateText.AsSpan(), out DateOnly d))
                         {
-                            if (!periodDates.TryAdd(eid, d))
-                                diagnostics.Add(new AkomaNtosoDiagnostic("AKN-DUP-EVENT", $"/meta/lifecycle/eventRef[@eId='{eid}']", $"Duplicate eventRef eId '{eid}'."));
+                            diagnostics.Add(new AkomaNtosoDiagnostic(
+                                "AKN-INVALID-DATE",
+                                $"/meta/lifecycle/eventRef[@eId='{eid ?? string.Empty}']",
+                                dateText is null
+                                    ? "eventRef is missing required 'date' attribute."
+                                    : $"Invalid eventRef date '{dateText}'."));
+                            continue;
                         }
+
+                        if (!string.IsNullOrEmpty(eid) && !periodDates.TryAdd(eid, d))
+                            diagnostics.Add(new AkomaNtosoDiagnostic("AKN-DUP-EVENT", $"/meta/lifecycle/eventRef[@eId='{eid}']", $"Duplicate eventRef eId '{eid}'."));
                     }
                 }
 
@@ -606,7 +612,16 @@ public sealed class AkomaNtosoDocument
                     {
                         string key = period[0] == '#' ? period[1..] : period;
                         if (periodDates.TryGetValue(key, out DateOnly d))
+                        {
                             effDate = d;
+                        }
+                        else if (IsIsoDateShape(key.AsSpan()))
+                        {
+                            if (XmlScalar.TryParseDateOnly(key.AsSpan(), out DateOnly directDate))
+                                effDate = directDate;
+                            else
+                                diagnostics.Add(new AkomaNtosoDiagnostic("AKN-INVALID-DATE", $"/{inline.LocalName}[@eId='{inlineEid ?? string.Empty}']", $"Invalid period date '{period}'."));
+                        }
                     }
 
                     FrbrUri? srcUri = null;
@@ -631,4 +646,13 @@ public sealed class AkomaNtosoDocument
             }
         }
     }
+
+    private static bool IsIsoDateShape(ReadOnlySpan<char> value) =>
+        value.Length == 10 &&
+        char.IsAsciiDigit(value[0]) && char.IsAsciiDigit(value[1]) &&
+        char.IsAsciiDigit(value[2]) && char.IsAsciiDigit(value[3]) &&
+        value[4] == '-' &&
+        char.IsAsciiDigit(value[5]) && char.IsAsciiDigit(value[6]) &&
+        value[7] == '-' &&
+        char.IsAsciiDigit(value[8]) && char.IsAsciiDigit(value[9]);
 }

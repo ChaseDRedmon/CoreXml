@@ -379,6 +379,8 @@ public sealed class OnixFeedReader : IDisposable
             {
                 ThrowIfDuplicate(ref seenSentDateTime, "SentDateTime");
                 sentDateTime = ReadSimpleText(_currentDepth);
+                if (!IsValidOnixDateOrDateTime(sentDateTime.AsSpan()))
+                    throw new PublishingException(PublishingFailureKind.InvalidProfile, $"Invalid ONIX SentDateTime value '{sentDateTime}'.", "Header/SentDateTime");
             }
             else if (LocalNameEquals("DefaultLanguageOfText"u8) || LocalNameEquals("m184"u8))
             {
@@ -395,6 +397,116 @@ public sealed class OnixFeedReader : IDisposable
         }
 
         return new OnixHeader(senderName, contactName, email, sentDateTime, defaultLang, defaultCcy);
+    }
+
+    private static bool IsValidOnixDateOrDateTime(ReadOnlySpan<char> value)
+    {
+        // EDItEUR ONIX 3.0/3.1 dt.DateOrDateTime:
+        // Compact: YYYYMMDD | YYYYMMDDThhmm[Z|+-hhmm] | YYYYMMDDThhmmss[Z|+-hhmm]
+        // Extended: YYYY-MM-DD | YYYY-MM-DDThh:mm[Z|+-hh:mm] | YYYY-MM-DDThh:mm:ss[Z|+-hh:mm]
+        if (value.Length < 8)
+            return false;
+
+        if (value.Length >= 10 && value[4] == '-' && value[7] == '-')
+        {
+            if (!TryParseDigits(value, 0, 4, out int year) || year < 1 ||
+                !TryParseDigits(value, 5, 2, out int month) || month is < 1 or > 12 ||
+                !TryParseDigits(value, 8, 2, out int day) || day < 1 || day > DateTime.DaysInMonth(year, month))
+            {
+                return false;
+            }
+
+            if (value.Length == 10)
+                return true;
+
+            if (value.Length < 16 || value[10] != 'T' || value[13] != ':' ||
+                !TryParseDigits(value, 11, 2, out int hour) || hour > 23 ||
+                !TryParseDigits(value, 14, 2, out int minute) || minute > 59)
+            {
+                return false;
+            }
+
+            int pos = 16;
+            if (pos < value.Length && value[pos] == ':')
+            {
+                if (pos + 3 > value.Length || !TryParseDigits(value, pos + 1, 2, out int second) || second > 59)
+                    return false;
+                pos += 3;
+            }
+
+            if (pos == value.Length)
+                return true;
+
+            if (value[pos] == 'Z')
+                return pos + 1 == value.Length;
+
+            if (value[pos] is '+' or '-' && pos + 6 == value.Length && value[pos + 3] == ':' &&
+                TryParseDigits(value, pos + 1, 2, out int offHour) &&
+                TryParseDigits(value, pos + 4, 2, out int offMin))
+            {
+                return offHour <= 14 && offMin <= 59 && (offHour < 14 || offMin == 0);
+            }
+
+            return false;
+        }
+
+        // Compact form
+        if (!TryParseDigits(value, 0, 4, out int cYear) || cYear < 1 ||
+            !TryParseDigits(value, 4, 2, out int cMonth) || cMonth is < 1 or > 12 ||
+            !TryParseDigits(value, 6, 2, out int cDay) || cDay < 1 || cDay > DateTime.DaysInMonth(cYear, cMonth))
+        {
+            return false;
+        }
+
+        if (value.Length == 8)
+            return true;
+
+        if (value.Length < 13 || value[8] != 'T' ||
+            !TryParseDigits(value, 9, 2, out int cHour) || cHour > 23 ||
+            !TryParseDigits(value, 11, 2, out int cMinute) || cMinute > 59)
+        {
+            return false;
+        }
+
+        int cPos = 13;
+        if (cPos + 2 <= value.Length && char.IsAsciiDigit(value[cPos]))
+        {
+            if (!TryParseDigits(value, cPos, 2, out int cSecond) || cSecond > 59)
+                return false;
+            cPos += 2;
+        }
+
+        if (cPos == value.Length)
+            return true;
+
+        if (value[cPos] == 'Z')
+            return cPos + 1 == value.Length;
+
+        if (value[cPos] is '+' or '-' && cPos + 5 == value.Length &&
+            TryParseDigits(value, cPos + 1, 2, out int cOffHour) &&
+            TryParseDigits(value, cPos + 3, 2, out int cOffMin))
+        {
+            return cOffHour <= 14 && cOffMin <= 59 && (cOffHour < 14 || cOffMin == 0);
+        }
+
+        return false;
+    }
+
+    private static bool TryParseDigits(ReadOnlySpan<char> span, int start, int length, out int value)
+    {
+        int result = 0;
+        for (int i = 0; i < length; i++)
+        {
+            int d = span[start + i] - '0';
+            if ((uint)d > 9)
+            {
+                value = 0;
+                return false;
+            }
+            result = (result * 10) + d;
+        }
+        value = result;
+        return true;
     }
 
     private OnixProductRecord ReadProductElement(int prodDepth)

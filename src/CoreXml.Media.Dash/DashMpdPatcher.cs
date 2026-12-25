@@ -388,10 +388,10 @@ public static class DashMpdPatcher
                 mpd.PublishTime = dto;
                 break;
             case "minimumUpdatePeriod":
-                mpd.MinimumUpdatePeriod = DashDuration.Parse(val);
+                mpd.MinimumUpdatePeriod = DashMpdReader.ParseNonNegativeDuration(val, "minimumUpdatePeriod");
                 break;
             case "mediaPresentationDuration":
-                mpd.MediaPresentationDuration = DashDuration.Parse(val);
+                mpd.MediaPresentationDuration = DashMpdReader.ParseNonNegativeDuration(val, "mediaPresentationDuration");
                 break;
             case "type":
                 mpd.Type = val;
@@ -412,7 +412,7 @@ public static class DashMpdPatcher
             return;
         }
         string val = op.Value ?? throw new DashException("DASH_PATCH_MISSING_VALUE", $"Patch operation for @{attr} requires a value.");
-        if (string.Equals(attr, "duration", StringComparison.Ordinal)) period.Duration = DashDuration.Parse(val);
+        if (string.Equals(attr, "duration", StringComparison.Ordinal)) period.Duration = DashMpdReader.ParseNonNegativeDuration(val, "duration");
         else if (string.Equals(attr, "start", StringComparison.Ordinal)) period.Start = DashDuration.Parse(val);
         else period.ExtraAttributes[attr] = val;
     }

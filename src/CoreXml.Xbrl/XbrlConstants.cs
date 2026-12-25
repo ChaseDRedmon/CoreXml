@@ -294,6 +294,244 @@ internal static class XbrlGuards
     internal static bool HasControlCharacters(ReadOnlySpan<char> value) =>
         XmlPathConfinement.HasControlCharacters(value);
 
+    internal static bool IsValidDateUnion(ReadOnlySpan<char> text)
+    {
+        if (text.Length < 10)
+            return false;
+
+        if (text[4] != '-' || text[7] != '-' ||
+            !TryParseFixedDigits(text, 0, 4, out int year) || year < 1 ||
+            !TryParseFixedDigits(text, 5, 2, out int month) || month is < 1 or > 12 ||
+            !TryParseFixedDigits(text, 8, 2, out int day) || day < 1 || day > DateTime.DaysInMonth(year, month))
+        {
+            return false;
+        }
+
+        int pos = 10;
+        if (pos == text.Length)
+            return true;
+
+        if (text[pos] == 'T')
+        {
+            if (text.Length < 19 || text[13] != ':' || text[16] != ':' ||
+                !TryParseFixedDigits(text, 11, 2, out int hour) ||
+                !TryParseFixedDigits(text, 14, 2, out int minute) ||
+                !TryParseFixedDigits(text, 17, 2, out int second))
+            {
+                return false;
+            }
+
+            pos = 19;
+            bool allFracZero = true;
+            if (pos < text.Length && text[pos] == '.')
+            {
+                pos++;
+                int fracStart = pos;
+                while (pos < text.Length && (uint)(text[pos] - '0') <= 9)
+                {
+                    if (text[pos] != '0')
+                        allFracZero = false;
+                    pos++;
+                }
+                if (pos == fracStart)
+                    return false;
+            }
+
+            bool validTime = (hour <= 23 && minute <= 59 && second <= 59) ||
+                             (hour == 24 && minute == 0 && second == 0 && allFracZero);
+            if (!validTime)
+                return false;
+
+            if (pos == text.Length)
+                return true;
+        }
+
+        char tz = text[pos];
+        if (tz == 'Z')
+            return pos + 1 == text.Length;
+
+        if (tz is '+' or '-' &&
+            pos + 6 == text.Length &&
+            text[pos + 3] == ':' &&
+            TryParseFixedDigits(text, pos + 1, 2, out int offHour) &&
+            TryParseFixedDigits(text, pos + 4, 2, out int offMin))
+        {
+            return offHour <= 14 && offMin <= 59 && (offHour < 14 || offMin == 0);
+        }
+
+        return false;
+    }
+
+    internal static void ValidatePeriod(XbrlPeriod period, XbrlFailureKind failureKind, string code, string? contextLabel = null)
+    {
+        string prefix = contextLabel is null ? "xbrli:period" : $"Context '{contextLabel}'";
+        if (period.Kind == XbrlPeriodKind.Instant)
+        {
+            if (string.IsNullOrEmpty(period.Instant) || !IsValidDateUnion(period.Instant.AsSpan()))
+                throw new XbrlException(failureKind, code, $"{prefix} instant '{period.Instant}' is not a valid XBRL date/dateTime.");
+        }
+        else if (period.Kind == XbrlPeriodKind.Duration)
+        {
+            if (string.IsNullOrEmpty(period.StartDate) || !IsValidDateUnion(period.StartDate.AsSpan()))
+                throw new XbrlException(failureKind, code, $"{prefix} startDate '{period.StartDate}' is not a valid XBRL date/dateTime.");
+            if (string.IsNullOrEmpty(period.EndDate) || !IsValidDateUnion(period.EndDate.AsSpan()))
+                throw new XbrlException(failureKind, code, $"{prefix} endDate '{period.EndDate}' is not a valid XBRL date/dateTime.");
+            if (TryCompareDateUnion(period.StartDate.AsSpan(), period.EndDate.AsSpan(), out int cmp) && cmp > 0)
+                throw new XbrlException(failureKind, code, $"{prefix} endDate '{period.EndDate}' precedes startDate '{period.StartDate}'.");
+        }
+    }
+
+    private static bool TryCompareDateUnion(ReadOnlySpan<char> start, ReadOnlySpan<char> end, out int comparison)
+    {
+        comparison = 0;
+        bool bothDateOnly = start.IndexOf('T') < 0 && end.IndexOf('T') < 0;
+        if (!TryParseComparableDateUnion(start, expandDateOnlyEnd: false, out long startUtcSec, out ReadOnlySpan<char> startFrac, out bool startHasTz) ||
+            !TryParseComparableDateUnion(end, expandDateOnlyEnd: !bothDateOnly, out long endUtcSec, out ReadOnlySpan<char> endFrac, out bool endHasTz))
+        {
+            return false;
+        }
+
+        if (startHasTz == endHasTz)
+        {
+            comparison = CompareSecondsAndFraction(startUtcSec, startFrac, endUtcSec, endFrac);
+            return true;
+        }
+
+        // XSD +/-14:00 interval rule: a naive value can lie anywhere within [t - 14h, t + 14h].
+        // Only reject when the earliest possible start is strictly after the latest possible end.
+        const long maxOffsetSeconds = 14L * 3600;
+        long startMinSec = startHasTz ? startUtcSec : startUtcSec - maxOffsetSeconds;
+        long endMaxSec = endHasTz ? endUtcSec : endUtcSec + maxOffsetSeconds;
+        if (CompareSecondsAndFraction(startMinSec, startFrac, endMaxSec, endFrac) > 0)
+        {
+            comparison = 1;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static int CompareSecondsAndFraction(long secA, ReadOnlySpan<char> fracA, long secB, ReadOnlySpan<char> fracB)
+    {
+        int secCmp = secA.CompareTo(secB);
+        if (secCmp != 0)
+            return secCmp;
+
+        int maxLen = Math.Max(fracA.Length, fracB.Length);
+        for (int i = 0; i < maxLen; i++)
+        {
+            char ca = i < fracA.Length ? fracA[i] : '0';
+            char cb = i < fracB.Length ? fracB[i] : '0';
+            if (ca != cb)
+                return ca.CompareTo(cb);
+        }
+
+        return 0;
+    }
+
+    private static bool TryParseComparableDateUnion(
+        ReadOnlySpan<char> text,
+        bool expandDateOnlyEnd,
+        out long normalizedUtcSeconds,
+        out ReadOnlySpan<char> trimmedFrac,
+        out bool hasTimeZone)
+    {
+        normalizedUtcSeconds = 0;
+        trimmedFrac = default;
+        hasTimeZone = false;
+
+        if (!TryParseFixedDigits(text, 0, 4, out int year) ||
+            !TryParseFixedDigits(text, 5, 2, out int month) ||
+            !TryParseFixedDigits(text, 8, 2, out int day))
+        {
+            return false;
+        }
+
+        int hour = 0, minute = 0, second = 0;
+        int pos = 10;
+        bool isDateOnly = true;
+        if (pos < text.Length && text[pos] == 'T')
+        {
+            isDateOnly = false;
+            if (!TryParseFixedDigits(text, 11, 2, out hour) ||
+                !TryParseFixedDigits(text, 14, 2, out minute) ||
+                !TryParseFixedDigits(text, 17, 2, out second))
+            {
+                return false;
+            }
+            pos = 19;
+            if (pos < text.Length && text[pos] == '.')
+            {
+                pos++;
+                int fracStart = pos;
+                while (pos < text.Length && (uint)(text[pos] - '0') <= 9)
+                    pos++;
+                trimmedFrac = text[fracStart..pos].TrimEnd('0');
+            }
+        }
+
+        long offsetSeconds = 0;
+        if (pos < text.Length)
+        {
+            hasTimeZone = true;
+            if (text[pos] != 'Z')
+            {
+                if (!TryParseFixedDigits(text, pos + 1, 2, out int offHour) ||
+                    !TryParseFixedDigits(text, pos + 4, 2, out int offMin))
+                {
+                    return false;
+                }
+                offsetSeconds = (offHour * 3600L) + (offMin * 60L);
+                if (text[pos] == '-')
+                    offsetSeconds = -offsetSeconds;
+            }
+        }
+
+        // Unbounded proleptic Gregorian epoch seconds avoid System.DateTime MinValue/MaxValue clamping bypasses.
+        long days = DaysFromCivil(year, month, day);
+        if (hour == 24 || (isDateOnly && expandDateOnlyEnd))
+        {
+            // When comparing a dateTime start against a date-only endDate, the date covers through end of day.
+            days++;
+            hour = 0;
+            minute = 0;
+            second = 0;
+        }
+
+        long localSeconds = (days * 86_400L) + (hour * 3_600L) + (minute * 60L) + second;
+        normalizedUtcSeconds = hasTimeZone ? localSeconds - offsetSeconds : localSeconds;
+        return true;
+    }
+
+    private static long DaysFromCivil(int year, int month, int day)
+    {
+        // Howard Hinnant's proleptic Gregorian civil-date to Unix epoch days formula.
+        int y = month <= 2 ? year - 1 : year;
+        long era = y >= 0 ? y / 400 : (y - 399) / 400;
+        long yoe = y - (era * 400);
+        int mPrime = month > 2 ? month - 3 : month + 9;
+        long doy = (((153L * mPrime) + 2) / 5) + day - 1;
+        long doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy;
+        return (era * 146_097) + doe - 719_468;
+    }
+
+    private static bool TryParseFixedDigits(ReadOnlySpan<char> span, int start, int length, out int value)
+    {
+        int result = 0;
+        for (int i = 0; i < length; i++)
+        {
+            int d = span[start + i] - '0';
+            if ((uint)d > 9)
+            {
+                value = 0;
+                return false;
+            }
+            result = (result * 10) + d;
+        }
+        value = result;
+        return true;
+    }
+
     internal static bool IsRemoteOrUncUri(ReadOnlySpan<char> uri)
     {
         ReadOnlySpan<char> trimmed = uri.TrimStart();

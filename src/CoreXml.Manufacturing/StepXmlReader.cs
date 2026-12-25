@@ -472,7 +472,17 @@ public static class StepXmlReader
             switch (_headerField)
             {
                 case "name": _hdrName = val; break;
-                case "time_stamp": _hdrTime = val; break;
+                case "time_stamp":
+                    if (val.Length > 0 && !ManufacturingDecimalParser.TryParseSafeDateTimeOffset(val.AsSpan(), out _))
+                    {
+                        throw ManufacturingDiagnostics.Create(
+                            ManufacturingFailureKind.InvalidValue,
+                            "MFG_STEP_INVALID_TIMESTAMP",
+                            "STEP-XML header time_stamp element is not a valid ISO-8601 dateTime.",
+                            opts.PrivacySafeDiagnostics);
+                    }
+                    _hdrTime = val;
+                    break;
                 case "author": _hdrAuthor = val; break;
                 case "organization": _hdrOrg = val; break;
                 case "preprocessor_version": _hdrPrep = val; break;

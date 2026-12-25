@@ -561,13 +561,23 @@ public static class XbrlInstanceReader
             throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_MIXED_PERIOD", "xbrli:period cannot combine forever, instant, and startDate/endDate.");
 
         if (forever)
+        {
             period = new XbrlPeriod(XbrlPeriodKind.Forever);
+        }
         else if (instant is not null)
+        {
             period = new XbrlPeriod(XbrlPeriodKind.Instant, Instant: instant);
+            XbrlGuards.ValidatePeriod(period, XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD");
+        }
         else if (start is not null && end is not null)
+        {
             period = new XbrlPeriod(XbrlPeriodKind.Duration, StartDate: start, EndDate: end);
+            XbrlGuards.ValidatePeriod(period, XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD");
+        }
         else
+        {
             throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD", "xbrli:period must contain instant, startDate+endDate, or forever.");
+        }
 
         nsScope.PopScope();
         return hasToken && reader.Read();

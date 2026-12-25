@@ -94,6 +94,24 @@ public static class EbuTtdValidator
                 document.MissingCueTimingLocations[i]));
         }
 
+        for (int i = 0; i < document.CuesMissingExplicitEnd.Count; i++)
+        {
+            issues.Add(new TtmlValidationIssue(
+                "EBUTTD_CUE_TIMING_REQUIRED",
+                TtmlValidationSeverity.Error,
+                "EBU-TT-D requires an explicit end attribute on every <p> element.",
+                document.CuesMissingExplicitEnd[i]));
+        }
+
+        for (int i = 0; i < document.CuesWithDur.Count; i++)
+        {
+            issues.Add(new TtmlValidationIssue(
+                "EBUTTD_CUE_DUR_FORBIDDEN",
+                TtmlValidationSeverity.Error,
+                "EBU-TT-D forbids the dur attribute on <p> elements; specify begin and end instead.",
+                document.CuesWithDur[i]));
+        }
+
         for (int i = 0; i < document.InvalidCueRanges.Count; i++)
         {
             issues.Add(new TtmlValidationIssue(

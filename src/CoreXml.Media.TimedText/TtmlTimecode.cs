@@ -155,32 +155,39 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         if (IsNegative)
             throw new TtmlFormatException("TTML_NEGATIVE_CLOCK_TIME", "Negative timecodes cannot be formatted as SMPTE clock time.");
 
-        checked
+        try
         {
-            // Compute total frames and optional subframes via exact rational math.
-            Int128 totalSubFramesNum = Numerator * context.EffectiveFrameRateNumerator * context.SubFrameRate;
-            Int128 totalSubFramesDen = Denominator * context.EffectiveFrameRateDenominator;
-            Int128 totalSubFrames = totalSubFramesNum / totalSubFramesDen;
-            Int128 remainder = totalSubFramesNum % totalSubFramesDen;
-            if (remainder != 0)
-                throw new TtmlFormatException("TTML_INEXACT_FRAME", $"Timecode '{this}' is not an exact frame or subframe boundary.");
+            checked
+            {
+                // Compute total frames and optional subframes via exact rational math.
+                Int128 totalSubFramesNum = Numerator * context.EffectiveFrameRateNumerator * context.SubFrameRate;
+                Int128 totalSubFramesDen = Denominator * context.EffectiveFrameRateDenominator;
+                Int128 totalSubFrames = totalSubFramesNum / totalSubFramesDen;
+                Int128 remainder = totalSubFramesNum % totalSubFramesDen;
+                if (remainder != 0)
+                    throw new TtmlFormatException("TTML_INEXACT_FRAME", $"Timecode '{this}' is not an exact frame or subframe boundary.");
 
-            long frameIndex = (long)(totalSubFrames / context.SubFrameRate);
-            long subFrame = (long)(totalSubFrames % context.SubFrameRate);
+                long frameIndex = (long)(totalSubFrames / context.SubFrameRate);
+                long subFrame = (long)(totalSubFrames % context.SubFrameRate);
 
-            long adjusted = ApplyDropOffsetInverse(frameIndex, context);
-            long fps = context.FrameRate;
-            long ff = adjusted % fps;
-            long totalSeconds = adjusted / fps;
-            long ss = totalSeconds % 60;
-            long totalMinutes = totalSeconds / 60;
-            long mm = totalMinutes % 60;
-            long hh = totalMinutes / 60;
+                long adjusted = ApplyDropOffsetInverse(frameIndex, context);
+                long fps = context.FrameRate;
+                long ff = adjusted % fps;
+                long totalSeconds = adjusted / fps;
+                long ss = totalSeconds % 60;
+                long totalMinutes = totalSeconds / 60;
+                long mm = totalMinutes % 60;
+                long hh = totalMinutes / 60;
 
-            char sep = useSemicolonForDrop && context.DropMode != TtmlDropMode.NonDrop ? ';' : ':';
-            if (subFrame > 0)
-                return string.Create(CultureInfo.InvariantCulture, $"{hh:D2}:{mm:D2}:{ss:D2}{sep}{ff:D2}.{subFrame}");
-            return string.Create(CultureInfo.InvariantCulture, $"{hh:D2}:{mm:D2}:{ss:D2}{sep}{ff:D2}");
+                char sep = useSemicolonForDrop && context.DropMode != TtmlDropMode.NonDrop ? ';' : ':';
+                if (subFrame > 0)
+                    return string.Create(CultureInfo.InvariantCulture, $"{hh:D2}:{mm:D2}:{ss:D2}{sep}{ff:D2}.{subFrame}");
+                return string.Create(CultureInfo.InvariantCulture, $"{hh:D2}:{mm:D2}:{ss:D2}{sep}{ff:D2}");
+            }
+        }
+        catch (OverflowException ex)
+        {
+            throw new TtmlFormatException("TTML_TIMECODE_OVERFLOW", "Timecode overflows SMPTE clock-time formatting bounds.", ex);
         }
     }
 
@@ -202,16 +209,13 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
             return "0s";
 
         var sb = new StringBuilder(24);
-        Int128 num = Numerator;
-        if (num < 0)
-        {
+        UInt128 num = AbsToUInt128(Numerator);
+        UInt128 den = AbsToUInt128(Denominator == 0 ? 1 : Denominator);
+        if (Numerator < 0)
             sb.Append('-');
-            num = -num;
-        }
 
-        Int128 den = Denominator;
-        Int128 whole = num / den;
-        Int128 rem = num % den;
+        UInt128 whole = num / den;
+        UInt128 rem = num % den;
         sb.Append(whole.ToString(CultureInfo.InvariantCulture));
         if (rem != 0 && maxFractionDigits > 0)
         {
@@ -220,7 +224,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
             for (int i = 0; i < maxFractionDigits && rem != 0; i++)
             {
                 rem *= 10;
-                Int128 digit = rem / den;
+                UInt128 digit = rem / den;
                 rem %= den;
                 sb.Append((char)('0' + (int)digit));
             }
@@ -253,7 +257,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
 
     /// <summary>Negates a timecode.</summary>
     public static TtmlTimecode operator -(TtmlTimecode value) =>
-        new(-value.Numerator, value.Denominator == 0 ? 1 : value.Denominator, alreadyNormalized: true);
+        new(checked(-value.Numerator), value.Denominator == 0 ? 1 : value.Denominator, alreadyNormalized: true);
 
     /// <summary>Multiplies a timecode by an exact integer scalar.</summary>
     public static TtmlTimecode operator *(TtmlTimecode left, long right)
@@ -357,15 +361,15 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
 
     internal static Int128 Gcd(Int128 a, Int128 b)
     {
-        if (a < 0) a = -a;
-        if (b < 0) b = -b;
-        while (b != 0)
+        UInt128 ua = AbsToUInt128(a);
+        UInt128 ub = AbsToUInt128(b);
+        while (ub != 0)
         {
-            Int128 t = a % b;
-            a = b;
-            b = t;
+            UInt128 t = ua % ub;
+            ua = ub;
+            ub = t;
         }
-        return a == 0 ? 1 : a;
+        return ua == 0 ? 1 : checked((Int128)ua);
     }
 
     private static bool TryParseCore(
@@ -482,7 +486,8 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         errorMessage = null;
 
         int colonIdx = span.IndexOf(':');
-        if (colonIdx < 2 || !TryParseNonNegativeLong(span[..colonIdx], out long hh))
+        if (colonIdx < 2 || !TryParseNonNegativeLong(span[..colonIdx], out long hh) ||
+            (context.Timebase == TtmlTimebase.Clock && hh >= 24))
         {
             errorCode = "TTML_INVALID_CLOCK_TIME";
             errorMessage = $"Invalid TTML clock time expression '{span.ToString()}'.";
@@ -506,7 +511,11 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         }
 
         ReadOnlySpan<char> tail = rest[2..];
-        Int128 baseSeconds = (Int128)hh * 3600 + (Int128)mm * 60 + ss;
+        Int128 baseSeconds;
+        checked
+        {
+            baseSeconds = (Int128)hh * 3600 + (Int128)mm * 60 + ss;
+        }
 
         if (tail.IsEmpty)
         {
@@ -522,7 +531,10 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
                 errorMessage = "Invalid fractional seconds component in TTML clock time.";
                 return false;
             }
-            result = FromRational(baseSeconds * fracDen + fracNum, fracDen);
+            checked
+            {
+                result = FromRational(baseSeconds * fracDen + fracNum, fracDen);
+            }
             return true;
         }
 
@@ -540,7 +552,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
             ReadOnlySpan<char> framePart = dotIdx >= 0 ? frameTail[..dotIdx] : frameTail;
             ReadOnlySpan<char> subFramePart = dotIdx >= 0 ? frameTail[(dotIdx + 1)..] : default;
 
-            if (framePart.IsEmpty || !TryParseNonNegativeLong(framePart, out long ff) || ff >= context.FrameRate)
+            if (framePart.Length < 2 || !TryParseNonNegativeLong(framePart, out long ff) || ff >= context.FrameRate)
             {
                 errorCode = "TTML_INVALID_FRAME_COMPONENT";
                 errorMessage = string.Create(CultureInfo.InvariantCulture, $"Frame component must be in [0, {context.FrameRate - 1}].");
@@ -681,35 +693,25 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         if (span.IsEmpty)
             return false;
 
-        int i = 0;
-        bool negative = false;
-        if (span[0] == '+')
-        {
-            i = 1;
-        }
-        else if (span[0] == '-')
-        {
-            negative = true;
-            i = 1;
-        }
-
-        if (i >= span.Length)
-            return false;
-
-        bool sawDigit = false;
+        bool sawIntDigit = false;
+        bool sawFracDigit = false;
         bool sawDot = false;
-        for (; i < span.Length; i++)
+        for (int i = 0; i < span.Length; i++)
         {
             char c = span[i];
             if (c == '.')
             {
-                if (sawDot) return false;
+                if (sawDot || !sawIntDigit)
+                    return false;
                 sawDot = true;
                 continue;
             }
             if ((uint)(c - '0') > 9)
                 return false;
-            sawDigit = true;
+            if (sawDot)
+                sawFracDigit = true;
+            else
+                sawIntDigit = true;
             checked
             {
                 num = num * 10 + (c - '0');
@@ -718,11 +720,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
             }
         }
 
-        if (!sawDigit)
-            return false;
-        if (negative)
-            num = -num;
-        return true;
+        return sawIntDigit && (!sawDot || sawFracDigit);
     }
 
     private static bool TryParseDigitsAsFraction(ReadOnlySpan<char> span, out Int128 num, out Int128 den)

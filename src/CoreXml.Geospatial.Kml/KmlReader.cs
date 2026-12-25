@@ -737,7 +737,10 @@ public sealed class KmlReader : IDisposable
                 continue;
             if (IsKmlNamespace(ns) && string.Equals(local, "when", StringComparison.Ordinal))
             {
-                track.When.Add(ReadElementText().Trim());
+                string when = ReadElementText().Trim();
+                if (when.Length > 0 && !IsValidKmlDateTime(when.AsSpan()))
+                    throw new KmlException(KmlFailureKind.InvalidStructure, $"Invalid KML <when> dateTime value '{when}'.");
+                track.When.Add(when);
             }
             else if (string.Equals(ns, KmlConstants.GxNamespaceUri, StringComparison.Ordinal) && string.Equals(local, "coord", StringComparison.Ordinal))
             {
@@ -749,6 +752,100 @@ public sealed class KmlReader : IDisposable
             }
         }
         throw new KmlException(KmlFailureKind.InvalidXml, "Unexpected end of KML inside <gx:Track>.");
+    }
+
+    private static bool IsValidKmlDateTime(ReadOnlySpan<char> value)
+    {
+        // OGC KML 2.2 kml:dateTimeType: gYear | gYearMonth | date | dateTime
+        if (value.Length == 4)
+            return TryParseFixedDigits(value, 0, 4, out int y4) && y4 >= 1;
+
+        if (value.Length == 7)
+            return value[4] == '-' &&
+                   TryParseFixedDigits(value, 0, 4, out int y7) && y7 >= 1 &&
+                   TryParseFixedDigits(value, 5, 2, out int m7) && m7 is >= 1 and <= 12;
+
+        if (value.Length < 10)
+            return false;
+
+        if (value[4] != '-' || value[7] != '-' ||
+            !TryParseFixedDigits(value, 0, 4, out int year) || year < 1 ||
+            !TryParseFixedDigits(value, 5, 2, out int month) || month is < 1 or > 12 ||
+            !TryParseFixedDigits(value, 8, 2, out int day) || day < 1 || day > DateTime.DaysInMonth(year, month))
+        {
+            return false;
+        }
+
+        int pos = 10;
+        if (pos == value.Length)
+            return true;
+
+        if (value[pos] == 'T')
+        {
+            if (value.Length < 19 || value[13] != ':' || value[16] != ':' ||
+                !TryParseFixedDigits(value, 11, 2, out int hour) ||
+                !TryParseFixedDigits(value, 14, 2, out int minute) ||
+                !TryParseFixedDigits(value, 17, 2, out int second))
+            {
+                return false;
+            }
+
+            pos = 19;
+            bool allFracZero = true;
+            if (pos < value.Length && value[pos] == '.')
+            {
+                pos++;
+                int fracStart = pos;
+                while (pos < value.Length && (uint)(value[pos] - '0') <= 9)
+                {
+                    if (value[pos] != '0')
+                        allFracZero = false;
+                    pos++;
+                }
+                if (pos == fracStart)
+                    return false;
+            }
+
+            bool validTime = (hour <= 23 && minute <= 59 && second <= 59) ||
+                             (hour == 24 && minute == 0 && second == 0 && allFracZero);
+            if (!validTime)
+                return false;
+
+            if (pos == value.Length)
+                return true;
+        }
+
+        char tz = value[pos];
+        if (tz == 'Z')
+            return pos + 1 == value.Length;
+
+        if (tz is '+' or '-' &&
+            pos + 6 == value.Length &&
+            value[pos + 3] == ':' &&
+            TryParseFixedDigits(value, pos + 1, 2, out int offHour) &&
+            TryParseFixedDigits(value, pos + 4, 2, out int offMin))
+        {
+            return offHour <= 14 && offMin <= 59 && (offHour < 14 || offMin == 0);
+        }
+
+        return false;
+    }
+
+    private static bool TryParseFixedDigits(ReadOnlySpan<char> span, int start, int length, out int value)
+    {
+        int result = 0;
+        for (int i = 0; i < length; i++)
+        {
+            int d = span[start + i] - '0';
+            if ((uint)d > 9)
+            {
+                value = 0;
+                return false;
+            }
+            result = (result * 10) + d;
+        }
+        value = result;
+        return true;
     }
 
     private bool TryReadAltitudeMode(KmlGeometry geom, string local, string ns)
