@@ -476,6 +476,8 @@ public static partial class XmlSerializer
 
             if (top.IsNil)
             {
+                if (token == XmlTokenType.CData)
+                    ThrowHelper.ThrowXmlProcessingException("A nil element must not contain CDATA sections.");
                 if (token != XmlTokenType.Whitespace)
                 {
                     InReaderPhase = true;

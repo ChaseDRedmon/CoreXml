@@ -119,11 +119,11 @@ public static partial class XmlSerializer
         return (isNil, combined?.ToString() ?? single ?? string.Empty);
     }
 
-    // Drain only the current value, even after non-S text, so late reader failures win.
+    // Drain only the current value, even after non-S text or CDATA, so late reader failures win.
     private static async ValueTask<bool> IsAsyncNilValueWhitespace(CoreXmlReader reader, char[] buffer,
         CancellationToken cancellationToken)
     {
-        bool whitespace = true;
+        bool whitespace = reader.NodeType != CoreXmlNodeType.CDATA;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();

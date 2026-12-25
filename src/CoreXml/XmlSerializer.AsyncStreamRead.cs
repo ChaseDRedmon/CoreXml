@@ -193,15 +193,15 @@ public static partial class XmlSerializer
             return await DeserializeUnionFromStreamAsync(
                 xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, hasExplicitTypeInfo, context, allowFastDataContractRead && !attemptedDirectFast, cancellationToken).ConfigureAwait(false);
         }
-        if (xml is XmlTranscodingReadStream { IsTransport: true } decoded && options.DefaultBufferSize == StreamReaderOptions.DefaultSize)
+        if (xml is XmlTranscodingReadStream decoded && options.DefaultBufferSize == StreamReaderOptions.DefaultSize)
             return await DeserializeDecodedAsync(decoded, returnType, root, resolvedInfo, hasExplicitTypeInfo, options,
-                ByteDeclarationMode.Transport, cancellationToken).ConfigureAwait(false);
+                decoded.IsTransport ? ByteDeclarationMode.Transport : ByteDeclarationMode.CustomEncoding, cancellationToken).ConfigureAwait(false);
 
         var pipeReader = PipeReader.Create(source, StreamReaderOptions.Get(options.DefaultBufferSize));
         try
         {
             return await DeserializeFromPipeCoreAsync(pipeReader, returnType, root, resolvedInfo, hasExplicitTypeInfo, options, context, cancellationToken,
-                xml is XmlTranscodingReadStream { IsTransport: true } ? ByteDeclarationMode.Transport :
+                xml is XmlTranscodingReadStream trans ? (trans.IsTransport ? ByteDeclarationMode.Transport : ByteDeclarationMode.CustomEncoding) :
                 xml is XmlUtf8TransportStream ? ByteDeclarationMode.Utf8Document : ByteDeclarationMode.None).ConfigureAwait(false);
         }
         finally

@@ -101,7 +101,7 @@ public static partial class XmlSerializer
                 && value is not null
                 && active is not null
                 && active.Contains(value)
-                && resolvedConverter is null
+                && (resolvedConverter is null || resolvedConverter is IDataContractReferenceAwareConverter)
                 && !isScalar);
         XmlSerializerNamespaces? optionsNs = depth == 0 ? options.FrozenNamespaces : null;
         XmlSerializerNamespaces? overrideNs = depth == 0 && rootOverrideNamespaces is { Count: > 0 } ? rootOverrideNamespaces : null;

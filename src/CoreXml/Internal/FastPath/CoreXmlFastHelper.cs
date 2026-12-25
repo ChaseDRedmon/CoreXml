@@ -176,12 +176,26 @@ public static class CoreXmlFastHelper
         {
             if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
                 ThrowError(reader, "Unexpected end of XML.");
-            if (reader.NodeType is CoreXmlNodeType.Element or CoreXmlNodeType.CDATA)
-                ThrowError(reader, "A nil element must be empty.");
-            if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+            switch (reader.NodeType)
             {
-                if (!IsXmlWhitespaceOrEmpty(reader.Value))
-                    ThrowError(reader, "A nil element must be empty.");
+                case CoreXmlNodeType.Element:
+                    ThrowError(reader, "A nil element must not contain child elements.");
+                    break;
+                case CoreXmlNodeType.CDATA:
+                    ThrowError(reader, "A nil element must not contain CDATA sections.");
+                    break;
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
+                    if (!IsXmlWhitespaceOrEmpty(reader.Value))
+                        ThrowError(reader, "A nil element must be empty.");
+                    break;
+                case CoreXmlNodeType.Comment:
+                case CoreXmlNodeType.ProcessingInstruction:
+                    break;
+                default:
+                    ThrowError(reader, "Unexpected node in a nil element.");
+                    break;
             }
             if (!reader.Read())
                 ThrowError(reader, "Unexpected end of XML.");

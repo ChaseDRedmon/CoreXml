@@ -70,6 +70,7 @@ public static class XmlEncoding
     private static readonly UnicodeEncoding s_strictUtf16BeNoBom = new(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: true);
     private static readonly UnicodeEncoding s_strictUtf16BeWithBom = new(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true);
     internal static readonly UTF32Encoding StrictUtf32LeNoBom = new(bigEndian: false, byteOrderMark: false, throwOnInvalidCharacters: true);
+    private static readonly UTF32Encoding s_strictUtf32LeWithBom = new(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true);
     internal static readonly UTF32Encoding StrictUtf32BeNoBom = new(bigEndian: true, byteOrderMark: false, throwOnInvalidCharacters: true);
     internal static readonly Encoding StrictAscii = Encoding.GetEncoding(20127, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
     private static readonly Encoding s_strictLatin1 = Encoding.GetEncoding(28591, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
@@ -1061,6 +1062,36 @@ public static class XmlEncoding
             return true;
         }
 
+        if (trimmed.Equals("utf-32", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = s_strictUtf32LeWithBom;
+            kind = XmlTransportCharsetKind.Other;
+            return true;
+        }
+
+        if (trimmed.Equals("utf-32le", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = StrictUtf32LeNoBom;
+            kind = XmlTransportCharsetKind.Other;
+            return true;
+        }
+
+        if (trimmed.Equals("utf-32be", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = StrictUtf32BeNoBom;
+            kind = XmlTransportCharsetKind.Other;
+            return true;
+        }
+
+        // Reject non-standard BCL-only UTF-16 aliases (e.g. "unicode", "unicodeFFFE").
+        if (trimmed.Equals("unicode", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("unicodefffe", StringComparison.OrdinalIgnoreCase))
+        {
+            encoding = null;
+            kind = XmlTransportCharsetKind.Utf8;
+            return false;
+        }
+
         if (trimmed.Equals("us-ascii", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Equals("ascii", StringComparison.OrdinalIgnoreCase))
         {
@@ -1088,6 +1119,14 @@ public static class XmlEncoding
         try
         {
             Encoding resolved = Encoding.GetEncoding(trimmed.ToString());
+            // All standard IANA UTF-16 and UTF-32 charsets are handled explicitly above;
+            // reject any non-standard BCL alias resolving to those code pages.
+            if (resolved.CodePage is 1200 or 1201 or 12000 or 12001)
+            {
+                encoding = null;
+                kind = XmlTransportCharsetKind.Utf8;
+                return false;
+            }
             Encoding strict = EnsureStrictEncoding(resolved);
             encoding = strict;
             kind = strict.CodePage == Encoding.UTF8.CodePage

@@ -27,24 +27,27 @@ public sealed class P3PublicNativeClosureTests
         // Text, cached CDATA and reference text all reach the real serializer readers.
         foreach (string body in new[] { content, "<![CDATA[" + content + "]]>" })
         {
-            bool whitespace = accepted && (!body.StartsWith("<![CDATA[", StringComparison.Ordinal) || !content.Contains('&'));
+            bool isCdata = body.StartsWith("<![CDATA[", StringComparison.Ordinal);
+            // XSD Part 1 §3.3.4 (#1327): xsi:nil="true" rejects all CDATA sections (even empty/whitespace).
+            bool nilAccepted = accepted && !isCdata;
+            bool structuralWhitespace = accepted && (!isCdata || !content.Contains('&'));
             string xml = "<String" + Nil + ">" + body + "<!--note--><?probe ok?></String>";
             foreach (bool bytes in new[] { false, true })
             {
                 using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-                if (whitespace) Assert.Null(bytes ? S.Deserialize<string>(input) : S.Deserialize<string>(xml));
+                if (nilAccepted) Assert.Null(bytes ? S.Deserialize<string>(input) : S.Deserialize<string>(xml));
                 else Assert.Throws<XmlProcessingException>(() => { if (bytes) S.Deserialize<string>(input); else S.Deserialize<string>(xml); });
                 Assert.True(input.CanRead);
             }
             using var asyncInput = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            if (whitespace) Assert.Null(await S.DeserializeAsync<string>(asyncInput));
+            if (nilAccepted) Assert.Null(await S.DeserializeAsync<string>(asyncInput));
             else await Assert.ThrowsAsync<XmlProcessingException>(async () => { await S.DeserializeAsync<string>(asyncInput); });
             Assert.True(asyncInput.CanRead);
 
             string ordinary = "<Child>" + body + "<Name>ok</Name></Child>";
             foreach (bool generated in new[] { false, true })
             {
-                if (whitespace)
+                if (structuralWhitespace)
                     Assert.Equal("ok", (generated ? S.Deserialize<Child>(ordinary, TestContext.Default) : S.Deserialize<Child>(ordinary))!.Name);
                 else Assert.Throws<XmlProcessingException>(() => { if (generated) S.Deserialize<Child>(ordinary, TestContext.Default); else S.Deserialize<Child>(ordinary); });
             }
@@ -55,7 +58,7 @@ public sealed class P3PublicNativeClosureTests
     public async Task Multi_chunk_nil_and_mapped_text_preserve_node_and_item_boundaries()
     {
         string spaces = new(' ', 2300);
-        string body = spaces + "&#9;<![CDATA[\r\n ]]><!--note--><?probe ok?>";
+        string body = spaces + "&#9;\r\n <!--note--><?probe ok?>";
         string xml = "<String" + Nil + ">" + body + "</String>";
         Assert.Null(S.Deserialize<string>(xml));
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
@@ -68,6 +71,14 @@ public sealed class P3PublicNativeClosureTests
         await foreach (var item in S.DeserializeAsyncEnumerable<string>(listInput)) items.Add(item);
         Assert.Equal(new string?[] { null, "next" }, items, StringComparer.Ordinal);
         Assert.True(listInput.CanRead);
+
+        // Multi-chunk nil containing a CDATA section is rejected across sync/async/enumerable (#1327).
+        string cdataBody = spaces + "&#9;<![CDATA[\r\n ]]><!--note--><?probe ok?>";
+        string cdataXml = "<String" + Nil + ">" + cdataBody + "</String>";
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(cdataXml));
+        using var cdataInput = new MemoryStream(Encoding.UTF8.GetBytes(cdataXml));
+        await Assert.ThrowsAsync<XmlProcessingException>(async () => { await S.DeserializeAsync<string>(cdataInput); });
+        Assert.True(cdataInput.CanRead);
 
         string text = new('x', 2300);
         string mapped = "<TextRecord>" + text + "&#x10000;<![CDATA[\u00a0\u0085\u2003]]></TextRecord>";

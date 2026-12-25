@@ -83,8 +83,9 @@ internal static class CoreXmlFragmentRenderer
         internal string Attribute()
         {
             string name = QName(reader.Prefix, reader.LocalName);
+            char quote = ValidateQuoteChar(reader.QuoteChar);
             if (outer) Output.Append(name).Append("=\"");
-            else _quote = reader.QuoteChar;
+            else _quote = quote;
             AttributeValue(attribute: outer);
             if (outer) Output.Append('"');
             return Output.ToString();
@@ -96,7 +97,7 @@ internal static class CoreXmlFragmentRenderer
             while (reader.ReadAttributeValue())
             {
                 if (reader.NodeType == CoreXmlNodeType.EntityReference) Entity();
-                else Escape(reader.Value, attribute);
+                else Escape(reader.Value ?? string.Empty, attribute);
             }
             reader.MoveToAttribute(name);
         }
@@ -114,31 +115,38 @@ internal static class CoreXmlFragmentRenderer
                     PopElement();
                     break;
                 case CoreXmlNodeType.Text:
-                    Escape(reader.Value, attribute: false);
+                    Escape(reader.Value ?? string.Empty, attribute: false);
                     break;
                 case CoreXmlNodeType.Whitespace:
                 case CoreXmlNodeType.SignificantWhitespace:
-                    string whitespace = reader.Value;
+                    string whitespace = reader.Value ?? string.Empty;
                     if (XmlCharacterScan.IndexOfNonSpace(whitespace) >= 0)
                         ThrowHelper.ThrowArgumentException("XML whitespace is required.");
                     Escape(whitespace, attribute: false);
                     break;
                 case CoreXmlNodeType.CDATA:
-                    Literal("<![CDATA[", "]]>", "]]>");
+                    Literal(reader.Value ?? string.Empty, "<![CDATA[", "]]>", "]]>");
                     break;
                 case CoreXmlNodeType.Comment:
-                    string comment = reader.Value;
+                {
+                    string comment = reader.Value ?? string.Empty;
                     if (comment.Length > 0 && comment[^1] == '-')
                     {
                         ThrowHelper.ThrowArgumentException("Invalid XML comment.");
                     }
-                    Literal("<!--", "-->", "--");
+                    Literal(comment, "<!--", "-->", "--");
                     break;
+                }
                 case CoreXmlNodeType.ProcessingInstruction:
-                case CoreXmlNodeType.XmlDeclaration:
-                    string target = QNameName(reader.Name);
+                {
+                    string target = ValidateProcessingInstructionTarget(reader.Name);
+                    string data = reader.Value ?? string.Empty;
                     Output.Append("<?").Append(target).Append(' ');
-                    Literal("", "?>", "?>");
+                    Literal(data, "", "?>", "?>");
+                    break;
+                }
+                case CoreXmlNodeType.XmlDeclaration:
+                    ThrowHelper.ThrowArgumentException("An XML declaration cannot occur in an element fragment.");
                     break;
                 case CoreXmlNodeType.EntityReference:
                     Entity();
@@ -153,30 +161,32 @@ internal static class CoreXmlFragmentRenderer
 
         private void StartElement()
         {
-            string prefix = reader.Prefix;
+            string prefix = reader.Prefix ?? string.Empty;
             string name = QName(prefix, reader.LocalName);
-            string uri = reader.NamespaceURI;
+            string uri = reader.NamespaceURI ?? string.Empty;
             bool empty = reader.IsEmptyElement;
             int first = _bindings.Count;
             _elements.Push((name, first));
             var pending = new List<string>();
             RequireBinding(prefix, uri, pending);
             Output.Append('<').Append(name);
-            if (!outer) _quote = reader.QuoteChar;
+            char elemQuote = ValidateQuoteChar(reader.QuoteChar);
+            if (!outer) _quote = elemQuote;
             if (reader.MoveToFirstAttribute())
             {
                 do
                 {
                     if (reader.IsDefault) continue;
-                    string attributePrefix = reader.Prefix;
-                    string local = reader.LocalName;
-                    string attributeUri = reader.NamespaceURI;
+                    _ = ValidateQuoteChar(reader.QuoteChar);
+                    string attributePrefix = reader.Prefix ?? string.Empty;
+                    string local = reader.LocalName ?? string.Empty;
+                    string attributeUri = reader.NamespaceURI ?? string.Empty;
                     string attributeName = QName(attributePrefix, local);
                     bool declaration = string.Equals(attributePrefix, "xmlns", StringComparison.Ordinal) || attributePrefix.Length == 0 && string.Equals(local, "xmlns", StringComparison.Ordinal);
                     if (declaration)
                     {
                         string declaredPrefix = attributePrefix.Length == 0 ? "" : local;
-                        string declaredUri = reader.Value;
+                        string declaredUri = reader.Value ?? string.Empty;
                         ValidateBinding(declaredPrefix, declaredUri);
                         Bind(declaredPrefix, declaredUri);
                         pending.Remove(declaredPrefix);
@@ -264,8 +274,30 @@ internal static class CoreXmlFragmentRenderer
             Output.Append(_quote);
         }
 
-        private string QName(string prefix, string local)
+        private static char ValidateQuoteChar(char quote)
         {
+            if (quote is not ('"' or '\''))
+            {
+                ThrowHelper.ThrowArgumentException("An XML attribute quote character is required.");
+            }
+            return quote;
+        }
+
+        private string ValidateProcessingInstructionTarget(string? target)
+        {
+            if (string.IsNullOrEmpty(target) ||
+                !XmlNameCharacters.IsNCName(target, _fourthEdition) ||
+                Ascii.EqualsIgnoreCase(target, "xml"))
+            {
+                ThrowHelper.ThrowArgumentException("Invalid XML processing instruction target.");
+            }
+            return target;
+        }
+
+        private string QName(string? prefix, string? local)
+        {
+            prefix ??= string.Empty;
+            local ??= string.Empty;
             if (!XmlNameCharacters.IsNCName(local, _fourthEdition) ||
                 prefix.Length != 0 && !XmlNameCharacters.IsNCName(prefix, _fourthEdition))
             {
@@ -274,8 +306,10 @@ internal static class CoreXmlFragmentRenderer
             return prefix.Length == 0 ? local : prefix + ":" + local;
         }
 
-        private string QNameName(string name)
+        private string QNameName(string? name)
         {
+            if (string.IsNullOrEmpty(name))
+                return QName("", "");
             int colon = name.IndexOf(':', StringComparison.Ordinal);
             return colon < 0 ? QName("", name) : QName(name[..colon], name[(colon + 1)..]);
         }
@@ -285,9 +319,8 @@ internal static class CoreXmlFragmentRenderer
             Output.Append('&').Append(QNameName(reader.Name)).Append(';');
         }
 
-        private void Literal(string start, string end, string forbidden)
+        private void Literal(string value, string start, string end, string forbidden)
         {
-            string value = reader.Value;
             if (_xml11) Utf8XmlWriter.ValidateXml11LiteralCharacters(value);
             else Utf8XmlWriter.ValidateCharacters(value);
             if (value.Contains(forbidden, StringComparison.Ordinal))
