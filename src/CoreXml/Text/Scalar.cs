@@ -2,6 +2,8 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using CoreXml.Internal;
@@ -25,6 +27,10 @@ internal static class Scalar
             || type == typeof(Memory<byte>) || type == typeof(ReadOnlyMemory<byte>)
             || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(Version)
             || type == typeof(System.Xml.XmlQualifiedName) || type == typeof(XmlExpandedName)
+            || type == typeof(BigInteger) || type == typeof(Rune)
+            || type == typeof(IPAddress) || type == typeof(IPNetwork) || type == typeof(IPEndPoint)
+            || type == typeof(TimeZoneInfo) || type == typeof(CultureInfo)
+            || type == typeof(Complex) || type == typeof(ArraySegment<byte>)
             || NumericCompat.IsExtendedNumeric(type);
     }
 
@@ -64,6 +70,11 @@ internal static class Scalar
         if (type == typeof(XmlHexBinary)) return value is XmlHexBinary hex && hex.Bytes.IsEmpty;
         if (type == typeof(Memory<byte>)) return value is Memory<byte> mem && mem.Equals(default);
         if (type == typeof(ReadOnlyMemory<byte>)) return value is ReadOnlyMemory<byte> rmem && rmem.Equals(default);
+        if (type == typeof(BigInteger)) return value is BigInteger bi && bi.IsZero;
+        if (type == typeof(Rune)) return value is Rune r && r.Value == 0;
+        if (type == typeof(IPNetwork)) return value is IPNetwork net && net.Equals(default);
+        if (type == typeof(Complex)) return value is Complex cx && cx.Real == 0.0 && cx.Imaginary == 0.0;
+        if (type == typeof(ArraySegment<byte>)) return value is ArraySegment<byte> seg && seg.Array is null;
         if (Nullable.GetUnderlyingType(type) is not null)
         {
             ThrowHelper.ThrowNullReferenceException();
@@ -156,6 +167,16 @@ internal static class Scalar
             return ((TimeOnly)value).TryFormat(destination, out written, "HH:mm:ss.fffffff", CultureInfo.InvariantCulture);
         if (actualType == typeof(XmlHexBinary))
             return Convert.TryToHexString(((XmlHexBinary)value).Bytes.Span, destination, out written);
+        if (actualType == typeof(BigInteger))
+            return ScalarExtended.TryFormatBigIntegerAsciiUtf8((BigInteger)value, destination, out written);
+        if (actualType == typeof(IPAddress))
+            return ScalarExtended.TryFormatIPAddressAsciiUtf8((IPAddress)value, destination, out written);
+        if (actualType == typeof(IPNetwork))
+            return ScalarExtended.TryFormatIPNetworkAsciiUtf8((IPNetwork)value, destination, out written);
+        if (actualType == typeof(IPEndPoint))
+            return ScalarExtended.TryFormatIPEndPointAsciiUtf8((IPEndPoint)value, destination, out written);
+        if (actualType == typeof(Complex))
+            return ScalarExtended.TryFormatComplexAsciiUtf8((Complex)value, destination, out written);
         if (actualType.IsEnum)
             return TryFormatEnumAsciiUtf8(value, actualType, destination, out written);
         if (NumericCompat.TryFormatAsciiUtf8(value, actualType, destination, out written))
@@ -758,6 +779,15 @@ internal static class Scalar
             TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture), Version v => v.ToString(),
             System.Xml.XmlQualifiedName v => FormatContextFreeQName(v.Name, v.Namespace, v.IsEmpty),
             XmlExpandedName v => FormatContextFreeQName(v.Name, v.Namespace, v.IsEmpty),
+            BigInteger v => ScalarExtended.FormatBigInteger(v),
+            Rune v => ScalarExtended.FormatRune(v),
+            IPAddress v => ScalarExtended.FormatIPAddress(v),
+            IPNetwork v => ScalarExtended.FormatIPNetwork(v),
+            IPEndPoint v => ScalarExtended.FormatIPEndPoint(v),
+            TimeZoneInfo v => ScalarExtended.FormatTimeZoneInfo(v),
+            CultureInfo v => ScalarExtended.FormatCultureInfo(v),
+            Complex v => ScalarExtended.FormatComplex(v),
+            ArraySegment<byte> v => ScalarExtended.FormatArraySegmentByte(v),
             _ => FormatUnsupported(type)
         };
         // Retain a custom memory manager while its borrowed span is encoded.
@@ -1030,7 +1060,7 @@ internal static class Scalar
         : value == 0 && float.IsNegative(value) ? "-0"
         : value.ToString("R", NumberFormatInfo.InvariantInfo);
 
-    private static string FormatDouble(double value) => double.IsNegativeInfinity(value) ? "-INF"
+    internal static string FormatDouble(double value) => double.IsNegativeInfinity(value) ? "-INF"
         : double.IsPositiveInfinity(value) ? "INF"
         : value == 0 && double.IsNegative(value) ? "-0"
         : value.ToString("R", NumberFormatInfo.InvariantInfo);
@@ -1168,6 +1198,8 @@ internal static class Scalar
         }
     }
 
+    internal static byte[] ParseBase64(string text) => ScalarExtended.ParseBase64Strict(text);
+
     private static T ParseSignedInteger<T>(string text, string typeName) where T : struct, System.Numerics.INumberBase<T>
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -1289,6 +1321,15 @@ internal static class Scalar
         if (type == typeof(TimeOnly)) return ScalarCalendar.ParseTimeOnly(text);
         if (type == typeof(System.Xml.XmlQualifiedName) || type == typeof(XmlExpandedName))
             return ParseContextFreeQName(text, type);
+        if (type == typeof(BigInteger)) return ScalarExtended.ParseBigInteger(text);
+        if (type == typeof(Rune)) return ScalarExtended.ParseRune(text);
+        if (type == typeof(IPAddress)) return ScalarExtended.ParseIPAddress(text);
+        if (type == typeof(IPNetwork)) return ScalarExtended.ParseIPNetwork(text);
+        if (type == typeof(IPEndPoint)) return ScalarExtended.ParseIPEndPoint(text);
+        if (type == typeof(TimeZoneInfo)) return ScalarExtended.ParseTimeZoneInfo(text);
+        if (type == typeof(CultureInfo)) return ScalarExtended.ParseCultureInfo(text);
+        if (type == typeof(Complex)) return ScalarExtended.ParseComplex(text);
+        if (type == typeof(ArraySegment<byte>)) return ScalarExtended.ParseArraySegmentByte(text);
         if (NumericCompat.TryParse(text, type, out object? extendedParsed)) return extendedParsed!;
         if (type.IsEnum) return ParseEnum(text, type);
         ThrowHelper.ThrowNotAScalarXmlValue(type);
@@ -1353,10 +1394,29 @@ internal static class Scalar
             return (T)(object)ParseDateOnly(text);
         if (typeof(T) == typeof(TimeOnly))
             return (T)(object)ScalarCalendar.ParseTimeOnly(text);
+        if (typeof(T) == typeof(BigInteger))
+            return (T)(object)ScalarExtended.ParseBigInteger(text);
+        if (typeof(T) == typeof(Rune))
+            return (T)(object)ScalarExtended.ParseRune(text);
+        if (typeof(T) == typeof(IPAddress))
+            return (T)(object)ScalarExtended.ParseIPAddress(text);
+        if (typeof(T) == typeof(IPNetwork))
+            return (T)(object)ScalarExtended.ParseIPNetwork(text);
+        if (typeof(T) == typeof(IPEndPoint))
+            return (T)(object)ScalarExtended.ParseIPEndPoint(text);
+        if (typeof(T) == typeof(TimeZoneInfo))
+            return (T)(object)ScalarExtended.ParseTimeZoneInfo(text);
+        if (typeof(T) == typeof(CultureInfo))
+            return (T)(object)ScalarExtended.ParseCultureInfo(text);
+        if (typeof(T) == typeof(Complex))
+            return (T)(object)ScalarExtended.ParseComplex(text);
+        if (typeof(T) == typeof(ArraySegment<byte>))
+            return (T)(object)ScalarExtended.ParseArraySegmentByte(text);
 
         Type targetType = typeof(T);
         Type? underlying = Nullable.GetUnderlyingType(targetType);
-        if (underlying is not null && text.AsSpan().Trim(" \t\r\n").IsEmpty)
+        if (underlying is not null &&
+            (underlying == typeof(Rune) ? text.Length == 0 : text.AsSpan().Trim(" \t\r\n").IsEmpty))
             return default!;
 
         return (T)Parse(text, underlying ?? targetType);

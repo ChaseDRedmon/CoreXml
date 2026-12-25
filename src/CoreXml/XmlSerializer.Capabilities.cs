@@ -170,6 +170,9 @@ public static partial class XmlSerializer
         if (HasMatchingConverter(options, declaredType))
             return IsDefaultRootNameValidForEdition(declaredType, options);
 
+        if (Scalar.IsSupported(declaredType))
+            return IsDefaultRootNameValidForEdition(declaredType, options);
+
         if (InspectCapabilityCollection(declaredType, out Type? itemType) == CapabilityCollectionStatus.Supported)
         {
             if (IsConcurrentQueueOrStack(declaredType))
