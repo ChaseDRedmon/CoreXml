@@ -445,6 +445,8 @@ internal readonly struct XsdDuration : IEquatable<XsdDuration>
         bool inTime = false;
         bool anyPart = false;
         bool afterT = false;
+        int lastDateOrder = 0;
+        int lastTimeOrder = 0;
 
         while (i < text.Length)
         {
@@ -467,6 +469,8 @@ internal readonly struct XsdDuration : IEquatable<XsdDuration>
             ReadOnlySpan<char> numSpan = text[start..i];
             if (text[i] == '.' && inTime)
             {
+                if (lastTimeOrder >= 3)
+                    return false;
                 int fracStart = ++i;
                 while (i < text.Length && text[i] is >= '0' and <= '9')
                     i++;
@@ -474,6 +478,7 @@ internal readonly struct XsdDuration : IEquatable<XsdDuration>
                     return false;
                 if (!decimal.TryParse(text[start..i], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out seconds))
                     return false;
+                lastTimeOrder = 3;
                 anyPart = true;
                 afterT = false;
                 i++;
@@ -492,9 +497,21 @@ internal readonly struct XsdDuration : IEquatable<XsdDuration>
             {
                 switch (designator)
                 {
-                    case 'Y': years = val; break;
-                    case 'M': months = val; break;
-                    case 'D': days = val; break;
+                    case 'Y':
+                        if (lastDateOrder >= 1) return false;
+                        lastDateOrder = 1;
+                        years = val;
+                        break;
+                    case 'M':
+                        if (lastDateOrder >= 2) return false;
+                        lastDateOrder = 2;
+                        months = val;
+                        break;
+                    case 'D':
+                        if (lastDateOrder >= 3) return false;
+                        lastDateOrder = 3;
+                        days = val;
+                        break;
                     default: return false;
                 }
             }
@@ -502,9 +519,21 @@ internal readonly struct XsdDuration : IEquatable<XsdDuration>
             {
                 switch (designator)
                 {
-                    case 'H': hours = val; break;
-                    case 'M': minutes = val; break;
-                    case 'S': seconds = val; break;
+                    case 'H':
+                        if (lastTimeOrder >= 1) return false;
+                        lastTimeOrder = 1;
+                        hours = val;
+                        break;
+                    case 'M':
+                        if (lastTimeOrder >= 2) return false;
+                        lastTimeOrder = 2;
+                        minutes = val;
+                        break;
+                    case 'S':
+                        if (lastTimeOrder >= 3) return false;
+                        lastTimeOrder = 3;
+                        seconds = val;
+                        break;
                     default: return false;
                 }
             }

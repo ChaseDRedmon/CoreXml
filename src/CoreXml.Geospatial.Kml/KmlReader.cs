@@ -45,7 +45,12 @@ public sealed class KmlReader : IDisposable
         _options.Validate();
         _readerOptions = CreateReaderOptions(_options);
         _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
-        _streamBuffer = new Utf8XmlStreamBuffer(utf8Xml, InitialBufferSize, maxBufferBytes: MaxSingleTokenBytes, leaveOpen);
+        int maxBufferBytes = _options.MaxDocumentBytes < MaxSingleTokenBytes
+            ? (int)(_options.MaxDocumentBytes + 1)
+            : MaxSingleTokenBytes;
+        int initialBufferSize = Math.Min(InitialBufferSize, maxBufferBytes);
+        var boundedStream = new BoundedKmlReadStream(utf8Xml, _options.MaxDocumentBytes, leaveOpen);
+        _streamBuffer = new Utf8XmlStreamBuffer(boundedStream, initialBufferSize, maxBufferBytes: maxBufferBytes, leaveOpen: false);
         _state = new Utf8XmlReaderState(_readerOptions);
     }
 
@@ -64,6 +69,12 @@ public sealed class KmlReader : IDisposable
     {
         KmlOptions effective = options ?? KmlOptions.Default;
         effective.Validate();
+        if (utf8Xml.Length > effective.MaxDocumentBytes)
+        {
+            throw new KmlException(
+                KmlFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"KML document exceeded MaxDocumentBytes ({effective.MaxDocumentBytes})."));
+        }
         Utf8XmlReaderOptions readerOptions = CreateReaderOptions(effective, skipTrivia: false);
         using var namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
         var pendingAttrs = new List<PendingAttr>(8);
@@ -88,16 +99,27 @@ public sealed class KmlReader : IDisposable
 
         KmlOptions effective = options ?? KmlOptions.Default;
         effective.Validate();
+        if (xml.Length > effective.MaxDocumentBytes)
+        {
+            throw new KmlException(
+                KmlFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"KML document exceeded MaxDocumentBytes ({effective.MaxDocumentBytes})."));
+        }
         int byteCount;
         try
         {
-            byteCount = xml.Length <= 1_000_000
-                ? Encoding.UTF8.GetMaxByteCount(xml.Length)
-                : XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetByteCount(xml);
+            byteCount = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetByteCount(xml);
         }
         catch (EncoderFallbackException ex)
         {
             throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+        }
+
+        if (byteCount > effective.MaxDocumentBytes)
+        {
+            throw new KmlException(
+                KmlFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"KML document exceeded MaxDocumentBytes ({effective.MaxDocumentBytes})."));
         }
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(byteCount);
@@ -874,6 +896,8 @@ public sealed class KmlReader : IDisposable
     private string ReadElementText()
     {
         int targetDepth = _currentDepth - 1;
+        long maxTextChars = Math.Min(_options.MaxDocumentBytes, MaxSingleTokenBytes);
+        long totalChars = 0;
         StringBuilder? sb = null;
         string? first = null;
         while (ReadToken())
@@ -886,6 +910,13 @@ public sealed class KmlReader : IDisposable
             if (_tokenType is XmlTokenType.Text or XmlTokenType.CData)
             {
                 string chunk = GetString();
+                totalChars += chunk.Length;
+                if (totalChars > maxTextChars)
+                {
+                    throw new KmlException(
+                        KmlFailureKind.LimitExceeded,
+                        string.Create(CultureInfo.InvariantCulture, $"KML element text exceeded maximum permitted length ({maxTextChars} characters)."));
+                }
                 if (first is null)
                 {
                     first = chunk;
@@ -1151,5 +1182,134 @@ public sealed class KmlReader : IDisposable
         }
         return null;
     }
+    }
+
+    private sealed class BoundedKmlReadStream(Stream inner, long maxBytes, bool leaveOpen) : Stream
+    {
+        private long _bytesRead;
+        private bool _limitExceeded;
+        private bool _disposed;
+
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override int ReadByte()
+        {
+            if (_limitExceeded)
+                ThrowLimitExceeded();
+            int b = inner.ReadByte();
+            if (b >= 0)
+                ChargeRead(1);
+            return b;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            if (_limitExceeded)
+                ThrowLimitExceeded();
+            if (count == 0)
+                return 0;
+
+            int maxToRead = ComputeMaxToRead(count);
+            int read = inner.Read(buffer, offset, maxToRead);
+            ChargeRead(read);
+            return read;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (_limitExceeded)
+                ThrowLimitExceeded();
+            if (buffer.IsEmpty)
+                return 0;
+
+            int maxToRead = ComputeMaxToRead(buffer.Length);
+            int read = inner.Read(buffer[..maxToRead]);
+            ChargeRead(read);
+            return read;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_limitExceeded)
+                ThrowLimitExceeded();
+            if (buffer.IsEmpty)
+                return 0;
+
+            int maxToRead = ComputeMaxToRead(buffer.Length);
+            int read = await inner.ReadAsync(buffer[..maxToRead], cancellationToken).ConfigureAwait(false);
+            ChargeRead(read);
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    inner.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    await inner.DisposeAsync().ConfigureAwait(false);
+            }
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
+
+        private int ComputeMaxToRead(int count)
+        {
+            long remaining = maxBytes - _bytesRead;
+            return remaining >= count
+                ? count
+                : (int)Math.Min(count, remaining + 1);
+        }
+
+        private void ChargeRead(int read)
+        {
+            if (read <= 0)
+                return;
+
+            long remaining = maxBytes - _bytesRead;
+            if (read > remaining)
+            {
+                _limitExceeded = true;
+                ThrowLimitExceeded();
+            }
+
+            _bytesRead += read;
+        }
+
+        private void ThrowLimitExceeded() =>
+            throw new KmlException(
+                KmlFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"KML document exceeded MaxDocumentBytes ({maxBytes})."));
     }
 }

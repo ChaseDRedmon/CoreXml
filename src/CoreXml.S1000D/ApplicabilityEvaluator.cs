@@ -929,9 +929,12 @@ public static class ApplicabilityEvaluator
         return seenDigit;
     }
 
+    private const int MaxRegexPatternLength = 256;
+    private const int MaxRegexQuantifierBound = 1024;
+
     internal static bool MatchesSafeRegex(ReadOnlySpan<char> input, string pattern, bool privacySafe)
     {
-        if (pattern.Length > 256)
+        if (pattern.Length > MaxRegexPatternLength)
         {
             throw S1000DDiagnostics.Create(
                 S1000DFailureKind.LimitExceeded,
@@ -940,13 +943,15 @@ public static class ApplicabilityEvaluator
                 privacySafe);
         }
 
+        ValidateSafeRegexPattern(pattern, privacySafe);
+
         try
         {
-            return Regex.IsMatch(
-                input,
+            var regex = new Regex(
                 pattern,
                 RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
                 s_regexTimeout);
+            return regex.IsMatch(input);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or RegexMatchTimeoutException)
         {
@@ -957,6 +962,526 @@ public static class ApplicabilityEvaluator
                 privacySafe,
                 ex);
         }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    private struct RegexGroupFrame(bool savedIgnoreWs)
+    {
+        public long BranchSum;
+        public long MaxBranch;
+        public long LastAtom;
+        public readonly bool SavedIgnoreWs = savedIgnoreWs;
+    }
+
+    private static void ValidateSafeRegexPattern(string pattern, bool privacySafe)
+    {
+        int charClassDepth = 0;
+        bool hasElement = false;
+        bool prevWasAtom = false;
+        bool inRange = false;
+        bool expectingClosingBracket = false;
+        bool ignoreWs = false;
+        var groupStack = new List<RegexGroupFrame>(4) { new(savedIgnoreWs: false) };
+
+        for (int i = 0; i < pattern.Length; i++)
+        {
+            char c = pattern[i];
+            bool inCharClass = charClassDepth > 0;
+
+            if (inCharClass && expectingClosingBracket)
+            {
+                if (c != ']')
+                {
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.InvalidApplicability,
+                        "S1000D_PATTERN_INVALID",
+                        "Regular expression pattern contains an invalid character class subtraction.",
+                        privacySafe);
+                }
+
+                charClassDepth--;
+                if (charClassDepth == 0)
+                {
+                    expectingClosingBracket = false;
+                    RecordSafeRegexAtom(groupStack, 1L, privacySafe);
+                }
+                continue;
+            }
+
+            if (c == '\\')
+            {
+                if (i + 1 >= pattern.Length)
+                {
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.InvalidApplicability,
+                        "S1000D_PATTERN_INVALID",
+                        "Regular expression pattern contains a trailing escape.",
+                        privacySafe);
+                }
+
+                char next = pattern[++i];
+                if (!inCharClass && ((uint)(next - '1') <= 8 || next == 'k'))
+                {
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.InvalidApplicability,
+                        "S1000D_PATTERN_INVALID",
+                        "Regular expression backreferences are not supported.",
+                        privacySafe);
+                }
+
+                bool isMultiCharEscape = next is 'd' or 'D' or 's' or 'S' or 'w' or 'W' or 'p' or 'P';
+                bool isAnchorEscape = !inCharClass && next is 'b' or 'B' or 'A' or 'Z' or 'z' or 'G';
+                if (next == 'c')
+                {
+                    if (i + 1 >= pattern.Length)
+                    {
+                        throw S1000DDiagnostics.Create(
+                            S1000DFailureKind.InvalidApplicability,
+                            "S1000D_PATTERN_INVALID",
+                            "Regular expression pattern contains an incomplete control-character escape.",
+                            privacySafe);
+                    }
+                    i++;
+                }
+                else if (next is 'p' or 'P' && i + 1 < pattern.Length && pattern[i + 1] == '{')
+                {
+                    int close = pattern.AsSpan(i + 1).IndexOf('}');
+                    if (close < 0)
+                    {
+                        throw S1000DDiagnostics.Create(
+                            S1000DFailureKind.InvalidApplicability,
+                            "S1000D_PATTERN_INVALID",
+                            "Regular expression pattern contains an unterminated Unicode property escape.",
+                            privacySafe);
+                    }
+                    i += close + 1;
+                }
+                else if (next == 'x' && i + 2 < pattern.Length && IsAsciiHex(pattern[i + 1]) && IsAsciiHex(pattern[i + 2]))
+                {
+                    i += 2;
+                }
+                else if (next == 'u' && i + 4 < pattern.Length &&
+                         IsAsciiHex(pattern[i + 1]) && IsAsciiHex(pattern[i + 2]) &&
+                         IsAsciiHex(pattern[i + 3]) && IsAsciiHex(pattern[i + 4]))
+                {
+                    i += 4;
+                }
+
+                if (inCharClass)
+                {
+                    hasElement = true;
+                    if (inRange)
+                    {
+                        inRange = false;
+                        prevWasAtom = false;
+                    }
+                    else
+                    {
+                        prevWasAtom = !isMultiCharEscape;
+                    }
+                }
+                else if (!isAnchorEscape)
+                {
+                    RecordSafeRegexAtom(groupStack, 1L, privacySafe);
+                }
+                continue;
+            }
+
+            if (inCharClass)
+            {
+                if (c == ']')
+                {
+                    if (!hasElement)
+                    {
+                        hasElement = true;
+                        prevWasAtom = true;
+                        continue;
+                    }
+
+                    charClassDepth--;
+                    if (charClassDepth > 0)
+                    {
+                        expectingClosingBracket = true;
+                    }
+                    else
+                    {
+                        hasElement = false;
+                        prevWasAtom = false;
+                        inRange = false;
+                        RecordSafeRegexAtom(groupStack, 1L, privacySafe);
+                    }
+                    continue;
+                }
+
+                if (c == '-' && !inRange)
+                {
+                    if (hasElement && i + 1 < pattern.Length && pattern[i + 1] == '[')
+                    {
+                        charClassDepth++;
+                        hasElement = false;
+                        prevWasAtom = false;
+                        inRange = false;
+                        i++;
+                        if (i + 1 < pattern.Length && pattern[i + 1] == '^')
+                            i++;
+                        continue;
+                    }
+
+                    if (prevWasAtom && i + 1 < pattern.Length && pattern[i + 1] != ']')
+                    {
+                        inRange = true;
+                        prevWasAtom = false;
+                        continue;
+                    }
+
+                    hasElement = true;
+                    prevWasAtom = true;
+                    continue;
+                }
+
+                hasElement = true;
+                if (inRange)
+                {
+                    inRange = false;
+                    prevWasAtom = false;
+                }
+                else
+                {
+                    prevWasAtom = true;
+                }
+                continue;
+            }
+
+            if (ignoreWs)
+            {
+                if (c == '#')
+                {
+                    int nl = pattern.AsSpan(i + 1).IndexOf('\n');
+                    i = nl >= 0 ? i + 1 + nl : pattern.Length - 1;
+                    continue;
+                }
+
+                if (char.IsWhiteSpace(c))
+                    continue;
+            }
+
+            if (c == '[')
+            {
+                charClassDepth = 1;
+                hasElement = false;
+                prevWasAtom = false;
+                inRange = false;
+                expectingClosingBracket = false;
+                if (i + 1 < pattern.Length && pattern[i + 1] == '^')
+                    i++;
+                continue;
+            }
+
+            if (c == '(')
+            {
+                if (i + 1 < pattern.Length && pattern[i + 1] == '?')
+                {
+                    if (i + 2 >= pattern.Length)
+                    {
+                        throw S1000DDiagnostics.Create(
+                            S1000DFailureKind.InvalidApplicability,
+                            "S1000D_PATTERN_INVALID",
+                            "Regular expression pattern contains an incomplete group construct.",
+                            privacySafe);
+                    }
+
+                    char kind = pattern[i + 2];
+                    if (kind == '#')
+                    {
+                        int close = pattern.AsSpan(i + 3).IndexOf(')');
+                        if (close < 0)
+                        {
+                            throw S1000DDiagnostics.Create(
+                                S1000DFailureKind.InvalidApplicability,
+                                "S1000D_PATTERN_INVALID",
+                                "Regular expression pattern contains an unterminated comment.",
+                                privacySafe);
+                        }
+                        i += 3 + close;
+                        continue;
+                    }
+
+                    if (kind is '=' or '!' or '>' or '(')
+                    {
+                        throw S1000DDiagnostics.Create(
+                            S1000DFailureKind.InvalidApplicability,
+                            "S1000D_PATTERN_INVALID",
+                            "Regular expression pattern contains an unsupported group construct.",
+                            privacySafe);
+                    }
+
+                    if (kind == '<')
+                    {
+                        if (i + 3 < pattern.Length && pattern[i + 3] is '=' or '!')
+                        {
+                            throw S1000DDiagnostics.Create(
+                                S1000DFailureKind.InvalidApplicability,
+                                "S1000D_PATTERN_INVALID",
+                                "Regular expression pattern contains an unsupported lookbehind construct.",
+                                privacySafe);
+                        }
+
+                        int closeAngle = pattern.AsSpan(i + 3).IndexOf('>');
+                        if (closeAngle < 0)
+                        {
+                            throw S1000DDiagnostics.Create(
+                                S1000DFailureKind.InvalidApplicability,
+                                "S1000D_PATTERN_INVALID",
+                                "Regular expression pattern contains an unterminated named group.",
+                                privacySafe);
+                        }
+
+                        groupStack.Add(new RegexGroupFrame(ignoreWs));
+                        i += 3 + closeAngle;
+                        continue;
+                    }
+
+                    if (kind == '\'')
+                    {
+                        int closeQuote = pattern.AsSpan(i + 3).IndexOf('\'');
+                        if (closeQuote < 0)
+                        {
+                            throw S1000DDiagnostics.Create(
+                                S1000DFailureKind.InvalidApplicability,
+                                "S1000D_PATTERN_INVALID",
+                                "Regular expression pattern contains an unterminated named group.",
+                                privacySafe);
+                        }
+
+                        groupStack.Add(new RegexGroupFrame(ignoreWs));
+                        i += 3 + closeQuote;
+                        continue;
+                    }
+
+                    int optPos = i + 2;
+                    bool nextIgnoreWs = ignoreWs;
+                    ScanInlineRegexOptions(pattern, ref optPos, ref nextIgnoreWs);
+                    if (optPos >= pattern.Length)
+                    {
+                        throw S1000DDiagnostics.Create(
+                            S1000DFailureKind.InvalidApplicability,
+                            "S1000D_PATTERN_INVALID",
+                            "Regular expression pattern contains an unterminated inline option construct.",
+                            privacySafe);
+                    }
+
+                    if (pattern[optPos] == ')')
+                    {
+                        ignoreWs = nextIgnoreWs;
+                        i = optPos;
+                        continue;
+                    }
+
+                    if (pattern[optPos] == ':')
+                    {
+                        groupStack.Add(new RegexGroupFrame(ignoreWs));
+                        ignoreWs = nextIgnoreWs;
+                        i = optPos;
+                        continue;
+                    }
+
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.InvalidApplicability,
+                        "S1000D_PATTERN_INVALID",
+                        "Regular expression pattern contains an unsupported inline option construct.",
+                        privacySafe);
+                }
+
+                groupStack.Add(new RegexGroupFrame(ignoreWs));
+                continue;
+            }
+
+            if (c == ')')
+            {
+                if (groupStack.Count <= 1)
+                {
+                    throw S1000DDiagnostics.Create(
+                        S1000DFailureKind.InvalidApplicability,
+                        "S1000D_PATTERN_INVALID",
+                        "Regular expression pattern contains unbalanced parentheses.",
+                        privacySafe);
+                }
+
+                RegexGroupFrame closed = groupStack[^1];
+                groupStack.RemoveAt(groupStack.Count - 1);
+                ignoreWs = closed.SavedIgnoreWs;
+                long groupCost = Math.Max(1L, Math.Max(closed.MaxBranch, closed.BranchSum));
+                RecordSafeRegexAtom(groupStack, groupCost, privacySafe);
+                continue;
+            }
+
+            if (c == '|')
+            {
+                RegexGroupFrame current = groupStack[^1];
+                if (current.BranchSum > current.MaxBranch)
+                    current.MaxBranch = current.BranchSum;
+                current.BranchSum = 0;
+                current.LastAtom = 0;
+                groupStack[^1] = current;
+                continue;
+            }
+
+            if (c is '^' or '$')
+                continue;
+
+            if (c is '?' or '*' or '+')
+                continue;
+
+            if (c == '{')
+            {
+                int pos = i + 1;
+                if (TryParseRegexQuantifierBound(pattern, ref pos, out long minBound))
+                {
+                    bool exceeded = minBound > MaxRegexQuantifierBound;
+                    long effectiveBound = minBound;
+                    if (pos < pattern.Length && pattern[pos] == ',')
+                    {
+                        pos++;
+                        if (pos < pattern.Length && pattern[pos] != '}')
+                        {
+                            if (!TryParseRegexQuantifierBound(pattern, ref pos, out long maxBound))
+                            {
+                                RecordSafeRegexAtom(groupStack, 1L, privacySafe);
+                                continue;
+                            }
+                            if (maxBound > MaxRegexQuantifierBound)
+                                exceeded = true;
+                            if (maxBound > effectiveBound)
+                                effectiveBound = maxBound;
+                        }
+                    }
+
+                    if (pos < pattern.Length && pattern[pos] == '}')
+                    {
+                        if (exceeded)
+                        {
+                            throw S1000DDiagnostics.Create(
+                                S1000DFailureKind.LimitExceeded,
+                                "S1000D_PATTERN_QUANTIFIER_LIMIT",
+                                "Regular expression quantifier bound exceeds the maximum allowed limit.",
+                                privacySafe);
+                        }
+
+                        ApplySafeRegexQuantifier(groupStack, Math.Max(1L, effectiveBound), privacySafe);
+                        i = pos;
+                        continue;
+                    }
+                }
+            }
+
+            RecordSafeRegexAtom(groupStack, 1L, privacySafe);
+        }
+
+        if (charClassDepth != 0 || groupStack.Count != 1)
+        {
+            throw S1000DDiagnostics.Create(
+                S1000DFailureKind.InvalidApplicability,
+                "S1000D_PATTERN_INVALID",
+                "Regular expression pattern contains unbalanced brackets or parentheses.",
+                privacySafe);
+        }
+    }
+
+    private static void ScanInlineRegexOptions(string pattern, ref int pos, ref bool ignoreWs)
+    {
+        bool negate = false;
+        while (pos < pattern.Length)
+        {
+            char c = pattern[pos];
+            if (c == '-')
+            {
+                negate = true;
+            }
+            else if (c == '+')
+            {
+                negate = false;
+            }
+            else
+            {
+                char lower = (char)(c | 0x20);
+                if (lower is not ('i' or 'm' or 'n' or 's' or 'x'))
+                    return;
+                if (lower == 'x')
+                    ignoreWs = !negate;
+            }
+            pos++;
+        }
+    }
+
+    private static bool IsAsciiHex(char c) =>
+        c is (>= '0' and <= '9') or (>= 'a' and <= 'f') or (>= 'A' and <= 'F');
+
+    private static void RecordSafeRegexAtom(List<RegexGroupFrame> groupStack, long atomCost, bool privacySafe)
+    {
+        RegexGroupFrame frame = groupStack[^1];
+        frame.LastAtom = atomCost;
+        frame.BranchSum = SaturatingRegexAdd(frame.BranchSum, atomCost);
+        if (frame.BranchSum > MaxRegexQuantifierBound)
+        {
+            throw S1000DDiagnostics.Create(
+                S1000DFailureKind.LimitExceeded,
+                "S1000D_PATTERN_QUANTIFIER_LIMIT",
+                "Regular expression quantifier bound exceeds the maximum allowed limit.",
+                privacySafe);
+        }
+        groupStack[^1] = frame;
+    }
+
+    private static void ApplySafeRegexQuantifier(List<RegexGroupFrame> groupStack, long bound, bool privacySafe)
+    {
+        RegexGroupFrame frame = groupStack[^1];
+        long prevAtom = frame.LastAtom > 0 ? frame.LastAtom : 1L;
+        long multiplied = SaturatingRegexMultiply(prevAtom, bound);
+        long baseWithoutPrev = frame.LastAtom > 0 ? frame.BranchSum - frame.LastAtom : frame.BranchSum;
+        long newBranchSum = SaturatingRegexAdd(baseWithoutPrev, multiplied);
+        if (multiplied > MaxRegexQuantifierBound || newBranchSum > MaxRegexQuantifierBound)
+        {
+            throw S1000DDiagnostics.Create(
+                S1000DFailureKind.LimitExceeded,
+                "S1000D_PATTERN_QUANTIFIER_LIMIT",
+                "Regular expression quantifier bound exceeds the maximum allowed limit.",
+                privacySafe);
+        }
+
+        frame.LastAtom = multiplied;
+        frame.BranchSum = newBranchSum;
+        groupStack[^1] = frame;
+    }
+
+    private static long SaturatingRegexAdd(long a, long b)
+    {
+        if (a > MaxRegexQuantifierBound || b > MaxRegexQuantifierBound)
+            return MaxRegexQuantifierBound + 1L;
+        long sum = a + b;
+        return sum > MaxRegexQuantifierBound ? MaxRegexQuantifierBound + 1L : sum;
+    }
+
+    private static long SaturatingRegexMultiply(long a, long b)
+    {
+        if (a <= 0 || b <= 0)
+            return 0;
+        if (a > MaxRegexQuantifierBound || b > MaxRegexQuantifierBound || a > MaxRegexQuantifierBound / b)
+            return MaxRegexQuantifierBound + 1L;
+        return a * b;
+    }
+
+    private static bool TryParseRegexQuantifierBound(string pattern, ref int pos, out long value)
+    {
+        value = 0;
+        int start = pos;
+        while (pos < pattern.Length && pattern[pos] is >= '0' and <= '9')
+        {
+            int digit = pattern[pos] - '0';
+            if (value <= MaxRegexQuantifierBound)
+                value = (value * 10) + digit;
+            pos++;
+        }
+        return pos > start;
     }
 }
 

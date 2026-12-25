@@ -236,40 +236,59 @@ internal static class StreamingValidationRunner
         {
             ReadResult result = await utf8Xml.ReadAsync(cancellationToken).ConfigureAwait(false);
             ReadOnlySequence<byte> buffer = result.Buffer;
-            bool isFinal = result.IsCompleted;
-
-            if (totalConsumed + buffer.Length > options.MaxDocumentBytes)
+            bool readActive = true;
+            try
             {
-                utf8Xml.AdvanceTo(buffer.End);
-                state.RecordFatalSyntaxOrLimitError(
-                    XmlSchemaErrorCode.LimitExceeded,
-                    string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
-                    totalConsumed + buffer.Length,
-                    "stx-limit-max-document-bytes",
-                    ReadOnlySpan<byte>.Empty);
-                break;
-            }
+                if (result.IsCanceled)
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.Start);
+                    throw new OperationCanceledException(cancellationToken);
+                }
 
-            if (retryState.ShouldDefer(in buffer, isFinal))
+                bool isFinal = result.IsCompleted;
+
+                if (totalConsumed + buffer.Length > options.MaxDocumentBytes)
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.End);
+                    state.RecordFatalSyntaxOrLimitError(
+                        XmlSchemaErrorCode.LimitExceeded,
+                        string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
+                        totalConsumed + buffer.Length,
+                        "stx-limit-max-document-bytes",
+                        ReadOnlySpan<byte>.Empty);
+                    break;
+                }
+
+                if (retryState.ShouldDefer(in buffer, isFinal))
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.Start, buffer.End);
+                    continue;
+                }
+
+                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
+                SequencePosition consumedPos = buffer.GetPosition(consumed);
+                if (consumed > 0)
+                {
+                    AdvanceLineInfoOverSequence(buffer.Slice(0, consumedPos), state);
+                    totalConsumed += consumed;
+                }
+                ReadOnlySequence<byte> remaining = consumed > 0 ? buffer.Slice(consumedPos) : buffer;
+                retryState.UpdateAfterPass(in remaining, madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
+
+                readActive = false;
+                utf8Xml.AdvanceTo(consumedPos, buffer.End);
+
+                if (isFinal)
+                    break;
+            }
+            finally
             {
-                utf8Xml.AdvanceTo(buffer.Start, buffer.End);
-                continue;
+                if (readActive)
+                    utf8Xml.AdvanceTo(buffer.Start);
             }
-
-            long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
-            SequencePosition consumedPos = buffer.GetPosition(consumed);
-            if (consumed > 0)
-            {
-                AdvanceLineInfoOverSequence(buffer.Slice(0, consumedPos), state);
-                totalConsumed += consumed;
-            }
-            ReadOnlySequence<byte> remaining = consumed > 0 ? buffer.Slice(consumedPos) : buffer;
-            retryState.UpdateAfterPass(in remaining, madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
-
-            utf8Xml.AdvanceTo(consumedPos, buffer.End);
-
-            if (isFinal)
-                break;
         }
 
         return state.Complete();
