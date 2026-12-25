@@ -443,10 +443,26 @@ public sealed class XmlXPath2Expression
     /// <summary>Evaluates this expression and returns its <c>fn:string()</c> value.</summary>
     public string EvaluateString(XmlXPathNode contextNode, XmlXPath2Context? context = null)
     {
-        XdmSequence seq = Evaluate(contextNode, context);
-        if (seq.Count == 0) return string.Empty;
-        if (seq.Count == 1) return seq[0].StringValue;
-        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "A sequence of more than one item is not allowed as the argument of fn:string().");
+        XmlXPath2Context effective = context ?? XmlXPath2Context.Default;
+        XPath2ExecutionState state = XPath2ExecutionState.Rent(effective, _namespaces, contextNode);
+        try
+        {
+            var evaluator = new XPath2Evaluator(state);
+            XdmSequence seq = evaluator.EvaluateRoot(_root, contextNode);
+            if (seq.Count == 0) return string.Empty;
+            if (seq.Count == 1)
+            {
+                string value = seq[0].GetStringValue(state);
+                if (!seq[0].IsNode)
+                    state.EnsureStringLengthOnly(value.Length);
+                return value;
+            }
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "A sequence of more than one item is not allowed as the argument of fn:string().");
+        }
+        finally
+        {
+            state.Return();
+        }
     }
 
     /// <summary>Evaluates this expression relative to <paramref name="document"/> and returns its <c>fn:string()</c> value.</summary>
@@ -456,10 +472,20 @@ public sealed class XmlXPath2Expression
     /// <summary>Evaluates this expression as an exact <c>xs:decimal</c>.</summary>
     public decimal EvaluateDecimal(XmlXPathNode contextNode, XmlXPath2Context? context = null)
     {
-        XdmSequence seq = Evaluate(contextNode, context);
-        if (seq.Count != 1)
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Expected singleton item for decimal evaluation, got {seq.Count} items."));
-        return seq[0].AsDecimal();
+        XmlXPath2Context effective = context ?? XmlXPath2Context.Default;
+        XPath2ExecutionState state = XPath2ExecutionState.Rent(effective, _namespaces, contextNode);
+        try
+        {
+            var evaluator = new XPath2Evaluator(state);
+            XdmSequence seq = evaluator.EvaluateRoot(_root, contextNode);
+            if (seq.Count != 1)
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Expected singleton item for decimal evaluation, got {seq.Count} items."));
+            return seq[0].Atomize(state).AsDecimal();
+        }
+        finally
+        {
+            state.Return();
+        }
     }
 
     /// <summary>Evaluates this expression relative to <paramref name="document"/> as an exact <c>xs:decimal</c>.</summary>
@@ -469,17 +495,27 @@ public sealed class XmlXPath2Expression
     /// <summary>Evaluates this expression as an IEEE 754 <c>xs:double</c> (returning <see cref="double.NaN"/> for empty or non-numeric values).</summary>
     public double EvaluateDouble(XmlXPathNode contextNode, XmlXPath2Context? context = null)
     {
-        XdmSequence seq = Evaluate(contextNode, context);
-        if (seq.Count == 0) return double.NaN;
-        if (seq.Count != 1)
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Expected at most one item for double evaluation, got {seq.Count} items."));
+        XmlXPath2Context effective = context ?? XmlXPath2Context.Default;
+        XPath2ExecutionState state = XPath2ExecutionState.Rent(effective, _namespaces, contextNode);
         try
         {
-            return seq[0].AsDouble();
+            var evaluator = new XPath2Evaluator(state);
+            XdmSequence seq = evaluator.EvaluateRoot(_root, contextNode);
+            if (seq.Count == 0) return double.NaN;
+            if (seq.Count != 1)
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Expected at most one item for double evaluation, got {seq.Count} items."));
+            try
+            {
+                return seq[0].Atomize(state).AsDouble();
+            }
+            catch (XmlXPathException ex) when (string.Equals(ex.FailureCode, "FORG0001", StringComparison.Ordinal))
+            {
+                return double.NaN;
+            }
         }
-        catch (XmlXPathException ex) when (string.Equals(ex.FailureCode, "FORG0001", StringComparison.Ordinal))
+        finally
         {
-            return double.NaN;
+            state.Return();
         }
     }
 

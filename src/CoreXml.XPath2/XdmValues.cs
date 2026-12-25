@@ -117,31 +117,37 @@ public readonly struct XdmItem : IEquatable<XdmItem>
     public static XdmItem FromQName(XdmQName value) => new(XdmAtomicType.QName, 0, value);
 
     /// <summary>Gets the canonical XDM string value of this item.</summary>
-    public string StringValue
-    {
-        get
-        {
-            if (_tag == TagNode)
-                return _node.StringValue;
-            if (_tag != TagAtomic)
-                return string.Empty;
+    public string StringValue => GetStringValue(state: null);
 
-            return _atomicType switch
-            {
-                XdmAtomicType.String or XdmAtomicType.UntypedAtomic or XdmAtomicType.AnyUri => (string)_obj!,
-                XdmAtomicType.Boolean => _bits != 0 ? "true" : "false",
-                XdmAtomicType.Integer => _bits.ToString(CultureInfo.InvariantCulture),
-                XdmAtomicType.Decimal => FormatDecimal((decimal)_obj!),
-                XdmAtomicType.Double => FormatDouble(BitConverter.Int64BitsToDouble(_bits)),
-                XdmAtomicType.Float => FormatFloat(BitConverter.Int32BitsToSingle((int)_bits)),
-                XdmAtomicType.Date => ((XdmDate)_obj!).ToString(),
-                XdmAtomicType.DateTime => ((XdmDateTime)_obj!).ToString(),
-                XdmAtomicType.Time => ((XdmTime)_obj!).ToString(),
-                XdmAtomicType.Duration or XdmAtomicType.YearMonthDuration or XdmAtomicType.DayTimeDuration => ((XdmDuration)_obj!).ToString(),
-                XdmAtomicType.QName => ((XdmQName)_obj!).ToString(),
-                _ => string.Empty,
-            };
-        }
+    internal string GetStringValue(XPath2ExecutionState? state)
+    {
+        if (_tag == TagNode)
+            return GetNodeStringValue(_node, state);
+        if (_tag != TagAtomic)
+            return string.Empty;
+
+        return _atomicType switch
+        {
+            XdmAtomicType.String or XdmAtomicType.UntypedAtomic or XdmAtomicType.AnyUri => (string)_obj!,
+            XdmAtomicType.Boolean => _bits != 0 ? "true" : "false",
+            XdmAtomicType.Integer => _bits.ToString(CultureInfo.InvariantCulture),
+            XdmAtomicType.Decimal => FormatDecimal((decimal)_obj!),
+            XdmAtomicType.Double => FormatDouble(BitConverter.Int64BitsToDouble(_bits)),
+            XdmAtomicType.Float => FormatFloat(BitConverter.Int32BitsToSingle((int)_bits)),
+            XdmAtomicType.Date => ((XdmDate)_obj!).ToString(),
+            XdmAtomicType.DateTime => ((XdmDateTime)_obj!).ToString(),
+            XdmAtomicType.Time => ((XdmTime)_obj!).ToString(),
+            XdmAtomicType.Duration or XdmAtomicType.YearMonthDuration or XdmAtomicType.DayTimeDuration => ((XdmDuration)_obj!).ToString(),
+            XdmAtomicType.QName => ((XdmQName)_obj!).ToString(),
+            _ => string.Empty,
+        };
+    }
+
+    internal static string GetNodeStringValue(XmlXPathNode node, XPath2ExecutionState? state)
+    {
+        string value = node.StringValue;
+        state?.CheckAndChargeString(value.Length);
+        return value;
     }
 
     /// <summary>Returns this item as an <see cref="XmlXPathNode"/>, or throws <see cref="XmlXPathException"/> if it is atomic.</summary>
@@ -334,7 +340,10 @@ public readonly struct XdmItem : IEquatable<XdmItem>
         : throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "Expected an xs:QName item.");
 
     /// <summary>Atomizes this item (nodes become <c>xs:untypedAtomic</c>; atomics are returned unchanged).</summary>
-    public XdmItem Atomize() => _tag == TagNode ? FromUntypedAtomic(_node.StringValue) : this;
+    public XdmItem Atomize() => Atomize(state: null);
+
+    internal XdmItem Atomize(XPath2ExecutionState? state) =>
+        _tag == TagNode ? FromUntypedAtomic(GetNodeStringValue(_node, state)) : this;
 
     /// <summary>Performs W3C XPath 2.0 <c>fn:deep-equal</c> comparison between two items.</summary>
     public bool DeepEquals(XdmItem other) => DeepEquals(other, state: null);
@@ -422,7 +431,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
                 {
                     state?.ChargeSteps();
                     attrsB ??= new Dictionary<(string, string), string>();
-                    attrsB[(attr.NamespaceUri, attr.LocalName)] = attr.StringValue;
+                    attrsB[(attr.NamespaceUri, attr.LocalName)] = GetNodeStringValue(attr, state);
                     countB++;
                 }
 
@@ -433,7 +442,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
                     countA++;
                     if (attrsB is null ||
                         !attrsB.TryGetValue((attr.NamespaceUri, attr.LocalName), out string? valB) ||
-                        !string.Equals(attr.StringValue, valB, StringComparison.Ordinal))
+                        !string.Equals(GetNodeStringValue(attr, state), valB, StringComparison.Ordinal))
                     {
                         return false;
                     }
@@ -447,14 +456,14 @@ public readonly struct XdmItem : IEquatable<XdmItem>
             case XmlXPathNodeKind.Attribute:
                 return string.Equals(a.LocalName, b.LocalName, StringComparison.Ordinal) &&
                        string.Equals(a.NamespaceUri, b.NamespaceUri, StringComparison.Ordinal) &&
-                       string.Equals(a.StringValue, b.StringValue, StringComparison.Ordinal);
+                       string.Equals(GetNodeStringValue(a, state), GetNodeStringValue(b, state), StringComparison.Ordinal);
             case XmlXPathNodeKind.Text:
             case XmlXPathNodeKind.Comment:
-                return string.Equals(a.StringValue, b.StringValue, StringComparison.Ordinal);
+                return string.Equals(GetNodeStringValue(a, state), GetNodeStringValue(b, state), StringComparison.Ordinal);
             case XmlXPathNodeKind.ProcessingInstruction:
             case XmlXPathNodeKind.Namespace:
                 return string.Equals(a.LocalName, b.LocalName, StringComparison.Ordinal) &&
-                       string.Equals(a.StringValue, b.StringValue, StringComparison.Ordinal);
+                       string.Equals(GetNodeStringValue(a, state), GetNodeStringValue(b, state), StringComparison.Ordinal);
             default:
                 return false;
         }
@@ -770,13 +779,15 @@ public readonly struct XdmSequence : IReadOnlyList<XdmItem>, IEquatable<XdmSeque
     }
 
     /// <summary>Atomizes every item in this sequence (nodes become <c>xs:untypedAtomic</c>).</summary>
-    public XdmSequence Atomize()
+    public XdmSequence Atomize() => Atomize(state: null);
+
+    internal XdmSequence Atomize(XPath2ExecutionState? state)
     {
         if (_count == 0) return Empty;
         if (_count == 1)
         {
             XdmItem item = _items is null ? _single : _items[0];
-            return item.IsNode ? Singleton(item.Atomize()) : this;
+            return item.IsNode ? Singleton(item.Atomize(state)) : this;
         }
 
         XdmItem[] src = _items!;
@@ -792,9 +803,13 @@ public readonly struct XdmSequence : IReadOnlyList<XdmItem>, IEquatable<XdmSeque
         if (!anyNode)
             return this;
 
+        state?.CheckSequenceLength(src.Length);
         var dst = new XdmItem[src.Length];
         for (int i = 0; i < src.Length; i++)
-            dst[i] = src[i].Atomize();
+        {
+            state?.ChargeSteps();
+            dst[i] = src[i].Atomize(state);
+        }
         return new XdmSequence(dst);
     }
 

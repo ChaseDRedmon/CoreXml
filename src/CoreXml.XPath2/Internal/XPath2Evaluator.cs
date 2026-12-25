@@ -108,7 +108,7 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
         if (seq.Count != 1)
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "Unary operator requires a singleton operand.");
 
-        XdmItem atom = seq[0].Atomize();
+        XdmItem atom = seq[0].Atomize(state);
         XdmAtomicType t = atom.AtomicType!.Value;
         if (!unary.Negate)
         {
@@ -155,8 +155,8 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
             {
                 XdmSequence lSeq = Eval(bin.Left, in frame);
                 XdmSequence rSeq = Eval(bin.Right, in frame);
-                string ls = lSeq.Count == 0 ? string.Empty : lSeq.Count == 1 ? lSeq[0].StringValue : throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "'||' operand cannot have more than one item.");
-                string rs = rSeq.Count == 0 ? string.Empty : rSeq.Count == 1 ? rSeq[0].StringValue : throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "'||' operand cannot have more than one item.");
+                string ls = lSeq.Count == 0 ? string.Empty : lSeq.Count == 1 ? lSeq[0].GetStringValue(state) : throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "'||' operand cannot have more than one item.");
+                string rs = rSeq.Count == 0 ? string.Empty : rSeq.Count == 1 ? rSeq[0].GetStringValue(state) : throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "'||' operand cannot have more than one item.");
                 state.CheckAndChargeString((long)ls.Length + rs.Length);
                 return XdmSequence.Singleton(XdmItem.FromString(string.Concat(ls, rs)));
             }
@@ -169,8 +169,8 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
                     return XdmSequence.Empty;
                 if (lSeq.Count != 1 || rSeq.Count != 1)
                     throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "Range operator 'to' requires singleton integer operands.");
-                long start = lSeq[0].Atomize().AsInteger();
-                long end = rSeq[0].Atomize().AsInteger();
+                long start = lSeq[0].Atomize(state).AsInteger();
+                long end = rSeq[0].Atomize(state).AsInteger();
                 if (end < start)
                     return XdmSequence.Empty;
 
@@ -197,7 +197,7 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
             case XPath2BinaryOp.Div:
             case XPath2BinaryOp.IDiv:
             case XPath2BinaryOp.Mod:
-                return XPath2TypeSystem.EvaluateArithmetic(bin.Op, Eval(bin.Left, in frame), Eval(bin.Right, in frame), state.Context.ImplicitTimezone);
+                return XPath2TypeSystem.EvaluateArithmetic(bin.Op, Eval(bin.Left, in frame), Eval(bin.Right, in frame), state.Context.ImplicitTimezone, state);
 
             case >= XPath2BinaryOp.GenEq and <= XPath2BinaryOp.NodeAfter:
                 return XPath2TypeSystem.EvaluateComparison(bin.Op, Eval(bin.Left, in frame), Eval(bin.Right, in frame), state.Context.ImplicitTimezone, state);
