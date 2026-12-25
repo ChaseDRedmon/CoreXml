@@ -37,8 +37,15 @@ internal static class WsSecurityXmlHelpers
     internal static bool ContainsMimeControlOrQuote(string value) =>
         value.AsSpan().ContainsAny(s_mimeControlOrQuoteChars);
 
-    internal static DateTimeOffset AddSkewClamped(DateTimeOffset valueUtc, TimeSpan skew) =>
-        DateTimeOffset.MaxValue - valueUtc <= skew ? DateTimeOffset.MaxValue : valueUtc + skew;
+    internal static DateTimeOffset AddSkewClamped(DateTimeOffset valueUtc, TimeSpan skew)
+    {
+        if (skew >= TimeSpan.Zero)
+            return DateTimeOffset.MaxValue - valueUtc <= skew ? DateTimeOffset.MaxValue : valueUtc + skew;
+        if (skew == TimeSpan.MinValue)
+            return DateTimeOffset.MinValue;
+        TimeSpan absSkew = -skew;
+        return valueUtc - DateTimeOffset.MinValue <= absSkew ? DateTimeOffset.MinValue : valueUtc + skew;
+    }
 
     internal static byte[] ApplyByteEdits(
         ReadOnlySpan<byte> source,
@@ -369,16 +376,41 @@ internal static class WsSecurityXmlHelpers
 
     internal static bool TryParseStrictUtcTimestamp(ReadOnlySpan<byte> utf8Trimmed, out DateTimeOffset valueUtc)
     {
-        // Require explicit timezone indicator ('Z' or +/-HH:MM) per WS-Security 1.1.1 §10.
-        bool hasZone = (utf8Trimmed.Length > 0 && utf8Trimmed[^1] is (byte)'Z' or (byte)'z') ||
-            (utf8Trimmed.Length >= 6 && (utf8Trimmed[^6] is (byte)'+' or (byte)'-') && utf8Trimmed[^3] == (byte)':');
-        if (!hasZone || !XmlScalar.TryParseDateTimeOffset(utf8Trimmed, out DateTimeOffset parsed))
+        if (!HasStrictXsdDateTimeWithZoneShape(utf8Trimmed, requireUtcZ: false) ||
+            !XmlScalar.TryParseDateTimeOffset(utf8Trimmed, TimeSpan.Zero, out DateTimeOffset parsed))
         {
             valueUtc = default;
             return false;
         }
 
-        valueUtc = parsed.ToUniversalTime();
+        long utcTicks = parsed.Ticks - parsed.Offset.Ticks;
+        if (utcTicks < DateTimeOffset.MinValue.Ticks || utcTicks > DateTimeOffset.MaxValue.Ticks)
+        {
+            valueUtc = default;
+            return false;
+        }
+
+        valueUtc = new DateTimeOffset(utcTicks, TimeSpan.Zero);
+        return true;
+    }
+
+    internal static bool TryParseStrictSaml2UtcTimestamp(ReadOnlySpan<byte> utf8Trimmed, out DateTimeOffset valueUtc)
+    {
+        if (!HasStrictXsdDateTimeWithZoneShape(utf8Trimmed, requireUtcZ: true) ||
+            !XmlScalar.TryParseDateTimeOffset(utf8Trimmed, TimeSpan.Zero, out DateTimeOffset parsed))
+        {
+            valueUtc = default;
+            return false;
+        }
+
+        long utcTicks = parsed.Ticks - parsed.Offset.Ticks;
+        if (utcTicks < DateTimeOffset.MinValue.Ticks || utcTicks > DateTimeOffset.MaxValue.Ticks)
+        {
+            valueUtc = default;
+            return false;
+        }
+
+        valueUtc = new DateTimeOffset(utcTicks, TimeSpan.Zero);
         return true;
     }
 
@@ -387,7 +419,7 @@ internal static class WsSecurityXmlHelpers
         // OASIS WS-I BSP 1.1 R3203/R3220/R3221/R3224:
         // - MUST specify UTC using uppercase 'Z' (reject lowercase 'z' and +/-HH:MM offsets).
         // - MUST NOT include fractional seconds beyond millisecond precision (1..3 digits after '.').
-        if (utf8Trimmed.Length < 20 || utf8Trimmed[^1] != (byte)'Z')
+        if (!HasStrictXsdDateTimeWithZoneShape(utf8Trimmed, requireUtcZ: true))
         {
             valueUtc = default;
             return false;
@@ -402,17 +434,9 @@ internal static class WsSecurityXmlHelpers
                 valueUtc = default;
                 return false;
             }
-            for (int i = dotIdx + 1; i < utf8Trimmed.Length - 1; i++)
-            {
-                if ((uint)(utf8Trimmed[i] - (byte)'0') > 9)
-                {
-                    valueUtc = default;
-                    return false;
-                }
-            }
         }
 
-        if (!XmlScalar.TryParseDateTimeOffset(utf8Trimmed, out DateTimeOffset parsed))
+        if (!XmlScalar.TryParseDateTimeOffset(utf8Trimmed, TimeSpan.Zero, out DateTimeOffset parsed))
         {
             valueUtc = default;
             return false;
@@ -422,18 +446,200 @@ internal static class WsSecurityXmlHelpers
         return true;
     }
 
-    internal static bool TryParseStrictUtcTimestamp(string text, out DateTimeOffset valueUtc)
+    internal static bool TryParseStrictUtcTimestamp(ReadOnlySpan<char> text, out DateTimeOffset valueUtc)
     {
-        // Require explicit timezone indicator ('Z' or +/-HH:MM) per WS-Security 1.1.1 §10.
-        bool hasZone = (text.Length > 0 && text[^1] is 'Z' or 'z') ||
-            (text.Length >= 6 && (text[^6] is '+' or '-') && text[^3] == ':');
-        if (!hasZone || !XmlScalar.TryParseDateTimeOffset(text.AsSpan(), out DateTimeOffset parsed))
+        if (!HasStrictXsdDateTimeWithZoneShape(text, requireUtcZ: false) ||
+            !XmlScalar.TryParseDateTimeOffset(text, TimeSpan.Zero, out DateTimeOffset parsed))
         {
             valueUtc = default;
             return false;
         }
 
-        valueUtc = parsed.ToUniversalTime();
+        long utcTicks = parsed.Ticks - parsed.Offset.Ticks;
+        if (utcTicks < DateTimeOffset.MinValue.Ticks || utcTicks > DateTimeOffset.MaxValue.Ticks)
+        {
+            valueUtc = default;
+            return false;
+        }
+
+        valueUtc = new DateTimeOffset(utcTicks, TimeSpan.Zero);
+        return true;
+    }
+
+    private static bool HasStrictXsdDateTimeWithZoneShape(ReadOnlySpan<byte> s, bool requireUtcZ)
+    {
+        // Require YYYY-MM-DD'T'HH:mm:ss('.'[0-9]+)?('Z'|[+-]HH:MM) with valid calendar/time/offset bounds.
+        if (s.Length < 20 || s[4] != (byte)'-' || s[7] != (byte)'-' || s[10] != (byte)'T' || s[13] != (byte)':' || s[16] != (byte)':')
+            return false;
+
+        if (!TryParseFixedAsciiDigits(s, 0, 4, out int year) ||
+            !TryParseFixedAsciiDigits(s, 5, 2, out int month) ||
+            !TryParseFixedAsciiDigits(s, 8, 2, out int day) ||
+            !TryParseFixedAsciiDigits(s, 11, 2, out int hour) ||
+            !TryParseFixedAsciiDigits(s, 14, 2, out int minute) ||
+            !TryParseFixedAsciiDigits(s, 17, 2, out int second))
+        {
+            return false;
+        }
+
+        if (year < 1 || month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
+            return false;
+
+        int fracEnd;
+        long offsetTicks = 0;
+        if (s[^1] == (byte)'Z')
+        {
+            fracEnd = s.Length - 1;
+        }
+        else if (!requireUtcZ && s.Length >= 25 && (s[^6] is (byte)'+' or (byte)'-') && s[^3] == (byte)':')
+        {
+            if (!TryParseFixedAsciiDigits(s, s.Length - 5, 2, out int zh) ||
+                !TryParseFixedAsciiDigits(s, s.Length - 2, 2, out int zm) ||
+                zh > 14 || zm > 59 || (zh == 14 && zm != 0))
+            {
+                return false;
+            }
+            offsetTicks = ((zh * 60L) + zm) * TimeSpan.TicksPerMinute;
+            if (s[^6] == (byte)'-')
+                offsetTicks = -offsetTicks;
+            fracEnd = s.Length - 6;
+        }
+        else
+        {
+            return false;
+        }
+
+        bool allFracZero = true;
+        if (fracEnd != 19)
+        {
+            if (fracEnd < 21 || s[19] != (byte)'.')
+                return false;
+            for (int i = 20; i < fracEnd; i++)
+            {
+                byte b = s[i];
+                if ((uint)(b - (byte)'0') > 9)
+                    return false;
+                if (b != (byte)'0')
+                    allFracZero = false;
+            }
+        }
+
+        long baseUtcTicks;
+        if (hour == 24)
+        {
+            if (minute != 0 || second != 0 || !allFracZero || (year == 9999 && month == 12 && day == 31))
+                return false;
+            baseUtcTicks = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc).AddDays(1).Ticks;
+        }
+        else
+        {
+            if (hour > 23 || minute > 59 || second > 59)
+                return false;
+            baseUtcTicks = new DateTime(year, month, day, hour, minute, second, DateTimeKind.Utc).Ticks;
+        }
+
+        long utcTicks = baseUtcTicks - offsetTicks;
+        return utcTicks >= DateTimeOffset.MinValue.Ticks && utcTicks <= DateTimeOffset.MaxValue.Ticks;
+    }
+
+    private static bool HasStrictXsdDateTimeWithZoneShape(ReadOnlySpan<char> s, bool requireUtcZ)
+    {
+        if (s.Length < 20 || s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':' || s[16] != ':')
+            return false;
+
+        if (!TryParseFixedAsciiDigits(s, 0, 4, out int year) ||
+            !TryParseFixedAsciiDigits(s, 5, 2, out int month) ||
+            !TryParseFixedAsciiDigits(s, 8, 2, out int day) ||
+            !TryParseFixedAsciiDigits(s, 11, 2, out int hour) ||
+            !TryParseFixedAsciiDigits(s, 14, 2, out int minute) ||
+            !TryParseFixedAsciiDigits(s, 17, 2, out int second))
+        {
+            return false;
+        }
+
+        if (year < 1 || month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
+            return false;
+
+        int fracEnd;
+        long offsetTicks = 0;
+        if (s[^1] == 'Z')
+        {
+            fracEnd = s.Length - 1;
+        }
+        else if (!requireUtcZ && s.Length >= 25 && (s[^6] is '+' or '-') && s[^3] == ':')
+        {
+            if (!TryParseFixedAsciiDigits(s, s.Length - 5, 2, out int zh) ||
+                !TryParseFixedAsciiDigits(s, s.Length - 2, 2, out int zm) ||
+                zh > 14 || zm > 59 || (zh == 14 && zm != 0))
+            {
+                return false;
+            }
+            offsetTicks = ((zh * 60L) + zm) * TimeSpan.TicksPerMinute;
+            if (s[^6] == '-')
+                offsetTicks = -offsetTicks;
+            fracEnd = s.Length - 6;
+        }
+        else
+        {
+            return false;
+        }
+
+        bool allFracZero = true;
+        if (fracEnd != 19)
+        {
+            if (fracEnd < 21 || s[19] != '.')
+                return false;
+            for (int i = 20; i < fracEnd; i++)
+            {
+                char c = s[i];
+                if (!char.IsAsciiDigit(c))
+                    return false;
+                if (c != '0')
+                    allFracZero = false;
+            }
+        }
+
+        long baseUtcTicks;
+        if (hour == 24)
+        {
+            if (minute != 0 || second != 0 || !allFracZero || (year == 9999 && month == 12 && day == 31))
+                return false;
+            baseUtcTicks = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc).AddDays(1).Ticks;
+        }
+        else
+        {
+            if (hour > 23 || minute > 59 || second > 59)
+                return false;
+            baseUtcTicks = new DateTime(year, month, day, hour, minute, second, DateTimeKind.Utc).Ticks;
+        }
+
+        long utcTicks = baseUtcTicks - offsetTicks;
+        return utcTicks >= DateTimeOffset.MinValue.Ticks && utcTicks <= DateTimeOffset.MaxValue.Ticks;
+    }
+
+    private static bool TryParseFixedAsciiDigits(ReadOnlySpan<byte> s, int start, int count, out int value)
+    {
+        value = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int d = s[start + i] - (byte)'0';
+            if ((uint)d > 9)
+                return false;
+            value = value * 10 + d;
+        }
+        return true;
+    }
+
+    private static bool TryParseFixedAsciiDigits(ReadOnlySpan<char> s, int start, int count, out int value)
+    {
+        value = 0;
+        for (int i = 0; i < count; i++)
+        {
+            char c = s[start + i];
+            if (!char.IsAsciiDigit(c))
+                return false;
+            value = value * 10 + (c - '0');
+        }
         return true;
     }
 

@@ -66,7 +66,7 @@ public static class Saml2MetadataReader
     public static void ValidateValidity(DateTimeOffset? validUntil, TimeProvider timeProvider, TimeSpan clockSkew)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
-        if (validUntil.HasValue && timeProvider.GetUtcNow() - clockSkew >= validUntil.Value)
+        if (validUntil.HasValue && Saml2ProtocolSerializer.SubtractSkewClamped(timeProvider.GetUtcNow(), clockSkew) >= validUntil.Value)
             throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_METADATA_EXPIRED");
     }
 
@@ -776,7 +776,7 @@ public static class Saml2MetadataReader
 
     internal static TimeSpan? ParseOptionalDuration(string? value)
     {
-        if (string.IsNullOrEmpty(value))
+        if (value is null)
             return null;
         if (!TryParseIsoDuration(value, out TimeSpan result))
             throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_DURATION");
@@ -786,15 +786,12 @@ public static class Saml2MetadataReader
     private static bool TryParseIsoDuration(string value, out TimeSpan result)
     {
         result = default;
-        ReadOnlySpan<char> span = value.AsSpan();
+        ReadOnlySpan<char> span = XmlWhitespace.Trim(value.AsSpan());
         if (span.Length < 2 || span[0] != 'P')
             return false;
         span = span[1..];
 
-        long days = 0;
-        long hours = 0;
-        long minutes = 0;
-        double seconds = 0;
+        long totalTicks = 0;
         bool inTime = false;
         bool sawComponentAfterT = false;
         int seenDateUnits = 0; // bit0=Y, bit1=M, bit2=D
@@ -831,19 +828,21 @@ public static class Saml2MetadataReader
 
                     if (!inTime)
                     {
-                        if (num.Contains('.') || !long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long v))
+                        if (!TryParseAsciiNonNegativeInt64Checked(num, out long v))
                             return false;
                         int rank = unit switch { 'Y' => 0, 'M' => 1, 'D' => 2, _ => -1 };
                         if (rank < 0 || rank <= lastDateRank || (seenDateUnits & (1 << rank)) != 0)
                             return false;
                         lastDateRank = rank;
                         seenDateUnits |= 1 << rank;
-                        switch (unit)
+                        long unitDays = unit switch
                         {
-                            case 'D': days += v; break;
-                            case 'Y': days += v * 365; break;
-                            case 'M': days += v * 30; break;
-                        }
+                            'D' => v,
+                            'Y' => v * 365L,
+                            'M' => v * 30L,
+                            _ => throw new OverflowException(),
+                        };
+                        totalTicks += unitDays * TimeSpan.TicksPerDay;
                     }
                     else
                     {
@@ -856,35 +855,87 @@ public static class Saml2MetadataReader
                         switch (unit)
                         {
                             case 'H':
-                                if (num.Contains('.') || !long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long h))
+                                if (!TryParseAsciiNonNegativeInt64Checked(num, out long h))
                                     return false;
-                                hours += h;
+                                totalTicks += h * TimeSpan.TicksPerHour;
                                 break;
                             case 'M':
-                                if (num.Contains('.') || !long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long m))
+                                if (!TryParseAsciiNonNegativeInt64Checked(num, out long m))
                                     return false;
-                                minutes += m;
+                                totalTicks += m * TimeSpan.TicksPerMinute;
                                 break;
                             case 'S':
-                                if (!double.TryParse(num, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double s))
+                                if (!TryParseFractionalSecondsTicksChecked(num, out long secTicks))
                                     return false;
-                                seconds += s;
+                                totalTicks += secTicks;
                                 break;
                         }
                     }
                 }
             }
 
-            if (!anyComponent || (inTime && !sawComponentAfterT))
+            if (!anyComponent || (inTime && !sawComponentAfterT) || totalTicks < 0)
                 return false;
 
-            result = TimeSpan.FromDays(days) + TimeSpan.FromHours(hours) + TimeSpan.FromMinutes(minutes) + TimeSpan.FromSeconds(seconds);
-            return result >= TimeSpan.Zero;
+            result = new TimeSpan(totalTicks);
+            return true;
         }
         catch (OverflowException)
         {
             return false;
         }
+    }
+
+    private static bool TryParseAsciiNonNegativeInt64Checked(ReadOnlySpan<char> digits, out long value)
+    {
+        value = 0;
+        if (digits.IsEmpty)
+            return false;
+        for (int i = 0; i < digits.Length; i++)
+        {
+            char c = digits[i];
+            if (!char.IsAsciiDigit(c))
+                return false;
+            value = checked(value * 10 + (c - '0'));
+        }
+        return true;
+    }
+
+    private static bool TryParseFractionalSecondsTicksChecked(ReadOnlySpan<char> num, out long ticks)
+    {
+        ticks = 0;
+        int dotIdx = num.IndexOf('.');
+        if (dotIdx < 0)
+        {
+            if (!TryParseAsciiNonNegativeInt64Checked(num, out long wholeSecs))
+                return false;
+            ticks = checked(wholeSecs * TimeSpan.TicksPerSecond);
+            return true;
+        }
+
+        if (dotIdx == 0 || dotIdx == num.Length - 1)
+            return false;
+
+        if (!TryParseAsciiNonNegativeInt64Checked(num[..dotIdx], out long secs))
+            return false;
+
+        ReadOnlySpan<char> fracPart = num[(dotIdx + 1)..];
+        long fracTicks = 0;
+        long scale = TimeSpan.TicksPerSecond / 10;
+        for (int j = 0; j < fracPart.Length; j++)
+        {
+            char c = fracPart[j];
+            if (!char.IsAsciiDigit(c))
+                return false;
+            if (scale > 0)
+            {
+                fracTicks += (c - '0') * scale;
+                scale /= 10;
+            }
+        }
+
+        ticks = checked(checked(secs * TimeSpan.TicksPerSecond) + fracTicks);
+        return true;
     }
 }
 
@@ -1046,8 +1097,19 @@ public static class Saml2MetadataWriter
         }
     }
 
-    private static string FormatDuration(TimeSpan duration) =>
-        string.Create(CultureInfo.InvariantCulture, $"PT{(long)Math.Max(0, duration.TotalSeconds)}S");
+    private static string FormatDuration(TimeSpan duration)
+    {
+        if (duration < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(duration), "Duration must be non-negative.");
+
+        long totalSeconds = duration.Ticks / TimeSpan.TicksPerSecond;
+        long fracTicks = duration.Ticks % TimeSpan.TicksPerSecond;
+        if (fracTicks == 0)
+            return string.Create(CultureInfo.InvariantCulture, $"PT{totalSeconds}S");
+
+        string frac = fracTicks.ToString("D7", CultureInfo.InvariantCulture).TrimEnd('0');
+        return string.Create(CultureInfo.InvariantCulture, $"PT{totalSeconds}.{frac}S");
+    }
 }
 
 /// <summary>Enveloped XMLDSig signing and fail-closed verification for SAML 2.0 metadata.</summary>

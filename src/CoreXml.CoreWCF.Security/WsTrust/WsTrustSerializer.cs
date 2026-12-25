@@ -1421,28 +1421,10 @@ public static class WsTrustSerializer
 
     private static DateTimeOffset ParseLifetimeTimestamp(ReadOnlySpan<byte> utf8)
     {
-        int charCount = XmlEncoding.CountUtf16Chars(utf8);
-        char[]? rented = charCount > 128 ? ArrayPool<char>.Shared.Rent(charCount) : null;
-        StackBuffer128<char> charsStorage = default;
-        Span<char> chars = rented is not null ? rented.AsSpan(0, charCount) : charsStorage.AsSpan();
-        try
-        {
-            int actual = Encoding.UTF8.GetChars(utf8, chars);
-            if (!DateTimeOffset.TryParse(
-                chars[..actual].Trim(),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out DateTimeOffset dt))
-            {
-                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_WST_INVALID_LIFETIME");
-            }
-            return dt;
-        }
-        finally
-        {
-            if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
-        }
+        ReadOnlySpan<byte> trimmed = XmlWhitespace.Trim(utf8);
+        if (!WsSecurityXmlHelpers.TryParseStrictUtcTimestamp(trimmed, out DateTimeOffset dt))
+            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_WST_INVALID_LIFETIME");
+        return dt;
     }
 
     private static void CaptureNamespaceDeclarations(

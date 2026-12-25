@@ -571,7 +571,10 @@ public static class As4MessageValidator
             DateTimeOffset msgTimestamp = messaging.UserMessage?.MessageInfo.Timestamp ?? messaging.SignalMessage!.MessageInfo.Timestamp;
             if (options.ReplayCache is not null)
             {
-                DateTimeOffset expiry = verifiedExpiresUtc ?? options.TimeProvider.GetUtcNow().Add(pMode.MaxMessageAge);
+                DateTimeOffset nowUtc = options.TimeProvider.GetUtcNow();
+                TimeSpan maxRetention = AddDurationClamped(pMode.MaxMessageAge, pMode.MaxTimestampSkew);
+                DateTimeOffset cappedExpiry = AddClamped(verifiedCreatedUtc ?? nowUtc, maxRetention);
+                DateTimeOffset expiry = verifiedExpiresUtc is { } ve && ve < cappedExpiry ? ve : cappedExpiry;
                 if (!options.ReplayCache.TryAccept(messageId, verifiedCreatedUtc ?? msgTimestamp, expiry))
                     throw As4Exception.Create(As4FailureKind.ReplayDetected, "AS4_REPLAY_DETECTED");
             }
@@ -761,7 +764,7 @@ public static class As4MessageValidator
                 {
                     if (depth == 2 && mode != 0)
                     {
-                        if (!As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone(text.ToString().Trim(), out DateTimeOffset parsed))
+                        if (!As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone(text.ToString(), out DateTimeOffset parsed))
                             throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
                         if (mode == 1) createdUtc = parsed;
                         else expiresUtc = parsed;
@@ -792,14 +795,44 @@ public static class As4MessageValidator
         if (expiresUtc.Value <= createdUtc.Value)
             throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVERTED_TIMESTAMP");
 
-        if (createdUtc.Value > nowUtc.Add(pMode.MaxTimestampSkew))
+        if (expiresUtc.Value - createdUtc.Value > TimeSpan.FromHours(24))
+            throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_TIMESTAMP_WINDOW_TOO_LARGE");
+
+        if (createdUtc.Value > AddClamped(nowUtc, pMode.MaxTimestampSkew))
             throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_TIMESTAMP_IN_FUTURE");
 
-        if (expiresUtc.Value < nowUtc.Subtract(pMode.MaxTimestampSkew))
+        if (expiresUtc.Value < SubtractClamped(nowUtc, pMode.MaxTimestampSkew))
             throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_TIMESTAMP_EXPIRED");
 
-        if (nowUtc - createdUtc.Value > pMode.MaxMessageAge + pMode.MaxTimestampSkew)
+        if (nowUtc - createdUtc.Value > AddDurationClamped(pMode.MaxMessageAge, pMode.MaxTimestampSkew))
             throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_MESSAGE_TOO_OLD");
+    }
+
+    private static DateTimeOffset AddClamped(DateTimeOffset value, TimeSpan delta)
+    {
+        if (delta >= TimeSpan.Zero)
+            return DateTimeOffset.MaxValue - value <= delta ? DateTimeOffset.MaxValue : value + delta;
+        if (delta == TimeSpan.MinValue)
+            return DateTimeOffset.MinValue;
+        TimeSpan absDelta = -delta;
+        return value - DateTimeOffset.MinValue <= absDelta ? DateTimeOffset.MinValue : value + delta;
+    }
+
+    private static DateTimeOffset SubtractClamped(DateTimeOffset value, TimeSpan delta)
+    {
+        if (delta >= TimeSpan.Zero)
+            return value - DateTimeOffset.MinValue <= delta ? DateTimeOffset.MinValue : value - delta;
+        if (delta == TimeSpan.MinValue)
+            return DateTimeOffset.MaxValue;
+        TimeSpan absDelta = -delta;
+        return DateTimeOffset.MaxValue - value <= absDelta ? DateTimeOffset.MaxValue : value - delta;
+    }
+
+    private static TimeSpan AddDurationClamped(TimeSpan a, TimeSpan b)
+    {
+        if (b >= TimeSpan.Zero)
+            return TimeSpan.MaxValue - a <= b ? TimeSpan.MaxValue : a + b;
+        return a - TimeSpan.MinValue <= -b ? TimeSpan.MinValue : a + b;
     }
 
     private static void ValidatePModeBindings(EbMs3Messaging messaging, As4PMode pMode)

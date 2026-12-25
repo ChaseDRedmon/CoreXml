@@ -32,30 +32,106 @@ internal static class As4SoapEnvelopeReader
     internal static bool TryParseXsdDateTimeWithTimezone(string value, out DateTimeOffset result)
     {
         result = default;
-        if (string.IsNullOrWhiteSpace(value))
+        if (value is null)
             return false;
 
-        string s = value.Trim();
-        int tIdx = s.IndexOf('T', StringComparison.Ordinal);
-        if (tIdx <= 0 || tIdx == s.Length - 1)
+        ReadOnlySpan<char> s = XmlWhitespace.Trim(value.AsSpan());
+        if (s.Length < 20 || s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':' || s[16] != ':')
             return false;
 
-        // Require explicit UTC 'Z' or +/-HH:MM timezone designator after 'T'.
-        ReadOnlySpan<char> timePart = s.AsSpan(tIdx + 1);
-        bool hasTimezone = timePart[^1] == 'Z';
-        if (!hasTimezone && timePart.Length >= 6)
+        if (!TryParseFixedDigits(s, 0, 4, out int year) ||
+            !TryParseFixedDigits(s, 5, 2, out int month) ||
+            !TryParseFixedDigits(s, 8, 2, out int day) ||
+            !TryParseFixedDigits(s, 11, 2, out int hour) ||
+            !TryParseFixedDigits(s, 14, 2, out int minute) ||
+            !TryParseFixedDigits(s, 17, 2, out int second))
         {
-            char sign = timePart[^6];
-            hasTimezone = (sign == '+' || sign == '-') && timePart[^3] == ':';
+            return false;
         }
-        if (!hasTimezone)
+
+        if (year < 1 || month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
             return false;
 
-        return DateTimeOffset.TryParse(
-            s,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.RoundtripKind | DateTimeStyles.AdjustToUniversal,
-            out result);
+        int fracEnd;
+        long offsetTicks = 0;
+        if (s[^1] == 'Z')
+        {
+            fracEnd = s.Length - 1;
+        }
+        else if (s.Length >= 25 && (s[^6] is '+' or '-') && s[^3] == ':')
+        {
+            if (!TryParseFixedDigits(s, s.Length - 5, 2, out int zh) ||
+                !TryParseFixedDigits(s, s.Length - 2, 2, out int zm) ||
+                zh > 14 || zm > 59 || (zh == 14 && zm != 0))
+            {
+                return false;
+            }
+            offsetTicks = ((zh * 60L) + zm) * TimeSpan.TicksPerMinute;
+            if (s[^6] == '-')
+                offsetTicks = -offsetTicks;
+            fracEnd = s.Length - 6;
+        }
+        else
+        {
+            return false;
+        }
+
+        long fracTicks = 0;
+        bool allFracZero = true;
+        if (fracEnd != 19)
+        {
+            if (fracEnd < 21 || s[19] != '.')
+                return false;
+            long scale = TimeSpan.TicksPerSecond / 10;
+            for (int i = 20; i < fracEnd; i++)
+            {
+                char c = s[i];
+                if (!char.IsAsciiDigit(c))
+                    return false;
+                int d = c - '0';
+                if (d != 0)
+                    allFracZero = false;
+                if (scale > 0)
+                {
+                    fracTicks += d * scale;
+                    scale /= 10;
+                }
+            }
+        }
+
+        long baseUtcTicks;
+        if (hour == 24)
+        {
+            if (minute != 0 || second != 0 || !allFracZero || (year == 9999 && month == 12 && day == 31))
+                return false;
+            baseUtcTicks = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Utc).AddDays(1).Ticks;
+        }
+        else
+        {
+            if (hour > 23 || minute > 59 || second > 59)
+                return false;
+            baseUtcTicks = new DateTime(year, month, day, hour, minute, second, DateTimeKind.Utc).Ticks + fracTicks;
+        }
+
+        long utcTicks = baseUtcTicks - offsetTicks;
+        if (utcTicks < DateTimeOffset.MinValue.Ticks || utcTicks > DateTimeOffset.MaxValue.Ticks)
+            return false;
+
+        result = new DateTimeOffset(utcTicks, TimeSpan.Zero);
+        return true;
+    }
+
+    private static bool TryParseFixedDigits(ReadOnlySpan<char> s, int start, int count, out int value)
+    {
+        value = 0;
+        for (int i = 0; i < count; i++)
+        {
+            char c = s[start + i];
+            if (!char.IsAsciiDigit(c))
+                return false;
+            value = value * 10 + (c - '0');
+        }
+        return true;
     }
 
     internal static As4SoapEnvelopeInfo Inspect(ReadOnlySpan<byte> envelopeUtf8, As4Limits limits)
@@ -418,7 +494,7 @@ internal static class As4SoapEnvelopeReader
 
             if (_tsChildMode != 0 && _timestampDepth == 4 && depth == 5)
             {
-                string txt = _tsText?.ToString().Trim() ?? string.Empty;
+                string txt = _tsText?.ToString() ?? string.Empty;
                 if (!TryParseXsdDateTimeWithTimezone(txt, out DateTimeOffset parsed))
                     throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
                 if (_tsChildMode == 1) _createdUtc = parsed;
