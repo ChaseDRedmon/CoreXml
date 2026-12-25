@@ -198,6 +198,88 @@ public sealed class MemorySafetyAnalyzerTests
         Assert.Empty(safeDiags);
     }
 
+    [Fact]
+    public async Task CXMS003_flags_constant_false_zeroBuffersOnDispose_and_allows_default_true_or_variable()
+    {
+        const string source = """
+            internal sealed class PooledThing
+            {
+                public PooledThing(int capacity = 16, bool zeroBuffersOnDispose = true) { }
+                public void Configure(bool zeroBuffersOnDispose = true) { }
+            }
+
+            internal static class Samples
+            {
+                private const bool DisableZeroing = false;
+
+                internal static void Trigger(bool callerChoice)
+                {
+                    var a = new PooledThing(16, false);
+                    var b = new PooledThing(zeroBuffersOnDispose: DisableZeroing);
+                    var c = new PooledThing(zeroBuffersOnDispose: default);
+                    a.Configure(false);
+                    b.Configure(zeroBuffersOnDispose: !true);
+
+                    // Allowed: omitted default, explicit true, or forwarded non-constant bool
+                    var ok1 = new PooledThing();
+                    var ok2 = new PooledThing(32, zeroBuffersOnDispose: true);
+                    var ok3 = new PooledThing(32, zeroBuffersOnDispose: callerChoice);
+                    ok1.Configure();
+                    ok2.Configure(true);
+                    ok3.Configure(callerChoice);
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> diags = await AnalyzeAsync(source);
+        Assert.Equal(5, diags.Length);
+        Assert.All(diags, static d =>
+        {
+            Assert.Equal(MemorySafetyAnalyzer.ZeroBuffersOnDisposeMustNotBeFalseId, d.Id);
+            Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+        });
+    }
+
+    [Fact]
+    public async Task CXMS004_flags_Regex_constructors_and_static_methods_without_TimeSpan_timeout()
+    {
+        const string source = """
+            using System;
+            using System.Text.RegularExpressions;
+
+            internal static class RegexSamples
+            {
+                internal static void Trigger()
+                {
+                    var r1 = new Regex("abc");
+                    var r2 = new Regex("abc", RegexOptions.CultureInvariant);
+                    _ = Regex.IsMatch("abc", "a");
+                    _ = Regex.Match("abc", "a", RegexOptions.CultureInvariant);
+                    _ = Regex.Matches("abc", "a");
+                    _ = Regex.Replace("abc", "a", "b");
+                    _ = Regex.Split("a,b", ",");
+
+                    // Allowed: explicit TimeSpan match timeout
+                    var ok = new Regex("abc", RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(100));
+                    _ = ok.IsMatch("abc");
+                    _ = Regex.IsMatch("abc", "a", RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(100));
+                    _ = Regex.Match("abc", "a", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+                    _ = Regex.Matches("abc", "a", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+                    _ = Regex.Replace("abc", "a", "b", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+                    _ = Regex.Split("a,b", ",", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> diags = await AnalyzeAsync(source);
+        Assert.Equal(7, diags.Length);
+        Assert.All(diags, static d =>
+        {
+            Assert.Equal(MemorySafetyAnalyzer.RegexMustSpecifyTimeoutId, d.Id);
+            Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+        });
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
     {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview));

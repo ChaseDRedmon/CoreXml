@@ -1,4 +1,5 @@
 using System.Text;
+using CoreXml.Fuzzing.Targets;
 
 namespace CoreXml.Fuzzing;
 
@@ -11,6 +12,10 @@ internal static class SeedCorpusGenerator
         WriteCorpus(Path.Combine(rootDirectory, "corpus_xml"), CreateXmlSeeds());
         WriteCorpus(Path.Combine(rootDirectory, "corpus_soap"), CreateSoapSeeds());
         WriteCorpus(Path.Combine(rootDirectory, "corpus_json"), CreateJsonSeeds());
+        WriteCorpus(Path.Combine(rootDirectory, "corpus_serializer"), CreateSerializerSeeds());
+        WriteCorpus(Path.Combine(rootDirectory, "corpus_schema"), CreateSchemaSeeds());
+        WriteCorpus(Path.Combine(rootDirectory, "corpus_container"), CreateContainerSeeds());
+        WriteCorpus(Path.Combine(rootDirectory, "corpus_encoding"), CreateEncodingSeeds());
 
         IReadOnlyList<(string Name, byte[] Data)> zstdSeeds = ZstdSeedHelper.CreateZstdSeeds();
         if (zstdSeeds.Count > 0)
@@ -105,6 +110,79 @@ internal static class SeedCorpusGenerator
             ("json_schema_json.bin", FuzzInput.Frame(0x04, 3, 2, 0, Utf8(schemaJson))),
             ("json_fhir_xml.bin", FuzzInput.Frame(0x02, 1, 1, 0, Utf8(fhirXml))),
             ("json_fhir_json.bin", FuzzInput.Frame(0x06, 1, 1, 0, Utf8(fhirJson))),
+        ];
+    }
+
+    private static IReadOnlyList<(string Name, byte[] Data)> CreateSerializerSeeds()
+    {
+        static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
+        const string complex = """<FuzzComplex id="7"><Name>alpha</Name><Flag>true</Flag><Amount>19.95</Amount><Ratio>1.5</Ratio><Small>2.5</Small><Wide>12345678901234567890</Wide><Day>2026-06-15</Day><Clock>12:30:45</Clock><Timestamp>2026-06-15T12:30:45Z</Timestamp><Duration>PT1H30M</Duration><CorrelationId>01234567-89ab-cdef-0123-456789abcdef</CorrelationId><Permissions>Read Write</Permissions><Binary>AQID</Binary><Tags><String>a</String></Tags><Counts><Entry key="k"><Value>3</Value></Entry></Counts><Nested><Key>n</Key><Value>4</Value></Nested></FuzzComplex>""";
+        const string nilCdata = """<FuzzComplex id="1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Name xsi:nil="true"><![CDATA[bad]]></Name></FuzzComplex>""";
+        const string dcCycle = """<FuzzDc xmlns="urn:fuzz:dc" xmlns:z="http://schemas.microsoft.com/2003/10/Serialization/" z:Id="i1"><Label>root</Label><Number>1</Number><Next z:Ref="i1"/></FuzzDc>""";
+        const string dcXsiType = """<FuzzDc xmlns="urn:fuzz:dc" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="UnknownType"><Label>x</Label><Number>2</Number></FuzzDc>""";
+
+        return
+        [
+            ("ser_complex_valid.bin", FuzzInput.Frame(0x02, 2, 0, 0, Utf8(complex))),
+            ("ser_complex_roundtrip.bin", FuzzInput.Frame(0x00, 4, 3, 0, Utf8(complex))),
+            ("ser_nil_cdata.bin", FuzzInput.Frame(0x02, 1, 0, 0, Utf8(nilCdata))),
+            ("ser_dc_cycle.bin", FuzzInput.Frame(0x02, 2, 1, 0, Utf8(dcCycle))),
+            ("ser_dc_xsitype.bin", FuzzInput.Frame(0x00, 3, 1, 0, Utf8(dcXsiType))),
+        ];
+    }
+
+    private static IReadOnlyList<(string Name, byte[] Data)> CreateSchemaSeeds()
+    {
+        static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
+        const string validDoc = """<doc><when>2026-06-15T24:00:00Z</when><span>P400Y</span><amount>123.45</amount><code>AB-123</code><item id="a"/><item id="b"/></doc>""";
+        const string badTemporal = """<doc><when>0000-02-29T24:00:00.00000001Z</when><span>P1.5D</span><year>99999999999999999999</year></doc>""";
+        const string xsdMini = """<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="r"><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="(a|b){1,50}"/></xs:restriction></xs:simpleType></xs:element></xs:schema>""";
+        const string rngMini = """start = element doc { element item { attribute id { text } }* }""";
+        const string xpath2Expr = """xs:dateTime('2026-06-15T12:00:00Z') + xs:dayTimeDuration('P1DT2H')""";
+        const string xpath2Nested = """//*//*//*//*//*[matches(string(.), '(a+)+$')]""";
+
+        return
+        [
+            ("schema_doc_valid.bin", FuzzInput.Frame(0x02, 2, 3, 0, Utf8(validDoc))),
+            ("schema_doc_bad_temporal.bin", FuzzInput.Frame(0x02, 1, 3, 0, Utf8(badTemporal))),
+            ("schema_xsd_compile.bin", FuzzInput.Frame(0x00, 4, 0, 0, Utf8(xsdMini))),
+            ("schema_rng_compile.bin", FuzzInput.Frame(0x00, 4, 1, 0, Utf8(rngMini))),
+            ("schema_xpath2_temporal.bin", FuzzInput.Frame(0x00, 4, 2, 0, Utf8(xpath2Expr))),
+            ("schema_xpath2_dos.bin", FuzzInput.Frame(0x00, 4, 2, 0, Utf8(xpath2Nested))),
+        ];
+    }
+
+    private static IReadOnlyList<(string Name, byte[] Data)> CreateContainerSeeds()
+    {
+        byte[] opc = ContainerMtomFuzzTarget.BuildMinimalOpcPackage();
+        byte[] mtom = ContainerMtomFuzzTarget.BuildMinimalMtomPackage();
+        byte[] truncZip = [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00];
+        byte[] badBoundary = Encoding.UTF8.GetBytes("--fuzz-boundary-020\r\nBadHeader\r\n\r\nbody\r\n--fuzz-boundary-020--");
+
+        return
+        [
+            ("container_opc_valid.bin", FuzzInput.Frame(0x00, 4, 2, 0, opc)),
+            ("container_mtom_valid.bin", FuzzInput.Frame(0x02, 2, 1, 0, mtom)),
+            ("container_multipart_valid.bin", FuzzInput.Frame(0x02, 1, 0, 0, mtom)),
+            ("container_zip_truncated.bin", FuzzInput.Frame(0x00, 4, 2, 0, truncZip)),
+            ("container_mp_bad_hdr.bin", FuzzInput.Frame(0x00, 4, 0, 0, badBoundary)),
+        ];
+    }
+
+    private static IReadOnlyList<(string Name, byte[] Data)> CreateEncodingSeeds()
+    {
+        static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
+        return
+        [
+            ("enc_utf32le_bom.bin", FuzzInput.Frame(0x02, 1, 0, 0, [0xFF, 0xFE, 0x00, 0x00, (byte)'<', 0, 0, 0, (byte)'r', 0, 0, 0, (byte)'/', 0, 0, 0, (byte)'>', 0, 0, 0])),
+            ("enc_double_bom.bin", FuzzInput.Frame(0x02, 1, 0, 0, [0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, .. Utf8("<r/>")])),
+            ("enc_overlong_lt.bin", FuzzInput.Frame(0x00, 1, 0, 0, [0xC0, 0xBC, (byte)'r', (byte)'/', (byte)'>'])),
+            ("enc_xml11_ncr.bin", FuzzInput.Frame(0x04, 1, 0, 0, Utf8("<?xml version=\"1.1\"?><r>&#x1;</r>"))),
+            ("enc_temporal_valid.bin", FuzzInput.Frame(0x00, 2, 3, 0, Utf8("2026-06-15T12:30:45.123456789Z"))),
+            ("enc_temporal_rollover.bin", FuzzInput.Frame(0x00, 2, 3, 0, Utf8("9999-12-31T23:59:59-01:00"))),
+            ("enc_duration_p400y.bin", FuzzInput.Frame(0x00, 2, 3, 0, Utf8("P400Y"))),
+            ("enc_dash_p2w1d.bin", FuzzInput.Frame(0x00, 2, 3, 0, Utf8("P2W1D"))),
+            ("enc_ttml_tc.bin", FuzzInput.Frame(0x00, 2, 2, 0, Utf8("01:02:03.500"))),
         ];
     }
 }

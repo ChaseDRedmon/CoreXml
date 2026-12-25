@@ -54,4 +54,30 @@ public sealed class ZstdFuzzRegressionTests
         byte[] framed = FuzzInput.Frame(flags: 0x06, chunkHint: 1, mutationSelector: mutationSelector, secondarySelector: 1, garbage);
         FuzzTargetRunner.Run("zstd", framed);
     }
+
+    [Fact]
+    public void ZstdDeterministicMutationSweep_ZeroFindings()
+    {
+        string corpusDir = FuzzArtifactRegressionTests.LocateCorpusDirectory("corpus_zstd");
+        string crashDir = Path.Combine(Path.GetTempPath(), $"corexml-fuzz-reg-zstd-{Guid.NewGuid():N}");
+        try
+        {
+            InProcessFuzzer.FuzzSummary summary = InProcessFuzzer.Run(
+                "zstd",
+                corpusDir,
+                TimeSpan.FromMilliseconds(150),
+                crashDir,
+                seed: 20260200);
+
+            Assert.True(summary.Executions > 0);
+            Assert.True(
+                summary.UniqueFindings == 0,
+                $"Mutation sweep for target 'zstd' produced {summary.UniqueFindings} finding(s): {string.Join(", ", summary.CrashFiles)}");
+        }
+        finally
+        {
+            if (Directory.Exists(crashDir))
+                Directory.Delete(crashDir, recursive: true);
+        }
+    }
 }

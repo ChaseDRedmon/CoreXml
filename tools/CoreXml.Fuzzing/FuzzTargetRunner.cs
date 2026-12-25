@@ -8,7 +8,20 @@ namespace CoreXml.Fuzzing;
 /// </summary>
 public static class FuzzTargetRunner
 {
-    public static readonly string[] AllTargets = ["reader", "pipe", "c14n", "xsw", "zstd", "soap", "json"];
+    public static readonly string[] AllTargets =
+    [
+        "reader",
+        "pipe",
+        "c14n",
+        "xsw",
+        "zstd",
+        "soap",
+        "json",
+        "serializer",
+        "schema",
+        "container",
+        "encoding",
+    ];
 
     public static void Run(string target, ReadOnlySpan<byte> rawInput)
     {
@@ -29,6 +42,14 @@ public static class FuzzTargetRunner
             SoapFuzzTarget.Run(input);
         else if (string.Equals(target, "json", StringComparison.OrdinalIgnoreCase))
             JsonFuzzTarget.Run(input);
+        else if (string.Equals(target, "serializer", StringComparison.OrdinalIgnoreCase))
+            SerializerFuzzTarget.Run(input);
+        else if (string.Equals(target, "schema", StringComparison.OrdinalIgnoreCase))
+            SchemaValidationFuzzTarget.Run(input);
+        else if (string.Equals(target, "container", StringComparison.OrdinalIgnoreCase))
+            ContainerMtomFuzzTarget.Run(input);
+        else if (string.Equals(target, "encoding", StringComparison.OrdinalIgnoreCase))
+            EncodingTemporalFuzzTarget.Run(input);
         else
             throw new ArgumentException($"Unknown fuzz target '{target}'. Expected one of: {string.Join(", ", AllTargets)}.", nameof(target));
     }

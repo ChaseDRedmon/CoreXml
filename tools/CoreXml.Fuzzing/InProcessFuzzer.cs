@@ -41,6 +41,17 @@ internal static class InProcessFuzzer
         [0x50, 0x2A, 0x4D, 0x18], // Zstd skippable magic
         [0xC0, 0xAF],             // Overlong UTF-8
         [0xED, 0xA0, 0x80],       // UTF-8 surrogate
+        [0xFF, 0xFE, 0x00, 0x00], // UTF-32 LE BOM collision
+        "z:Id=\"1\""u8.ToArray(),
+        "z:Ref=\"1\""u8.ToArray(),
+        "xsi:type=\"xs:string\""u8.ToArray(),
+        "xs:schema"u8.ToArray(),
+        "xs:duration"u8.ToArray(),
+        "--fuzz-boundary-020"u8.ToArray(),
+        [0x50, 0x4B, 0x03, 0x04], // ZIP LFH magic
+        [0x50, 0x4B, 0x01, 0x02], // ZIP CD magic
+        "24:00:00Z"u8.ToArray(),
+        "P400Y"u8.ToArray(),
     ];
 
     public sealed record FuzzSummary(
