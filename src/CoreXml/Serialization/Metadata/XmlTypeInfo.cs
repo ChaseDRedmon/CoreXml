@@ -626,6 +626,8 @@ public partial class XmlTypeInfo
     /// <summary>Returns an immutable copy configured with an <see cref="XmlExtensionDataAttribute"/> overflow member.</summary>
     public XmlTypeInfo WithExtensionData(Type memberType, Func<object, object?> get, Action<object, object?>? set)
     {
+        if (ConstructorParameterIndices is not null)
+            throw new NotSupportedException("Extension-data contracts require a parameterless constructor.");
         if (HasMixedContent)
             throw new InvalidOperationException("Mixed-content contracts cannot also declare [XmlExtensionData].");
         if (UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
@@ -976,12 +978,26 @@ public partial class XmlTypeInfo
         UnmappedMemberHandling = unmappedMemberHandling;
     }
 
-    /// <summary>Constructs scalar-only root metadata with creator arguments and optional remaining writable members.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Rejecting IAsyncEnumerable<T> contracts only inspects interfaces preserved on the runtime type.")]
+    internal static bool IsAsyncEnumerableType(Type type)
+    {
+        if (Scalar.IsSupported(type))
+            return false;
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
+            return true;
+        foreach (Type iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Constructs parameterized object metadata with creator arguments and optional remaining writable members.</summary>
     /// <remarks>Parameter member identities and defaults are shallow snapshots in argument order, independent of output order.
     /// Supply null for createObject. Associate 1–32 distinct members with arguments; at most 32 total members are supported.
     /// Unbound members require setters. Missing arguments use typed defaults; missing unbound members retain constructor state.
     /// XmlRequired still requires occurrence. After creation and OnDeserializing, present unbound setters run in read order.
-    /// Read activation requires the document root or this exact explicit root definition; nested plans remain unsupported.
     /// Creators receive a fresh owned array which is never cleared, pooled or reused, even after failure.</remarks>
     public XmlTypeInfo(Type type, string rootName, Func<object>? createObject, IEnumerable<XmlPropertyInfo> properties,
         string namespaceUri, Action<object>? onSerializing, Action<object>? onSerialized,
@@ -993,10 +1009,17 @@ public partial class XmlTypeInfo
     {
         ArgumentNullException.ThrowIfNull(createObjectWithArgs);
         if (createObject is not null) throw new ArgumentException("Specify only one object creator.", nameof(createObject));
-        if (!type.IsClass || !type.IsVisible || type.IsNested || type.IsGenericType || type.IsAbstract || type == typeof(object) ||
+        if (!type.IsClass || !type.IsVisible || type.IsAbstract || type == typeof(object) || type.ContainsGenericParameters ||
             Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
-            HasChoiceProperties || Properties.Any(p => !Scalar.IsSupported(p.PropertyType)))
-            throw new NotSupportedException("Parameterized metadata requires a public nonnested nongeneric ordinary class with scalar members.");
+            IsAsyncEnumerableType(type) || HasChoiceProperties)
+            throw new NotSupportedException("Parameterized metadata requires a visible concrete ordinary class without choice or IAsyncEnumerable members.");
+        for (int i = 0; i < PropertyArray.Length; i++)
+        {
+            XmlPropertyInfo p = PropertyArray[i];
+            if (p.PropertyType.IsByRefLike || p.PropertyType.IsPointer || p.PropertyType.IsFunctionPointer ||
+                p.AsyncEnumeratorFactory is not null || p.AsyncReadShape is not null || IsAsyncEnumerableType(p.PropertyType))
+                throw new NotSupportedException("Parameterized metadata does not support ref-like, pointer, or IAsyncEnumerable members.");
+        }
         var parameters = ConstructorSequence(constructorParameters, nameof(constructorParameters));
         var defaults = ConstructorSequence(constructorParameterDefaults, nameof(constructorParameterDefaults));
         if (parameters.Length > Properties.Count || defaults.Length != parameters.Length)

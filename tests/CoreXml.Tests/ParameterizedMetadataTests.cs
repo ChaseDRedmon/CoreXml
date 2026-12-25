@@ -132,7 +132,10 @@ public sealed class ParameterizedMetadataTests
         Assert.Throws<ArgumentException>(() => Untyped(typeof(ConstructorRow), [id, name], [name, id], ["fallback", "wrong"]));
         Assert.Throws<ArgumentException>(() => Untyped(typeof(ConstructorRow), [id, name], [name, id], ["fallback", 9], zero: () => throw new Exception()));
         var collection = new XmlPropertyInfo("items", typeof(List<int>), _ => throw new Exception(), null);
-        Assert.Throws<NotSupportedException>(() => Untyped(typeof(ConstructorRow), [collection], [collection], [null])); Assert.Equal(1, calls);
+        var collectionInfo = Untyped(typeof(ConstructorRow), [collection], [collection], [null]);
+        Assert.NotNull(collectionInfo.CreateObjectWithArgs); Assert.Single(collectionInfo.ConstructorParameters);
+        var asyncSeq = new XmlPropertyInfo("stream", typeof(IAsyncEnumerable<int>), _ => throw new Exception(), null);
+        Assert.Throws<NotSupportedException>(() => Untyped(typeof(ConstructorRow), [asyncSeq], [asyncSeq], [null])); Assert.Equal(1, calls);
     }
 
     [Fact]

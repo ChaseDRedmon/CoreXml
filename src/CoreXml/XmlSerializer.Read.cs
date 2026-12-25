@@ -635,8 +635,9 @@ public static partial class XmlSerializer
         if (info.IsUnion)
             return ReadUnion(reader, ref namespaceBudget, info, options, defaultElementNamespace, refResolver, refId, allowAsyncEnumerable, currentDepth);
         if (participatingRoot) rootInfo = null;
-        if (info.ConstructorParameterIndices is not null && !isOperationRoot && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
-            ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
+        _ = isOperationRoot;
+        if (info.ConstructorParameterIndices is not null && info.HasOverflowMembers)
+            ThrowHelper.ThrowNotSupportedException("Parameterized contracts do not support extension data, wildcards, namespace declarations, or mixed content.");
         if (info.HasPopulateProperties)
         {
             foreach (var property in info.PropertyArray)
