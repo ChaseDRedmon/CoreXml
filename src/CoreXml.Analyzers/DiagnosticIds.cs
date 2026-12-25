@@ -30,6 +30,8 @@ internal static class DiagnosticIds
     public const string UnsafeUtf8ReaderSpanAccess = "CXML1010";
     public const string MultipleAsyncEnumerableEnumeration = "CXML1011";
     public const string NonAotXmlSerializableConverterFactory = "CXML1012";
+    public const string ExcessiveCoreResourceQuota = "CXML1013";
+    public const string DisabledBufferZeroingOptOut = "CXML1014";
 
     // Core performance, fast paths & AOT (P26.3)
     public const string UncachedXmlSerializerOptions = "CXML2001";

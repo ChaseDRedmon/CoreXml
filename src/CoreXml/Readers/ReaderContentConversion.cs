@@ -175,11 +175,11 @@ internal static partial class ReaderContentConversion
     {
         // Keep the reader's signed widening and range checks for narrow types.
         // Closed value-type instantiations can eliminate the box/unbox pair.
-        if (typeof(T) == typeof(int)) return (T)(object)int.Parse(token, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (typeof(T) == typeof(long)) return (T)(object)long.Parse(token, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (typeof(T) == typeof(int)) return (T)(object)Scalar.ParseInt32Token(token);
+        if (typeof(T) == typeof(long)) return (T)(object)Scalar.ParseInt64Token(token);
         if (typeof(T) == typeof(byte) || typeof(T) == typeof(sbyte) || typeof(T) == typeof(short) || typeof(T) == typeof(ushort))
         {
-            int number = int.Parse(token, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            int number = Scalar.ParseInt32Token(token);
             if (typeof(T) == typeof(byte)) return (T)(object)(byte)InRange(number, byte.MinValue, byte.MaxValue, "Byte");
             if (typeof(T) == typeof(sbyte)) return (T)(object)(sbyte)InRange(number, sbyte.MinValue, sbyte.MaxValue, "SByte");
             if (typeof(T) == typeof(short)) return (T)(object)(short)InRange(number, short.MinValue, short.MaxValue, "Int16");
@@ -187,14 +187,14 @@ internal static partial class ReaderContentConversion
         }
         if (typeof(T) == typeof(uint))
         {
-            long number = long.Parse(token, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            long number = Scalar.ParseInt64Token(token);
             return (T)(object)(uint)InRange(number, uint.MinValue, uint.MaxValue, "UInt32");
         }
         if (typeof(T) == typeof(ulong))
         {
             decimal number = Scalar.ParseDecimalToken(token);
             if (number < ulong.MinValue || number > ulong.MaxValue)
-                ThrowOverflow(number.ToString(NumberFormatInfo.InvariantInfo), "UInt64");
+                ThrowOverflow("UInt64");
             return (T)(object)(ulong)number;
         }
         if (typeof(T) == typeof(decimal)) return (T)(object)Scalar.ParseDecimalToken(token);
@@ -212,14 +212,14 @@ internal static partial class ReaderContentConversion
     private static long InRange(long value, long minimum, long maximum, string typeName)
     {
         if (value < minimum || value > maximum)
-            ThrowOverflow(value.ToString(NumberFormatInfo.InvariantInfo), typeName);
+            ThrowOverflow(typeName);
         return value;
     }
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowOverflow(string value, string typeName) =>
-        throw new OverflowException($"Value '{value}' was either too large or too small for {typeName}.");
+    private static void ThrowOverflow(string typeName) =>
+        throw new OverflowException($"The XML value was either too large or too small for {typeName}.");
 
     private static Uri ToUri(string value)
     {
@@ -228,13 +228,13 @@ internal static partial class ReaderContentConversion
         {
             ReadOnlySpan<char> trimmed = value.AsSpan().Trim(" \t\n\r");
             if (trimmed.IsEmpty || trimmed.Contains("##", StringComparison.Ordinal))
-                ThrowBadUri(trimmed.Length == value.Length ? value : trimmed.ToString());
+                ThrowBadUri();
             if (trimmed.Length != value.Length)
                 value = trimmed.ToString();
         }
         if (!Uri.TryCreate(value, UriKind.RelativeOrAbsolute, out Uri? uri))
         {
-            ThrowBadUri(value);
+            ThrowBadUri();
             return null!;
         }
         return uri;
@@ -242,6 +242,6 @@ internal static partial class ReaderContentConversion
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowBadUri(string value) =>
-        throw new FormatException($"The string '{value}' is not a valid Uri value.");
+    private static void ThrowBadUri() =>
+        throw new FormatException("The XML value is not a valid Uri value.");
 }

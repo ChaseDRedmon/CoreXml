@@ -1,9 +1,9 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -62,8 +62,8 @@ public static partial class SoapAttachmentProcessor
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         MtomStackFrame[] stack = ArrayPool<MtomStackFrame>.Shared.Rent(16);
         int stackDepth = 0;
-        int maxStackUsed = 0;
-        Span<byte> textBuf = stackalloc byte[256];
+        StackBuffer256<byte> textBufStorage = default;
+        Span<byte> textBuf = textBufStorage.AsSpan();
 
         try
         {
@@ -124,8 +124,6 @@ public static partial class SoapAttachmentProcessor
                         stack = grown;
                     }
                     stack[stackDepth++] = new MtomStackFrame(curDocId, isXop);
-                    if (stackDepth > maxStackUsed)
-                        maxStackUsed = stackDepth;
                     continue;
                 }
 
@@ -169,9 +167,7 @@ public static partial class SoapAttachmentProcessor
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML", ex); }
         finally
         {
-            if (maxStackUsed > 0)
-                stack.AsSpan(0, maxStackUsed).Clear();
-            ArrayPool<MtomStackFrame>.Shared.Return(stack, clearArray: false);
+            ArrayPool<MtomStackFrame>.Shared.Return(stack, clearArray: true);
         }
 
         if (docIdByCid.Count != expectedCids.Count)
@@ -201,7 +197,6 @@ public static partial class SoapAttachmentProcessor
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         SoapSignStackFrame[] stack = ArrayPool<SoapSignStackFrame>.Shared.Rent(16);
         int stackDepth = 0;
-        int maxStackUsed = 0;
         HashSet<string>? envPrefixes = null;
 
         string envPrefix = string.Empty;
@@ -297,8 +292,6 @@ public static partial class SoapAttachmentProcessor
                         stack = grown;
                     }
                     stack[stackDepth++] = new SoapSignStackFrame(startOff, nameEnd, rawQName, wsuId, slot);
-                    if (stackDepth > maxStackUsed)
-                        maxStackUsed = stackDepth;
                     continue;
                 }
 
@@ -338,9 +331,7 @@ public static partial class SoapAttachmentProcessor
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML", ex); }
         finally
         {
-            if (maxStackUsed > 0)
-                stack.AsSpan(0, maxStackUsed).Clear();
-            ArrayPool<SoapSignStackFrame>.Shared.Return(stack, clearArray: false);
+            ArrayPool<SoapSignStackFrame>.Shared.Return(stack, clearArray: true);
         }
 
         if (body is null)
@@ -359,7 +350,8 @@ public static partial class SoapAttachmentProcessor
 
         using var arena = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
         using var fragmentScratch = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
-        Span<WsSecurityXmlHelpers.ByteEdit> edits = stackalloc WsSecurityXmlHelpers.ByteEdit[8];
+        StackBuffer8<WsSecurityXmlHelpers.ByteEdit> editsStorage = default;
+        Span<WsSecurityXmlHelpers.ByteEdit> edits = editsStorage.AsSpan();
         int editCount = 0;
 
         if (envWsuPrefix is null)
@@ -461,10 +453,8 @@ public static partial class SoapAttachmentProcessor
 
         using var tag = new Utf8XmlStartTag(512, 16, zeroBuffersOnDispose: true);
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
-        SoapVerifyStackFrame[] stack = ArrayPool<SoapVerifyStackFrame>.Shared.Rent(16);
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
         int stackDepth = 0;
-        var seenWsuIds = new HashSet<string>(StringComparer.Ordinal);
-
         string? tsId = null, bodyId = null, actId = null, toId = null, midId = null, relId = null;
         int secStart = -1, secEnd = -1, headerCount = 0, bodyCount = 0, secCount = 0;
         int tsCount = 0, actCount = 0, toCount = 0, midCount = 0, relCount = 0;
@@ -473,7 +463,7 @@ public static partial class SoapAttachmentProcessor
         string? bodyEncType = null;
         long workUnits = 0;
         long decodedChars = 0;
-
+        SoapVerifyStackFrame[] stack = ArrayPool<SoapVerifyStackFrame>.Shared.Rent(16);
         try
         {
             bool more = reader.Read();
@@ -520,11 +510,28 @@ public static partial class SoapAttachmentProcessor
                         if (aNs.SequenceEqual(WsuNamespaceUtf8) && aLocal.SequenceEqual("Id"u8))
                         {
                             string aValStr = Encoding.UTF8.GetString(aVal);
-                            if (string.IsNullOrWhiteSpace(aValStr) || !seenWsuIds.Add(aValStr))
+                            if (string.IsNullOrWhiteSpace(aValStr) || !XmlName.IsValidNCName(aVal) || !seenIds.Add(aValStr))
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_WSU_ID");
-                            if (seenWsuIds.Count > limits.MaxIdsInDocument)
+                            if (seenIds.Count > limits.MaxIdsInDocument)
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
                             wsuId = aValStr;
+                        }
+                        else if (aNs.IsEmpty && aLocal.SequenceEqual("ID"u8))
+                        {
+                            string aValStr = Encoding.UTF8.GetString(aVal);
+                            if (string.IsNullOrWhiteSpace(aValStr) || !XmlName.IsValidNCName(aVal) || !seenIds.Add(aValStr))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_SAML_ID");
+                            if (seenIds.Count > limits.MaxIdsInDocument)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
+                        }
+                        else if ((aNs.IsEmpty && aLocal.SequenceEqual("Id"u8)) ||
+                                 (aNs.SequenceEqual("http://www.w3.org/XML/1998/namespace"u8) && aLocal.SequenceEqual("id"u8)))
+                        {
+                            string aValStr = Encoding.UTF8.GetString(aVal);
+                            if (string.IsNullOrWhiteSpace(aValStr) || !XmlName.IsValidNCName(aVal) || !seenIds.Add(aValStr))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_ID");
+                            if (seenIds.Count > limits.MaxIdsInDocument)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
                         }
                         else if (aNs.SequenceEqual(Soap12NamespaceUtf8))
                         {
@@ -628,7 +635,7 @@ public static partial class SoapAttachmentProcessor
                     {
                         SoapVerifyStackFrame[] grown = ArrayPool<SoapVerifyStackFrame>.Shared.Rent(stack.Length * 2);
                         stack.AsSpan(0, stackDepth).CopyTo(grown);
-                        ArrayPool<SoapVerifyStackFrame>.Shared.Return(stack, clearArray: false);
+                        ArrayPool<SoapVerifyStackFrame>.Shared.Return(stack, clearArray: true);
                         stack = grown;
                     }
                     stack[stackDepth++] = new SoapVerifyStackFrame(startOff, slot);
@@ -664,7 +671,7 @@ public static partial class SoapAttachmentProcessor
         }
         finally
         {
-            ArrayPool<SoapVerifyStackFrame>.Shared.Return(stack, clearArray: false);
+            ArrayPool<SoapVerifyStackFrame>.Shared.Return(stack, clearArray: true);
         }
 
         if (headerCount != 1 || bodyCount != 1 || secCount != 1 || tsCount != 1 || string.IsNullOrEmpty(tsId) || string.IsNullOrEmpty(bodyId))
@@ -689,11 +696,13 @@ public static partial class SoapAttachmentProcessor
         DateTimeOffset nowUtc,
         DateTimeOffset expiresUtc)
     {
-        Span<byte> guidBuf = stackalloc byte[40];
+        StackBuffer64<byte> guidBufStorage = default;
+        Span<byte> guidBuf = guidBufStorage.AsSpan(40);
         "_stx_ts_"u8.CopyTo(guidBuf);
         Guid.NewGuid().TryFormat(guidBuf[8..], out int guidLen, "N");
         ReadOnlySpan<byte> tsIdUtf8 = guidBuf[..(8 + guidLen)];
-        Span<byte> timeBuf = stackalloc byte[32];
+        StackBuffer32<byte> timeBufStorage = default;
+        Span<byte> timeBuf = timeBufStorage.AsSpan();
 
         using var writer = new Utf8XmlWriter(
             buffer,
@@ -824,9 +833,10 @@ public static partial class SoapAttachmentProcessor
         WsSecurityXmlHelpers.ByteEdit[]? rented = descriptors.Count > 16
             ? ArrayPool<WsSecurityXmlHelpers.ByteEdit>.Shared.Rent(descriptors.Count)
             : null;
+        StackBuffer16<WsSecurityXmlHelpers.ByteEdit> editsStorage = default;
         Span<WsSecurityXmlHelpers.ByteEdit> edits = rented is not null
             ? rented.AsSpan(0, descriptors.Count)
-            : stackalloc WsSecurityXmlHelpers.ByteEdit[descriptors.Count];
+            : editsStorage.AsSpan(descriptors.Count);
         try
         {
             for (int i = 0; i < descriptors.Count; i++)
@@ -836,7 +846,7 @@ public static partial class SoapAttachmentProcessor
         finally
         {
             if (rented is not null)
-                ArrayPool<WsSecurityXmlHelpers.ByteEdit>.Shared.Return(rented);
+                ArrayPool<WsSecurityXmlHelpers.ByteEdit>.Shared.Return(rented, clearArray: true);
         }
     }
 

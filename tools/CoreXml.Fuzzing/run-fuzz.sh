@@ -18,6 +18,10 @@ corpus_for_target() {
     zstd)                 echo "$CORPORA_ROOT/corpus_zstd" ;;
     soap)                 echo "$CORPORA_ROOT/corpus_soap" ;;
     json)                 echo "$CORPORA_ROOT/corpus_json" ;;
+    serializer)           echo "$CORPORA_ROOT/corpus_serializer" ;;
+    schema)               echo "$CORPORA_ROOT/corpus_schema" ;;
+    container)            echo "$CORPORA_ROOT/corpus_container" ;;
+    encoding)             echo "$CORPORA_ROOT/corpus_encoding" ;;
     *) echo "Unknown target: $1" >&2; exit 2 ;;
   esac
 }
@@ -52,7 +56,7 @@ case "$MODE" in
     ensure_build
     SECS="${2:-5}"
     FAILED=0
-    for t in reader pipe c14n xsw zstd soap json; do
+    for t in reader pipe c14n xsw zstd soap json serializer schema container encoding; do
       CORPUS="$(corpus_for_target "$t")"
       CRASHES="$OUT_ROOT/crashes-$t"
       mkdir -p "$CRASHES"
@@ -113,10 +117,10 @@ Modes:
   seeds                        Generate seed corpora under $CORPORA_ROOT
   replay <target> [path]       Deterministically replay artifact or corpus
   inproc <target> [seconds]    Run bounded in-process mutation fuzzer
-  smoke [seconds_per_target]   Run quick in-process smoke across all 7 targets
+  smoke [seconds_per_target]   Run quick in-process smoke across all 11 targets
   sharpfuzz <target> [seconds] Instrument CoreXml* DLLs and run libfuzzer-dotnet
 
-Targets: reader | pipe | c14n | xsw | zstd | soap | json
+Targets: reader | pipe | c14n | xsw | zstd | soap | json | serializer | schema | container | encoding
 EOF
     ;;
 esac

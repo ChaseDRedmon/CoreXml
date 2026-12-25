@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using CoreXml.Internal;
 
 namespace CoreXml.Trivia;
 
@@ -45,6 +46,11 @@ public sealed class XmlSpanPatcher
         ArgumentNullException.ThrowIfNull(attribute);
         ArgumentNullException.ThrowIfNull(value);
         EnsureOwned(attribute);
+
+        if (attribute.NameSpan.Slice(Document.RawBuffer).StartsWith("xmlns"u8))
+        {
+            XmlTriviaScanner.ValidateNamespaceDeclaration(attribute.Name, value, Document.Options);
+        }
 
         XmlTriviaSpan span = attribute.RawValueSpan;
         int insertAt = ValidateReplacementSpan(span);
@@ -106,6 +112,7 @@ public sealed class XmlSpanPatcher
             _arena.WriteByte((byte)' ');
             int nameLen = _arena.WriteUtf8(name.AsSpan());
             XmlTriviaScanner.ValidateAttributeName(_arena.Slice(arenaStart + 1, nameLen), Document.Options);
+            XmlTriviaScanner.ValidateNamespaceDeclaration(name, value, Document.Options);
             _arena.WriteBytes("=\""u8);
             XmlTriviaTextCodec.WriteEscapedAttributeValueUtf8(value, '"', Document.Options.XmlVersion, ref _arena, out _);
             _arena.WriteByte((byte)'"');
@@ -554,8 +561,9 @@ public sealed class XmlSpanPatcher
         }
 
         int[]? rented = null;
+        StackBuffer64<int> chainStorage = default;
         Span<int> chain = parentDepth <= 64
-            ? stackalloc int[64]
+            ? chainStorage.AsSpan()
             : (rented = ArrayPool<int>.Shared.Rent(parentDepth));
         try
         {
@@ -609,7 +617,7 @@ public sealed class XmlSpanPatcher
         {
             if (rented is not null)
             {
-                ArrayPool<int>.Shared.Return(rented);
+                ArrayPool<int>.Shared.Return(rented, clearArray: true);
             }
         }
     }

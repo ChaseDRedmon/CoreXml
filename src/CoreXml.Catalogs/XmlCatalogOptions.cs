@@ -90,10 +90,10 @@ public sealed class XmlCatalogOptions
     }
 
     /// <summary>
-    /// Gets or sets a value indicating whether exception messages and <see cref="XmlCatalogException.CatalogUri"/>
-    /// should omit internal absolute filesystem paths. Defaults to <see langword="false"/>.
+    /// Gets or sets a value indicating whether exception messages, inner exceptions, and <see cref="XmlCatalogException.CatalogUri"/>
+    /// should omit internal absolute filesystem paths. Defaults to <see langword="true"/>.
     /// </summary>
-    public bool PrivacySafeDiagnostics { get; set; }
+    public bool PrivacySafeDiagnostics { get; set; } = true;
 
     /// <summary>
     /// Gets a value indicating whether DTD processing is permitted while parsing catalog files.
@@ -114,7 +114,11 @@ public sealed class XmlCatalogOptions
     };
 
     internal string? FormatCatalogUri(string? catalogUri) =>
-        PrivacySafeDiagnostics && catalogUri is not null && Path.IsPathRooted(catalogUri)
+        PrivacySafeDiagnostics && catalogUri is not null &&
+        (Path.IsPathRooted(catalogUri) ||
+         (catalogUri.Length > 0 && catalogUri[0] is '/' or '\\') ||
+         XmlPathConfinement.IsWindowsDrivePrefix(catalogUri.AsSpan()) ||
+         catalogUri.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
             ? null
             : catalogUri;
 }

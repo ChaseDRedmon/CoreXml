@@ -836,4 +836,30 @@ public sealed class XmlTriviaTests
         XmlTriviaDocument reparsed11 = XmlTriviaDocument.Parse(patched11, xml11Opts);
         Assert.Equal("t\u0001\u001F\u0085\u2028z", reparsed11.Root.Element("b")!.GetInnerText());
     }
+
+    [Fact]
+    public void Issue1278_MaxDepthUpperClamp_AndLazyStackGrowth_WorkSafely()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = 0 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = -1 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = 4097 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = int.MaxValue });
+
+        // MaxDepth = 4096 on a shallow document must succeed with lazy stack allocation (zero upfront 4096-slot rental).
+        var maxOpts = new XmlTriviaOptions { MaxDepth = 4096 };
+        XmlTriviaDocument shallow = XmlTriviaDocument.Parse("<root><leaf>ok</leaf></root>", maxOpts);
+        Assert.Equal("ok", shallow.Root.Element("leaf")!.GetInnerText());
+
+        // Nesting beyond 64 stack slots (depth 200) grows the pooled ElementFrame stack lazily and preserves full fidelity.
+        const int depth = 200;
+        var sb = new StringBuilder(depth * 8 + 16);
+        for (int i = 0; i < depth; i++) sb.Append("<n>");
+        sb.Append("deep-leaf");
+        for (int i = 0; i < depth; i++) sb.Append("</n>");
+
+        XmlTriviaDocument deep = XmlTriviaDocument.Parse(sb.ToString(), new XmlTriviaOptions { MaxDepth = 256 });
+        XmlTriviaElement cursor = deep.Root;
+        for (int i = 1; i < depth; i++) cursor = cursor.Element("n")!;
+        Assert.Equal("deep-leaf", cursor.GetInnerText());
+    }
 }

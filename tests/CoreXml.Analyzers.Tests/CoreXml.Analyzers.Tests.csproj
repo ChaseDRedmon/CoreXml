@@ -22,10 +22,18 @@
     <ProjectReference Include="../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" />
     <ProjectReference Include="../../src/CoreXml.Analyzers/CoreXml.Analyzers.csproj" />
     <ProjectReference Include="../../src/CoreXml.CodeFixes/CoreXml.CodeFixes.csproj" />
+    <ProjectReference Include="../../tools/CoreXml.InternalAnalyzers/CoreXml.InternalAnalyzers.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" IncludeAssets="none" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <None Include="$(PkgMicrosoft_CodeAnalysis_BannedApiAnalyzers)/analyzers/dotnet/cs/Microsoft.CodeAnalysis.BannedApiAnalyzers.dll"
+          Link="BannedApiAnalyzers/Microsoft.CodeAnalysis.BannedApiAnalyzers.dll"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(PkgMicrosoft_CodeAnalysis_BannedApiAnalyzers)/analyzers/dotnet/cs/Microsoft.CodeAnalysis.CSharp.BannedApiAnalyzers.dll"
+          Link="BannedApiAnalyzers/Microsoft.CodeAnalysis.CSharp.BannedApiAnalyzers.dll"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <ProjectReference Include="../../src/CoreXml.Compression/CoreXml.Compression.csproj" />

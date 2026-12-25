@@ -141,6 +141,19 @@ public sealed class CatalogRestrictedResolver
     public CatalogResolutionStatus ResolveUriBytes(
         string uri,
         out ReadOnlyMemory<byte> bytes,
+        out string? resolvedUri) =>
+        ResolveUriBytesCore(uri, forceLogicalUri: false, out bytes, out resolvedUri);
+
+    internal CatalogResolutionStatus ResolveUriBytesLogical(
+        string uri,
+        out ReadOnlyMemory<byte> bytes,
+        out string? resolvedUri) =>
+        ResolveUriBytesCore(uri, forceLogicalUri: true, out bytes, out resolvedUri);
+
+    private CatalogResolutionStatus ResolveUriBytesCore(
+        string uri,
+        bool forceLogicalUri,
+        out ReadOnlyMemory<byte> bytes,
         out string? resolvedUri)
     {
         if (string.IsNullOrEmpty(uri))
@@ -157,7 +170,7 @@ public sealed class CatalogRestrictedResolver
             return CatalogResolutionStatus.NotMapped;
         }
 
-        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
+        return TryLoadMapped(mappedUri, forceLogicalUri, out bytes, out resolvedUri);
     }
 
     /// <summary>
@@ -192,7 +205,7 @@ public sealed class CatalogRestrictedResolver
             return CatalogResolutionStatus.NotMapped;
         }
 
-        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
+        return TryLoadMapped(mappedUri, forceLogicalUri: false, out bytes, out resolvedUri);
     }
 
     /// <summary>
@@ -271,7 +284,7 @@ public sealed class CatalogRestrictedResolver
             return false;
         }
 
-        return TryLoadMapped(mappedUri, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved && resolvedUri is not null;
+        return TryLoadMapped(mappedUri, forceLogicalUri: false, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved && resolvedUri is not null;
     }
 
     /// <summary>
@@ -293,6 +306,21 @@ public sealed class CatalogRestrictedResolver
         string? publicId,
         string? systemId,
         out ReadOnlyMemory<byte> bytes,
+        out string? resolvedUri) =>
+        ResolveExternalBytesCore(publicId, systemId, forceLogicalUri: false, out bytes, out resolvedUri);
+
+    internal CatalogResolutionStatus ResolveExternalBytesLogical(
+        string? publicId,
+        string? systemId,
+        out ReadOnlyMemory<byte> bytes,
+        out string? resolvedUri) =>
+        ResolveExternalBytesCore(publicId, systemId, forceLogicalUri: true, out bytes, out resolvedUri);
+
+    private CatalogResolutionStatus ResolveExternalBytesCore(
+        string? publicId,
+        string? systemId,
+        bool forceLogicalUri,
+        out ReadOnlyMemory<byte> bytes,
         out string? resolvedUri)
     {
         if (string.IsNullOrEmpty(publicId) && string.IsNullOrEmpty(systemId))
@@ -309,7 +337,7 @@ public sealed class CatalogRestrictedResolver
             return CatalogResolutionStatus.NotMapped;
         }
 
-        return TryLoadMapped(mappedUri, out bytes, out resolvedUri);
+        return TryLoadMapped(mappedUri, forceLogicalUri, out bytes, out resolvedUri);
     }
 
     /// <summary>
@@ -325,6 +353,7 @@ public sealed class CatalogRestrictedResolver
 
     private CatalogResolutionStatus TryLoadMapped(
         string mappedUri,
+        bool forceLogicalUri,
         out ReadOnlyMemory<byte> bytes,
         out string? resolvedUri)
     {
@@ -362,23 +391,9 @@ public sealed class CatalogRestrictedResolver
         }
 
         bytes = XmlCatalogPathGuard.ReadBoundedFile(verifiedPath, _options.MaxCatalogBytes, _options);
-        if (_options.PrivacySafeDiagnostics)
+        if (forceLogicalUri || _options.PrivacySafeDiagnostics)
         {
-            StringComparison cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (mappedUri.StartsWith(_canonicalRootWithSep!, cmp))
-            {
-                string relative = mappedUri[_canonicalRootWithSep!.Length..];
-                resolvedUri = Path.DirectorySeparatorChar == '/' ? relative : relative.Replace('\\', '/');
-            }
-            else if (Path.IsPathRooted(mappedUri) || mappedUri.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
-            {
-                string relative = verifiedPath[_canonicalRootWithSep!.Length..];
-                resolvedUri = Path.DirectorySeparatorChar == '/' ? relative : relative.Replace('\\', '/');
-            }
-            else
-            {
-                resolvedUri = mappedUri;
-            }
+            resolvedUri = FormatLogicalUri(verifiedPath);
         }
         else
         {
@@ -386,6 +401,12 @@ public sealed class CatalogRestrictedResolver
         }
 
         return CatalogResolutionStatus.Resolved;
+    }
+
+    private string FormatLogicalUri(string verifiedPath)
+    {
+        string relative = verifiedPath[_canonicalRootWithSep!.Length..];
+        return Path.DirectorySeparatorChar == '/' ? relative : relative.Replace('\\', '/');
     }
 
     private XmlCatalog? LoadUnlinkedCatalog(

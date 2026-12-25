@@ -2,6 +2,8 @@ using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Unicode;
+using CoreXml.Internal;
 
 namespace CoreXml.Xbrl;
 
@@ -188,7 +190,17 @@ public static class XbrlInstanceReader
     public static XbrlInstance Parse(string xml, XbrlLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Parse(Encoding.UTF8.GetBytes(xml), limits);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", $"Failed to parse XBRL instance: {ex.Message}", ex);
+        }
+
+        return Parse(utf8, limits);
     }
 
     /// <summary>Parses an XBRL 2.1 instance from a stream without closing or disposing it.</summary>
@@ -196,7 +208,7 @@ public static class XbrlInstanceReader
     {
         ArgumentNullException.ThrowIfNull(utf8Stream);
         XbrlLimits effectiveLimits = limits is null ? XbrlLimits.Default.CloneValidated() : limits.CloneValidated();
-        using var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: false, maxBytes: effectiveLimits.MaxDocumentBytes);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: true, maxBytes: effectiveLimits.MaxDocumentBytes);
         if (!pooled.TryReadFrom(utf8Stream))
         {
             throw new XbrlException(
@@ -282,9 +294,10 @@ public static class XbrlInstanceReader
             return XbrlNamespaces.Xml;
 
         int maxBytes = Encoding.UTF8.GetMaxByteCount(prefix.Length);
-        Span<byte> buf = maxBytes <= 128 ? stackalloc byte[maxBytes] : new byte[maxBytes];
-        int written = Encoding.UTF8.GetBytes(prefix, buf);
-        if (nsScope.TryLookupNamespace(buf[..written], isAttribute, out ReadOnlySpan<byte> uriBytes))
+        StackBuffer128<byte> bufStorage = default;
+        Span<byte> buf = maxBytes <= 128 ? bufStorage.AsSpan(maxBytes) : new byte[maxBytes];
+        if (Utf8.FromUtf16(prefix.AsSpan(), buf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
+            nsScope.TryLookupNamespace(buf[..written], isAttribute, out ReadOnlySpan<byte> uriBytes))
             return uriBytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriBytes);
 
         throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}'.");
@@ -548,13 +561,23 @@ public static class XbrlInstanceReader
             throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_MIXED_PERIOD", "xbrli:period cannot combine forever, instant, and startDate/endDate.");
 
         if (forever)
+        {
             period = new XbrlPeriod(XbrlPeriodKind.Forever);
+        }
         else if (instant is not null)
+        {
             period = new XbrlPeriod(XbrlPeriodKind.Instant, Instant: instant);
+            XbrlGuards.ValidatePeriod(period, XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD");
+        }
         else if (start is not null && end is not null)
+        {
             period = new XbrlPeriod(XbrlPeriodKind.Duration, StartDate: start, EndDate: end);
+            XbrlGuards.ValidatePeriod(period, XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD");
+        }
         else
+        {
             throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD", "xbrli:period must contain instant, startDate+endDate, or forever.");
+        }
 
         nsScope.PopScope();
         return hasToken && reader.Read();

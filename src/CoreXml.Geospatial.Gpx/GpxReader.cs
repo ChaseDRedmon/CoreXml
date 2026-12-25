@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using CoreXml.Internal;
 using CoreXml.Nodes;
 using System.Text;
 
@@ -67,6 +68,7 @@ public readonly struct GpxItem
 public sealed class GpxReader : IDisposable
 {
     private const int InitialBufferSize = 65536;
+    private const int MaxSingleTokenBytes = 16 * 1024 * 1024;
 
     private readonly Utf8XmlStreamBuffer _streamBuffer;
     private readonly GpxOptions _options;
@@ -113,7 +115,12 @@ public sealed class GpxReader : IDisposable
         _options.Validate();
         _readerOptions = CreateReaderOptions(_options);
         _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
-        _streamBuffer = new Utf8XmlStreamBuffer(utf8Xml, InitialBufferSize, maxBufferBytes: 16 * 1024 * 1024, leaveOpen);
+        int maxBufferBytes = _options.MaxDocumentBytes < MaxSingleTokenBytes
+            ? (int)(_options.MaxDocumentBytes + 1)
+            : MaxSingleTokenBytes;
+        int initialBufferSize = Math.Min(InitialBufferSize, maxBufferBytes);
+        var boundedStream = new BoundedGpxReadStream(utf8Xml, _options.MaxDocumentBytes, leaveOpen);
+        _streamBuffer = new Utf8XmlStreamBuffer(boundedStream, initialBufferSize, maxBufferBytes: maxBufferBytes, leaveOpen: false);
         _state = new Utf8XmlReaderState(_readerOptions);
     }
 
@@ -122,6 +129,12 @@ public sealed class GpxReader : IDisposable
     {
         _options = options ?? GpxOptions.Default;
         _options.Validate();
+        if (utf8Xml.Length > _options.MaxDocumentBytes)
+        {
+            throw new GpxException(
+                GpxFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"GPX document exceeded MaxDocumentBytes ({_options.MaxDocumentBytes})."));
+        }
         _readerOptions = CreateReaderOptions(_options);
         _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
         _streamBuffer = new Utf8XmlStreamBuffer(utf8Xml);
@@ -154,8 +167,16 @@ public sealed class GpxReader : IDisposable
     /// <summary>Reads a complete GPX 1.1 document from UTF-8 bytes.</summary>
     public static GpxDocument Read(ReadOnlySpan<byte> utf8Xml, GpxOptions? options = null)
     {
+        GpxOptions effective = options ?? GpxOptions.Default;
+        effective.Validate();
+        if (utf8Xml.Length > effective.MaxDocumentBytes)
+        {
+            throw new GpxException(
+                GpxFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"GPX document exceeded MaxDocumentBytes ({effective.MaxDocumentBytes})."));
+        }
         byte[] copy = utf8Xml.ToArray();
-        using var reader = new GpxReader(copy.AsMemory(), options);
+        using var reader = new GpxReader(copy.AsMemory(), effective);
         return reader.ReadDocument();
     }
 
@@ -170,8 +191,36 @@ public sealed class GpxReader : IDisposable
     public static GpxDocument Read(string xml, GpxOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-        using var reader = new GpxReader(utf8.AsMemory(), options);
+        GpxOptions effective = options ?? GpxOptions.Default;
+        effective.Validate();
+        if (xml.Length > effective.MaxDocumentBytes)
+        {
+            throw new GpxException(
+                GpxFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"GPX document exceeded MaxDocumentBytes ({effective.MaxDocumentBytes})."));
+        }
+        Encoding strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
+        int byteCount;
+        try
+        {
+            byteCount = strictUtf8.GetByteCount(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new GpxException(GpxFailureKind.InvalidXml, ex.Message, ex);
+        }
+
+        if (byteCount > effective.MaxDocumentBytes)
+        {
+            throw new GpxException(
+                GpxFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"GPX document exceeded MaxDocumentBytes ({effective.MaxDocumentBytes})."));
+        }
+
+        byte[] utf8 = new byte[byteCount];
+        strictUtf8.GetBytes(xml, utf8);
+
+        using var reader = new GpxReader(utf8.AsMemory(), effective);
         return reader.ReadDocument();
     }
 
@@ -793,6 +842,8 @@ public sealed class GpxReader : IDisposable
     private string ReadElementText()
     {
         int targetDepth = _currentDepth - 1;
+        long maxTextChars = Math.Min(_options.MaxDocumentBytes, MaxSingleTokenBytes);
+        long totalChars = 0;
         StringBuilder? sb = null;
         string? first = null;
         while (ReadToken())
@@ -805,6 +856,13 @@ public sealed class GpxReader : IDisposable
             if (_tokenType is XmlTokenType.Text or XmlTokenType.CData)
             {
                 string chunk = GetString();
+                totalChars += chunk.Length;
+                if (totalChars > maxTextChars)
+                {
+                    throw new GpxException(
+                        GpxFailureKind.LimitExceeded,
+                        string.Create(CultureInfo.InvariantCulture, $"GPX element text exceeded maximum permitted length ({maxTextChars} characters)."));
+                }
                 if (first is null)
                 {
                     first = chunk;
@@ -954,7 +1012,8 @@ public sealed class GpxReader : IDisposable
         byte[]? rented = null;
         try
         {
-            Span<byte> dest = raw.Length <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
+            StackBuffer256<byte> destStorage = default;
+            Span<byte> dest = raw.Length <= 256 ? destStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
             while (true)
             {
                 try
@@ -968,7 +1027,7 @@ public sealed class GpxReader : IDisposable
                 }
                 byte[] grown = ArrayPool<byte>.Shared.Rent(checked(dest.Length * 2));
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 rented = grown;
                 dest = grown;
             }
@@ -976,7 +1035,7 @@ public sealed class GpxReader : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1014,9 +1073,10 @@ public sealed class GpxReader : IDisposable
 
     private static DateTimeOffset ParseTimestamp(string text)
     {
-        ReadOnlySpan<char> trimmed = text.AsSpan().Trim(" \t\r\n");
-        if (!XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto))
+        if (!XmlScalar.TryParseXsdDateTime(text.AsSpan(), out DateTimeOffset dto))
+        {
             throw new GpxException(GpxFailureKind.InvalidValue, $"Invalid ISO-8601 timestamp '{text}'.");
+        }
 
         return dto.ToUniversalTime();
     }
@@ -1024,4 +1084,133 @@ public sealed class GpxReader : IDisposable
     private static bool IsNamespaceDeclaration(string prefix, string localName) =>
         (string.IsNullOrEmpty(prefix) && string.Equals(localName, "xmlns", StringComparison.Ordinal))
         || string.Equals(prefix, "xmlns", StringComparison.Ordinal);
+
+    private sealed class BoundedGpxReadStream(Stream inner, long maxBytes, bool leaveOpen) : Stream
+    {
+        private long _bytesRead;
+        private bool _limitExceeded;
+        private bool _disposed;
+
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override int ReadByte()
+        {
+            if (_limitExceeded)
+                ThrowLimitExceeded();
+            int b = inner.ReadByte();
+            if (b >= 0)
+                ChargeRead(1);
+            return b;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            if (_limitExceeded)
+                ThrowLimitExceeded();
+            if (count == 0)
+                return 0;
+
+            int maxToRead = ComputeMaxToRead(count);
+            int read = inner.Read(buffer, offset, maxToRead);
+            ChargeRead(read);
+            return read;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (_limitExceeded)
+                ThrowLimitExceeded();
+            if (buffer.IsEmpty)
+                return 0;
+
+            int maxToRead = ComputeMaxToRead(buffer.Length);
+            int read = inner.Read(buffer[..maxToRead]);
+            ChargeRead(read);
+            return read;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_limitExceeded)
+                ThrowLimitExceeded();
+            if (buffer.IsEmpty)
+                return 0;
+
+            int maxToRead = ComputeMaxToRead(buffer.Length);
+            int read = await inner.ReadAsync(buffer[..maxToRead], cancellationToken).ConfigureAwait(false);
+            ChargeRead(read);
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    inner.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                if (!leaveOpen)
+                    await inner.DisposeAsync().ConfigureAwait(false);
+            }
+            await base.DisposeAsync().ConfigureAwait(false);
+        }
+
+        private int ComputeMaxToRead(int count)
+        {
+            long remaining = maxBytes - _bytesRead;
+            return remaining >= count
+                ? count
+                : (int)Math.Min(count, remaining + 1);
+        }
+
+        private void ChargeRead(int read)
+        {
+            if (read <= 0)
+                return;
+
+            long remaining = maxBytes - _bytesRead;
+            if (read > remaining)
+            {
+                _limitExceeded = true;
+                ThrowLimitExceeded();
+            }
+
+            _bytesRead += read;
+        }
+
+        private void ThrowLimitExceeded() =>
+            throw new GpxException(
+                GpxFailureKind.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"GPX document exceeded MaxDocumentBytes ({maxBytes})."));
+    }
 }

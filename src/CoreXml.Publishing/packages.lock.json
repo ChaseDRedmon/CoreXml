@@ -8,6 +8,12 @@
         "resolved": "3.0.346",
         "contentHash": "v2BdV5Q+uzjsBdtq6OP//4XvZvy4Wts7x1t4lPRbLUf/s9PKfm/ixjlWBSbu0oDA/cTJKNsDgNiKhYcpxTXzpg=="
       },
+      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+        "type": "Direct",
+        "requested": "[5.6.0, )",
+        "resolved": "5.6.0",
+        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
+      },
       "Microsoft.CodeAnalysis.PublicApiAnalyzers": {
         "type": "Direct",
         "requested": "[5.6.0, )",
@@ -26,58 +32,58 @@
       "corexml.catalogs": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )"
         }
       },
       "corexml.dtdinfoset": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )"
         }
       },
       "corexml.linking": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.relaxng": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.schematron": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.xpath2": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       }
     },
@@ -87,6 +93,12 @@
         "requested": "[3.0.346, )",
         "resolved": "3.0.346",
         "contentHash": "v2BdV5Q+uzjsBdtq6OP//4XvZvy4Wts7x1t4lPRbLUf/s9PKfm/ixjlWBSbu0oDA/cTJKNsDgNiKhYcpxTXzpg=="
+      },
+      "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
+        "type": "Direct",
+        "requested": "[5.6.0, )",
+        "resolved": "5.6.0",
+        "contentHash": "Kcobt3pnOdO0A+6CKiMHZdTEluJpsfxiV20axtZdmfBQnDmiWTKPJADlgAfdTuKNAnVarrkJa0UEGwuOo91muw=="
       },
       "Microsoft.CodeAnalysis.PublicApiAnalyzers": {
         "type": "Direct",
@@ -106,58 +118,58 @@
       "corexml.catalogs": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )"
         }
       },
       "corexml.dtdinfoset": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )"
         }
       },
       "corexml.linking": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.relaxng": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Catalogs": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Catalogs": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )"
         }
       },
       "corexml.schema": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.schematron": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       },
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "corexml.xpath2": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )",
-          "CoreXml.Schema": "[0.1.0, )",
-          "CoreXml.Schematron": "[0.1.0, )",
-          "CoreXml.XPath": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )",
+          "CoreXml.Schema": "[0.2.0, )",
+          "CoreXml.Schematron": "[0.2.0, )",
+          "CoreXml.XPath": "[0.2.0, )"
         }
       }
     }

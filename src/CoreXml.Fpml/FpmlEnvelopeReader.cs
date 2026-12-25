@@ -1,6 +1,9 @@
+using System.Buffers;
 using System.Globalization;
-using CoreXml.Schema;
 using System.Text;
+using System.Text.Unicode;
+using CoreXml.Internal;
+using CoreXml.Schema;
 
 namespace CoreXml.Fpml;
 
@@ -156,7 +159,17 @@ public static class FpmlEnvelopeReader
     public static FpmlMessage Parse(string xml, FpmlLimits? limits = null, XmlCompiledSchema? compiledSchema = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Parse(Encoding.UTF8.GetBytes(xml), limits, compiledSchema);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new FpmlException(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_INVALID_XML", $"Failed to parse FpML document: {ex.Message}", ex);
+        }
+
+        return Parse(utf8, limits, compiledSchema);
     }
 
     /// <summary>Parses an FpML 5.13/5.14 message envelope from a stream without closing or disposing it.</summary>
@@ -164,7 +177,7 @@ public static class FpmlEnvelopeReader
     {
         ArgumentNullException.ThrowIfNull(utf8Stream);
         FpmlLimits effectiveLimits = limits is null ? FpmlLimits.Default.CloneValidated() : limits.CloneValidated();
-        using var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: false, maxBytes: effectiveLimits.MaxDocumentBytes);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity: 16384, zeroBuffersOnDispose: true, maxBytes: effectiveLimits.MaxDocumentBytes);
         if (!pooled.TryReadFrom(utf8Stream))
             throw new FpmlException(FpmlFailureKind.LimitExceeded, "CXML_FPML_DOC_TOO_LARGE", "Stream exceeded MaxDocumentBytes.");
         return Parse(pooled.WrittenSpan, effectiveLimits, compiledSchema);
@@ -802,9 +815,10 @@ public static class FpmlEnvelopeReader
             return FpmlNamespaces.Xml;
 
         int maxBytes = Encoding.UTF8.GetMaxByteCount(prefix.Length);
-        Span<byte> buf = maxBytes <= 128 ? stackalloc byte[maxBytes] : new byte[maxBytes];
-        int written = Encoding.UTF8.GetBytes(prefix, buf);
-        if (nsScope.TryLookupNamespace(buf[..written], isAttribute, out ReadOnlySpan<byte> uriBytes))
+        StackBuffer128<byte> bufStorage = default;
+        Span<byte> buf = maxBytes <= 128 ? bufStorage.AsSpan(maxBytes) : new byte[maxBytes];
+        if (Utf8.FromUtf16(prefix.AsSpan(), buf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
+            nsScope.TryLookupNamespace(buf[..written], isAttribute, out ReadOnlySpan<byte> uriBytes))
             return uriBytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriBytes);
         throw new FpmlException(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}'.");
     }

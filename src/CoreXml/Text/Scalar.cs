@@ -190,6 +190,530 @@ internal static class Scalar
         return false;
     }
 
+    internal static bool TryIsFastPathEligibleEnum(Type enumType)
+    {
+        if (!enumType.IsEnum) return false;
+        try
+        {
+            return ContractFor(enumType).IsSimpleSafeFastPath;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool TryIsExtendedFastPathEnum(Type enumType)
+    {
+        if (!enumType.IsEnum) return false;
+        try
+        {
+            return ContractFor(enumType).OversizedMessage is null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static int GetMaxEnumFormattedUtf8Bytes(Type enumType)
+    {
+        EnumContract contract = ContractFor(enumType);
+        long maxBytes = 0;
+        for (int i = 0; i < contract.Names.Length; i++)
+        {
+            long memberBound = contract.SafeAsciiUtf8Names[i] is { } s ? s.Length : (long)contract.Names[i].Length * 6;
+            if (contract.IsFlags)
+                maxBytes += memberBound + 1;
+            else if (memberBound > maxBytes)
+                maxBytes = memberBound;
+        }
+        return (int)Math.Min(maxBytes, int.MaxValue / 2);
+    }
+
+    internal static void WriteAllEnumUtf8<T>(ref Internal.FastUtf8Buffer sb, T value, bool isAttribute = false) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = ToEnumInt64(value, FastEnumCache<T>.UnderlyingCode);
+        WriteAllEnumBitsUtf8(ref sb, contract, bits, value, isAttribute);
+    }
+
+    internal static string FormatUnboxedEnumForWriter<T>(T value, out ReadOnlySpan<byte> safeAsciiUtf8) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = ToEnumInt64(value, FastEnumCache<T>.UnderlyingCode);
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        string[] names = contract.Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits)
+            {
+                safeAsciiUtf8 = safeAscii[i] is { } utf8 ? utf8 : default;
+                return names[i];
+            }
+        }
+
+        safeAsciiUtf8 = default;
+        if (!contract.IsFlags)
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+
+        long covered = 0;
+        for (int i = 0; i < values.Length; i++)
+        {
+            long bit = values[i];
+            if (bit != 0 && (bits & bit) == bit)
+                covered |= bit;
+        }
+        if (covered != bits)
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+        if (bits == 0)
+            return string.Empty;
+
+        var builder = new StringBuilder();
+        for (int i = 0; i < values.Length; i++)
+        {
+            long bit = values[i];
+            if (bit != 0 && (bits & bit) == bit)
+            {
+                if (builder.Length > 0) builder.Append(' ');
+                builder.Append(names[i]);
+            }
+        }
+        return builder.ToString();
+    }
+
+    internal static void WriteAllEnumBoxedUtf8(ref Internal.FastUtf8Buffer sb, Type enumType, object value, bool isAttribute = false)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        WriteAllEnumBitsUtf8(ref sb, contract, bits, value, isAttribute);
+    }
+
+    private static void WriteAllEnumBitsUtf8<TDisplay>(
+        ref Internal.FastUtf8Buffer sb, EnumContract contract, long bits, TDisplay displayValue, bool isAttribute)
+    {
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        string[] names = contract.Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits)
+            {
+                if (safeAscii[i] is { } utf8)
+                    sb.WriteBytes(utf8);
+                else if (isAttribute)
+                    FastXmlEscape.WriteValidatedAttribute(ref sb, names[i]);
+                else
+                    FastXmlEscape.WriteValidatedText(ref sb, names[i]);
+                return;
+            }
+        }
+
+        if (!contract.IsFlags)
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{displayValue}' is not a valid value for {contract.WriteDisplay}.");
+
+        long covered = 0;
+        for (int i = 0; i < values.Length; i++)
+        {
+            long bit = values[i];
+            if (bit != 0 && (bits & bit) == bit)
+                covered |= bit;
+        }
+        if (covered != bits)
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{displayValue}' is not a valid value for {contract.WriteDisplay}.");
+        if (bits == 0)
+            return;
+
+        bool any = false;
+        for (int i = 0; i < values.Length; i++)
+        {
+            long bit = values[i];
+            if (bit != 0 && (bits & bit) == bit)
+            {
+                if (any) sb.WriteByte((byte)' ');
+                any = true;
+                if (safeAscii[i] is { } utf8)
+                    sb.WriteBytes(utf8);
+                else if (isAttribute)
+                    FastXmlEscape.WriteValidatedAttribute(ref sb, names[i]);
+                else
+                    FastXmlEscape.WriteValidatedText(ref sb, names[i]);
+            }
+        }
+    }
+
+    internal static bool TryParseAllEnumUtf8<T>(ReadOnlySpan<byte> rawUtf8, out T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null)
+        {
+            value = default;
+            return false;
+        }
+        if (!contract.IsFlags)
+        {
+            byte[][] utf8Names = contract.Utf8Names;
+            T[] typedValues = FastEnumCache<T>.TypedValues;
+            for (int i = 0; i < utf8Names.Length; i++)
+            {
+                if (rawUtf8.SequenceEqual(utf8Names[i]))
+                {
+                    value = typedValues[i];
+                    return true;
+                }
+            }
+            value = default;
+            return false;
+        }
+
+        if (!TryParseFlagsBitsUtf8(contract, rawUtf8, out long bits))
+        {
+            value = default;
+            return false;
+        }
+        value = FromEnumInt64<T>(bits, FastEnumCache<T>.UnderlyingCode);
+        return true;
+    }
+
+    internal static bool TryParseAllEnumBoxedUtf8(ReadOnlySpan<byte> rawUtf8, Type enumType, [NotNullWhen(true)] out object? parsed)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null)
+        {
+            parsed = null;
+            return false;
+        }
+        if (!contract.IsFlags)
+        {
+            byte[][] utf8Names = contract.Utf8Names;
+            for (int i = 0; i < utf8Names.Length; i++)
+            {
+                if (rawUtf8.SequenceEqual(utf8Names[i]))
+                {
+                    parsed = contract.BoxedValues[i];
+                    return true;
+                }
+            }
+            parsed = null;
+            return false;
+        }
+
+        if (!TryParseFlagsBitsUtf8(contract, rawUtf8, out long bits))
+        {
+            parsed = null;
+            return false;
+        }
+        parsed = bits == 0 ? contract.ZeroBox : Enum.ToObject(enumType, bits);
+        return true;
+    }
+
+    internal static bool TryParseAllEnumText<T>(string text, out T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null)
+        {
+            value = default;
+            return false;
+        }
+        if (!contract.IsFlags)
+        {
+            string[] names = contract.Names;
+            T[] typedValues = FastEnumCache<T>.TypedValues;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (string.Equals(text, names[i], StringComparison.Ordinal))
+                {
+                    value = typedValues[i];
+                    return true;
+                }
+            }
+            value = default;
+            return false;
+        }
+
+        if (!TryParseFlagsBitsText(contract, text, out long bits))
+        {
+            value = default;
+            return false;
+        }
+        value = FromEnumInt64<T>(bits, FastEnumCache<T>.UnderlyingCode);
+        return true;
+    }
+
+    internal static bool TryParseAllEnumBoxedText(string text, Type enumType, [NotNullWhen(true)] out object? parsed)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null)
+        {
+            parsed = null;
+            return false;
+        }
+        if (!contract.IsFlags)
+        {
+            string[] names = contract.Names;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (string.Equals(text, names[i], StringComparison.Ordinal))
+                {
+                    parsed = contract.BoxedValues[i];
+                    return true;
+                }
+            }
+            parsed = null;
+            return false;
+        }
+
+        if (!TryParseFlagsBitsText(contract, text, out long bits))
+        {
+            parsed = null;
+            return false;
+        }
+        parsed = bits == 0 ? contract.ZeroBox : Enum.ToObject(enumType, bits);
+        return true;
+    }
+
+    private static bool TryParseFlagsBitsUtf8(EnumContract contract, ReadOnlySpan<byte> rawUtf8, out long result)
+    {
+        if (!Ascii.IsValid(rawUtf8))
+        {
+            if (!Utf8XmlPrimitives.TryDecodeXmlUtf8(rawUtf8, out string decoded))
+            {
+                result = 0;
+                return false;
+            }
+            return TryParseFlagsBitsText(contract, decoded, out result);
+        }
+
+        result = 0;
+        ReadOnlySpan<byte> input = Utf8XmlPrimitives.TrimXmlSpace(rawUtf8);
+        byte[][] utf8Names = contract.Utf8Names;
+        long[] values = contract.Values;
+        while (!input.IsEmpty)
+        {
+            int pos = 0;
+            while (pos < input.Length && !Utf8XmlPrimitives.IsXmlSpace(input[pos])) pos++;
+            ReadOnlySpan<byte> token = input[..pos];
+            int match = -1;
+            for (int i = 0; i < utf8Names.Length; i++)
+            {
+                if (token.SequenceEqual(utf8Names[i]))
+                {
+                    match = i;
+                    break;
+                }
+            }
+            if (match < 0)
+                return false;
+            result |= values[match];
+            while (pos < input.Length && Utf8XmlPrimitives.IsXmlSpace(input[pos])) pos++;
+            input = input[pos..];
+        }
+        return true;
+    }
+
+    private static bool TryParseFlagsBitsText(EnumContract contract, string text, out long result)
+    {
+        result = 0;
+        ReadOnlySpan<char> input = text.AsSpan().TrimStart();
+        string[] names = contract.Names;
+        long[] values = contract.Values;
+        while (!input.IsEmpty)
+        {
+            int end = input.IndexOfAnyExceptInRange('!', '~');
+            if (end < 0) end = input.Length;
+            else
+            {
+                while (end < input.Length && !char.IsWhiteSpace(input[end])) end++;
+            }
+            ReadOnlySpan<char> token = input[..end];
+            int match = -1;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (token.SequenceEqual(names[i]))
+                {
+                    match = i;
+                    break;
+                }
+            }
+            if (match < 0)
+                return false;
+            result |= values[match];
+            input = input[end..].TrimStart();
+        }
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static T FromEnumInt64<T>(long bits, TypeCode code) where T : struct => code switch
+    {
+        TypeCode.Int32 => (T)(object)unchecked((int)bits),
+        TypeCode.Byte => (T)(object)unchecked((byte)bits),
+        TypeCode.SByte => (T)(object)unchecked((sbyte)bits),
+        TypeCode.Int16 => (T)(object)unchecked((short)bits),
+        TypeCode.UInt16 => (T)(object)unchecked((ushort)bits),
+        TypeCode.UInt32 => (T)(object)unchecked((uint)bits),
+        TypeCode.Int64 => (T)(object)bits,
+        TypeCode.UInt64 => (T)(object)unchecked((ulong)bits),
+        _ => (T)Enum.ToObject(typeof(T), bits)
+    };
+
+    internal static void WriteFastEnumUtf8<T>(ref Internal.FastUtf8Buffer sb, T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = ToEnumInt64(value, FastEnumCache<T>.UnderlyingCode);
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits && safeAscii[i] is { } utf8)
+            {
+                sb.WriteBytes(utf8);
+                return;
+            }
+        }
+        _ = FormatEnum(typeof(T), value);
+        ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+    }
+
+    internal static bool TryWriteFastEnumAsciiUtf8<T>(T value, Span<byte> destination, out int written) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = ToEnumInt64(value, FastEnumCache<T>.UnderlyingCode);
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits && safeAscii[i] is { } utf8 && utf8.Length <= destination.Length)
+            {
+                utf8.CopyTo(destination);
+                written = utf8.Length;
+                return true;
+            }
+        }
+        written = 0;
+        return false;
+    }
+
+    internal static void WriteFastEnumBoxedUtf8(ref Internal.FastUtf8Buffer sb, Type enumType, object value)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
+        long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        long[] values = contract.Values;
+        byte[]?[] safeAscii = contract.SafeAsciiUtf8Names;
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == bits && safeAscii[i] is { } utf8)
+            {
+                sb.WriteBytes(utf8);
+                return;
+            }
+        }
+        _ = FormatEnum(enumType, value);
+        ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+    }
+
+    internal static bool TryParseFastEnumUtf8<T>(ReadOnlySpan<byte> utf8, out T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null || contract.IsFlags)
+        {
+            value = default;
+            return false;
+        }
+        byte[][] utf8Names = contract.Utf8Names;
+        T[] typedValues = FastEnumCache<T>.TypedValues;
+        for (int i = 0; i < utf8Names.Length; i++)
+        {
+            if (utf8.SequenceEqual(utf8Names[i]))
+            {
+                value = typedValues[i];
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    internal static bool TryParseFastEnumText<T>(string text, out T value) where T : struct
+    {
+        EnumContract contract = FastEnumCache<T>.Contract;
+        if (contract.OversizedMessage is not null || contract.IsFlags)
+        {
+            value = default;
+            return false;
+        }
+        string[] names = contract.Names;
+        T[] typedValues = FastEnumCache<T>.TypedValues;
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (string.Equals(text, names[i], StringComparison.Ordinal))
+            {
+                value = typedValues[i];
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    internal static bool TryParseEnumText(string text, Type enumType, [NotNullWhen(true)] out object? parsed)
+    {
+        EnumContract contract = ContractFor(enumType);
+        if (contract.OversizedMessage is not null || contract.IsFlags)
+        {
+            parsed = null;
+            return false;
+        }
+        string[] names = contract.Names;
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (string.Equals(text, names[i], StringComparison.Ordinal))
+            {
+                parsed = contract.BoxedValues[i];
+                return true;
+            }
+        }
+        parsed = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long ToEnumInt64<T>(T value, TypeCode code) where T : struct => code switch
+    {
+        TypeCode.Int32 => (int)(object)value,
+        TypeCode.Byte => (byte)(object)value,
+        TypeCode.SByte => (sbyte)(object)value,
+        TypeCode.Int16 => (short)(object)value,
+        TypeCode.UInt16 => (ushort)(object)value,
+        TypeCode.UInt32 => (uint)(object)value,
+        TypeCode.Int64 => (long)(object)value,
+        TypeCode.UInt64 => checked((long)(ulong)(object)value),
+        _ => Convert.ToInt64(value, CultureInfo.InvariantCulture)
+    };
+
+    private static class FastEnumCache<T> where T : struct
+    {
+        internal static readonly EnumContract Contract = ContractFor(typeof(T));
+        internal static readonly TypeCode UnderlyingCode = Type.GetTypeCode(typeof(T));
+        internal static readonly T[] TypedValues = BuildTypedValues(Contract);
+
+        private static T[] BuildTypedValues(EnumContract contract)
+        {
+            object[] boxed = contract.BoxedValues;
+            var typed = new T[boxed.Length];
+            for (int i = 0; i < boxed.Length; i++)
+                typed[i] = (T)boxed[i];
+            return typed;
+        }
+    }
+
     internal static bool TryParseEnumUtf8(ReadOnlySpan<byte> utf8, Type enumType, [NotNullWhen(true)] out object? parsed)
     {
         EnumContract contract = ContractFor(enumType);
@@ -324,7 +848,7 @@ internal static class Scalar
             // Ordinary read errors name the bare type name even for nested enums (stock-observed: "for Inner.").
             for (int i = 0; i < names.Length; i++)
                 if (string.Equals(text, names[i], StringComparison.Ordinal)) return contract.BoxedValues[i];
-            ThrowInvalidEnumInput($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+            ThrowInvalidEnumInput($"Instance validation error: XML value is not a valid value for {enumType.Name}.");
         }
 
         // [Flags]: whitespace-separated exact member names, OR-combined; duplicates and padding fine.
@@ -349,7 +873,7 @@ internal static class Scalar
             for (int i = 0; i < names.Length; i++)
                 if (token.SequenceEqual(names[i])) { match = i; break; }
             if (match < 0)
-                ThrowInvalidEnumInput($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
+                ThrowInvalidEnumInput($"Instance validation error: XML value is not a valid value for global::{contract.WriteDisplay}.");
             result |= values[match];
             input = input[end..].TrimStart();
         }
@@ -374,6 +898,7 @@ internal static class Scalar
         public string WriteDisplay { get; }
         public string? OversizedMessage { get; }
         public object ZeroBox { get; }
+        public bool IsSimpleSafeFastPath { get; }
 
         [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070",
             Justification = "Source-generated XmlSerializerContext roots PublicFields for all reachable enum types via DynamicDependency; reflection entrypoints carry RequiresUnreferencedCode.")]
@@ -440,6 +965,19 @@ internal static class Scalar
             WriteDisplay = (enumType.FullName ?? enumType.Name).Replace('+', '.');
             OversizedMessage = oversized;
             ZeroBox = Enum.ToObject(enumType, 0);
+            bool simpleSafe = !isFlags && oversized is null && names.Count > 0;
+            if (simpleSafe)
+            {
+                for (int i = 0; i < safeAsciiUtf8Names.Count; i++)
+                {
+                    if (safeAsciiUtf8Names[i] is not { Length: > 0 and <= 64 })
+                    {
+                        simpleSafe = false;
+                        break;
+                    }
+                }
+            }
+            IsSimpleSafeFastPath = simpleSafe;
         }
 
         private static readonly SearchValues<byte> s_xmlSafeAscii = SearchValues.Create(
@@ -506,7 +1044,8 @@ internal static class Scalar
         if (value is "-INF") return Half.NegativeInfinity;
         if (value is "INF") return Half.PositiveInfinity;
         if (value is "NaN") return Half.NaN;
-        Half result = Half.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
+        if (!Half.TryParse(value, FloatingStyle, NumberFormatInfo.InvariantInfo, out Half result))
+            ThrowHelper.ThrowFormatException("The XML value is not a valid Half.");
         return result == Half.Zero && value.Length > 0 && value[0] == '-' ? Half.NegativeZero : result;
     }
 
@@ -520,8 +1059,9 @@ internal static class Scalar
     {
         if (value is "-INF") return float.NegativeInfinity;
         if (value is "INF") return float.PositiveInfinity;
-        float result = float.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
-        return result == 0 && value[0] == '-' ? -0f : result;
+        if (!float.TryParse(value, FloatingStyle, NumberFormatInfo.InvariantInfo, out float result))
+            ThrowHelper.ThrowFormatException("The XML value is not a valid Single.");
+        return result == 0 && value.Length > 0 && value[0] == '-' ? -0f : result;
     }
 
     internal static double ParseDouble(string text)
@@ -535,26 +1075,167 @@ internal static class Scalar
         if (value is "-INF") return double.NegativeInfinity;
         if (value is "INF") return double.PositiveInfinity;
         // Preserve the historical double-specific whitespace styles after XML trimming.
-        double result = double.Parse(value, FloatingStyle | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-        return result == 0 && value[0] == '-' ? -0d : result;
+        if (!double.TryParse(value, FloatingStyle | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo, out double result))
+            ThrowHelper.ThrowFormatException("The XML value is not a valid Double.");
+        ReadOnlySpan<char> trimmed = value.TrimStart();
+        return result == 0 && !trimmed.IsEmpty && trimmed[0] == '-' ? -0d : result;
     }
 
-    internal static bool ParseBoolean(string text) =>
-        ParseBooleanToken(text.AsSpan().Trim(" \t\r\n"), text);
+    internal static bool ParseBoolean(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return ParseBooleanToken(text.AsSpan().Trim(" \t\r\n"));
+    }
 
-    internal static bool ParseBooleanToken(ReadOnlySpan<char> trimmed, string? original = null)
+    internal static bool ParseBooleanToken(ReadOnlySpan<char> trimmed)
     {
         if (trimmed is "true" or "1") return true;
         if (trimmed is "false" or "0") return false;
-        ThrowHelper.ThrowInvalidBooleanFormat(original ?? trimmed.ToString());
+        ThrowHelper.ThrowInvalidBooleanFormat();
         return false;
     }
 
+    // Preserve the existing fixed-width unsigned lexical contract (no leading sign).
+    private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
     private const NumberStyles DecimalStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint
         | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
 
-    internal static decimal ParseDecimalToken(ReadOnlySpan<char> value) =>
-        decimal.Parse(value, DecimalStyle, NumberFormatInfo.InvariantInfo);
+    internal static byte ParseByte(string text) => ParseUnsignedInteger<byte>(text, "Byte");
+    internal static sbyte ParseSByte(string text) => ParseSignedInteger<sbyte>(text, "SByte");
+    internal static short ParseInt16(string text) => ParseSignedInteger<short>(text, "Int16");
+    internal static ushort ParseUInt16(string text) => ParseUnsignedInteger<ushort>(text, "UInt16");
+    internal static int ParseInt32(string text) => ParseSignedInteger<int>(text, "Int32");
+    internal static int ParseInt32Token(ReadOnlySpan<char> span) => ParseSignedIntegerSpan<int>(span, "Int32");
+    internal static uint ParseUInt32(string text) => ParseUnsignedInteger<uint>(text, "UInt32");
+    internal static long ParseInt64(string text) => ParseSignedInteger<long>(text, "Int64");
+    internal static long ParseInt64Token(ReadOnlySpan<char> span) => ParseSignedIntegerSpan<long>(span, "Int64");
+    internal static ulong ParseUInt64(string text) => ParseUnsignedInteger<ulong>(text, "UInt64");
+    internal static Int128 ParseInt128(string text) => ParseSignedInteger<Int128>(text, "Int128");
+    internal static UInt128 ParseUInt128(string text) => ParseSignedInteger<UInt128>(text, "UInt128");
+    internal static decimal ParseDecimal(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return ParseDecimalToken(text.AsSpan());
+    }
+
+    internal static decimal ParseDecimalToken(ReadOnlySpan<char> value)
+    {
+        if (decimal.TryParse(value, DecimalStyle, NumberFormatInfo.InvariantInfo, out decimal result))
+            return result;
+        if (IsValidDecimalSyntax(value))
+            ThrowHelper.ThrowOverflowException("The XML value was either too large or too small for Decimal.");
+        ThrowHelper.ThrowFormatException("The XML value is not a valid Decimal.");
+        return 0m;
+    }
+
+    internal static Guid ParseGuid(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (Guid.TryParse(text, out Guid result))
+            return result;
+        ThrowHelper.ThrowFormatException("The XML value is not a valid Guid.");
+        return default;
+    }
+
+    internal static DateOnly ParseDateOnly(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (DateOnly.TryParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly result))
+            return result;
+        ThrowHelper.ThrowFormatException("The XML value is not a valid DateOnly.");
+        return default;
+    }
+
+    internal static Uri ParseUri(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (Uri.TryCreate(text, UriKind.RelativeOrAbsolute, out Uri? result))
+            return result;
+        throw new UriFormatException("The XML value is not a valid URI.");
+    }
+
+    internal static Version ParseVersion(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        try
+        {
+            return Version.Parse(text);
+        }
+        catch (FormatException)
+        {
+            ThrowHelper.ThrowFormatException("The XML value is not a valid Version.");
+            return null!;
+        }
+    }
+
+    private static T ParseSignedInteger<T>(string text, string typeName) where T : struct, System.Numerics.INumberBase<T>
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return ParseSignedIntegerSpan<T>(text.AsSpan(), typeName);
+    }
+
+    private static T ParseSignedIntegerSpan<T>(ReadOnlySpan<char> span, string typeName) where T : struct, System.Numerics.INumberBase<T>
+    {
+        if (T.TryParse(span, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out T result))
+            return result;
+        if (IsValidIntegerSyntax(span, allowSign: true))
+            ThrowHelper.ThrowOverflowException($"The XML value was either too large or too small for {typeName}.");
+        ThrowHelper.ThrowFormatException($"The XML value is not a valid {typeName}.");
+        return default;
+    }
+
+    private static T ParseUnsignedInteger<T>(string text, string typeName) where T : struct, System.Numerics.INumberBase<T>
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ReadOnlySpan<char> span = text.AsSpan();
+        if (T.TryParse(span, UnsignedStyle, NumberFormatInfo.InvariantInfo, out T result))
+            return result;
+        if (IsValidIntegerSyntax(span, allowSign: false))
+            ThrowHelper.ThrowOverflowException($"The XML value was either too large or too small for {typeName}.");
+        ThrowHelper.ThrowFormatException($"The XML value is not a valid {typeName}.");
+        return default;
+    }
+
+    private static bool IsValidIntegerSyntax(ReadOnlySpan<char> text, bool allowSign)
+    {
+        ReadOnlySpan<char> trimmed = text.Trim(" \t\n\v\f\r");
+        if (trimmed.IsEmpty)
+            return false;
+        int i = 0;
+        if (allowSign && trimmed[0] is '+' or '-')
+            i = 1;
+        if (i >= trimmed.Length)
+            return false;
+        for (; i < trimmed.Length; i++)
+        {
+            if (!char.IsAsciiDigit(trimmed[i]))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsValidDecimalSyntax(ReadOnlySpan<char> text)
+    {
+        ReadOnlySpan<char> trimmed = text.Trim(" \t\n\v\f\r");
+        if (trimmed.IsEmpty)
+            return false;
+        int i = 0;
+        if (trimmed[0] is '+' or '-')
+            i = 1;
+        bool sawDigit = false;
+        bool sawDot = false;
+        for (; i < trimmed.Length; i++)
+        {
+            char c = trimmed[i];
+            if (char.IsAsciiDigit(c))
+                sawDigit = true;
+            else if (c == '.' && !sawDot)
+                sawDot = true;
+            else
+                return false;
+        }
+        return sawDigit;
+    }
 
     // Only cache successes. Failed conversions still go through Parse after the end tag
     // so a malformed closing tag takes precedence over a format or overflow error.
@@ -576,37 +1257,35 @@ internal static class Scalar
         type = Nullable.GetUnderlyingType(type) ?? type;
         if (type == typeof(string)) return text;
         if (type == typeof(bool)) return ParseBoolean(text);
-        // Preserve the existing fixed-width unsigned lexical contract (no leading sign).
-        const NumberStyles unsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
         // BCL XmlSerializer parity (#253): char is its decimal Unicode code point on the wire, so it shares
         // the fixed-width unsigned lexical contract; range failure stays OverflowException like byte/ushort
         // siblings (the BCL oracle reports the same UInt16 range error).
-        if (type == typeof(char)) return (char)ushort.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(byte)) return byte.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(sbyte)) return sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(short)) return short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(ushort)) return ushort.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(int)) return int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(uint)) return uint.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(long)) return long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(ulong)) return ulong.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(Int128)) return Int128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
-        if (type == typeof(UInt128)) return UInt128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
+        if (type == typeof(char)) return (char)ParseUInt16(text);
+        if (type == typeof(byte)) return ParseByte(text);
+        if (type == typeof(sbyte)) return ParseSByte(text);
+        if (type == typeof(short)) return ParseInt16(text);
+        if (type == typeof(ushort)) return ParseUInt16(text);
+        if (type == typeof(int)) return ParseInt32(text);
+        if (type == typeof(uint)) return ParseUInt32(text);
+        if (type == typeof(long)) return ParseInt64(text);
+        if (type == typeof(ulong)) return ParseUInt64(text);
+        if (type == typeof(Int128)) return ParseInt128(text);
+        if (type == typeof(UInt128)) return ParseUInt128(text);
         if (type == typeof(Half)) return ParseHalf(text);
         if (type == typeof(float)) return ParseSingle(text);
         if (type == typeof(double)) return ParseDouble(text);
-        if (type == typeof(decimal)) return decimal.Parse(text, DecimalStyle, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(decimal)) return ParseDecimal(text);
         if (type == typeof(DateTime)) return ScalarCalendar.ParseDateTime(text);
         if (type == typeof(DateTimeOffset)) return ScalarCalendar.ParseDateTimeOffset(text);
         if (type == typeof(TimeSpan)) return ScalarDuration.Parse(text);
-        if (type == typeof(Guid)) return new Guid(text);
+        if (type == typeof(Guid)) return ParseGuid(text);
         if (type == typeof(XmlHexBinary)) return new XmlHexBinary(Convert.FromHexString(text.AsSpan().Trim(" \t\r\n")));
         if (type == typeof(byte[])) return Convert.FromBase64String(text);
         if (type == typeof(Memory<byte>)) return new Memory<byte>(Convert.FromBase64String(text));
         if (type == typeof(ReadOnlyMemory<byte>)) return new ReadOnlyMemory<byte>(Convert.FromBase64String(text));
-        if (type == typeof(Uri)) return new Uri(text, UriKind.RelativeOrAbsolute);
-        if (type == typeof(Version)) return Version.Parse(text);
-        if (type == typeof(DateOnly)) return DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (type == typeof(Uri)) return ParseUri(text);
+        if (type == typeof(Version)) return ParseVersion(text);
+        if (type == typeof(DateOnly)) return ParseDateOnly(text);
         if (type == typeof(TimeOnly)) return ScalarCalendar.ParseTimeOnly(text);
         if (type == typeof(System.Xml.XmlQualifiedName) || type == typeof(XmlExpandedName))
             return ParseContextFreeQName(text, type);
@@ -624,9 +1303,9 @@ internal static class Scalar
         if (trimmed.IsEmpty)
             return type == typeof(XmlExpandedName) ? EmptyExpandedName : System.Xml.XmlQualifiedName.Empty;
         if (trimmed.Contains(':'))
-            ThrowHelper.ThrowXmlProcessingException($"Undeclared XML namespace prefix in qualified name '{trimmed}'.");
+            ThrowHelper.ThrowXmlProcessingException("Undeclared XML namespace prefix in qualified name.");
         if (!XmlName.IsValidNCName(trimmed, Xml10Edition.Fifth))
-            ThrowHelper.ThrowXmlProcessingException($"'{trimmed}' is not a valid XML qualified name.");
+            ThrowHelper.ThrowXmlProcessingException("The XML value is not a valid XML qualified name.");
         string local = trimmed.Length == text.Length ? text : trimmed.ToString();
         return type == typeof(XmlExpandedName)
             ? new XmlExpandedName(local, string.Empty)
@@ -637,97 +1316,43 @@ internal static class Scalar
     {
         ArgumentNullException.ThrowIfNull(text);
         if (typeof(T) == typeof(string))
-            return Unsafe.As<string, T>(ref text);
+            return (T)(object)text;
         if (typeof(T) == typeof(bool))
-        {
-            bool v = ParseBoolean(text);
-            return Unsafe.As<bool, T>(ref v);
-        }
+            return (T)(object)ParseBoolean(text);
         if (typeof(T) == typeof(int))
-        {
-            int v = int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<int, T>(ref v);
-        }
+            return (T)(object)ParseInt32(text);
         if (typeof(T) == typeof(long))
-        {
-            long v = long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<long, T>(ref v);
-        }
+            return (T)(object)ParseInt64(text);
         if (typeof(T) == typeof(double))
-        {
-            double v = ParseDouble(text);
-            return Unsafe.As<double, T>(ref v);
-        }
+            return (T)(object)ParseDouble(text);
         if (typeof(T) == typeof(decimal))
-        {
-            decimal v = decimal.Parse(text, DecimalStyle, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<decimal, T>(ref v);
-        }
+            return (T)(object)ParseDecimal(text);
         if (typeof(T) == typeof(float))
-        {
-            float v = ParseSingle(text);
-            return Unsafe.As<float, T>(ref v);
-        }
+            return (T)(object)ParseSingle(text);
         if (typeof(T) == typeof(uint))
-        {
-            uint v = uint.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<uint, T>(ref v);
-        }
+            return (T)(object)ParseUInt32(text);
         if (typeof(T) == typeof(ulong))
-        {
-            ulong v = ulong.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<ulong, T>(ref v);
-        }
+            return (T)(object)ParseUInt64(text);
         if (typeof(T) == typeof(short))
-        {
-            short v = short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<short, T>(ref v);
-        }
+            return (T)(object)ParseInt16(text);
         if (typeof(T) == typeof(ushort))
-        {
-            ushort v = ushort.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<ushort, T>(ref v);
-        }
+            return (T)(object)ParseUInt16(text);
         if (typeof(T) == typeof(byte))
-        {
-            byte v = byte.Parse(text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<byte, T>(ref v);
-        }
+            return (T)(object)ParseByte(text);
         if (typeof(T) == typeof(sbyte))
-        {
-            sbyte v = sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
-            return Unsafe.As<sbyte, T>(ref v);
-        }
+            return (T)(object)ParseSByte(text);
         if (typeof(T) == typeof(DateTime))
-        {
-            DateTime v = ScalarCalendar.ParseDateTime(text);
-            return Unsafe.As<DateTime, T>(ref v);
-        }
+            return (T)(object)ScalarCalendar.ParseDateTime(text);
         if (typeof(T) == typeof(DateTimeOffset))
-        {
-            DateTimeOffset v = ScalarCalendar.ParseDateTimeOffset(text);
-            return Unsafe.As<DateTimeOffset, T>(ref v);
-        }
+            return (T)(object)ScalarCalendar.ParseDateTimeOffset(text);
         if (typeof(T) == typeof(TimeSpan))
-        {
-            TimeSpan v = ScalarDuration.Parse(text);
-            return Unsafe.As<TimeSpan, T>(ref v);
-        }
+            return (T)(object)ScalarDuration.Parse(text);
         if (typeof(T) == typeof(Guid))
-        {
-            Guid v = new(text);
-            return Unsafe.As<Guid, T>(ref v);
-        }
+            return (T)(object)ParseGuid(text);
         if (typeof(T) == typeof(DateOnly))
-        {
-            DateOnly v = DateOnly.ParseExact(text.AsSpan().Trim(" \t\r\n"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            return Unsafe.As<DateOnly, T>(ref v);
-        }
+            return (T)(object)ParseDateOnly(text);
         if (typeof(T) == typeof(TimeOnly))
-        {
-            TimeOnly v = ScalarCalendar.ParseTimeOnly(text);
-            return Unsafe.As<TimeOnly, T>(ref v);
-        }
+            return (T)(object)ScalarCalendar.ParseTimeOnly(text);
 
         Type targetType = typeof(T);
         Type? underlying = Nullable.GetUnderlyingType(targetType);

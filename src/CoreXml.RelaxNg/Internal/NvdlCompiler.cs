@@ -77,9 +77,13 @@ internal static class NvdlCompiler
         try
         {
             int maxBytes = (int)Math.Min(options.MaxSchemaBytes, int.MaxValue);
-            doc = XmlDocument.Parse(utf8Nvdl, new XmlDocumentOptions { MaxDocumentBytes = maxBytes });
+            doc = XmlDocument.Parse(utf8Nvdl, new XmlDocumentOptions
+            {
+                MaxDocumentBytes = maxBytes,
+                ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = 256 },
+            });
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
         {
             throw new RelaxNgException(
                 $"Invalid NVDL XML schema: {ex.Message}",
@@ -350,7 +354,18 @@ internal static class NvdlCompiler
             }
             else
             {
-                schemaBytes = Encoding.UTF8.GetBytes(inlineSchema.Value.GetInnerText());
+                try
+                {
+                    schemaBytes = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(inlineSchema.Value.GetInnerText());
+                }
+                catch (EncoderFallbackException ex)
+                {
+                    throw new RelaxNgException(
+                        $"Invalid UTF-16 surrogate in inline NVDL schema: {ex.Message}",
+                        RelaxNgErrorCode.XmlSyntaxError,
+                        options.BaseUri,
+                        innerException: ex);
+                }
             }
         }
         else if (!string.IsNullOrEmpty(schemaHref))
@@ -406,7 +421,7 @@ internal static class NvdlCompiler
             }
             case NvdlValidatorKind.Schematron:
             {
-                var schOpts = CloneSchematronOptions(options.SchematronOptions, options.ResourceResolver, effectiveUri);
+                var schOpts = CloneSchematronOptions(options.SchematronOptions, options.ResourceResolver, effectiveUri, options.MaxSchemaBytes);
                 SchematronSchema sch = SchematronSchema.Compile(schemaBytes.Span, schOpts);
                 return new CompiledNvdlValidator { Kind = kind, Schematron = sch };
             }
@@ -488,7 +503,7 @@ internal static class NvdlCompiler
             if (string.Equals(ns, RelaxNgConstants.SchematronNamespace, StringComparison.Ordinal))
                 return NvdlValidatorKind.Schematron;
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
         {
             // Fall through to RELAX NG XML which will report the syntax error cleanly
         }
@@ -614,7 +629,8 @@ internal static class NvdlCompiler
     private static SchematronCompilationOptions CloneSchematronOptions(
         SchematronCompilationOptions src,
         IRelaxNgResourceResolver? nvdlResolver,
-        string? effectiveUri) => new()
+        string? effectiveUri,
+        long maxSchemaBytes) => new()
         {
             IncludeResolver = src.IncludeResolver ?? (nvdlResolver is null ? null : new SchematronResolverAdapter(nvdlResolver, effectiveUri)),
             MaxIncludeDepth = src.MaxIncludeDepth,
@@ -622,7 +638,9 @@ internal static class NvdlCompiler
             MaxRules = src.MaxRules,
             MaxAssertions = src.MaxAssertions,
             MaxAbstractExpansionDepth = src.MaxAbstractExpansionDepth,
+            MaxTotalSchemaBytes = Math.Min(src.MaxTotalSchemaBytes, maxSchemaBytes),
             XPathOptions = src.XPathOptions,
+            QueryBinding = src.QueryBinding,
         };
 
     private static bool IsNvdl(XmlElementView el) =>

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using CoreXml.Dom;
+using CoreXml.Internal;
 using System.Text;
 
 namespace CoreXml.Linking;
@@ -548,8 +549,10 @@ public sealed class XLinkGraph
 
         byte[]? rentedUriScratch = null;
         byte[]? rentedTextScratch = null;
-        Span<byte> uriStack = stackalloc byte[512];
-        Span<byte> textStack = stackalloc byte[256];
+        StackBuffer512<byte> uriStackStorage = default;
+        Span<byte> uriStack = uriStackStorage.AsSpan();
+        StackBuffer256<byte> textStackStorage = default;
+        Span<byte> textStack = textStackStorage.AsSpan();
 
         using var nsResolver = new Utf8XmlNamespaceResolver();
         using var startTag = new Utf8XmlStartTag();
@@ -849,8 +852,8 @@ public sealed class XLinkGraph
                     textCaptures[i].Dispose();
             }
             ArrayPool<ElementFrame>.Shared.Return(frames, clearArray: true);
-            if (rentedUriScratch is not null) ArrayPool<byte>.Shared.Return(rentedUriScratch);
-            if (rentedTextScratch is not null) ArrayPool<byte>.Shared.Return(rentedTextScratch);
+            if (rentedUriScratch is not null) ArrayPool<byte>.Shared.Return(rentedUriScratch, clearArray: true);
+            if (rentedTextScratch is not null) ArrayPool<byte>.Shared.Return(rentedTextScratch, clearArray: true);
         }
 
         return FinalizeGraph(simpleLinks, extendedLinks, allArcs, arcOwners, outgoingByFrom, scannedNodes);
@@ -1188,7 +1191,7 @@ public sealed class XLinkGraph
         int next = buffer is null ? required : Math.Max(buffer.Length * 2, required);
         byte[] grown = ArrayPool<byte>.Shared.Rent(next);
         if (buffer is not null)
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         buffer = grown;
         return grown;
     }

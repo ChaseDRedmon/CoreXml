@@ -94,8 +94,8 @@ public sealed class RequiredAttributeWriterTests
     {
         var model = new Envelope { Entries = [new() { Url = "a<&\"" }, new() { Url = "b", Active = true, Count = 3 }] };
         var options = new XmlSerializerOptions { DefaultIgnoreCondition = condition, DefaultBufferSize = 32 };
-        // Discriminator mode selects the general writer on this non-polymorphic contract.
-        var general = new XmlSerializerOptions(options) { UseXsiTypeDiscriminator = true };
+        // Cycle-ignoring mode selects the general writer on this non-polymorphic contract.
+        var general = new XmlSerializerOptions(options) { IgnoreReferenceCycles = true };
         byte[] expected = XmlSerializer.SerializeToUtf8Bytes(model, general);
         Assert.False(ReflectionFastWrite.TryGetStreamingPlan(model, typeof(Envelope), general, null, out _));
         Assert.Equal(expected, XmlSerializer.SerializeToUtf8Bytes(model, options));
@@ -177,12 +177,21 @@ public sealed class RequiredAttributeWriterTests
     }
 
     [Fact]
-    public void Required_elements_and_qualified_attributes_keep_the_general_path()
+    public void Required_elements_override_when_writing_null_and_qualified_attributes_keep_the_general_path()
     {
-        var options = new XmlSerializerOptions();
-        Assert.False(ReflectionFastWrite.TryGetStreamingPlan(new RequiredElement(), typeof(RequiredElement), options, null, out _));
-        Assert.False(ReflectionFastWrite.TryGetStreamingPlan(new Qualified(), typeof(Qualified), options, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(new Qualified(), options));
+        var defaultOptions = new XmlSerializerOptions();
+        var whenNullOptions = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
+        var generalWhenNull = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull, IgnoreReferenceCycles = true };
+        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(new RequiredElement(), typeof(RequiredElement), defaultOptions, null, out _));
+        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(new RequiredElement(), typeof(RequiredElement), whenNullOptions, null, out _));
+        for (int i = 0; i < 4; i++)
+        {
+            Assert.Equal(
+                XmlSerializer.SerializeToUtf8Bytes(new RequiredElement(), generalWhenNull),
+                XmlSerializer.SerializeToUtf8Bytes(new RequiredElement(), whenNullOptions));
+        }
+        Assert.False(ReflectionFastWrite.TryGetStreamingPlan(new Qualified(), typeof(Qualified), defaultOptions, null, out _));
+        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(new Qualified(), defaultOptions));
     }
 
     public sealed class CancelFromAttribute
@@ -245,7 +254,7 @@ public sealed class RequiredAttributeWriterTests
 
         static async Task CheckAsync<T>(T value)
         {
-            var general = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
+            var general = new XmlSerializerOptions { IgnoreReferenceCycles = true };
             byte[] expected = XmlSerializer.SerializeToUtf8Bytes(value, general);
             Assert.Contains("A &amp; B", Encoding.UTF8.GetString(expected), StringComparison.Ordinal);
             using var stream = new MemoryStream();
@@ -278,7 +287,7 @@ public sealed class RequiredAttributeWriterTests
         var item = new NamedItem { Url = "urn:sample", DisplayName = "clinic" };
         var value = new Container { Child = item };
         var options = new XmlSerializerOptions { PropertyNamingPolicy = XmlNamingPolicy.CamelCase };
-        var general = new XmlSerializerOptions(options) { UseXsiTypeDiscriminator = true };
+        var general = new XmlSerializerOptions(options) { IgnoreReferenceCycles = true };
         if (warm) _ = XmlSerializer.Serialize(item, options);
         byte[] expected = XmlSerializer.SerializeToUtf8Bytes(value, general);
         Assert.Contains("<displayName>clinic</displayName>", Encoding.UTF8.GetString(expected), StringComparison.Ordinal);

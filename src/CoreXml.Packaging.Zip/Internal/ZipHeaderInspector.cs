@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -19,7 +20,6 @@ internal static class ZipHeaderInspector
 
     private const ushort FlagEncrypted = 0x0001;
     private const ushort FlagDataDescriptor = 0x0008;
-    private const ushort FlagUtf8 = 0x0800;
     private const uint UnixFileTypeMask = 0xF000u;
     private const uint UnixSymlinkMode = 0xA000u;
     private const byte HostUnix = 3;
@@ -39,7 +39,8 @@ internal static class ZipHeaderInspector
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Stream is too short to be a valid ZIP archive.");
 
         long eocdOffset = FindEndOfCentralDirectory(stream, length);
-        Span<byte> eocd = stackalloc byte[EocdMinSize];
+        StackBuffer32<byte> eocdStorage = default;
+        Span<byte> eocd = eocdStorage.AsSpan(EocdMinSize);
         ReadExact(stream, eocdOffset, eocd);
 
         ushort diskNumber = BinaryPrimitives.ReadUInt16LittleEndian(eocd.Slice(4, 2));
@@ -76,212 +77,285 @@ internal static class ZipHeaderInspector
         var exactSeen = new HashSet<string>(StringComparer.Ordinal);
         var caseSeen = new HashSet<string>(StringComparer.Ordinal);
 
-        Span<byte> cdHeader = stackalloc byte[46];
-        Span<byte> localHeader = stackalloc byte[30];
+        StackBuffer64<byte> cdHeaderStorage = default;
+        Span<byte> cdHeader = cdHeaderStorage.AsSpan(46);
+        StackBuffer32<byte> localHeaderStorage = default;
+        Span<byte> localHeader = localHeaderStorage.AsSpan(30);
         long pos = cdOffset;
         long cdEnd = cdOffset + cdSize;
         int cdIndex = 0;
 
-        while (pos < cdEnd && cdIndex < totalEntries)
+        (long Start, long End)[]? rentedSpans = null;
+        int spanCount = 0;
+        long prevEnd = 0;
+        bool spansSortedAndDisjoint = true;
+
+        try
         {
-            if (pos + 46 > cdEnd)
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Truncated central directory header.");
-
-            ReadExact(stream, pos, cdHeader);
-            uint sig = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader);
-            if (sig != CentralDirectoryHeaderSignature)
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Invalid central directory header signature.");
-
-            ushort versionMadeBy = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(4, 2));
-            ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(8, 2));
-            ushort method = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(10, 2));
-            uint crc32 = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(16, 4));
-            uint compSize32 = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(20, 4));
-            uint uncompSize32 = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(24, 4));
-            ushort nameLen = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(28, 2));
-            ushort extraLen = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(30, 2));
-            ushort commentLen = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(32, 2));
-            uint externalAttrs = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(38, 4));
-            uint localOffset32 = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(42, 4));
-
-            long nextPos = pos + 46 + nameLen + extraLen + commentLen;
-            if (nextPos > cdEnd)
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Central directory entry extends beyond central directory bounds.");
-
-            if ((flags & FlagEncrypted) != 0)
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.UnsupportedFeature, "Encrypted ZIP entries are not supported.");
-
-            byte[] nameBytes = ArrayPool<byte>.Shared.Rent(nameLen);
-            string rawName;
-            try
+            while (pos < cdEnd && cdIndex < totalEntries)
             {
-                ReadExact(stream, pos + 46, nameBytes.AsSpan(0, nameLen));
-                Encoding enc = (flags & FlagUtf8) != 0 ? StrictUtf8 : Encoding.UTF8;
+                if (pos + 46 > cdEnd)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Truncated central directory header.");
+
+                ReadExact(stream, pos, cdHeader);
+                uint sig = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader);
+                if (sig != CentralDirectoryHeaderSignature)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Invalid central directory header signature.");
+
+                ushort versionMadeBy = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(4, 2));
+                ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(8, 2));
+                ushort method = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(10, 2));
+                uint crc32 = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(16, 4));
+                uint compSize32 = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(20, 4));
+                uint uncompSize32 = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(24, 4));
+                ushort nameLen = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(28, 2));
+                ushort extraLen = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(30, 2));
+                ushort commentLen = BinaryPrimitives.ReadUInt16LittleEndian(cdHeader.Slice(32, 2));
+                uint externalAttrs = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(38, 4));
+                uint localOffset32 = BinaryPrimitives.ReadUInt32LittleEndian(cdHeader.Slice(42, 4));
+
+                long nextPos = pos + 46 + nameLen + extraLen + commentLen;
+                if (nextPos > cdEnd)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Central directory entry extends beyond central directory bounds.");
+
+                if ((flags & FlagEncrypted) != 0)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.UnsupportedFeature, "Encrypted ZIP entries are not supported.");
+
+                byte[] nameBytes = ArrayPool<byte>.Shared.Rent(nameLen);
+                string rawName;
                 try
                 {
-                    rawName = enc.GetString(nameBytes.AsSpan(0, nameLen));
+                    ReadExact(stream, pos + 46, nameBytes.AsSpan(0, nameLen));
+                    try
+                    {
+                        rawName = StrictUtf8.GetString(nameBytes.AsSpan(0, nameLen));
+                    }
+                    catch (DecoderFallbackException ex)
+                    {
+                        throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry name contains invalid UTF-8 bytes.", innerException: ex);
+                    }
                 }
-                catch (DecoderFallbackException ex)
+                finally
                 {
-                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry name contains invalid UTF-8 bytes.", innerException: ex);
+                    ArrayPool<byte>.Shared.Return(nameBytes, clearArray: true);
                 }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(nameBytes);
-            }
 
-            long compSize = compSize32;
-            long uncompSize = uncompSize32;
-            long localOffset = localOffset32;
+                long compSize = compSize32;
+                long uncompSize = uncompSize32;
+                long localOffset = localOffset32;
 
-            if (extraLen > 0 && (compSize32 == 0xFFFFFFFFu || uncompSize32 == 0xFFFFFFFFu || localOffset32 == 0xFFFFFFFFu))
-            {
-                ReadZip64ExtraField(stream, pos + 46 + nameLen, extraLen, ref uncompSize, ref compSize, ref localOffset);
-            }
+                if (extraLen > 0 && (compSize32 == 0xFFFFFFFFu || uncompSize32 == 0xFFFFFFFFu || localOffset32 == 0xFFFFFFFFu))
+                {
+                    ReadZip64ExtraField(stream, pos + 46 + nameLen, extraLen, ref uncompSize, ref compSize, ref localOffset);
+                }
 
-            // Reject Unix symlink mode bits (0xA000 in upper 16 bits of external attributes).
-            byte hostSystem = (byte)(versionMadeBy >> 8);
-            uint unixMode = externalAttrs >> 16;
-            if ((hostSystem == HostUnix || unixMode != 0) && (unixMode & UnixFileTypeMask) == UnixSymlinkMode)
-            {
-                throw new XmlZipPackageException(
-                    XmlZipPackageFailureKind.SymlinkEntry,
-                    $"ZIP entry '{rawName}' declares Unix symbolic link mode bits (0xA000).",
-                    rawName);
-            }
-
-            if (localOffset < 0 || localOffset + 30 > length)
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file header offset out of bounds for '{rawName}'.", rawName);
-
-            ReadExact(stream, localOffset, localHeader);
-            uint localSig = BinaryPrimitives.ReadUInt32LittleEndian(localHeader);
-            if (localSig != LocalFileHeaderSignature)
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Invalid local file header signature for '{rawName}'.", rawName);
-
-            ushort localFlags = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(6, 2));
-            ushort localMethod = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(8, 2));
-            ushort localNameLen = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(26, 2));
-            ushort localExtraLen = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(28, 2));
-
-            if (localMethod != method)
-            {
-                throw new XmlZipPackageException(
-                    XmlZipPackageFailureKind.InvalidArchive,
-                    string.Create(CultureInfo.InvariantCulture, $"Local file header compression method ({localMethod}) does not match central directory method ({method}) for '{rawName}'."),
-                    rawName);
-            }
-
-            long dataOffset = localOffset + 30 + localNameLen + localExtraLen;
-            if (dataOffset > length || compSize < 0 || dataOffset + compSize > length)
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file entry payload out of bounds for '{rawName}'.", rawName);
-
-            if (localNameLen != nameLen)
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file header name length mismatch for '{rawName}'.", rawName);
-
-            // Validate local filename matches central directory filename byte-for-byte.
-            byte[] localNameBytes = ArrayPool<byte>.Shared.Rent(localNameLen);
-            byte[] cdNameCheck = ArrayPool<byte>.Shared.Rent(nameLen);
-            try
-            {
-                ReadExact(stream, localOffset + 30, localNameBytes.AsSpan(0, localNameLen));
-                ReadExact(stream, pos + 46, cdNameCheck.AsSpan(0, nameLen));
-                if (!localNameBytes.AsSpan(0, localNameLen).SequenceEqual(cdNameCheck.AsSpan(0, nameLen)))
-                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file header name does not match central directory for '{rawName}'.", rawName);
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(localNameBytes);
-                ArrayPool<byte>.Shared.Return(cdNameCheck);
-            }
-
-            if (ZipPathValidator.IsDirectoryEntry(rawName))
-            {
-                if (!limits.AllowDirectoryEntries)
+                // Reject Unix symlink mode bits (0xA000 in upper 16 bits of external attributes).
+                byte hostSystem = (byte)(versionMadeBy >> 8);
+                uint unixMode = externalAttrs >> 16;
+                if ((hostSystem == HostUnix || unixMode != 0) && (unixMode & UnixFileTypeMask) == UnixSymlinkMode)
                 {
                     throw new XmlZipPackageException(
-                        XmlZipPackageFailureKind.InvalidArchive,
-                        $"Directory entry '{rawName}' is disallowed by XmlZipPackageLimits.AllowDirectoryEntries.",
+                        XmlZipPackageFailureKind.SymlinkEntry,
+                        $"ZIP entry '{rawName}' declares Unix symbolic link mode bits (0xA000).",
                         rawName);
                 }
 
-                string dirNormalized = ZipPathValidator.ValidateZipEntryPath(rawName, limits, allowDirectoryTrailingSlash: true);
+                if (localOffset < 0 || localOffset > length - 30)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file header offset out of bounds for '{rawName}'.", rawName);
 
-                if (compSize != 0 || uncompSize != 0)
+                ReadExact(stream, localOffset, localHeader);
+                uint localSig = BinaryPrimitives.ReadUInt32LittleEndian(localHeader);
+                if (localSig != LocalFileHeaderSignature)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Invalid local file header signature for '{rawName}'.", rawName);
+
+                ushort localFlags = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(6, 2));
+                ushort localMethod = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(8, 2));
+                ushort localNameLen = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(26, 2));
+                ushort localExtraLen = BinaryPrimitives.ReadUInt16LittleEndian(localHeader.Slice(28, 2));
+
+                if ((localFlags & FlagEncrypted) != 0)
+                {
+                    throw new XmlZipPackageException(
+                        XmlZipPackageFailureKind.UnsupportedFeature,
+                        $"Encrypted local file header is not supported for '{rawName}'.",
+                        rawName);
+                }
+
+                if (localMethod != method)
                 {
                     throw new XmlZipPackageException(
                         XmlZipPackageFailureKind.InvalidArchive,
-                        string.Create(CultureInfo.InvariantCulture, $"Directory entry '{rawName}' must have zero compressed and uncompressed sizes (compressed={compSize}, uncompressed={uncompSize})."),
-                        dirNormalized);
+                        string.Create(CultureInfo.InvariantCulture, $"Local file header compression method ({localMethod}) does not match central directory method ({method}) for '{rawName}'."),
+                        rawName);
                 }
 
-                if (method != MethodStored || localMethod != MethodStored)
+                long headerSize = 30L + localNameLen + localExtraLen;
+                if (localOffset > length - headerSize)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file header extends beyond archive bounds for '{rawName}'.", rawName);
+
+                long dataOffset = localOffset + headerSize;
+                if (compSize < 0 || compSize > length - dataOffset)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file entry payload out of bounds for '{rawName}'.", rawName);
+
+                long endOffset = checked(dataOffset + compSize);
+                if (localOffset < cdEnd && endOffset > cdOffset)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file entry overlaps central directory for '{rawName}'.", rawName);
+
+                // Validate local filename strictly as UTF-8 and ensure it matches the central directory filename exactly.
+                byte[] localNameBytes = ArrayPool<byte>.Shared.Rent(localNameLen);
+                string localName;
+                try
                 {
-                    throw new XmlZipPackageException(
-                        XmlZipPackageFailureKind.InvalidArchive,
-                        string.Create(CultureInfo.InvariantCulture, $"Directory entry '{rawName}' must be stored (compression method 0), found cd={method}, local={localMethod}."),
-                        dirNormalized);
+                    ReadExact(stream, localOffset + 30, localNameBytes.AsSpan(0, localNameLen));
+                    try
+                    {
+                        localName = StrictUtf8.GetString(localNameBytes.AsSpan(0, localNameLen));
+                    }
+                    catch (DecoderFallbackException ex)
+                    {
+                        throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "Local file header entry name contains invalid UTF-8 bytes.", rawName, ex);
+                    }
                 }
-
-                if ((flags & FlagDataDescriptor) != 0 || (localFlags & FlagDataDescriptor) != 0)
+                finally
                 {
-                    throw new XmlZipPackageException(
-                        XmlZipPackageFailureKind.InvalidArchive,
-                        $"Directory entry '{rawName}' must not set the data descriptor flag (0x0008).",
-                        dirNormalized);
+                    ArrayPool<byte>.Shared.Return(localNameBytes, clearArray: true);
                 }
 
-                string dirKey = dirNormalized[..^1];
-                if (!exactSeen.Add(dirKey))
-                    throw new XmlZipPackageException(XmlZipPackageFailureKind.DuplicateEntry, $"Duplicate ZIP entry '{dirNormalized}'.", dirNormalized);
+                if (localNameLen != nameLen)
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file header name length mismatch for '{rawName}'.", rawName);
 
-                string dirLowerKey = ZipPathValidator.ToAsciiLowerKey(dirKey);
-                if (!caseSeen.Add(dirLowerKey))
-                    throw new XmlZipPackageException(XmlZipPackageFailureKind.CaseCollision, $"ASCII case-colliding ZIP entry '{dirNormalized}'.", dirNormalized);
+                if (!string.Equals(localName, rawName, StringComparison.Ordinal))
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, $"Local file header name does not match central directory for '{rawName}'.", rawName);
 
-                directoryEntries.Add(dirNormalized);
+                if (spansSortedAndDisjoint)
+                {
+                    if (localOffset >= prevEnd)
+                        prevEnd = endOffset;
+                    else
+                        spansSortedAndDisjoint = false;
+                }
+
+                if (rentedSpans is null)
+                {
+                    rentedSpans = ArrayPool<(long Start, long End)>.Shared.Rent((int)Math.Max(1, Math.Min(totalEntries, 256)));
+                }
+                else if (spanCount == rentedSpans.Length)
+                {
+                    (long Start, long End)[] grown = ArrayPool<(long Start, long End)>.Shared.Rent(checked(rentedSpans.Length * 2));
+                    rentedSpans.AsSpan(0, spanCount).CopyTo(grown);
+                    ArrayPool<(long Start, long End)>.Shared.Return(rentedSpans, clearArray: true);
+                    rentedSpans = grown;
+                }
+                rentedSpans[spanCount++] = (localOffset, endOffset);
+
+                if (ZipPathValidator.IsDirectoryEntry(rawName))
+                {
+                    if (!limits.AllowDirectoryEntries)
+                    {
+                        throw new XmlZipPackageException(
+                            XmlZipPackageFailureKind.InvalidArchive,
+                            $"Directory entry '{rawName}' is disallowed by XmlZipPackageLimits.AllowDirectoryEntries.",
+                            rawName);
+                    }
+
+                    string dirNormalized = ZipPathValidator.ValidateZipEntryPath(rawName, limits, allowDirectoryTrailingSlash: true);
+
+                    if (compSize != 0 || uncompSize != 0)
+                    {
+                        throw new XmlZipPackageException(
+                            XmlZipPackageFailureKind.InvalidArchive,
+                            string.Create(CultureInfo.InvariantCulture, $"Directory entry '{rawName}' must have zero compressed and uncompressed sizes (compressed={compSize}, uncompressed={uncompSize})."),
+                            dirNormalized);
+                    }
+
+                    if (method != MethodStored || localMethod != MethodStored)
+                    {
+                        throw new XmlZipPackageException(
+                            XmlZipPackageFailureKind.InvalidArchive,
+                            string.Create(CultureInfo.InvariantCulture, $"Directory entry '{rawName}' must be stored (compression method 0), found cd={method}, local={localMethod}."),
+                            dirNormalized);
+                    }
+
+                    if ((flags & FlagDataDescriptor) != 0 || (localFlags & FlagDataDescriptor) != 0)
+                    {
+                        throw new XmlZipPackageException(
+                            XmlZipPackageFailureKind.InvalidArchive,
+                            $"Directory entry '{rawName}' must not set the data descriptor flag (0x0008).",
+                            dirNormalized);
+                    }
+
+                    string dirKey = dirNormalized[..^1];
+                    if (!exactSeen.Add(dirKey))
+                        throw new XmlZipPackageException(XmlZipPackageFailureKind.DuplicateEntry, $"Duplicate ZIP entry '{dirNormalized}'.", dirNormalized);
+
+                    string dirLowerKey = ZipPathValidator.ToAsciiLowerKey(dirKey);
+                    if (!caseSeen.Add(dirLowerKey))
+                        throw new XmlZipPackageException(XmlZipPackageFailureKind.CaseCollision, $"ASCII case-colliding ZIP entry '{dirNormalized}'.", dirNormalized);
+
+                    directoryEntries.Add(dirNormalized);
+                    pos = nextPos;
+                    cdIndex++;
+                    continue;
+                }
+
+                string normalized = opcMode
+                    ? ZipPathValidator.NormalizeOpcPartPath(rawName, limits, stripLeadingSlash: false)
+                    : ZipPathValidator.ValidateZipEntryPath(rawName, limits, allowDirectoryTrailingSlash: false);
+
+                if (!exactSeen.Add(normalized))
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.DuplicateEntry, $"Duplicate ZIP entry '{normalized}'.", normalized);
+
+                string lowerKey = ZipPathValidator.ToAsciiLowerKey(normalized);
+                if (!caseSeen.Add(lowerKey))
+                    throw new XmlZipPackageException(XmlZipPackageFailureKind.CaseCollision, $"ASCII case-colliding ZIP entry '{normalized}'.", normalized);
+
+                entries.Add(new XmlZipEntryInfo(
+                    normalized,
+                    compSize,
+                    uncompSize,
+                    method,
+                    hasExtraField: localExtraLen > 0 || extraLen > 0,
+                    localHeaderOffset: localOffset,
+                    externalAttributes: externalAttrs)
+                {
+                    DataOffset = dataOffset,
+                    LocalCompressionMethod = localMethod,
+                    LocalGeneralPurposeBitFlag = localFlags,
+                    LocalExtraFieldLength = localExtraLen,
+                    GeneralPurposeBitFlag = flags,
+                    CentralExtraFieldLength = extraLen,
+                    CentralDirectoryIndex = cdIndex,
+                    Crc32 = crc32,
+                    RawEntryName = rawName,
+                });
+
                 pos = nextPos;
                 cdIndex++;
-                continue;
             }
 
-            string normalized = opcMode
-                ? ZipPathValidator.NormalizeOpcPartPath(rawName, limits, stripLeadingSlash: false)
-                : ZipPathValidator.ValidateZipEntryPath(rawName, limits, allowDirectoryTrailingSlash: false);
+            if (cdIndex != totalEntries)
+                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, string.Create(CultureInfo.InvariantCulture, $"Central directory entry count mismatch: expected {totalEntries}, found {cdIndex}."));
 
-            if (!exactSeen.Add(normalized))
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.DuplicateEntry, $"Duplicate ZIP entry '{normalized}'.", normalized);
-
-            string lowerKey = ZipPathValidator.ToAsciiLowerKey(normalized);
-            if (!caseSeen.Add(lowerKey))
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.CaseCollision, $"ASCII case-colliding ZIP entry '{normalized}'.", normalized);
-
-            entries.Add(new XmlZipEntryInfo(
-                normalized,
-                compSize,
-                uncompSize,
-                method,
-                hasExtraField: localExtraLen > 0 || extraLen > 0,
-                localHeaderOffset: localOffset,
-                externalAttributes: externalAttrs)
+            if (!spansSortedAndDisjoint && spanCount > 1)
             {
-                DataOffset = dataOffset,
-                LocalCompressionMethod = localMethod,
-                LocalGeneralPurposeBitFlag = localFlags,
-                LocalExtraFieldLength = localExtraLen,
-                GeneralPurposeBitFlag = flags,
-                CentralExtraFieldLength = extraLen,
-                CentralDirectoryIndex = cdIndex,
-                Crc32 = crc32,
-                RawEntryName = rawName,
-            });
-
-            pos = nextPos;
-            cdIndex++;
+                Span<(long Start, long End)> activeSpans = rentedSpans.AsSpan(0, spanCount);
+                activeSpans.Sort();
+                for (int i = 1; i < activeSpans.Length; i++)
+                {
+                    if (activeSpans[i - 1].End > activeSpans[i].Start)
+                    {
+                        throw new XmlZipPackageException(
+                            XmlZipPackageFailureKind.InvalidArchive,
+                            "ZIP archive contains overlapping local file entry ranges.");
+                    }
+                }
+            }
         }
-
-        if (cdIndex != totalEntries)
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, string.Create(CultureInfo.InvariantCulture, $"Central directory entry count mismatch: expected {totalEntries}, found {cdIndex}."));
+        finally
+        {
+            if (rentedSpans is not null)
+                ArrayPool<(long Start, long End)>.Shared.Return(rentedSpans, clearArray: true);
+        }
 
         return entries;
     }
@@ -308,7 +382,7 @@ internal static class ZipHeaderInspector
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
         }
 
         throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "End of Central Directory record not found.");
@@ -320,7 +394,8 @@ internal static class ZipHeaderInspector
         if (locatorOffset < 0)
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Missing ZIP64 End of Central Directory locator.");
 
-        Span<byte> locator = stackalloc byte[Zip64LocatorSize];
+        StackBuffer32<byte> locatorStorage = default;
+        Span<byte> locator = locatorStorage.AsSpan(Zip64LocatorSize);
         ReadExact(stream, locatorOffset, locator);
         if (BinaryPrimitives.ReadUInt32LittleEndian(locator) != Zip64EndOfCentralDirectoryLocatorSignature)
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Invalid ZIP64 End of Central Directory locator signature.");
@@ -335,7 +410,8 @@ internal static class ZipHeaderInspector
         if (stream.Length < 56 || zip64EocdOffset > (ulong)(stream.Length - 56))
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "ZIP64 End of Central Directory offset is out of bounds.");
 
-        Span<byte> zip64 = stackalloc byte[56];
+        StackBuffer64<byte> zip64Storage = default;
+        Span<byte> zip64 = zip64Storage.AsSpan(56);
         ReadExact(stream, (long)zip64EocdOffset, zip64);
         if (BinaryPrimitives.ReadUInt32LittleEndian(zip64) != Zip64EndOfCentralDirectorySignature)
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Invalid ZIP64 End of Central Directory signature.");
@@ -398,7 +474,7 @@ internal static class ZipHeaderInspector
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
         }
     }
 

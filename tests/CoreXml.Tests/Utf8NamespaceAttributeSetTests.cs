@@ -8,6 +8,7 @@ using Scope = CoreXml.Utf8XmlNamespaceScope;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8NamespaceAttributeSetTests
 {
     [Fact]

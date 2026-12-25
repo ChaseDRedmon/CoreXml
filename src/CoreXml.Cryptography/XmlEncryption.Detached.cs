@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -16,16 +17,14 @@ public sealed class DetachedEncryptedBinaryResult : IDisposable
     private byte[]? _encryptedDataXmlUtf8;
     private byte[]? _cipherPayload;
     private readonly int _cipherLength;
-    private readonly bool _returnCipherToPool;
     private int _activeReaders;
     private bool _disposed;
 
-    internal DetachedEncryptedBinaryResult(byte[] encryptedDataXmlUtf8, byte[] cipherPayload, int cipherLength, bool returnCipherToPool)
+    internal DetachedEncryptedBinaryResult(byte[] encryptedDataXmlUtf8, byte[] cipherPayload, int cipherLength)
     {
         _encryptedDataXmlUtf8 = encryptedDataXmlUtf8;
         _cipherPayload = cipherPayload;
         _cipherLength = cipherLength;
-        _returnCipherToPool = returnCipherToPool;
     }
 
     /// <summary>Gets the UTF-8 encoded <c>&lt;xenc:EncryptedData&gt;</c> XML descriptor referencing the detached ciphertext.</summary>
@@ -133,8 +132,6 @@ public sealed class DetachedEncryptedBinaryResult : IDisposable
     {
         if (cipher is null) return;
         CryptographicOperations.ZeroMemory(cipher.AsSpan(0, Math.Min(_cipherLength, cipher.Length)));
-        if (_returnCipherToPool)
-            ArrayPool<byte>.Shared.Return(cipher);
     }
 }
 
@@ -147,7 +144,6 @@ public sealed class DetachedDecryptedBinaryResult : IDisposable
     private readonly Lock _sync = new();
     private byte[]? _buffer;
     private readonly int _length;
-    private readonly bool _returnToPool;
     private int _activeReaders;
     private bool _disposed;
 
@@ -163,14 +159,12 @@ public sealed class DetachedDecryptedBinaryResult : IDisposable
     internal DetachedDecryptedBinaryResult(
         byte[] buffer,
         int length,
-        bool returnToPool,
         string contentEncryptionAlgorithmUri = "",
         string keyManagementAlgorithmUri = "",
         XmlAlgorithmSecurityTier securityTier = XmlAlgorithmSecurityTier.ClassicalStrong)
     {
         _buffer = buffer;
         _length = length;
-        _returnToPool = returnToPool;
         ContentEncryptionAlgorithmUri = contentEncryptionAlgorithmUri;
         KeyManagementAlgorithmUri = keyManagementAlgorithmUri;
         SecurityTier = securityTier;
@@ -260,12 +254,10 @@ public sealed class DetachedDecryptedBinaryResult : IDisposable
         ClearAndReleaseBuffer(bufToClear);
     }
 
-    private void ClearAndReleaseBuffer(byte[]? buf)
+    private static void ClearAndReleaseBuffer(byte[]? buf)
     {
         if (buf is null) return;
         CryptographicOperations.ZeroMemory(buf);
-        if (_returnToPool)
-            ArrayPool<byte>.Shared.Return(buf);
     }
 }
 
@@ -455,7 +447,6 @@ public static partial class XmlEncryption
         int cipherTotalLen = 0;
         byte[]? cek = null;
         byte[]? cipherPayload = null;
-        bool returnCipherToPool = false;
         byte[]? wrappedCek = null;
         byte[]? originatorPub = null;
         string? originatorCurveOid = null;
@@ -471,13 +462,11 @@ public static partial class XmlEncryption
             {
                 cipherPayload = customContentProv!.Encrypt(plaintext, cek.AsSpan(0, keyBytes), contentAlgUri);
                 cipherTotalLen = cipherPayload.Length;
-                returnCipherToPool = false;
             }
             else
             {
                 cipherTotalLen = checked(GcmNonceBytes + plaintext.Length + GcmTagBytes);
                 cipherPayload = new byte[cipherTotalLen];
-                returnCipherToPool = false;
                 RandomNumberGenerator.Fill(cipherPayload.AsSpan(0, GcmNonceBytes));
 
                 using var gcm = new AesGcm(cek.AsSpan(0, keyBytes), GcmTagBytes);
@@ -521,15 +510,12 @@ public static partial class XmlEncryption
                     originatorCurveOid);
 
             transferredCipher = true;
-            return new DetachedEncryptedBinaryResult(encryptedDataXml, cipherPayload, cipherTotalLen, returnCipherToPool);
+            return new DetachedEncryptedBinaryResult(encryptedDataXml, cipherPayload, cipherTotalLen);
         }
         finally
         {
             if (cek is not null)
-            {
-                CryptographicOperations.ZeroMemory(cek.AsSpan(0, keyBytes));
-                ArrayPool<byte>.Shared.Return(cek);
-            }
+                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             if (wrappedCek is not null)
                 CryptographicOperations.ZeroMemory(wrappedCek);
             if (originatorPub is not null)
@@ -630,17 +616,14 @@ public static partial class XmlEncryption
             transferredPlaintext = true;
             string kmUri = XmlSecurityAlgorithmUris.GetUri(descriptor.KeyManagementAlgorithm);
             XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmUri);
-            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, returnToPool: false, contentAlgUri, kmUri, tier);
+            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmUri, tier);
         }
         finally
         {
             if (resolved.OwnsKey)
                 resolved.PrivateKey.Dispose();
             if (cek is not null)
-            {
-                CryptographicOperations.ZeroMemory(cek.AsSpan(0, expectedKeyBytes));
-                ArrayPool<byte>.Shared.Return(cek);
-            }
+                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
         }
@@ -724,15 +707,12 @@ public static partial class XmlEncryption
             transferredPlaintext = true;
             string agreedKmUri = XmlSecurityAlgorithmUris.GetUri(descriptor.KeyManagementAlgorithm);
             XmlAlgorithmSecurityTier agreedTier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, agreedKmUri);
-            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, returnToPool: false, contentAlgUri, agreedKmUri, agreedTier);
+            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, agreedKmUri, agreedTier);
         }
         finally
         {
             if (cek is not null)
-            {
-                CryptographicOperations.ZeroMemory(cek.AsSpan(0, expectedKeyBytes));
-                ArrayPool<byte>.Shared.Return(cek);
-            }
+                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
         }
@@ -902,15 +882,12 @@ public static partial class XmlEncryption
 
             transferredPlaintext = true;
             XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmAlgUri);
-            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, returnToPool: false, contentAlgUri, kmAlgUri, tier);
+            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmAlgUri, tier);
         }
         finally
         {
             if (cek is not null)
-            {
-                CryptographicOperations.ZeroMemory(cek.AsSpan(0, expectedKeyBytes));
-                ArrayPool<byte>.Shared.Return(cek);
-            }
+                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             if (!transferredPlaintext && plaintextBuf is not null && maxPlaintextLen > 0)
             {
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, Math.Min(maxPlaintextLen, plaintextBuf.Length)));
@@ -978,7 +955,7 @@ public static partial class XmlEncryption
         var rawAttrs = new StackList<DetachedAttrSlice>(attrInline);
         var descriptors = new List<DetachedEncryptedDataDescriptor>(4);
 
-        using var algWriter = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: false);
+        using var algWriter = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         using var keyNameWriter = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         using var wrappedCekB64Writer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
         using var certB64Writer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
@@ -1056,12 +1033,16 @@ public static partial class XmlEncryption
                         {
                             if (nsResolver.BindingCount >= limits.MaxNamespaceBindings)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_NAMESPACE_BINDINGS");
+                            if (!XmlSecurityPreflight.IsAbsoluteNamespaceUri(avSpan))
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_RELATIVE_NAMESPACE_URI");
                             nsResolver.Declare(ReadOnlySpan<byte>.Empty, avSpan);
                         }
                         else if (apSpan.SequenceEqual("xmlns"u8))
                         {
                             if (nsResolver.BindingCount >= limits.MaxNamespaceBindings)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_NAMESPACE_BINDINGS");
+                            if (!XmlSecurityPreflight.IsAbsoluteNamespaceUri(avSpan))
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_RELATIVE_NAMESPACE_URI");
                             nsResolver.Declare(alSpan, avSpan);
                         }
                         else
@@ -1427,7 +1408,7 @@ public static partial class XmlEncryption
                         _ => certB64Writer,
                     };
                     int before = targetWriter.WrittenCount;
-                    AppendTextValueUtf8(ref reader, targetWriter, zeroOnTemp: textRole != 1);
+                    AppendTextValueUtf8(ref reader, targetWriter);
                     int addedUtf16 = XmlEncoding.CountUtf16Chars(targetWriter.WrittenSpan[before..]);
                     decodedChars += addedUtf16;
                     if (decodedChars > limits.MaxDecodedCharacters)
@@ -1625,6 +1606,10 @@ public static partial class XmlEncryption
                         arena.Rewind(frame.ArenaMark);
                     }
                 }
+                else if (reader.TokenType == XmlTokenType.XmlDeclaration)
+                {
+                    XmlSecurityPreflight.ValidateXmlDeclarationVersion(ref reader);
+                }
 
                 more = reader.Read();
             }
@@ -1802,7 +1787,7 @@ public static partial class XmlEncryption
         length = 0;
     }
 
-    private static void AppendTextValueUtf8(ref Utf8XmlReader reader, XmlPooledBufferWriter writer, bool zeroOnTemp)
+    private static void AppendTextValueUtf8(ref Utf8XmlReader reader, XmlPooledBufferWriter writer)
     {
         if (!reader.ValueIsEscaped && !reader.HasValueSequence)
         {
@@ -1826,16 +1811,15 @@ public static partial class XmlEncryption
         }
         finally
         {
-            if (zeroOnTemp)
-                CryptographicOperations.ZeroMemory(rented.AsSpan(0, rawLen));
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
     private static byte[] DecodeDetachedBase64(ReadOnlySpan<byte> utf8WithWhitespace, XmlSecurityFailureKind failureKind, string failureCode)
     {
         byte[]? rentedClean = null;
-        Span<byte> stackClean = stackalloc byte[512];
+        StackBuffer512<byte> stackCleanStorage = default;
+        Span<byte> stackClean = stackCleanStorage.AsSpan();
         Span<byte> clean = utf8WithWhitespace.Length <= stackClean.Length
             ? stackClean
             : (rentedClean = ArrayPool<byte>.Shared.Rent(utf8WithWhitespace.Length));
@@ -1856,7 +1840,8 @@ public static partial class XmlEncryption
 
             byte[] decoded = new byte[expected];
             OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(src, decoded, out int consumed, out int written, isFinalBlock: true);
-            if (status != OperationStatus.Done || consumed != src.Length || written != expected)
+            if (status != OperationStatus.Done || consumed != src.Length || written != expected ||
+                !XmlKeyInfoMatcher.HasCanonicalBase64Padding(src))
             {
                 CryptographicOperations.ZeroMemory(decoded);
                 throw XmlSecurityException.Create(failureKind, failureCode);
@@ -1866,14 +1851,9 @@ public static partial class XmlEncryption
         finally
         {
             if (rentedClean is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedClean.AsSpan(0, Math.Min(utf8WithWhitespace.Length, rentedClean.Length)));
-                ArrayPool<byte>.Shared.Return(rentedClean);
-            }
+                ArrayPool<byte>.Shared.Return(rentedClean, clearArray: true);
             else
-            {
                 CryptographicOperations.ZeroMemory(stackClean);
-            }
         }
     }
 

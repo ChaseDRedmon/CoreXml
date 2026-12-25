@@ -83,7 +83,7 @@ public sealed class ReadOnlyDictionaryInterfaceTests
             string root = type.Name.Split('`')[0];
             var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
             string xml = $"<{root}><Entry key='x'><Value>1</Value></Entry><Entry key='x'>{child}</Entry></{root}>";
-            Assert.Contains("Duplicate dictionary key 'x'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, type, options)).Message);
+            Assert.Contains("Duplicate dictionary key.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, type, options)).Message);
             Assert.Equal(1, converter.Reads);
         }
         var first = new CountingIntConverter(); var strict = new XmlSerializerOptions(); strict.Converters.Add(first);
@@ -91,7 +91,7 @@ public sealed class ReadOnlyDictionaryInterfaceTests
         Assert.Contains("xsi:nil attribute is not supported", Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(invalidAttribute, strict)).Message);
         Assert.Equal(1, first.Reads);
         var comparerValue = new CountingIntConverter(); var comparerOptions = new XmlSerializerOptions(); comparerOptions.Converters.Add(comparerValue);
-        Assert.Contains("Duplicate dictionary key 'A'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<CaseInsensitiveDictionary>("<CaseInsensitiveDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='A'><Value>2</Value></Entry></CaseInsensitiveDictionary>", comparerOptions)).Message);
+        Assert.Contains("Duplicate dictionary key.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<CaseInsensitiveDictionary>("<CaseInsensitiveDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='A'><Value>2</Value></Entry></CaseInsensitiveDictionary>", comparerOptions)).Message);
         Assert.Equal(1, comparerValue.Reads);
     }
 
@@ -106,7 +106,7 @@ public sealed class ReadOnlyDictionaryInterfaceTests
             [new XmlPropertyInfo("Values", typeof(IReadOnlyDictionary<string, ReadOnlyDictionaryValue>), _ => null, (o, v) => { memberSets++; ((GeneratedReadOnlyDictionaryModel)o).Values = (IReadOnlyDictionary<string, ReadOnlyDictionaryValue>)v!; })]);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(type => type == typeof(GeneratedReadOnlyDictionaryModel) ? hostInfo : type == typeof(ReadOnlyDictionaryValue) ? valueInfo : null) };
         const string xml = "<host><Values><Entry key='x'><Value><Number>17</Number></Value></Entry><Entry key='x'><Value><Number>23</Number></Value></Entry></Values></host>";
-        Assert.Contains("Duplicate dictionary key 'x'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<GeneratedReadOnlyDictionaryModel>(xml, options)).Message);
+        Assert.Contains("Duplicate dictionary key.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<GeneratedReadOnlyDictionaryModel>(xml, options)).Message);
         Assert.Equal(1, factories); Assert.Equal(1, setters); Assert.Equal(1, before); Assert.Equal(1, after);
         Assert.Equal(17, reached!.Number); Assert.Equal(0, memberSets); Assert.Empty(host.Values);
     }

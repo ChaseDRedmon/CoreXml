@@ -4,6 +4,7 @@ using System.IO.Pipelines;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Unicode;
+using CoreXml.Internal;
 
 namespace CoreXml.RelaxNg.Internal;
 
@@ -35,6 +36,7 @@ internal sealed class RelaxNgDerivativeContext
     private HashSet<int>? _textSensitivityVisited;
     private List<int>? _choiceScratchList;
     private HashSet<int>? _choiceScratchVisited;
+    private Stack<int>? _choiceScratchStack;
     private long _memoKeyBytes;
     private readonly long _maxMemoKeyBytes;
     private int _steps;
@@ -609,19 +611,31 @@ internal sealed class RelaxNgDerivativeContext
         return Intern(PatternNodeKind.Choice, a, b, 0, -1, IsNullable(a) || IsNullable(b));
     }
 
-    private void CollectChoiceItems(int id, List<int> items, HashSet<int> visited)
+    private void CollectChoiceItems(int rootId, List<int> items, HashSet<int> visited)
     {
-        if (!Tick() || !visited.Add(id))
-            return;
-        PatternNode n = GetNode(id);
-        if (n.Kind == PatternNodeKind.Choice)
+        Stack<int> work = _choiceScratchStack ??= new Stack<int>(16);
+        work.Clear();
+        work.Push(rootId);
+        while (work.Count > 0)
         {
-            CollectChoiceItems(n.Child1, items, visited);
-            CollectChoiceItems(n.Child2, items, visited);
-        }
-        else if (id != CompiledRelaxNgGrammar.NotAllowedId)
-        {
-            items.Add(id);
+            int id = work.Pop();
+            if (!Tick())
+            {
+                work.Clear();
+                return;
+            }
+            if (!visited.Add(id))
+                continue;
+            PatternNode n = GetNode(id);
+            if (n.Kind == PatternNodeKind.Choice)
+            {
+                work.Push(n.Child2);
+                work.Push(n.Child1);
+            }
+            else if (id != CompiledRelaxNgGrammar.NotAllowedId)
+            {
+                items.Add(id);
+            }
         }
     }
 
@@ -816,6 +830,10 @@ internal sealed class RelaxNgValidationState : IDisposable
 
         switch (token)
         {
+            case XmlTokenType.XmlDeclaration:
+                if (_options.ReaderOptions.Version != XmlVersion.Xml11 && IsXml11Declaration(ref reader))
+                    RecordFatalError(RelaxNgErrorCode.XmlSyntaxError, "XML 1.1 declaration requires XmlVersion.Xml11.", _currentTokenOffset, "xml-version", currentChunk);
+                break;
             case XmlTokenType.StartElement:
                 BeginStartTag(ref reader, _currentTokenOffset, currentChunk);
                 break;
@@ -833,6 +851,48 @@ internal sealed class RelaxNgValidationState : IDisposable
                 AppendText(ref reader, isWhitespaceToken: true, currentChunk);
                 break;
         }
+    }
+
+    private static bool IsXml11Declaration(ref Utf8XmlReader reader)
+    {
+        if (!reader.HasValueSequence)
+            return IsXml11DeclarationData(reader.ValueSpan);
+
+        var seqReader = new SequenceReader<byte>(reader.ValueSequence);
+        if (!seqReader.IsNext("version"u8, advancePast: true))
+            return false;
+        while (seqReader.TryPeek(out byte b) && b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            seqReader.Advance(1);
+        if (!seqReader.TryRead(out byte eq) || eq != (byte)'=')
+            return false;
+        while (seqReader.TryPeek(out byte b) && b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            seqReader.Advance(1);
+        if (!seqReader.TryRead(out byte q) || q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return seqReader.TryRead(out byte v0) && v0 == (byte)'1' &&
+               seqReader.TryRead(out byte v1) && v1 == (byte)'.' &&
+               seqReader.TryRead(out byte v2) && v2 == (byte)'1' &&
+               seqReader.TryRead(out byte v3) && v3 == q;
+    }
+
+    private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
+    {
+        if (!data.StartsWith("version"u8))
+            return false;
+        int i = 7;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i >= data.Length || data[i] != (byte)'=')
+            return false;
+        i++;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i + 4 >= data.Length)
+            return false;
+        byte q = data[i];
+        if (q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return data[i + 1] == (byte)'1' && data[i + 2] == (byte)'.' && data[i + 3] == (byte)'1' && data[i + 4] == q;
     }
 
     internal void RecordFatalError(RelaxNgErrorCode code, string message, long byteOffset, string rule, ReadOnlySpan<byte> currentChunk)
@@ -868,22 +928,22 @@ internal sealed class RelaxNgValidationState : IDisposable
         _namespaces.Dispose();
         if (_elemNameBuf is not null)
         {
-            ArrayPool<byte>.Shared.Return(_elemNameBuf);
+            ArrayPool<byte>.Shared.Return(_elemNameBuf, clearArray: true);
             _elemNameBuf = null;
         }
         if (_attrArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_attrArena);
+            ArrayPool<byte>.Shared.Return(_attrArena, clearArray: true);
             _attrArena = null;
         }
         if (_textUtf8 is not null)
         {
-            ArrayPool<byte>.Shared.Return(_textUtf8);
+            ArrayPool<byte>.Shared.Return(_textUtf8, clearArray: true);
             _textUtf8 = null;
         }
         if (_cachedNsUtf8 is not null)
         {
-            ArrayPool<byte>.Shared.Return(_cachedNsUtf8);
+            ArrayPool<byte>.Shared.Return(_cachedNsUtf8, clearArray: true);
             _cachedNsUtf8 = null;
         }
         _cachedNsUtf8Len = 0;
@@ -936,7 +996,8 @@ internal sealed class RelaxNgValidationState : IDisposable
 
         if (prefixLen == 0 && localLen == 5)
         {
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyLocalNameTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
                 _ = _namespaces.DeclareAttributeValue(ReadOnlySpan<byte>.Empty, ref reader);
@@ -945,11 +1006,13 @@ internal sealed class RelaxNgValidationState : IDisposable
         }
         else if (prefixLen == 5)
         {
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyPrefixTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
                 byte[]? rented = localLen > StackCharThreshold ? ArrayPool<byte>.Shared.Rent(localLen) : null;
-                Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : stackalloc byte[localLen];
+                StackBuffer256<byte> localBufStorage = default;
+                Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : localBufStorage.AsSpan(localLen);
                 try
                 {
                     if (!reader.TryCopyLocalNameTo(localBuf, out int lw) || lw != localLen)
@@ -959,7 +1022,7 @@ internal sealed class RelaxNgValidationState : IDisposable
                 finally
                 {
                     if (rented is not null)
-                        ArrayPool<byte>.Shared.Return(rented);
+                        ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
                 return;
             }
@@ -1431,8 +1494,9 @@ internal sealed class RelaxNgValidationState : IDisposable
 
         byte[]? rented = null;
         int maxBytes = prefix.Length <= 85 ? 256 : Encoding.UTF8.GetByteCount(prefix);
+        StackBuffer256<byte> bufStorage = default;
         Span<byte> buf = maxBytes <= 256
-            ? stackalloc byte[256]
+            ? bufStorage.AsSpan()
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes)).AsSpan(0, maxBytes);
         try
         {
@@ -1445,7 +1509,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1471,7 +1535,8 @@ internal sealed class RelaxNgValidationState : IDisposable
         if (utf8.Length > StackCharThreshold)
             return Encoding.UTF8.GetString(utf8);
 
-        Span<char> chars = stackalloc char[StackCharThreshold];
+        StackBuffer256<char> charsStorage = default;
+        Span<char> chars = charsStorage.AsSpan(StackCharThreshold);
         if (Utf8.ToUtf16(utf8, chars, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
             return Encoding.UTF8.GetString(utf8);
 
@@ -1597,7 +1662,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         {
             if (preserveBytes > 0)
                 buffer.AsSpan(0, preserveBytes).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
         buffer = grown;
     }
@@ -1671,6 +1736,7 @@ internal static class RelaxNgStreamingRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
+        XmlStreamingRetryState retryState = default;
 
         try
         {
@@ -1711,6 +1777,9 @@ internal static class RelaxNgStreamingRunner
                     break;
                 }
 
+                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
+                    continue;
+
                 int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
                 if (consumed > 0)
                 {
@@ -1721,6 +1790,7 @@ internal static class RelaxNgStreamingRunner
                         buffer.AsSpan(consumed, leftover).CopyTo(buffer);
                     buffered = leftover;
                 }
+                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
                 if (isFinal)
                     break;
@@ -1755,6 +1825,7 @@ internal static class RelaxNgStreamingRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
+        XmlStreamingRetryState retryState = default;
 
         try
         {
@@ -1804,6 +1875,9 @@ internal static class RelaxNgStreamingRunner
                     break;
                 }
 
+                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
+                    continue;
+
                 int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
                 if (consumed > 0)
                 {
@@ -1814,6 +1888,7 @@ internal static class RelaxNgStreamingRunner
                         buffer.AsSpan(consumed, leftover).CopyTo(buffer);
                     buffered = leftover;
                 }
+                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
                 if (isFinal)
                     break;
@@ -1846,6 +1921,7 @@ internal static class RelaxNgStreamingRunner
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
         long totalConsumed = 0;
+        XmlStreamingRetryState retryState = default;
 
         while (!state.ShouldStopEarly)
         {
@@ -1860,32 +1936,64 @@ internal static class RelaxNgStreamingRunner
                 break;
             }
             ReadOnlySequence<byte> buffer = result.Buffer;
-            bool isFinal = result.IsCompleted;
-
-            if (totalConsumed + buffer.Length > options.MaxDocumentBytes)
+            bool readActive = true;
+            try
             {
-                utf8Xml.AdvanceTo(buffer.End);
-                state.RecordFatalError(
-                    RelaxNgErrorCode.LimitExceeded,
-                    string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
-                    totalConsumed + buffer.Length,
-                    "stx-limit-max-document-bytes",
-                    ReadOnlySpan<byte>.Empty);
-                break;
-            }
+                if (result.IsCanceled)
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.Start);
+                    if (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
+                    {
+                        state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", ReadOnlySpan<byte>.Empty);
+                        break;
+                    }
+                    throw new OperationCanceledException(cancellationToken);
+                }
 
-            long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
-            SequencePosition consumedPos = buffer.GetPosition(consumed);
-            if (consumed > 0)
+                bool isFinal = result.IsCompleted;
+
+                if (totalConsumed + buffer.Length > options.MaxDocumentBytes)
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.End);
+                    state.RecordFatalError(
+                        RelaxNgErrorCode.LimitExceeded,
+                        string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
+                        totalConsumed + buffer.Length,
+                        "stx-limit-max-document-bytes",
+                        ReadOnlySpan<byte>.Empty);
+                    break;
+                }
+
+                if (retryState.ShouldDefer(in buffer, isFinal))
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.Start, buffer.End);
+                    continue;
+                }
+
+                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
+                SequencePosition consumedPos = buffer.GetPosition(consumed);
+                if (consumed > 0)
+                {
+                    foreach (ReadOnlyMemory<byte> seg in buffer.Slice(0, consumedPos))
+                        state.AdvanceChunkLineInfo(seg.Span);
+                    totalConsumed += consumed;
+                }
+                ReadOnlySequence<byte> remaining = consumed > 0 ? buffer.Slice(consumedPos) : buffer;
+                retryState.UpdateAfterPass(in remaining, madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
+
+                readActive = false;
+                utf8Xml.AdvanceTo(consumedPos, buffer.End);
+                if (isFinal)
+                    break;
+            }
+            finally
             {
-                foreach (ReadOnlyMemory<byte> seg in buffer.Slice(0, consumedPos))
-                    state.AdvanceChunkLineInfo(seg.Span);
-                totalConsumed += consumed;
+                if (readActive)
+                    utf8Xml.AdvanceTo(buffer.Start);
             }
-
-            utf8Xml.AdvanceTo(consumedPos, buffer.End);
-            if (isFinal)
-                break;
         }
 
         return state.Complete();
@@ -1956,7 +2064,7 @@ internal static class RelaxNgStreamingRunner
         finally
         {
             if (rentedLinear is not null)
-                ArrayPool<byte>.Shared.Return(rentedLinear);
+                ArrayPool<byte>.Shared.Return(rentedLinear, clearArray: true);
         }
     }
 

@@ -27,7 +27,7 @@ namespace CoreXml.CoreWCF
             XmlDictionaryWriter inner,
             XmlXopResolver resolver,
             int thresholdBytes,
-            bool returnRentedOnDispose = true)
+            bool returnRentedOnDispose = false)
         {
             _inner = inner ?? throw new ArgumentNullException(nameof(inner));
             _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
@@ -66,7 +66,7 @@ namespace CoreXml.CoreWCF
                 finally
                 {
                     if (!tracked)
-                        ArrayPool<byte>.Shared.Return(rented);
+                        ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
                 return;
             }
@@ -87,13 +87,13 @@ namespace CoreXml.CoreWCF
         {
             if (_firstRented is not null)
             {
-                ArrayPool<byte>.Shared.Return(_firstRented);
+                ArrayPool<byte>.Shared.Return(_firstRented, clearArray: true);
                 _firstRented = null;
             }
             if (_moreRented is not null)
             {
                 for (int i = 0; i < _moreRented.Count; i++)
-                    ArrayPool<byte>.Shared.Return(_moreRented[i]);
+                    ArrayPool<byte>.Shared.Return(_moreRented[i], clearArray: true);
                 _moreRented.Clear();
             }
         }

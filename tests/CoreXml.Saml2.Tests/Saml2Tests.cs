@@ -444,14 +444,14 @@ public sealed class Saml2Tests
         AssertRejectedXsw(dupId, trust, opts);
 
         // XSW1: Clone signed Response inside Extensions of an unsigned wrapper Response
-        string xsw1 = $"<samlp:Response xmlns:samlp=\"{Saml2Constants.ProtocolNamespace}\" xmlns:saml=\"{Saml2Constants.AssertionNamespace}\" ID=\"_wrap\" Version=\"2.0\" IssueInstant=\"{BaseTime:O}\"><samlp:Extensions>{validSignedResp}</samlp:Extensions><samlp:Status><samlp:StatusCode Value=\"{Saml2Constants.StatusSuccess}\"/></samlp:Status>{evilAssertion}</samlp:Response>";
+        string xsw1 = $"<samlp:Response xmlns:samlp=\"{Saml2Constants.ProtocolNamespace}\" xmlns:saml=\"{Saml2Constants.AssertionNamespace}\" ID=\"_wrap\" Version=\"2.0\" IssueInstant=\"{BaseTime.UtcDateTime:O}\"><samlp:Extensions>{validSignedResp}</samlp:Extensions><samlp:Status><samlp:StatusCode Value=\"{Saml2Constants.StatusSuccess}\"/></samlp:Status>{evilAssertion}</samlp:Response>";
         AssertRejectedXsw(xsw1, trust, opts);
 
         // XSW2: Relocate detached Signature into an unsigned sibling Wrapper / Response
         (int sigStart, int sigEnd) = FindSignatureSpan(validSignedResp);
         string sigXml = validSignedResp[sigStart..sigEnd];
         string respNoSig = validSignedResp.Remove(sigStart, sigEnd - sigStart);
-        string xsw2 = $"<samlp:Response xmlns:samlp=\"{Saml2Constants.ProtocolNamespace}\" xmlns:saml=\"{Saml2Constants.AssertionNamespace}\" ID=\"_xsw2\" Version=\"2.0\" IssueInstant=\"{BaseTime:O}\"><samlp:Status><samlp:StatusCode Value=\"{Saml2Constants.StatusSuccess}\"/></samlp:Status>{evilAssertion}<samlp:Extensions>{respNoSig}{sigXml}</samlp:Extensions></samlp:Response>";
+        string xsw2 = $"<samlp:Response xmlns:samlp=\"{Saml2Constants.ProtocolNamespace}\" xmlns:saml=\"{Saml2Constants.AssertionNamespace}\" ID=\"_xsw2\" Version=\"2.0\" IssueInstant=\"{BaseTime.UtcDateTime:O}\"><samlp:Status><samlp:StatusCode Value=\"{Saml2Constants.StatusSuccess}\"/></samlp:Status>{evilAssertion}<samlp:Extensions>{respNoSig}{sigXml}</samlp:Extensions></samlp:Response>";
         AssertRejectedXsw(xsw2, trust, opts);
 
         // XSW3: Evil unsigned Assertion inserted before signed Assertion in Response
@@ -459,7 +459,7 @@ public sealed class Saml2Tests
         AssertRejectedXsw(xsw3, trust, opts);
 
         // XSW4: Signed Assertion wrapped inside evil Assertion's Advice/Extensions
-        string xsw4 = validSignedAssertionResp.Replace("<saml:Assertion ", $"<saml:Assertion ID=\"_evilwrap\" Version=\"2.0\" IssueInstant=\"{BaseTime:O}\"><saml:Issuer>https://evil.example.invalid</saml:Issuer><saml:Advice><saml:Assertion ", StringComparison.Ordinal)
+        string xsw4 = validSignedAssertionResp.Replace("<saml:Assertion ", $"<saml:Assertion ID=\"_evilwrap\" Version=\"2.0\" IssueInstant=\"{BaseTime.UtcDateTime:O}\"><saml:Issuer>https://evil.example.invalid</saml:Issuer><saml:Advice><saml:Assertion ", StringComparison.Ordinal)
             .Replace("</samlp:Response>", "</saml:Advice></saml:Assertion></samlp:Response>", StringComparison.Ordinal);
         AssertRejectedXsw(xsw4, trust, opts);
 

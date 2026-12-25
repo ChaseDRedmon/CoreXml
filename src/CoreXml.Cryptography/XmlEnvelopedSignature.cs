@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 
 namespace CoreXml.Cryptography;
@@ -94,7 +95,8 @@ public static class XmlEnvelopedSignature
                 ExcludeEnvelopedSignature = true,
             };
 
-            Span<byte> digestBuf = stackalloc byte[64];
+            StackBuffer64<byte> digestBufStorage = default;
+            Span<byte> digestBuf = digestBufStorage.AsSpan();
             string digestUri = effectiveOptions.ResolveDigestAlgorithmUri();
             string sigUri = effectiveOptions.ResolveSignatureAlgorithmUri();
             int digestLen = Utf8Canonicalizer.ComputeDigestByUri(utf8, digestUri, profile.CryptoProviders, digestBuf, refC14nOptions, cancellationToken);
@@ -356,10 +358,16 @@ public static class XmlEnvelopedSignature
                     ReadOnlySpan<byte> canonicalSignedInfo = signedInfoWriter.WrittenSpan;
                     ReadOnlySpan<byte> sigValueBytes = extraction.SignatureValueBytes!;
 
+                    int verificationAttempts = 0;
                     for (int i = 0; i < trustedCandidates.Count; i++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         (X509Certificate2 cert, XmlTrustDecision decision) = trustedCandidates[i];
+                        if (!XmlSignatureCrypto.IsCertificateKeyCompatibleWithBuiltInAlgorithm(cert, builtInSigAlg))
+                            continue;
+                        if (verificationAttempts >= limits.MaxCandidateVerificationAttempts)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_CANDIDATE_KEY_LIMIT");
+                        verificationAttempts++;
                         if (XmlSignatureCrypto.VerifyByUri(
                             canonicalSignedInfo,
                             sigValueBytes,
@@ -398,7 +406,8 @@ public static class XmlEnvelopedSignature
                 var canonicalTargetWriter = new XmlPooledBufferWriter(initialCap, zeroBuffersOnDispose: true);
                 try
                 {
-                    Span<byte> computedDigest = stackalloc byte[64];
+                    StackBuffer64<byte> computedDigestStorage = default;
+                    Span<byte> computedDigest = computedDigestStorage.AsSpan();
                     int digestLen = Utf8Canonicalizer.CanonicalizeAndHashByUri(
                         utf8,
                         digAlgUri,

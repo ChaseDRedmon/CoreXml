@@ -73,6 +73,21 @@ Following single-pass cryptography scans, zero-alloc preflight/C14N primitives, 
 - **Vector width policy:** Fast paths select `Vector512`, `Vector256`, `Vector128`, or `Vector64` dynamically based on runtime hardware flags and span length. On AVX-512 hosts, evaluate `DOTNET_PreferredVectorBitWidth=512` separately; physical AVX-512 and ARM64 measurements remain pending hardware qualification (covered functionally via fallback modes on x64 AVX2).
 - **ASP.NET Core MVC response buffer sizing:** Keep the **16 KiB** default for general traffic. In split-process sweeps, **32 KiB** improved `10.86 MiB` source-generated responses by `+4.2%`–`+5.0%` at modest extra allocation (`+324`–`+1,136 B/req`), while **64 KiB** regressed.
 
+## `0.2.0` `StackBufferN<T>` vs. `stackalloc` A/B Micro-Benchmarks (`.NET 10.0.16`)
+
+Quiet-core BenchmarkDotNet A/B comparison on Linux x64 (AMD Ryzen 9 5900X) replacing `stackalloc` (`c4da1e2f`) with C# 12 `[InlineArray]` `ref struct` stack buffers (`d64cfd7a`, zero `unsafe` blocks, equal allocations across all 8 rows):
+
+| Benchmark | Method | `c4da1e2f` (`stackalloc`) | `d64cfd7a` (`StackBufferN<T>`) | Delta |
+| --- | --- | ---: | ---: | ---: |
+| `ScalarRootBench` | `PublicWrite` | `100.2 ns` (`104 B`) | `94.7 ns` (`104 B`) | **-5.5%** |
+| `ScalarRootBench` | `PublicRead` | `129.8 ns` (`88 B`) | `126.8 ns` (`88 B`) | **-2.3%** |
+| `InitRequiredBench` | `ReflectionWrite` | `193.0 ns` (`120 B`) | `166.0 ns` (`120 B`) | **-14.0%** |
+| `InitRequiredBench` | `ReflectionRead` | `281.6 ns` (`72 B`) | `275.4 ns` (`72 B`) | **-2.2%** |
+| `AttributeBench` | `ReflectionWrite` | `171.7 ns` (`96 B`) | `163.8 ns` (`96 B`) | **-4.6%** |
+| `AttributeBench` | `GeneratedMetadataRead` | `488.8 ns` (`104 B`) | `443.5 ns` (`104 B`) | **-9.3%** |
+| `FlatBench` | `GeneratedMetadataWrite` | `176.2 ns` (`96 B`) | `160.5 ns` (`96 B`) | **-8.9%** |
+| `FlatBench` | `GeneratedDefaultRead` | `237.4 ns` (`72 B`) | `234.6 ns` (`72 B`) | **-1.1%** |
+
 ## Reproducing Benchmarks
 
 - **Core serializer, SIMD (`--simd-bdn`), node-edit (`--node-edit-bdn`), cold & retention probes:** [`benchmarks/CoreXml.Benchmarks/README.md`](../benchmarks/CoreXml.Benchmarks/README.md) (defaults to `net10.0`; set `EnableNet11Benchmarks=true` for `net11.0`).

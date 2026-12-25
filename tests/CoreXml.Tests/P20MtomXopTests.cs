@@ -419,4 +419,68 @@ public sealed class P20MtomXopTests
             XmlMtomPackageReader.ReadAsync(new MemoryStream(Encoding.ASCII.GetBytes(wsFloodWire)), ct, floodLimits).AsTask());
         Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, asyncEx.FailureKind);
     }
+
+    [Fact]
+    public async Task Issue1259_Mtom_RejectsDuplicateRootContentId_NonXmlRootContentType_And_NonUtf8RootCharset()
+    {
+        const string boundary = "mtom1259";
+        const string ct = $"multipart/related; boundary={boundary}; type=\"application/xop+xml\"; start=\"<root@stx>\"";
+
+        // 1. Attachment shadowing root Content-ID <root@stx>
+        string dupRootCidWire =
+            $"--{boundary}\r\n" +
+            "Content-Type: application/xop+xml; charset=UTF-8\r\n" +
+            "Content-ID: <root@stx>\r\n\r\n" +
+            "<root/>\r\n" +
+            $"--{boundary}\r\n" +
+            "Content-Type: application/octet-stream\r\n" +
+            "Content-ID: <root@stx>\r\n\r\n" +
+            "evil\r\n" +
+            $"--{boundary}--\r\n";
+
+        // 2. Non-XML Content-Type on root XOP part
+        string badRootMediaWire =
+            $"--{boundary}\r\n" +
+            "Content-Type: image/png\r\n" +
+            "Content-ID: <root@stx>\r\n\r\n" +
+            "<root/>\r\n" +
+            $"--{boundary}--\r\n";
+
+        // 3. Conflicting non-UTF-8 charset on root XOP part
+        string badRootCharsetWire =
+            $"--{boundary}\r\n" +
+            "Content-Type: application/xop+xml; charset=utf-16le\r\n" +
+            "Content-ID: <root@stx>\r\n\r\n" +
+            "<root/>\r\n" +
+            $"--{boundary}--\r\n";
+
+        // 4. Bare token parameter smuggling before charset, empty trailing charset=, and inner type="..." non-UTF-8 charset
+        string smuggledBareParamCharsetWire =
+            $"--{boundary}\r\n" +
+            "Content-Type: application/xop+xml; foo; charset=utf-16le\r\n" +
+            "Content-ID: <root@stx>\r\n\r\n" +
+            "<root/>\r\n" +
+            $"--{boundary}--\r\n";
+
+        string emptyTrailingCharsetWire =
+            $"--{boundary}\r\n" +
+            "Content-Type: application/xop+xml; charset=\r\n" +
+            "Content-ID: <root@stx>\r\n\r\n" +
+            "<root/>\r\n" +
+            $"--{boundary}--\r\n";
+
+        string innerTypeBadCharsetWire =
+            $"--{boundary}\r\n" +
+            "Content-Type: application/xop+xml; type=\"application/soap+xml; charset=utf-16le\"\r\n" +
+            "Content-ID: <root@stx>\r\n\r\n" +
+            "<root/>\r\n" +
+            $"--{boundary}--\r\n";
+
+        foreach (string wire in new[] { dupRootCidWire, badRootMediaWire, badRootCharsetWire, smuggledBareParamCharsetWire, emptyTrailingCharsetWire, innerTypeBadCharsetWire })
+        {
+            byte[] bytes = Encoding.ASCII.GetBytes(wire);
+            Assert.Throws<XmlProcessingException>(() => XmlMtomPackageReader.Read(new MemoryStream(bytes), ct));
+            await Assert.ThrowsAsync<XmlProcessingException>(() => XmlMtomPackageReader.ReadAsync(new MemoryStream(bytes), ct).AsTask());
+        }
+    }
 }

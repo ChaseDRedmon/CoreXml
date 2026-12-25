@@ -13,8 +13,19 @@ public sealed class GmlReferenceOptions
     /// <summary>Gets or sets the maximum number of indexed nodes/IDs. Defaults to 100,000.</summary>
     public int MaxGraphNodes { get; set; } = 100_000;
 
-    /// <summary>Gets or sets the maximum traversal recursion depth. Defaults to 64.</summary>
-    public int MaxDepth { get; set; } = 64;
+    private int _maxDepth = 64;
+
+    /// <summary>Gets or sets the maximum traversal recursion depth (1..1024). Defaults to 64.</summary>
+    public int MaxDepth
+    {
+        get => _maxDepth;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1024);
+            _maxDepth = value;
+        }
+    }
 
     /// <summary>Gets or sets the maximum expanded references during traversal (diamond-DAG amplification guard). Defaults to 10,000.</summary>
     public int MaxExpandedReferences { get; set; } = 10_000;
@@ -113,12 +124,16 @@ public sealed class GmlReferenceResolver
 {
     private readonly GmlIdIndex _idIndex;
     private readonly GmlReferenceOptions _options;
+    private readonly int _maxDepth;
 
     /// <summary>Initializes a new <see cref="GmlReferenceResolver"/> over <paramref name="document"/>.</summary>
     public GmlReferenceResolver(XmlDocument document, GmlReferenceOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         _options = options ?? GmlReferenceOptions.Default;
+        _maxDepth = _options.MaxDepth;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_maxDepth, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(_maxDepth, 1024, nameof(options));
         _idIndex = GmlIdIndex.Build(document, _options);
     }
 
@@ -170,8 +185,8 @@ public sealed class GmlReferenceResolver
         ref int sharedHits,
         ref int maxDepth)
     {
-        if (depth > _options.MaxDepth)
-            throw new GmlException(GmlFailureKind.LimitExceeded, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"GML xlink traversal exceeded MaxDepth ({_options.MaxDepth})."), current.LocalName);
+        if (depth > _maxDepth)
+            throw new GmlException(GmlFailureKind.LimitExceeded, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"GML xlink traversal exceeded MaxDepth ({_maxDepth})."), current.LocalName);
         if (depth > maxDepth)
             maxDepth = depth;
 

@@ -46,7 +46,7 @@ internal static class XPath2TypeSystem
 
     internal static XdmItem CastAtomic(XdmItem source, XPath2AtomicTarget target, XPath2ExecutionState state)
     {
-        XdmItem atom = source.Atomize();
+        XdmItem atom = source.Atomize(state);
         XdmAtomicType srcType = atom.AtomicType!.Value;
 
         switch (target)
@@ -54,22 +54,62 @@ internal static class XPath2TypeSystem
             case XPath2AtomicTarget.AnyAtomicType:
                 return atom;
             case XPath2AtomicTarget.UntypedAtomic:
-                return XdmItem.FromUntypedAtomic(atom.StringValue);
+            {
+                if (srcType == XdmAtomicType.UntypedAtomic)
+                    return atom;
+                string s = atom.StringValue;
+                if (!source.IsNode)
+                    state.CheckAndChargeString(s.Length);
+                return XdmItem.FromUntypedAtomic(s);
+            }
             case XPath2AtomicTarget.String:
-                return XdmItem.FromString(atom.StringValue);
+            {
+                if (srcType == XdmAtomicType.String)
+                    return atom;
+                string s = atom.StringValue;
+                if (!source.IsNode)
+                    state.CheckAndChargeString(s.Length);
+                return XdmItem.FromString(s);
+            }
             case XPath2AtomicTarget.NormalizedString:
-                return XdmItem.FromString(XmlWhitespace.Replace(atom.StringValue));
+            {
+                string raw = atom.StringValue;
+                state.EnsureStringLengthOnly(raw.Length);
+                string replaced = XmlWhitespace.Replace(raw);
+                if (!source.IsNode || !ReferenceEquals(replaced, raw))
+                    state.CheckAndChargeString(replaced.Length);
+                return XdmItem.FromString(replaced);
+            }
             case XPath2AtomicTarget.Token:
-                return XdmItem.FromString(XmlWhitespace.Collapse(atom.StringValue));
+            {
+                string raw = atom.StringValue;
+                state.EnsureStringLengthOnly(raw.Length);
+                string collapsed = XmlWhitespace.Collapse(raw);
+                if (!source.IsNode || !ReferenceEquals(collapsed, raw))
+                    state.CheckAndChargeString(collapsed.Length);
+                return XdmItem.FromString(collapsed);
+            }
             case XPath2AtomicTarget.NCName:
             {
-                string collapsed = XmlWhitespace.Collapse(atom.StringValue);
+                string raw = atom.StringValue;
+                state.EnsureStringLengthOnly(raw.Length);
+                string collapsed = XmlWhitespace.Collapse(raw);
+                if (!source.IsNode || !ReferenceEquals(collapsed, raw))
+                    state.CheckAndChargeString(collapsed.Length);
                 if (!XmlName.IsValidNCName(collapsed))
-                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Value '{collapsed}' is not a valid xs:NCName.");
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:NCName.");
                 return XdmItem.FromString(collapsed);
             }
             case XPath2AtomicTarget.AnyUri:
-                return XdmItem.FromAnyUri(XmlWhitespace.Trim(atom.StringValue).ToString());
+            {
+                string raw = atom.StringValue;
+                ReadOnlySpan<char> trimmedSpan = XmlWhitespace.Trim(raw);
+                state.EnsureStringLengthOnly(trimmedSpan.Length);
+                string trimmed = trimmedSpan.Length == raw.Length ? raw : trimmedSpan.ToString();
+                if (!source.IsNode || !ReferenceEquals(trimmed, raw))
+                    state.CheckAndChargeString(trimmed.Length);
+                return XdmItem.FromAnyUri(trimmed);
+            }
             case XPath2AtomicTarget.Boolean:
                 return XdmItem.FromBoolean(CastToBoolean(atom, srcType));
             case XPath2AtomicTarget.Decimal:
@@ -118,7 +158,7 @@ internal static class XPath2TypeSystem
     private static long CheckRange(long value, long min, long max, string typeName)
     {
         if (value < min || value > max)
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", string.Create(CultureInfo.InvariantCulture, $"Value {value} is out of range for {typeName}."));
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", string.Create(CultureInfo.InvariantCulture, $"Value is out of range for {typeName}."));
         return value;
     }
 
@@ -131,7 +171,7 @@ internal static class XPath2TypeSystem
             ReadOnlySpan<char> s = XmlWhitespace.Trim(atom.StringValue);
             if (s is "true" or "1") return true;
             if (s is "false" or "0") return false;
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:boolean lexical value '{s}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:boolean.");
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:boolean."));
     }
@@ -144,7 +184,7 @@ internal static class XPath2TypeSystem
         {
             if (XdmDate.TryParse(atom.StringValue, out XdmDate d))
                 return d;
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:date lexical value '{atom.StringValue}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:date.");
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:date."));
     }
@@ -161,7 +201,7 @@ internal static class XPath2TypeSystem
         {
             if (XdmDateTime.TryParse(atom.StringValue, out XdmDateTime dt))
                 return dt;
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:dateTime lexical value '{atom.StringValue}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:dateTime.");
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:dateTime."));
     }
@@ -174,34 +214,67 @@ internal static class XPath2TypeSystem
         {
             if (XdmTime.TryParse(atom.StringValue, out XdmTime t))
                 return t;
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:time lexical value '{atom.StringValue}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:time.");
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:time."));
     }
 
-    private static XdmDuration CastToDuration(XdmItem atom, XdmAtomicType srcType, XdmAtomicType targetKind)
+    private static bool TryParseDurationForTarget(ReadOnlySpan<char> text, XdmAtomicType targetKind, out XdmDuration result)
     {
-        XdmDuration parsed;
-        if (XdmItem.IsDurationType(srcType))
+        result = default;
+        ReadOnlySpan<char> s = XmlWhitespace.Trim(text);
+        if (!XdmDuration.TryParse(s, out XdmDuration parsed))
+            return false;
+
+        if (targetKind == XdmAtomicType.YearMonthDuration)
         {
-            parsed = atom.AsDuration();
-        }
-        else if (srcType is XdmAtomicType.String or XdmAtomicType.UntypedAtomic)
-        {
-            if (!XdmDuration.TryParse(atom.StringValue, out parsed))
-                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:duration lexical value '{atom.StringValue}'.");
-        }
-        else
-        {
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to {targetKind}."));
+            if (s.ContainsAny('D', 'T'))
+                return false;
+            result = parsed.ToYearMonthDuration();
+            return true;
         }
 
-        return targetKind switch
+        if (targetKind == XdmAtomicType.DayTimeDuration)
         {
-            XdmAtomicType.YearMonthDuration => parsed.ToYearMonthDuration(),
-            XdmAtomicType.DayTimeDuration => parsed.ToDayTimeDuration(),
-            _ => new XdmDuration(parsed.TotalMonths, parsed.TotalSeconds, XdmAtomicType.Duration),
-        };
+            int tIdx = s.IndexOf('T');
+            ReadOnlySpan<char> datePart = tIdx >= 0 ? s[..tIdx] : s;
+            if (datePart.ContainsAny('Y', 'M'))
+                return false;
+            result = parsed.ToDayTimeDuration();
+            return true;
+        }
+
+        result = new XdmDuration(parsed.TotalMonths, parsed.TotalSeconds, XdmAtomicType.Duration);
+        return true;
+    }
+
+    private static XdmDuration CastToDuration(XdmItem atom, XdmAtomicType srcType, XdmAtomicType targetKind)
+    {
+        if (XdmItem.IsDurationType(srcType))
+        {
+            XdmDuration existing = atom.AsDuration();
+            return targetKind switch
+            {
+                XdmAtomicType.YearMonthDuration => existing.ToYearMonthDuration(),
+                XdmAtomicType.DayTimeDuration => existing.ToDayTimeDuration(),
+                _ => new XdmDuration(existing.TotalMonths, existing.TotalSeconds, XdmAtomicType.Duration),
+            };
+        }
+
+        if (srcType is XdmAtomicType.String or XdmAtomicType.UntypedAtomic)
+        {
+            if (TryParseDurationForTarget(atom.StringValue, targetKind, out XdmDuration parsed))
+                return parsed;
+            string typeName = targetKind switch
+            {
+                XdmAtomicType.YearMonthDuration => "xs:yearMonthDuration",
+                XdmAtomicType.DayTimeDuration => "xs:dayTimeDuration",
+                _ => "xs:duration",
+            };
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Cannot cast value to {typeName}.");
+        }
+
+        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to {targetKind}."));
     }
 
     private static XdmQName CastToQName(XdmItem atom, XdmAtomicType srcType, XPath2ExecutionState state)
@@ -215,13 +288,13 @@ internal static class XPath2TypeSystem
             {
                 string local = s.ToString();
                 if (!XmlName.IsValidNCName(local))
-                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:QName '{s}'.");
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:QName.");
                 return new XdmQName(local);
             }
             string prefix = s[..colon].ToString();
             string localPart = s[(colon + 1)..].ToString();
             if (!XmlName.IsValidNCName(prefix) || !XmlName.IsValidNCName(localPart))
-                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:QName '{s}'.");
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:QName.");
             string nsUri = ResolvePrefix(prefix, state);
             return new XdmQName(localPart, nsUri, prefix);
         }
@@ -363,15 +436,15 @@ internal static class XPath2TypeSystem
         return false;
     }
 
-    internal static XdmSequence EvaluateArithmetic(XPath2BinaryOp op, XdmSequence leftSeq, XdmSequence rightSeq, TimeSpan implicitTimezone)
+    internal static XdmSequence EvaluateArithmetic(XPath2BinaryOp op, XdmSequence leftSeq, XdmSequence rightSeq, TimeSpan implicitTimezone, XPath2ExecutionState? state = null)
     {
         if (leftSeq.Count == 0 || rightSeq.Count == 0)
             return XdmSequence.Empty;
         if (leftSeq.Count != 1 || rightSeq.Count != 1)
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "Arithmetic operands must be singleton sequences.");
 
-        XdmItem l = leftSeq[0].Atomize();
-        XdmItem r = rightSeq[0].Atomize();
+        XdmItem l = leftSeq[0].Atomize(state);
+        XdmItem r = rightSeq[0].Atomize(state);
         XdmAtomicType tl = l.AtomicType!.Value;
         XdmAtomicType tr = r.AtomicType!.Value;
 
@@ -479,70 +552,163 @@ internal static class XPath2TypeSystem
         }
     }
 
-    private static XdmItem EvaluateTemporalOp(XPath2BinaryOp op, XdmItem l, XdmAtomicType tl, XdmItem r, XdmAtomicType tr, TimeSpan implicitTimezone)
+    private static bool IsSubDuration(XdmAtomicType t) =>
+        t is XdmAtomicType.YearMonthDuration or XdmAtomicType.DayTimeDuration;
+
+    private static XdmItem MultiplyDuration(XdmDuration dur, XdmItem num, XdmAtomicType numType)
     {
+        if (numType is XdmAtomicType.Double or XdmAtomicType.Float)
+        {
+            double d = num.AsDouble();
+            if (double.IsNaN(d))
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOCA0005", "Cannot multiply duration by NaN.");
+            if (double.IsInfinity(d))
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", "Duration overflow multiplying by Infinity.");
+            try
+            {
+                return XdmItem.FromDuration(dur * (decimal)d);
+            }
+            catch (OverflowException ex)
+            {
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", ex.Message, innerException: ex);
+            }
+        }
+
         try
         {
-            if (op == XPath2BinaryOp.Add)
-            {
-                if (tl == XdmAtomicType.Date && XdmItem.IsDurationType(tr)) return XdmItem.FromDate(l.AsDate() + r.AsDuration());
-                if (XdmItem.IsDurationType(tl) && tr == XdmAtomicType.Date) return XdmItem.FromDate(r.AsDate() + l.AsDuration());
-                if (tl == XdmAtomicType.DateTime && XdmItem.IsDurationType(tr)) return XdmItem.FromDateTime(l.AsDateTime() + r.AsDuration());
-                if (XdmItem.IsDurationType(tl) && tr == XdmAtomicType.DateTime) return XdmItem.FromDateTime(r.AsDateTime() + l.AsDuration());
-                if (tl == XdmAtomicType.Time && tr == XdmAtomicType.DayTimeDuration) return XdmItem.FromTime(l.AsTime() + r.AsDuration());
-                if (tl == XdmAtomicType.DayTimeDuration && tr == XdmAtomicType.Time) return XdmItem.FromTime(r.AsTime() + l.AsDuration());
-                if (XdmItem.IsDurationType(tl) && XdmItem.IsDurationType(tr)) return XdmItem.FromDuration(l.AsDuration() + r.AsDuration());
-            }
-            else if (op == XPath2BinaryOp.Sub)
-            {
-                if (tl == XdmAtomicType.Date && tr == XdmAtomicType.Date) return XdmItem.FromDuration(l.AsDate().Subtract(r.AsDate(), implicitTimezone));
-                if (tl == XdmAtomicType.Date && XdmItem.IsDurationType(tr)) return XdmItem.FromDate(l.AsDate() - r.AsDuration());
-                if (tl == XdmAtomicType.DateTime && tr == XdmAtomicType.DateTime) return XdmItem.FromDuration(l.AsDateTime().Subtract(r.AsDateTime(), implicitTimezone));
-                if (tl == XdmAtomicType.DateTime && XdmItem.IsDurationType(tr)) return XdmItem.FromDateTime(l.AsDateTime() - r.AsDuration());
-                if (tl == XdmAtomicType.Time && tr == XdmAtomicType.Time) return XdmItem.FromDuration(l.AsTime().Subtract(r.AsTime(), implicitTimezone));
-                if (tl == XdmAtomicType.Time && tr == XdmAtomicType.DayTimeDuration) return XdmItem.FromTime(l.AsTime() - r.AsDuration());
-                if (XdmItem.IsDurationType(tl) && XdmItem.IsDurationType(tr)) return XdmItem.FromDuration(l.AsDuration() - r.AsDuration());
-            }
-            else if (op == XPath2BinaryOp.Mul)
-            {
-                if (XdmItem.IsDurationType(tl) && XdmItem.IsNumericType(tr))
-                    return XdmItem.FromDuration(tr == XdmAtomicType.Double ? l.AsDuration() * r.AsDouble() : l.AsDuration() * r.AsDecimal());
-                if (XdmItem.IsNumericType(tl) && XdmItem.IsDurationType(tr))
-                    return XdmItem.FromDuration(tl == XdmAtomicType.Double ? r.AsDuration() * l.AsDouble() : r.AsDuration() * l.AsDecimal());
-            }
-            else if (op == XPath2BinaryOp.Div)
-            {
-                if (XdmItem.IsDurationType(tl) && XdmItem.IsNumericType(tr))
-                    return XdmItem.FromDuration(l.AsDuration() / r.AsDecimal());
-                if (tl == XdmAtomicType.YearMonthDuration && tr == XdmAtomicType.YearMonthDuration)
-                {
-                    long denom = r.AsDuration().TotalMonths;
-                    if (denom == 0) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0001", "Duration division by zero.");
-                    return XdmItem.FromDecimal((decimal)l.AsDuration().TotalMonths / denom);
-                }
-                if (tl == XdmAtomicType.DayTimeDuration && tr == XdmAtomicType.DayTimeDuration)
-                {
-                    decimal denom = r.AsDuration().TotalSeconds;
-                    if (denom == 0m) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0001", "Duration division by zero.");
-                    return XdmItem.FromDecimal(l.AsDuration().TotalSeconds / denom);
-                }
-            }
+            return XdmItem.FromDuration(dur * num.AsDecimal());
         }
         catch (OverflowException ex)
         {
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex);
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", ex.Message, innerException: ex);
         }
-        catch (ArgumentOutOfRangeException ex)
+    }
+
+    private static XdmItem DivideDuration(XdmDuration dur, XdmItem num, XdmAtomicType numType)
+    {
+        XdmDuration zero = dur.Kind == XdmAtomicType.YearMonthDuration
+            ? XdmDuration.FromMonths(0)
+            : XdmDuration.FromSeconds(0m);
+
+        if (numType is XdmAtomicType.Double or XdmAtomicType.Float)
         {
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex);
+            double d = num.AsDouble();
+            if (double.IsNaN(d))
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOCA0005", "Cannot divide duration by NaN.");
+            if (d == 0.0)
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", "Duration division by zero.");
+            if (double.IsInfinity(d))
+                return XdmItem.FromDuration(zero);
+            decimal dec;
+            try
+            {
+                dec = (decimal)d;
+            }
+            catch (OverflowException)
+            {
+                return XdmItem.FromDuration(zero);
+            }
+            if (dec == 0m)
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", "Duration overflow dividing by subnormal scalar.");
+            try
+            {
+                return XdmItem.FromDuration(dur / dec);
+            }
+            catch (OverflowException ex)
+            {
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", ex.Message, innerException: ex);
+            }
         }
-        catch (DivideByZeroException ex)
+
+        decimal divisor = num.AsDecimal();
+        if (divisor == 0m)
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", "Duration division by zero.");
+        try
         {
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0001", ex.Message, innerException: ex);
+            return XdmItem.FromDuration(dur / divisor);
         }
-        catch (InvalidOperationException ex)
+        catch (OverflowException ex)
         {
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", ex.Message, innerException: ex);
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", ex.Message, innerException: ex);
+        }
+    }
+
+    private static XdmItem EvaluateTemporalOp(XPath2BinaryOp op, XdmItem l, XdmAtomicType tl, XdmItem r, XdmAtomicType tr, TimeSpan implicitTimezone)
+    {
+        if (op == XPath2BinaryOp.Add)
+        {
+            try
+            {
+                if (tl == XdmAtomicType.Date && IsSubDuration(tr)) return XdmItem.FromDate(l.AsDate() + r.AsDuration());
+                if (IsSubDuration(tl) && tr == XdmAtomicType.Date) return XdmItem.FromDate(r.AsDate() + l.AsDuration());
+                if (tl == XdmAtomicType.DateTime && IsSubDuration(tr)) return XdmItem.FromDateTime(l.AsDateTime() + r.AsDuration());
+                if (IsSubDuration(tl) && tr == XdmAtomicType.DateTime) return XdmItem.FromDateTime(r.AsDateTime() + l.AsDuration());
+                if (tl == XdmAtomicType.Time && tr == XdmAtomicType.DayTimeDuration) return XdmItem.FromTime(l.AsTime() + r.AsDuration());
+                if (tl == XdmAtomicType.DayTimeDuration && tr == XdmAtomicType.Time) return XdmItem.FromTime(r.AsTime() + l.AsDuration());
+            }
+            catch (Exception ex) when (ex is OverflowException or ArgumentOutOfRangeException)
+            {
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0001", ex.Message, innerException: ex);
+            }
+
+            if ((tl == XdmAtomicType.YearMonthDuration && tr == XdmAtomicType.YearMonthDuration) ||
+                (tl == XdmAtomicType.DayTimeDuration && tr == XdmAtomicType.DayTimeDuration))
+            {
+                try { return XdmItem.FromDuration(l.AsDuration() + r.AsDuration()); }
+                catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", ex.Message, innerException: ex); }
+            }
+        }
+        else if (op == XPath2BinaryOp.Sub)
+        {
+            try
+            {
+                if (tl == XdmAtomicType.Date && IsSubDuration(tr)) return XdmItem.FromDate(l.AsDate() - r.AsDuration());
+                if (tl == XdmAtomicType.DateTime && IsSubDuration(tr)) return XdmItem.FromDateTime(l.AsDateTime() - r.AsDuration());
+                if (tl == XdmAtomicType.Time && tr == XdmAtomicType.DayTimeDuration) return XdmItem.FromTime(l.AsTime() - r.AsDuration());
+            }
+            catch (Exception ex) when (ex is OverflowException or ArgumentOutOfRangeException)
+            {
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0001", ex.Message, innerException: ex);
+            }
+
+            try
+            {
+                if (tl == XdmAtomicType.Date && tr == XdmAtomicType.Date) return XdmItem.FromDuration(l.AsDate().Subtract(r.AsDate(), implicitTimezone));
+                if (tl == XdmAtomicType.DateTime && tr == XdmAtomicType.DateTime) return XdmItem.FromDuration(l.AsDateTime().Subtract(r.AsDateTime(), implicitTimezone));
+                if (tl == XdmAtomicType.Time && tr == XdmAtomicType.Time) return XdmItem.FromDuration(l.AsTime().Subtract(r.AsTime(), implicitTimezone));
+                if ((tl == XdmAtomicType.YearMonthDuration && tr == XdmAtomicType.YearMonthDuration) ||
+                    (tl == XdmAtomicType.DayTimeDuration && tr == XdmAtomicType.DayTimeDuration))
+                    return XdmItem.FromDuration(l.AsDuration() - r.AsDuration());
+            }
+            catch (OverflowException ex)
+            {
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0002", ex.Message, innerException: ex);
+            }
+        }
+        else if (op == XPath2BinaryOp.Mul)
+        {
+            if (IsSubDuration(tl) && XdmItem.IsNumericType(tr))
+                return MultiplyDuration(l.AsDuration(), r, tr);
+            if (XdmItem.IsNumericType(tl) && IsSubDuration(tr))
+                return MultiplyDuration(r.AsDuration(), l, tl);
+        }
+        else if (op == XPath2BinaryOp.Div)
+        {
+            if (IsSubDuration(tl) && XdmItem.IsNumericType(tr))
+                return DivideDuration(l.AsDuration(), r, tr);
+            if (tl == XdmAtomicType.YearMonthDuration && tr == XdmAtomicType.YearMonthDuration)
+            {
+                long denom = r.AsDuration().TotalMonths;
+                if (denom == 0) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0001", "Duration division by zero.");
+                return XdmItem.FromDecimal((decimal)l.AsDuration().TotalMonths / denom);
+            }
+            if (tl == XdmAtomicType.DayTimeDuration && tr == XdmAtomicType.DayTimeDuration)
+            {
+                decimal denom = r.AsDuration().TotalSeconds;
+                if (denom == 0m) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0001", "Duration division by zero.");
+                try { return XdmItem.FromDecimal(l.AsDuration().TotalSeconds / denom); }
+                catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", ex.Message, innerException: ex); }
+            }
         }
 
         throw new XmlXPathException(
@@ -579,8 +745,8 @@ internal static class XPath2TypeSystem
             if (left.Count != 1 || right.Count != 1)
                 throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "Value comparison requires singleton operands.");
 
-            XdmItem a = left[0].Atomize();
-            XdmItem b = right[0].Atomize();
+            XdmItem a = left[0].Atomize(state);
+            XdmItem b = right[0].Atomize(state);
             // In value comparison, xs:untypedAtomic is cast to xs:string.
             if (a.AtomicType == XdmAtomicType.UntypedAtomic) a = XdmItem.FromString(a.StringValue);
             if (b.AtomicType == XdmAtomicType.UntypedAtomic) b = XdmItem.FromString(b.StringValue);
@@ -589,18 +755,87 @@ internal static class XPath2TypeSystem
         }
 
         // General comparisons (=, !=, <, <=, >, >=): existential quantification over pairs
-        for (int i = 0; i < left.Count; i++)
+        if (left.Count == 0 || right.Count == 0)
+            return XdmSequence.Singleton(XdmItem.FromBoolean(false));
+
+        if (left.Count == 1)
         {
-            XdmItem a = left[i].Atomize();
+            XdmItem a = left[0].Atomize(state);
             for (int j = 0; j < right.Count; j++)
             {
                 state?.ChargeSteps();
-                XdmItem b = right[j].Atomize();
+                XdmItem b = right[j].Atomize(state);
                 if (CompareGeneralPair(op, a, b, implicitTimezone))
                     return XdmSequence.Singleton(XdmItem.FromBoolean(true));
             }
+            return XdmSequence.Singleton(XdmItem.FromBoolean(false));
         }
-        return XdmSequence.Singleton(XdmItem.FromBoolean(false));
+
+        // Pre-atomize right once before the outer loop to prevent O(L * R) repeated node atomizations.
+        bool rightHasNode = false;
+        for (int j = 0; j < right.Count; j++)
+        {
+            if (right[j].IsNode)
+            {
+                rightHasNode = true;
+                break;
+            }
+        }
+
+        if (!rightHasNode)
+        {
+            for (int i = 0; i < left.Count; i++)
+            {
+                XdmItem a = left[i].Atomize(state);
+                for (int j = 0; j < right.Count; j++)
+                {
+                    state?.ChargeSteps();
+                    if (CompareGeneralPair(op, a, right[j], implicitTimezone))
+                        return XdmSequence.Singleton(XdmItem.FromBoolean(true));
+                }
+            }
+            return XdmSequence.Singleton(XdmItem.FromBoolean(false));
+        }
+
+        state?.CheckSequenceLength(right.Count);
+        List<XdmItem>? pooledRight = state?.RentItemList();
+        XdmItem[]? fallbackRight = pooledRight is null ? new XdmItem[right.Count] : null;
+        try
+        {
+            if (pooledRight is not null)
+            {
+                if (pooledRight.Capacity < right.Count)
+                    pooledRight.Capacity = Math.Min(right.Count, 1024);
+                for (int j = 0; j < right.Count; j++)
+                {
+                    state!.ChargeSteps();
+                    pooledRight.Add(right[j].Atomize(state));
+                }
+            }
+            else
+            {
+                for (int j = 0; j < right.Count; j++)
+                    fallbackRight![j] = right[j].Atomize(state);
+            }
+
+            for (int i = 0; i < left.Count; i++)
+            {
+                XdmItem a = left[i].Atomize(state);
+                for (int j = 0; j < right.Count; j++)
+                {
+                    state?.ChargeSteps();
+                    XdmItem b = pooledRight is not null ? pooledRight[j] : fallbackRight![j];
+                    if (CompareGeneralPair(op, a, b, implicitTimezone))
+                        return XdmSequence.Singleton(XdmItem.FromBoolean(true));
+                }
+            }
+            return XdmSequence.Singleton(XdmItem.FromBoolean(false));
+        }
+        finally
+        {
+            if (pooledRight is not null)
+                state!.ReturnItemList(pooledRight);
+        }
     }
 
     private static bool CompareGeneralPair(XPath2BinaryOp op, XdmItem a, XdmItem b, TimeSpan implicitTimezone)
@@ -643,7 +878,10 @@ internal static class XPath2TypeSystem
                 XdmAtomicType.Date => XdmItem.FromDate(XdmDate.Parse(text)),
                 XdmAtomicType.DateTime => XdmItem.FromDateTime(XdmDateTime.Parse(text)),
                 XdmAtomicType.Time => XdmItem.FromTime(XdmTime.Parse(text)),
-                XdmAtomicType.Duration or XdmAtomicType.YearMonthDuration or XdmAtomicType.DayTimeDuration => XdmItem.FromDuration(XdmDuration.Parse(text)),
+                XdmAtomicType.Duration or XdmAtomicType.YearMonthDuration or XdmAtomicType.DayTimeDuration =>
+                    TryParseDurationForTarget(text, target, out XdmDuration dur)
+                        ? XdmItem.FromDuration(dur)
+                        : throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to duration type."),
                 _ => XdmItem.FromString(text),
             };
         }
@@ -714,7 +952,15 @@ internal static class XPath2TypeSystem
             XdmDuration db = b.AsDuration();
             if (genOp is XPath2BinaryOp.GenEq or XPath2BinaryOp.GenNe)
                 return genOp == XPath2BinaryOp.GenEq ? da.Equals(db) : !da.Equals(db);
-            return EvalOrd(genOp, da.CompareTo(db));
+            if ((ta == XdmAtomicType.YearMonthDuration && tb == XdmAtomicType.YearMonthDuration) ||
+                (ta == XdmAtomicType.DayTimeDuration && tb == XdmAtomicType.DayTimeDuration))
+            {
+                return EvalOrd(genOp, da.CompareTo(db));
+            }
+            throw new XmlXPathException(
+                XmlXPathFailureKind.InvalidType,
+                "XPTY0004",
+                string.Create(CultureInfo.InvariantCulture, $"Ordering comparison is not defined for duration types {ta} and {tb}."));
         }
 
         if (ta == XdmAtomicType.QName && tb == XdmAtomicType.QName && genOp is XPath2BinaryOp.GenEq or XPath2BinaryOp.GenNe)
@@ -752,7 +998,17 @@ internal static class XPath2TypeSystem
         if (ta == XdmAtomicType.Time && tb == XdmAtomicType.Time)
             return a.AsTime().CompareTo(b.AsTime(), implicitTimezone);
         if (XdmItem.IsDurationType(ta) && XdmItem.IsDurationType(tb))
-            return a.AsDuration().CompareTo(b.AsDuration());
+        {
+            if ((ta == XdmAtomicType.YearMonthDuration && tb == XdmAtomicType.YearMonthDuration) ||
+                (ta == XdmAtomicType.DayTimeDuration && tb == XdmAtomicType.DayTimeDuration))
+            {
+                return a.AsDuration().CompareTo(b.AsDuration());
+            }
+            throw new XmlXPathException(
+                XmlXPathFailureKind.InvalidType,
+                "FORG0006",
+                string.Create(CultureInfo.InvariantCulture, $"Duration values of type {ta} and {tb} are not orderable."));
+        }
 
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0006", string.Create(CultureInfo.InvariantCulture, $"Values of type {ta} and {tb} are not orderable."));
     }

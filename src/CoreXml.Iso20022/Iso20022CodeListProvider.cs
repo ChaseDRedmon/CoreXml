@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Iso20022;
 
@@ -72,7 +73,8 @@ public sealed class Iso20022CodeListProvider
             info = default;
             return false;
         }
-        Span<char> chars = stackalloc char[3];
+        StackBuffer4<char> charsStorage = default;
+        Span<char> chars = charsStorage.AsSpan(3);
         for (int i = 0; i < 3; i++)
         {
             byte b = utf8Code[i];
@@ -115,7 +117,8 @@ public sealed class Iso20022CodeListProvider
         if (utf8Code.IsEmpty || utf8Code.Length > 32 || !_externalLists.TryGetValue(listName, out FrozenSet<string>? set))
             return false;
 
-        Span<char> chars = stackalloc char[utf8Code.Length];
+        StackBuffer32<char> charsStorage = default;
+        Span<char> chars = charsStorage.AsSpan(utf8Code.Length);
         for (int i = 0; i < utf8Code.Length; i++)
         {
             byte b = utf8Code[i];

@@ -696,7 +696,7 @@ public sealed class VerifiedSoapAttachment : IDisposable
                     }
                     finally
                     {
-                        ArrayPool<byte>.Shared.Return(zeroBuf);
+                        ArrayPool<byte>.Shared.Return(zeroBuf, clearArray: true);
                     }
                 }
                 fs.SetLength(0);

@@ -9,6 +9,18 @@ CoreXml.Schema.IXmlSchemaResolver.ResolveSchema(string? targetNamespace, string?
 CoreXml.Schema.XmlCompiledSchema
 CoreXml.Schema.XmlCompiledSchema.GlobalElementCount.get -> int
 CoreXml.Schema.XmlCompiledSchema.GlobalTypeCount.get -> int
+CoreXml.Schema.XmlSchemaDuration
+CoreXml.Schema.XmlSchemaDuration.ComparePartialTo(CoreXml.Schema.XmlSchemaDuration other) -> int?
+CoreXml.Schema.XmlSchemaDuration.Equals(CoreXml.Schema.XmlSchemaDuration other) -> bool
+CoreXml.Schema.XmlSchemaDuration.Months.get -> long
+static CoreXml.Schema.XmlSchemaDuration.operator !=(CoreXml.Schema.XmlSchemaDuration left, CoreXml.Schema.XmlSchemaDuration right) -> bool
+static CoreXml.Schema.XmlSchemaDuration.operator ==(CoreXml.Schema.XmlSchemaDuration left, CoreXml.Schema.XmlSchemaDuration right) -> bool
+CoreXml.Schema.XmlSchemaDuration.Ticks.get -> System.Int128
+CoreXml.Schema.XmlSchemaDuration.XmlSchemaDuration() -> void
+override CoreXml.Schema.XmlSchemaDuration.Equals(object? obj) -> bool
+override CoreXml.Schema.XmlSchemaDuration.GetHashCode() -> int
+static CoreXml.Schema.XmlSchemaDuration.TryParse(System.ReadOnlySpan<byte> utf8Lexical, out CoreXml.Schema.XmlSchemaDuration value) -> bool
+static CoreXml.Schema.XmlSchemaDuration.TryParse(System.ReadOnlySpan<char> lexical, out CoreXml.Schema.XmlSchemaDuration value) -> bool
 CoreXml.Schema.XmlCompiledSchema.Validate(System.IO.Stream! utf8Xml, CoreXml.Schema.XmlSchemaValidationOptions? options = null) -> CoreXml.Schema.XmlSchemaValidationResult!
 CoreXml.Schema.XmlCompiledSchema.Validate(System.ReadOnlyMemory<byte> utf8Xml, CoreXml.Schema.XmlSchemaValidationOptions? options = null) -> CoreXml.Schema.XmlSchemaValidationResult!
 CoreXml.Schema.XmlCompiledSchema.Validate(System.ReadOnlySpan<byte> utf8Xml, CoreXml.Schema.XmlSchemaValidationOptions? options = null) -> CoreXml.Schema.XmlSchemaValidationResult!

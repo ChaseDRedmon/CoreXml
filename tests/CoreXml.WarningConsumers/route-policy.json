@@ -1743,7 +1743,7 @@
         {
           "entry": "ReadAsyncScalar(CoreXmlReader,Type,XmlSerializerOptions,CancellationToken)",
           "anchors": [
-            "{string?nil=reader.GetAttribute(\"nil\",Xsi);boolisNil=nilisnotnull&&Scalar.ParseBoolean(nil);if(isNil){if(type.IsValueType&&Nullable.GetUnderlyingType(type)isnull)throwError(reader,$\"Null cannot represent '{type}'.\");RejectAlternativeDiscriminator(reader,options);if(options.UsesNestedDiscriminator&&reader.GetAttribute(GetDiscriminatorLocalName(options),GetDiscriminatorNamespace(options))isnotnull)throwError(reader,\"A nil element cannot carry a discriminator.\");}ValidateAttributes(reader,options,allowKey:false,allowNil:true);string?single=null;StringBuilder?combined=null;char[]?nilBuffer=null;try{if(!reader.IsEmptyElement){while(awaitReadAsyncNode(reader,cancellationToken).ConfigureAwait(false)&&reader.NodeType!=CoreXmlNodeType.EndElement){if(reader.NodeTypeisCoreXmlNodeType.TextorCoreXmlNodeType.CDATAorCoreXmlNodeType.WhitespaceorCoreXmlNodeType.SignificantWhitespace){if(isNil){nilBuffer??=ArrayPool<char>.Shared.Rent(1024);if(!awaitIsAsyncNilValueWhitespace(reader,nilBuffer,cancellationToken).ConfigureAwait(false))throwError(reader,\"A nil element must not contain text.\");}else{stringvalue=awaitreader.GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);intlength=combined?.Length??single?.Length??0;if(value.Length>options.MaxCharactersInDocument-length||value.Length>int.MaxValue-length)throwError(reader,\"Scalar exceeds the character limit.\");if(singleisnull)single=value;else(combined??=newStringBuilder(single)).Append(value);}}elseif(reader.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstruction))throwError(reader,\"A scalar element cannot contain child elements.\");}if(reader.NodeType!=CoreXmlNodeType.EndElement)throwError(reader,\"Unexpected end of XML.\");}}finally{if(nilBufferisnotnull)ArrayPool<char>.Shared.Return(nilBuffer);}return(isNil,combined?.ToString()??single??string.Empty);}"
+            "{string?nil=reader.GetAttribute(\"nil\",Xsi);boolisNil=nilisnotnull&&Scalar.ParseBoolean(nil);if(isNil){if(type.IsValueType&&Nullable.GetUnderlyingType(type)isnull)throwError(reader,$\"Null cannot represent '{type}'.\");RejectAlternativeDiscriminator(reader,options);if(options.UsesNestedDiscriminator&&reader.GetAttribute(GetDiscriminatorLocalName(options),GetDiscriminatorNamespace(options))isnotnull)throwError(reader,\"A nil element cannot carry a discriminator.\");}ValidateAttributes(reader,options,allowKey:false,allowNil:true);string?single=null;StringBuilder?combined=null;char[]?nilBuffer=null;try{if(!reader.IsEmptyElement){while(awaitReadAsyncNode(reader,cancellationToken).ConfigureAwait(false)&&reader.NodeType!=CoreXmlNodeType.EndElement){if(reader.NodeTypeisCoreXmlNodeType.TextorCoreXmlNodeType.CDATAorCoreXmlNodeType.WhitespaceorCoreXmlNodeType.SignificantWhitespace){if(isNil){nilBuffer??=ArrayPool<char>.Shared.Rent(1024);if(!awaitIsAsyncNilValueWhitespace(reader,nilBuffer,cancellationToken).ConfigureAwait(false))throwError(reader,\"A nil element must not contain text.\");}else{stringvalue=awaitreader.GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);intlength=combined?.Length??single?.Length??0;if(value.Length>options.MaxCharactersInDocument-length||value.Length>int.MaxValue-length)throwError(reader,\"Scalar exceeds the character limit.\");if(singleisnull)single=value;else(combined??=newStringBuilder(single)).Append(value);}}elseif(reader.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstruction))throwError(reader,\"A scalar element cannot contain child elements.\");}if(reader.NodeType!=CoreXmlNodeType.EndElement)throwError(reader,\"Unexpected end of XML.\");}}finally{if(nilBufferisnotnull)ArrayPool<char>.Shared.Return(nilBuffer,clearArray:true);}return(isNil,combined?.ToString()??single??string.Empty);}"
           ],
           "forward": null
         },
@@ -1825,7 +1825,7 @@
         {
           "entry": "ReadAsyncScalar(CoreXmlReader,Type,XmlSerializerOptions,CancellationToken)",
           "anchors": [
-            "{string?nil=reader.GetAttribute(\"nil\",Xsi);boolisNil=nilisnotnull&&Scalar.ParseBoolean(nil);if(isNil){if(type.IsValueType&&Nullable.GetUnderlyingType(type)isnull)throwError(reader,$\"Null cannot represent '{type}'.\");RejectAlternativeDiscriminator(reader,options);if(options.UsesNestedDiscriminator&&reader.GetAttribute(GetDiscriminatorLocalName(options),GetDiscriminatorNamespace(options))isnotnull)throwError(reader,\"A nil element cannot carry a discriminator.\");}ValidateAttributes(reader,options,allowKey:false,allowNil:true);string?single=null;StringBuilder?combined=null;char[]?nilBuffer=null;try{if(!reader.IsEmptyElement){while(awaitReadAsyncNode(reader,cancellationToken).ConfigureAwait(false)&&reader.NodeType!=CoreXmlNodeType.EndElement){if(reader.NodeTypeisCoreXmlNodeType.TextorCoreXmlNodeType.CDATAorCoreXmlNodeType.WhitespaceorCoreXmlNodeType.SignificantWhitespace){if(isNil){nilBuffer??=ArrayPool<char>.Shared.Rent(1024);if(!awaitIsAsyncNilValueWhitespace(reader,nilBuffer,cancellationToken).ConfigureAwait(false))throwError(reader,\"A nil element must not contain text.\");}else{stringvalue=awaitreader.GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);intlength=combined?.Length??single?.Length??0;if(value.Length>options.MaxCharactersInDocument-length||value.Length>int.MaxValue-length)throwError(reader,\"Scalar exceeds the character limit.\");if(singleisnull)single=value;else(combined??=newStringBuilder(single)).Append(value);}}elseif(reader.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstruction))throwError(reader,\"A scalar element cannot contain child elements.\");}if(reader.NodeType!=CoreXmlNodeType.EndElement)throwError(reader,\"Unexpected end of XML.\");}}finally{if(nilBufferisnotnull)ArrayPool<char>.Shared.Return(nilBuffer);}return(isNil,combined?.ToString()??single??string.Empty);}"
+            "{string?nil=reader.GetAttribute(\"nil\",Xsi);boolisNil=nilisnotnull&&Scalar.ParseBoolean(nil);if(isNil){if(type.IsValueType&&Nullable.GetUnderlyingType(type)isnull)throwError(reader,$\"Null cannot represent '{type}'.\");RejectAlternativeDiscriminator(reader,options);if(options.UsesNestedDiscriminator&&reader.GetAttribute(GetDiscriminatorLocalName(options),GetDiscriminatorNamespace(options))isnotnull)throwError(reader,\"A nil element cannot carry a discriminator.\");}ValidateAttributes(reader,options,allowKey:false,allowNil:true);string?single=null;StringBuilder?combined=null;char[]?nilBuffer=null;try{if(!reader.IsEmptyElement){while(awaitReadAsyncNode(reader,cancellationToken).ConfigureAwait(false)&&reader.NodeType!=CoreXmlNodeType.EndElement){if(reader.NodeTypeisCoreXmlNodeType.TextorCoreXmlNodeType.CDATAorCoreXmlNodeType.WhitespaceorCoreXmlNodeType.SignificantWhitespace){if(isNil){nilBuffer??=ArrayPool<char>.Shared.Rent(1024);if(!awaitIsAsyncNilValueWhitespace(reader,nilBuffer,cancellationToken).ConfigureAwait(false))throwError(reader,\"A nil element must not contain text.\");}else{stringvalue=awaitreader.GetValueAsync().ConfigureAwait(ConfigureAwaitOptions.None);intlength=combined?.Length??single?.Length??0;if(value.Length>options.MaxCharactersInDocument-length||value.Length>int.MaxValue-length)throwError(reader,\"Scalar exceeds the character limit.\");if(singleisnull)single=value;else(combined??=newStringBuilder(single)).Append(value);}}elseif(reader.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstruction))throwError(reader,\"A scalar element cannot contain child elements.\");}if(reader.NodeType!=CoreXmlNodeType.EndElement)throwError(reader,\"Unexpected end of XML.\");}}finally{if(nilBufferisnotnull)ArrayPool<char>.Shared.Return(nilBuffer,clearArray:true);}return(isNil,combined?.ToString()??single??string.Empty);}"
           ],
           "forward": null
         },
@@ -1872,7 +1872,7 @@
         {
           "entry": "WriteFlatRootAsync(Stream,object?,XmlSerializerOptions,XmlTypeInfo,CancellationToken)",
           "anchors": [
-            "{CoreUtf8XmlWriter?writer=null;Utf8XmlStreamWriter.Stage?stage=null;Utf8XmlStreamWriter?candidate=null;byte[]?scalarScratch=null;token.ThrowIfCancellationRequested();if(valueisnotnull&&value.GetType()!=info.Type)thrownewNotSupportedException(\"Polymorphism requires an explicit converter (not implicit type truncation).\");if(CanWriteFlatCandidate(info,options,outintmaxAttributes)){candidate=newUtf8XmlStreamWriter(destination,options.MaxDepth,AsyncFlatMaxNameLength,maxAttributes:maxAttributes,maxDocumentBytes:long.MaxValue,stagingBudget:AsyncFlatStagingBudget,namespaceMode:true,lexicalMode:options.WriteIndented,spaceBeforeEmptyClose:true,fourthEdition:options.FourthEdition);scalarScratch=ArrayPool<byte>.Shared.Rent(128);}else{stage=newUtf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget+4096);writer=CoreUtf8XmlWriter.CreateAsyncStage(stage,options);}try{if(0>=options.MaxDepth)thrownewXmlProcessingException(\"XML depth limit exceeded.\");awaitStartElementAsync(info.RootName.Name,info.RootName.Namespace).ConfigureAwait(false);token.ThrowIfCancellationRequested();if(valueisnull)awaitAttributeAsync(\"xsi\",\"nil\",Xsi,\"true\").ConfigureAwait(false);else{info.OnSerializing?.Invoke(value);token.ThrowIfCancellationRequested();foreach(varpininfo.Properties){if(p.Kind!=XmlMemberKind.Attribute)continue;token.ThrowIfCancellationRequested();varmember=p.Get(value);token.ThrowIfCancellationRequested();boolwrite=ShouldWriteMember(p,value,member,options);token.ThrowIfCancellationRequested();if(!write)continue;if(memberisnull){if(p.IsRequired)thrownewXmlProcessingException($\"Required attribute '{p.Name}' is null.\");continue;}if(candidateisnotnull&&p.NamespaceUri.Length==0&&!p.Name.StartsWith(\"xml\",StringComparison.Ordinal)){TypeactualAttrType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(member.GetType()==actualAttrType&&Scalar.TryFormatAsciiUtf8(member,actualAttrType,scalarScratch!,outintattrUtf8Len)){awaitcandidate.AttributeUtf8Async(p.Name,scalarScratch.AsMemory(0,attrUtf8Len),token).ConfigureAwait(false);continue;}}awaitAttributeAsync(null,p.Name,p.NamespaceUri,Scalar.FormatDeclared(member,p.PropertyType)).ConfigureAwait(false);}boollayout=options.WriteIndented&&info.TextIndex<0;boolwroteChild=false;foreach(varpininfo.Properties){if(p.Kind==XmlMemberKind.Attribute)continue;token.ThrowIfCancellationRequested();varmember=p.Get(value);token.ThrowIfCancellationRequested();boolwrite=ShouldWriteMember(p,value,member,options);token.ThrowIfCancellationRequested();if(!write)continue;if(p.Kind==XmlMemberKind.Text){if(memberisnotnull){TypeactualTextType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(candidateisnotnull&&member.GetType()==actualTextType&&Scalar.TryFormatAsciiUtf8(member,actualTextType,scalarScratch!,outinttextUtf8Len)){if(textUtf8Len==0&&Nullable.GetUnderlyingType(p.PropertyType)isnotnull)thrownewXmlProcessingException($\"Empty nullable text '{p.Name}' would read as null; use an element member.\");awaitcandidate.TextUtf8Async(scalarScratch.AsMemory(0,textUtf8Len),token).ConfigureAwait(false);token.ThrowIfCancellationRequested();}else{stringtext=Scalar.FormatDeclared(member,p.PropertyType);if(text.Length==0&&Nullable.GetUnderlyingType(p.PropertyType)isnotnull)thrownewXmlProcessingException($\"Empty nullable text '{p.Name}' would read as null; use an element member.\");awaitTextAsync(text).ConfigureAwait(false);token.ThrowIfCancellationRequested();}}elseif(p.IsRequired||Nullable.GetUnderlyingType(p.PropertyType)isnull)thrownewXmlProcessingException($\"Null text '{p.Name}' has no unambiguous XML representation; use an element member.\");continue;}if(memberisnull&&p.IgnoreConditionisnull&&options.IgnoreNullValues&&!p.IsRequired)continue;if(1>=options.MaxDepth)thrownewXmlProcessingException(\"XML depth limit exceeded.\");if(layout)awaitLayoutAsync(1).ConfigureAwait(false);awaitStartElementAsync(p.Name,p.NamespaceUri).ConfigureAwait(false);token.ThrowIfCancellationRequested();if(memberisnull){if(p.PropertyType.IsValueType&&Nullable.GetUnderlyingType(p.PropertyType)isnull)thrownewInvalidOperationException($\"Null cannot represent '{p.PropertyType}'.\");awaitAttributeAsync(\"xsi\",\"nil\",Xsi,\"true\").ConfigureAwait(false);}else{if(candidateisnotnull){if(memberisstringstr){if(str.Length>0){if(str.Length<=512){Utf8XmlWriter.ValidateCharacters(str);awaitcandidate.TextAsync(str,0,str.Length,token).ConfigureAwait(false);}else{awaitTextAsync(str).ConfigureAwait(false);}}}else{TypeactualElemType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(member.GetType()==actualElemType&&Scalar.TryFormatAsciiUtf8(member,actualElemType,scalarScratch!,outintelemUtf8Len)){if(elemUtf8Len>0)awaitcandidate.TextUtf8Async(scalarScratch.AsMemory(0,elemUtf8Len),token).ConfigureAwait(false);}else{stringscalarText=Scalar.FormatDeclared(member,p.PropertyType);if(scalarText.Length>0)awaitTextAsync(scalarText).ConfigureAwait(false);}}}else{stringscalarText=Scalar.FormatDeclared(member,p.PropertyType);if(scalarText.Length>0)awaitTextAsync(scalarText).ConfigureAwait(false);}token.ThrowIfCancellationRequested();}awaitEndElementAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();wroteChild=true;}info.OnSerialized?.Invoke(value);token.ThrowIfCancellationRequested();if(layout&&wroteChild)awaitLayoutAsync(0).ConfigureAwait(false);}awaitEndElementAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();if(candidateisnotnull){awaitcandidate.CompleteAsync(token).ConfigureAwait(false);awaitcandidate.FlushAsync(token).ConfigureAwait(false);}else{BeginStage();writer!.WriteEndDocument();awaitDrainStageAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();awaitdestination.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);}token.ThrowIfCancellationRequested();}finally{if(scalarScratchisnotnull)ArrayPool<byte>.Shared.Return(scalarScratch);stage?.Dispose();}ValueTaskStartElementAsync(stringname,stringns){if(candidateisnotnull)returncandidate.StartElementAsync(name,token);BeginStage();writer!.WriteStartElement(null,name,ns);returnDrainStageAsync();}asyncValueTaskTextAsync(stringtext){token.ThrowIfCancellationRequested();Utf8XmlWriter.ValidateCharacters(text);intindex=0;do{intcount=Math.Min(512,text.Length-index);if(count!=0&&char.IsHighSurrogate(text[index+count-1]))count--;if(candidateisnotnull)awaitcandidate.TextAsync(text,index,count,token).ConfigureAwait(false);elseawaitWriteRangeAsync(text,index,count).ConfigureAwait(false);index+=count;}while(index<text.Length);}asyncValueTaskLayoutAsync(intdepth){if(candidateisnull){token.ThrowIfCancellationRequested();varlayout=GetLayout(writer!.XmlSpace,depth,options);if(layoutisnotnull){BeginStage();writer.WriteLayoutWhitespace(layout);awaitDrainStageAsync().ConfigureAwait(false);}}else{token.ThrowIfCancellationRequested();varlayout=GetLayout(CoreXmlSpace.None,depth,options);if(layoutisnotnull)awaitcandidate.LiteralElementWhitespaceAsync(layout,token).ConfigureAwait(false);token.ThrowIfCancellationRequested();}}ValueTaskEndElementAsync(){if(candidateisnotnull)returncandidate.EndElementAsync(token);BeginStage();writer!.WriteEndElement();returnDrainStageAsync();}asyncValueTaskAttributeAsync(string?prefix,stringname,stringns,stringtext){if(candidateisnull){token.ThrowIfCancellationRequested();text=NormalizeAttributeText(name,ns,text);if(text.Length>CoreUtf8XmlWriter.AsyncPendingTagBudget)thrownewInvalidOperationException(\"Attribute staging quota exceeded.\");Utf8XmlWriter.ValidateCharacters(text);BeginStage();writer!.WriteStartAttribute(prefix,name,ns);awaitDrainStageAsync().ConfigureAwait(false);booldeclaration=prefixis\"xmlns\"||nameis\"xmlns\"||string.Equals(ns,Xmlns,StringComparison.Ordinal);intindex=0;do{intcount=declaration?Math.Min(512,text.Length-index):text.Length;if(count!=0&&char.IsHighSurrogate(text[index+count-1]))count--;awaitWriteRangeAsync(text,index,count).ConfigureAwait(false);index+=count;}while(index<text.Length);BeginStage();writer.WriteEndAttribute();awaitDrainStageAsync().ConfigureAwait(false);}elseif(ns.Length==0)awaitcandidate.AttributeAsync(name,text,token).ConfigureAwait(false);else{awaitcandidate.AttributeAsync(\"xsi:nil\",\"true\",token).ConfigureAwait(false);awaitcandidate.AttributeAsync(\"xmlns:xsi\",Xsi,token).ConfigureAwait(false);}}ValueTaskWriteRangeAsync(stringtext,intindex,intcount){BeginStage();if(count==text.Length)writer!.WriteString(text);elsewriter!.WriteStringSegment(text,index,count);returnDrainStageAsync();}voidBeginStage(){token.ThrowIfCancellationRequested();stage!.Reset();}asyncValueTaskDrainStageAsync(){token.ThrowIfCancellationRequested();for(intoffset=0;offset<stage!.Count;){intcount=Math.Min(4096,stage.Count-offset);token.ThrowIfCancellationRequested();awaitdestination.WriteAsync(stage.WrittenMemory.Slice(offset,count),token).ConfigureAwait(false);token.ThrowIfCancellationRequested();offset+=count;}}}"
+            "{CoreUtf8XmlWriter?writer=null;Utf8XmlStreamWriter.Stage?stage=null;Utf8XmlStreamWriter?candidate=null;byte[]?scalarScratch=null;token.ThrowIfCancellationRequested();if(valueisnotnull&&value.GetType()!=info.Type)thrownewNotSupportedException(\"Polymorphism requires an explicit converter (not implicit type truncation).\");if(CanWriteFlatCandidate(info,options,outintmaxAttributes)){candidate=newUtf8XmlStreamWriter(destination,options.MaxDepth,AsyncFlatMaxNameLength,maxAttributes:maxAttributes,maxDocumentBytes:long.MaxValue,stagingBudget:AsyncFlatStagingBudget,namespaceMode:true,lexicalMode:options.WriteIndented,spaceBeforeEmptyClose:true,fourthEdition:options.FourthEdition);scalarScratch=ArrayPool<byte>.Shared.Rent(128);}else{stage=newUtf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget+4096);writer=CoreUtf8XmlWriter.CreateAsyncStage(stage,options);}try{if(0>=options.MaxDepth)thrownewXmlProcessingException(\"XML depth limit exceeded.\");awaitStartElementAsync(info.RootName.Name,info.RootName.Namespace).ConfigureAwait(false);token.ThrowIfCancellationRequested();if(valueisnull)awaitAttributeAsync(\"xsi\",\"nil\",Xsi,\"true\").ConfigureAwait(false);else{info.OnSerializing?.Invoke(value);token.ThrowIfCancellationRequested();foreach(varpininfo.Properties){if(p.Kind!=XmlMemberKind.Attribute)continue;token.ThrowIfCancellationRequested();varmember=p.Get(value);token.ThrowIfCancellationRequested();boolwrite=ShouldWriteMember(p,value,member,options);token.ThrowIfCancellationRequested();if(!write)continue;if(memberisnull){if(p.IsRequired)thrownewXmlProcessingException($\"Required attribute '{p.Name}' is null.\");continue;}if(candidateisnotnull&&p.NamespaceUri.Length==0&&!p.Name.StartsWith(\"xml\",StringComparison.Ordinal)){TypeactualAttrType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(member.GetType()==actualAttrType&&Scalar.TryFormatAsciiUtf8(member,actualAttrType,scalarScratch!,outintattrUtf8Len)){awaitcandidate.AttributeUtf8Async(p.Name,scalarScratch.AsMemory(0,attrUtf8Len),token).ConfigureAwait(false);continue;}}awaitAttributeAsync(null,p.Name,p.NamespaceUri,Scalar.FormatDeclared(member,p.PropertyType)).ConfigureAwait(false);}boollayout=options.WriteIndented&&info.TextIndex<0;boolwroteChild=false;foreach(varpininfo.Properties){if(p.Kind==XmlMemberKind.Attribute)continue;token.ThrowIfCancellationRequested();varmember=p.Get(value);token.ThrowIfCancellationRequested();boolwrite=ShouldWriteMember(p,value,member,options);token.ThrowIfCancellationRequested();if(!write)continue;if(p.Kind==XmlMemberKind.Text){if(memberisnotnull){TypeactualTextType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(candidateisnotnull&&member.GetType()==actualTextType&&Scalar.TryFormatAsciiUtf8(member,actualTextType,scalarScratch!,outinttextUtf8Len)){if(textUtf8Len==0&&Nullable.GetUnderlyingType(p.PropertyType)isnotnull)thrownewXmlProcessingException($\"Empty nullable text '{p.Name}' would read as null; use an element member.\");awaitcandidate.TextUtf8Async(scalarScratch.AsMemory(0,textUtf8Len),token).ConfigureAwait(false);token.ThrowIfCancellationRequested();}else{stringtext=Scalar.FormatDeclared(member,p.PropertyType);if(text.Length==0&&Nullable.GetUnderlyingType(p.PropertyType)isnotnull)thrownewXmlProcessingException($\"Empty nullable text '{p.Name}' would read as null; use an element member.\");awaitTextAsync(text).ConfigureAwait(false);token.ThrowIfCancellationRequested();}}elseif(p.IsRequired||Nullable.GetUnderlyingType(p.PropertyType)isnull)thrownewXmlProcessingException($\"Null text '{p.Name}' has no unambiguous XML representation; use an element member.\");continue;}if(memberisnull&&p.IgnoreConditionisnull&&options.IgnoreNullValues&&!p.IsRequired)continue;if(1>=options.MaxDepth)thrownewXmlProcessingException(\"XML depth limit exceeded.\");if(layout)awaitLayoutAsync(1).ConfigureAwait(false);awaitStartElementAsync(p.Name,p.NamespaceUri).ConfigureAwait(false);token.ThrowIfCancellationRequested();if(memberisnull){if(p.PropertyType.IsValueType&&Nullable.GetUnderlyingType(p.PropertyType)isnull)thrownewInvalidOperationException($\"Null cannot represent '{p.PropertyType}'.\");awaitAttributeAsync(\"xsi\",\"nil\",Xsi,\"true\").ConfigureAwait(false);}else{if(candidateisnotnull){if(memberisstringstr){if(str.Length>0){if(str.Length<=512){Utf8XmlWriter.ValidateCharacters(str);awaitcandidate.TextAsync(str,0,str.Length,token).ConfigureAwait(false);}else{awaitTextAsync(str).ConfigureAwait(false);}}}else{TypeactualElemType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(member.GetType()==actualElemType&&Scalar.TryFormatAsciiUtf8(member,actualElemType,scalarScratch!,outintelemUtf8Len)){if(elemUtf8Len>0)awaitcandidate.TextUtf8Async(scalarScratch.AsMemory(0,elemUtf8Len),token).ConfigureAwait(false);}else{stringscalarText=Scalar.FormatDeclared(member,p.PropertyType);if(scalarText.Length>0)awaitTextAsync(scalarText).ConfigureAwait(false);}}}else{stringscalarText=Scalar.FormatDeclared(member,p.PropertyType);if(scalarText.Length>0)awaitTextAsync(scalarText).ConfigureAwait(false);}token.ThrowIfCancellationRequested();}awaitEndElementAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();wroteChild=true;}info.OnSerialized?.Invoke(value);token.ThrowIfCancellationRequested();if(layout&&wroteChild)awaitLayoutAsync(0).ConfigureAwait(false);}awaitEndElementAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();if(candidateisnotnull){awaitcandidate.CompleteAsync(token).ConfigureAwait(false);awaitcandidate.FlushAsync(token).ConfigureAwait(false);}else{BeginStage();writer!.WriteEndDocument();awaitDrainStageAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();awaitdestination.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);}token.ThrowIfCancellationRequested();}finally{if(scalarScratchisnotnull)ArrayPool<byte>.Shared.Return(scalarScratch,clearArray:true);stage?.Dispose();}ValueTaskStartElementAsync(stringname,stringns){if(candidateisnotnull)returncandidate.StartElementAsync(name,token);BeginStage();writer!.WriteStartElement(null,name,ns);returnDrainStageAsync();}asyncValueTaskTextAsync(stringtext){token.ThrowIfCancellationRequested();Utf8XmlWriter.ValidateCharacters(text);intindex=0;do{intcount=Math.Min(512,text.Length-index);if(count!=0&&char.IsHighSurrogate(text[index+count-1]))count--;if(candidateisnotnull)awaitcandidate.TextAsync(text,index,count,token).ConfigureAwait(false);elseawaitWriteRangeAsync(text,index,count).ConfigureAwait(false);index+=count;}while(index<text.Length);}asyncValueTaskLayoutAsync(intdepth){if(candidateisnull){token.ThrowIfCancellationRequested();varlayout=GetLayout(writer!.XmlSpace,depth,options);if(layoutisnotnull){BeginStage();writer.WriteLayoutWhitespace(layout);awaitDrainStageAsync().ConfigureAwait(false);}}else{token.ThrowIfCancellationRequested();varlayout=GetLayout(CoreXmlSpace.None,depth,options);if(layoutisnotnull)awaitcandidate.LiteralElementWhitespaceAsync(layout,token).ConfigureAwait(false);token.ThrowIfCancellationRequested();}}ValueTaskEndElementAsync(){if(candidateisnotnull)returncandidate.EndElementAsync(token);BeginStage();writer!.WriteEndElement();returnDrainStageAsync();}asyncValueTaskAttributeAsync(string?prefix,stringname,stringns,stringtext){if(candidateisnull){token.ThrowIfCancellationRequested();text=NormalizeAttributeText(name,ns,text);if(text.Length>CoreUtf8XmlWriter.AsyncPendingTagBudget)thrownewInvalidOperationException(\"Attribute staging quota exceeded.\");Utf8XmlWriter.ValidateCharacters(text);BeginStage();writer!.WriteStartAttribute(prefix,name,ns);awaitDrainStageAsync().ConfigureAwait(false);booldeclaration=prefixis\"xmlns\"||nameis\"xmlns\"||string.Equals(ns,Xmlns,StringComparison.Ordinal);intindex=0;do{intcount=declaration?Math.Min(512,text.Length-index):text.Length;if(count!=0&&char.IsHighSurrogate(text[index+count-1]))count--;awaitWriteRangeAsync(text,index,count).ConfigureAwait(false);index+=count;}while(index<text.Length);BeginStage();writer.WriteEndAttribute();awaitDrainStageAsync().ConfigureAwait(false);}elseif(ns.Length==0)awaitcandidate.AttributeAsync(name,text,token).ConfigureAwait(false);else{awaitcandidate.AttributeAsync(\"xsi:nil\",\"true\",token).ConfigureAwait(false);awaitcandidate.AttributeAsync(\"xmlns:xsi\",Xsi,token).ConfigureAwait(false);}}ValueTaskWriteRangeAsync(stringtext,intindex,intcount){BeginStage();if(count==text.Length)writer!.WriteString(text);elsewriter!.WriteStringSegment(text,index,count);returnDrainStageAsync();}voidBeginStage(){token.ThrowIfCancellationRequested();stage!.Reset();}asyncValueTaskDrainStageAsync(){token.ThrowIfCancellationRequested();for(intoffset=0;offset<stage!.Count;){intcount=Math.Min(4096,stage.Count-offset);token.ThrowIfCancellationRequested();awaitdestination.WriteAsync(stage.WrittenMemory.Slice(offset,count),token).ConfigureAwait(false);token.ThrowIfCancellationRequested();offset+=count;}}}"
           ],
           "forward": null
         },
@@ -1947,7 +1947,7 @@
         {
           "entry": "WriteFlatRootAsync(Stream,object?,XmlSerializerOptions,XmlTypeInfo,CancellationToken)",
           "anchors": [
-            "{CoreUtf8XmlWriter?writer=null;Utf8XmlStreamWriter.Stage?stage=null;Utf8XmlStreamWriter?candidate=null;byte[]?scalarScratch=null;token.ThrowIfCancellationRequested();if(valueisnotnull&&value.GetType()!=info.Type)thrownewNotSupportedException(\"Polymorphism requires an explicit converter (not implicit type truncation).\");if(CanWriteFlatCandidate(info,options,outintmaxAttributes)){candidate=newUtf8XmlStreamWriter(destination,options.MaxDepth,AsyncFlatMaxNameLength,maxAttributes:maxAttributes,maxDocumentBytes:long.MaxValue,stagingBudget:AsyncFlatStagingBudget,namespaceMode:true,lexicalMode:options.WriteIndented,spaceBeforeEmptyClose:true,fourthEdition:options.FourthEdition);scalarScratch=ArrayPool<byte>.Shared.Rent(128);}else{stage=newUtf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget+4096);writer=CoreUtf8XmlWriter.CreateAsyncStage(stage,options);}try{if(0>=options.MaxDepth)thrownewXmlProcessingException(\"XML depth limit exceeded.\");awaitStartElementAsync(info.RootName.Name,info.RootName.Namespace).ConfigureAwait(false);token.ThrowIfCancellationRequested();if(valueisnull)awaitAttributeAsync(\"xsi\",\"nil\",Xsi,\"true\").ConfigureAwait(false);else{info.OnSerializing?.Invoke(value);token.ThrowIfCancellationRequested();foreach(varpininfo.Properties){if(p.Kind!=XmlMemberKind.Attribute)continue;token.ThrowIfCancellationRequested();varmember=p.Get(value);token.ThrowIfCancellationRequested();boolwrite=ShouldWriteMember(p,value,member,options);token.ThrowIfCancellationRequested();if(!write)continue;if(memberisnull){if(p.IsRequired)thrownewXmlProcessingException($\"Required attribute '{p.Name}' is null.\");continue;}if(candidateisnotnull&&p.NamespaceUri.Length==0&&!p.Name.StartsWith(\"xml\",StringComparison.Ordinal)){TypeactualAttrType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(member.GetType()==actualAttrType&&Scalar.TryFormatAsciiUtf8(member,actualAttrType,scalarScratch!,outintattrUtf8Len)){awaitcandidate.AttributeUtf8Async(p.Name,scalarScratch.AsMemory(0,attrUtf8Len),token).ConfigureAwait(false);continue;}}awaitAttributeAsync(null,p.Name,p.NamespaceUri,Scalar.FormatDeclared(member,p.PropertyType)).ConfigureAwait(false);}boollayout=options.WriteIndented&&info.TextIndex<0;boolwroteChild=false;foreach(varpininfo.Properties){if(p.Kind==XmlMemberKind.Attribute)continue;token.ThrowIfCancellationRequested();varmember=p.Get(value);token.ThrowIfCancellationRequested();boolwrite=ShouldWriteMember(p,value,member,options);token.ThrowIfCancellationRequested();if(!write)continue;if(p.Kind==XmlMemberKind.Text){if(memberisnotnull){TypeactualTextType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(candidateisnotnull&&member.GetType()==actualTextType&&Scalar.TryFormatAsciiUtf8(member,actualTextType,scalarScratch!,outinttextUtf8Len)){if(textUtf8Len==0&&Nullable.GetUnderlyingType(p.PropertyType)isnotnull)thrownewXmlProcessingException($\"Empty nullable text '{p.Name}' would read as null; use an element member.\");awaitcandidate.TextUtf8Async(scalarScratch.AsMemory(0,textUtf8Len),token).ConfigureAwait(false);token.ThrowIfCancellationRequested();}else{stringtext=Scalar.FormatDeclared(member,p.PropertyType);if(text.Length==0&&Nullable.GetUnderlyingType(p.PropertyType)isnotnull)thrownewXmlProcessingException($\"Empty nullable text '{p.Name}' would read as null; use an element member.\");awaitTextAsync(text).ConfigureAwait(false);token.ThrowIfCancellationRequested();}}elseif(p.IsRequired||Nullable.GetUnderlyingType(p.PropertyType)isnull)thrownewXmlProcessingException($\"Null text '{p.Name}' has no unambiguous XML representation; use an element member.\");continue;}if(memberisnull&&p.IgnoreConditionisnull&&options.IgnoreNullValues&&!p.IsRequired)continue;if(1>=options.MaxDepth)thrownewXmlProcessingException(\"XML depth limit exceeded.\");if(layout)awaitLayoutAsync(1).ConfigureAwait(false);awaitStartElementAsync(p.Name,p.NamespaceUri).ConfigureAwait(false);token.ThrowIfCancellationRequested();if(memberisnull){if(p.PropertyType.IsValueType&&Nullable.GetUnderlyingType(p.PropertyType)isnull)thrownewInvalidOperationException($\"Null cannot represent '{p.PropertyType}'.\");awaitAttributeAsync(\"xsi\",\"nil\",Xsi,\"true\").ConfigureAwait(false);}else{if(candidateisnotnull){if(memberisstringstr){if(str.Length>0){if(str.Length<=512){Utf8XmlWriter.ValidateCharacters(str);awaitcandidate.TextAsync(str,0,str.Length,token).ConfigureAwait(false);}else{awaitTextAsync(str).ConfigureAwait(false);}}}else{TypeactualElemType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(member.GetType()==actualElemType&&Scalar.TryFormatAsciiUtf8(member,actualElemType,scalarScratch!,outintelemUtf8Len)){if(elemUtf8Len>0)awaitcandidate.TextUtf8Async(scalarScratch.AsMemory(0,elemUtf8Len),token).ConfigureAwait(false);}else{stringscalarText=Scalar.FormatDeclared(member,p.PropertyType);if(scalarText.Length>0)awaitTextAsync(scalarText).ConfigureAwait(false);}}}else{stringscalarText=Scalar.FormatDeclared(member,p.PropertyType);if(scalarText.Length>0)awaitTextAsync(scalarText).ConfigureAwait(false);}token.ThrowIfCancellationRequested();}awaitEndElementAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();wroteChild=true;}info.OnSerialized?.Invoke(value);token.ThrowIfCancellationRequested();if(layout&&wroteChild)awaitLayoutAsync(0).ConfigureAwait(false);}awaitEndElementAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();if(candidateisnotnull){awaitcandidate.CompleteAsync(token).ConfigureAwait(false);awaitcandidate.FlushAsync(token).ConfigureAwait(false);}else{BeginStage();writer!.WriteEndDocument();awaitDrainStageAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();awaitdestination.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);}token.ThrowIfCancellationRequested();}finally{if(scalarScratchisnotnull)ArrayPool<byte>.Shared.Return(scalarScratch);stage?.Dispose();}ValueTaskStartElementAsync(stringname,stringns){if(candidateisnotnull)returncandidate.StartElementAsync(name,token);BeginStage();writer!.WriteStartElement(null,name,ns);returnDrainStageAsync();}asyncValueTaskTextAsync(stringtext){token.ThrowIfCancellationRequested();Utf8XmlWriter.ValidateCharacters(text);intindex=0;do{intcount=Math.Min(512,text.Length-index);if(count!=0&&char.IsHighSurrogate(text[index+count-1]))count--;if(candidateisnotnull)awaitcandidate.TextAsync(text,index,count,token).ConfigureAwait(false);elseawaitWriteRangeAsync(text,index,count).ConfigureAwait(false);index+=count;}while(index<text.Length);}asyncValueTaskLayoutAsync(intdepth){if(candidateisnull){token.ThrowIfCancellationRequested();varlayout=GetLayout(writer!.XmlSpace,depth,options);if(layoutisnotnull){BeginStage();writer.WriteLayoutWhitespace(layout);awaitDrainStageAsync().ConfigureAwait(false);}}else{token.ThrowIfCancellationRequested();varlayout=GetLayout(CoreXmlSpace.None,depth,options);if(layoutisnotnull)awaitcandidate.LiteralElementWhitespaceAsync(layout,token).ConfigureAwait(false);token.ThrowIfCancellationRequested();}}ValueTaskEndElementAsync(){if(candidateisnotnull)returncandidate.EndElementAsync(token);BeginStage();writer!.WriteEndElement();returnDrainStageAsync();}asyncValueTaskAttributeAsync(string?prefix,stringname,stringns,stringtext){if(candidateisnull){token.ThrowIfCancellationRequested();text=NormalizeAttributeText(name,ns,text);if(text.Length>CoreUtf8XmlWriter.AsyncPendingTagBudget)thrownewInvalidOperationException(\"Attribute staging quota exceeded.\");Utf8XmlWriter.ValidateCharacters(text);BeginStage();writer!.WriteStartAttribute(prefix,name,ns);awaitDrainStageAsync().ConfigureAwait(false);booldeclaration=prefixis\"xmlns\"||nameis\"xmlns\"||string.Equals(ns,Xmlns,StringComparison.Ordinal);intindex=0;do{intcount=declaration?Math.Min(512,text.Length-index):text.Length;if(count!=0&&char.IsHighSurrogate(text[index+count-1]))count--;awaitWriteRangeAsync(text,index,count).ConfigureAwait(false);index+=count;}while(index<text.Length);BeginStage();writer.WriteEndAttribute();awaitDrainStageAsync().ConfigureAwait(false);}elseif(ns.Length==0)awaitcandidate.AttributeAsync(name,text,token).ConfigureAwait(false);else{awaitcandidate.AttributeAsync(\"xsi:nil\",\"true\",token).ConfigureAwait(false);awaitcandidate.AttributeAsync(\"xmlns:xsi\",Xsi,token).ConfigureAwait(false);}}ValueTaskWriteRangeAsync(stringtext,intindex,intcount){BeginStage();if(count==text.Length)writer!.WriteString(text);elsewriter!.WriteStringSegment(text,index,count);returnDrainStageAsync();}voidBeginStage(){token.ThrowIfCancellationRequested();stage!.Reset();}asyncValueTaskDrainStageAsync(){token.ThrowIfCancellationRequested();for(intoffset=0;offset<stage!.Count;){intcount=Math.Min(4096,stage.Count-offset);token.ThrowIfCancellationRequested();awaitdestination.WriteAsync(stage.WrittenMemory.Slice(offset,count),token).ConfigureAwait(false);token.ThrowIfCancellationRequested();offset+=count;}}}"
+            "{CoreUtf8XmlWriter?writer=null;Utf8XmlStreamWriter.Stage?stage=null;Utf8XmlStreamWriter?candidate=null;byte[]?scalarScratch=null;token.ThrowIfCancellationRequested();if(valueisnotnull&&value.GetType()!=info.Type)thrownewNotSupportedException(\"Polymorphism requires an explicit converter (not implicit type truncation).\");if(CanWriteFlatCandidate(info,options,outintmaxAttributes)){candidate=newUtf8XmlStreamWriter(destination,options.MaxDepth,AsyncFlatMaxNameLength,maxAttributes:maxAttributes,maxDocumentBytes:long.MaxValue,stagingBudget:AsyncFlatStagingBudget,namespaceMode:true,lexicalMode:options.WriteIndented,spaceBeforeEmptyClose:true,fourthEdition:options.FourthEdition);scalarScratch=ArrayPool<byte>.Shared.Rent(128);}else{stage=newUtf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget+4096);writer=CoreUtf8XmlWriter.CreateAsyncStage(stage,options);}try{if(0>=options.MaxDepth)thrownewXmlProcessingException(\"XML depth limit exceeded.\");awaitStartElementAsync(info.RootName.Name,info.RootName.Namespace).ConfigureAwait(false);token.ThrowIfCancellationRequested();if(valueisnull)awaitAttributeAsync(\"xsi\",\"nil\",Xsi,\"true\").ConfigureAwait(false);else{info.OnSerializing?.Invoke(value);token.ThrowIfCancellationRequested();foreach(varpininfo.Properties){if(p.Kind!=XmlMemberKind.Attribute)continue;token.ThrowIfCancellationRequested();varmember=p.Get(value);token.ThrowIfCancellationRequested();boolwrite=ShouldWriteMember(p,value,member,options);token.ThrowIfCancellationRequested();if(!write)continue;if(memberisnull){if(p.IsRequired)thrownewXmlProcessingException($\"Required attribute '{p.Name}' is null.\");continue;}if(candidateisnotnull&&p.NamespaceUri.Length==0&&!p.Name.StartsWith(\"xml\",StringComparison.Ordinal)){TypeactualAttrType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(member.GetType()==actualAttrType&&Scalar.TryFormatAsciiUtf8(member,actualAttrType,scalarScratch!,outintattrUtf8Len)){awaitcandidate.AttributeUtf8Async(p.Name,scalarScratch.AsMemory(0,attrUtf8Len),token).ConfigureAwait(false);continue;}}awaitAttributeAsync(null,p.Name,p.NamespaceUri,Scalar.FormatDeclared(member,p.PropertyType)).ConfigureAwait(false);}boollayout=options.WriteIndented&&info.TextIndex<0;boolwroteChild=false;foreach(varpininfo.Properties){if(p.Kind==XmlMemberKind.Attribute)continue;token.ThrowIfCancellationRequested();varmember=p.Get(value);token.ThrowIfCancellationRequested();boolwrite=ShouldWriteMember(p,value,member,options);token.ThrowIfCancellationRequested();if(!write)continue;if(p.Kind==XmlMemberKind.Text){if(memberisnotnull){TypeactualTextType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(candidateisnotnull&&member.GetType()==actualTextType&&Scalar.TryFormatAsciiUtf8(member,actualTextType,scalarScratch!,outinttextUtf8Len)){if(textUtf8Len==0&&Nullable.GetUnderlyingType(p.PropertyType)isnotnull)thrownewXmlProcessingException($\"Empty nullable text '{p.Name}' would read as null; use an element member.\");awaitcandidate.TextUtf8Async(scalarScratch.AsMemory(0,textUtf8Len),token).ConfigureAwait(false);token.ThrowIfCancellationRequested();}else{stringtext=Scalar.FormatDeclared(member,p.PropertyType);if(text.Length==0&&Nullable.GetUnderlyingType(p.PropertyType)isnotnull)thrownewXmlProcessingException($\"Empty nullable text '{p.Name}' would read as null; use an element member.\");awaitTextAsync(text).ConfigureAwait(false);token.ThrowIfCancellationRequested();}}elseif(p.IsRequired||Nullable.GetUnderlyingType(p.PropertyType)isnull)thrownewXmlProcessingException($\"Null text '{p.Name}' has no unambiguous XML representation; use an element member.\");continue;}if(memberisnull&&p.IgnoreConditionisnull&&options.IgnoreNullValues&&!p.IsRequired)continue;if(1>=options.MaxDepth)thrownewXmlProcessingException(\"XML depth limit exceeded.\");if(layout)awaitLayoutAsync(1).ConfigureAwait(false);awaitStartElementAsync(p.Name,p.NamespaceUri).ConfigureAwait(false);token.ThrowIfCancellationRequested();if(memberisnull){if(p.PropertyType.IsValueType&&Nullable.GetUnderlyingType(p.PropertyType)isnull)thrownewInvalidOperationException($\"Null cannot represent '{p.PropertyType}'.\");awaitAttributeAsync(\"xsi\",\"nil\",Xsi,\"true\").ConfigureAwait(false);}else{if(candidateisnotnull){if(memberisstringstr){if(str.Length>0){if(str.Length<=512){Utf8XmlWriter.ValidateCharacters(str);awaitcandidate.TextAsync(str,0,str.Length,token).ConfigureAwait(false);}else{awaitTextAsync(str).ConfigureAwait(false);}}}else{TypeactualElemType=Nullable.GetUnderlyingType(p.PropertyType)??p.PropertyType;if(member.GetType()==actualElemType&&Scalar.TryFormatAsciiUtf8(member,actualElemType,scalarScratch!,outintelemUtf8Len)){if(elemUtf8Len>0)awaitcandidate.TextUtf8Async(scalarScratch.AsMemory(0,elemUtf8Len),token).ConfigureAwait(false);}else{stringscalarText=Scalar.FormatDeclared(member,p.PropertyType);if(scalarText.Length>0)awaitTextAsync(scalarText).ConfigureAwait(false);}}}else{stringscalarText=Scalar.FormatDeclared(member,p.PropertyType);if(scalarText.Length>0)awaitTextAsync(scalarText).ConfigureAwait(false);}token.ThrowIfCancellationRequested();}awaitEndElementAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();wroteChild=true;}info.OnSerialized?.Invoke(value);token.ThrowIfCancellationRequested();if(layout&&wroteChild)awaitLayoutAsync(0).ConfigureAwait(false);}awaitEndElementAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();if(candidateisnotnull){awaitcandidate.CompleteAsync(token).ConfigureAwait(false);awaitcandidate.FlushAsync(token).ConfigureAwait(false);}else{BeginStage();writer!.WriteEndDocument();awaitDrainStageAsync().ConfigureAwait(false);token.ThrowIfCancellationRequested();awaitdestination.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);}token.ThrowIfCancellationRequested();}finally{if(scalarScratchisnotnull)ArrayPool<byte>.Shared.Return(scalarScratch,clearArray:true);stage?.Dispose();}ValueTaskStartElementAsync(stringname,stringns){if(candidateisnotnull)returncandidate.StartElementAsync(name,token);BeginStage();writer!.WriteStartElement(null,name,ns);returnDrainStageAsync();}asyncValueTaskTextAsync(stringtext){token.ThrowIfCancellationRequested();Utf8XmlWriter.ValidateCharacters(text);intindex=0;do{intcount=Math.Min(512,text.Length-index);if(count!=0&&char.IsHighSurrogate(text[index+count-1]))count--;if(candidateisnotnull)awaitcandidate.TextAsync(text,index,count,token).ConfigureAwait(false);elseawaitWriteRangeAsync(text,index,count).ConfigureAwait(false);index+=count;}while(index<text.Length);}asyncValueTaskLayoutAsync(intdepth){if(candidateisnull){token.ThrowIfCancellationRequested();varlayout=GetLayout(writer!.XmlSpace,depth,options);if(layoutisnotnull){BeginStage();writer.WriteLayoutWhitespace(layout);awaitDrainStageAsync().ConfigureAwait(false);}}else{token.ThrowIfCancellationRequested();varlayout=GetLayout(CoreXmlSpace.None,depth,options);if(layoutisnotnull)awaitcandidate.LiteralElementWhitespaceAsync(layout,token).ConfigureAwait(false);token.ThrowIfCancellationRequested();}}ValueTaskEndElementAsync(){if(candidateisnotnull)returncandidate.EndElementAsync(token);BeginStage();writer!.WriteEndElement();returnDrainStageAsync();}asyncValueTaskAttributeAsync(string?prefix,stringname,stringns,stringtext){if(candidateisnull){token.ThrowIfCancellationRequested();text=NormalizeAttributeText(name,ns,text);if(text.Length>CoreUtf8XmlWriter.AsyncPendingTagBudget)thrownewInvalidOperationException(\"Attribute staging quota exceeded.\");Utf8XmlWriter.ValidateCharacters(text);BeginStage();writer!.WriteStartAttribute(prefix,name,ns);awaitDrainStageAsync().ConfigureAwait(false);booldeclaration=prefixis\"xmlns\"||nameis\"xmlns\"||string.Equals(ns,Xmlns,StringComparison.Ordinal);intindex=0;do{intcount=declaration?Math.Min(512,text.Length-index):text.Length;if(count!=0&&char.IsHighSurrogate(text[index+count-1]))count--;awaitWriteRangeAsync(text,index,count).ConfigureAwait(false);index+=count;}while(index<text.Length);BeginStage();writer.WriteEndAttribute();awaitDrainStageAsync().ConfigureAwait(false);}elseif(ns.Length==0)awaitcandidate.AttributeAsync(name,text,token).ConfigureAwait(false);else{awaitcandidate.AttributeAsync(\"xsi:nil\",\"true\",token).ConfigureAwait(false);awaitcandidate.AttributeAsync(\"xmlns:xsi\",Xsi,token).ConfigureAwait(false);}}ValueTaskWriteRangeAsync(stringtext,intindex,intcount){BeginStage();if(count==text.Length)writer!.WriteString(text);elsewriter!.WriteStringSegment(text,index,count);returnDrainStageAsync();}voidBeginStage(){token.ThrowIfCancellationRequested();stage!.Reset();}asyncValueTaskDrainStageAsync(){token.ThrowIfCancellationRequested();for(intoffset=0;offset<stage!.Count;){intcount=Math.Min(4096,stage.Count-offset);token.ThrowIfCancellationRequested();awaitdestination.WriteAsync(stage.WrittenMemory.Slice(offset,count),token).ConfigureAwait(false);token.ThrowIfCancellationRequested();offset+=count;}}}"
           ],
           "forward": null
         },
@@ -4248,6 +4248,524 @@
             "Deserialize<T>(xml,options)",
             "TryDeserializeWithContextFastPath(reader,typeof(T),rootOverride,options,ctx,outobject?contextFastValue)",
             "ReadRootCore(reader,typeof(T),options,rootInfo:null,rootOverride:rootOverride)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-126",
+      "signature": "public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Serialize<T>(IBufferWriter<byte>, T, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Serialize<T>(IBufferWriter<byte>,T,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Serialize(utf8Xml,value,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "TrySerializeWithContextFastPath(writer,value,inputType,rootOverride,options)",
+            "WriteRoot(writer,value,inputType,options,rootInfo:null,disposeWriter:false,rootOverride:rootOverride)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options,rootInfo:null,disposeWriter:true,rootOverride:rootOverride)",
+            "CreateOwnedWriter(utf8Xml,options)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "CreateOwnedWriter(IBufferWriter<byte>,XmlSerializerOptions)",
+          "anchors": [
+            "=>options.CreateCandidateWriter(output)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool,XmlRootOverride)",
+          "anchors": [
+            "{try{ValidateRootContract(options,rootInfo);varname=ResolveRootName(type,options,refrootInfo,rootOverride);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}if(options.IsXml11&&writer.WriteState==CoreXmlWriteState.Start)writer.WriteStartDocument();WriteElementCore(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating,defaultElementNamespace:rootOverride.DefaultElementNamespace,omitStartEndElement:rootOverride.OmitRootElement,rootOverrideNamespaces:rootOverride.Namespaces);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-127",
+      "signature": "public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Serialize(IBufferWriter<byte>, object?, Type, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "TrySerializeWithContextFastPath(writer,value,inputType,rootOverride,options)",
+            "WriteRoot(writer,value,inputType,options,rootInfo:null,disposeWriter:false,rootOverride:rootOverride)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options,rootInfo:null,disposeWriter:true,rootOverride:rootOverride)",
+            "CreateOwnedWriter(utf8Xml,options)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "CreateOwnedWriter(IBufferWriter<byte>,XmlSerializerOptions)",
+          "anchors": [
+            "=>options.CreateCandidateWriter(output)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool,XmlRootOverride)",
+          "anchors": [
+            "{try{ValidateRootContract(options,rootInfo);varname=ResolveRootName(type,options,refrootInfo,rootOverride);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}if(options.IsXml11&&writer.WriteState==CoreXmlWriteState.Start)writer.WriteStartDocument();WriteElementCore(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating,defaultElementNamespace:rootOverride.DefaultElementNamespace,omitStartEndElement:rootOverride.OmitRootElement,rootOverrideNamespaces:rootOverride.Namespaces);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-128",
+      "signature": "public static void Serialize<T>(IBufferWriter<byte> utf8Xml, T value, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Serialize<T>(IBufferWriter<byte>, T, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Serialize<T>(IBufferWriter<byte>,T,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "Serialize(utf8Xml,value,rootOverride,context.Options)",
+            "context.Options"
+          ],
+          "forward": "Serialize<T>(IBufferWriter<byte>,T,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Serialize<T>(IBufferWriter<byte>,T,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Serialize(utf8Xml,value,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "TrySerializeWithContextFastPath(writer,value,inputType,rootOverride,options)",
+            "WriteRoot(writer,value,inputType,options,rootInfo:null,disposeWriter:false,rootOverride:rootOverride)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options,rootInfo:null,disposeWriter:true,rootOverride:rootOverride)",
+            "CreateOwnedWriter(utf8Xml,options)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "CreateOwnedWriter(IBufferWriter<byte>,XmlSerializerOptions)",
+          "anchors": [
+            "=>options.CreateCandidateWriter(output)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool,XmlRootOverride)",
+          "anchors": [
+            "{try{ValidateRootContract(options,rootInfo);varname=ResolveRootName(type,options,refrootInfo,rootOverride);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}if(options.IsXml11&&writer.WriteState==CoreXmlWriteState.Start)writer.WriteStartDocument();WriteElementCore(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating,defaultElementNamespace:rootOverride.DefaultElementNamespace,omitStartEndElement:rootOverride.OmitRootElement,rootOverrideNamespaces:rootOverride.Namespaces);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-129",
+      "signature": "public static void Serialize(IBufferWriter<byte> utf8Xml, object? value, Type inputType, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Serialize(IBufferWriter<byte>, object?, Type, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Serialize(utf8Xml,value,inputType,rootOverride,context.Options)",
+            "context.Options"
+          ],
+          "forward": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "CreateOwnedWriter(utf8Xml,options)",
+            "TrySerializeWithContextFastPath(writer,value,inputType,rootOverride,options)",
+            "WriteRoot(writer,value,inputType,options,rootInfo:null,disposeWriter:false,rootOverride:rootOverride)",
+            "WriteRoot(CreateOwnedWriter(utf8Xml,options),value,inputType,options,rootInfo:null,disposeWriter:true,rootOverride:rootOverride)",
+            "CreateOwnedWriter(utf8Xml,options)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "CreateOwnedWriter(IBufferWriter<byte>,XmlSerializerOptions)",
+          "anchors": [
+            "=>options.CreateCandidateWriter(output)"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "WriteRoot(CoreXmlWriter,object?,Type,XmlSerializerOptions,XmlTypeInfo?,bool,XmlRootOverride)",
+          "anchors": [
+            "{try{ValidateRootContract(options,rootInfo);varname=ResolveRootName(type,options,refrootInfo,rootOverride);VerifySelectedEditionName(name.Name,options);string?token=null;boolparticipating=rootInfo?.PolymorphicBaseisnotnull;if(rootInfo?.PolymorphicBaseis{}baseInfo){varselected=baseInfo;if(valueisnotnull&&value.GetType()!=type){varregistration=FindDerivedContract(rootInfo,value.GetType());selected=registration.Value??thrownewNotSupportedException(\"Runtime root type is not explicitly registered.\");token=registration.Key;}ValidatePolymorphicConverter(options,selected);type=selected.Type;rootInfo=selected;}if(options.IsXml11&&writer.WriteState==CoreXmlWriteState.Start)writer.WriteStartDocument();WriteElementCore(writer,name.Name,name.Namespace,value,type,options,null,0,rootInfo,false,token,participating,defaultElementNamespace:rootOverride.DefaultElementNamespace,omitStartEndElement:rootOverride.OmitRootElement,rootOverrideNamespaces:rootOverride.Namespaces);}catch{if(disposeWriter){try{writer.Dispose();}catch{}}throw;}if(disposeWriter)writer.Dispose();}"
+          ],
+          "forward": null
+        },
+        {
+          "entry": "FindDerivedContract(XmlTypeInfo,Type)",
+          "anchors": [
+            "{foreach(varregistrationininfo.DerivedTypes!)if(registration.Value.Type==runtimeType)returnregistration;returndefault;}"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-130",
+      "signature": "public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Deserialize<T>(ReadOnlySpan<byte>, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Deserialize(utf8Xml,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "Deserialize(utf8Xml,returnType,options)",
+            "ByteReaderEligible(utf8Xml,options)",
+            "TryDeserializeWithContextFastPath(byteReader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(byteReader,returnType,options,rootInfo:null,rootOverride:rootOverride)",
+            "newMemoryStream(fallbackRented,0,utf8Xml.Length,writable:false)",
+            "TryDeserializeWithContextFastPath(reader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(reader,returnType,options,rootInfo:null,rootOverride:rootOverride)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-131",
+      "signature": "public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Deserialize(ReadOnlySpan<byte>, Type, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "Deserialize(utf8Xml,returnType,options)",
+            "ByteReaderEligible(utf8Xml,options)",
+            "TryDeserializeWithContextFastPath(byteReader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(byteReader,returnType,options,rootInfo:null,rootOverride:rootOverride)",
+            "newMemoryStream(fallbackRented,0,utf8Xml.Length,writable:false)",
+            "TryDeserializeWithContextFastPath(reader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(reader,returnType,options,rootInfo:null,rootOverride:rootOverride)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-132",
+      "signature": "public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Deserialize<T>(ReadOnlySpan<byte>, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "Deserialize<T>(utf8Xml,context)",
+            "Deserialize<T>(utf8Xml,rootOverride,context.Options)",
+            "context.Options"
+          ],
+          "forward": "Deserialize<T>(ReadOnlySpan<byte>,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Deserialize(utf8Xml,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "Deserialize(utf8Xml,returnType,options)",
+            "ByteReaderEligible(utf8Xml,options)",
+            "TryDeserializeWithContextFastPath(byteReader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(byteReader,returnType,options,rootInfo:null,rootOverride:rootOverride)",
+            "newMemoryStream(fallbackRented,0,utf8Xml.Length,writable:false)",
+            "TryDeserializeWithContextFastPath(reader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(reader,returnType,options,rootInfo:null,rootOverride:rootOverride)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-133",
+      "signature": "public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.RootOverride.cs:Deserialize(ReadOnlySpan<byte>, Type, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Deserialize(utf8Xml,returnType,context)",
+            "Deserialize(utf8Xml,returnType,rootOverride,context.Options)",
+            "context.Options"
+          ],
+          "forward": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "Deserialize(utf8Xml,returnType,options)",
+            "ByteReaderEligible(utf8Xml,options)",
+            "TryDeserializeWithContextFastPath(byteReader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(byteReader,returnType,options,rootInfo:null,rootOverride:rootOverride)",
+            "newMemoryStream(fallbackRented,0,utf8Xml.Length,writable:false)",
+            "TryDeserializeWithContextFastPath(reader,returnType,rootOverride,options,ctx,outobject?contextFastValue)",
+            "ReadRootCore(reader,returnType,options,rootInfo:null,rootOverride:rootOverride)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-134",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize<T>(ReadOnlySequence<byte>, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySequence<byte>,XmlSerializerOptions?)",
+          "anchors": [
+            "Deserialize(utf8Xml,typeof(T),options)"
+          ],
+          "forward": "Deserialize(ReadOnlySequence<byte>,Type,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "DeserializeSequenceCore(utf8Xml,returnType,default,options,context:null)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-135",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize(ReadOnlySequence<byte>, Type, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "DeserializeSequenceCore(utf8Xml,returnType,default,options,context:null)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-136",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize<T>(ReadOnlySequence<byte>, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySequence<byte>,XmlSerializerContext)",
+          "anchors": [
+            "DeserializeSequenceCore(utf8Xml,typeof(T),default,context.Options,context)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-137",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize(ReadOnlySequence<byte>, Type, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "DeserializeSequenceCore(utf8Xml,returnType,default,context.Options,context)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-138",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize<T>(ReadOnlySequence<byte>, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySequence<byte>,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "Deserialize(utf8Xml,typeof(T),rootOverride,options)"
+          ],
+          "forward": "Deserialize(ReadOnlySequence<byte>,Type,XmlRootOverride,XmlSerializerOptions?)"
+        },
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "DeserializeSequenceCore(utf8Xml,returnType,rootOverride,options,context:null)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-139",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerOptions? options = null)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize(ReadOnlySequence<byte>, Type, XmlRootOverride, XmlSerializerOptions?)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlRootOverride,XmlSerializerOptions?)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "ValidateRootOverride(rootOverride,options,allowOmitRootElement:false)",
+            "DeserializeSequenceCore(utf8Xml,returnType,rootOverride,options,context:null)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-140",
+      "signature": "public static T? Deserialize<T>(ReadOnlySequence<byte> utf8Xml, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize<T>(ReadOnlySequence<byte>, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize<T>(ReadOnlySequence<byte>,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootOverride(rootOverride,context.Options,allowOmitRootElement:false)",
+            "context.Options",
+            "DeserializeSequenceCore(utf8Xml,typeof(T),rootOverride,context.Options,context)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-141",
+      "signature": "public static object? Deserialize(ReadOnlySequence<byte> utf8Xml, Type returnType, XmlRootOverride rootOverride, XmlSerializerContext context)",
+      "entry": "src/CoreXml/XmlSerializer.Sequence.cs:Deserialize(ReadOnlySequence<byte>, Type, XmlRootOverride, XmlSerializerContext)",
+      "chain": [
+        {
+          "entry": "Deserialize(ReadOnlySequence<byte>,Type,XmlRootOverride,XmlSerializerContext)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "ValidateRootOverride(rootOverride,context.Options,allowOmitRootElement:false)",
+            "context.Options",
+            "DeserializeSequenceCore(utf8Xml,returnType,rootOverride,context.Options,context)",
+            "context.Options"
           ],
           "forward": null
         }

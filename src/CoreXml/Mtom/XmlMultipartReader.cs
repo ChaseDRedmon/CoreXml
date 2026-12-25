@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Security.Cryptography;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
@@ -73,8 +72,8 @@ public sealed class XmlMultipartReaderOptions
     /// <summary>Gets or sets whether duplicate MIME header names (case-insensitive) within a single part are rejected. Defaults to <see langword="true"/>.</summary>
     public bool RejectDuplicateHeaders { get; set; } = true;
 
-    /// <summary>Gets or sets whether pooled scan and header scratch buffers are zeroed on disposal. Defaults to <see langword="false"/>.</summary>
-    public bool ZeroBuffersOnDispose { get; set; }
+    /// <summary>Gets or sets whether pooled scan and header scratch buffers are zeroed on disposal. Defaults to <see langword="true"/>.</summary>
+    public bool ZeroBuffersOnDispose { get; set; } = true;
 
     /// <summary>Creates a shallow copy of these options.</summary>
     public XmlMultipartReaderOptions Clone() => new()
@@ -137,13 +136,14 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
     private byte[]? _buffer;
     private int _pos;
     private int _filled;
-    private int _highWaterMark;
     private bool _eof;
     private bool _foundFirstBoundary;
     private bool _reachedFinalBoundary;
     private int _partCount;
     private SectionBodyStream? _activeBody;
-    private bool _disposed;
+    private int _sectionGeneration;
+    private int _busy;
+    private int _disposed;
 
     /// <summary>Initializes a new streaming <see cref="XmlMultipartReader"/> over <paramref name="input"/>.</summary>
     /// <param name="input">Readable stream containing the MIME multipart body.</param>
@@ -180,93 +180,110 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
     /// <summary>Reads the next MIME section synchronously, or returns <see langword="null"/> at the closing boundary.</summary>
     public XmlMultipartSection? ReadNextSection()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
-        if (_activeBody is not null)
+        EnterOperation();
+        try
         {
-            _activeBody.DrainSync();
-            _activeBody = null;
+            if (_activeBody is { } previous)
+            {
+                Interlocked.Increment(ref _sectionGeneration);
+                previous.DrainSync();
+                _activeBody = null;
+            }
+
+            if (_reachedFinalBoundary)
+                return null;
+
+            if (!_foundFirstBoundary)
+                SkipPreambleSync();
+
+            EnsureFilledSync(2);
+            if (Available >= 2 && _buffer![_pos] == (byte)'-' && _buffer[_pos + 1] == (byte)'-')
+            {
+                Consume(2);
+                _reachedFinalBoundary = true;
+                return null;
+            }
+
+            ConsumeBoundaryLineBreakSync();
+
+            _partCount++;
+            if (_partCount > _options.MaxParts)
+            {
+                throw new XmlProcessingException(
+                    string.Create(CultureInfo.InvariantCulture, $"MIME multipart stream exceeds MaxParts limit ({_options.MaxParts})."),
+                    XmlProcessingFailureKind.MaxSizeExceeded);
+            }
+
+            Dictionary<string, string> headers = ReadPartHeadersSync();
+            int generation = Interlocked.Increment(ref _sectionGeneration);
+            var body = new SectionBodyStream(this, generation, _options.MaxPartBodyBytes);
+            _activeBody = body;
+            return new XmlMultipartSection(headers, body);
         }
-
-        if (_reachedFinalBoundary)
-            return null;
-
-        if (!_foundFirstBoundary)
-            SkipPreambleSync();
-
-        EnsureFilledSync(2);
-        if (Available >= 2 && _buffer![_pos] == (byte)'-' && _buffer[_pos + 1] == (byte)'-')
+        finally
         {
-            Consume(2);
-            _reachedFinalBoundary = true;
-            return null;
+            ExitOperation();
         }
-
-        ConsumeBoundaryLineBreakSync();
-
-        _partCount++;
-        if (_partCount > _options.MaxParts)
-        {
-            throw new XmlProcessingException(
-                string.Create(CultureInfo.InvariantCulture, $"MIME multipart stream exceeds MaxParts limit ({_options.MaxParts})."),
-                XmlProcessingFailureKind.MaxSizeExceeded);
-        }
-
-        Dictionary<string, string> headers = ReadPartHeadersSync();
-        var body = new SectionBodyStream(this, _options.MaxPartBodyBytes);
-        _activeBody = body;
-        return new XmlMultipartSection(headers, body);
     }
 
     /// <summary>Reads the next MIME section asynchronously, or returns <see langword="null"/> at the closing boundary.</summary>
     public async ValueTask<XmlMultipartSection?> ReadNextSectionAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (_activeBody is not null)
+        EnterOperation();
+        try
         {
-            await _activeBody.DrainAsync(cancellationToken).ConfigureAwait(false);
-            _activeBody = null;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (_activeBody is { } previous)
+            {
+                Interlocked.Increment(ref _sectionGeneration);
+                await previous.DrainAsync(cancellationToken).ConfigureAwait(false);
+                _activeBody = null;
+            }
+
+            if (_reachedFinalBoundary)
+                return null;
+
+            if (!_foundFirstBoundary)
+                await SkipPreambleAsync(cancellationToken).ConfigureAwait(false);
+
+            await EnsureFilledAsync(2, cancellationToken).ConfigureAwait(false);
+            if (Available >= 2 && _buffer![_pos] == (byte)'-' && _buffer[_pos + 1] == (byte)'-')
+            {
+                Consume(2);
+                _reachedFinalBoundary = true;
+                return null;
+            }
+
+            await ConsumeBoundaryLineBreakAsync(cancellationToken).ConfigureAwait(false);
+
+            _partCount++;
+            if (_partCount > _options.MaxParts)
+            {
+                throw new XmlProcessingException(
+                    string.Create(CultureInfo.InvariantCulture, $"MIME multipart stream exceeds MaxParts limit ({_options.MaxParts})."),
+                    XmlProcessingFailureKind.MaxSizeExceeded);
+            }
+
+            Dictionary<string, string> headers = await ReadPartHeadersAsync(cancellationToken).ConfigureAwait(false);
+            int generation = Interlocked.Increment(ref _sectionGeneration);
+            var body = new SectionBodyStream(this, generation, _options.MaxPartBodyBytes);
+            _activeBody = body;
+            return new XmlMultipartSection(headers, body);
         }
-
-        if (_reachedFinalBoundary)
-            return null;
-
-        if (!_foundFirstBoundary)
-            await SkipPreambleAsync(cancellationToken).ConfigureAwait(false);
-
-        await EnsureFilledAsync(2, cancellationToken).ConfigureAwait(false);
-        if (Available >= 2 && _buffer![_pos] == (byte)'-' && _buffer[_pos + 1] == (byte)'-')
+        finally
         {
-            Consume(2);
-            _reachedFinalBoundary = true;
-            return null;
+            ExitOperation();
         }
-
-        await ConsumeBoundaryLineBreakAsync(cancellationToken).ConfigureAwait(false);
-
-        _partCount++;
-        if (_partCount > _options.MaxParts)
-        {
-            throw new XmlProcessingException(
-                string.Create(CultureInfo.InvariantCulture, $"MIME multipart stream exceeds MaxParts limit ({_options.MaxParts})."),
-                XmlProcessingFailureKind.MaxSizeExceeded);
-        }
-
-        Dictionary<string, string> headers = await ReadPartHeadersAsync(cancellationToken).ConfigureAwait(false);
-        var body = new SectionBodyStream(this, _options.MaxPartBodyBytes);
-        _activeBody = body;
-        return new XmlMultipartSection(headers, body);
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
-        _disposed = true;
-        ReturnBuffer();
+        Interlocked.Increment(ref _sectionGeneration);
+        TryReturnBuffer();
         if (!_leaveOpen)
             _input.Dispose();
     }
@@ -274,26 +291,50 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
-        _disposed = true;
-        ReturnBuffer();
+        Interlocked.Increment(ref _sectionGeneration);
+        TryReturnBuffer();
         if (!_leaveOpen)
             await _input.DisposeAsync().ConfigureAwait(false);
     }
 
-    private void ReturnBuffer()
+    private void EnterOperation()
     {
-        byte[]? buf = _buffer;
-        if (buf is not null)
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            ThrowHelper.ThrowInvalidOperationException("Concurrent operations on XmlMultipartReader are not supported.");
+        if (Volatile.Read(ref _disposed) != 0)
         {
-            _buffer = null;
-            if (_options.ZeroBuffersOnDispose && _highWaterMark > 0)
-                XmlPooledBufferWriter.ZeroMemory(buf.AsSpan(0, Math.Min(_highWaterMark, buf.Length)));
-            ArrayPool<byte>.Shared.Return(buf);
-            _pos = 0;
-            _filled = 0;
-            _highWaterMark = 0;
+            ExitOperation();
+            throw new ObjectDisposedException(nameof(XmlMultipartReader));
+        }
+    }
+
+    private void ExitOperation()
+    {
+        Interlocked.Exchange(ref _busy, 0);
+        if (Volatile.Read(ref _disposed) != 0)
+            TryReturnBuffer();
+    }
+
+    private void TryReturnBuffer()
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return;
+        try
+        {
+            byte[]? buf = Interlocked.Exchange(ref _buffer, null);
+            if (buf is not null)
+            {
+                ArrayPool<byte>.Shared.Return(buf, clearArray: _options.ZeroBuffersOnDispose);
+                _pos = 0;
+                _filled = 0;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _busy, 0);
         }
     }
 
@@ -330,7 +371,9 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         int target = Math.Min(minBytes, buf.Length);
         while (_filled < target && !_eof)
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             int n = _input.Read(buf, _filled, buf.Length - _filled);
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (n == 0)
             {
                 _eof = true;
@@ -338,8 +381,6 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             else
             {
                 _filled += n;
-                if (_filled > _highWaterMark)
-                    _highWaterMark = _filled;
             }
         }
         return Available;
@@ -355,7 +396,9 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         int target = Math.Min(minBytes, buf.Length);
         while (_filled < target && !_eof)
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             int n = await _input.ReadAsync(buf.AsMemory(_filled, buf.Length - _filled), cancellationToken).ConfigureAwait(false);
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (n == 0)
             {
                 _eof = true;
@@ -363,8 +406,6 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             else
             {
                 _filled += n;
-                if (_filled > _highWaterMark)
-                    _highWaterMark = _filled;
             }
         }
         return Available;
@@ -818,7 +859,6 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
 
         byte[]? foldBuf = null;
         int foldLen = 0;
-        int foldHighWater = 0;
         int currentStart = -1;
         int currentLen = 0;
         int headerCount = 0;
@@ -848,7 +888,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                         int needed = currentLen + 1 + trimmedCont.Length;
                         foldBuf ??= ArrayPool<byte>.Shared.Rent(Math.Max(256, needed));
                         if (needed > foldBuf.Length)
-                            GrowFoldBuffer(ref foldBuf, foldLen, ref foldHighWater, needed, zeroBuffersOnDispose);
+                            GrowFoldBuffer(ref foldBuf, foldLen, needed, zeroBuffersOnDispose);
                         headerBytes.Slice(currentStart, currentLen).CopyTo(foldBuf);
                         foldLen = currentLen;
                         currentStart = -1;
@@ -858,13 +898,11 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                     {
                         int needed = foldLen + 1 + trimmedCont.Length;
                         if (needed > foldBuf!.Length)
-                            GrowFoldBuffer(ref foldBuf, foldLen, ref foldHighWater, needed, zeroBuffersOnDispose);
+                            GrowFoldBuffer(ref foldBuf, foldLen, needed, zeroBuffersOnDispose);
                     }
                     foldBuf[foldLen++] = (byte)' ';
                     trimmedCont.CopyTo(foldBuf.AsSpan(foldLen));
                     foldLen += trimmedCont.Length;
-                    if (foldLen > foldHighWater)
-                        foldHighWater = foldLen;
                 }
                 else
                 {
@@ -901,24 +939,17 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         finally
         {
             if (foldBuf is not null)
-            {
-                if (zeroBuffersOnDispose && foldHighWater > 0)
-                    CryptographicOperations.ZeroMemory(foldBuf.AsSpan(0, Math.Min(foldHighWater, foldBuf.Length)));
-                ArrayPool<byte>.Shared.Return(foldBuf);
-            }
+                ArrayPool<byte>.Shared.Return(foldBuf, clearArray: zeroBuffersOnDispose);
         }
 
         return headers;
 
-        static void GrowFoldBuffer(ref byte[] buf, int used, ref int highWater, int needed, bool zero)
+        static void GrowFoldBuffer(ref byte[] buf, int used, int needed, bool zero)
         {
             byte[] next = ArrayPool<byte>.Shared.Rent(Math.Max(buf.Length * 2, needed));
             if (used > 0) buf.AsSpan(0, used).CopyTo(next);
-            if (zero && highWater > 0)
-                CryptographicOperations.ZeroMemory(buf.AsSpan(0, Math.Min(highWater, buf.Length)));
-            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(buf, clearArray: zero);
             buf = next;
-            highWater = used;
         }
 
         static ReadOnlySpan<byte> TrimHeaderValueBytes(ReadOnlySpan<byte> span)
@@ -964,7 +995,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (rawName.SequenceEqual("Content-ID"u8)) return "Content-ID";
             if (rawName.SequenceEqual("Content-Type"u8)) return "Content-Type";
             if (rawName.SequenceEqual("Content-Transfer-Encoding"u8)) return "Content-Transfer-Encoding";
-            return Encoding.UTF8.GetString(rawName);
+            return DecodeStrictHeaderUtf8(rawName);
         }
 
         static string DecodeCommonHeaderValue(ReadOnlySpan<byte> rawVal)
@@ -974,17 +1005,36 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (rawVal.SequenceEqual("8bit"u8)) return "8bit";
             if (rawVal.SequenceEqual("base64"u8)) return "base64";
             if (rawVal.SequenceEqual("application/octet-stream"u8)) return "application/octet-stream";
-            return Encoding.UTF8.GetString(rawVal);
+            return DecodeStrictHeaderUtf8(rawVal);
+        }
+
+        static string DecodeStrictHeaderUtf8(ReadOnlySpan<byte> bytes)
+        {
+            try
+            {
+                return XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetString(bytes);
+            }
+            catch (DecoderFallbackException ex)
+            {
+                throw new XmlProcessingException(
+                    "Malformed MIME part header contains invalid UTF-8 bytes.",
+                    XmlProcessingFailureKind.Unspecified,
+                    ex);
+            }
         }
     }
 
-    private sealed class SectionBodyStream(XmlMultipartReader owner, long maxBodyBytes) : Stream
+    private sealed class SectionBodyStream(XmlMultipartReader owner, int generation, long maxBodyBytes) : Stream
     {
         private long _bytesRead;
         private bool _atLineStart = true;
         private bool _ended;
+        private volatile bool _disposed;
 
-        public override bool CanRead => true;
+        public override bool CanRead =>
+            !_disposed &&
+            Volatile.Read(ref owner._disposed) == 0 &&
+            Volatile.Read(ref owner._sectionGeneration) == generation;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
@@ -992,6 +1042,19 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         {
             get => _bytesRead;
             set => throw new NotSupportedException();
+        }
+
+        private void EnsureActive()
+        {
+            ObjectDisposedException.ThrowIf(_disposed || Volatile.Read(ref owner._disposed) != 0, this);
+            if (Volatile.Read(ref owner._sectionGeneration) != generation)
+                ThrowHelper.ThrowInvalidOperationException("This MIME section body stream is no longer active because the reader has advanced.");
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            _disposed = true;
+            base.Dispose(disposing);
         }
 
         public override void Flush() { }
@@ -1007,22 +1070,50 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
 
         public override int Read(Span<byte> buffer)
         {
-            ObjectDisposedException.ThrowIf(owner._disposed, this);
+            EnsureActive();
             if (_ended || buffer.IsEmpty)
                 return 0;
 
-            while (true)
+            owner.EnterOperation();
+            try
             {
-                owner.EnsureFilledSync(owner._dashBoundary.Length + 4);
-                ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
-                BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
-
-                if (result == BoundaryMatchResult.Matched)
+                EnsureActive();
+                while (true)
                 {
-                    int bodyEnd = safe;
-                    if (bodyEnd > buffer.Length)
+                    owner.EnsureFilledSync(owner._dashBoundary.Length + 4);
+                    ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                    BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
+
+                    if (result == BoundaryMatchResult.Matched)
                     {
-                        int toCopy = buffer.Length;
+                        int bodyEnd = safe;
+                        if (bodyEnd > buffer.Length)
+                        {
+                            int toCopy = buffer.Length;
+                            Charge(toCopy);
+                            avail[..toCopy].CopyTo(buffer);
+                            _atLineStart = avail[toCopy - 1] == (byte)'\n';
+                            owner.Consume(toCopy);
+                            return toCopy;
+                        }
+
+                        if (bodyEnd > 0)
+                        {
+                            Charge(bodyEnd);
+                            avail[..bodyEnd].CopyTo(buffer);
+                        }
+
+                        owner.Consume(bIdx + owner._dashBoundary.Length);
+                        _ended = true;
+                        return bodyEnd;
+                    }
+
+                    if (owner._eof)
+                        throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary.", XmlProcessingFailureKind.Unspecified);
+
+                    if (safe > 0)
+                    {
+                        int toCopy = Math.Min(safe, buffer.Length);
                         Charge(toCopy);
                         avail[..toCopy].CopyTo(buffer);
                         _atLineStart = avail[toCopy - 1] == (byte)'\n';
@@ -1030,32 +1121,13 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                         return toCopy;
                     }
 
-                    if (bodyEnd > 0)
-                    {
-                        Charge(bodyEnd);
-                        avail[..bodyEnd].CopyTo(buffer);
-                    }
-
-                    owner.Consume(bIdx + owner._dashBoundary.Length);
-                    _ended = true;
-                    return bodyEnd;
+                    if (result == BoundaryMatchResult.NeedMoreData)
+                        owner.EnsureFilledSync(owner.Available + 1);
                 }
-
-                if (owner._eof)
-                    throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary.", XmlProcessingFailureKind.Unspecified);
-
-                if (safe > 0)
-                {
-                    int toCopy = Math.Min(safe, buffer.Length);
-                    Charge(toCopy);
-                    avail[..toCopy].CopyTo(buffer);
-                    _atLineStart = avail[toCopy - 1] == (byte)'\n';
-                    owner.Consume(toCopy);
-                    return toCopy;
-                }
-
-                if (result == BoundaryMatchResult.NeedMoreData)
-                    owner.EnsureFilledSync(owner.Available + 1);
+            }
+            finally
+            {
+                owner.ExitOperation();
             }
         }
 
@@ -1067,23 +1139,52 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            ObjectDisposedException.ThrowIf(owner._disposed, this);
+            EnsureActive();
             cancellationToken.ThrowIfCancellationRequested();
             if (_ended || buffer.IsEmpty)
                 return 0;
 
-            while (true)
+            owner.EnterOperation();
+            try
             {
-                await owner.EnsureFilledAsync(owner._dashBoundary.Length + 4, cancellationToken).ConfigureAwait(false);
-                ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
-                BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
-
-                if (result == BoundaryMatchResult.Matched)
+                EnsureActive();
+                while (true)
                 {
-                    int bodyEnd = safe;
-                    if (bodyEnd > buffer.Length)
+                    await owner.EnsureFilledAsync(owner._dashBoundary.Length + 4, cancellationToken).ConfigureAwait(false);
+                    EnsureActive();
+                    ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                    BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
+
+                    if (result == BoundaryMatchResult.Matched)
                     {
-                        int toCopy = buffer.Length;
+                        int bodyEnd = safe;
+                        if (bodyEnd > buffer.Length)
+                        {
+                            int toCopy = buffer.Length;
+                            Charge(toCopy);
+                            avail[..toCopy].CopyTo(buffer.Span);
+                            _atLineStart = avail[toCopy - 1] == (byte)'\n';
+                            owner.Consume(toCopy);
+                            return toCopy;
+                        }
+
+                        if (bodyEnd > 0)
+                        {
+                            Charge(bodyEnd);
+                            avail[..bodyEnd].CopyTo(buffer.Span);
+                        }
+
+                        owner.Consume(bIdx + owner._dashBoundary.Length);
+                        _ended = true;
+                        return bodyEnd;
+                    }
+
+                    if (owner._eof)
+                        throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary.", XmlProcessingFailureKind.Unspecified);
+
+                    if (safe > 0)
+                    {
+                        int toCopy = Math.Min(safe, buffer.Length);
                         Charge(toCopy);
                         avail[..toCopy].CopyTo(buffer.Span);
                         _atLineStart = avail[toCopy - 1] == (byte)'\n';
@@ -1091,32 +1192,13 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                         return toCopy;
                     }
 
-                    if (bodyEnd > 0)
-                    {
-                        Charge(bodyEnd);
-                        avail[..bodyEnd].CopyTo(buffer.Span);
-                    }
-
-                    owner.Consume(bIdx + owner._dashBoundary.Length);
-                    _ended = true;
-                    return bodyEnd;
+                    if (result == BoundaryMatchResult.NeedMoreData)
+                        await owner.EnsureFilledAsync(owner.Available + 1, cancellationToken).ConfigureAwait(false);
                 }
-
-                if (owner._eof)
-                    throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary.", XmlProcessingFailureKind.Unspecified);
-
-                if (safe > 0)
-                {
-                    int toCopy = Math.Min(safe, buffer.Length);
-                    Charge(toCopy);
-                    avail[..toCopy].CopyTo(buffer.Span);
-                    _atLineStart = avail[toCopy - 1] == (byte)'\n';
-                    owner.Consume(toCopy);
-                    return toCopy;
-                }
-
-                if (result == BoundaryMatchResult.NeedMoreData)
-                    await owner.EnsureFilledAsync(owner.Available + 1, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                owner.ExitOperation();
             }
         }
 

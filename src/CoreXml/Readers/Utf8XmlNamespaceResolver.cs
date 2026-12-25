@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -15,6 +16,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 {
     private const int InitialByteCapacity = 512;
     private const int InitialBindingCapacity = 16;
+    private const int LinearPrefixThreshold = 16;
     private const int InitialAttrCapacity = 16;
     private const int LinearAttrThreshold = 32;
     private const int StackUtf8Threshold = 256;
@@ -26,6 +28,10 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     private int _bytesUsed;
     private Binding[]? _bindings;
     private int _bindingCount;
+    private int _defaultBindingIndex = -1;
+    private int _prefixedBindingCount;
+    private int[]? _prefixBuckets;
+    private int _prefixBucketCapacity;
     private int _depth;
 
     private byte[]? _attrBytes;
@@ -38,12 +44,22 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     private bool _disposed;
 
     [StructLayout(LayoutKind.Auto)]
-    private readonly struct Binding(int depth, int byteStart, int prefixLength, int uriLength)
+    private readonly struct Binding(
+        int depth,
+        int byteStart,
+        int prefixLength,
+        int uriLength,
+        int prefixHash,
+        int prevSamePrefixIndex,
+        int prevInBucket)
     {
         public readonly int Depth = depth;
         public readonly int ByteStart = byteStart;
         public readonly int PrefixLength = prefixLength;
         public readonly int UriLength = uriLength;
+        public readonly int PrefixHash = prefixHash;
+        public readonly int PrevSamePrefixIndex = prevSamePrefixIndex;
+        public readonly int PrevInBucket = prevInBucket;
     }
 
     [StructLayout(LayoutKind.Auto)]
@@ -69,8 +85,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     public static ReadOnlySpan<byte> XmlnsNamespaceUtf8 => "http://www.w3.org/2000/xmlns/"u8;
 
     /// <summary>Initializes a new <see cref="Utf8XmlNamespaceResolver"/> with an optional maximum active binding count.</summary>
-    /// <param name="maxBindings">Maximum number of simultaneously in-scope namespace declarations permitted (default unbounded).</param>
-    public Utf8XmlNamespaceResolver(int maxBindings = int.MaxValue)
+    /// <param name="maxBindings">Maximum number of simultaneously in-scope namespace declarations permitted (default 65,536).</param>
+    public Utf8XmlNamespaceResolver(int maxBindings = 65_536)
         : this(maxBindings, XmlVersion.Xml10)
     {
     }
@@ -167,11 +183,24 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (count > 0)
         {
             Binding[] bindings = _bindings!;
+            int[]? buckets = _prefixBucketCapacity > 0 ? _prefixBuckets : null;
+            int mask = _prefixBucketCapacity - 1;
             int newBytesUsed = _bytesUsed;
             while (count > 0 && bindings[count - 1].Depth == depth)
             {
                 count--;
-                newBytesUsed = bindings[count].ByteStart;
+                ref readonly Binding b = ref bindings[count];
+                newBytesUsed = b.ByteStart;
+                if (b.PrefixLength == 0)
+                {
+                    _defaultBindingIndex = b.PrevSamePrefixIndex;
+                }
+                else
+                {
+                    _prefixedBindingCount--;
+                    if (buckets is not null)
+                        buckets[b.PrefixHash & mask] = b.PrevInBucket;
+                }
             }
             _bindingCount = count;
             _bytesUsed = newBytesUsed;
@@ -208,6 +237,17 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         EnsureByteCapacity(neededBytes);
         EnsureBindingCapacity(_bindingCount + 1);
 
+        int nextPrefixed = _prefixedBindingCount + (prefixUtf8.IsEmpty ? 0 : 1);
+        if (_prefixBucketCapacity == 0)
+        {
+            if (nextPrefixed > LinearPrefixThreshold || (nextPrefixed > 0 && _bindingCount >= LinearPrefixThreshold))
+                RebuildPrefixBuckets(nextPrefixed);
+        }
+        else if (!prefixUtf8.IsEmpty && nextPrefixed > _prefixBucketCapacity && _prefixBucketCapacity < (1 << 30))
+        {
+            RebuildPrefixBuckets(nextPrefixed);
+        }
+
         int byteStart = _bytesUsed;
         if (!prefixUtf8.IsEmpty)
             prefixUtf8.CopyTo(_byteBuffer.AsSpan(byteStart));
@@ -215,7 +255,28 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
             namespaceUriUtf8.CopyTo(_byteBuffer.AsSpan(byteStart + prefixUtf8.Length));
         _bytesUsed = byteStart + neededBytes;
 
-        _bindings![_bindingCount++] = new Binding(_depth, byteStart, prefixUtf8.Length, namespaceUriUtf8.Length);
+        int idx = _bindingCount;
+        if (prefixUtf8.IsEmpty)
+        {
+            int prevSame = _defaultBindingIndex;
+            _bindings![idx] = new Binding(_depth, byteStart, 0, namespaceUriUtf8.Length, prefixHash: 0, prevSamePrefixIndex: prevSame, prevInBucket: -1);
+            _defaultBindingIndex = idx;
+            _bindingCount = idx + 1;
+        }
+        else
+        {
+            int hash = HashPrefix(prefixUtf8);
+            int prevInBucket = -1;
+            if (_prefixBucketCapacity > 0)
+            {
+                int slot = hash & (_prefixBucketCapacity - 1);
+                prevInBucket = _prefixBuckets![slot];
+                _prefixBuckets[slot] = idx;
+            }
+            _bindings![idx] = new Binding(_depth, byteStart, prefixUtf8.Length, namespaceUriUtf8.Length, hash, prevSamePrefixIndex: -1, prevInBucket: prevInBucket);
+            _bindingCount = idx + 1;
+            _prefixedBindingCount = nextPrefixed;
+        }
     }
 
     /// <summary>
@@ -226,8 +287,10 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        Span<byte> prefixStack = stackalloc byte[64];
-        Span<byte> uriStack = stackalloc byte[StackUtf8Threshold];
+        StackBuffer64<byte> prefixStorage = default;
+        StackBuffer256<byte> uriStorage = default;
+        Span<byte> prefixStack = prefixStorage.AsSpan();
+        Span<byte> uriStack = uriStorage.AsSpan(StackUtf8Threshold);
         byte[]? rentedPrefix = null;
         byte[]? rentedUri = null;
         try
@@ -251,7 +314,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        Span<byte> uriStack = stackalloc byte[StackUtf8Threshold];
+        StackBuffer256<byte> uriStorage = default;
+        Span<byte> uriStack = uriStorage.AsSpan(StackUtf8Threshold);
         byte[]? rentedUri = null;
         try
         {
@@ -332,7 +396,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
 
         int rawLen = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
-        Span<byte> stackScratch = stackalloc byte[StackUtf8Threshold];
+        StackBuffer256<byte> scratchStorage = default;
+        Span<byte> stackScratch = scratchStorage.AsSpan(StackUtf8Threshold);
         byte[]? rented = rawLen > stackScratch.Length ? ArrayPool<byte>.Shared.Rent(rawLen) : null;
         Span<byte> dest = rented is not null ? rented.AsSpan(0, rawLen) : stackScratch;
         try
@@ -376,19 +441,12 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
                 return true;
             }
 
-            if (_bindingCount > 0)
+            int defaultIdx = _defaultBindingIndex;
+            if (defaultIdx >= 0)
             {
-                Binding[] bindings = _bindings!;
-                byte[] buffer = _byteBuffer!;
-                for (int i = _bindingCount - 1; i >= 0; i--)
-                {
-                    ref readonly Binding b = ref bindings[i];
-                    if (b.PrefixLength == 0)
-                    {
-                        namespaceUriUtf8 = b.UriLength == 0 ? default : buffer.AsSpan(b.ByteStart, b.UriLength);
-                        return true;
-                    }
-                }
+                ref readonly Binding b = ref _bindings![defaultIdx];
+                namespaceUriUtf8 = b.UriLength == 0 ? default : _byteBuffer!.AsSpan(b.ByteStart, b.UriLength);
+                return true;
             }
 
             namespaceUriUtf8 = default;
@@ -407,29 +465,98 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
             return false;
         }
 
-        if (_bindingCount > 0)
+        int idx = FindActivePrefixedBindingIndex(prefixUtf8);
+        if (idx >= 0)
         {
-            Binding[] bindings = _bindings!;
-            byte[] buffer = _byteBuffer!;
-            for (int i = _bindingCount - 1; i >= 0; i--)
+            ref readonly Binding b = ref _bindings![idx];
+            if (_xmlVersion == XmlVersion.Xml11 && b.UriLength == 0)
             {
-                ref readonly Binding b = ref bindings[i];
-                if (b.PrefixLength == prefixUtf8.Length &&
-                    buffer.AsSpan(b.ByteStart, b.PrefixLength).SequenceEqual(prefixUtf8))
-                {
-                    if (_xmlVersion == XmlVersion.Xml11 && b.UriLength == 0)
-                    {
-                        namespaceUriUtf8 = default;
-                        return false;
-                    }
-                    namespaceUriUtf8 = buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
-                    return true;
-                }
+                namespaceUriUtf8 = default;
+                return false;
             }
+            namespaceUriUtf8 = _byteBuffer!.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
+            return true;
         }
 
         namespaceUriUtf8 = default;
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int HashPrefix(ReadOnlySpan<byte> prefixUtf8)
+    {
+        var hc = new HashCode();
+        hc.AddBytes(prefixUtf8);
+        return hc.ToHashCode();
+    }
+
+    private int FindActivePrefixedBindingIndex(ReadOnlySpan<byte> prefixUtf8)
+    {
+        if (_prefixedBindingCount == 0)
+            return -1;
+
+        int bucketCapacity = _prefixBucketCapacity;
+        if (bucketCapacity > 0)
+            return FindActivePrefixedBindingIndexHashed(prefixUtf8, HashPrefix(prefixUtf8), bucketCapacity);
+
+        Binding[] bindings = _bindings!;
+        byte[] buffer = _byteBuffer!;
+        for (int i = _bindingCount - 1; i >= 0; i--)
+        {
+            ref readonly Binding b = ref bindings[i];
+            if (b.PrefixLength == prefixUtf8.Length &&
+                buffer.AsSpan(b.ByteStart, b.PrefixLength).SequenceEqual(prefixUtf8))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private int FindActivePrefixedBindingIndex(ReadOnlySpan<byte> prefixUtf8, int prefixHash)
+    {
+        if (_prefixedBindingCount == 0)
+            return -1;
+
+        int bucketCapacity = _prefixBucketCapacity;
+        if (bucketCapacity > 0)
+            return FindActivePrefixedBindingIndexHashed(prefixUtf8, prefixHash, bucketCapacity);
+
+        Binding[] bindings = _bindings!;
+        byte[] buffer = _byteBuffer!;
+        for (int i = _bindingCount - 1; i >= 0; i--)
+        {
+            ref readonly Binding b = ref bindings[i];
+            if (b.PrefixLength == prefixUtf8.Length &&
+                b.PrefixHash == prefixHash &&
+                buffer.AsSpan(b.ByteStart, b.PrefixLength).SequenceEqual(prefixUtf8))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int FindActivePrefixedBindingIndexHashed(ReadOnlySpan<byte> prefixUtf8, int prefixHash, int bucketCapacity)
+    {
+        Binding[] bindings = _bindings!;
+        byte[] buffer = _byteBuffer!;
+        int i = _prefixBuckets![prefixHash & (bucketCapacity - 1)];
+        while (i >= 0)
+        {
+            ref readonly Binding b = ref bindings[i];
+            if (b.PrefixHash == prefixHash &&
+                b.PrefixLength == prefixUtf8.Length &&
+                buffer.AsSpan(b.ByteStart, b.PrefixLength).SequenceEqual(prefixUtf8))
+            {
+                return i;
+            }
+            i = b.PrevInBucket;
+        }
+        return -1;
     }
 
     /// <summary>
@@ -458,7 +585,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (prefix.IsEmpty)
             return TryLookupNamespaceCore(ReadOnlySpan<byte>.Empty, isAttribute, out namespaceUriUtf8);
 
-        Span<byte> prefixStack = stackalloc byte[64];
+        StackBuffer64<byte> prefixStorage = default;
+        Span<byte> prefixStack = prefixStorage.AsSpan();
         byte[]? rentedPrefix = null;
         try
         {
@@ -561,24 +689,18 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
                     continue;
                 }
 
-                ReadOnlySpan<byte> candidatePrefix = b.PrefixLength == 0
-                    ? default
-                    : buffer.AsSpan(b.ByteStart, b.PrefixLength);
-
-                // Ensure candidatePrefix was not rebound by a more recent inner binding.
-                bool shadowed = false;
-                for (int j = _bindingCount - 1; j > i; j--)
+                if (b.PrefixLength == 0)
                 {
-                    ref readonly Binding newer = ref bindings[j];
-                    if (newer.PrefixLength == b.PrefixLength &&
-                        (b.PrefixLength == 0 || buffer.AsSpan(newer.ByteStart, newer.PrefixLength).SequenceEqual(candidatePrefix)))
+                    if (i == _defaultBindingIndex)
                     {
-                        shadowed = true;
-                        break;
+                        prefixUtf8 = default;
+                        return true;
                     }
+                    continue;
                 }
 
-                if (!shadowed)
+                ReadOnlySpan<byte> candidatePrefix = buffer.AsSpan(b.ByteStart, b.PrefixLength);
+                if (FindActivePrefixedBindingIndex(candidatePrefix, b.PrefixHash) == i)
                 {
                     prefixUtf8 = candidatePrefix;
                     return true;
@@ -710,8 +832,10 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        Span<byte> nsStack = stackalloc byte[StackUtf8Threshold];
-        Span<byte> localStack = stackalloc byte[128];
+        StackBuffer256<byte> nsStorage = default;
+        StackBuffer128<byte> localStorage = default;
+        Span<byte> nsStack = nsStorage.AsSpan(StackUtf8Threshold);
+        Span<byte> localStack = localStorage.AsSpan();
         byte[]? rentedNs = null;
         byte[]? rentedLocal = null;
         try
@@ -750,8 +874,16 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_attrCount > LinearAttrThreshold && _attrBuckets is not null)
             Array.Clear(_attrBuckets, 0, _attrBucketCapacity);
+        if (_prefixBuckets is not null && _prefixBucketCapacity > 0)
+        {
+            if (_prefixedBindingCount > 0)
+                _prefixBuckets.AsSpan(0, _prefixBucketCapacity).Fill(-1);
+            _prefixBucketCapacity = 0;
+        }
         _depth = 0;
         _bindingCount = 0;
+        _defaultBindingIndex = -1;
+        _prefixedBindingCount = 0;
         _bytesUsed = 0;
         _attrCount = 0;
         _attrBytesUsed = 0;
@@ -771,8 +903,13 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         if (_bindings is not null)
         {
-            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: false);
+            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: true);
             _bindings = null;
+        }
+        if (_prefixBuckets is not null)
+        {
+            ArrayPool<int>.Shared.Return(_prefixBuckets, clearArray: true);
+            _prefixBuckets = null;
         }
         if (_attrBytes is not null)
         {
@@ -781,17 +918,20 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         if (_attrs is not null)
         {
-            ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: false);
+            ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: true);
             _attrs = null;
         }
         if (_attrBuckets is not null)
         {
-            ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: false);
+            ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: true);
             _attrBuckets = null;
         }
 
         _depth = 0;
         _bindingCount = 0;
+        _defaultBindingIndex = -1;
+        _prefixedBindingCount = 0;
+        _prefixBucketCapacity = 0;
         _bytesUsed = 0;
         _attrCount = 0;
         _attrBytesUsed = 0;
@@ -841,9 +981,43 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_bindings is not null)
         {
             _bindings.AsSpan(0, _bindingCount).CopyTo(next);
-            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: false);
+            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: true);
         }
         _bindings = next;
+    }
+
+    private void RebuildPrefixBuckets(int minEntries)
+    {
+        long minCapacity = Math.Max(32L, (long)minEntries * 2L);
+        int targetSize = 32;
+        while (targetSize < minCapacity && targetSize < (1 << 30))
+            targetSize <<= 1;
+
+        if (_prefixBuckets is null || _prefixBuckets.Length < targetSize)
+        {
+            int[] next = ArrayPool<int>.Shared.Rent(targetSize);
+            if (_prefixBuckets is not null)
+                ArrayPool<int>.Shared.Return(_prefixBuckets, clearArray: true);
+            _prefixBuckets = next;
+        }
+
+        _prefixBucketCapacity = targetSize;
+        int[] buckets = _prefixBuckets;
+        buckets.AsSpan(0, targetSize).Fill(-1);
+
+        int mask = targetSize - 1;
+        Binding[] bindings = _bindings!;
+        int count = _bindingCount;
+        for (int i = 0; i < count; i++)
+        {
+            ref Binding b = ref bindings[i];
+            if (b.PrefixLength == 0)
+                continue;
+            int slot = b.PrefixHash & mask;
+            int prevInBucket = buckets[slot];
+            buckets[slot] = i;
+            b = new Binding(b.Depth, b.ByteStart, b.PrefixLength, b.UriLength, b.PrefixHash, b.PrevSamePrefixIndex, prevInBucket);
+        }
     }
 
     private int AppendExpandedAttribute(ReadOnlySpan<byte> namespaceUriUtf8, ReadOnlySpan<byte> localNameUtf8, int hash)
@@ -870,7 +1044,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
             if (_attrs is not null)
             {
                 _attrs.AsSpan(0, _attrCount).CopyTo(next);
-                ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: false);
+                ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: true);
             }
             _attrs = next;
         }
@@ -899,7 +1073,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         {
             int[] next = ArrayPool<int>.Shared.Rent(targetSize);
             if (_attrBuckets is not null)
-                ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: false);
+                ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: true);
             _attrBuckets = next;
         }
 

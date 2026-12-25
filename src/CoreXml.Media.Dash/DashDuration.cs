@@ -119,19 +119,16 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
             return "PT0S";
 
         var sb = new StringBuilder(32);
-        Int128 num = SecondsNumerator;
-        Int128 den = SecondsDenominator == 0 ? 1 : SecondsDenominator;
-        if (num < 0)
-        {
+        UInt128 num = AbsToUInt128(SecondsNumerator);
+        UInt128 den = AbsToUInt128(SecondsDenominator == 0 ? 1 : SecondsDenominator);
+        if (SecondsNumerator < 0)
             sb.Append('-');
-            num = -num;
-        }
 
         sb.Append('P');
-        Int128 totalWholeSeconds = num / den;
-        Int128 rem = num % den;
+        UInt128 totalWholeSeconds = num / den;
+        UInt128 rem = num % den;
 
-        Int128 days = totalWholeSeconds / 86400;
+        UInt128 days = totalWholeSeconds / 86400;
         totalWholeSeconds %= 86400;
         if (days > 0)
         {
@@ -142,10 +139,10 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
         if (totalWholeSeconds > 0 || rem != 0 || days == 0)
         {
             sb.Append('T');
-            Int128 hours = totalWholeSeconds / 3600;
+            UInt128 hours = totalWholeSeconds / 3600;
             totalWholeSeconds %= 3600;
-            Int128 minutes = totalWholeSeconds / 60;
-            Int128 seconds = totalWholeSeconds % 60;
+            UInt128 minutes = totalWholeSeconds / 60;
+            UInt128 seconds = totalWholeSeconds % 60;
 
             if (hours > 0)
             {
@@ -167,7 +164,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
                     for (int i = 0; i < maxFractionDigits && rem != 0; i++)
                     {
                         rem *= 10;
-                        Int128 digit = rem / den;
+                        UInt128 digit = rem / den;
                         rem %= den;
                         sb.Append((char)('0' + (int)digit));
                     }
@@ -200,7 +197,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
 
     /// <summary>Negates a duration.</summary>
     public static DashDuration operator -(DashDuration value) =>
-        new(-value.SecondsNumerator, value.SecondsDenominator == 0 ? 1 : value.SecondsDenominator);
+        new(checked(-value.SecondsNumerator), value.SecondsDenominator == 0 ? 1 : value.SecondsDenominator);
 
     /// <summary>Multiplies a duration by an exact integer.</summary>
     public static DashDuration operator *(DashDuration left, long right)
@@ -295,15 +292,15 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
 
     internal static Int128 Gcd(Int128 a, Int128 b)
     {
-        if (a < 0) a = -a;
-        if (b < 0) b = -b;
-        while (b != 0)
+        UInt128 ua = AbsToUInt128(a);
+        UInt128 ub = AbsToUInt128(b);
+        while (ub != 0)
         {
-            Int128 t = a % b;
-            a = b;
-            b = t;
+            UInt128 t = ua % ub;
+            ua = ub;
+            ub = t;
         }
-        return a == 0 ? 1 : a;
+        return ua == 0 ? 1 : checked((Int128)ua);
     }
 
     private static bool TryParseCore(ReadOnlySpan<char> value, out DashDuration result, out string? code, out string? message)
@@ -325,10 +322,6 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
         if (s[i] == '-')
         {
             negative = true;
-            i++;
-        }
-        else if (s[i] == '+')
-        {
             i++;
         }
 
@@ -426,12 +419,12 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
                         switch (unit)
                         {
                             case 'W':
-                                if (seenW) { code = "DASH_INVALID_DURATION"; message = "Duplicate 'W' unit in ISO 8601 duration."; return false; }
+                                if (seenW || seenD) { code = "DASH_INVALID_DURATION"; message = "Duplicate or out-of-order 'W' unit in ISO 8601 duration."; return false; }
                                 seenW = true;
                                 wholeSeconds += intPart * 604_800;
                                 break;
                             case 'D':
-                                if (seenD) { code = "DASH_INVALID_DURATION"; message = "Duplicate 'D' unit in ISO 8601 duration."; return false; }
+                                if (seenW || seenD) { code = "DASH_INVALID_DURATION"; message = "Duplicate or out-of-order 'D' unit in ISO 8601 duration."; return false; }
                                 seenD = true;
                                 wholeSeconds += intPart * 86_400;
                                 break;
@@ -451,13 +444,13 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
                         switch (unit)
                         {
                             case 'H':
-                                if (seenH) { code = "DASH_INVALID_DURATION"; message = "Duplicate 'H' unit in ISO 8601 duration."; return false; }
+                                if (seenH || seenM || seenS) { code = "DASH_INVALID_DURATION"; message = "Duplicate or out-of-order 'H' unit in ISO 8601 duration."; return false; }
                                 if (hasFrac) { code = "DASH_INVALID_DURATION"; message = "Fractional hours are not supported."; return false; }
                                 seenH = true;
                                 wholeSeconds += intPart * 3_600;
                                 break;
                             case 'M':
-                                if (seenM) { code = "DASH_INVALID_DURATION"; message = "Duplicate 'M' unit in ISO 8601 duration."; return false; }
+                                if (seenM || seenS) { code = "DASH_INVALID_DURATION"; message = "Duplicate or out-of-order 'M' unit in ISO 8601 duration."; return false; }
                                 if (hasFrac) { code = "DASH_INVALID_DURATION"; message = "Fractional minutes are not supported."; return false; }
                                 seenM = true;
                                 wholeSeconds += intPart * 60;

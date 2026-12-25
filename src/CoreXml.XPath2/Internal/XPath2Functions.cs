@@ -144,6 +144,7 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 1, 1);
                 XdmSequence seq = evaluator.Eval(argExprs[0], in frame);
                 if (seq.Count <= 1) { result = seq; return true; }
+                state.CheckSequenceLength(seq.Count);
                 var arr = new XdmItem[seq.Count];
                 for (int i = 0; i < arr.Length; i++)
                     arr[i] = seq[arr.Length - 1 - i];
@@ -155,9 +156,9 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 2, 3);
                 XdmSequence seq = evaluator.Eval(argExprs[0], in frame);
                 if (seq.Count == 0) return true;
-                double startD = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsDouble();
+                double startD = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize(state).AsDouble();
                 double lenD = argExprs.Length == 3
-                    ? RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).Atomize().AsDouble()
+                    ? RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).Atomize(state).AsDouble()
                     : double.PositiveInfinity;
                 if (double.IsNaN(startD) || double.IsPositiveInfinity(startD) || (argExprs.Length == 3 && (double.IsNaN(lenD) || double.IsNegativeInfinity(lenD))))
                     return true;
@@ -172,6 +173,7 @@ internal static class XPath2Functions
                 if (endExcl <= start || start > seq.Count)
                     return true;
                 int count = (int)(endExcl - start);
+                state.CheckSequenceLength(count);
                 var arr = new XdmItem[count];
                 for (int i = 0; i < count; i++)
                     arr[i] = seq[(int)(start - 1 + i)];
@@ -182,8 +184,9 @@ internal static class XPath2Functions
             {
                 RequireArgCount(fn, argExprs.Length, 2, 2);
                 XdmSequence seq = evaluator.Eval(argExprs[0], in frame);
-                long pos = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsInteger();
+                long pos = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize(state).AsInteger();
                 if (pos < 1 || pos > seq.Count) { result = seq; return true; }
+                state.CheckSequenceLength(seq.Count - 1);
                 var arr = new XdmItem[seq.Count - 1];
                 int w = 0;
                 for (int i = 0; i < seq.Count; i++)
@@ -198,7 +201,7 @@ internal static class XPath2Functions
             {
                 RequireArgCount(fn, argExprs.Length, 3, 3);
                 XdmSequence target = evaluator.Eval(argExprs[0], in frame);
-                long pos = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsInteger();
+                long pos = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize(state).AsInteger();
                 XdmSequence inserts = evaluator.Eval(argExprs[2], in frame);
                 state.CheckSequenceLength((long)target.Count + inserts.Count);
                 if (target.Count == 0) { result = inserts; return true; }
@@ -215,7 +218,7 @@ internal static class XPath2Functions
             case "distinct-values":
             {
                 RequireArgCount(fn, argExprs.Length, 1, 2);
-                if (argExprs.Length == 2) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn));
+                if (argExprs.Length == 2) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state));
                 XdmSequence seq = evaluator.Eval(argExprs[0], in frame);
                 if (seq.Count == 0) return true;
                 var tracker = new DistinctValueTracker(state);
@@ -223,9 +226,12 @@ internal static class XPath2Functions
                 for (int i = 0; i < seq.Count; i++)
                 {
                     state.ChargeSteps();
-                    XdmItem atom = seq[i].Atomize();
+                    XdmItem atom = seq[i].Atomize(state);
                     if (tracker.TryAdd(atom))
+                    {
+                        state.CheckSequenceLength(distinct.Count + 1L);
                         distinct.Add(atom);
+                    }
                 }
                 result = distinct.Count == 0 ? XdmSequence.Empty : distinct.Count == 1 ? XdmSequence.Singleton(distinct[0]) : XdmSequence.WrapOwned(distinct.ToArray());
                 return true;
@@ -233,14 +239,14 @@ internal static class XPath2Functions
             case "index-of":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn));
+                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn, state));
                 XdmSequence seq = evaluator.Eval(argExprs[0], in frame);
-                XdmItem search = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize();
+                XdmItem search = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize(state);
                 var indices = new List<XdmItem>();
                 for (int i = 0; i < seq.Count; i++)
                 {
                     state.ChargeSteps();
-                    XdmItem atom = seq[i].Atomize();
+                    XdmItem atom = seq[i].Atomize(state);
                     // Per W3C F&O §15.1.3, untypedAtomic compares as xs:string in index-of unless matched via DeepEqualAtomics with string promotion.
                     XdmItem a = atom.AtomicType == XdmAtomicType.UntypedAtomic ? XdmItem.FromString(atom.StringValue) : atom;
                     XdmItem s = search.AtomicType == XdmAtomicType.UntypedAtomic ? XdmItem.FromString(search.StringValue) : search;
@@ -248,6 +254,7 @@ internal static class XPath2Functions
                         !(a.AtomicType == XdmAtomicType.Double && double.IsNaN(a.AsDouble())) &&
                         !(a.AtomicType == XdmAtomicType.Float && float.IsNaN(a.AsFloat())))
                     {
+                        state.CheckSequenceLength(indices.Count + 1L);
                         indices.Add(XdmItem.FromInteger(i + 1));
                     }
                 }
@@ -257,7 +264,7 @@ internal static class XPath2Functions
             case "deep-equal":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn));
+                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn, state));
                 XdmSequence a = evaluator.Eval(argExprs[0], in frame);
                 XdmSequence b = evaluator.Eval(argExprs[1], in frame);
                 bool eq = a.Count == b.Count;
@@ -288,12 +295,12 @@ internal static class XPath2Functions
                 return true;
             case "min":
                 RequireArgCount(fn, argExprs.Length, 1, 2);
-                if (argExprs.Length == 2) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn));
+                if (argExprs.Length == 2) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state));
                 result = EvalMinMax(evaluator.Eval(argExprs[0], in frame), isMax: false, state);
                 return true;
             case "max":
                 RequireArgCount(fn, argExprs.Length, 1, 2);
-                if (argExprs.Length == 2) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn));
+                if (argExprs.Length == 2) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state));
                 result = EvalMinMax(evaluator.Eval(argExprs[0], in frame), isMax: true, state);
                 return true;
 
@@ -304,14 +311,14 @@ internal static class XPath2Functions
                 XdmSequence seq = argExprs.Length == 0 ? ContextItemSeq(in frame) : evaluator.Eval(argExprs[0], in frame);
                 if (seq.Count == 0) { result = XdmSequence.Singleton(XdmItem.FromDouble(double.NaN)); return true; }
                 if (seq.Count != 1) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:number() expects at most one item.");
-                try { result = XdmSequence.Singleton(XdmItem.FromDouble(seq[0].Atomize().AsDouble())); }
+                try { result = XdmSequence.Singleton(XdmItem.FromDouble(seq[0].Atomize(state).AsDouble())); }
                 catch (XmlXPathException ex) when (string.Equals(ex.FailureCode, "FORG0001", StringComparison.Ordinal))
                 { result = XdmSequence.Singleton(XdmItem.FromDouble(double.NaN)); }
                 return true;
             }
             case "abs":
                 RequireArgCount(fn, argExprs.Length, 1, 1);
-                result = EvalNumericUnary(evaluator.Eval(argExprs[0], in frame), fn, static (t, x) => t switch
+                result = EvalNumericUnary(evaluator.Eval(argExprs[0], in frame), fn, state, static (t, x) => t switch
                 {
                     XdmAtomicType.Integer => x.AsInteger() == long.MinValue ? XdmItem.FromDecimal(-(decimal)long.MinValue) : XdmItem.FromInteger(Math.Abs(x.AsInteger())),
                     XdmAtomicType.Decimal => XdmItem.FromDecimal(Math.Abs(x.AsDecimal())),
@@ -321,7 +328,7 @@ internal static class XPath2Functions
                 return true;
             case "ceiling":
                 RequireArgCount(fn, argExprs.Length, 1, 1);
-                result = EvalNumericUnary(evaluator.Eval(argExprs[0], in frame), fn, static (t, x) => t switch
+                result = EvalNumericUnary(evaluator.Eval(argExprs[0], in frame), fn, state, static (t, x) => t switch
                 {
                     XdmAtomicType.Integer => x,
                     XdmAtomicType.Decimal => XdmItem.FromDecimal(decimal.Ceiling(x.AsDecimal())),
@@ -331,7 +338,7 @@ internal static class XPath2Functions
                 return true;
             case "floor":
                 RequireArgCount(fn, argExprs.Length, 1, 1);
-                result = EvalNumericUnary(evaluator.Eval(argExprs[0], in frame), fn, static (t, x) => t switch
+                result = EvalNumericUnary(evaluator.Eval(argExprs[0], in frame), fn, state, static (t, x) => t switch
                 {
                     XdmAtomicType.Integer => x,
                     XdmAtomicType.Decimal => XdmItem.FromDecimal(decimal.Floor(x.AsDecimal())),
@@ -344,8 +351,8 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 1, 2);
                 XdmSequence val = evaluator.Eval(argExprs[0], in frame);
                 if (val.Count == 0) return true;
-                long precision = argExprs.Length == 2 ? RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsInteger() : 0;
-                result = XdmSequence.Singleton(RoundHalfToPositiveInfinity(RequireSingle(val, fn).Atomize(), precision));
+                long precision = argExprs.Length == 2 ? RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize(state).AsInteger() : 0;
+                result = XdmSequence.Singleton(RoundHalfToPositiveInfinity(RequireSingle(val, fn).Atomize(state), precision));
                 return true;
             }
             case "round-half-to-even":
@@ -353,8 +360,8 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 1, 2);
                 XdmSequence val = evaluator.Eval(argExprs[0], in frame);
                 if (val.Count == 0) return true;
-                long precision = argExprs.Length == 2 ? RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsInteger() : 0;
-                result = XdmSequence.Singleton(RoundHalfToEven(RequireSingle(val, fn).Atomize(), precision));
+                long precision = argExprs.Length == 2 ? RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize(state).AsInteger() : 0;
+                result = XdmSequence.Singleton(RoundHalfToEven(RequireSingle(val, fn).Atomize(state), precision));
                 return true;
             }
 
@@ -365,7 +372,7 @@ internal static class XPath2Functions
                 XdmSequence seq = argExprs.Length == 0 ? ContextItemSeq(in frame) : evaluator.Eval(argExprs[0], in frame);
                 if (seq.Count == 0) { result = XdmSequence.Singleton(XdmItem.FromString(string.Empty)); return true; }
                 if (seq.Count != 1) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:string() expects at most one item.");
-                result = XdmSequence.Singleton(XdmItem.FromString(seq[0].StringValue));
+                result = XdmSequence.Singleton(XdmItem.FromString(seq[0].GetStringValue(state)));
                 return true;
             }
             case "concat":
@@ -377,7 +384,7 @@ internal static class XPath2Functions
                     XdmSequence part = evaluator.Eval(argExprs[i], in frame);
                     if (part.Count == 0) continue;
                     if (part.Count != 1) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:concat() arguments must be at most one item.");
-                    string s = part[0].StringValue;
+                    string s = part[0].GetStringValue(state);
                     state.EnsureStringLengthOnly((long)sb.Length + s.Length);
                     state.CheckAndChargeString(s.Length);
                     sb.Append(s);
@@ -389,14 +396,14 @@ internal static class XPath2Functions
             {
                 RequireArgCount(fn, argExprs.Length, 1, 2);
                 XdmSequence seq = evaluator.Eval(argExprs[0], in frame);
-                string sep = argExprs.Length == 2 ? OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn) : string.Empty;
+                string sep = argExprs.Length == 2 ? OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state) : string.Empty;
                 if (seq.Count == 0) { result = XdmSequence.Singleton(XdmItem.FromString(string.Empty)); return true; }
                 var sb = new StringBuilder(Math.Min(seq.Count * 8, 1024));
                 long totalAdded = 0;
                 for (int i = 0; i < seq.Count; i++)
                 {
                     state.ChargeSteps();
-                    string part = seq[i].StringValue;
+                    string part = seq[i].GetStringValue(state);
                     long stepAdd = (i > 0 ? (long)sep.Length : 0L) + part.Length;
                     state.EnsureStringLengthOnly(totalAdded + stepAdd);
                     totalAdded += stepAdd;
@@ -410,9 +417,9 @@ internal static class XPath2Functions
             case "substring":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
-                double startD = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize().AsDouble();
-                double lenD = argExprs.Length == 3 ? RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).Atomize().AsDouble() : double.PositiveInfinity;
+                string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
+                double startD = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).Atomize(state).AsDouble();
+                double lenD = argExprs.Length == 3 ? RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).Atomize(state).AsDouble() : double.PositiveInfinity;
                 string sub = EvalSubstring(src, startD, lenD, argExprs.Length == 3);
                 state.CheckAndChargeString(sub.Length);
                 result = XdmSequence.Singleton(XdmItem.FromString(sub));
@@ -421,14 +428,14 @@ internal static class XPath2Functions
             case "string-length":
             {
                 RequireArgCount(fn, argExprs.Length, 0, 1);
-                string src = argExprs.Length == 0 ? ContextItemString(in frame) : OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                string src = argExprs.Length == 0 ? ContextItemString(in frame, state) : OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 result = XdmSequence.Singleton(XdmItem.FromInteger(CountRunes(src)));
                 return true;
             }
             case "normalize-space":
             {
                 RequireArgCount(fn, argExprs.Length, 0, 1);
-                string src = argExprs.Length == 0 ? ContextItemString(in frame) : OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                string src = argExprs.Length == 0 ? ContextItemString(in frame, state) : OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 string collapsed = XmlWhitespace.Collapse(src);
                 state.CheckAndChargeString(collapsed.Length);
                 result = XdmSequence.Singleton(XdmItem.FromString(collapsed));
@@ -437,9 +444,9 @@ internal static class XPath2Functions
             case "normalize-unicode":
             {
                 RequireArgCount(fn, argExprs.Length, 1, 2);
-                string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 state.EnsureStringLengthOnly(src.Length);
-                string form = argExprs.Length == 2 ? OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn).Trim().ToUpperInvariant() : "NFC";
+                string form = argExprs.Length == 2 ? OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state).Trim().ToUpperInvariant() : "NFC";
                 string normalized = form switch
                 {
                     "" => src,
@@ -456,7 +463,7 @@ internal static class XPath2Functions
             case "upper-case":
             {
                 RequireArgCount(fn, argExprs.Length, 1, 1);
-                string raw = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                string raw = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 state.EnsureStringLengthOnly(raw.Length);
                 string src = raw.ToUpperInvariant();
                 state.CheckAndChargeString(src.Length);
@@ -466,7 +473,7 @@ internal static class XPath2Functions
             case "lower-case":
             {
                 RequireArgCount(fn, argExprs.Length, 1, 1);
-                string raw = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                string raw = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 state.EnsureStringLengthOnly(raw.Length);
                 string src = raw.ToLowerInvariant();
                 state.CheckAndChargeString(src.Length);
@@ -476,40 +483,40 @@ internal static class XPath2Functions
             case "translate":
             {
                 RequireArgCount(fn, argExprs.Length, 3, 3);
-                string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
-                string map = OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn);
-                string trans = OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn);
+                string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
+                string map = OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state);
+                string trans = OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn, state);
                 string outStr = EvalTranslate(src, map, trans, state);
                 result = XdmSequence.Singleton(XdmItem.FromString(outStr));
                 return true;
             }
             case "contains":
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn));
+                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn, state));
                 result = XdmSequence.Singleton(XdmItem.FromBoolean(
-                    OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn)
-                        .Contains(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn), StringComparison.Ordinal)));
+                    OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state)
+                        .Contains(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state), StringComparison.Ordinal)));
                 return true;
             case "starts-with":
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn));
+                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn, state));
                 result = XdmSequence.Singleton(XdmItem.FromBoolean(
-                    OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn)
-                        .StartsWith(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn), StringComparison.Ordinal)));
+                    OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state)
+                        .StartsWith(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state), StringComparison.Ordinal)));
                 return true;
             case "ends-with":
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn));
+                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn, state));
                 result = XdmSequence.Singleton(XdmItem.FromBoolean(
-                    OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn)
-                        .EndsWith(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn), StringComparison.Ordinal)));
+                    OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state)
+                        .EndsWith(OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state), StringComparison.Ordinal)));
                 return true;
             case "substring-before":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn));
-                string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
-                string needle = OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn);
+                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn, state));
+                string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
+                string needle = OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state);
                 int idx = s.IndexOf(needle, StringComparison.Ordinal);
                 string sub = idx <= 0 ? string.Empty : s[..idx];
                 if (sub.Length > 0) state.CheckAndChargeString(sub.Length);
@@ -519,9 +526,9 @@ internal static class XPath2Functions
             case "substring-after":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn));
-                string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
-                string needle = OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn);
+                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn, state));
+                string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
+                string needle = OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state);
                 int idx = s.IndexOf(needle, StringComparison.Ordinal);
                 string sub = idx < 0 ? string.Empty : s[(idx + needle.Length)..];
                 if (sub.Length > 0) state.CheckAndChargeString(sub.Length);
@@ -531,11 +538,11 @@ internal static class XPath2Functions
             case "compare":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn));
+                if (argExprs.Length == 3) ValidateCollation(OptionalSingleString(evaluator.Eval(argExprs[2], in frame), fn, state));
                 XdmSequence a = evaluator.Eval(argExprs[0], in frame);
                 XdmSequence b = evaluator.Eval(argExprs[1], in frame);
                 if (a.Count == 0 || b.Count == 0) return true;
-                int cmp = string.CompareOrdinal(RequireSingle(a, fn).StringValue, RequireSingle(b, fn).StringValue);
+                int cmp = string.CompareOrdinal(RequireSingle(a, fn).GetStringValue(state), RequireSingle(b, fn).GetStringValue(state));
                 result = XdmSequence.Singleton(XdmItem.FromInteger(cmp < 0 ? -1 : cmp > 0 ? 1 : 0));
                 return true;
             }
@@ -543,10 +550,12 @@ internal static class XPath2Functions
             {
                 RequireArgCount(fn, argExprs.Length, 1, 1);
                 XdmSequence seq = evaluator.Eval(argExprs[0], in frame);
-                var sb = new StringBuilder(seq.Count);
+                state.EnsureStringLengthOnly(seq.Count);
+                var sb = new StringBuilder(Math.Min(seq.Count, Math.Min(4096, state.Options.MaxStringLength)));
                 for (int i = 0; i < seq.Count; i++)
                 {
-                    long cp = seq[i].Atomize().AsInteger();
+                    state.ChargeSteps();
+                    long cp = seq[i].Atomize(state).AsInteger();
                     if (cp < 0 || cp > 0x10FFFF || !Rune.TryCreate((int)cp, out Rune rune) || !IsValidXmlChar((int)cp))
                         throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FOCH0001", string.Create(CultureInfo.InvariantCulture, $"Invalid XML Unicode code point {cp}."));
                     state.EnsureStringLengthOnly(sb.Length + rune.Utf16SequenceLength);
@@ -559,11 +568,13 @@ internal static class XPath2Functions
             case "string-to-codepoints":
             {
                 RequireArgCount(fn, argExprs.Length, 1, 1);
-                string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 if (s.Length == 0) return true;
-                var items = new List<XdmItem>(s.Length);
+                state.CheckSequenceLength(((long)s.Length + 1) / 2);
+                var items = new List<XdmItem>(Math.Min(s.Length, 4096));
                 foreach (Rune r in s.EnumerateRunes())
                 {
+                    state.ChargeSteps();
                     state.CheckSequenceLength(items.Count + 1L);
                     items.Add(XdmItem.FromInteger(r.Value));
                 }
@@ -573,7 +584,7 @@ internal static class XPath2Functions
             case "encode-for-uri":
             {
                 RequireArgCount(fn, argExprs.Length, 1, 1);
-                string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                string s = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 string encoded = EncodeForUri(s, state);
                 result = XdmSequence.Singleton(XdmItem.FromString(encoded));
                 return true;
@@ -583,9 +594,9 @@ internal static class XPath2Functions
             case "matches":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                string input = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
-                string pattern = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).StringValue;
-                string flags = argExprs.Length == 3 ? RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).StringValue : string.Empty;
+                string input = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
+                string pattern = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).GetStringValue(state);
+                string flags = argExprs.Length == 3 ? RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).GetStringValue(state) : string.Empty;
                 Regex rx = CompileNonBacktrackingRegex(pattern, flags, state.Options);
                 try
                 {
@@ -600,19 +611,19 @@ internal static class XPath2Functions
             case "replace":
             {
                 RequireArgCount(fn, argExprs.Length, 3, 4);
-                string input = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
-                string pattern = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).StringValue;
-                string replacement = RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).StringValue;
-                string flags = argExprs.Length == 4 ? RequireSingle(evaluator.Eval(argExprs[3], in frame), fn).StringValue : string.Empty;
+                string input = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
+                string pattern = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).GetStringValue(state);
+                string replacement = RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).GetStringValue(state);
+                string flags = argExprs.Length == 4 ? RequireSingle(evaluator.Eval(argExprs[3], in frame), fn).GetStringValue(state) : string.Empty;
                 result = XdmSequence.Singleton(XdmItem.FromString(EvalRegexReplace(input, pattern, replacement, flags, state)));
                 return true;
             }
             case "tokenize":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 3);
-                string input = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
-                string pattern = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).StringValue;
-                string flags = argExprs.Length == 3 ? RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).StringValue : string.Empty;
+                string input = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
+                string pattern = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).GetStringValue(state);
+                string flags = argExprs.Length == 3 ? RequireSingle(evaluator.Eval(argExprs[2], in frame), fn).GetStringValue(state) : string.Empty;
                 result = EvalRegexTokenize(input, pattern, flags, state);
                 return true;
             }
@@ -698,7 +709,8 @@ internal static class XPath2Functions
                 if (seq.Count == 0) return true;
                 XdmDateTime dt = RequireSingle(seq, fn).AsDateTime();
                 TimeSpan? targetTz = ResolveTargetTimezone(evaluator, argExprs, in frame, state, fn);
-                result = XdmSequence.Singleton(XdmItem.FromDateTime(dt.AdjustTimezone(targetTz)));
+                try { result = XdmSequence.Singleton(XdmItem.FromDateTime(dt.AdjustTimezone(targetTz))); }
+                catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0001", ex.Message, innerException: ex); }
                 return true;
             }
             case "adjust-date-to-timezone":
@@ -708,7 +720,8 @@ internal static class XPath2Functions
                 if (seq.Count == 0) return true;
                 XdmDate d = RequireSingle(seq, fn).AsDate();
                 TimeSpan? targetTz = ResolveTargetTimezone(evaluator, argExprs, in frame, state, fn);
-                result = XdmSequence.Singleton(XdmItem.FromDate(d.AdjustTimezone(targetTz)));
+                try { result = XdmSequence.Singleton(XdmItem.FromDate(d.AdjustTimezone(targetTz))); }
+                catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0001", ex.Message, innerException: ex); }
                 return true;
             }
             case "adjust-time-to-timezone":
@@ -718,7 +731,8 @@ internal static class XPath2Functions
                 if (seq.Count == 0) return true;
                 XdmTime t = RequireSingle(seq, fn).AsTime();
                 TimeSpan? targetTz = ResolveTargetTimezone(evaluator, argExprs, in frame, state, fn);
-                result = XdmSequence.Singleton(XdmItem.FromTime(t.AdjustTimezone(targetTz)));
+                try { result = XdmSequence.Singleton(XdmItem.FromTime(t.AdjustTimezone(targetTz))); }
+                catch (OverflowException ex) { throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0001", ex.Message, innerException: ex); }
                 return true;
             }
 
@@ -757,7 +771,7 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 0, 1);
                 XdmSequence seq = argExprs.Length == 0 ? ContextItemSeq(in frame) : evaluator.Eval(argExprs[0], in frame);
                 if (seq.Count == 0) return true;
-                string? baseUri = ComputeBaseUri(RequireSingle(seq, fn).AsNode());
+                string? baseUri = ComputeBaseUri(RequireSingle(seq, fn).AsNode(), state);
                 if (baseUri is not null)
                     result = XdmSequence.Singleton(XdmItem.FromAnyUri(baseUri));
                 return true;
@@ -776,7 +790,7 @@ internal static class XPath2Functions
             {
                 RequireArgCount(fn, argExprs.Length, 0, 1);
                 XdmSequence seq = argExprs.Length == 0 ? ContextItemSeq(in frame) : evaluator.Eval(argExprs[0], in frame);
-                result = seq.Atomize();
+                result = seq.Atomize(state);
                 return true;
             }
             case "id":
@@ -792,18 +806,18 @@ internal static class XPath2Functions
             case "lang":
             {
                 RequireArgCount(fn, argExprs.Length, 1, 2);
-                string testLang = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                string testLang = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 XmlXPathNode node = argExprs.Length == 2
                     ? RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).AsNode()
                     : RequireNodeContext(in frame, fn);
-                result = XdmSequence.Singleton(XdmItem.FromBoolean(MatchesXmlLang(node, testLang)));
+                result = XdmSequence.Singleton(XdmItem.FromBoolean(MatchesXmlLang(node, testLang, state)));
                 return true;
             }
             case "QName":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 2);
-                string uri = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
-                string qname = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).StringValue;
+                string uri = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
+                string qname = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).GetStringValue(state);
                 result = XdmSequence.Singleton(XdmItem.FromQName(ParseQName(uri, qname)));
                 return true;
             }
@@ -837,9 +851,9 @@ internal static class XPath2Functions
                 RequireArgCount(fn, argExprs.Length, 2, 2);
                 XdmSequence qSeq = evaluator.Eval(argExprs[0], in frame);
                 if (qSeq.Count == 0) return true;
-                string lexical = RequireSingle(qSeq, fn).StringValue.Trim();
+                string lexical = RequireSingle(qSeq, fn).GetStringValue(state).Trim();
                 XmlXPathNode elem = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).AsNode();
-                result = XdmSequence.Singleton(XdmItem.FromQName(ResolveQNameOnElement(lexical, elem)));
+                result = XdmSequence.Singleton(XdmItem.FromQName(ResolveQNameOnElement(lexical, elem, state)));
                 return true;
             }
             case "in-scope-prefixes":
@@ -850,14 +864,18 @@ internal static class XPath2Functions
                     throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:in-scope-prefixes() requires an element node.");
                 var prefixes = new List<XdmItem>(8);
                 foreach (XmlXPathNode ns in elem.EnumerateNamespaces())
+                {
+                    state.ChargeSteps();
+                    state.CheckSequenceLength(prefixes.Count + 1L);
                     prefixes.Add(XdmItem.FromString(ns.LocalName));
+                }
                 result = prefixes.Count == 0 ? XdmSequence.Empty : XdmSequence.WrapOwned(prefixes.ToArray());
                 return true;
             }
             case "namespace-uri-for-prefix":
             {
                 RequireArgCount(fn, argExprs.Length, 2, 2);
-                string prefix = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn);
+                string prefix = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 XmlXPathNode elem = RequireSingle(evaluator.Eval(argExprs[1], in frame), fn).AsNode();
                 if (elem.Kind != XmlXPathNodeKind.Element)
                     throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:namespace-uri-for-prefix() second argument must be an element node.");
@@ -865,8 +883,9 @@ internal static class XPath2Functions
                 {
                     if (string.Equals(ns.LocalName, prefix, StringComparison.Ordinal))
                     {
-                        if (ns.StringValue.Length > 0)
-                            result = XdmSequence.Singleton(XdmItem.FromAnyUri(ns.StringValue));
+                        string nsUri = XdmItem.GetNodeStringValue(ns, state);
+                        if (nsUri.Length > 0)
+                            result = XdmSequence.Singleton(XdmItem.FromAnyUri(nsUri));
                         return true;
                     }
                 }
@@ -876,10 +895,10 @@ internal static class XPath2Functions
             {
                 RequireArgCount(fn, argExprs.Length, 0, 3);
                 string code = argExprs.Length >= 1 && evaluator.Eval(argExprs[0], in frame) is { Count: 1 } codeSeq
-                    ? codeSeq[0].StringValue
+                    ? codeSeq[0].GetStringValue(state)
                     : "FOER0000";
                 string desc = argExprs.Length >= 2 && evaluator.Eval(argExprs[1], in frame) is { Count: 1 } descSeq
-                    ? descSeq[0].StringValue
+                    ? descSeq[0].GetStringValue(state)
                     : "XPath 2.0 fn:error() invoked.";
                 throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, code, desc);
             }
@@ -897,8 +916,8 @@ internal static class XPath2Functions
                         "fn:doc() is denied by default. Supply an explicit IXmlXPath2DocumentResolver.");
                 }
                 if (uriSeq.Count == 0) return true;
-                string uri = RequireSingle(uriSeq, fn).StringValue;
-                string? baseUri = frame.ContextItem is { IsNode: true } cn ? ComputeBaseUri(cn.AsNode()) : null;
+                string uri = RequireSingle(uriSeq, fn).GetStringValue(state);
+                string? baseUri = frame.ContextItem is { IsNode: true } cn ? ComputeBaseUri(cn.AsNode(), state) : null;
                 XmlXPathNode root = state.ResolveExternalDocument(uri, baseUri, allowMissingReturnNull: false);
                 result = XdmSequence.Singleton(XdmItem.FromNode(root));
                 return true;
@@ -919,8 +938,8 @@ internal static class XPath2Functions
                     result = XdmSequence.Singleton(XdmItem.FromBoolean(false));
                     return true;
                 }
-                string uri = RequireSingle(uriSeq, fn).StringValue;
-                string? baseUri = frame.ContextItem is { IsNode: true } cn ? ComputeBaseUri(cn.AsNode()) : null;
+                string uri = RequireSingle(uriSeq, fn).GetStringValue(state);
+                string? baseUri = frame.ContextItem is { IsNode: true } cn ? ComputeBaseUri(cn.AsNode(), state) : null;
                 bool available;
                 try
                 {
@@ -953,13 +972,15 @@ internal static class XPath2Functions
                         "document() is denied by default. Supply an explicit IXmlXPath2DocumentResolver.");
                 }
                 XdmSequence uriSeq = evaluator.Eval(argExprs[0], in frame);
+                state.CheckSequenceLength(uriSeq.Count);
                 string? baseUri = argExprs.Length == 2 && evaluator.Eval(argExprs[1], in frame) is { Count: 1 } bSeq
-                    ? ComputeBaseUri(bSeq[0].AsNode())
-                    : (frame.ContextItem is { IsNode: true } cn ? ComputeBaseUri(cn.AsNode()) : null);
-                var docs = new List<XmlXPathNode>(uriSeq.Count);
+                    ? ComputeBaseUri(bSeq[0].AsNode(), state)
+                    : (frame.ContextItem is { IsNode: true } cn ? ComputeBaseUri(cn.AsNode(), state) : null);
+                var docs = new List<XmlXPathNode>(Math.Min(uriSeq.Count, 16));
                 for (int i = 0; i < uriSeq.Count; i++)
                 {
-                    string uri = uriSeq[i].StringValue;
+                    state.ChargeSteps();
+                    string uri = uriSeq[i].GetStringValue(state);
                     XmlXPathNode root = state.ResolveExternalDocument(uri, baseUri, allowMissingReturnNull: false);
                     docs.Add(root);
                 }
@@ -1008,7 +1029,7 @@ internal static class XPath2Functions
 
         // Reject backreferences, lookarounds, atomic groups, and conditional constructs explicitly
         // before passing to RegexOptions.NonBacktracking (fail closed, never fall back to backtracking).
-        ValidatePatternNoBackreferencesOrLookarounds(pattern);
+        ValidatePatternNoBackreferencesOrLookarounds(pattern, rxOpts);
 
         Regex compiled;
         try
@@ -1037,59 +1058,285 @@ internal static class XPath2Functions
         return compiled;
     }
 
-    private static void ValidatePatternNoBackreferencesOrLookarounds(string pattern)
+    private const int MaxQuantifierBound = 10_000;
+
+    private static void ValidatePatternNoBackreferencesOrLookarounds(string pattern, RegexOptions options)
     {
-        bool inCharClass = false;
-        for (int i = 0; i < pattern.Length; i++)
+        bool ignoreWs = options.HasFlag(RegexOptions.IgnorePatternWhitespace);
+        List<bool>? optionsStack = null;
+        int pos = 0;
+        while (pos < pattern.Length)
         {
-            char c = pattern[i];
+            char c = pattern[pos++];
             if (c == '\\')
             {
-                if (i + 1 >= pattern.Length)
+                if (pos >= pattern.Length)
                     break;
-                char next = pattern[i + 1];
-                if (!inCharClass && ((uint)(next - '1') <= 8 || next == 'k'))
+                char next = pattern[pos++];
+                if ((uint)(next - '1') <= 8 || next == 'k')
                 {
                     throw new XmlXPathException(
                         XmlXPathFailureKind.InvalidExpression,
                         "CXML_XPATH2_UNSUPPORTED_REGEX",
                         "Regex backreferences are forbidden in linear-time NonBacktracking mode.");
                 }
-                i++; // skip escaped char
-                continue;
-            }
-            if (c == '[' && !inCharClass)
-            {
-                inCharClass = true;
-                continue;
-            }
-            if (c == ']' && inCharClass)
-            {
-                inCharClass = false;
-                continue;
-            }
-            if (!inCharClass && c == '(' && i + 1 < pattern.Length && pattern[i + 1] == '?')
-            {
-                if (i + 2 < pattern.Length)
+                if (next == 'c')
                 {
-                    char kind = pattern[i + 2];
-                    if (kind is '=' or '!' or '>')
+                    if (pos < pattern.Length)
+                        pos++;
+                }
+                else if (next is 'p' or 'P' && pos < pattern.Length && pattern[pos] == '{')
+                {
+                    int closeBrace = pattern.AsSpan(pos + 1).IndexOf('}');
+                    pos = closeBrace >= 0 ? pos + 1 + closeBrace + 1 : pattern.Length;
+                }
+                continue;
+            }
+
+            if (c == '#' && ignoreWs)
+            {
+                int nl = pattern.AsSpan(pos).IndexOf('\n');
+                pos = nl >= 0 ? pos + nl + 1 : pattern.Length;
+                continue;
+            }
+
+            if (c == '[')
+            {
+                SkipCharClass(pattern, ref pos);
+                continue;
+            }
+
+            if (c == ')')
+            {
+                if (optionsStack is { Count: > 0 })
+                {
+                    ignoreWs = optionsStack[^1];
+                    optionsStack.RemoveAt(optionsStack.Count - 1);
+                }
+                continue;
+            }
+
+            if (c == '(')
+            {
+                if (pos + 1 < pattern.Length && pattern[pos] == '?' && pattern[pos + 1] == '#')
+                {
+                    int closeComment = pattern.AsSpan(pos + 2).IndexOf(')');
+                    pos = closeComment >= 0 ? pos + 2 + closeComment + 1 : pattern.Length;
+                    continue;
+                }
+
+                (optionsStack ??= new List<bool>(4)).Add(ignoreWs);
+                if (pos < pattern.Length && pattern[pos] == '?')
+                {
+                    pos++;
+                    if (pos < pattern.Length)
                     {
-                        throw new XmlXPathException(
-                            XmlXPathFailureKind.InvalidExpression,
-                            "CXML_XPATH2_UNSUPPORTED_REGEX",
-                            "Regex lookarounds and atomic groups are forbidden in linear-time NonBacktracking mode.");
+                        char kind = pattern[pos];
+                        if (kind is '=' or '!' or '>' or '(')
+                        {
+                            throw new XmlXPathException(
+                                XmlXPathFailureKind.InvalidExpression,
+                                "CXML_XPATH2_UNSUPPORTED_REGEX",
+                                "Regex lookarounds, atomic groups, and conditional constructs are forbidden in linear-time NonBacktracking mode.");
+                        }
+                        if (kind == '<')
+                        {
+                            if (pos + 1 < pattern.Length && pattern[pos + 1] is '=' or '!')
+                            {
+                                throw new XmlXPathException(
+                                    XmlXPathFailureKind.InvalidExpression,
+                                    "CXML_XPATH2_UNSUPPORTED_REGEX",
+                                    "Regex lookbehinds are forbidden in linear-time NonBacktracking mode.");
+                            }
+                        }
+                        else if (kind != '\'')
+                        {
+                            ScanInlineOptions(pattern, ref pos, ref ignoreWs);
+                            if (pos < pattern.Length)
+                            {
+                                if (pattern[pos] == ')')
+                                {
+                                    pos++;
+                                    optionsStack.RemoveAt(optionsStack.Count - 1);
+                                }
+                                else if (pattern[pos] == '(')
+                                {
+                                    throw new XmlXPathException(
+                                        XmlXPathFailureKind.InvalidExpression,
+                                        "CXML_XPATH2_UNSUPPORTED_REGEX",
+                                        "Regex conditional constructs are forbidden in linear-time NonBacktracking mode.");
+                                }
+                            }
+                        }
                     }
-                    if (kind == '<' && i + 3 < pattern.Length && pattern[i + 3] is '=' or '!')
+                }
+                continue;
+            }
+
+            if (c == '{')
+            {
+                int qPos = pos;
+                if (TryParseQuantifierBound(pattern, ref qPos, out long minBound))
+                {
+                    bool exceeded = minBound > MaxQuantifierBound;
+                    if (qPos < pattern.Length && pattern[qPos] == ',')
                     {
-                        throw new XmlXPathException(
-                            XmlXPathFailureKind.InvalidExpression,
-                            "CXML_XPATH2_UNSUPPORTED_REGEX",
-                            "Regex lookbehinds are forbidden in linear-time NonBacktracking mode.");
+                        qPos++;
+                        if (qPos < pattern.Length && pattern[qPos] != '}')
+                        {
+                            if (!TryParseQuantifierBound(pattern, ref qPos, out long maxBound))
+                                continue;
+                            if (maxBound > MaxQuantifierBound)
+                                exceeded = true;
+                        }
+                    }
+
+                    if (qPos < pattern.Length && pattern[qPos] == '}')
+                    {
+                        if (exceeded)
+                        {
+                            throw new XmlXPathException(
+                                XmlXPathFailureKind.LimitExceeded,
+                                "CXML_XPATH2_LIMIT_REGEX_QUANTIFIER",
+                                string.Create(CultureInfo.InvariantCulture, $"Regex quantifier bound exceeds maximum ({MaxQuantifierBound})."));
+                        }
+                        pos = qPos + 1;
                     }
                 }
             }
         }
+    }
+
+    private static void ScanInlineOptions(string pattern, ref int pos, ref bool ignoreWs)
+    {
+        bool negate = false;
+        while (pos < pattern.Length)
+        {
+            char c = pattern[pos];
+            if (c == '-')
+            {
+                negate = true;
+            }
+            else if (c == '+')
+            {
+                negate = false;
+            }
+            else
+            {
+                char lower = (char)(c | 0x20);
+                if (lower is not ('i' or 'm' or 'n' or 's' or 'x'))
+                    return;
+                if (lower == 'x')
+                    ignoreWs = !negate;
+            }
+            pos++;
+        }
+    }
+
+    private static void SkipCharClass(string pattern, ref int pos)
+    {
+        int depth = 1;
+        bool isFirst = true;
+        bool inRange = false;
+        if (pos < pattern.Length && pattern[pos] == '^')
+            pos++;
+
+        while (pos < pattern.Length && depth > 0)
+        {
+            bool wasEscape = false;
+            char ch = pattern[pos++];
+            if (ch == ']')
+            {
+                if (!isFirst)
+                {
+                    depth--;
+                    isFirst = false;
+                    inRange = false;
+                    continue;
+                }
+            }
+            else if (ch == '\\' && pos < pattern.Length)
+            {
+                char esc = pattern[pos++];
+                switch (esc)
+                {
+                    case 'D':
+                    case 'd':
+                    case 'S':
+                    case 's':
+                    case 'W':
+                    case 'w':
+                        isFirst = false;
+                        continue;
+                    case 'P':
+                    case 'p':
+                        if (pos < pattern.Length && pattern[pos] == '{')
+                        {
+                            int closeBrace = pattern.AsSpan(pos + 1).IndexOf('}');
+                            pos = closeBrace >= 0 ? pos + 1 + closeBrace + 1 : pattern.Length;
+                        }
+                        isFirst = false;
+                        continue;
+                    case '-':
+                        inRange = false;
+                        isFirst = false;
+                        continue;
+                    case 'c':
+                        if (pos < pattern.Length)
+                            pos++;
+                        wasEscape = true;
+                        break;
+                    default:
+                        wasEscape = true;
+                        break;
+                }
+            }
+
+            if (inRange)
+            {
+                inRange = false;
+                if (ch == '[' && !wasEscape && !isFirst)
+                {
+                    depth++;
+                    if (pos < pattern.Length && pattern[pos] == '^')
+                        pos++;
+                    isFirst = true;
+                    inRange = false;
+                    continue;
+                }
+            }
+            else if (pos + 1 < pattern.Length && pattern[pos] == '-' && pattern[pos + 1] != ']')
+            {
+                inRange = true;
+                pos++;
+            }
+            else if (pos < pattern.Length && ch == '-' && !wasEscape && pattern[pos] == '[' && !isFirst)
+            {
+                pos++;
+                depth++;
+                if (pos < pattern.Length && pattern[pos] == '^')
+                    pos++;
+                isFirst = true;
+                inRange = false;
+                continue;
+            }
+
+            isFirst = false;
+        }
+    }
+
+    private static bool TryParseQuantifierBound(string pattern, ref int pos, out long value)
+    {
+        value = 0;
+        int start = pos;
+        while (pos < pattern.Length && pattern[pos] is >= '0' and <= '9')
+        {
+            int digit = pattern[pos] - '0';
+            if (value <= MaxQuantifierBound)
+                value = (value * 10) + digit;
+            pos++;
+        }
+        return pos > start;
     }
 
     private static string EvalRegexReplace(string input, string pattern, string replacement, string flags, XPath2ExecutionState state)
@@ -1234,7 +1481,7 @@ internal static class XPath2Functions
         if (seq.Count == 0)
             return zero;
 
-        XdmItem acc = NormalizeNumericOrDuration(seq[0].Atomize());
+        XdmItem acc = NormalizeNumericOrDuration(seq[0].Atomize(state));
         XdmAtomicType accType = acc.AtomicType!.Value;
         int i = 1;
 
@@ -1302,8 +1549,8 @@ internal static class XPath2Functions
         for (; i < seq.Count; i++)
         {
             state.ChargeSteps();
-            XdmItem next = NormalizeNumericOrDuration(seq[i].Atomize());
-            XdmSequence summed = XPath2TypeSystem.EvaluateArithmetic(XPath2BinaryOp.Add, XdmSequence.Singleton(acc), XdmSequence.Singleton(next), state.Context.ImplicitTimezone);
+            XdmItem next = NormalizeNumericOrDuration(seq[i].Atomize(state));
+            XdmSequence summed = XPath2TypeSystem.EvaluateArithmetic(XPath2BinaryOp.Add, XdmSequence.Singleton(acc), XdmSequence.Singleton(next), state.Context.ImplicitTimezone, state);
             acc = summed[0];
         }
         return XdmSequence.Singleton(acc);
@@ -1315,7 +1562,7 @@ internal static class XPath2Functions
             return XdmSequence.Empty;
 
         XdmSequence total = EvalSum(seq, XdmSequence.Empty, state);
-        return XPath2TypeSystem.EvaluateArithmetic(XPath2BinaryOp.Div, total, XdmSequence.Singleton(XdmItem.FromInteger(seq.Count)), state.Context.ImplicitTimezone);
+        return XPath2TypeSystem.EvaluateArithmetic(XPath2BinaryOp.Div, total, XdmSequence.Singleton(XdmItem.FromInteger(seq.Count)), state.Context.ImplicitTimezone, state);
     }
 
     private static XdmItem NormalizeNumericOrDuration(XdmItem item) =>
@@ -1326,14 +1573,14 @@ internal static class XPath2Functions
         if (seq.Count == 0)
             return XdmSequence.Empty;
 
-        XdmItem best = seq[0].Atomize();
+        XdmItem best = seq[0].Atomize(state);
         if (best.AtomicType == XdmAtomicType.UntypedAtomic)
             best = XdmItem.FromString(best.StringValue);
 
         for (int i = 1; i < seq.Count; i++)
         {
             state.ChargeSteps();
-            XdmItem cur = seq[i].Atomize();
+            XdmItem cur = seq[i].Atomize(state);
             if (cur.AtomicType == XdmAtomicType.UntypedAtomic)
                 cur = XdmItem.FromString(cur.StringValue);
 
@@ -1355,10 +1602,10 @@ internal static class XPath2Functions
         return XdmSequence.Singleton(best);
     }
 
-    private static XdmSequence EvalNumericUnary(XdmSequence seq, string fn, Func<XdmAtomicType, XdmItem, XdmItem> op)
+    private static XdmSequence EvalNumericUnary(XdmSequence seq, string fn, XPath2ExecutionState state, Func<XdmAtomicType, XdmItem, XdmItem> op)
     {
         if (seq.Count == 0) return XdmSequence.Empty;
-        XdmItem atom = RequireSingle(seq, fn).Atomize();
+        XdmItem atom = RequireSingle(seq, fn).Atomize(state);
         if (atom.AtomicType == XdmAtomicType.UntypedAtomic)
             atom = XdmItem.FromDouble(atom.AsDouble());
         XdmAtomicType t = atom.AtomicType!.Value;
@@ -1653,7 +1900,7 @@ internal static class XPath2Functions
         var orders = new List<int>();
         for (int i = 0; i < idsSeq.Count; i++)
         {
-            string raw = idsSeq[i].StringValue;
+            string raw = idsSeq[i].GetStringValue(state);
             foreach (Range r in raw.AsSpan().SplitAny(XmlWhitespace.CharSearchValues))
             {
                 ReadOnlySpan<char> tok = raw.AsSpan(r);
@@ -1673,7 +1920,7 @@ internal static class XPath2Functions
             return XdmSequence.Empty;
 
         orders.Sort();
-        var items = new List<XdmItem>(orders.Count);
+        var items = new List<XdmItem>(Math.Min(orders.Count, 4096));
         int prev = -1;
         for (int i = 0; i < orders.Count; i++)
         {
@@ -1686,7 +1933,7 @@ internal static class XPath2Functions
         return items.Count == 1 ? XdmSequence.Singleton(items[0]) : XdmSequence.WrapOwned(items.ToArray());
     }
 
-    private static bool MatchesXmlLang(XmlXPathNode node, string testLang)
+    private static bool MatchesXmlLang(XmlXPathNode node, string testLang, XPath2ExecutionState state)
     {
         XmlXPathNode? cur = node;
         while (cur is { } n)
@@ -1698,7 +1945,7 @@ internal static class XPath2Functions
                     if (string.Equals(attr.LocalName, "lang", StringComparison.Ordinal) &&
                         string.Equals(attr.NamespaceUri, XPath2Namespaces.Xml, StringComparison.Ordinal))
                     {
-                        string val = attr.StringValue;
+                        string val = XdmItem.GetNodeStringValue(attr, state);
                         if (string.Equals(val, testLang, StringComparison.OrdinalIgnoreCase))
                             return true;
                         return val.StartsWith(testLang, StringComparison.OrdinalIgnoreCase) &&
@@ -1712,7 +1959,7 @@ internal static class XPath2Functions
         return false;
     }
 
-    private static string? ComputeBaseUri(XmlXPathNode node)
+    private static string? ComputeBaseUri(XmlXPathNode node, XPath2ExecutionState state)
     {
         var chain = new List<string>();
         XmlXPathNode? cur = node.Kind == XmlXPathNodeKind.Element ? node : node.Parent;
@@ -1725,7 +1972,7 @@ internal static class XPath2Functions
                     if (string.Equals(attr.LocalName, "base", StringComparison.Ordinal) &&
                         string.Equals(attr.NamespaceUri, XPath2Namespaces.Xml, StringComparison.Ordinal))
                     {
-                        chain.Add(attr.StringValue);
+                        chain.Add(XdmItem.GetNodeStringValue(attr, state));
                         break;
                     }
                 }
@@ -1774,7 +2021,7 @@ internal static class XPath2Functions
         return new XdmQName(local, uri, prefix);
     }
 
-    private static XdmQName ResolveQNameOnElement(string lexical, XmlXPathNode elem)
+    private static XdmQName ResolveQNameOnElement(string lexical, XmlXPathNode elem, XPath2ExecutionState state)
     {
         if (elem.Kind != XmlXPathNodeKind.Element)
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", "fn:resolve-QName() second argument must be an element node.");
@@ -1788,7 +2035,7 @@ internal static class XPath2Functions
         foreach (XmlXPathNode ns in elem.EnumerateNamespaces())
         {
             if (string.Equals(ns.LocalName, prefix, StringComparison.Ordinal))
-                return new XdmQName(local, ns.StringValue, prefix);
+                return new XdmQName(local, XdmItem.GetNodeStringValue(ns, state), prefix);
         }
         if (prefix.Length == 0)
             return new XdmQName(local);
@@ -1802,13 +2049,13 @@ internal static class XPath2Functions
         XdmSequence tzSeq = evaluator.Eval(argExprs[1], in frame);
         if (tzSeq.Count == 0)
             return null;
-        XdmDuration dur = RequireSingle(tzSeq, fn).AsDuration();
-        if (dur.TotalMonths != 0 || dur.TotalSeconds % 60m != 0m)
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0003", "Timezone duration must be an integral number of minutes.");
-        TimeSpan ts = TimeSpan.FromSeconds((double)dur.TotalSeconds);
-        if (!XdmTemporalHelpers.IsValidTimezone(ts))
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0003", "Timezone offset must be between -14:00 and +14:00.");
-        return ts;
+        XdmItem tzItem = RequireSingle(tzSeq, fn);
+        if (!tzItem.IsAtomic || tzItem.AtomicType != XdmAtomicType.DayTimeDuration)
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Function '{fn}()' timezone argument must be xs:dayTimeDuration.");
+        XdmDuration dur = tzItem.AsDuration();
+        if (Math.Abs(dur.TotalSeconds) > 14 * 3600m || dur.TotalSeconds % 60m != 0m)
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FODT0003", "Timezone offset must be a whole number of minutes between -14:00 and +14:00.");
+        return TimeSpan.FromMinutes((double)(dur.TotalSeconds / 60m));
     }
 
     private static bool ExtractDateTime(XPath2Evaluator eval, XPath2Expr[] args, in XPath2EvalFrame frame, string fn, Func<XdmDateTime, XdmItem> selector, out XdmSequence result)
@@ -1894,11 +2141,11 @@ internal static class XPath2Functions
         return seq[0];
     }
 
-    private static string OptionalSingleString(XdmSequence seq, string fn)
+    private static string OptionalSingleString(XdmSequence seq, string fn, XPath2ExecutionState state)
     {
         if (seq.Count == 0) return string.Empty;
         if (seq.Count != 1) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Function '{fn}()' expects at most one item."));
-        return seq[0].StringValue;
+        return seq[0].GetStringValue(state);
     }
 
     private static XdmSequence ContextItemSeq(in XPath2EvalFrame frame) =>
@@ -1906,9 +2153,9 @@ internal static class XPath2Functions
             ? XdmSequence.Singleton(ci)
             : throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "XPDY0002", "Context item is absent.");
 
-    private static string ContextItemString(in XPath2EvalFrame frame) =>
+    private static string ContextItemString(in XPath2EvalFrame frame, XPath2ExecutionState state) =>
         frame.ContextItem is { } ci
-            ? ci.StringValue
+            ? ci.GetStringValue(state)
             : throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "XPDY0002", "Context item is absent.");
 
     private sealed class DistinctValueTracker(XPath2ExecutionState state)

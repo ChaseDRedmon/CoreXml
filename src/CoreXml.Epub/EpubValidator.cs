@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Globalization;
+using System.Numerics;
 using CoreXml.Cryptography;
 using CoreXml.Dom;
 using CoreXml.Linking;
@@ -161,7 +162,9 @@ public static class EpubValidator
             diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OCF_INVALID_MIMETYPE", ex.Message, EpubConstants.MimetypePath));
         }
 
-        // 2. Validate OPF 3.x package document, manifest, fallbacks, spine.
+        // 2. Validate OPF 3.x package document, manifest, fallbacks, spine, and container/OPF stylesheet PIs.
+        ValidateEntryXmlStylesheetInstructions(package, EpubConstants.ContainerPath, opts.LinkPolicy, diagnostics);
+        ValidateEntryXmlStylesheetInstructions(package, package.RootfilePath, opts.LinkPolicy, diagnostics);
         (Dictionary<string, EpubManifestItem> manifestById, EpubManifestItem? navItem) =
             ValidateOpf(package, opts, diagnostics);
 
@@ -173,7 +176,7 @@ public static class EpubValidator
         ValidateMediaOverlays(package, manifestById, opts, diagnostics);
 
         // 5. Validate META-INF/encryption.xml (fail-closed legacy DRM & forbidden target protection).
-        ValidateEncryptionXml(package, manifestById, diagnostics);
+        ValidateEncryptionXml(package, manifestById, opts.LinkPolicy, diagnostics);
 
         return (diagnostics, manifestById, hasValidNavToc, hasNavTitle);
     }
@@ -263,6 +266,32 @@ public static class EpubValidator
                 "EPUB_OPF_UNRESOLVED_UNIQUE_ID",
                 $"No non-empty <dc:identifier id=\"{opf.UniqueIdentifierId}\"> matched unique-identifier.",
                 opf.Path));
+        }
+
+        int modifiedCount = 0;
+        foreach (EpubMetadataProperty prop in opf.Metadata)
+        {
+            if (string.IsNullOrEmpty(prop.Refines) && string.Equals(prop.Name, "dcterms:modified", StringComparison.Ordinal))
+            {
+                modifiedCount++;
+                if (modifiedCount > 1)
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_OPF_DUPLICATE_MODIFIED",
+                        "OPF <metadata> must not contain multiple unrefined 'dcterms:modified' entries.",
+                        opf.Path));
+                }
+
+                if (!IsValidEpubModifiedTimestamp(prop.Value.AsSpan()))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_OPF_INVALID_MODIFIED",
+                        $"OPF 'dcterms:modified' value '{prop.Value}' must match strict UTC CCYY-MM-DDThh:mm:ssZ format.",
+                        opf.Path));
+                }
+            }
         }
 
         var byId = new Dictionary<string, EpubManifestItem>(StringComparer.Ordinal);
@@ -492,6 +521,7 @@ public static class EpubValidator
 
         using (doc)
         {
+            ValidateXmlStylesheetInstructions(doc, navItem.ResolvedPath, package, opts.LinkPolicy, diagnostics);
             XmlElementView root = doc.RootElement;
             if (!root.LocalNameEquals("html"u8) || !root.NamespaceUriEquals(EpubConstants.XhtmlNamespace))
             {
@@ -598,6 +628,7 @@ public static class EpubValidator
 
             using (doc)
             {
+                ValidateXmlStylesheetInstructions(doc, item.ResolvedPath, package, opts.LinkPolicy, diagnostics);
                 XmlElementView root = doc.RootElement;
                 if (!root.LocalNameEquals("smil"u8) || !root.NamespaceUriEquals(EpubConstants.SmilNamespace))
                 {
@@ -643,6 +674,11 @@ public static class EpubValidator
                     if (el.NamespaceUriEquals(EpubConstants.SmilNamespace) &&
                         (el.LocalNameEquals("text"u8) || el.LocalNameEquals("audio"u8)))
                     {
+                        if (el.LocalNameEquals("audio"u8))
+                        {
+                            ValidateSmilAudioClipTimes(el, item.ResolvedPath, diagnostics);
+                        }
+
                         string? src = el.GetAttribute("src");
                         if (string.IsNullOrWhiteSpace(src))
                         {
@@ -661,9 +697,240 @@ public static class EpubValidator
         }
     }
 
+    private static bool IsValidEpubModifiedTimestamp(ReadOnlySpan<char> value)
+    {
+        if (value.Length != 20 ||
+            value[4] != '-' || value[7] != '-' || value[10] != 'T' ||
+            value[13] != ':' || value[16] != ':' || value[19] != 'Z')
+        {
+            return false;
+        }
+
+        return TryParseFixedDigits(value, 0, 4, out int year) && year >= 1 &&
+               TryParseFixedDigits(value, 5, 2, out int month) && month is >= 1 and <= 12 &&
+               TryParseFixedDigits(value, 8, 2, out int day) && day >= 1 && day <= DateTime.DaysInMonth(year, month) &&
+               TryParseFixedDigits(value, 11, 2, out int hour) && hour <= 23 &&
+               TryParseFixedDigits(value, 14, 2, out int minute) && minute <= 59 &&
+               TryParseFixedDigits(value, 17, 2, out int second) && second <= 59;
+    }
+
+    private static void ValidateSmilAudioClipTimes(XmlElementView audioEl, string smilPath, List<EpubDiagnostic> diagnostics)
+    {
+        string? clipBeginRaw = audioEl.GetAttribute("clipBegin");
+        string? clipEndRaw = audioEl.GetAttribute("clipEnd");
+        SmilClockValue? beginVal = null;
+        SmilClockValue? endVal = null;
+
+        if (clipBeginRaw is not null)
+        {
+            if (TryParseSmilClockValue(clipBeginRaw.AsSpan(), out SmilClockValue parsedBegin))
+                beginVal = parsedBegin;
+            else
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SMIL_INVALID_CLIP_TIME", $"Invalid SMIL audio clipBegin '{clipBeginRaw}'.", smilPath));
+        }
+
+        if (clipEndRaw is not null)
+        {
+            if (TryParseSmilClockValue(clipEndRaw.AsSpan(), out SmilClockValue parsedEnd))
+                endVal = parsedEnd;
+            else
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SMIL_INVALID_CLIP_TIME", $"Invalid SMIL audio clipEnd '{clipEndRaw}'.", smilPath));
+        }
+
+        if (beginVal is { } b && endVal is { } e && SmilClockValue.CompareValues(e, b) <= 0)
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_SMIL_INVALID_CLIP_TIME",
+                $"SMIL audio clipEnd '{clipEndRaw}' must be strictly greater than clipBegin '{clipBeginRaw}'.",
+                smilPath));
+        }
+    }
+
+    private static bool TryParseSmilClockValue(ReadOnlySpan<char> value, out SmilClockValue clock)
+    {
+        clock = default;
+        if (value.IsEmpty || value.Length > 128)
+            return false;
+
+        int firstColon = value.IndexOf(':');
+        if (firstColon >= 0)
+        {
+            // Full clock: h+:mm:ss[.f+] or Partial clock: mm:ss[.f+]
+            ReadOnlySpan<char> afterFirst = value[(firstColon + 1)..];
+            int secondColon = afterFirst.IndexOf(':');
+            int minutes;
+            ReadOnlySpan<char> secPart;
+
+            if (secondColon >= 0)
+            {
+                ReadOnlySpan<char> hPart = value[..firstColon];
+                ReadOnlySpan<char> mPart = afterFirst[..secondColon];
+                secPart = afterFirst[(secondColon + 1)..];
+                if (hPart.IsEmpty || !TryParseBigDigits(hPart, out BigInteger hBig) ||
+                    mPart.Length != 2 || !TryParseFixedDigits(mPart, 0, 2, out minutes) || minutes >= 60)
+                {
+                    return false;
+                }
+
+                if (!TryParseClockSeconds(secPart, out int seconds, out ReadOnlySpan<char> fracDigits))
+                    return false;
+
+                BigInteger totalWhole = (hBig * 3600) + (minutes * 60) + seconds;
+                clock = FromWholeAndFraction(totalWhole, fracDigits, multiplier: 1, extraScale: 0);
+                return true;
+            }
+
+            ReadOnlySpan<char> partialMinPart = value[..firstColon];
+            secPart = afterFirst;
+            if (partialMinPart.Length != 2 || !TryParseFixedDigits(partialMinPart, 0, 2, out minutes) || minutes >= 60 ||
+                !TryParseClockSeconds(secPart, out int partialSeconds, out ReadOnlySpan<char> partialFracDigits))
+            {
+                return false;
+            }
+
+            BigInteger partialWhole = (minutes * 60) + partialSeconds;
+            clock = FromWholeAndFraction(partialWhole, partialFracDigits, multiplier: 1, extraScale: 0);
+            return true;
+        }
+
+        // Timecount value: digit+(.digit+)?(h|min|s|ms)
+        int multiplier;
+        int extraScale = 0;
+        ReadOnlySpan<char> numPart;
+        if (value.EndsWith("min", StringComparison.Ordinal))
+        {
+            multiplier = 60;
+            numPart = value[..^3];
+        }
+        else if (value.EndsWith("ms", StringComparison.Ordinal))
+        {
+            multiplier = 1;
+            extraScale = 3;
+            numPart = value[..^2];
+        }
+        else if (value[^1] == 'h')
+        {
+            multiplier = 3600;
+            numPart = value[..^1];
+        }
+        else if (value[^1] == 's')
+        {
+            multiplier = 1;
+            numPart = value[..^1];
+        }
+        else
+        {
+            return false;
+        }
+
+        if (numPart.IsEmpty)
+            return false;
+
+        int dot = numPart.IndexOf('.');
+        ReadOnlySpan<char> intSpan = dot >= 0 ? numPart[..dot] : numPart;
+        ReadOnlySpan<char> fracSpan = dot >= 0 ? numPart[(dot + 1)..] : default;
+        if (intSpan.IsEmpty || !TryParseBigDigits(intSpan, out BigInteger whole))
+            return false;
+        if (dot >= 0 && (fracSpan.IsEmpty || !AreAsciiDigits(fracSpan)))
+            return false;
+
+        clock = FromWholeAndFraction(whole, fracSpan, multiplier, extraScale);
+        return true;
+    }
+
+    private static bool TryParseClockSeconds(ReadOnlySpan<char> secPart, out int seconds, out ReadOnlySpan<char> fracDigits)
+    {
+        seconds = 0;
+        fracDigits = default;
+        if (secPart.Length < 2 || !TryParseFixedDigits(secPart, 0, 2, out seconds) || seconds >= 60)
+            return false;
+        if (secPart.Length == 2)
+            return true;
+        if (secPart[2] != '.' || secPart.Length == 3)
+            return false;
+        fracDigits = secPart[3..];
+        return AreAsciiDigits(fracDigits);
+    }
+
+    private static SmilClockValue FromWholeAndFraction(BigInteger whole, ReadOnlySpan<char> fracDigits, int multiplier, int extraScale)
+    {
+        BigInteger scaled = whole;
+        int scale = extraScale;
+        if (!fracDigits.IsEmpty)
+        {
+            if (!TryParseBigDigits(fracDigits, out BigInteger fracVal))
+                throw new FormatException("Invalid fractional digits in SMIL clock value.");
+            scaled = (scaled * BigInteger.Pow(10, fracDigits.Length)) + fracVal;
+            scale += fracDigits.Length;
+        }
+        if (multiplier != 1)
+            scaled *= multiplier;
+        return new SmilClockValue(scaled, scale);
+    }
+
+    private static bool AreAsciiDigits(ReadOnlySpan<char> span)
+    {
+        for (int i = 0; i < span.Length; i++)
+        {
+            if ((uint)(span[i] - '0') > 9)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool TryParseBigDigits(ReadOnlySpan<char> span, out BigInteger value)
+    {
+        value = BigInteger.Zero;
+        for (int i = 0; i < span.Length; i++)
+        {
+            int d = span[i] - '0';
+            if ((uint)d > 9)
+            {
+                value = BigInteger.Zero;
+                return false;
+            }
+            value = (value * 10) + d;
+        }
+        return true;
+    }
+
+    private static bool TryParseFixedDigits(ReadOnlySpan<char> span, int start, int length, out int value)
+    {
+        int result = 0;
+        for (int i = 0; i < length; i++)
+        {
+            int d = span[start + i] - '0';
+            if ((uint)d > 9)
+            {
+                value = 0;
+                return false;
+            }
+            result = (result * 10) + d;
+        }
+        value = result;
+        return true;
+    }
+
+    private readonly struct SmilClockValue(BigInteger scaled, int scale)
+    {
+        public readonly BigInteger Scaled = scaled;
+        public readonly int Scale = scale;
+
+        public static int CompareValues(SmilClockValue left, SmilClockValue right)
+        {
+            if (left.Scale == right.Scale)
+                return left.Scaled.CompareTo(right.Scaled);
+            if (left.Scale < right.Scale)
+                return (left.Scaled * BigInteger.Pow(10, right.Scale - left.Scale)).CompareTo(right.Scaled);
+            return left.Scaled.CompareTo(right.Scaled * BigInteger.Pow(10, left.Scale - right.Scale));
+        }
+    }
+
     private static void ValidateEncryptionXml(
         EpubPackage package,
         Dictionary<string, EpubManifestItem> manifestById,
+        AllowlistedLinkResolverPolicy? linkPolicy,
         List<EpubDiagnostic> diagnostics)
     {
         if (!package.EntryExists(EpubConstants.EncryptionPath))
@@ -682,6 +949,7 @@ public static class EpubValidator
 
         using (doc)
         {
+            ValidateXmlStylesheetInstructions(doc, EpubConstants.EncryptionPath, package, linkPolicy, diagnostics);
             XmlElementView root = doc.RootElement;
             if (!root.LocalNameEquals("encryption"u8) || !root.NamespaceUriEquals(EpubConstants.ContainerNamespace))
             {
@@ -886,6 +1154,7 @@ public static class EpubValidator
 
         using (doc!)
         {
+            ValidateXmlStylesheetInstructions(doc!, EpubConstants.SignaturesPath, package, opts.LinkPolicy, diagnostics);
             XmlSignatureProfile profile = opts.SignatureProfile ?? DefaultSignatureProfile;
             int sigCount = 0;
             int verifiedCount = 0;
@@ -939,6 +1208,7 @@ public static class EpubValidator
 
         using (doc!)
         {
+            ValidateXmlStylesheetInstructions(doc!, EpubConstants.SignaturesPath, package, opts.LinkPolicy, diagnostics);
             XmlSignatureProfile profile = opts.SignatureProfile ?? DefaultSignatureProfile;
             int sigCount = 0;
             int verifiedCount = 0;
@@ -1378,6 +1648,7 @@ public static class EpubValidator
                 {
                     SanitizeSvgBytes(sanitizer, svgBytes, item.ResolvedPath, sanitizedSvgs, diagnostics);
                 }
+                ValidateEntryXmlStylesheetInstructions(package, item.ResolvedPath, opts.LinkPolicy, diagnostics);
             }
             else if (string.Equals(item.MediaType, "application/mathml+xml", StringComparison.OrdinalIgnoreCase))
             {
@@ -1385,6 +1656,7 @@ public static class EpubValidator
                 try
                 {
                     using XmlDocument mathDoc = package.ReadXmlDocument(item.ResolvedPath);
+                    ValidateXmlStylesheetInstructions(mathDoc, item.ResolvedPath, package, opts.LinkPolicy, diagnostics);
                 }
                 catch (EpubException ex)
                 {
@@ -1407,6 +1679,8 @@ public static class EpubValidator
 
                 using (doc)
                 {
+                    if (!item.HasProperty("nav"))
+                        ValidateXmlStylesheetInstructions(doc, item.ResolvedPath, package, opts.LinkPolicy, diagnostics);
                     int inlineSvgIndex = 0;
                     foreach (XmlElementView el in doc.RootElement.EnumerateDescendants(includeSelf: true))
                     {
@@ -1504,6 +1778,258 @@ public static class EpubValidator
                 $"SVG sanitization rejected '{key}' ({ex.FailureKind}): {ex.Message}",
                 key));
         }
+    }
+
+    private static void ValidateEntryXmlStylesheetInstructions(
+        EpubPackage package,
+        string entryPath,
+        AllowlistedLinkResolverPolicy? linkPolicy,
+        List<EpubDiagnostic> diagnostics)
+    {
+        if (string.IsNullOrEmpty(entryPath) || !package.EntryExists(entryPath))
+            return;
+
+        try
+        {
+            using XmlDocument doc = package.ReadXmlDocument(entryPath);
+            ValidateXmlStylesheetInstructions(doc, entryPath, package, linkPolicy, diagnostics);
+        }
+        catch (EpubException)
+        {
+            // Malformed XML is reported by the dedicated document parser.
+        }
+    }
+
+    private static void ValidateXmlStylesheetInstructions(
+        XmlDocument doc,
+        string sourcePath,
+        EpubPackage package,
+        AllowlistedLinkResolverPolicy? linkPolicy,
+        List<EpubDiagnostic> diagnostics)
+    {
+        string baseDir = EpubPathGuard.GetDirectory(sourcePath);
+        foreach (XmlNodeView node in doc.EnumerateDocumentNodes())
+        {
+            if (node.Kind == XmlDomNodeKind.ProcessingInstruction)
+                InspectStylesheetPiNode(node, baseDir, sourcePath, package, linkPolicy, diagnostics);
+        }
+
+        foreach (XmlElementView el in doc.RootElement.EnumerateDescendants(includeSelf: true))
+        {
+            foreach (XmlNodeView child in el.EnumerateNodes())
+            {
+                if (child.Kind == XmlDomNodeKind.ProcessingInstruction)
+                    InspectStylesheetPiNode(child, baseDir, sourcePath, package, linkPolicy, diagnostics);
+            }
+        }
+    }
+
+    private static void InspectStylesheetPiNode(
+        XmlNodeView node,
+        string baseDir,
+        string sourcePath,
+        EpubPackage package,
+        AllowlistedLinkResolverPolicy? linkPolicy,
+        List<EpubDiagnostic> diagnostics)
+    {
+        if (!string.Equals(node.Target, "xml-stylesheet", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (!TryParseStylesheetPiPseudoAttributes(node.Value, out string? typeAttr, out string? hrefAttr) ||
+            string.IsNullOrWhiteSpace(hrefAttr))
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_PROHIBITED_XML_STYLESHEET",
+                "Malformed or incomplete '<?xml-stylesheet?>' processing instruction is rejected fail-closed.",
+                sourcePath));
+            return;
+        }
+
+        bool isProhibitedType = false;
+        if (typeAttr is not null)
+        {
+            ReadOnlySpan<char> media = typeAttr.AsSpan().Trim();
+            int semi = media.IndexOf(';');
+            if (semi >= 0)
+                media = media[..semi].Trim();
+            if (!media.Equals("text/css", StringComparison.OrdinalIgnoreCase))
+                isProhibitedType = true;
+        }
+        else
+        {
+            ReadOnlySpan<char> pathOnly = hrefAttr.AsSpan().Trim();
+            int qIdx = pathOnly.IndexOfAny('?', '#');
+            if (qIdx >= 0)
+                pathOnly = pathOnly[..qIdx];
+            if (pathOnly.EndsWith(".xsl", StringComparison.OrdinalIgnoreCase) ||
+                pathOnly.EndsWith(".xslt", StringComparison.OrdinalIgnoreCase) ||
+                pathOnly.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
+                pathOnly.EndsWith("+xml", StringComparison.OrdinalIgnoreCase))
+            {
+                isProhibitedType = true;
+            }
+        }
+
+        if (isProhibitedType)
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_PROHIBITED_XML_STYLESHEET",
+                $"Prohibited non-CSS '<?xml-stylesheet?>' processing instruction (type='{typeAttr ?? string.Empty}', href='{hrefAttr}') is rejected fail-closed.",
+                sourcePath));
+        }
+
+        ValidateReferenceLink("xml-stylesheet href", hrefAttr, baseDir, allowFragmentOnly: false, package, linkPolicy, sourcePath, diagnostics);
+    }
+
+    private static bool TryParseStylesheetPiPseudoAttributes(string data, out string? typeValue, out string? hrefValue)
+    {
+        typeValue = null;
+        hrefValue = null;
+        ReadOnlySpan<char> span = data.AsSpan();
+        int i = 0;
+        int seenMask = 0;
+        bool first = true;
+
+        while (i < span.Length)
+        {
+            int wsStart = i;
+            while (i < span.Length && span[i] is ' ' or '\t' or '\r' or '\n')
+                i++;
+            if (i >= span.Length)
+                break;
+            if (!first && i == wsStart)
+                return false;
+            first = false;
+
+            int nameStart = i;
+            while (i < span.Length && span[i] is >= 'a' and <= 'z')
+                i++;
+            ReadOnlySpan<char> name = span[nameStart..i];
+            int attrBit = name switch
+            {
+                "href" => 1,
+                "type" => 2,
+                "title" => 4,
+                "media" => 8,
+                "charset" => 16,
+                "alternate" => 32,
+                _ => 0,
+            };
+            if (attrBit == 0 || (seenMask & attrBit) != 0)
+                return false;
+            seenMask |= attrBit;
+
+            while (i < span.Length && span[i] is ' ' or '\t' or '\r' or '\n')
+                i++;
+            if (i >= span.Length || span[i] != '=')
+                return false;
+            i++;
+
+            while (i < span.Length && span[i] is ' ' or '\t' or '\r' or '\n')
+                i++;
+            if (i >= span.Length || span[i] is not ('"' or '\''))
+                return false;
+
+            char quote = span[i++];
+            int valStart = i;
+            int closeRel = span[valStart..].IndexOf(quote);
+            if (closeRel < 0)
+                return false;
+
+            ReadOnlySpan<char> rawVal = span.Slice(valStart, closeRel);
+            i = valStart + closeRel + 1;
+
+            if (!TryUnescapePseudoAttributeValue(rawVal, out string unescaped))
+                return false;
+
+            if (attrBit == 1)
+                hrefValue = unescaped;
+            else if (attrBit == 2)
+                typeValue = unescaped;
+        }
+
+        return (seenMask & 1) != 0;
+    }
+
+    private static bool TryUnescapePseudoAttributeValue(ReadOnlySpan<char> raw, out string value)
+    {
+        value = string.Empty;
+        if (raw.IndexOf('<') >= 0)
+            return false;
+
+        if (raw.IndexOf('&') < 0)
+        {
+            value = raw.ToString();
+            return true;
+        }
+
+        var sb = new System.Text.StringBuilder(raw.Length);
+        int i = 0;
+        while (i < raw.Length)
+        {
+            char c = raw[i++];
+            if (c != '&')
+            {
+                sb.Append(c);
+                continue;
+            }
+
+            int semiRel = raw[i..].IndexOf(';');
+            if (semiRel <= 0)
+                return false;
+
+            ReadOnlySpan<char> entity = raw.Slice(i, semiRel);
+            i += semiRel + 1;
+
+            if (entity[0] == '#')
+            {
+                uint codePoint;
+                if (entity.Length >= 2 && entity[1] == 'x')
+                {
+                    if (entity.Length == 2 || !uint.TryParse(entity[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out codePoint))
+                        return false;
+                }
+                else
+                {
+                    if (entity.Length == 1 || !uint.TryParse(entity[1..], NumberStyles.None, CultureInfo.InvariantCulture, out codePoint))
+                        return false;
+                }
+
+                bool validXmlChar = codePoint is 0x9 or 0xA or 0xD
+                    || (codePoint >= 0x20 && codePoint <= 0xD7FF)
+                    || (codePoint >= 0xE000 && codePoint <= 0xFFFD)
+                    || (codePoint >= 0x10000 && codePoint <= 0x10FFFF);
+                if (!validXmlChar || !System.Text.Rune.TryCreate(codePoint, out System.Text.Rune rune))
+                    return false;
+                if (rune.IsBmp)
+                {
+                    sb.Append((char)rune.Value);
+                }
+                else
+                {
+                    int offset = rune.Value - 0x10000;
+                    sb.Append((char)(0xD800 + (offset >> 10)));
+                    sb.Append((char)(0xDC00 + (offset & 0x3FF)));
+                }
+            }
+            else if (entity is "amp")
+                sb.Append('&');
+            else if (entity is "lt")
+                sb.Append('<');
+            else if (entity is "gt")
+                sb.Append('>');
+            else if (entity is "quot")
+                sb.Append('"');
+            else if (entity is "apos")
+                sb.Append('\'');
+            else
+                return false;
+        }
+
+        value = sb.ToString();
+        return true;
     }
 
     private static void ValidateReferenceLink(

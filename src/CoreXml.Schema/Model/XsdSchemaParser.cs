@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Schema.Datatypes;
 
 namespace CoreXml.Schema.Model;
@@ -71,6 +72,13 @@ internal static class XsdSchemaParser
             try
             {
                 HasCurrent = Reader.Read();
+                if (HasCurrent && Reader.TokenType == XmlTokenType.XmlDeclaration && IsXml11DeclarationData(Reader.ValueSpan))
+                {
+                    throw new XmlSchemaException(
+                        "Malformed XSD schema XML: XML 1.1 declarations are not supported for XSD 1.0 schemas.",
+                        XmlSchemaErrorCode.XmlSyntaxError,
+                        Location);
+                }
                 return HasCurrent;
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
@@ -78,6 +86,26 @@ internal static class XsdSchemaParser
                 throw new XmlSchemaException($"Malformed XSD schema XML: {ex.Message}", XmlSchemaErrorCode.XmlSyntaxError, Location, innerException: ex);
             }
         }
+    }
+
+    private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
+    {
+        if (!data.StartsWith("version"u8))
+            return false;
+        int i = 7;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i >= data.Length || data[i] != (byte)'=')
+            return false;
+        i++;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i + 4 >= data.Length)
+            return false;
+        byte q = data[i];
+        if (q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return data[i + 1] == (byte)'1' && data[i + 2] == (byte)'.' && data[i + 3] == (byte)'1' && data[i + 4] == q;
     }
 
     internal static XsdSchemaDocumentAst Parse(ReadOnlySpan<byte> utf8Schema, string? schemaLocation)
@@ -150,7 +178,12 @@ internal static class XsdSchemaParser
                 case "annotation":
                     SkipCurrentElementBody(ref stream);
                     break;
-                case "import" or "include" or "redefine":
+                case "redefine":
+                    throw new XmlSchemaException(
+                        "W3C XML Schema <xs:redefine> is not supported; fail-closed rejection prevents dropping restriction redefinitions.",
+                        XmlSchemaErrorCode.SchemaCompileError,
+                        doc.SchemaLocation);
+                case "import" or "include":
                     doc.Directives.Add(new XsdDirectiveAst
                     {
                         Kind = local,
@@ -939,7 +972,8 @@ internal static class XsdSchemaParser
     {
         ns.PushScope();
         int prefixLen = stream.Reader.PrefixByteLength;
-        Span<byte> stackPrefix = stackalloc byte[64];
+        StackBuffer64<byte> stackPrefixStorage = default;
+        Span<byte> stackPrefix = stackPrefixStorage.AsSpan();
         byte[]? rentedPrefix = prefixLen > stackPrefix.Length ? ArrayPool<byte>.Shared.Rent(prefixLen) : null;
         Span<byte> prefixBuf = rentedPrefix is not null ? rentedPrefix.AsSpan(0, prefixLen) : stackPrefix[..prefixLen];
         try
@@ -966,7 +1000,7 @@ internal static class XsdSchemaParser
         finally
         {
             if (rentedPrefix is not null)
-                ArrayPool<byte>.Shared.Return(rentedPrefix);
+                ArrayPool<byte>.Shared.Return(rentedPrefix, clearArray: true);
         }
     }
 

@@ -190,7 +190,7 @@ internal static class WsdlParsingSupport
             attrs.Add((attrName, attrVal));
         }
 
-        using var buffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: false, maxBytes: (int)Math.Min(options.MaxDocumentBytes, int.MaxValue));
+        using var buffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true, maxBytes: (int)Math.Min(options.MaxDocumentBytes, int.MaxValue));
         var writerOpts = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -258,11 +258,7 @@ internal static class WsdlParsingSupport
         int importDepth,
         LoadBudget budget)
     {
-        if (budget.Options.Resolver is null)
-            return;
-
-        if (importDepth >= budget.Options.MaxImportDepth)
-            return;
+        bool canResolve = budget.Options.Resolver is not null && importDepth < budget.Options.MaxImportDepth;
 
         ReadOnlySpan<byte> utf8Xsd = schemaDoc.Utf8Xml.Span;
         var readerOpts = new Utf8XmlReaderOptions
@@ -274,7 +270,7 @@ internal static class WsdlParsingSupport
             SkipWhitespace = true,
         };
 
-        var refs = new List<(string? Namespace, string Location)>();
+        List<(string? Namespace, string Location)>? refs = canResolve ? new List<(string? Namespace, string Location)>() : null;
         using (var ns = new Utf8XmlNamespaceResolver())
         {
             var reader = new Utf8XmlReader(utf8Xsd, isFinalBlock: true, new Utf8XmlReaderState(readerOpts));
@@ -304,7 +300,8 @@ internal static class WsdlParsingSupport
                 depth++;
                 ReadOnlySpan<byte> elemPrefix = reader.PrefixSpan;
                 ReadOnlySpan<byte> local = reader.LocalNameSpan;
-                bool isImportOrInclude = local.SequenceEqual("import"u8) || local.SequenceEqual("include"u8);
+                bool isRedefine = local.SequenceEqual("redefine"u8);
+                bool isImportOrInclude = canResolve && (local.SequenceEqual("import"u8) || local.SequenceEqual("include"u8));
 
                 string? targetNs = null;
                 string? schemaLoc = null;
@@ -320,14 +317,27 @@ internal static class WsdlParsingSupport
                         schemaLoc = reader.GetString();
                 }
 
+                if (isRedefine &&
+                    ns.TryLookupNamespace(elemPrefix, isAttribute: false, out ReadOnlySpan<byte> redefineNs) &&
+                    redefineNs.SequenceEqual(XmlSchemaNsUtf8))
+                {
+                    throw new WsdlException(
+                        "WSDL XSD 1.0 <xs:redefine> is not supported; rejected fail-closed.",
+                        WsdlFailureKind.SchemaCompilationFailed,
+                        schemaDoc.SourceUri);
+                }
+
                 if (isImportOrInclude && !string.IsNullOrWhiteSpace(schemaLoc) &&
                     ns.TryLookupNamespace(elemPrefix, isAttribute: false, out ReadOnlySpan<byte> elemNs) &&
                     elemNs.SequenceEqual(XmlSchemaNsUtf8))
                 {
-                    refs.Add((targetNs, schemaLoc));
+                    refs!.Add((targetNs, schemaLoc));
                 }
             }
         }
+
+        if (!canResolve || refs is null)
+            return;
 
         for (int i = 0; i < refs.Count; i++)
         {
@@ -401,9 +411,17 @@ internal static class WsdlParsingSupport
                 return true;
             }
         }
+        catch (XmlCatalogException ex) when (ex.FailureKind != XmlCatalogFailureKind.ResourceNotFound)
+        {
+            throw new WsdlException(
+                $"Offline schema resolution rejected '{schemaLocation}': {ex.Message}",
+                WsdlFailureKind.ExternalResolutionFailed,
+                baseUri,
+                ex);
+        }
         catch (XmlCatalogException)
         {
-            // Fall through so XmlSchemaSet reports schema resolution failures consistently.
+            // ResourceNotFound on optional unmapped relative probe falls through so XmlSchemaSet reports missing components consistently.
         }
 
         bytes = default;
@@ -450,7 +468,7 @@ internal static class WsdlParsingSupport
         {
             throw new WsdlException("WSDL document exceeded MaxDepth.", WsdlFailureKind.LimitExceeded, docUri, ex);
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
             throw new WsdlException($"Malformed WSDL XML document: {ex.Message}", WsdlFailureKind.SyntaxError, docUri, ex);
         }

@@ -7,6 +7,7 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class P29PrimitivesTests
 {
     private sealed class MultiSegmentBuffer : ReadOnlySequenceSegment<byte>
@@ -161,6 +162,19 @@ public sealed class P29PrimitivesTests
         Assert.Equal("ns:Empty", Encoding.UTF8.GetString(buf[..written]));
 
         // Zero-alloc check across multi-segment iteration
+        for (int i = 0; i < 40; i++)
+        {
+            var warmLoop = new Utf8XmlReader(seq);
+            while (warmLoop.Read())
+            {
+                _ = warmLoop.NameByteLength;
+                _ = warmLoop.PrefixByteLength;
+                _ = warmLoop.LocalNameByteLength;
+                _ = warmLoop.TryCopyNameTo(buf, out _);
+                _ = warmLoop.TryCopyPrefixTo(buf, out _);
+                _ = warmLoop.TryCopyLocalNameTo(buf, out _);
+            }
+        }
         long before = GC.GetAllocatedBytesForCurrentThread();
         var loopReader = new Utf8XmlReader(seq);
         while (loopReader.Read())
@@ -243,12 +257,15 @@ public sealed class P29PrimitivesTests
 
         // Zero-alloc reuse on single-segment buffer
         byte[] simple = "<p:Node xmlns:p=\"urn:p\" p:k=\"v\"/>"u8.ToArray();
-        // Warm up resolver + tag once
-        var warm = new Utf8XmlReader(simple);
-        Assert.True(warm.Read());
-        Assert.True(tag.TryReadStartTag(ref warm, resolver));
-        resolver.PopScope();
-        tag.Clear();
+        // Warm up resolver + tag past Tier-1 JIT threshold
+        for (int i = 0; i < 40; i++)
+        {
+            var warm = new Utf8XmlReader(simple);
+            Assert.True(warm.Read());
+            Assert.True(tag.TryReadStartTag(ref warm, resolver));
+            resolver.PopScope();
+            tag.Clear();
+        }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10; i++)

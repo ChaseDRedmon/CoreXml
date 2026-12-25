@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Text;
+
 namespace CoreXml.DtdInfoset;
 
 /// <summary>
@@ -9,13 +12,23 @@ internal static class PrologRewriter
     private const int MaxPrologScanChars = 128 * 1024;
     private const int MaxPrologScanBytes = 256 * 1024;
 
+    private static readonly Encoding s_strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
+    private static readonly Encoding s_strictUtf16Le = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16LittleEndian);
+    private static readonly Encoding s_strictUtf16Be = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16BigEndian);
+    private static readonly Encoding s_strictLatin1 = Encoding.GetEncoding(28591, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+
     private enum EncodingKind
     {
         Utf8,
         Utf16Le,
         Utf16Be,
+        Latin1,
+        Windows1252,
         Unknown,
     }
+
+    private static bool IsSingleByte(EncodingKind kind) =>
+        kind is EncodingKind.Utf8 or EncodingKind.Latin1 or EncodingKind.Windows1252;
 
     internal readonly record struct RewriteResult<TInput>(
         TInput Input,
@@ -380,21 +393,15 @@ internal static class PrologRewriter
             return true;
         }
 
-        int stride = encoding == EncodingKind.Utf8 ? 1 : 2;
-        if (encoding == EncodingKind.Utf8)
+        if (encoding == EncodingKind.Utf8 && bomLength == 0)
         {
-            // Fast path: scan UTF-8 bytes directly (ASCII delimiters match single bytes in UTF-8).
-            return TryScanProlog(
-                new ByteUnitSource(bytes[bomLength..], bomLength, encoding),
-                isEof,
-                allowInternalSubset,
-                hasNamedEntities,
-                wrapCustomExternalDoctype,
-                encoding,
-                stride,
-                out plan);
+            if (!TryRefineSingleByteDeclaredEncoding(bytes, isEof, ref encoding))
+            {
+                return false;
+            }
         }
 
+        int stride = IsSingleByte(encoding) ? 1 : 2;
         return TryScanProlog(
             new ByteUnitSource(bytes[bomLength..], bomLength, encoding),
             isEof,
@@ -404,6 +411,64 @@ internal static class PrologRewriter
             encoding,
             stride,
             out plan);
+    }
+
+    private static bool TryRefineSingleByteDeclaredEncoding(
+        ReadOnlySpan<byte> bytes,
+        bool isEof,
+        ref EncodingKind encoding)
+    {
+        if (bytes.Length < 6)
+        {
+            if (!isEof && "<?xml"u8[..Math.Min(bytes.Length, 5)].SequenceEqual(bytes[..Math.Min(bytes.Length, 5)]))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        if (!bytes.StartsWith("<?xml"u8) || !IsXmlSpace(bytes[5]))
+        {
+            return true;
+        }
+
+        int relEnd = bytes[6..].IndexOf("?>"u8);
+        if (relEnd < 0)
+        {
+            return isEof;
+        }
+
+        ReadOnlySpan<byte> declBytes = bytes[..(6 + relEnd + 2)];
+        if (!Ascii.IsValid(declBytes))
+        {
+            return true;
+        }
+
+        char[] rented = ArrayPool<char>.Shared.Rent(declBytes.Length);
+        try
+        {
+            if (Ascii.ToUtf16(declBytes, rented, out int written) == OperationStatus.Done &&
+                XmlEncoding.TryExtractXmlDeclarationEncoding(rented.AsSpan(0, written), out ReadOnlySpan<char> declared))
+            {
+                if (declared.Equals("iso-8859-1", StringComparison.OrdinalIgnoreCase) ||
+                    declared.Equals("latin1", StringComparison.OrdinalIgnoreCase))
+                {
+                    encoding = EncodingKind.Latin1;
+                }
+                else if (declared.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) ||
+                    declared.Equals("cp1252", StringComparison.OrdinalIgnoreCase))
+                {
+                    encoding = EncodingKind.Windows1252;
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+
+        return true;
     }
 
     private static bool TryEvaluateChars(
@@ -476,13 +541,13 @@ internal static class PrologRewriter
         public readonly int BaseOffset = baseOffset;
         public readonly EncodingKind Encoding = encoding;
 
-        public int Length => Encoding == EncodingKind.Utf8 ? Payload.Length : Payload.Length / 2;
+        public int Length => IsSingleByte(Encoding) ? Payload.Length : Payload.Length / 2;
 
         public int PeekCodeUnit(int index)
         {
             return Encoding switch
             {
-                EncodingKind.Utf8 => Payload[index],
+                EncodingKind.Utf8 or EncodingKind.Latin1 or EncodingKind.Windows1252 => Payload[index],
                 EncodingKind.Utf16Le => Payload[index * 2] | (Payload[index * 2 + 1] << 8),
                 EncodingKind.Utf16Be => (Payload[index * 2] << 8) | Payload[index * 2 + 1],
                 _ => -1,
@@ -490,29 +555,51 @@ internal static class PrologRewriter
         }
 
         public int ToRawOffset(int index) =>
-            BaseOffset + (Encoding == EncodingKind.Utf8 ? index : index * 2);
+            BaseOffset + (IsSingleByte(Encoding) ? index : index * 2);
 
         public string SliceString(int start, int length)
         {
-            int rawStart = start * (Encoding == EncodingKind.Utf8 ? 1 : 2);
-            int rawLength = length * (Encoding == EncodingKind.Utf8 ? 1 : 2);
+            int stride = IsSingleByte(Encoding) ? 1 : 2;
+            int rawStart = start * stride;
+            int rawLength = length * stride;
             ReadOnlySpan<byte> slice = Payload.Slice(rawStart, rawLength);
-            return Encoding switch
+            try
             {
-                EncodingKind.Utf8 => System.Text.Encoding.UTF8.GetString(slice),
-                EncodingKind.Utf16Le => System.Text.Encoding.Unicode.GetString(slice),
-                EncodingKind.Utf16Be => System.Text.Encoding.BigEndianUnicode.GetString(slice),
-                _ => string.Empty,
-            };
+                return Encoding switch
+                {
+                    EncodingKind.Utf8 => s_strictUtf8.GetString(slice),
+                    EncodingKind.Utf16Le => s_strictUtf16Le.GetString(slice),
+                    EncodingKind.Utf16Be => s_strictUtf16Be.GetString(slice),
+                    EncodingKind.Latin1 => s_strictLatin1.GetString(slice),
+                    EncodingKind.Windows1252 => XmlEncoding.Windows1252.GetString(slice),
+                    _ => string.Empty,
+                };
+            }
+            catch (DecoderFallbackException ex)
+            {
+                throw new FormatException("Invalid byte sequence in XML prolog.", ex);
+            }
         }
 
-        public byte[] EncodeReplacement(string text) => Encoding switch
+        public byte[] EncodeReplacement(string text)
         {
-            EncodingKind.Utf8 => System.Text.Encoding.UTF8.GetBytes(text),
-            EncodingKind.Utf16Le => System.Text.Encoding.Unicode.GetBytes(text),
-            EncodingKind.Utf16Be => System.Text.Encoding.BigEndianUnicode.GetBytes(text),
-            _ => [],
-        };
+            try
+            {
+                return Encoding switch
+                {
+                    EncodingKind.Utf8 => s_strictUtf8.GetBytes(text),
+                    EncodingKind.Utf16Le => s_strictUtf16Le.GetBytes(text),
+                    EncodingKind.Utf16Be => s_strictUtf16Be.GetBytes(text),
+                    EncodingKind.Latin1 => s_strictLatin1.GetBytes(text),
+                    EncodingKind.Windows1252 => XmlEncoding.Windows1252.GetBytes(text),
+                    _ => [],
+                };
+            }
+            catch (EncoderFallbackException ex)
+            {
+                throw new FormatException("Cannot encode XML prolog replacement in document encoding.", ex);
+            }
+        }
     }
 
     private readonly ref struct CharUnitSource(ReadOnlySpan<char> chars)

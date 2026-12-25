@@ -292,15 +292,15 @@ namespace CoreXml.Tests
         public void Ordinary_non_member_name_text_rejects(string text)
         {
             var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<ColorHolder>(Element(text)));
-            Assert.Equal($"Instance validation error: '{text}' is not a valid value for WireColor.", ex.Message);
+            Assert.Equal("Instance validation error: XML value is not a valid value for WireColor.", ex.Message);
         }
 
         [Fact]
         public void Ordinary_padded_member_name_rejects_without_trimming()
         {
-            // Stock does NOT trim enum values: '  Green  ' fails with the padded text in the message.
+            // Stock does NOT trim enum values: '  Green  ' fails without echoing raw input.
             var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<ColorHolder>(Element("  Green  ")));
-            Assert.Equal("Instance validation error: '  Green  ' is not a valid value for WireColor.", ex.Message);
+            Assert.Equal("Instance validation error: XML value is not a valid value for WireColor.", ex.Message);
         }
 
         // ---- reads: [Flags] whitespace tokens OR-combined ----
@@ -331,9 +331,9 @@ namespace CoreXml.Tests
         [Fact]
         public void Flags_bad_token_error_names_the_offending_token()
         {
-            // Flags reads name the type with C# symbol display ("global::..."), stock-observed.
+            // Flags reads name the type with C# symbol display ("global::...") without echoing raw input.
             var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<PermHolder>(PermElement("Read Purple")));
-            Assert.Equal("Instance validation error: 'Purple' is not a valid value for global::WirePerm.", ex.Message);
+            Assert.Equal("Instance validation error: XML value is not a valid value for global::WirePerm.", ex.Message);
         }
 
         [Theory]
@@ -349,7 +349,7 @@ namespace CoreXml.Tests
         public void Composite_flags_unknown_token_uses_symbol_display()
         {
             var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<CompHolderW>("<CompHolderW><E>AC</E></CompHolderW>"));
-            Assert.Equal("Instance validation error: 'AC' is not a valid value for global::WireComp.", ex.Message);
+            Assert.Equal("Instance validation error: XML value is not a valid value for global::WireComp.", ex.Message);
         }
 
         [Fact]
@@ -382,14 +382,14 @@ namespace CoreXml.Tests
         public void Nested_ordinary_read_error_uses_bare_name()
         {
             var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<NestedPlainHolderW>("<NestedPlainHolderW><E>C</E></NestedPlainHolderW>"));
-            Assert.Equal("Instance validation error: 'C' is not a valid value for Inner.", ex.Message);
+            Assert.Equal("Instance validation error: XML value is not a valid value for Inner.", ex.Message);
         }
 
         [Fact]
         public void Nested_flags_read_error_uses_symbol_display()
         {
             var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<NestedFlHolderW>("<NestedFlHolderW><F>Z</F></NestedFlHolderW>"));
-            Assert.Equal("Instance validation error: 'Z' is not a valid value for global::WireOuter.IF.", ex.Message);
+            Assert.Equal("Instance validation error: XML value is not a valid value for global::WireOuter.IF.", ex.Message);
         }
 
         // ---- nullable and member-route coverage ----

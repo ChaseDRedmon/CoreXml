@@ -319,7 +319,8 @@ public static class NiemIepdReader
         long effectiveMax = Math.Min(maxEntryBytes, remainingTotalBudget);
         if (effectiveMax == 0)
         {
-            Span<byte> probe = stackalloc byte[1];
+            byte probeByte = 0;
+            Span<byte> probe = new Span<byte>(ref probeByte);
             if (fs.Read(probe) > 0)
                 throw CreateBoundedReadLimitException(path, maxEntryBytes, remainingTotalBudget, maxTotalBytes, exceededBufferCap: false);
 
@@ -329,7 +330,7 @@ public static class NiemIepdReader
 
         int pooledMax = (int)Math.Min(effectiveMax, Array.MaxLength);
         int initialCapacity = (int)Math.Min(declared, pooledMax);
-        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: pooledMax);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: pooledMax);
         if (!pooled.TryReadFrom(fs))
             throw CreateBoundedReadLimitException(path, maxEntryBytes, remainingTotalBudget, maxTotalBytes, exceededBufferCap: effectiveMax > Array.MaxLength);
 
@@ -506,7 +507,20 @@ public static class NiemConformanceTargetValidator
     public static NiemValidationResult ValidateSchema(string xsdXml, NiemVersion expectedVersion = NiemVersion.Unknown)
     {
         ArgumentNullException.ThrowIfNull(xsdXml);
-        return ValidateSchema(Encoding.UTF8.GetBytes(xsdXml), expectedVersion);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xsdXml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            return new NiemValidationResult(
+                expectedVersion,
+                [],
+                [new NiemDiagnostic("NIEM-XML-SYNTAX", NiemDiagnosticSeverity.Error, "/schema", ex.Message)]);
+        }
+
+        return ValidateSchema(utf8, expectedVersion);
     }
 
     /// <summary>Validates a parsed <see cref="XmlDocument"/> XSD schema against NIEM 5.2 / 6.0 CTAS and core NDR rules.</summary>

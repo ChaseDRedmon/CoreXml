@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace CoreXml.Internal;
@@ -24,6 +25,8 @@ public ref partial struct FastXmlReader
     }
 
     private readonly ReadOnlySpan<byte> _bytes;
+    private readonly int _maxDepth;
+    internal readonly bool DisallowUnmappedOptions;
     private int _i;
     private int _attrStart;
     private int _attrEnd;
@@ -36,17 +39,32 @@ public ref partial struct FastXmlReader
     private int _nameCount;
     private List<(int Start, int Length)>? _overflowNames;
 
+    [StructLayout(LayoutKind.Auto)]
+    private struct PrefixUriEntry
+    {
+        public int Depth;
+        public byte[] PrefixUtf8;
+        public string? Uri;
+        public int PrefixHash;
+        public int PrevInBucket;
+    }
+
     private List<(int Depth, string? Uri)>? _nsEntries;
     private Dictionary<string, bool>? _xsiPrefixMap;
     private List<(int Depth, string Prefix, bool HadPrev, bool PrevIsXsi)>? _xsiUndo;
     private int _activeXsiCount;
-    private List<(int Depth, string Prefix)>? _prefixEntries;
+    private PrefixUriEntry[]? _prefixUriEntries;
+    private int _prefixUriCount;
+    private int[]? _prefixBuckets;
+    private int _prefixBucketCapacity;
 
+    private const int LinearPrefixThreshold = 16;
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
 
     // Duplicate-name detection stays a zero-allocation pairwise scan up to this many tokens per attribute
     // region, then upgrades once to an ordinal hash set (#376 review P2: bounds hostile-input work).
     private const int PairwiseDuplicateCap = 32;
+    private const int MaxNameBytes = 4096;
 
     private static ReadOnlySpan<byte> ReservedXmlNamespace => "http://www.w3.org/XML/1998/namespace"u8;
     private static ReadOnlySpan<byte> ReservedXmlnsNamespace => "http://www.w3.org/2000/xmlns/"u8;
@@ -71,11 +89,20 @@ public ref partial struct FastXmlReader
     {
         ArgumentNullException.ThrowIfNull(bytes);
         _bytes = bytes;
+        _maxDepth = 1024;
     }
 
     public FastXmlReader(ReadOnlySpan<byte> bytes)
     {
         _bytes = bytes;
+        _maxDepth = 64;
+    }
+
+    internal FastXmlReader(ReadOnlySpan<byte> bytes, int maxDepth, bool disallowUnmappedOptions = false)
+    {
+        _bytes = bytes;
+        _maxDepth = maxDepth;
+        DisallowUnmappedOptions = disallowUnmappedOptions;
     }
 
     /// <summary>Skips the root element's opening tag; declines leading XML declarations/PIs/comments to reflection (#409).</summary>
@@ -344,7 +371,7 @@ public ref partial struct FastXmlReader
             return false;
         }
         ReadOnlySpan<byte> target = _bytes.Slice(pos, targetEnd - pos);
-        if (Ascii.EqualsIgnoreCase(target, "xml"u8) || !IsValidFourthEditionUtf8NCName(target))
+        if (target.Length > MaxNameBytes || Ascii.EqualsIgnoreCase(target, "xml"u8) || !IsValidFourthEditionUtf8NCName(target))
         {
             StructuralError = true;
             _i = _bytes.Length;
@@ -383,12 +410,11 @@ public ref partial struct FastXmlReader
     /// <summary>Decodes one run of literal character data: validates literal XML chars, rejects ']]&gt;', normalizes line endings, and expands references.</summary>
     private string DecodeLiteral(scoped ReadOnlySpan<byte> raw)
     {
-        // A closing CDATA delimiter requires ']'. Check for that, references
-        // and line-ending normalization in one scan of ordinary character data.
-        if (raw.IndexOfAny((byte)'&', (byte)'\r', (byte)']') < 0)
-            return TryDecodeValue(raw, out var decoded) ? decoded : "";
-        if (raw.IndexOf("]]>"u8) >= 0 || !IsValidXmlUtf8(raw) ||
-            !Utf8XmlPrimitives.TryDecodeAndUnescapeUtf8(raw, isAttribute: false, out string result))
+        if (raw.IsEmpty) return string.Empty;
+        int firstSpecial = raw.IndexOfAnyExcept(Utf8XmlPrimitives.SafeElementNoCdataAscii);
+        if (firstSpecial < 0)
+            return Encoding.Latin1.GetString(raw);
+        if (!Utf8XmlPrimitives.TryDecodeAndUnescapeXmlUtf8(raw, firstSpecial, isAttribute: false, rejectCdataClose: true, out string result))
         {
             StructuralError = true;
             return "";
@@ -403,15 +429,16 @@ public ref partial struct FastXmlReader
             return TryDecodeValue(raw, out var decoded) ? decoded : "";
 
         byte[]? rented = raw.Length > 256 ? ArrayPool<byte>.Shared.Rent(raw.Length) : null;
+        StackBuffer256<byte> scratchStorage = default;
         try
         {
-            Span<byte> scratch = rented is not null ? rented.AsSpan(0, raw.Length) : stackalloc byte[raw.Length];
+            Span<byte> scratch = rented is not null ? rented.AsSpan(0, raw.Length) : scratchStorage.AsSpan(raw.Length);
             int len = Utf8XmlPrimitives.UnescapeToUtf8(raw, expandEntities: false, isAttribute: false, scratch);
             return TryDecodeValue(scratch.Slice(0, len), out var decoded) ? decoded : "";
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -500,9 +527,13 @@ public ref partial struct FastXmlReader
     public bool TrySkipElement(ReadOnlySpan<byte> tagName) =>
         TrySkipElementCore(tagName, validateTopName: true);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool TrySkipCollectionUnknownElement(ReadOnlySpan<byte> tagName) =>
+        !DisallowUnmappedOptions && TrySkipElementCore(tagName, validateTopName: true);
+
     private bool TrySkipElementCore(ReadOnlySpan<byte> tagName, bool validateTopName)
     {
-        if (StructuralError || _scopeDepth > 60)
+        if (StructuralError)
         {
             StructuralError = true;
             _i = _bytes.Length;
@@ -598,7 +629,7 @@ public ref partial struct FastXmlReader
             else
             {
                 var childName = ReadOpenTag();
-                if (StructuralError || !IsValidElementTagName(childName) || _scopeDepth > 60)
+                if (StructuralError || !IsValidElementTagName(childName))
                 {
                     StructuralError = true;
                     _i = _bytes.Length;

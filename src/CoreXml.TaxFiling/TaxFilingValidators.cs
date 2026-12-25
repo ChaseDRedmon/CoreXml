@@ -1,4 +1,5 @@
 using System.Globalization;
+using CoreXml.Internal;
 using CoreXml.Packaging.Zip;
 using System.Text;
 
@@ -27,6 +28,54 @@ internal static class TaxAttrHelper
     }
 
     internal static bool IsEqual(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right) => left.SequenceEqual(right);
+
+    internal static bool TryEncodeStrictUtf8(
+        string xml,
+        TaxFilingFormat format,
+        string? schemaVersion,
+        TaxFilingValidationOptions? options,
+        out byte[] utf8,
+        out TaxFilingValidationResult? errorResult)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        TaxFilingValidationOptions effective = options ?? new TaxFilingValidationOptions();
+        effective.Validate();
+        if (xml.Length > effective.MaxDocumentBytes)
+        {
+            utf8 = [];
+            errorResult = new TaxFilingValidationResult(
+                format,
+                schemaVersion,
+                [new TaxFilingDiagnostic("TAX-SIZE-LIMIT", TaxDiagnosticSeverity.Error, 0, 0, "/", string.Create(CultureInfo.InvariantCulture, $"Input exceeds MaxDocumentBytes ({effective.MaxDocumentBytes})."))],
+                bytesProcessed: 0,
+                elementsProcessed: 0,
+                recordCount: 0,
+                maxDepthObserved: 0,
+                truncated: false);
+            return false;
+        }
+
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+            errorResult = null;
+            return true;
+        }
+        catch (EncoderFallbackException ex)
+        {
+            utf8 = [];
+            errorResult = new TaxFilingValidationResult(
+                format,
+                schemaVersion,
+                [new TaxFilingDiagnostic("XML-SYNTAX", TaxDiagnosticSeverity.Error, 0, 0, "/", ex.Message)],
+                bytesProcessed: 0,
+                elementsProcessed: 0,
+                recordCount: 0,
+                maxDepthObserved: 0,
+                truncated: false);
+            return false;
+        }
+    }
 }
 
 internal sealed class OecdExchangeHandler : IStreamingTaxHandler
@@ -1010,8 +1059,8 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
                 break;
 
             case LeafField.TaxYr:
-                if (!StreamingTaxScanner.IsAsciiDigits(trimmed, 4))
-                    _diag.Add("MEF-TAX-YR", TaxDiagnosticSeverity.Error, byteOffset, depth, "/TaxYr", "IRS MeF TaxYr must be a 4-digit year.");
+                if (!StreamingTaxScanner.IsAsciiDigits(trimmed, 4) || trimmed[0] == (byte)'0')
+                    _diag.Add("MEF-TAX-YR", TaxDiagnosticSeverity.Error, byteOffset, depth, "/TaxYr", "IRS MeF TaxYr must be a 4-digit year (1000-9999).");
                 break;
 
             case LeafField.GovernmentCd:
@@ -1104,8 +1153,9 @@ public static class CrsV3Validator
     /// <summary>Validates a CRS v3.0 XML string in O(depth) memory.</summary>
     public static TaxFilingValidationResult Validate(string xml, TaxFilingValidationOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml), options);
+        if (!TaxAttrHelper.TryEncodeStrictUtf8(xml, TaxFilingFormat.Crs30, schemaVersion: null, options, out byte[] utf8, out TaxFilingValidationResult? err))
+            return err!;
+        return Validate(utf8, options);
     }
 }
 
@@ -1138,8 +1188,9 @@ public static class Fatca201Validator
     /// <summary>Validates a FATCA v2.0.1 XML string in O(depth) memory.</summary>
     public static TaxFilingValidationResult Validate(string xml, TaxFilingValidationOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml), options);
+        if (!TaxAttrHelper.TryEncodeStrictUtf8(xml, TaxFilingFormat.Fatca201, schemaVersion: null, options, out byte[] utf8, out TaxFilingValidationResult? err))
+            return err!;
+        return Validate(utf8, options);
     }
 }
 
@@ -1172,8 +1223,9 @@ public static class CbcV2Validator
     /// <summary>Validates a CbC v2.0 XML string in O(depth) memory.</summary>
     public static TaxFilingValidationResult Validate(string xml, TaxFilingValidationOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml), options);
+        if (!TaxAttrHelper.TryEncodeStrictUtf8(xml, TaxFilingFormat.Cbc20, schemaVersion: null, options, out byte[] utf8, out TaxFilingValidationResult? err))
+            return err!;
+        return Validate(utf8, options);
     }
 }
 
@@ -1206,8 +1258,9 @@ public static class Saft20Validator
     /// <summary>Validates a SAF-T 2.0 XML string in O(depth) memory.</summary>
     public static TaxFilingValidationResult Validate(string xml, TaxFilingValidationOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml), options);
+        if (!TaxAttrHelper.TryEncodeStrictUtf8(xml, TaxFilingFormat.Saft20, schemaVersion: null, options, out byte[] utf8, out TaxFilingValidationResult? err))
+            return err!;
+        return Validate(utf8, options);
     }
 }
 
@@ -1240,8 +1293,9 @@ public static class IrsMefValidator
     /// <summary>Validates an IRS MeF submission manifest XML string in O(depth) memory.</summary>
     public static TaxFilingValidationResult ValidateManifest(string xml, TaxFilingValidationOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(xml);
-        return ValidateManifest(Encoding.UTF8.GetBytes(xml), options);
+        if (!TaxAttrHelper.TryEncodeStrictUtf8(xml, TaxFilingFormat.IrsMef, schemaVersion: "MeF", options, out byte[] utf8, out TaxFilingValidationResult? err))
+            return err!;
+        return ValidateManifest(utf8, options);
     }
 
     /// <summary>Validates an IRS MeF submission ZIP package using <see cref="XmlZipPackageReader"/> with bomb, zip-slip, duplicate, and symlink guards.</summary>
@@ -1274,7 +1328,8 @@ public static class IrsMefValidator
             using XmlZipPackageReader reader = XmlZipPackageReader.Open(zipStream, limits, leaveOpen);
             entryCount = reader.Entries.Count;
             bool manifestFound = false;
-            Span<byte> attachmentSink = stackalloc byte[4096];
+            StackBuffer4096<byte> attachmentSinkStorage = default;
+            Span<byte> attachmentSink = attachmentSinkStorage.AsSpan();
 
             for (int i = 0; i < reader.Entries.Count; i++)
             {

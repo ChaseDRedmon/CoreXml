@@ -64,12 +64,60 @@ internal sealed class XsdSchemaCompiler
         var compiler = new XsdSchemaCompiler(options);
         var loadedDocs = new List<XsdSchemaDocumentAst>();
         var visitedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var visitedRootLocations = new HashSet<string>(StringComparer.Ordinal);
+        var preloadedByLocation = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal);
+        var includedPreloadedLocations = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < rootSchemas.Count; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(rootSchemas[i].Location))
+                preloadedByLocation[rootSchemas[i].Location!] = rootSchemas[i].Utf8Schema;
+        }
+
+        if (preloadedByLocation.Count > 0)
+        {
+            for (int i = 0; i < rootSchemas.Count; i++)
+            {
+                (_, ReadOnlyMemory<byte> bytes, string? loc) = rootSchemas[i];
+                if (bytes.Length > options.MaxSchemaBytes)
+                    continue;
+                XsdSchemaDocumentAst preDoc = XsdSchemaParser.Parse(bytes.Span, loc);
+                for (int d = 0; d < preDoc.Directives.Count; d++)
+                {
+                    XsdDirectiveAst dir = preDoc.Directives[d];
+                    if (!string.Equals(dir.Kind, "include", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(dir.SchemaLocation))
+                        continue;
+
+                    string resolvedLoc = ResolveRelativeSchemaLocation(loc, dir.SchemaLocation);
+                    if (preloadedByLocation.ContainsKey(resolvedLoc))
+                        includedPreloadedLocations.Add(resolvedLoc);
+                    if (preloadedByLocation.ContainsKey(dir.SchemaLocation))
+                        includedPreloadedLocations.Add(dir.SchemaLocation);
+                }
+            }
+        }
+
         long totalBytes = 0;
 
+        // Pass 1: Compile primary root schemas first so preloaded <xs:include> targets
+        // (including chameleon schemas without targetNamespace) are compiled via their
+        // including parent's namespace context and cross-namespace targetNamespace check.
         for (int i = 0; i < rootSchemas.Count; i++)
         {
             (string? targetNs, ReadOnlyMemory<byte> bytes, string? loc) = rootSchemas[i];
-            compiler.LoadDocumentRecursive(bytes, targetNs, loc, depth: 0, visitedKeys, loadedDocs, ref totalBytes);
+            if (loc is not null && includedPreloadedLocations.Contains(loc))
+                continue;
+
+            compiler.LoadDocumentRecursive(bytes, targetNs, loc, depth: 0, isInclude: false, preloadedByLocation, visitedRootLocations, visitedKeys, loadedDocs, ref totalBytes);
+        }
+
+        // Pass 2: Compile any remaining preloaded schemas that were only part of a mutual <xs:include> cycle.
+        for (int i = 0; i < rootSchemas.Count; i++)
+        {
+            (string? targetNs, ReadOnlyMemory<byte> bytes, string? loc) = rootSchemas[i];
+            if (loc is null || !includedPreloadedLocations.Contains(loc) || visitedRootLocations.Contains(loc))
+                continue;
+
+            compiler.LoadDocumentRecursive(bytes, targetNs, loc, depth: 0, isInclude: false, preloadedByLocation, visitedRootLocations, visitedKeys, loadedDocs, ref totalBytes);
         }
 
         compiler.IndexAstDocuments(loadedDocs);
@@ -114,6 +162,9 @@ internal sealed class XsdSchemaCompiler
         string? expectedTargetNamespace,
         string? location,
         int depth,
+        bool isInclude,
+        Dictionary<string, ReadOnlyMemory<byte>> preloadedByLocation,
+        HashSet<string> visitedRootLocations,
         HashSet<string> visitedKeys,
         List<XsdSchemaDocumentAst> loadedDocs,
         ref long totalBytes)
@@ -144,6 +195,16 @@ internal sealed class XsdSchemaCompiler
         }
 
         XsdSchemaDocumentAst doc = XsdSchemaParser.Parse(utf8Bytes.Span, location);
+        if (isInclude &&
+            doc.TargetNamespace.Length > 0 &&
+            !string.Equals(doc.TargetNamespace, expectedTargetNamespace ?? string.Empty, StringComparison.Ordinal))
+        {
+            throw new XmlSchemaException(
+                $"Included schema targetNamespace '{doc.TargetNamespace}' does not match including schema targetNamespace '{expectedTargetNamespace ?? string.Empty}'.",
+                XmlSchemaErrorCode.SchemaCompileError,
+                location);
+        }
+
         if (!string.IsNullOrEmpty(expectedTargetNamespace) && doc.TargetNamespace.Length == 0)
         {
             // Chameleon xs:include adopts the including schema's targetNamespace
@@ -151,15 +212,92 @@ internal sealed class XsdSchemaCompiler
             RetargetChameleon(doc, expectedTargetNamespace);
         }
 
+        if (!string.IsNullOrWhiteSpace(location))
+        {
+            visitedRootLocations.Add(location);
+            visitedKeys.Add($"include|{doc.TargetNamespace}|{location}");
+        }
+
         loadedDocs.Add(doc);
 
         for (int i = 0; i < doc.Directives.Count; i++)
         {
             XsdDirectiveAst dir = doc.Directives[i];
+            bool dirIsInclude = string.Equals(dir.Kind, "include", StringComparison.Ordinal);
+            if (dirIsInclude)
+            {
+                if (string.IsNullOrWhiteSpace(dir.SchemaLocation))
+                {
+                    throw new XmlSchemaException(
+                        "W3C XML Schema <xs:include> requires a non-empty schemaLocation attribute.",
+                        XmlSchemaErrorCode.SchemaCompileError,
+                        location);
+                }
+
+                string resolvedLoc = ResolveRelativeSchemaLocation(location, dir.SchemaLocation);
+                ReadOnlyMemory<byte>? includeBytes = null;
+                if (preloadedByLocation.TryGetValue(resolvedLoc, out ReadOnlyMemory<byte> preloadedBytes))
+                {
+                    includeBytes = preloadedBytes;
+                }
+                else if (preloadedByLocation.TryGetValue(dir.SchemaLocation, out preloadedBytes))
+                {
+                    includeBytes = preloadedBytes;
+                    resolvedLoc = dir.SchemaLocation;
+                }
+
+                string includeDedupeKey = $"include|{doc.TargetNamespace}|{resolvedLoc}";
+                if (!visitedKeys.Add(includeDedupeKey))
+                {
+                    visitedRootLocations.Add(resolvedLoc);
+                    continue;
+                }
+
+                if (includeBytes is null)
+                {
+                    if (_options.Resolver is null)
+                    {
+                        throw new XmlSchemaException(
+                            $"Unresolved <xs:include schemaLocation=\"{dir.SchemaLocation}\">: external schema resolution is disabled by default (XmlSchemaCompilationOptions.Resolver is null).",
+                            XmlSchemaErrorCode.SchemaCompileError,
+                            location);
+                    }
+
+                    // Pass targetNamespace: null for <xs:include> so location-only resolution never falls back
+                    // to the including schema's own targetNamespace mapping in Dictionary/Catalog resolvers.
+                    includeBytes = _options.Resolver.ResolveSchema(targetNamespace: null, dir.SchemaLocation);
+                    if (includeBytes is null && !string.Equals(resolvedLoc, dir.SchemaLocation, StringComparison.Ordinal))
+                        includeBytes = _options.Resolver.ResolveSchema(targetNamespace: null, resolvedLoc);
+                }
+
+                if (includeBytes is not { } resolvedIncludeBytes)
+                {
+                    throw new XmlSchemaException(
+                        $"Unresolved <xs:include schemaLocation=\"{dir.SchemaLocation}\">: schema resolver returned null.",
+                        XmlSchemaErrorCode.SchemaCompileError,
+                        location);
+                }
+
+                visitedRootLocations.Add(resolvedLoc);
+                visitedRootLocations.Add(dir.SchemaLocation);
+                LoadDocumentRecursive(
+                    resolvedIncludeBytes,
+                    doc.TargetNamespace,
+                    resolvedLoc,
+                    depth + 1,
+                    isInclude: true,
+                    preloadedByLocation,
+                    visitedRootLocations,
+                    visitedKeys,
+                    loadedDocs,
+                    ref totalBytes);
+                continue;
+            }
+
             if (_options.Resolver is null)
                 continue; // Secure-by-default: zero network/file I/O when no resolver supplied
 
-            string? reqNs = string.Equals(dir.Kind, "import", StringComparison.Ordinal) ? dir.Namespace : doc.TargetNamespace;
+            string? reqNs = dir.Namespace;
             string dedupeKey = $"{dir.Kind}|{reqNs ?? string.Empty}|{dir.SchemaLocation ?? string.Empty}";
             if (!visitedKeys.Add(dedupeKey))
                 continue;
@@ -167,13 +305,17 @@ internal sealed class XsdSchemaCompiler
             ReadOnlyMemory<byte>? resolved = _options.Resolver.ResolveSchema(reqNs, dir.SchemaLocation);
             if (resolved is { } childBytes)
             {
-                string? chameleonNs = string.Equals(dir.Kind, "include", StringComparison.Ordinal) ||
-                                      string.Equals(dir.Kind, "redefine", StringComparison.Ordinal)
-                    ? doc.TargetNamespace
-                    : null;
-                LoadDocumentRecursive(childBytes, chameleonNs, dir.SchemaLocation ?? reqNs, depth + 1, visitedKeys, loadedDocs, ref totalBytes);
+                LoadDocumentRecursive(childBytes, expectedTargetNamespace: null, dir.SchemaLocation ?? reqNs, depth + 1, isInclude: false, preloadedByLocation, visitedRootLocations, visitedKeys, loadedDocs, ref totalBytes);
             }
         }
+    }
+
+    private static string ResolveRelativeSchemaLocation(string? baseLocation, string schemaLocation)
+    {
+        if (string.IsNullOrEmpty(baseLocation) || schemaLocation.Contains("://", StringComparison.Ordinal) || (schemaLocation.Length > 0 && schemaLocation[0] == '/'))
+            return schemaLocation;
+        int slash = baseLocation.AsSpan().LastIndexOf('/');
+        return slash < 0 ? schemaLocation : string.Concat(baseLocation.AsSpan(0, slash + 1), schemaLocation.AsSpan());
     }
 
     private void RetargetChameleon(XsdSchemaDocumentAst doc, string ns)

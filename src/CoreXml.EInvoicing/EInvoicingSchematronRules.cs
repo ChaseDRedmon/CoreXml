@@ -15,7 +15,7 @@ internal static class EInvoicingSchematronRules
             <rule context="inv:Invoice | cn:CreditNote">
               <assert id="BR-01" test="string-length(normalize-space(cbc:CustomizationID[1])) gt 0">An Invoice shall have a Specification identifier (BT-24).</assert>
               <assert id="BR-02" test="string-length(normalize-space(cbc:ID[1])) gt 0">An Invoice shall have an Invoice number (BT-1).</assert>
-              <assert id="BR-03" test="matches(normalize-space(cbc:IssueDate[1]), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')">An Invoice shall have an Invoice issue date (BT-2) in YYYY-MM-DD format.</assert>
+              <assert id="BR-03" test="matches(normalize-space(cbc:IssueDate[1]), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') and normalize-space(cbc:IssueDate[1]) castable as xs:date">An Invoice shall have an Invoice issue date (BT-2) in YYYY-MM-DD format.</assert>
               <assert id="BR-05" test="matches(normalize-space(cbc:DocumentCurrencyCode[1]), '^[A-Z]{3}$')">An Invoice shall have an ISO 4217 currency code (BT-5).</assert>
               <assert id="BR-06" test="string-length(normalize-space(cac:AccountingSupplierParty[1]/cac:Party[1]/cac:PartyLegalEntity[1]/cbc:RegistrationName[1])) gt 0 or string-length(normalize-space(cac:AccountingSupplierParty[1]/cac:Party[1]/cac:PartyName[1]/cbc:Name[1])) gt 0">An Invoice shall contain the Seller name (BT-27).</assert>
               <assert id="BR-07" test="string-length(normalize-space(cac:AccountingCustomerParty[1]/cac:Party[1]/cac:PartyLegalEntity[1]/cbc:RegistrationName[1])) gt 0 or string-length(normalize-space(cac:AccountingCustomerParty[1]/cac:Party[1]/cac:PartyName[1]/cbc:Name[1])) gt 0">An Invoice shall contain the Buyer name (BT-44).</assert>

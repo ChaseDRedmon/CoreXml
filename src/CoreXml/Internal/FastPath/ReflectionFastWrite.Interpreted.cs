@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Runtime.CompilerServices;
+using CoreXml.Internal.Platform;
 using CoreXml.Serialization;
 
 namespace CoreXml.Internal;
@@ -14,18 +15,11 @@ internal static partial class ReflectionFastWrite
 
         if (plan.TextProp is not null)
         {
-            if (plan.HasAttributes)
-            {
-                sb.WriteBytes(plan.RootOpenPrefix);
-                WriteAttributes(plan, value, ref sb, ignoreDefault);
-                if (plan.RootNsSuffix.Length != 0) sb.WriteBytes(plan.RootNsSuffix);
-                if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb, ignoreNull, ignoreDefault))
-                    sb.WriteBytes(plan.RootCloseTag);
-                return;
-            }
             sb.WriteBytes(plan.RootOpenPrefix);
+            if (plan.RootHoistedNsPrefix.Length != 0) sb.WriteBytes(plan.RootHoistedNsPrefix);
+            if (plan.HasAttributes) WriteAttributes(plan, value, ref sb, ignoreDefault);
             if (plan.RootNsSuffix.Length != 0) sb.WriteBytes(plan.RootNsSuffix);
-            if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb, ignoreNull, ignoreDefault))
+            if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb))
                 sb.WriteBytes(plan.RootCloseTag);
             return;
         }
@@ -33,11 +27,12 @@ internal static partial class ReflectionFastWrite
         if (plan.HasAttributes)
         {
             sb.WriteBytes(plan.RootOpenPrefix);
+            if (plan.RootHoistedNsPrefix.Length != 0) sb.WriteBytes(plan.RootHoistedNsPrefix);
             WriteAttributes(plan, value, ref sb, ignoreDefault);
             if (plan.RootNsSuffix.Length != 0) sb.WriteBytes(plan.RootNsSuffix);
             int tagEnd = sb.Length;
             sb.WriteByte((byte)'>');
-            WriteBodyDispatch(plan, value, ref sb, plan.RootNamespace, depth: 0, options, indented, ignoreNull, ignoreDefault);
+            WriteBodyDispatch(plan, value, ref sb, plan.BodyDefaultNamespace, depth: 0, options, indented, ignoreNull, ignoreDefault);
             if (sb.Length > tagEnd + 1) sb.WriteBytes(plan.RootCloseTag);
             else { sb.Length = tagEnd; sb.Write(" />"u8); }
             return;
@@ -45,7 +40,7 @@ internal static partial class ReflectionFastWrite
 
         sb.WriteBytes(plan.RootOpenTag);
         int bodyStart = sb.Length;
-        WriteBodyDispatch(plan, value, ref sb, plan.RootNamespace, depth: 0, options, indented, ignoreNull, ignoreDefault);
+        WriteBodyDispatch(plan, value, ref sb, plan.BodyDefaultNamespace, depth: 0, options, indented, ignoreNull, ignoreDefault);
         if (sb.Length > bodyStart) sb.WriteBytes(plan.RootCloseTag);
         else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
     }
@@ -54,7 +49,9 @@ internal static partial class ReflectionFastWrite
     private static void WriteBodyDispatch(FastWritePlan plan, object value, ref FastUtf8Buffer sb, string parentNs,
         int depth, XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault)
     {
-        if (!indented && string.Equals(parentNs, plan.RootNamespace, StringComparison.Ordinal))
+        if (!indented &&
+            string.Equals(parentNs, plan.BodyDefaultNamespace, StringComparison.Ordinal) &&
+            (options is null || !options.IgnoreNullValues || plan.AllAutoProperties))
         {
             CompiledBodyWriter? compiled = plan.CompiledBody;
             if (compiled is not null)
@@ -87,66 +84,34 @@ internal static partial class ReflectionFastWrite
         {
             FastWriteProp p = elems[i];
             object? member = p.Getter(value);
+            if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+                continue;
             if (member is null)
             {
                 if (p.IsUnwrapped) continue;
                 // Legacy IgnoreNullValues omits null before non-nullable value checks (XmlSerializer.cs:1370),
                 // whereas DefaultIgnoreCondition (WhenWritingNull/WhenWritingDefault) does not skip null for
                 // non-nullable value types and must throw InvalidOperationException (XmlSerializer.cs:1504-1505).
-                if (options is not null && options.IgnoreNullValues) continue;
+                if (p.EffectiveLegacyIgnoreNull(options is not null && options.IgnoreNullValues)) continue;
                 if (p.MemberType.IsValueType && !p.IsNullableValueType)
                     ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
-                if (ignoreNull) continue;
+                if (p.EffectiveIgnoreNull(ignoreNull)) continue;
                 if (indented) AppendLayout(ref sb, options, depth + 1);
-                sb.WriteBytes(string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal) ? p.NilTag : p.NilWithNsTag);
+                sb.WriteBytes(p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal) ? p.NilTag : p.NilWithNsTag);
                 wrote = true;
                 continue;
             }
 
             if (p.Kind == FastPropKind.ScalarElement)
             {
-                if (p.AutoProp is null && !p.ActualType.IsInstanceOfType(member))
+                if (!p.IsPureDirect && !p.ActualType.IsInstanceOfType(member))
                 {
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType);
                 }
-                if (ignoreDefault && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
+                if (p.EffectiveIgnoreDefault(ignoreDefault) && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
                 if (indented) AppendLayout(ref sb, options, depth + 1);
-                bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-                if (p.Scalar == FastScalarKind.String)
-                {
-                    string str = (string)member;
-                    if (str.Length == 0)
-                    {
-                        sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
-                    }
-                    else
-                    {
-                        WriteOpenTag(ref sb, p, sameNs);
-                        FastWriteValidation.Validate(str);
-                        FastXmlEscape.WriteText(ref sb, str);
-                        sb.WriteBytes(p.CloseTag);
-                    }
-                }
-                else if (p.Scalar == FastScalarKind.ByteArray)
-                {
-                    byte[] bytes = (byte[])member;
-                    if (bytes.Length == 0)
-                    {
-                        sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
-                    }
-                    else
-                    {
-                        WriteOpenTag(ref sb, p, sameNs);
-                        sb.WriteBase64(bytes);
-                        sb.WriteBytes(p.CloseTag);
-                    }
-                }
-                else
-                {
-                    WriteOpenTag(ref sb, p, sameNs);
-                    WriteScalarValue(p.Scalar, member, ref sb);
-                    sb.WriteBytes(p.CloseTag);
-                }
+                bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                WriteScalarElementInterpreted(p, sameNs, member, ref sb);
                 wrote = true;
                 continue;
             }
@@ -154,25 +119,26 @@ internal static partial class ReflectionFastWrite
             if (p.Kind == FastPropKind.NestedElement)
             {
                 FastWritePlan child = p.ChildPlan!;
-                if (p.AutoProp is null && !child.Type.IsInstanceOfType(member))
+                if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
                 if (member.GetType() != child.Type)
                     XmlThrowHelper.ThrowPolymorphismNotSupported();
                 if (indented) AppendLayout(ref sb, options, depth + 1);
-                bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                string childDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
                 sb.WriteBytes(p.OpenPrefix);
                 if (child.HasAttributes) WriteAttributes(child, member, ref sb, ignoreDefault);
                 if (!sameNs) sb.WriteBytes(p.NsDecl);
                 if (child.TextProp is not null)
                 {
-                    if (WriteTextPropOrSelfClose(child.TextProp, member, ref sb, ignoreNull, ignoreDefault))
+                    if (WriteTextPropOrSelfClose(child.TextProp, member, ref sb))
                         sb.WriteBytes(p.CloseTag);
                     wrote = true;
                     continue;
                 }
                 int tagEnd = sb.Length;
                 sb.WriteByte((byte)'>');
-                WriteBodyDispatch(child, member, ref sb, p.NamespaceUri, depth + 1, options, indented, ignoreNull, ignoreDefault);
+                WriteBodyDispatch(child, member, ref sb, childDefaultNs, depth + 1, options, indented, ignoreNull, ignoreDefault);
                 if (sb.Length > tagEnd + 1) sb.WriteBytes(p.CloseTag);
                 else { sb.Length = tagEnd; sb.Write(" />"u8); }
                 wrote = true;
@@ -180,7 +146,7 @@ internal static partial class ReflectionFastWrite
             }
 
             // Collections: ScalarArray, ScalarList, NestedArray, NestedList
-            if (p.AutoProp is null && !p.MemberType.IsInstanceOfType(member))
+            if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
             if (WriteCollectionProperty(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault))
                 wrote = true;
@@ -192,8 +158,10 @@ internal static partial class ReflectionFastWrite
     private static bool WriteCollectionProperty(FastWriteProp p, object collectionObj, ref FastUtf8Buffer sb, string parentNs,
         int depth, XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault)
     {
-        bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-        bool itemSameNs = p.IsUnwrapped ? sameNs : string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
 
         if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
         {
@@ -202,13 +170,13 @@ internal static partial class ReflectionFastWrite
             if (count == 0)
             {
                 if (p.IsUnwrapped) return false;
-                if (indented) AppendLayout(ref sb, options, depth + 1);
+                if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
                 sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
                 return true;
             }
             if (!p.IsUnwrapped)
             {
-                if (indented) AppendLayout(ref sb, options, depth + 1);
+                if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
                 WriteOpenTag(ref sb, p, sameNs);
             }
             int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
@@ -226,7 +194,7 @@ internal static partial class ReflectionFastWrite
                 for (int i = 0; i < count; i++)
                 {
                     if (indented) AppendLayout(ref sb, options, itemDepth);
-                    WriteNestedItem(p, child, arr.GetValue(i), itemSameNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
+                    WriteNestedItem(p, child, arr.GetValue(i), itemSameNs, itemDefaultNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
                 }
             }
             if (!p.IsUnwrapped)
@@ -240,14 +208,14 @@ internal static partial class ReflectionFastWrite
         // ScalarList or NestedList
         if (p.IsDerivedList(collectionObj))
         {
-            Type itemType = p.MemberType.GetGenericArguments()[0];
+            Type itemType = p.ItemType;
             bool any = false;
             foreach (object? item in (IEnumerable)collectionObj)
             {
                 ValidateListItem(itemType, item);
                 if (!any && !p.IsUnwrapped)
                 {
-                    if (indented) AppendLayout(ref sb, options, depth + 1);
+                    if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
                     WriteOpenTag(ref sb, p, sameNs);
                 }
                 any = true;
@@ -256,11 +224,19 @@ internal static partial class ReflectionFastWrite
                 if (p.Kind == FastPropKind.ScalarList)
                     WriteScalarItem(p, item, itemSameNs, ref sb);
                 else
-                    WriteNestedItem(p, p.ChildPlan!, item, itemSameNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
+                    WriteNestedItem(p, p.ChildPlan!, item, itemSameNs, itemDefaultNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
             }
             if (p.IsUnwrapped) return any;
-            if (indented) AppendLayout(ref sb, options, depth + 1);
-            sb.WriteBytes(any ? p.CloseTag : sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            if (any)
+            {
+                if (indented) AppendLayout(ref sb, options, depth + 1);
+                sb.WriteBytes(p.CloseTag);
+            }
+            else
+            {
+                if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
+                sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            }
             return true;
         }
         var list = (IList)collectionObj;
@@ -268,13 +244,13 @@ internal static partial class ReflectionFastWrite
         if (listCount == 0)
         {
             if (p.IsUnwrapped) return false;
-            if (indented) AppendLayout(ref sb, options, depth + 1);
+            if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
             sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return true;
         }
         if (!p.IsUnwrapped)
         {
-            if (indented) AppendLayout(ref sb, options, depth + 1);
+            if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
             WriteOpenTag(ref sb, p, sameNs);
         }
         int listItemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
@@ -292,7 +268,7 @@ internal static partial class ReflectionFastWrite
             for (int i = 0; i < listCount; i++)
             {
                 if (indented) AppendLayout(ref sb, options, listItemDepth);
-                WriteNestedItem(p, child, list[i], itemSameNs, listItemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
+                WriteNestedItem(p, child, list[i], itemSameNs, itemDefaultNs, listItemDepth, options, indented, ignoreNull, ignoreDefault, ref sb);
             }
         }
         if (!p.IsUnwrapped)
@@ -303,6 +279,31 @@ internal static partial class ReflectionFastWrite
         return true;
     }
 
+    private static void WriteScalarElementInterpreted(FastWriteProp p, bool sameNs, object member, ref FastUtf8Buffer sb)
+    {
+        byte[] openTag = sameNs ? p.OpenTag : p.OpenWithNsTag;
+        if (!ReflectionFastCommon.IsVariableLengthScalar(p.Scalar))
+        {
+            sb.WriteBytes(openTag);
+            WriteScalarValue(p.Scalar, member, ref sb);
+            sb.WriteBytes(p.CloseTag);
+            return;
+        }
+        int beforeOpen = sb.Length;
+        sb.WriteBytes(openTag);
+        int bodyPos = sb.Length;
+        WriteScalarValue(p.Scalar, member, ref sb);
+        if (sb.Length > bodyPos)
+        {
+            sb.WriteBytes(p.CloseTag);
+        }
+        else
+        {
+            sb.Length = beforeOpen;
+            sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+        }
+    }
+
     private static void WriteScalarItem(FastWriteProp p, object? item, bool itemSameNs, ref FastUtf8Buffer sb)
     {
         if (item is null)
@@ -310,44 +311,32 @@ internal static partial class ReflectionFastWrite
             sb.WriteBytes(itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag);
             return;
         }
-        if (p.Scalar == FastScalarKind.String)
+        if (!ReflectionFastCommon.IsVariableLengthScalar(p.Scalar))
         {
-            string s = (string)item;
-            if (s.Length == 0)
-            {
-                if (itemSameNs) sb.WriteBytes(p.ItemEmptyTag);
-                else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.Write(" />"u8); }
-                return;
-            }
             if (itemSameNs) sb.WriteBytes(p.ItemOpenTag);
             else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.WriteByte((byte)'>'); }
-            FastWriteValidation.Validate(s);
-            FastXmlEscape.WriteText(ref sb, s);
+            WriteScalarValue(p.Scalar, item, ref sb);
             sb.WriteBytes(p.ItemCloseTag);
             return;
         }
-        if (p.Scalar == FastScalarKind.ByteArray)
-        {
-            byte[] b = (byte[])item;
-            if (b.Length == 0)
-            {
-                if (itemSameNs) sb.WriteBytes(p.ItemEmptyTag);
-                else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.Write(" />"u8); }
-                return;
-            }
-            if (itemSameNs) sb.WriteBytes(p.ItemOpenTag);
-            else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.WriteByte((byte)'>'); }
-            sb.WriteBase64(b);
-            sb.WriteBytes(p.ItemCloseTag);
-            return;
-        }
+        int beforeOpen = sb.Length;
         if (itemSameNs) sb.WriteBytes(p.ItemOpenTag);
         else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.WriteByte((byte)'>'); }
+        int bodyPos = sb.Length;
         WriteScalarValue(p.Scalar, item, ref sb);
-        sb.WriteBytes(p.ItemCloseTag);
+        if (sb.Length > bodyPos)
+        {
+            sb.WriteBytes(p.ItemCloseTag);
+        }
+        else
+        {
+            sb.Length = beforeOpen;
+            if (itemSameNs) sb.WriteBytes(p.ItemEmptyTag);
+            else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.Write(" />"u8); }
+        }
     }
 
-    private static void WriteNestedItem(FastWriteProp p, FastWritePlan child, object? item, bool itemSameNs,
+    private static void WriteNestedItem(FastWriteProp p, FastWritePlan child, object? item, bool itemSameNs, string itemDefaultNs,
         int depth, XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault, ref FastUtf8Buffer sb)
     {
         if (item is null)
@@ -362,54 +351,45 @@ internal static partial class ReflectionFastWrite
         if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
         if (child.TextProp is not null)
         {
-            if (WriteTextPropOrSelfClose(child.TextProp, item, ref sb, ignoreNull, ignoreDefault))
+            if (WriteTextPropOrSelfClose(child.TextProp, item, ref sb))
                 sb.WriteBytes(p.ItemCloseTag);
             return;
         }
         int tagEnd = sb.Length;
         sb.WriteByte((byte)'>');
-        WriteBodyDispatch(child, item, ref sb, p.ItemNamespace, depth, options, indented, ignoreNull, ignoreDefault);
+        WriteBodyDispatch(child, item, ref sb, itemDefaultNs, depth, options, indented, ignoreNull, ignoreDefault);
         if (sb.Length > tagEnd + 1) sb.WriteBytes(p.ItemCloseTag);
         else { sb.Length = tagEnd; sb.Write(" />"u8); }
     }
 
-    private static bool WriteTextPropOrSelfClose(FastWriteAttr tp, object instance, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    internal static bool WriteTextPropOrSelfClose(FastWriteAttr tp, object instance, ref FastUtf8Buffer sb)
     {
-        _ = ignoreNull;
-        _ = ignoreDefault;
+        if (tp.WriteTextDirect is { } direct)
+            return direct(instance, ref sb);
         object? val = tp.Getter(instance);
+        if (tp.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+        {
+            sb.Write(" />"u8);
+            return false;
+        }
         if (val is null)
         {
-            if (tp.IsNullableValueType)
+            if (tp.IsNullableValueType && !tp.IsRequired)
             {
                 sb.Write(" />"u8);
                 return false;
             }
             XmlThrowHelper.ThrowNullTextMember(tp.Name);
         }
-        if (tp.AutoProp is null && !tp.ActualType.IsInstanceOfType(val))
+        if (!tp.IsPureDirect && !tp.ActualType.IsInstanceOfType(val))
         {
             ThrowHelper.ThrowValueNotAssignable(tp.PropertyType);
         }
         sb.WriteByte((byte)'>');
-        if (tp.Scalar == FastScalarKind.String)
-        {
-            string s = (string)val;
-            if (s.Length > 0)
-            {
-                FastWriteValidation.Validate(s);
-                FastXmlEscape.WriteText(ref sb, s);
-            }
-        }
-        else if (tp.Scalar == FastScalarKind.ByteArray)
-        {
-            byte[] b = (byte[])val;
-            if (b.Length > 0) sb.WriteBase64(b);
-        }
-        else
-        {
-            WriteScalarValue(tp.Scalar, val, ref sb);
-        }
+        int bodyPos = sb.Length;
+        WriteScalarValue(tp.Scalar, val, ref sb);
+        if (sb.Length == bodyPos && tp.IsNullableValueType)
+            ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{tp.Name}' would read as null; use an element member.");
         return true;
     }
 
@@ -427,34 +407,14 @@ internal static partial class ReflectionFastWrite
             object? val = a.GetAttributeValue(value, ignoreDefault);
             if (val is null) continue;
             sb.WriteBytes(a.Prefix);
-            if (a.Scalar == FastScalarKind.String)
-            {
-                string s = (string)val;
-                FastWriteValidation.Validate(s);
-                FastXmlEscape.WriteAttribute(ref sb, s);
-            }
-            else
-            {
-                WriteScalarValue(a.Scalar, val, ref sb);
-            }
+            WriteScalarValue(a.Scalar, val, ref sb, isAttribute: true);
             sb.WriteByte((byte)'"');
         }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void WriteOpenTag(ref FastUtf8Buffer sb, FastWriteProp p, bool sameNs)
-    {
-        if (sameNs)
-        {
-            sb.WriteBytes(p.OpenTag);
-        }
-        else
-        {
-            sb.WriteBytes(p.OpenPrefix);
-            sb.WriteBytes(p.NsDecl);
-            sb.WriteByte((byte)'>');
-        }
-    }
+    private static void WriteOpenTag(ref FastUtf8Buffer sb, FastWriteProp p, bool sameNs) =>
+        sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
 
     private static void AppendLayout(ref FastUtf8Buffer sb, XmlSerializerOptions? options, int depth)
     {
@@ -485,18 +445,41 @@ internal static partial class ReflectionFastWrite
         FastScalarKind.DateTime => (DateTime)value == default,
         FastScalarKind.DateTimeOffset => (DateTimeOffset)value == default,
         FastScalarKind.TimeSpan => (TimeSpan)value == TimeSpan.Zero,
+        FastScalarKind.Char => (char)value == '\0',
+        FastScalarKind.Half => (Half)value == default(Half),
+        FastScalarKind.Int128 => (Int128)value == Int128.Zero,
+        FastScalarKind.UInt128 => (UInt128)value == UInt128.Zero,
+        FastScalarKind.DateOnly => (DateOnly)value == default,
+        FastScalarKind.TimeOnly => (TimeOnly)value == default,
+        FastScalarKind.XmlHexBinary => ((XmlHexBinary)value).Bytes.IsEmpty,
+        FastScalarKind.MemoryByte => ((Memory<byte>)value).Equals(default),
+        FastScalarKind.ReadOnlyMemoryByte => ((ReadOnlyMemory<byte>)value).Equals(default),
+        FastScalarKind.ExtendedNumeric => NumericCompat.IsDefault(value, value.GetType()),
+        FastScalarKind.Enum or FastScalarKind.ExtendedEnum => Scalar.IsDefault(value, value.GetType()),
+        FastScalarKind.DataContractEnum => DataContractFastEnum.IsDefaultBoxed(value.GetType(), value),
         _ => false
     };
 
-    private static void WriteScalarValue(FastScalarKind kind, object value, ref FastUtf8Buffer sb)
+    private static void WriteScalarValue(FastScalarKind kind, object value, ref FastUtf8Buffer sb, bool isAttribute = false)
     {
         switch (kind)
         {
             case FastScalarKind.String:
+            {
                 string s = (string)value;
-                FastWriteValidation.Validate(s);
-                FastXmlEscape.WriteText(ref sb, s);
+                if (s.Length == 0) break;
+                if (isAttribute) FastXmlEscape.WriteValidatedAttribute(ref sb, s);
+                else FastXmlEscape.WriteValidatedText(ref sb, s);
                 break;
+            }
+            case FastScalarKind.Uri:
+            {
+                string s = ((Uri)value).OriginalString;
+                if (s.Length == 0) break;
+                if (isAttribute) FastXmlEscape.WriteValidatedAttribute(ref sb, s);
+                else FastXmlEscape.WriteValidatedText(ref sb, s);
+                break;
+            }
             case FastScalarKind.Boolean: sb.Write((bool)value ? "true"u8 : "false"u8); break;
             case FastScalarKind.Byte: sb.WriteFormat((byte)value); break;
             case FastScalarKind.SByte: sb.WriteFormat((sbyte)value); break;
@@ -513,7 +496,21 @@ internal static partial class ReflectionFastWrite
             case FastScalarKind.DateTime: sb.WriteFormat((DateTime)value); break;
             case FastScalarKind.DateTimeOffset: sb.WriteFormat((DateTimeOffset)value); break;
             case FastScalarKind.TimeSpan: sb.WriteFormat((TimeSpan)value); break;
+            case FastScalarKind.Char: sb.WriteFormat((char)value); break;
+            case FastScalarKind.Half: sb.WriteFormat((Half)value); break;
+            case FastScalarKind.Int128: sb.WriteFormat((Int128)value); break;
+            case FastScalarKind.UInt128: sb.WriteFormat((UInt128)value); break;
+            case FastScalarKind.DateOnly: sb.WriteFormat((DateOnly)value); break;
+            case FastScalarKind.TimeOnly: sb.WriteFormat((TimeOnly)value); break;
+            case FastScalarKind.Version: sb.WriteFormat((Version)value); break;
             case FastScalarKind.ByteArray: sb.WriteBase64((byte[])value); break;
+            case FastScalarKind.MemoryByte: sb.WriteBase64((ReadOnlyMemory<byte>)(Memory<byte>)value); break;
+            case FastScalarKind.ReadOnlyMemoryByte: sb.WriteBase64((ReadOnlyMemory<byte>)value); break;
+            case FastScalarKind.XmlHexBinary: sb.WriteHex(((XmlHexBinary)value).Bytes); break;
+            case FastScalarKind.Enum: Scalar.WriteFastEnumBoxedUtf8(ref sb, value.GetType(), value); break;
+            case FastScalarKind.ExtendedEnum: Scalar.WriteAllEnumBoxedUtf8(ref sb, value.GetType(), value, isAttribute); break;
+            case FastScalarKind.DataContractEnum: DataContractFastEnum.WriteBoxedUtf8(ref sb, value.GetType(), value, isAttribute); break;
+            case FastScalarKind.ExtendedNumeric: NumericCompat.TryWriteBoxedUtf8(ref sb, value.GetType(), value); break;
         }
     }
 }

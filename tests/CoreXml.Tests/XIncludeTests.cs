@@ -429,6 +429,154 @@ public sealed class XIncludeTests
             XmlIncludeProcessor.Process(doc, new XmlIncludeOptions { Resolver = resolver }));
     }
 
+    [Fact]
+    public async Task Issue1255_And_1257_AcceptHeaderAscii_CycleVariants_RootByteAccounting_And_UsAsciiStrictness()
+    {
+        // 1. W3C §3.1: accept and accept-language outside #x20..#x7E (including &#xD;/&#xA;/&#x9; surviving XML §3.3.3 normalization, 0x7F, and non-ASCII) are fatal errors (never trigger xi:fallback)
+        string[] invalidRawAttributeFragments = ["text/xml&#xD;&#xA;X-Injected: 1", "text/xml&#xA;", "en-US&#x9;", "text/&#x7F;xml", "fr-CA-\u00E9"];
+        foreach (string badFragment in invalidRawAttributeFragments)
+        {
+            string badAcceptXml = $"<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\"><xi:include href=\"a.xml\" accept=\"{badFragment}\"><xi:fallback><ok/></xi:fallback></xi:include></doc>";
+            string badLangXml = $"<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\"><xi:include href=\"a.xml\" accept-language=\"{badFragment}\"><xi:fallback><ok/></xi:fallback></xi:include></doc>";
+
+            var resolverNeverCalled = new DictionaryIncludeResolver(new(StringComparer.Ordinal)
+            {
+                ["http://example.org/a.xml"] = _ => XmlIncludeResource.FromString("<a/>"),
+            });
+            var opts = new XmlIncludeOptions { Resolver = resolverNeverCalled, BaseUri = "http://example.org/root.xml" };
+            Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(badAcceptXml, opts));
+            await Assert.ThrowsAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(badLangXml, opts));
+            Assert.Empty(resolverNeverCalled.Requests);
+        }
+
+        // 2. Whole-doc-to-fragment cycle (root.xml -> b.xml -> root.xml#part) and fragment-to-whole-doc cycle
+        const string rootWithPart = """
+            <root xmlns:xi="http://www.w3.org/2001/XInclude">
+              <section xml:id="part"><p>hi</p></section>
+              <xi:include href="b.xml"/>
+            </root>
+            """;
+        var cycleResolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal)
+        {
+            ["http://example.org/root.xml"] = _ => XmlIncludeResource.FromString(rootWithPart),
+            ["http://example.org/b.xml"] = _ => XmlIncludeResource.FromString(
+                """<b xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="root.xml" xpointer="part"/></b>"""),
+        });
+        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(rootWithPart, new XmlIncludeOptions
+        {
+            Resolver = cycleResolver,
+            BaseUri = "http://example.org/root.xml",
+        }));
+
+        // 3. Same-document XPointer alias loop (#s1 -> #s2 -> element(/1/1) which aliases #s1)
+        const string aliasCycleDoc = """
+            <root xmlns:xi="http://www.w3.org/2001/XInclude">
+              <sec xml:id="s1"><xi:include xpointer="s2"/></sec>
+              <sec xml:id="s2"><xi:include fragid="element(/1/1)"/></sec>
+            </root>
+            """;
+        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(aliasCycleDoc, new XmlIncludeOptions()));
+        await Assert.ThrowsAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(aliasCycleDoc, new XmlIncludeOptions()));
+
+        // 4. Root document bytes count toward MaxTotalInputBytes
+        string rootPad = $"<root xmlns:xi=\"http://www.w3.org/2001/XInclude\" pad=\"{new string('x', 120)}\"><xi:include href=\"inc.xml\"/></root>";
+        var sizeResolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal)
+        {
+            ["http://example.org/inc.xml"] = _ => XmlIncludeResource.FromBytes("<inc>012345678901234567890123456789</inc>"u8.ToArray()),
+        });
+        var tightTotalOpts = new XmlIncludeOptions
+        {
+            Resolver = sizeResolver,
+            BaseUri = "http://example.org/root.xml",
+            MaxResourceBytes = 500,
+            MaxTotalInputBytes = Encoding.UTF8.GetByteCount(rootPad) + 10, // root fits, but root + inc exceeds MaxTotalInputBytes
+        };
+        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(rootPad, tightTotalOpts));
+        await Assert.ThrowsAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(rootPad, tightTotalOpts));
+
+        // Root alone exceeding MaxTotalInputBytes (even when < MaxResourceBytes) fails fast before DOM parsing
+        var rootOverTotalOpts = new XmlIncludeOptions { MaxTotalInputBytes = 32, MaxResourceBytes = 4 * 1024 * 1024 };
+        Assert.Equal(
+            XmlProcessingFailureKind.MaxSizeExceeded,
+            Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(rootPad, rootOverTotalOpts)).FailureKind);
+        Assert.Equal(
+            XmlProcessingFailureKind.MaxSizeExceeded,
+            (await Assert.ThrowsAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(rootPad, rootOverTotalOpts))).FailureKind);
+
+        // 5. #1257: US-ASCII declared encoding allows pure 7-bit ASCII and rejects >= 0x80 bytes fail-closed
+        byte[] validAsciiXml = "<?xml version=\"1.0\" encoding=\"US-ASCII\"?><part>plain-ascii</part>"u8.ToArray();
+        byte[] smuggledNonAsciiXml = [.. "<?xml version=\"1.0\" encoding=\"US-ASCII\"?><part>"u8, 0xC3, 0xA9, .. "</part>"u8];
+        var asciiResolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal)
+        {
+            ["http://example.org/ok.xml"] = _ => XmlIncludeResource.FromBytes(validAsciiXml),
+            ["http://example.org/bad.xml"] = _ => XmlIncludeResource.FromBytes(smuggledNonAsciiXml),
+        });
+        var asciiOpts = new XmlIncludeOptions { Resolver = asciiResolver, BaseUri = "http://example.org/root.xml" };
+        string okOut = XmlIncludeProcessor.Process("<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\"><xi:include href=\"ok.xml\"/></doc>", asciiOpts);
+        Assert.Contains("plain-ascii", okOut, StringComparison.Ordinal);
+
+        Assert.Throws<XmlProcessingException>(() =>
+            XmlIncludeProcessor.Process("<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\"><xi:include href=\"bad.xml\"/></doc>", asciiOpts));
+    }
+
+    [Fact]
+    public async Task Issue1278_NestedFallbackIncludes_EnforceMaxIncludeDepth_AndCoreReaderWriterClampMaxDepth()
+    {
+        var emptyResolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal));
+        var optsDepth2 = new XmlIncludeOptions
+        {
+            Resolver = emptyResolver,
+            BaseUri = "http://example.org/root.xml",
+            MaxIncludeDepth = 2,
+            MaxElementDepth = 64,
+        };
+
+        // 2 nested failing includes (depth 1 -> fallback -> depth 2 -> fallback -> leaf) succeed at MaxIncludeDepth = 2.
+        const string depth2FallbackXml =
+            "<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\">" +
+            "<xi:include href=\"missing1.xml\"><xi:fallback>" +
+            "<xi:include href=\"missing2.xml\"><xi:fallback><ok/></xi:fallback></xi:include>" +
+            "</xi:fallback></xi:include></doc>";
+
+        string okSync = XmlIncludeProcessor.Process(depth2FallbackXml, optsDepth2);
+        string okAsync = await XmlIncludeProcessor.ProcessAsync(depth2FallbackXml, optsDepth2);
+        Assert.Contains("<ok", okSync, StringComparison.Ordinal);
+        Assert.Equal(okSync, okAsync);
+
+        // 3 nested failing includes exceed MaxIncludeDepth = 2 (both sync and async).
+        const string depth3FallbackXml =
+            "<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\">" +
+            "<xi:include href=\"m1.xml\"><xi:fallback>" +
+            "<xi:include href=\"m2.xml\"><xi:fallback>" +
+            "<xi:include href=\"m3.xml\"><xi:fallback><ok/></xi:fallback></xi:include>" +
+            "</xi:fallback></xi:include></xi:fallback></xi:include></doc>";
+
+        XmlProcessingException syncEx = Assert.Throws<XmlProcessingException>(() =>
+            XmlIncludeProcessor.Process(depth3FallbackXml, optsDepth2));
+        Assert.Contains("nesting depth", syncEx.Message, StringComparison.OrdinalIgnoreCase);
+
+        XmlProcessingException asyncEx = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await XmlIncludeProcessor.ProcessAsync(depth3FallbackXml, optsDepth2));
+        Assert.Contains("nesting depth", asyncEx.Message, StringComparison.OrdinalIgnoreCase);
+
+        // Core iterative reader/writer MaxDepth upper clamp (1..4096).
+        Assert.Equal(4096, new Utf8XmlReaderOptions { MaxDepth = 4096 }.MaxDepth);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxDepth = 4097 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxDepth = int.MaxValue });
+
+        Assert.Equal(4096, new XmlWriterOptions { MaxDepth = 4096 }.MaxDepth);
+        Assert.Equal(64, new XmlWriterOptions { MaxDepth = 0 }.MaxDepth);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = 4097 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = int.MaxValue });
+
+        var sink = new System.Buffers.ArrayBufferWriter<byte>();
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlWriter(sink, maxDepth: 4097, maxNameLength: 64, maxAttributes: 16, maxDocumentBytes: 4096));
+        using var okWriter = new Utf8XmlWriter(sink, maxDepth: 4096, maxNameLength: 64, maxAttributes: 16, maxDocumentBytes: 4096);
+        okWriter.StartElement("r");
+        okWriter.EndElement();
+        okWriter.Complete();
+    }
+
     private sealed class ThrowingReadStream : Stream
     {
         public override bool CanRead => true;

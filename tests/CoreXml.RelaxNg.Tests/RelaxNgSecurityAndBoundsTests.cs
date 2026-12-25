@@ -143,5 +143,143 @@ public sealed class RelaxNgSecurityAndBoundsTests
             new NvdlValidationOptions { MaxSections = 2 });
         Assert.False(secRes.IsValid);
         Assert.Contains(secRes.Diagnostics, d => string.Equals(d.Code, "stx-limit-max-sections", StringComparison.Ordinal));
+
+        // NvdlValidationOptions.MaxDepth upper clamp prevents unbounded C# call-stack recursion
+        Assert.Throws<InvalidOperationException>(() =>
+            nvdl.Validate("<a xmlns=\"urn:a\"/>", new NvdlValidationOptions { MaxDepth = 2048 }));
+
+        // NVDL Schematron sub-schema honors MaxSchemaBytes cap across Schematron <include>
+        const string nvdlWithSch = """
+            <rules xmlns="http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0">
+              <namespace ns="urn:a">
+                <validate schemaType="application/schematron+xml">
+                  <schema xmlns="http://purl.oclc.org/dsdl/schematron">
+                    <include href="inc.sch"/>
+                    <pattern><rule context="*"><assert test="true()">ok</assert></rule></pattern>
+                  </schema>
+                </validate>
+              </namespace>
+            </rules>
+            """;
+        string largeInc = "<pattern xmlns=\"http://purl.oclc.org/dsdl/schematron\" id=\"p2\">" +
+                          new string(' ', 2048) +
+                          "<rule context=\"*\"><assert test=\"true()\">ok</assert></rule></pattern>";
+        var nvdlRes = new DictionaryRelaxNgResourceResolver().Add("inc.sch", Encoding.UTF8.GetBytes(largeInc));
+        Assert.ThrowsAny<Exception>(() => NvdlSchema.Compile(nvdlWithSch, new NvdlCompilationOptions
+        {
+            ResourceResolver = nvdlRes,
+            MaxSchemaBytes = 1024,
+        }));
+    }
+
+    [Fact]
+    public async Task Issue1253_StreamingRelaxNgValidation_DripIncompleteComment_RunsInLinearTime()
+    {
+        RelaxNgSchema grammar = RelaxNgSchema.CompileXml("""
+            <element name="Order" xmlns="http://relaxng.org/ns/structure/1.0">
+              <text/>
+            </element>
+            """);
+
+        const int bodyLen = 1_024 * 1024;
+        var sb = new StringBuilder(bodyLen);
+        while (sb.Length < bodyLen)
+            sb.Append("a > ' \" < / b ");
+        string commentBody = sb.ToString(0, bodyLen);
+
+        byte[] validBytes = Encoding.UTF8.GetBytes($"<Order><!--{commentBody}-->ok</Order>");
+        byte[] unclosedBytes = Encoding.UTF8.GetBytes($"<Order><!--{commentBody}");
+
+        using (var syncDrip = new DripStream(validBytes, 128))
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            RelaxNgValidationResult r = grammar.Validate(syncDrip);
+            sw.Stop();
+            Assert.True(r.IsValid);
+            Assert.True(sw.ElapsedMilliseconds < 2_000, $"RelaxNg sync drip took {sw.ElapsedMilliseconds} ms");
+        }
+
+        await using (var asyncDrip = new DripStream(unclosedBytes, 128))
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            RelaxNgValidationResult r = await grammar.ValidateAsync(asyncDrip);
+            sw.Stop();
+            Assert.False(r.IsValid);
+            Assert.Contains(r.Diagnostics, static d => d.ErrorCode == RelaxNgErrorCode.XmlSyntaxError);
+            Assert.True(sw.ElapsedMilliseconds < 2_000, $"RelaxNg async drip took {sw.ElapsedMilliseconds} ms");
+        }
+
+        var pipe = new System.IO.Pipelines.Pipe(new System.IO.Pipelines.PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
+        var swPipe = System.Diagnostics.Stopwatch.StartNew();
+        ValueTask<RelaxNgValidationResult> pipeTask = grammar.ValidateAsync(pipe.Reader);
+        for (int off = 0; off < validBytes.Length; off += 128)
+            await pipe.Writer.WriteAsync(validBytes.AsMemory(off, Math.Min(128, validBytes.Length - off)));
+        await pipe.Writer.CompleteAsync();
+        RelaxNgValidationResult pipeRes = await pipeTask;
+        swPipe.Stop();
+        Assert.True(pipeRes.IsValid);
+        Assert.True(swPipe.ElapsedMilliseconds < 2_000, $"RelaxNg PipeReader drip took {swPipe.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void Issue1278_DepthClamps_AndIterativeMakeChoice_PreventStackOverflow()
+    {
+        const string simpleRng = "<element name='r' xmlns='http://relaxng.org/ns/structure/1.0'><empty/></element>";
+        Assert.Throws<InvalidOperationException>(() =>
+            RelaxNgSchema.CompileXml(simpleRng, new RelaxNgCompilationOptions { MaxRecursionDepth = 1025 }));
+        Assert.Throws<InvalidOperationException>(() =>
+            RelaxNgSchema.CompileXml(simpleRng, new RelaxNgCompilationOptions { MaxIncludeDepth = 1025 }));
+
+        RelaxNgSchema compiled = RelaxNgSchema.CompileXml(simpleRng, new RelaxNgCompilationOptions { MaxRecursionDepth = 1024, MaxIncludeDepth = 1024 });
+        Assert.Throws<InvalidOperationException>(() =>
+            compiled.Validate("<r/>", new RelaxNgValidationOptions { MaxDepth = 1025 }));
+        Assert.True(compiled.Validate("<r/>", new RelaxNgValidationOptions { MaxDepth = 1024 }).IsValid);
+
+        // Build a wide 400-branch ambiguous choice whose derivative chains through MakeChoice/CollectChoiceItems.
+        var sb = new StringBuilder("<element name='r' xmlns='http://relaxng.org/ns/structure/1.0'><choice>");
+        for (int i = 0; i < 400; i++)
+        {
+            sb.Append("<group><element name='a'><empty/></element><element name='b")
+              .Append(i)
+              .Append("'><empty/></element></group>");
+        }
+        sb.Append("</choice></element>");
+
+        RelaxNgSchema wideChoice = RelaxNgSchema.CompileXml(sb.ToString(), new RelaxNgCompilationOptions { DetectAmbiguity = false });
+        var wideOpts = new RelaxNgValidationOptions { MaxActiveDerivativeStates = 8_192 };
+        RelaxNgValidationResult valid = wideChoice.Validate("<r><a/><b399/></r>", wideOpts);
+        Assert.True(valid.IsValid);
+        RelaxNgValidationResult invalid = wideChoice.Validate("<r><a/><missing/></r>", wideOpts);
+        Assert.False(invalid.IsValid);
+    }
+
+    private sealed class DripStream(byte[] data, int chunk) : Stream
+    {
+        private int _pos;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_pos >= data.Length) return 0;
+            int n = Math.Min(Math.Min(count, chunk), data.Length - _pos);
+            data.AsSpan(_pos, n).CopyTo(buffer.AsSpan(offset, n));
+            _pos += n;
+            return n;
+        }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_pos >= data.Length) return ValueTask.FromResult(0);
+            int n = Math.Min(Math.Min(buffer.Length, chunk), data.Length - _pos);
+            data.AsMemory(_pos, n).CopyTo(buffer);
+            _pos += n;
+            return ValueTask.FromResult(n);
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

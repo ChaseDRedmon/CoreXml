@@ -128,6 +128,19 @@ public sealed class XmlPropertyInfo
     internal readonly bool IsNullableValueType;
     internal readonly bool IsScalar;
     internal PropertyInfo? ClrProperty;
+    internal FieldInfo? ClrField;
+    private object? _typedSlot;
+    private static readonly object s_noTypedSlot = new();
+
+    internal TypedScalarSlot? GetOrCreateTypedScalarSlot()
+    {
+        object? cached = Volatile.Read(ref _typedSlot);
+        if (cached is TypedScalarSlot slot) return slot;
+        if (ReferenceEquals(cached, s_noTypedSlot)) return null;
+        TypedScalarSlot? created = TypedScalarSlot.TryCreate(this);
+        Volatile.Write(ref _typedSlot, (object?)created ?? s_noTypedSlot);
+        return created;
+    }
     internal XmlCollectionItemRule[]? CollectionItemRules { get; }
     internal XmlChoiceInfo? ChoiceInfo { get; }
     public IReadOnlyList<XmlChoiceBranch>? ChoiceBranches => ChoiceInfo?.BranchesReadOnly;
@@ -149,7 +162,9 @@ public sealed class XmlPropertyInfo
         bool? isCollectionNullable = null,
         XmlCollectionItemRule[]? collectionItemRules = null,
         XmlChoiceInfo? choiceInfo = null,
-        CollectionShape? asyncReadShape = null)
+        CollectionShape? asyncReadShape = null,
+        string? namespaceUri = null,
+        int? order = null)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
@@ -159,9 +174,9 @@ public sealed class XmlPropertyInfo
         Get = source.Get;
         Set = source.Set;
         Kind = source.Kind;
-        NamespaceUri = source.NamespaceUri;
+        NamespaceUri = namespaceUri ?? source.NamespaceUri;
         IsRequired = source.IsRequired;
-        Order = source.Order;
+        Order = order ?? source.Order;
         ShouldSerialize = source.ShouldSerialize;
         IsGetNullable = source.IsGetNullable;
         IsSetNullable = source.IsSetNullable;
@@ -171,6 +186,7 @@ public sealed class XmlPropertyInfo
         DefaultValue = hasDefaultValue.HasValue ? defaultValue : source.DefaultValue;
         DefaultValueTest = defaultValueTest ?? source.DefaultValueTest;
         ClrProperty = source.ClrProperty;
+        ClrField = source.ClrField;
         CollectionItemName = collectionItemName;
         CollectionItemNamespace = collectionItemNamespace;
         IsCollectionNullable = isCollectionNullable ?? source.IsCollectionNullable;
@@ -181,6 +197,31 @@ public sealed class XmlPropertyInfo
         AsyncEnumeratorFactory = asyncEnumeratorFactory ?? source.AsyncEnumeratorFactory;
         AsyncReadShape = asyncReadShape ?? source.AsyncReadShape;
     }
+
+    /// <summary>Returns an immutable copy with an updated XML namespace URI while preserving all member metadata.</summary>
+    public XmlPropertyInfo WithNamespace(string namespaceUri)
+    {
+        ArgumentNullException.ThrowIfNull(namespaceUri);
+        if (string.Equals(namespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
+            throw new ArgumentException("Namespace declarations are not object members.", nameof(namespaceUri));
+        if (Kind == XmlMemberKind.Attribute && string.Equals(Name, "nil", StringComparison.Ordinal) &&
+            string.Equals(namespaceUri, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal))
+            throw new ArgumentException("The xsi:nil attribute is reserved for null values.", nameof(namespaceUri));
+        if (Kind == XmlMemberKind.Attribute &&
+            (((string.Equals(Name, "id", StringComparison.Ordinal) || string.Equals(Name, "ref", StringComparison.Ordinal)) &&
+              string.Equals(namespaceUri, XmlReferenceHandler.ReferenceNamespace, StringComparison.Ordinal)) ||
+             ((string.Equals(Name, "Id", StringComparison.Ordinal) || string.Equals(Name, "Ref", StringComparison.Ordinal)) &&
+              string.Equals(namespaceUri, XmlReferenceHandler.DataContractReferenceNamespace, StringComparison.Ordinal))))
+            throw new ArgumentException("Reference id and ref attributes are reserved for reference preservation.", nameof(namespaceUri));
+        if (string.Equals(NamespaceUri, namespaceUri, StringComparison.Ordinal))
+            return this;
+        return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter, namespaceUri: namespaceUri);
+    }
+
+    internal XmlPropertyInfo WithOrder(int order) =>
+        order == Order
+            ? this
+            : new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter, order: order);
 
     /// <summary>Returns an immutable copy configured with an explicit default value used by <see cref="XmlIgnoreCondition.WhenWritingDefault"/> and <see cref="XmlSerializerOptions.ApplyDefaultValuesOnRead"/>.</summary>
     public XmlPropertyInfo WithDefaultValue(object? defaultValue)
@@ -616,6 +657,10 @@ public partial class XmlTypeInfo
         RequiredConstructorParameters = source.RequiredConstructorParameters;
         ConstructorParameterIndices = source.ConstructorParameterIndices;
         RequiredConstructorParameterIndices = source.RequiredConstructorParameterIndices;
+        ClrParameterizedCtor = source.ClrParameterizedCtor;
+        ClrInitializerProperties = source.ClrInitializerProperties;
+        UnwrappedCreateObject = source.UnwrappedCreateObject;
+        UnwrappedCreateObjectWithArgs = source.UnwrappedCreateObjectWithArgs;
         Properties = source.Properties;
         PropertyArray = source.PropertyArray;
         Lookup = source.Lookup;
@@ -674,6 +719,7 @@ public partial class XmlTypeInfo
         Type = definition.Type;
         RootName = definition.RootName;
         CreateObject = definition.CreateObject;
+        UnwrappedCreateObject = definition.UnwrappedCreateObject;
         Properties = definition.Properties;
         PropertyArray = definition.PropertyArray;
         Lookup = definition.Lookup;
@@ -720,6 +766,10 @@ public partial class XmlTypeInfo
     internal readonly int TextIndex = -1;
     internal readonly int[]? ConstructorParameterIndices;
     internal readonly int[] RequiredConstructorParameterIndices = [];
+    internal ConstructorInfo? ClrParameterizedCtor;
+    internal PropertyInfo[]? ClrInitializerProperties;
+    internal Delegate? UnwrappedCreateObject;
+    internal Delegate? UnwrappedCreateObjectWithArgs;
 
     private static TItem[] ConstructorSequence<TItem>(IEnumerable<TItem> items, string name)
     {
@@ -1040,10 +1090,11 @@ public partial class XmlTypeInfo
 
 internal sealed class Utf8MemberLookup
 {
-    internal readonly struct Entry(byte[] localNameUtf8, byte[] namespaceUtf8, int propertyIndex, uint hash)
+    internal readonly struct Entry(byte[] localNameUtf8, byte[] namespaceUtf8, string namespaceUri, int propertyIndex, uint hash)
     {
         public readonly byte[] LocalNameUtf8 = localNameUtf8;
         public readonly byte[] NamespaceUtf8 = namespaceUtf8;
+        public readonly string NamespaceUri = namespaceUri;
         public readonly int PropertyIndex = propertyIndex;
         public readonly uint Hash = hash;
     }
@@ -1089,7 +1140,7 @@ internal sealed class Utf8MemberLookup
                     byte[] bNsBytes = branch.NamespaceUri.Length == 0 ? [] : Encoding.UTF8.GetBytes(branch.NamespaceUri);
                     if (caseInsensitive && !Ascii.IsValid(bNameBytes)) allAscii = false;
                     uint bHash = ComputeHash(bNameBytes, caseInsensitive);
-                    _elements[ei++] = new Entry(bNameBytes, bNsBytes, i, bHash);
+                    _elements[ei++] = new Entry(bNameBytes, bNsBytes, branch.NamespaceUri, i, bHash);
                 }
                 continue;
             }
@@ -1097,7 +1148,7 @@ internal sealed class Utf8MemberLookup
             byte[] nsBytes = p.NamespaceUri.Length == 0 ? [] : Encoding.UTF8.GetBytes(p.NamespaceUri);
             if (caseInsensitive && !Ascii.IsValid(nameBytes)) allAscii = false;
             uint hash = ComputeHash(nameBytes, caseInsensitive);
-            var entry = new Entry(nameBytes, nsBytes, i, hash);
+            var entry = new Entry(nameBytes, nsBytes, p.NamespaceUri, i, hash);
             if (p.Kind == XmlMemberKind.Element) _elements[ei++] = entry;
             else _attributes[ai++] = entry;
         }
@@ -1177,6 +1228,94 @@ internal sealed class Utf8MemberLookup
             }
             slot = (slot + 1) & _elementMask;
         }
+    }
+
+    public bool TryGetElement(ReadOnlySpan<byte> localUtf8, string namespaceUri, out int propertyIndex, out bool needsStringFallback)
+    {
+        if (_elements.Length == 0)
+        {
+            propertyIndex = -1;
+            needsStringFallback = false;
+            return false;
+        }
+        if (_caseInsensitive && (!_allAscii || !Ascii.IsValid(localUtf8)))
+        {
+            propertyIndex = -1;
+            needsStringFallback = true;
+            return false;
+        }
+        needsStringFallback = false;
+        if (_elementBuckets is null)
+        {
+            Entry[] elems = _elements;
+            for (int i = 0; i < elems.Length; i++)
+            {
+                ref readonly Entry e = ref elems[i];
+                if (e.LocalNameUtf8.Length == localUtf8.Length &&
+                    string.Equals(e.NamespaceUri, namespaceUri, StringComparison.Ordinal) &&
+                    MatchesName(e.LocalNameUtf8, localUtf8, _caseInsensitive))
+                {
+                    propertyIndex = e.PropertyIndex;
+                    return true;
+                }
+            }
+            propertyIndex = -1;
+            return false;
+        }
+
+        uint hash = ComputeHash(localUtf8, _caseInsensitive);
+        int slot = (int)(hash & (uint)_elementMask);
+        int[] buckets = _elementBuckets;
+        while (true)
+        {
+            int stored = buckets[slot];
+            if (stored == 0)
+            {
+                propertyIndex = -1;
+                return false;
+            }
+            ref readonly Entry e = ref _elements[stored - 1];
+            if (e.Hash == hash &&
+                e.LocalNameUtf8.Length == localUtf8.Length &&
+                string.Equals(e.NamespaceUri, namespaceUri, StringComparison.Ordinal) &&
+                MatchesName(e.LocalNameUtf8, localUtf8, _caseInsensitive))
+            {
+                propertyIndex = e.PropertyIndex;
+                return true;
+            }
+            slot = (slot + 1) & _elementMask;
+        }
+    }
+
+    public bool TryGetAttribute(ReadOnlySpan<byte> localUtf8, string namespaceUri, out int propertyIndex, out bool needsStringFallback)
+    {
+        if (_attributes.Length == 0)
+        {
+            propertyIndex = -1;
+            needsStringFallback = false;
+            return false;
+        }
+        if (_caseInsensitive && (!_allAscii || !Ascii.IsValid(localUtf8)))
+        {
+            propertyIndex = -1;
+            needsStringFallback = true;
+            return false;
+        }
+        needsStringFallback = false;
+        Entry[] attrs = _attributes;
+        for (int i = 0; i < attrs.Length; i++)
+        {
+            ref readonly Entry e = ref attrs[i];
+            if (e.LocalNameUtf8.Length == localUtf8.Length &&
+                string.Equals(e.NamespaceUri, namespaceUri, StringComparison.Ordinal) &&
+                MatchesName(e.LocalNameUtf8, localUtf8, _caseInsensitive))
+            {
+                propertyIndex = e.PropertyIndex;
+                return true;
+            }
+        }
+        propertyIndex = -1;
+        return false;
     }
 
     public bool TryGetAttribute(ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8, out int propertyIndex, out bool needsStringFallback)
@@ -1280,7 +1419,10 @@ public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
     public new XmlTypeInfo<T> WithDerivedTypes(IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes) => new(this, derivedTypes);
 
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri = "")
-        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri) { }
+        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri)
+    {
+        UnwrappedCreateObject = createObject;
+    }
 
     /// <summary>Constructs immutable metadata with a trusted synchronous UTF-8 document handler.</summary>
     /// <remarks>The definition must describe a public sealed nonnested nongeneric class directly based on object,
@@ -1312,18 +1454,27 @@ public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<Utf8XmlWriter, T> serializeHandler)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
-            serializeHandler is null ? null! : (writer, value) => serializeHandler(writer, (T)value)) { }
+            serializeHandler is null ? null! : (writer, value) => serializeHandler(writer, (T)value))
+    {
+        UnwrappedCreateObject = createObject;
+    }
 
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
-            onSerializing, onSerialized, onDeserializing, onDeserialized) { }
+            onSerializing, onSerialized, onDeserializing, onDeserialized)
+    {
+        UnwrappedCreateObject = createObject;
+    }
 
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized,
         XmlUnmappedMemberHandling? unmappedMemberHandling)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
-            onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling) { }
+            onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling)
+    {
+        UnwrappedCreateObject = createObject;
+    }
 
     /// <summary>Constructs a scalar root constructor definition with typed creation.</summary>
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
@@ -1332,7 +1483,11 @@ public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
         IEnumerable<XmlPropertyInfo> constructorParameters, IEnumerable<object?> constructorParameterDefaults)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
             onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling,
-            createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults) { }
+            createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults)
+    {
+        UnwrappedCreateObject = createObject;
+        UnwrappedCreateObjectWithArgs = createObjectWithArgs;
+    }
 
     /// <summary>Constructs typed scalar root metadata with an explicit input-presence argument subset.</summary>
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
@@ -1343,7 +1498,11 @@ public sealed partial class XmlTypeInfo<T> : XmlTypeInfo
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
             onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling,
             createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults,
-            requiredConstructorParameters) { }
+            requiredConstructorParameters)
+    {
+        UnwrappedCreateObject = createObject;
+        UnwrappedCreateObjectWithArgs = createObjectWithArgs;
+    }
 
     /// <summary>Returns a strongly typed immutable copy bound to a type-level custom <see cref="XmlConverter"/>.</summary>
     public new XmlTypeInfo<T> WithConverter(XmlConverter converter) => new(base.WithConverter(converter));

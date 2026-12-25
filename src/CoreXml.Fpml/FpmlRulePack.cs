@@ -90,7 +90,7 @@ public sealed class FpmlRulePack
                 "FPML-HDR-2",
                 "Header creationTimestamp must match ISO-8601 dateTime lexical form.",
                 "//f:header/f:creationTimestamp",
-                "matches(normalize-space(string(.)), '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$')"),
+                "matches(normalize-space(string(.)), '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$') and normalize-space(string(.)) castable as xs:dateTime"),
             new(
                 "FPML-PTY-1",
                 "Every party must carry an id attribute and non-empty partyId.",
@@ -100,7 +100,7 @@ public sealed class FpmlRulePack
                 "FPML-TRD-1",
                 "Every tradeHeader must declare a valid ISO date tradeDate and at least one non-empty tradeId.",
                 "//f:trade/f:tradeHeader",
-                "matches(normalize-space(string(f:tradeDate)), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') and exists(f:partyTradeIdentifier/f:tradeId[string-length(normalize-space(string(.))) gt 0])"),
+                "matches(normalize-space(string(f:tradeDate)), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') and exists(f:partyTradeIdentifier/f:tradeId[string-length(normalize-space(string(.))) gt 0]) and normalize-space(string(f:tradeDate)) castable as xs:date"),
             new(
                 "FPML-NOT-1",
                 "Notional initialValue/amount must be a strictly positive exact decimal.",
@@ -120,7 +120,7 @@ public sealed class FpmlRulePack
                 "FPML-DT-1",
                 "Calculation period terminationDate must be on or after effectiveDate.",
                 "//f:calculationPeriodDates",
-                "string(f:terminationDate/f:unadjustedDate) ge string(f:effectiveDate/f:unadjustedDate)"),
+                "matches(normalize-space(string(f:effectiveDate/f:unadjustedDate)), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') and matches(normalize-space(string(f:terminationDate/f:unadjustedDate)), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') and normalize-space(string(f:effectiveDate/f:unadjustedDate)) castable as xs:date and normalize-space(string(f:terminationDate/f:unadjustedDate)) castable as xs:date and xs:date(normalize-space(string(f:terminationDate/f:unadjustedDate))) ge xs:date(normalize-space(string(f:effectiveDate/f:unadjustedDate)))"),
         };
 
         if (includeLeiCheck)

@@ -126,7 +126,6 @@ public static class Saml2HttpRedirectBinding
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(chunk);
             ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
 
@@ -285,7 +284,7 @@ public static class Saml2HttpRedirectBinding
             byte[] signatureBytes = DecodeStrictBase64(PercentDecode(encodedSignature!), effective.MaxPostBase64Bytes);
             ReadOnlySpan<char> signedChars = query[..signedPrefixEnd];
             byte[] signedBytes = Encoding.ASCII.GetBytes(signedChars.ToString());
-            verifiedSigner = VerifyDetachedQuerySignature(signedBytes, signatureBytes, alg, trustPolicy);
+            verifiedSigner = VerifyDetachedQuerySignature(signedBytes, signatureBytes, alg, trustPolicy, effective);
         }
 
         string? relayState = encodedRelayState is not null ? PercentDecode(encodedRelayState) : null;
@@ -368,33 +367,63 @@ public static class Saml2HttpRedirectBinding
         ReadOnlySpan<byte> signedBytes,
         ReadOnlySpan<byte> signatureBytes,
         XmlSignatureAlgorithm algorithm,
-        IXmlSignerTrustPolicy trustPolicy)
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2Limits limits)
     {
         IReadOnlyList<X509Certificate2> candidates = trustPolicy.ResolveCandidateCertificates(XmlSignerHint.Empty);
-        if (candidates.Count == 0)
+        if (candidates is null || candidates.Count == 0)
             throw Saml2Exception.Create(Saml2FailureKind.UntrustedSigner, "CXML_SAML2_NO_CANDIDATE_KEYS");
 
-        bool anyCryptoMatch = false;
+        string algUri = XmlSecurityAlgorithmUris.GetUri(algorithm);
+        bool anyTrusted = false;
+        int verificationAttempts = 0;
+
         for (int i = 0; i < candidates.Count; i++)
         {
             X509Certificate2 candidate = candidates[i];
-            if (!VerifyDetachedSignatureWithCert(signedBytes, signatureBytes, algorithm, candidate))
+            if (candidate is null)
                 continue;
-            anyCryptoMatch = true;
+
             var evalCtx = new XmlSignerEvaluationContext(
                 candidate,
-                XmlSecurityAlgorithmUris.GetUri(algorithm),
+                algUri,
                 algorithm,
                 XmlKeyConstraintPolicy.Default,
                 XmlCryptoProviderSet.Empty);
             XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
-            if (decision.IsTrusted && decision.Signer is not null)
+            if (!decision.IsTrusted || decision.Signer is null)
+                continue;
+
+            anyTrusted = true;
+            if (!IsCertificateKeyCompatibleWithAlgorithm(candidate, algorithm))
+                continue;
+
+            if (++verificationAttempts > limits.MaxCandidateVerificationAttempts)
+                throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_CANDIDATE_KEY_LIMIT");
+
+            if (VerifyDetachedSignatureWithCert(signedBytes, signatureBytes, algorithm, candidate))
                 return decision.Signer;
         }
 
         throw Saml2Exception.Create(
-            anyCryptoMatch ? Saml2FailureKind.UntrustedSigner : Saml2FailureKind.AuthenticationFailed,
-            anyCryptoMatch ? "CXML_SAML2_UNTRUSTED_SIGNER" : "CXML_SAML2_SIGNATURE_INVALID");
+            anyTrusted ? Saml2FailureKind.AuthenticationFailed : Saml2FailureKind.UntrustedSigner,
+            anyTrusted ? "CXML_SAML2_SIGNATURE_INVALID" : "CXML_SAML2_UNTRUSTED_SIGNER");
+    }
+
+    private static bool IsCertificateKeyCompatibleWithAlgorithm(X509Certificate2 certificate, XmlSignatureAlgorithm algorithm)
+    {
+        string? oid = certificate.PublicKey.Oid?.Value;
+        if (IsRsaAlgorithm(algorithm))
+        {
+            bool isPss = algorithm is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512;
+            return string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal) ||
+                   (isPss && string.Equals(oid, "1.2.840.113549.1.1.10", StringComparison.Ordinal));
+        }
+
+        if (IsEcdsaAlgorithm(algorithm))
+            return string.Equals(oid, "1.2.840.10045.2.1", StringComparison.Ordinal);
+
+        return true;
     }
 
     private static bool VerifyDetachedSignatureWithCert(
@@ -542,11 +571,47 @@ public static class Saml2HttpRedirectBinding
             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_BASE64_BYTES");
         try
         {
-            return Convert.FromBase64String(base64);
+            byte[] decoded = Convert.FromBase64String(base64);
+            if (!HasCanonicalBase64Padding(base64.AsSpan()))
+                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_BASE64");
+            return decoded;
         }
         catch (FormatException ex)
         {
             throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_BASE64", ex);
         }
+    }
+
+    internal static bool HasCanonicalBase64Padding(ReadOnlySpan<char> base64)
+    {
+        int nonWsLen = 0;
+        char last1 = '\0';
+        char last2 = '\0';
+        char last3 = '\0';
+        for (int i = 0; i < base64.Length; i++)
+        {
+            char c = base64[i];
+            if (!char.IsWhiteSpace(c))
+            {
+                nonWsLen++;
+                last3 = last2;
+                last2 = last1;
+                last1 = c;
+            }
+        }
+
+        if (nonWsLen == 0)
+            return true;
+        if (nonWsLen < 4 || (nonWsLen & 3) != 0)
+            return false;
+        if (last1 != '=')
+            return true;
+        if (last2 == '=')
+            return last3 is 'A' or 'Q' or 'g' or 'w';
+
+        return last2 is 'A' or 'E' or 'I' or 'M'
+            or 'Q' or 'U' or 'Y' or 'c'
+            or 'g' or 'k' or 'o' or 's'
+            or 'w' or '0' or '4' or '8';
     }
 }

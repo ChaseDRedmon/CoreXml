@@ -10,6 +10,7 @@ using Xunit;
 
 namespace CoreXml.Compression.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class DirectoryTests
 {
     private static readonly Lazy<ZstdXmlDictionary> s_trained = new(Train);

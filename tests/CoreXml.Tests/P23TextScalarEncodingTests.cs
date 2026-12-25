@@ -203,11 +203,11 @@ public sealed class P23TextScalarEncodingTests
         Assert.NotNull(transcoded);
         Assert.Equal("<?xml version=\"1.0\" encoding=\"UTF-8\"?><r>é</r>", Encoding.UTF8.GetString(transcoded!));
 
-        // BOM-less UTF-32 LE transcodes when allowUtf32=true, throws NotSupportedException when allowUtf32=false.
-        byte[] utf32LeNoBom = new UTF32Encoding(bigEndian: false, byteOrderMark: false).GetBytes("<r>ok</r>");
+        // BOM-less UTF-32 LE with explicit declaration transcodes when allowUtf32=true, throws NotSupportedException when allowUtf32=false.
+        byte[] utf32LeNoBom = new UTF32Encoding(bigEndian: false, byteOrderMark: false).GetBytes("<?xml version=\"1.0\" encoding=\"utf-32le\"?><r>ok</r>");
         byte[]? utf32Transcoded = XmlEncoding.TranscodeXmlBufferToUtf8(utf32LeNoBom, allowUtf32: true);
         Assert.NotNull(utf32Transcoded);
-        Assert.Equal("<r>ok</r>", Encoding.UTF8.GetString(utf32Transcoded!));
+        Assert.Equal("<?xml version=\"1.0\" encoding=\"UTF-8\"?><r>ok</r>", Encoding.UTF8.GetString(utf32Transcoded!));
         Assert.Throws<NotSupportedException>(() => XmlEncoding.TranscodeXmlBufferToUtf8(utf32LeNoBom, allowUtf32: false));
 
         // EncodeUtf8ToDetectedEncoding restores UTF-16 BOM and declared encoding, without double-BOM when input has UTF-8 BOM.

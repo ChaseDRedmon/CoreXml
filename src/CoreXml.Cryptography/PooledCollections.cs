@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 
 namespace CoreXml.Cryptography;
 
@@ -11,7 +10,7 @@ internal struct InlineBuffer16<T>
     private T _element0;
 }
 
-internal ref struct StackList<T>(Span<T> initialBuffer, bool clearOnReturn = false)
+internal ref struct StackList<T>(Span<T> initialBuffer, bool clearOnReturn = true)
 {
     private Span<T> _buffer = initialBuffer;
     private T[]? _rented = null;
@@ -78,7 +77,7 @@ internal ref struct StackList<T>(Span<T> initialBuffer, bool clearOnReturn = fal
             _rented = null;
             _buffer = default;
             _count = 0;
-            ArrayPool<T>.Shared.Return(rented, clearArray: _clearOnReturn);
+            ArrayPool<T>.Shared.Return(rented, clearArray: true);
         }
         else if (_clearOnReturn && _count > 0)
         {
@@ -97,10 +96,12 @@ internal ref struct StackList<T>(Span<T> initialBuffer, bool clearOnReturn = fal
         T[] grown = ArrayPool<T>.Shared.Rent(nextCap);
         _buffer[.._count].CopyTo(grown);
         T[]? old = _rented;
+        if (old is null && _clearOnReturn && _count > 0)
+            _buffer[.._count].Clear();
         _rented = grown;
         _buffer = grown;
         if (old is not null)
-            ArrayPool<T>.Shared.Return(old, clearArray: _clearOnReturn);
+            ArrayPool<T>.Shared.Return(old, clearArray: true);
     }
 }
 
@@ -154,7 +155,7 @@ internal struct PooledList<T> : IDisposable
         {
             _items = null;
             _count = 0;
-            ArrayPool<T>.Shared.Return(items, clearArray: RuntimeHelpers.IsReferenceOrContainsReferences<T>());
+            ArrayPool<T>.Shared.Return(items, clearArray: true);
         }
     }
 
@@ -166,7 +167,7 @@ internal struct PooledList<T> : IDisposable
         if (old is not null)
         {
             old.AsSpan(0, _count).CopyTo(grown);
-            ArrayPool<T>.Shared.Return(old, clearArray: RuntimeHelpers.IsReferenceOrContainsReferences<T>());
+            ArrayPool<T>.Shared.Return(old, clearArray: true);
         }
         _items = grown;
         return grown;
@@ -257,9 +258,7 @@ internal struct PooledUtf8IdSet : IDisposable
         if (bytes is not null)
         {
             _bytes = null;
-            if (_bytesUsed > 0)
-                CryptographicOperations.ZeroMemory(bytes.AsSpan(0, _bytesUsed));
-            ArrayPool<byte>.Shared.Return(bytes);
+            ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
             _bytesUsed = 0;
         }
 
@@ -267,14 +266,14 @@ internal struct PooledUtf8IdSet : IDisposable
         if (entries is not null)
         {
             _entries = null;
-            ArrayPool<Entry>.Shared.Return(entries, clearArray: false);
+            ArrayPool<Entry>.Shared.Return(entries, clearArray: true);
         }
 
         int[]? buckets = _buckets;
         if (buckets is not null)
         {
             _buckets = null;
-            ArrayPool<int>.Shared.Return(buckets, clearArray: false);
+            ArrayPool<int>.Shared.Return(buckets, clearArray: true);
         }
 
         _count = 0;
@@ -309,7 +308,7 @@ internal struct PooledUtf8IdSet : IDisposable
         // Actually ArrayPool returns power-of-2 arrays (64, 128, 256, ...) or >= cap. Let's compute exact power of 2 <= next.Length?
         // Wait: if we compute mask using `pow2 - 1`, we must store `_bucketLength = pow2`!
         if (old is not null)
-            ArrayPool<int>.Shared.Return(old, clearArray: false);
+            ArrayPool<int>.Shared.Return(old, clearArray: true);
 
         int mask = pow2 - 1;
         Entry[] entries = _entries!;
@@ -337,11 +336,8 @@ internal struct PooledUtf8IdSet : IDisposable
         if (current is not null)
         {
             if (_bytesUsed > 0)
-            {
                 current.AsSpan(0, _bytesUsed).CopyTo(grown);
-                CryptographicOperations.ZeroMemory(current.AsSpan(0, _bytesUsed));
-            }
-            ArrayPool<byte>.Shared.Return(current);
+            ArrayPool<byte>.Shared.Return(current, clearArray: true);
         }
         _bytes = grown;
     }
@@ -357,7 +353,7 @@ internal struct PooledUtf8IdSet : IDisposable
         if (current is not null)
         {
             current.AsSpan(0, _count).CopyTo(grown);
-            ArrayPool<Entry>.Shared.Return(current, clearArray: false);
+            ArrayPool<Entry>.Shared.Return(current, clearArray: true);
         }
         _entries = grown;
     }
@@ -401,7 +397,7 @@ internal struct PooledExtraBitStack : IDisposable
             if (words is not null)
             {
                 words.AsSpan(0, frameIndex * _frameStride).CopyTo(grown);
-                ArrayPool<ulong>.Shared.Return(words, clearArray: false);
+                ArrayPool<ulong>.Shared.Return(words, clearArray: true);
             }
             _words = words = grown;
         }
@@ -432,7 +428,7 @@ internal struct PooledExtraBitStack : IDisposable
             _words = null;
             _wordCountPerSection = 0;
             _frameStride = 0;
-            ArrayPool<ulong>.Shared.Return(words, clearArray: false);
+            ArrayPool<ulong>.Shared.Return(words, clearArray: true);
         }
     }
 }

@@ -80,7 +80,7 @@ byte[] samlAssertionUtf8 = WsTrustSerializer.ExtractIssuedSaml2AssertionUtf8(rst
 
 ## Performance & Optimization
 
-Replay-cache key hashing (`stackalloc` / pooled `ComputeHashedKey`), WS-Security/XUA header scanning (`Utf8XmlStartTag`, `FragmentMode`), zero-copy attachment prefix/buffer handling (`XmlPrefixedReadStream`, `XmlPooledBufferWriter`), and namespace preservation (`AddInheritedNamespace`) run on single-pass primitives. In verified `--stages-only` comparisons (`2020cc54` vs. baseline `65414b54`, Ryzen 9 5900X, SDK `11.0.101`):
+Replay-cache key hashing (`StackBufferN<T>` / pooled `ComputeHashedKey`), WS-Security/XUA header scanning (`Utf8XmlStartTag`, `FragmentMode`), zero-copy attachment prefix/buffer handling (`XmlPrefixedReadStream`, `XmlPooledBufferWriter`), and namespace preservation (`AddInheritedNamespace`) run on single-pass primitives. In `0.2.0`, `XuaSamlValidationOptions`, `WsSecuritySoapValidationOptions`, and `SoapAttachmentValidationOptions` add `StripVerifiedSecurityHeader` (default `true`), `OverflowTrackingStream` adds async `WriteAsync` enforcement, timestamp parsing delegates to `XmlScalar.TryParseXsdDateTime` (with BSP 1.1 checks), and the assembly is strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks. In verified `--stages-only` comparisons (`2020cc54` vs. baseline `65414b54`, Ryzen 9 5900X, SDK `11.0.101`):
 
 - `xua-saml-envelope`: `stx-xua-single-verify` `-38.5%` time / `-35.9%` alloc; `stx-xua-dual-verify` `-53.2%` time / `-35.9%` alloc
 - `wssec-688` (`soap12-iti55-signed-only` / `stx-wssec-validate`): `-33.9%` time / `-72.0%` alloc

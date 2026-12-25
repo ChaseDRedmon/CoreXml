@@ -216,8 +216,7 @@ public static class Saml2ProtocolSerializer
 
     internal static XmlDocument ParseStrictDocument(ReadOnlySpan<byte> utf8Xml, Saml2Limits limits)
     {
-        if (utf8Xml.Length >= 3 && utf8Xml[0] == 0xEF && utf8Xml[1] == 0xBB && utf8Xml[2] == 0xBF)
-            utf8Xml = utf8Xml[3..];
+        utf8Xml = Saml2XmlScanner.StripSingleUtf8Bom(utf8Xml);
         try
         {
             return XmlDocument.Parse(utf8Xml, new XmlDocumentOptions
@@ -794,13 +793,44 @@ public static class Saml2ProtocolSerializer
 
     internal static DateTimeOffset ParseInstant(string value)
     {
-        if (!DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset result))
+        if (value is null || !TryParseStrictSaml2UtcInstant(value.AsSpan(), out DateTimeOffset result))
             throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_TIMESTAMP");
         return result;
     }
 
+    internal static bool TryParseStrictSaml2UtcInstant(ReadOnlySpan<char> value, out DateTimeOffset result)
+    {
+        if (!XmlScalar.TryParseXsdDateTime(value, out DateTimeOffset parsed, requireTimezone: true, requireUtcZ: true))
+        {
+            result = default;
+            return false;
+        }
+        result = parsed;
+        return true;
+    }
+
+    internal static DateTimeOffset AddSkewClamped(DateTimeOffset value, TimeSpan skew)
+    {
+        if (skew >= TimeSpan.Zero)
+            return DateTimeOffset.MaxValue - value <= skew ? DateTimeOffset.MaxValue : value + skew;
+        if (skew == TimeSpan.MinValue)
+            return DateTimeOffset.MinValue;
+        TimeSpan absSkew = -skew;
+        return value - DateTimeOffset.MinValue <= absSkew ? DateTimeOffset.MinValue : value + skew;
+    }
+
+    internal static DateTimeOffset SubtractSkewClamped(DateTimeOffset value, TimeSpan skew)
+    {
+        if (skew >= TimeSpan.Zero)
+            return value - DateTimeOffset.MinValue <= skew ? DateTimeOffset.MinValue : value - skew;
+        if (skew == TimeSpan.MinValue)
+            return DateTimeOffset.MaxValue;
+        TimeSpan absSkew = -skew;
+        return DateTimeOffset.MaxValue - value <= absSkew ? DateTimeOffset.MaxValue : value - skew;
+    }
+
     internal static DateTimeOffset? ParseOptionalInstant(string? value) =>
-        string.IsNullOrEmpty(value) ? null : ParseInstant(value);
+        value is null ? null : ParseInstant(value);
 
     internal static bool? ParseOptionalBool(string? value) => value switch
     {
@@ -1054,11 +1084,16 @@ public static class Saml2ProtocolVerifier
 
         if (options.ValidateLifetime)
         {
+            DateTimeOffset notBeforeNow = Saml2ProtocolSerializer.AddSkewClamped(now, skew);
+            DateTimeOffset notAfterNow = Saml2ProtocolSerializer.SubtractSkewClamped(now, skew);
+
             if (assertion.Conditions is { } cond)
             {
-                if (cond.NotBefore.HasValue && now + skew < cond.NotBefore.Value)
+                if (cond.NotBefore.HasValue && cond.NotOnOrAfter.HasValue && cond.NotBefore.Value >= cond.NotOnOrAfter.Value)
+                    throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_INVALID_VALIDITY_WINDOW");
+                if (cond.NotBefore.HasValue && notBeforeNow < cond.NotBefore.Value)
                     throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_ASSERTION_NOT_YET_VALID");
-                if (cond.NotOnOrAfter.HasValue && now - skew >= cond.NotOnOrAfter.Value)
+                if (cond.NotOnOrAfter.HasValue && notAfterNow >= cond.NotOnOrAfter.Value)
                     throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_ASSERTION_EXPIRED");
             }
 
@@ -1068,10 +1103,24 @@ public static class Saml2ProtocolVerifier
                 {
                     if (sc.ConfirmationData is { } scd)
                     {
-                        if (scd.NotBefore.HasValue && now + skew < scd.NotBefore.Value)
+                        if (scd.NotBefore.HasValue && scd.NotOnOrAfter.HasValue && scd.NotBefore.Value >= scd.NotOnOrAfter.Value)
+                            throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_INVALID_VALIDITY_WINDOW");
+                        if (scd.NotBefore.HasValue && notBeforeNow < scd.NotBefore.Value)
                             throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_CONFIRMATION_NOT_YET_VALID");
-                        if (scd.NotOnOrAfter.HasValue && now - skew >= scd.NotOnOrAfter.Value)
+                        if (scd.NotOnOrAfter.HasValue && notAfterNow >= scd.NotOnOrAfter.Value)
                             throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_CONFIRMATION_EXPIRED");
+                    }
+                }
+            }
+
+            if (assertion.AuthnStatements is { } authnStatements)
+            {
+                for (int i = 0; i < authnStatements.Count; i++)
+                {
+                    if (authnStatements[i].SessionNotOnOrAfter is { } sessionExp &&
+                        now >= Saml2ProtocolSerializer.AddSkewClamped(sessionExp, skew))
+                    {
+                        throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_SESSION_EXPIRED");
                     }
                 }
             }

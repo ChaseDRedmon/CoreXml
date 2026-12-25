@@ -129,6 +129,7 @@ internal static class XdmTemporalHelpers
 
         int pos = 8;
         decimal frac = 0m;
+        ReadOnlySpan<char> fracDigits = default;
         if (pos < span.Length && span[pos] == '.')
         {
             pos++;
@@ -137,13 +138,15 @@ internal static class XdmTemporalHelpers
                 pos++;
             if (pos == fracStart)
                 return false;
-            if (!decimal.TryParse(span.Slice(fracStart - 1, pos - fracStart + 1), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out frac))
+            fracDigits = span.Slice(fracStart, pos - fracStart);
+            int parseFracLen = Math.Min(fracDigits.Length, 27);
+            if (!decimal.TryParse(span.Slice(fracStart - 1, parseFracLen + 1), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out frac))
                 return false;
         }
 
         if (hour == 24)
         {
-            if (minute != 0 || wholeSec != 0 || frac != 0m)
+            if (minute != 0 || wholeSec != 0 || frac != 0m || fracDigits.ContainsAnyExcept('0'))
                 return false;
             is24Hour = true;
             hour = 0;
@@ -255,7 +258,86 @@ internal static class XdmTemporalHelpers
     }
 
     internal static bool IsValidTimezone(TimeSpan tz) =>
-        tz >= TimeSpan.FromHours(-14) && tz <= TimeSpan.FromHours(14) && tz.Seconds == 0 && tz.Milliseconds == 0;
+        tz.Ticks >= -14 * TimeSpan.TicksPerHour &&
+        tz.Ticks <= 14 * TimeSpan.TicksPerHour &&
+        tz.Ticks % TimeSpan.TicksPerMinute == 0;
+
+    internal static void SplitDayRemainder(decimal rem, out int hour, out int minute, out decimal second, out int extraDay)
+    {
+        extraDay = 0;
+        hour = (int)decimal.Truncate(rem / 3600m);
+        rem -= hour * 3600m;
+        if (rem < 0m)
+        {
+            hour--;
+            rem += 3600m;
+            if (rem >= 3600m) { hour++; rem = 0m; }
+        }
+        else if (rem >= 3600m)
+        {
+            hour++;
+            rem -= 3600m;
+            if (rem >= 3600m) { hour++; rem = 0m; }
+        }
+
+        minute = (int)decimal.Truncate(rem / 60m);
+        second = rem - minute * 60m;
+        if (second < 0m)
+        {
+            minute--;
+            second += 60m;
+            if (second >= 60m) { minute++; second = 0m; }
+        }
+        else if (second >= 60m)
+        {
+            minute++;
+            second -= 60m;
+            if (second >= 60m) { minute++; second = 0m; }
+        }
+
+        if (minute < 0)
+        {
+            hour--;
+            minute += 60;
+        }
+        else if (minute >= 60)
+        {
+            hour++;
+            minute -= 60;
+        }
+
+        if (hour >= 24)
+        {
+            extraDay = 1;
+            hour = 0;
+            minute = 0;
+            second = 0m;
+        }
+    }
+
+    internal static void SplitDurationComponents(decimal totalSeconds, out bool negative, out decimal days, out int hours, out int minutes, out decimal seconds)
+    {
+        negative = totalSeconds < 0m;
+        decimal absSecs = Math.Abs(totalSeconds);
+        days = decimal.Truncate(absSecs / 86400m);
+        decimal rem = absSecs - days * 86400m;
+        if (rem < 0m)
+        {
+            days -= 1m;
+            rem += 86400m;
+            if (rem >= 86400m) { days += 1m; rem = 0m; }
+        }
+        else if (rem >= 86400m)
+        {
+            days += 1m;
+            rem -= 86400m;
+            if (rem >= 86400m) { days += 1m; rem = 0m; }
+        }
+
+        SplitDayRemainder(rem, out hours, out minutes, out seconds, out int extraDay);
+        if (extraDay != 0)
+            days += extraDay;
+    }
 }
 
 /// <summary>Represents a W3C XDM <c>xs:duration</c>, <c>xs:yearMonthDuration</c>, or <c>xs:dayTimeDuration</c> value.</summary>
@@ -299,16 +381,45 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
     public int Months => (int)(_totalMonths % 12);
 
     /// <summary>Gets the signed days component.</summary>
-    public long Days => (long)decimal.Truncate(_totalSeconds / 86400m);
+    public long Days
+    {
+        get
+        {
+            XdmTemporalHelpers.SplitDurationComponents(_totalSeconds, out bool neg, out decimal d, out _, out _, out _);
+            long mag = (long)d;
+            return neg ? -mag : mag;
+        }
+    }
 
     /// <summary>Gets the signed hours component within the day (-23..23).</summary>
-    public int Hours => (int)decimal.Truncate((_totalSeconds % 86400m) / 3600m);
+    public int Hours
+    {
+        get
+        {
+            XdmTemporalHelpers.SplitDurationComponents(_totalSeconds, out bool neg, out _, out int h, out _, out _);
+            return neg ? -h : h;
+        }
+    }
 
     /// <summary>Gets the signed minutes component within the hour (-59..59).</summary>
-    public int Minutes => (int)decimal.Truncate((_totalSeconds % 3600m) / 60m);
+    public int Minutes
+    {
+        get
+        {
+            XdmTemporalHelpers.SplitDurationComponents(_totalSeconds, out bool neg, out _, out _, out int m, out _);
+            return neg ? -m : m;
+        }
+    }
 
     /// <summary>Gets the signed seconds component within the minute (-59.999...59.999...).</summary>
-    public decimal Seconds => _totalSeconds % 60m;
+    public decimal Seconds
+    {
+        get
+        {
+            XdmTemporalHelpers.SplitDurationComponents(_totalSeconds, out bool neg, out _, out _, out _, out decimal s);
+            return neg ? -s : s;
+        }
+    }
 
     /// <summary>Creates an <c>xs:yearMonthDuration</c> from total months.</summary>
     public static XdmDuration FromMonths(long totalMonths) => new(totalMonths, 0m, XdmAtomicType.YearMonthDuration);
@@ -324,7 +435,7 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!TryParse(text, out XdmDuration result))
-            throw new FormatException($"Invalid XDM duration literal '{text}'.");
+            throw new FormatException("Invalid XDM duration literal.");
         return result;
     }
 
@@ -373,9 +484,12 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
                 int numStart = pos;
                 while (pos < s.Length && (uint)(s[pos] - '0') <= 9)
                     pos++;
+                int intEnd = pos;
                 bool hasDot = false;
                 if (pos < s.Length && s[pos] == '.')
                 {
+                    if (intEnd == numStart)
+                        return false;
                     hasDot = true;
                     pos++;
                     int fracStart = pos;
@@ -385,7 +499,7 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
                         return false;
                 }
 
-                if (pos == numStart || pos >= s.Length)
+                if (intEnd == numStart || pos >= s.Length)
                     return false;
 
                 ReadOnlySpan<char> numSpan = s.Slice(numStart, pos - numStart);
@@ -489,21 +603,14 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
             sb.Append('-');
         sb.Append('P');
 
-        long absMonths = Math.Abs(_totalMonths);
-        long y = absMonths / 12;
-        long m = absMonths % 12;
+        ulong absMonths = _totalMonths < 0 ? 0UL - (ulong)_totalMonths : (ulong)_totalMonths;
+        ulong y = absMonths / 12;
+        ulong m = absMonths % 12;
         if (y != 0) sb.Append(CultureInfo.InvariantCulture, $"{y}Y");
         if (m != 0) sb.Append(CultureInfo.InvariantCulture, $"{m}M");
 
-        decimal absSecs = Math.Abs(_totalSeconds);
-        long d = (long)decimal.Truncate(absSecs / 86400m);
-        decimal rem = absSecs - d * 86400m;
-        if (d != 0) sb.Append(CultureInfo.InvariantCulture, $"{d}D");
-
-        int h = (int)decimal.Truncate(rem / 3600m);
-        rem -= h * 3600m;
-        int min = (int)decimal.Truncate(rem / 60m);
-        decimal sec = rem - min * 60m;
+        XdmTemporalHelpers.SplitDurationComponents(_totalSeconds, out _, out decimal d, out int h, out int min, out decimal sec);
+        if (d != 0m) sb.Append(CultureInfo.InvariantCulture, $"{d:0}D");
 
         if (h != 0 || min != 0 || sec != 0m)
         {
@@ -623,7 +730,7 @@ public readonly struct XdmDate : IEquatable<XdmDate>, IComparable<XdmDate>
     /// <summary>Initializes a new <see cref="XdmDate"/>.</summary>
     public XdmDate(int year, int month, int day, TimeSpan? timezoneOffset = null)
     {
-        if (year == 0 || month is < 1 or > 12 || day < 1 || day > XdmTemporalHelpers.DaysInMonth(year, month))
+        if (year is 0 or < -9999 or > 9999 || month is < 1 or > 12 || day < 1 || day > XdmTemporalHelpers.DaysInMonth(year, month))
             throw new ArgumentOutOfRangeException(nameof(day), "Invalid XDM date components.");
         if (timezoneOffset is { } tz && !XdmTemporalHelpers.IsValidTimezone(tz))
             throw new ArgumentOutOfRangeException(nameof(timezoneOffset), "Timezone offset must be between -14:00 and +14:00.");
@@ -638,7 +745,7 @@ public readonly struct XdmDate : IEquatable<XdmDate>, IComparable<XdmDate>
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!TryParse(text, out XdmDate result))
-            throw new FormatException($"Invalid XDM date literal '{text}'.");
+            throw new FormatException("Invalid XDM date literal.");
         return result;
     }
 
@@ -665,8 +772,13 @@ public readonly struct XdmDate : IEquatable<XdmDate>, IComparable<XdmDate>
             (y, m, d) = XdmTemporalHelpers.AddMonthsClamped(y, m, d, duration.TotalMonths);
         if (duration.TotalSeconds != 0m)
         {
-            long wholeDays = checked((long)decimal.Floor(duration.TotalSeconds / 86400m));
-            long newEpochDays = checked(XdmTemporalHelpers.DaysSinceEpoch(y, m, d) + wholeDays);
+            long q = checked((long)decimal.Truncate(duration.TotalSeconds / 86400m));
+            decimal r = duration.TotalSeconds - q * 86400m;
+            if (r < 0m)
+                q = checked(q - 1);
+            else if (r >= 86400m)
+                q = checked(q + 1);
+            long newEpochDays = checked(XdmTemporalHelpers.DaysSinceEpoch(y, m, d) + q);
             if (newEpochDays < XdmTemporalHelpers.MinEpochDays || newEpochDays > XdmTemporalHelpers.MaxEpochDays)
                 throw new OverflowException("XDM date year out of supported range (-9999..9999).");
             XdmTemporalHelpers.FromDaysSinceEpoch(newEpochDays, out y, out m, out d);
@@ -729,7 +841,7 @@ public readonly struct XdmDate : IEquatable<XdmDate>, IComparable<XdmDate>
     {
         var sb = new StringBuilder(20);
         if (Year < 0)
-            sb.Append(CultureInfo.InvariantCulture, $"-{-Year:D4}-{Month:D2}-{Day:D2}");
+            sb.Append(CultureInfo.InvariantCulture, $"-{-(long)Year:D4}-{Month:D2}-{Day:D2}");
         else
             sb.Append(CultureInfo.InvariantCulture, $"{Year:D4}-{Month:D2}-{Day:D2}");
         XdmTemporalHelpers.AppendTimezone(sb, TimezoneOffset);
@@ -798,7 +910,7 @@ public readonly struct XdmTime : IEquatable<XdmTime>, IComparable<XdmTime>
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!TryParse(text, out XdmTime result))
-            throw new FormatException($"Invalid XDM time literal '{text}'.");
+            throw new FormatException("Invalid XDM time literal.");
         return result;
     }
 
@@ -818,14 +930,17 @@ public readonly struct XdmTime : IEquatable<XdmTime>, IComparable<XdmTime>
     /// <summary>Adds an <c>xs:dayTimeDuration</c> wrapping modulo 24 hours.</summary>
     public XdmTime Add(XdmDuration duration)
     {
-        decimal total = Hour * 3600m + Minute * 60m + Second + duration.TotalSeconds;
-        total %= 86400m;
-        if (total < 0m)
-            total += 86400m;
-        int h = (int)decimal.Truncate(total / 3600m);
-        total -= h * 3600m;
-        int m = (int)decimal.Truncate(total / 60m);
-        decimal s = total - m * 60m;
+        decimal totalSecs = Hour * 3600m + Minute * 60m + Second + duration.TotalSeconds;
+        long dayDelta = checked((long)decimal.Truncate(totalSecs / 86400m));
+        decimal rem = totalSecs - dayDelta * 86400m;
+        if (rem < 0m)
+        {
+            dayDelta = checked(dayDelta - 1);
+            rem += 86400m;
+        }
+        if (rem >= 86400m)
+            rem = 0m;
+        XdmTemporalHelpers.SplitDayRemainder(rem, out int h, out int m, out decimal s, out _);
         return new XdmTime(h, m, s, TimezoneOffset);
     }
 
@@ -949,7 +1064,7 @@ public readonly struct XdmDateTime : IEquatable<XdmDateTime>, IComparable<XdmDat
     /// <summary>Initializes a new <see cref="XdmDateTime"/>.</summary>
     public XdmDateTime(int year, int month, int day, int hour, int minute, decimal second, TimeSpan? timezoneOffset = null)
     {
-        if (year == 0 || month is < 1 or > 12 || day < 1 || day > XdmTemporalHelpers.DaysInMonth(year, month))
+        if (year is 0 or < -9999 or > 9999 || month is < 1 or > 12 || day < 1 || day > XdmTemporalHelpers.DaysInMonth(year, month))
             throw new ArgumentOutOfRangeException(nameof(day), "Invalid XDM dateTime date components.");
         if (hour is < 0 or > 23 || minute is < 0 or > 59 || second is < 0m or >= 60m)
             throw new ArgumentOutOfRangeException(nameof(hour), "Invalid XDM dateTime time components.");
@@ -973,7 +1088,7 @@ public readonly struct XdmDateTime : IEquatable<XdmDateTime>, IComparable<XdmDat
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!TryParse(text, out XdmDateTime result))
-            throw new FormatException($"Invalid XDM dateTime literal '{text}'.");
+            throw new FormatException("Invalid XDM dateTime literal.");
         return result;
     }
 
@@ -995,6 +1110,8 @@ public readonly struct XdmDateTime : IEquatable<XdmDateTime>, IComparable<XdmDat
         if (is24Hour)
         {
             long nextDay = XdmTemporalHelpers.DaysSinceEpoch(year, month, day) + 1;
+            if (nextDay > XdmTemporalHelpers.MaxEpochDays)
+                return false;
             XdmTemporalHelpers.FromDaysSinceEpoch(nextDay, out year, out month, out day);
         }
 
@@ -1012,18 +1129,27 @@ public readonly struct XdmDateTime : IEquatable<XdmDateTime>, IComparable<XdmDat
             (y, m, d) = XdmTemporalHelpers.AddMonthsClamped(y, m, d, duration.TotalMonths);
 
         decimal totalSecs = Hour * 3600m + Minute * 60m + Second + duration.TotalSeconds;
-        long dayDelta = checked((long)decimal.Floor(totalSecs / 86400m));
+        long dayDelta = checked((long)decimal.Truncate(totalSecs / 86400m));
         decimal remSecs = totalSecs - dayDelta * 86400m;
+        if (remSecs < 0m)
+        {
+            dayDelta = checked(dayDelta - 1);
+            remSecs += 86400m;
+        }
+        if (remSecs >= 86400m)
+        {
+            dayDelta = checked(dayDelta + 1);
+            remSecs = 0m;
+        }
+        XdmTemporalHelpers.SplitDayRemainder(remSecs, out int h, out int min, out decimal sec, out int extraDay);
+        if (extraDay != 0)
+            dayDelta = checked(dayDelta + extraDay);
 
         long epochDays = checked(XdmTemporalHelpers.DaysSinceEpoch(y, m, d) + dayDelta);
         if (epochDays < XdmTemporalHelpers.MinEpochDays || epochDays > XdmTemporalHelpers.MaxEpochDays)
             throw new OverflowException("XDM dateTime year out of supported range (-9999..9999).");
         XdmTemporalHelpers.FromDaysSinceEpoch(epochDays, out y, out m, out d);
 
-        int h = (int)decimal.Truncate(remSecs / 3600m);
-        remSecs -= h * 3600m;
-        int min = (int)decimal.Truncate(remSecs / 60m);
-        decimal sec = remSecs - min * 60m;
         return new XdmDateTime(y, m, d, h, min, sec, TimezoneOffset);
     }
 
@@ -1081,7 +1207,7 @@ public readonly struct XdmDateTime : IEquatable<XdmDateTime>, IComparable<XdmDat
     {
         var sb = new StringBuilder(32);
         if (Year < 0)
-            sb.Append(CultureInfo.InvariantCulture, $"-{-Year:D4}-{Month:D2}-{Day:D2}T{Hour:D2}:{Minute:D2}:{XdmTemporalHelpers.FormatSeconds(Second)}");
+            sb.Append(CultureInfo.InvariantCulture, $"-{-(long)Year:D4}-{Month:D2}-{Day:D2}T{Hour:D2}:{Minute:D2}:{XdmTemporalHelpers.FormatSeconds(Second)}");
         else
             sb.Append(CultureInfo.InvariantCulture, $"{Year:D4}-{Month:D2}-{Day:D2}T{Hour:D2}:{Minute:D2}:{XdmTemporalHelpers.FormatSeconds(Second)}");
         XdmTemporalHelpers.AppendTimezone(sb, TimezoneOffset);

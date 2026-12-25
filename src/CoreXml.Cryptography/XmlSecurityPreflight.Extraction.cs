@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -87,6 +88,7 @@ internal ref struct PreflightExtractionState
     public int EncDataStart;
     public int EncDataEnd;
     public int EncDataDepth;
+    public int ResolvedEncDataDepth;
     public int EncDataKeyInfoDepth;
     public int EncKeyDepth;
     public int EncKeyCount;
@@ -181,6 +183,7 @@ internal ref struct PreflightExtractionState
         EncDataStart = -1;
         EncDataEnd = -1;
         EncDataDepth = -1;
+        ResolvedEncDataDepth = -1;
         EncDataKeyInfoDepth = -1;
         EncKeyDepth = -1;
         EncKeyMethodDepth = -1;
@@ -364,6 +367,7 @@ public static partial class XmlSecurityPreflight
             {
                 ex.EncDataStart = elemStart;
                 ex.EncDataDepth = depth;
+                ex.ResolvedEncDataDepth = depth;
                 ex.EncryptionMode = ParseEncryptionModeUtf8(hasTypeAttr, typeSpan, profile);
                 if (ex.EncryptionMode == XmlEncryptionMode.Content && depth == 1)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_ENC_TYPE_MISMATCH");
@@ -388,6 +392,7 @@ public static partial class XmlSecurityPreflight
 
             ex.EncDataStart = elemStart;
             ex.EncDataDepth = depth;
+            ex.ResolvedEncDataDepth = depth;
             ex.EncryptionMode = ParseEncryptionModeUtf8(hasTypeAttr, typeSpan, profile);
             if (ex.EncryptionMode != XmlEncryptionMode.Content)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_ENC_TYPE_MISMATCH");
@@ -1238,7 +1243,7 @@ public static partial class XmlSecurityPreflight
             case PreflightMode.EncryptionDecrypt:
                 if (ex.DeferredStructureFailureCode is not null)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, ex.DeferredStructureFailureCode);
-                if (ex.EncDataStart < 0 || ex.EncDataEnd <= ex.EncDataStart)
+                if (ex.EncDataStart < 0 || ex.EncDataEnd <= ex.EncDataStart || ex.ResolvedEncDataDepth <= 0)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "CXML_SEC_TARGET_NOT_FOUND");
                 if (!ex.HasContentAlg || !ex.HasKeyMgmtAlg || ex.EncKeyCount != 1 ||
                     ex.ContentCipherBytes is null || ex.WrappedKeyBytes is null)
@@ -1372,7 +1377,8 @@ public static partial class XmlSecurityPreflight
         if (count == 0)
             return [];
 
-        Span<int> picked = count <= 64 ? stackalloc int[64] : new int[count];
+        StackBuffer64<int> pickedStorage = default;
+        Span<int> picked = count <= 64 ? pickedStorage.AsSpan() : new int[count];
         int pickedCount = 0;
 
         for (int i = count - 1; i >= 0; i--)
@@ -1416,7 +1422,8 @@ public static partial class XmlSecurityPreflight
         if (nsDeclCountBeforeElem <= 0)
             return null;
 
-        Span<int> picked = nsDeclCountBeforeElem <= 64 ? stackalloc int[64] : new int[nsDeclCountBeforeElem];
+        StackBuffer64<int> pickedStorage = default;
+        Span<int> picked = nsDeclCountBeforeElem <= 64 ? pickedStorage.AsSpan() : new int[nsDeclCountBeforeElem];
         int pickedCount = 0;
         int maxNameLen = 1024;
 
@@ -1463,7 +1470,8 @@ public static partial class XmlSecurityPreflight
             return null;
 
         using var buffer = new XmlPooledBufferWriter((int)Math.Min((long)pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
-        Span<byte> stackNameBuf = stackalloc byte[128];
+        StackBuffer128<byte> stackNameBufStorage = default;
+        Span<byte> stackNameBuf = stackNameBufStorage.AsSpan();
         using (var xmlWriter = new Utf8XmlWriter(buffer, new XmlWriterOptions
         {
             MaxDepth = 1,
@@ -1495,10 +1503,7 @@ public static partial class XmlSecurityPreflight
                     finally
                     {
                         if (rentedName is not null)
-                        {
-                            CryptographicOperations.ZeroMemory(rentedName.AsSpan(0, nameByteLen));
-                            ArrayPool<byte>.Shared.Return(rentedName);
-                        }
+                            ArrayPool<byte>.Shared.Return(rentedName, clearArray: true);
                     }
                 }
             }

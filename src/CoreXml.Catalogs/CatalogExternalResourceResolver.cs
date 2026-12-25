@@ -47,14 +47,14 @@ public sealed class CatalogExternalResourceResolver : IXmlExternalResourceResolv
             ? request.SystemId
             : XmlCatalogIdentifier.ResolveBaseUri(request.BaseUri, request.SystemId);
 
-        CatalogResolutionStatus status = _resolver.ResolveExternalBytes(request.PublicId, systemId, out ReadOnlyMemory<byte> bytes, out string? resolvedUri);
+        CatalogResolutionStatus status = _resolver.ResolveExternalBytesLogical(request.PublicId, systemId, out ReadOnlyMemory<byte> bytes, out string? resolvedUri);
         if (status == CatalogResolutionStatus.Resolved && resolvedUri is not null)
             return XmlExternalResource.FromBytes(bytes, resolvedUri);
         if (status == CatalogResolutionStatus.MappedNotFound)
             return null;
 
         if (!string.Equals(systemId, request.SystemId, StringComparison.Ordinal) &&
-            _resolver.ResolveExternalBytes(request.PublicId, request.SystemId, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved &&
+            _resolver.ResolveExternalBytesLogical(request.PublicId, request.SystemId, out bytes, out resolvedUri) == CatalogResolutionStatus.Resolved &&
             resolvedUri is not null)
         {
             return XmlExternalResource.FromBytes(bytes, resolvedUri);

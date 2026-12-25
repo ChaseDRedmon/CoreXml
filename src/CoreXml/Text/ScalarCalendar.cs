@@ -18,13 +18,49 @@ internal static class ScalarCalendar
 
     internal static TimeOnly ParseTimeOnly(string text)
     {
-        var value = text.AsSpan().Trim(" \t\r\n");
-        if (value.StartsWith("24:", StringComparison.Ordinal))
+        ArgumentNullException.ThrowIfNull(text);
+        ReadOnlySpan<char> value = text.AsSpan().Trim(" \t\r\n");
+        if (value.Length < 8 || value[2] != ':' || value[5] != ':')
+            ThrowBadTimeOnly();
+        int hour = Digits(value, 0, 2);
+        if (hour == 24)
         {
-            if (!IsEndOfDay(value)) ThrowBadFormat(text);
+            if (!IsEndOfDay(value))
+                ThrowBadTimeOnly();
             return TimeOnly.MinValue;
         }
-        return TimeOnly.ParseExact(value, value.Length > 8 ? "HH:mm:ss.FFFFFFF" : "HH:mm:ss", CultureInfo.InvariantCulture);
+        int minute = Digits(value, 3, 2);
+        int second = Digits(value, 6, 2);
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59)
+            ThrowBadTimeOnly();
+        if (value.Length == 8)
+            return new TimeOnly(hour, minute, second);
+        if (value.Length == 9 || value[8] != '.')
+            ThrowBadTimeOnly();
+        ReadOnlySpan<char> digits = value[9..];
+        int fraction = 0;
+        int firstDiscarded = 0;
+        bool trailingNonzero = false;
+        for (int i = 0; i < digits.Length; i++)
+        {
+            int digit = digits[i] - '0';
+            if ((uint)digit > 9)
+                ThrowBadTimeOnly();
+            if (i < 7) fraction = fraction * 10 + digit;
+            else if (i == 7) firstDiscarded = digit;
+            else trailingNonzero |= digit != 0;
+        }
+        for (int i = digits.Length; i < 7; i++)
+            fraction *= 10;
+        if (firstDiscarded > 5 || (firstDiscarded == 5 && (trailingNonzero || (fraction & 1) != 0)))
+            fraction++;
+        long ticks = hour * TimeSpan.TicksPerHour +
+                     minute * TimeSpan.TicksPerMinute +
+                     second * TimeSpan.TicksPerSecond +
+                     fraction;
+        if (ticks >= TimeSpan.TicksPerDay)
+            ticks -= TimeSpan.TicksPerDay;
+        return new TimeOnly(ticks);
     }
 
     // Check every digit before rounding to ticks. A tiny nonzero fraction
@@ -33,11 +69,79 @@ internal static class ScalarCalendar
         value.StartsWith("24:00:00", StringComparison.Ordinal) &&
         (value.Length == 8 || (value.Length > 9 && value[8] == '.' && !value[9..].ContainsAnyExcept('0')));
 
+    internal static bool TryParseTimeOnlyUtf8(ReadOnlySpan<byte> value, out TimeOnly result)
+    {
+        if (value.Length < 8 || value[2] != (byte)':' || value[5] != (byte)':')
+        {
+            result = default;
+            return false;
+        }
+        int hour = DigitsUtf8(value, 0, 2);
+        if (hour == 24)
+        {
+            if (value.StartsWith("24:00:00"u8) &&
+                (value.Length == 8 || (value.Length > 9 && value[8] == (byte)'.' && !value[9..].ContainsAnyExcept((byte)'0'))))
+            {
+                result = TimeOnly.MinValue;
+                return true;
+            }
+            result = default;
+            return false;
+        }
+        int minute = DigitsUtf8(value, 3, 2);
+        int second = DigitsUtf8(value, 6, 2);
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59)
+        {
+            result = default;
+            return false;
+        }
+        if (value.Length == 8)
+        {
+            result = new TimeOnly(hour, minute, second);
+            return true;
+        }
+        if (value.Length == 9 || value[8] != (byte)'.')
+        {
+            result = default;
+            return false;
+        }
+        ReadOnlySpan<byte> digits = value[9..];
+        int fraction = 0;
+        int firstDiscarded = 0;
+        bool trailingNonzero = false;
+        for (int i = 0; i < digits.Length; i++)
+        {
+            int digit = digits[i] - (byte)'0';
+            if ((uint)digit > 9)
+            {
+                result = default;
+                return false;
+            }
+            if (i < 7) fraction = fraction * 10 + digit;
+            else if (i == 7) firstDiscarded = digit;
+            else trailingNonzero |= digit != 0;
+        }
+        for (int i = digits.Length; i < 7; i++)
+            fraction *= 10;
+        if (firstDiscarded > 5 || (firstDiscarded == 5 && (trailingNonzero || (fraction & 1) != 0)))
+            fraction++;
+        long ticks = hour * TimeSpan.TicksPerHour +
+                     minute * TimeSpan.TicksPerMinute +
+                     second * TimeSpan.TicksPerSecond +
+                     fraction;
+        if (ticks >= TimeSpan.TicksPerDay)
+            ticks -= TimeSpan.TicksPerDay;
+        result = new TimeOnly(ticks);
+        return true;
+    }
+
     internal static DateTime ParseDateTime(string s)
     {
         DateTime value = Parse(s, out int zone, out TimeSpan offset);
         if (zone == 0) return value;
         if (zone == 1) return DateTime.SpecifyKind(value, DateTimeKind.Utc);
+        if (offset < TimeSpan.FromHours(-14) || offset > TimeSpan.FromHours(14))
+            ThrowBadFormat();
 
         long utcTicks = value.Ticks - offset.Ticks;
         if (utcTicks >= DateTime.MinValue.Ticks && utcTicks <= DateTime.MaxValue.Ticks)
@@ -46,6 +150,20 @@ internal static class ScalarCalendar
         // At the endpoints, apply the local offset before clamping, as for ordinary numeric zones.
         long localTicks = utcTicks + TimeZoneInfo.Local.GetUtcOffset(value).Ticks;
         return new DateTime(Math.Clamp(localTicks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks), DateTimeKind.Local);
+    }
+
+    internal static DateTime ParseDataContractUtcDateTime(string s)
+    {
+        DateTime value = Parse(s, out int zone, out TimeSpan offset);
+        if (zone is 0 or 1)
+            return DateTime.SpecifyKind(value, DateTimeKind.Utc);
+        if (offset < TimeSpan.FromHours(-14) || offset > TimeSpan.FromHours(14))
+            ThrowBadFormat();
+
+        long utcTicks = value.Ticks - offset.Ticks;
+        if (utcTicks < DateTime.MinValue.Ticks || utcTicks > DateTime.MaxValue.Ticks)
+            throw new XmlProcessingException("The DataContract DateTime value is outside the representable UTC range.");
+        return new DateTime(utcTicks, DateTimeKind.Utc);
     }
 
     internal static DateTimeOffset ParseDateTimeOffset(string s)
@@ -67,12 +185,13 @@ internal static class ScalarCalendar
             text = text[..^1];
         }
         else if (text.Length >= 6 && (text[^6] == '+' || text[^6] == '-')
-            && text[^3] == ':' && Digits(text, text.Length - 5, 2) is >= 0
-            && Digits(text, text.Length - 2, 2) is >= 0)
+            && text[^3] == ':' && Digits(text, text.Length - 5, 2) is >= 0 and int zh
+            && Digits(text, text.Length - 2, 2) is >= 0 and int zm)
         {
+            if (zm > 59)
+                ThrowBadFormat();
             int sign = text[^6] == '-' ? -1 : 1;
-            // Do not impose XML-schema offset limits: the established constructors normalize fields.
-            offset = new TimeSpan(sign * Digits(text, text.Length - 5, 2), sign * Digits(text, text.Length - 2, 2), 0);
+            offset = new TimeSpan(sign * zh, sign * zm, 0);
             zone = 2;
             text = text[..^6];
         }
@@ -132,7 +251,7 @@ internal static class ScalarCalendar
 
         if (!valid || year < 1 || year > 9999 || month < 1 || month > 12
             || day < 1 || day > DateTime.DaysInMonth(year, month))
-            ThrowBadFormat(s);
+            ThrowBadFormat();
 
         int hour = 0, minute = 0, second = 0, fraction = 0;
         if (timeStart >= 0)
@@ -141,7 +260,7 @@ internal static class ScalarCalendar
             hour = Digits(time, 0, 2);
             if (hour == 24)
             {
-                if (!IsEndOfDay(time)) ThrowBadFormat(s);
+                if (!IsEndOfDay(time)) ThrowBadFormat();
                 if (timeOnly) return DateTime.SpecifyKind(DateTime.Now.Date, DateTimeKind.Unspecified);
                 return new DateTime(year, month, day).AddDays(1);
             }
@@ -149,17 +268,17 @@ internal static class ScalarCalendar
             second = Digits(time, 6, 2);
             if (time.Length < 8 || time[2] != ':' || time[5] != ':'
                 || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59)
-                ThrowBadFormat(s);
+                ThrowBadFormat();
             if (time.Length > 8)
             {
-                if (time[8] != '.' || time.Length == 9) ThrowBadFormat(s);
+                if (time[8] != '.' || time.Length == 9) ThrowBadFormat();
                 ReadOnlySpan<char> digits = time[9..];
                 int firstDiscarded = 0;
                 bool trailingNonzero = false;
                 for (int i = 0; i < digits.Length; i++)
                 {
                     int digit = digits[i] - '0';
-                    if ((uint)digit > 9) ThrowBadFormat(s);
+                    if ((uint)digit > 9) ThrowBadFormat();
                     if (i < 7) fraction = fraction * 10 + digit;
                     else if (i == 7) firstDiscarded = digit;
                     else trailingNonzero |= digit != 0;
@@ -412,6 +531,11 @@ internal static class ScalarCalendar
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowBadFormat(string text) =>
-        throw new FormatException($"The string '{text}' is not a valid AllXsd value.");
+    private static void ThrowBadFormat() =>
+        throw new FormatException("The XML value is not a valid AllXsd value.");
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowBadTimeOnly() =>
+        throw new FormatException("The XML value is not a valid TimeOnly.");
 }

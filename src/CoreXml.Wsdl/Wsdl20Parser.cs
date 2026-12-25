@@ -1,8 +1,9 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Unicode;
 using CoreXml.Catalogs;
 using CoreXml.Schema;
-using System.Text;
 
 namespace CoreXml.Wsdl;
 
@@ -55,12 +56,13 @@ internal static class Wsdl20Parser
         byte[] rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(wsdlXml.Length));
         try
         {
-            int written = Encoding.UTF8.GetBytes(wsdlXml.AsSpan(), rented);
+            if (Utf8.FromUtf16(wsdlXml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new WsdlException("Malformed WSDL 2.0 XML document: Invalid UTF-16 surrogate in XML input.", WsdlFailureKind.SyntaxError, documentUri);
             return Parse(rented.AsSpan(0, written), opts, documentUri);
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

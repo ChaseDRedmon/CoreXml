@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -151,7 +152,8 @@ internal static class ZipPathValidator
     {
         int maxBytes = checked(value.Length * 3);
         byte[]? rented = maxBytes > 512 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
-        Span<byte> stackBuf = stackalloc byte[512];
+        StackBuffer512<byte> stackBufStorage = default;
+        Span<byte> stackBuf = stackBufStorage.AsSpan();
         Span<byte> buffer = rented is not null ? rented.AsSpan(0, maxBytes) : stackBuf[..maxBytes];
         try
         {

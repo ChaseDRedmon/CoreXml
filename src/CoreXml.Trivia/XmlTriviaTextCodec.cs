@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Trivia;
 
@@ -9,7 +10,7 @@ internal static class XmlTriviaTextCodec
     private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private static readonly SearchValues<char> s_attrEscapeChars = SearchValues.Create('&', '<', '>', '"', '\'', '\r', '\n', '\t');
-    private static readonly SearchValues<char> s_textEscapeChars = SearchValues.Create('&', '<', '>');
+    private static readonly SearchValues<char> s_textEscapeChars = SearchValues.Create('&', '<', '>', '\r');
     private static readonly SearchValues<byte> s_attrDecodeTriggerBytes = SearchValues.Create([(byte)'&', (byte)'\t', (byte)'\r', (byte)'\n']);
     private static readonly SearchValues<byte> s_attrDecodeTriggerBytes11 = SearchValues.Create([(byte)'&', (byte)'\t', (byte)'\r', (byte)'\n', 0xC2, 0xE2]);
     private static readonly SearchValues<byte> s_textDecodeTriggerBytes11 = SearchValues.Create([(byte)'&', (byte)'\r', 0xC2, 0xE2]);
@@ -68,8 +69,9 @@ internal static class XmlTriviaTextCodec
     private static string DecodeWithUnescape(ReadOnlySpan<byte> rawUtf8, XmlTokenType tokenType, XmlVersion xmlVersion)
     {
         byte[]? rented = null;
+        StackBuffer512<byte> destinationStorage = default;
         Span<byte> destination = rawUtf8.Length <= 512
-            ? stackalloc byte[512]
+            ? destinationStorage.AsSpan()
             : (rented = ArrayPool<byte>.Shared.Rent(rawUtf8.Length));
         try
         {
@@ -84,7 +86,7 @@ internal static class XmlTriviaTextCodec
         {
             if (rented is not null)
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -194,6 +196,9 @@ internal static class XmlTriviaTextCodec
                 case '>':
                     written += arena.WriteBytes("&gt;"u8);
                     break;
+                case '\r':
+                    written += arena.WriteBytes("&#xD;"u8);
+                    break;
                 default:
                     if (xmlVersion == XmlVersion.Xml11 && MustEscapeXml11Char(c))
                     {
@@ -216,13 +221,15 @@ internal static class XmlTriviaTextCodec
 
     private static int WriteHexCharReference(ref PatchArena arena, char c)
     {
-        Span<byte> buf = stackalloc byte[8]; // Max: "&#xFFFF;" = 8 bytes
+        StackBuffer8<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan(); // Max: "&#xFFFF;" = 8 bytes
         buf[0] = (byte)'&';
         buf[1] = (byte)'#';
         buf[2] = (byte)'x';
         int pos = 3;
         int val = c;
-        Span<byte> digits = stackalloc byte[4];
+        StackBuffer4<byte> digitsStorage = default;
+        Span<byte> digits = digitsStorage.AsSpan();
         int digitCount = 0;
         do
         {

@@ -9,6 +9,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Mtom;
 using System.Threading;
 using System.Threading.Tasks;
@@ -202,7 +203,8 @@ namespace CoreXml.CoreWCF
 
         private static string CreateCsprngBoundary()
         {
-            Span<byte> random = stackalloc byte[24];
+            StackBuffer32<byte> randomStorage = default;
+            Span<byte> random = randomStorage.AsSpan(24);
             RandomNumberGenerator.Fill(random);
             return string.Concat("stx-mtom-", Convert.ToHexStringLower(random));
         }
@@ -300,7 +302,7 @@ namespace CoreXml.CoreWCF
             int initialCapacity = stream.CanSeek
                 ? (int)Math.Min(Math.Max(stream.Length - stream.Position, 0), maxBytes)
                 : 4096;
-            var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes);
+            var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes);
             bool ownershipTransferred = false;
             try
             {
@@ -347,7 +349,7 @@ namespace CoreXml.CoreWCF
 
             using var buffer = new XmlPooledBufferWriter(
                 Math.Min(Math.Max(maxMessageSize, 256), 16 * 1024),
-                zeroBuffersOnDispose: false,
+                zeroBuffersOnDispose: true,
                 maxBytes: maxMessageSize);
             using var bufferStream = new OverflowTrackingStream(buffer.AsWriteStream(leaveOpen: true));
             try
@@ -390,7 +392,7 @@ namespace CoreXml.CoreWCF
                     // and all queued binary attachments asynchronously.
                     using var rootWriter = new XmlPooledBufferWriter(
                         Math.Min(Math.Max(_limits.MaxRootXmlBytes, 256), 16 * 1024),
-                        zeroBuffersOnDispose: false,
+                        zeroBuffersOnDispose: true,
                         maxBytes: _limits.MaxRootXmlBytes);
                     using (Stream rootBuffer = rootWriter.AsWriteStream(leaveOpen: true))
                     using (XmlDictionaryWriter innerWriter = XmlDictionaryWriter.CreateTextWriter(rootBuffer, _writeEncoding, ownsStream: false))
@@ -491,6 +493,23 @@ namespace CoreXml.CoreWCF
             public override void WriteByte(byte value)
             {
                 try { inner.WriteByte(value); }
+                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
+            }
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                ValueTask vt;
+                try { vt = inner.WriteAsync(buffer, cancellationToken); }
+                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
+                return vt.IsCompletedSuccessfully ? vt : AwaitOverflowAsync(vt);
+            }
+            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            {
+                ValidateBufferArguments(buffer, offset, count);
+                return WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+            }
+            private async ValueTask AwaitOverflowAsync(ValueTask vt)
+            {
+                try { await vt.ConfigureAwait(false); }
                 catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
             }
             protected override void Dispose(bool disposing)

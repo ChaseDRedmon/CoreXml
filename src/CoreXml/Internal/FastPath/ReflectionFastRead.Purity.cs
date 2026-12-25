@@ -11,16 +11,29 @@ internal static partial class ReflectionFastRead
     // Runtime Purity Verification (Single-Execution Invariant)
     // -------------------------------------------------------------------------
 
-    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
-    private static bool IsDirectConstructorDelegate(Func<object> del, ConstructorInfo expectedCtor)
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via BuildPlan.")]
+    private static bool IsStatelessCompilerLambdaTarget(object? target)
     {
-        // ReflectionXmlTypeInfoResolver owns its own internal Activator/NewExpression factory.
+        if (target is null) return true;
+        Type t = target.GetType();
+        return t.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) &&
+               t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length == 0;
+    }
+
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
+    private static bool IsDirectConstructorDelegate(Delegate del, ConstructorInfo expectedCtor)
+    {
+        // ReflectionXmlTypeInfoResolver and DataContractXmlTypeInfoResolver own internal ConstructorInvoker factories.
         Type? decl = del.Method.DeclaringType;
-        if (decl is not null && decl.Assembly == typeof(ReflectionFastRead).Assembly)
+        if (decl is not null && decl.Assembly == typeof(ReflectionFastRead).Assembly &&
+            decl != typeof(XmlTypeInfo<>) && decl.DeclaringType?.IsGenericType != true)
+        {
             return true;
+        }
         // For generated contexts (e.g. MetadataContext), verify the delegate IL is strictly `static () => new T()`
-        // so a hand-written XmlSerializerContext custom factory with side effects can never be bypassed or double-run.
-        if (del.Target is not null) return false;
+        // (including Roslyn's cached stateless display-class singleton target `<>c.<>9`) so a hand-written
+        // XmlSerializerContext custom factory with side effects can never be bypassed or double-run.
+        if (!IsStatelessCompilerLambdaTarget(del.Target)) return false;
         byte[]? il = del.Method.GetMethodBody()?.GetILAsByteArray();
         if (il is null || il.Length < 6) return false;
         int i = 0;
@@ -40,68 +53,356 @@ internal static partial class ReflectionFastRead
     }
 
     [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
-    private static PropertyInfo? ResolvePureAutoSetter(Type ownerType, XmlPropertyInfo p)
+    private static bool IsPureAutoPropertySetterOnOwner(Type ownerType, MethodInfo setter)
     {
-        if (p.ClrProperty is { SetMethod: { } sm } direct)
+        if (!setter.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
+            return false;
+        if (!setter.IsVirtual || setter.IsFinal || (ownerType.IsSealed && setter.DeclaringType == ownerType))
+            return true;
+
+        // Guard against a derived class overriding a virtual auto-property with a custom setter.
+        MethodInfo baseDef = setter.GetBaseDefinition();
+        for (Type? cur = ownerType; cur is not null && cur != typeof(object); cur = cur.BaseType)
         {
-            return sm.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false) ? direct : null;
+            foreach (MethodInfo m in cur.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            {
+                if (m.GetBaseDefinition() == baseDef)
+                    return m.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false);
+            }
         }
-        // For source-generated MetadataContext (no ClrProperty), extract the exact target setter MethodInfo
-        // directly from the static delegate's IL (`static (o, v) => ((T)o).Prop = (P)v!`) so hand-written
-        // XmlSerializerContext custom lambdas and [XmlIgnore]/shadowed properties can never be bypassed.
-        if (p.Set is null || p.Set.Target is not null) return null;
-        MethodInfo? calledSetter = TryExtractDirectAutoSetter(p.Set.Method, ownerType, p.PropertyType);
-        if (calledSetter is null || !calledSetter.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
-            return null;
-        foreach (PropertyInfo candidate in ownerType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        return false;
+    }
+
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
+    private static bool TryResolvePureMemberTarget(
+        Type ownerType,
+        XmlPropertyInfo p,
+        out PropertyInfo? autoProp,
+        out FieldInfo? clrField)
+    {
+        autoProp = null;
+        clrField = null;
+
+        if (p.ClrField is { IsStatic: false, IsLiteral: false, IsInitOnly: false } directField &&
+            directField.DeclaringType is { IsValueType: false } fieldDecl &&
+            fieldDecl.IsAssignableFrom(ownerType))
         {
-            if (candidate.SetMethod == calledSetter)
-                return candidate;
+            clrField = directField;
+            return true;
+        }
+
+        if (p.ClrProperty is { SetMethod: { } sm } directProp)
+        {
+            if (!IsPureAutoPropertySetterOnOwner(ownerType, sm))
+                return false;
+            autoProp = directProp;
+            return true;
+        }
+
+        // For source-generated MetadataContext (no ClrProperty/ClrField), extract the exact target setter MethodInfo
+        // or FieldInfo directly from the static delegate's IL (`static (o, v) => ((T)o).Member = (P)v!`).
+        if (p.Set is null || !IsStatelessCompilerLambdaTarget(p.Set.Target))
+            return false;
+
+        if (TryExtractDirectSetterOrField(p.Set.Method, ownerType, p.PropertyType, out MethodInfo? calledSetter, out FieldInfo? extractedField))
+        {
+            if (extractedField is not null)
+            {
+                clrField = extractedField;
+                return true;
+            }
+            if (calledSetter is not null && IsPureAutoPropertySetterOnOwner(ownerType, calledSetter))
+            {
+                PropertyInfo? found = FindPropertyBySetter(ownerType, calledSetter);
+                if (found is not null)
+                {
+                    autoProp = found;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
+    private static PropertyInfo? FindPropertyBySetter(Type ownerType, MethodInfo setter)
+    {
+        for (Type? cur = ownerType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            foreach (PropertyInfo candidate in cur.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (candidate.SetMethod == setter)
+                    return candidate;
+            }
         }
         return null;
     }
 
     [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
-    private static MethodInfo? TryExtractDirectAutoSetter(MethodInfo delMethod, Type ownerType, Type propType)
+    private static bool TryExtractDirectSetterOrField(
+        MethodInfo delMethod,
+        Type ownerType,
+        Type memberType,
+        out MethodInfo? setter,
+        out FieldInfo? field)
     {
+        setter = null;
+        field = null;
         byte[]? il = delMethod.GetMethodBody()?.GetILAsByteArray();
-        if (il is null || il.Length < 12) return null;
+        if (il is null || il.Length < 12) return false;
         Module module = delMethod.Module;
         int i = 0;
         while (i < il.Length && il[i] == 0x00) i++; // nop
-        if (i >= il.Length || il[i++] != 0x02) return null; // ldarg.0
-        if (i + 5 > il.Length || il[i++] != 0x74) return null; // castclass T
+
+        // Static lambdas cached on Roslyn's `<>c` display class are instance methods (shifting args by 1).
+        byte objArgOp = !delMethod.IsStatic ? (byte)0x03 : (byte)0x02;
+        byte valArgOp = !delMethod.IsStatic ? (byte)0x04 : (byte)0x03;
+
+        if (i >= il.Length || il[i++] != objArgOp) return false;
+        if (i + 5 > il.Length || il[i++] != 0x74) return false; // castclass TDeclaring
         int castToken = BitConverter.ToInt32(il, i); i += 4;
-        try { if (module.ResolveType(castToken) != ownerType) return null; }
-        catch { return null; }
-        if (i >= il.Length || il[i++] != 0x03) return null; // ldarg.1
-        // Expect unbox.any (0xA5) for value types or castclass (0x74) for reference types (omitted only if propType == typeof(object))
+        Type? receiverType;
+        try { receiverType = module.ResolveType(castToken); }
+        catch { return false; }
+        if (receiverType is null || receiverType.IsValueType || !receiverType.IsAssignableFrom(ownerType))
+            return false;
+
+        if (i >= il.Length || il[i++] != valArgOp) return false;
+        // Expect unbox.any (0xA5) for value types or castclass (0x74) for reference types (omitted only if memberType == typeof(object))
         if (i < il.Length && (il[i] == 0xA5 || il[i] == 0x74))
         {
-            if (i + 5 > il.Length) return null;
+            if (i + 5 > il.Length) return false;
             i++;
             int valToken = BitConverter.ToInt32(il, i); i += 4;
-            try { if (module.ResolveType(valToken) != propType) return null; }
-            catch { return null; }
+            try { if (module.ResolveType(valToken) != memberType) return false; }
+            catch { return false; }
         }
-        else if (propType != typeof(object))
+        else if (memberType != typeof(object))
         {
-            return null;
+            return false;
         }
-        if (i + 5 > il.Length || (il[i] != 0x6F && il[i] != 0x28)) return null; // callvirt or call
-        i++;
-        int callToken = BitConverter.ToInt32(il, i); i += 4;
-        MethodBase? target;
-        try { target = module.ResolveMethod(callToken); }
-        catch { return null; }
-        if (target is not MethodInfo setter || setter.IsStatic || setter.ReturnType != typeof(void))
-            return null;
-        ParameterInfo[] pars = setter.GetParameters();
-        if (pars.Length != 1 || pars[0].ParameterType != propType || setter.DeclaringType is null || !setter.DeclaringType.IsAssignableFrom(ownerType))
-            return null;
-        while (i < il.Length && il[i] == 0x00) i++; // nop
-        if (i + 1 != il.Length || il[i] != 0x2A) return null; // ret
-        return setter;
+
+        if (i + 5 > il.Length) return false;
+        byte storeOp = il[i++];
+        int memberToken = BitConverter.ToInt32(il, i); i += 4;
+
+        if (storeOp == 0x6F || storeOp == 0x28) // callvirt or call
+        {
+            MethodBase? target;
+            try { target = module.ResolveMethod(memberToken); }
+            catch { return false; }
+            if (target is not MethodInfo m || m.IsStatic || m.ReturnType != typeof(void))
+                return false;
+            ParameterInfo[] pars = m.GetParameters();
+            if (pars.Length != 1 || pars[0].ParameterType != memberType || m.DeclaringType is null || !m.DeclaringType.IsAssignableFrom(ownerType))
+                return false;
+            while (i < il.Length && il[i] == 0x00) i++;
+            if (i + 1 != il.Length || il[i] != 0x2A) return false;
+            setter = m;
+            return true;
+        }
+
+        if (storeOp == 0x7D) // stfld
+        {
+            FieldInfo? f;
+            try { f = module.ResolveField(memberToken); }
+            catch { return false; }
+            if (f is null || f.IsStatic || f.IsInitOnly || f.IsLiteral ||
+                f.FieldType != memberType || f.DeclaringType is null ||
+                f.DeclaringType.IsValueType || !f.DeclaringType.IsAssignableFrom(ownerType))
+            {
+                return false;
+            }
+            while (i < il.Length && il[i] == 0x00) i++;
+            if (i + 1 != il.Length || il[i] != 0x2A) return false;
+            field = f;
+            return true;
+        }
+
+        return false;
+    }
+
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
+    private static bool TryResolvePureParameterizedCreator(
+        XmlTypeInfo info,
+        [NotNullWhen(true)] out ConstructorInfo? ctor,
+        out int ctorParamCount,
+        [NotNullWhen(true)] out PropertyInfo[]? initializers)
+    {
+        ctor = null;
+        ctorParamCount = 0;
+        initializers = null;
+
+        Type ownerType = info.Type;
+        if (info.CreateObjectWithArgs is not { } creatorDel || info.ConstructorParameterIndices is not { } paramIndices)
+            return false;
+
+        if (info.ClrParameterizedCtor is { } directCtor)
+        {
+            ParameterInfo[] ctorParams = directCtor.GetParameters();
+            PropertyInfo[] directInits = info.ClrInitializerProperties ?? [];
+            if (ctorParams.Length + directInits.Length != paramIndices.Length)
+                return false;
+            for (int p = 0; p < ctorParams.Length; p++)
+            {
+                if (ctorParams[p].ParameterType.IsByRef || ctorParams[p].ParameterType != info.PropertyArray[paramIndices[p]].PropertyType)
+                    return false;
+            }
+            if (!IsPureConstructor(directCtor, new HashSet<Type>(), allowParameters: true))
+                return false;
+            for (int k = 0; k < directInits.Length; k++)
+            {
+                MethodInfo? sm = directInits[k].SetMethod;
+                if (sm is null || !IsPureAutoPropertySetterOnOwner(ownerType, sm))
+                    return false;
+            }
+            ctor = directCtor;
+            ctorParamCount = ctorParams.Length;
+            initializers = directInits;
+            return true;
+        }
+
+        // Source-generated MetadataContext: `static __args => new T((P0)__args[0]!, ...) { Init = (Pi)__args[k]! }`
+        Delegate rawCreator = info.UnwrappedCreateObjectWithArgs ?? creatorDel;
+        if (!IsStatelessCompilerLambdaTarget(rawCreator.Target))
+            return false;
+        MethodInfo delMethod = rawCreator.Method;
+        byte[]? il = delMethod.GetMethodBody()?.GetILAsByteArray();
+        if (il is null || il.Length < 6) return false;
+        Module module = delMethod.Module;
+
+        byte argsArgOp = !delMethod.IsStatic ? (byte)0x03 : (byte)0x02;
+        int i = 0;
+        while (i < il.Length && il[i] == 0x00) i++;
+
+        int parsedCtorArgs = 0;
+        while (parsedCtorArgs < paramIndices.Length && i < il.Length && il[i] == argsArgOp)
+        {
+            Type expectedType = info.PropertyArray[paramIndices[parsedCtorArgs]].PropertyType;
+            if (!TryConsumeArrayElementLoad(il, ref i, module, argsArgOp, parsedCtorArgs, expectedType))
+                return false;
+            parsedCtorArgs++;
+            while (i < il.Length && il[i] == 0x00) i++;
+        }
+
+        if (i + 5 > il.Length || il[i++] != 0x73) // newobj
+            return false;
+        int ctorToken = BitConverter.ToInt32(il, i); i += 4;
+        MethodBase? resolvedCtorBase;
+        try { resolvedCtorBase = module.ResolveMethod(ctorToken); }
+        catch { return false; }
+        if (resolvedCtorBase is not ConstructorInfo resolvedCtor || resolvedCtor.DeclaringType != ownerType)
+            return false;
+        ParameterInfo[] resolvedParams = resolvedCtor.GetParameters();
+        if (resolvedParams.Length != parsedCtorArgs)
+            return false;
+        for (int p = 0; p < resolvedParams.Length; p++)
+        {
+            if (resolvedParams[p].ParameterType.IsByRef || resolvedParams[p].ParameterType != info.PropertyArray[paramIndices[p]].PropertyType)
+                return false;
+        }
+        if (!IsPureConstructor(resolvedCtor, new HashSet<Type>(), allowParameters: true))
+            return false;
+
+        int initCount = paramIndices.Length - parsedCtorArgs;
+        var parsedInits = initCount == 0 ? Array.Empty<PropertyInfo>() : new PropertyInfo[initCount];
+        for (int k = 0; k < initCount; k++)
+        {
+            while (i < il.Length && il[i] == 0x00) i++;
+            if (i >= il.Length || il[i++] != 0x25) // dup
+                return false;
+            int slotIndex = parsedCtorArgs + k;
+            Type expectedType = info.PropertyArray[paramIndices[slotIndex]].PropertyType;
+            if (!TryConsumeArrayElementLoad(il, ref i, module, argsArgOp, slotIndex, expectedType))
+                return false;
+            if (i + 5 > il.Length || (il[i] != 0x6F && il[i] != 0x28)) // callvirt or call
+                return false;
+            i++;
+            int setToken = BitConverter.ToInt32(il, i); i += 4;
+            MethodBase? setBase;
+            try { setBase = module.ResolveMethod(setToken); }
+            catch { return false; }
+            if (setBase is not MethodInfo setMethod || setMethod.IsStatic || setMethod.ReturnType != typeof(void))
+                return false;
+            ParameterInfo[] setPars = setMethod.GetParameters();
+            if (setPars.Length != 1 || setPars[0].ParameterType != expectedType ||
+                setMethod.DeclaringType is null || !setMethod.DeclaringType.IsAssignableFrom(ownerType) ||
+                !IsPureAutoPropertySetterOnOwner(ownerType, setMethod))
+            {
+                return false;
+            }
+            PropertyInfo? prop = FindPropertyBySetter(ownerType, setMethod);
+            if (prop is null) return false;
+            parsedInits[k] = prop;
+        }
+
+        while (i < il.Length && il[i] == 0x00) i++;
+        // Roslyn may store & reload a temp local around object initializer (`stloc.0; ldloc.0; ret`).
+        if (i + 2 <= il.Length && il[i] == 0x0A && il[i + 1] == 0x06)
+            i += 2;
+        while (i < il.Length && il[i] == 0x00) i++;
+        if (i + 1 != il.Length || il[i] != 0x2A) // ret
+            return false;
+
+        ctor = resolvedCtor;
+        ctorParamCount = parsedCtorArgs;
+        initializers = parsedInits;
+        return true;
+    }
+
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
+    private static bool TryConsumeArrayElementLoad(
+        byte[] il,
+        ref int i,
+        Module module,
+        byte argsArgOp,
+        int expectedIndex,
+        Type expectedType)
+    {
+        if (i >= il.Length || il[i++] != argsArgOp) return false;
+        if (!TryConsumeInt32Constant(il, ref i, out int actualIndex) || actualIndex != expectedIndex)
+            return false;
+        if (i >= il.Length || il[i++] != 0x9A) // ldelem.ref
+            return false;
+        if (i < il.Length && (il[i] == 0xA5 || il[i] == 0x74)) // unbox.any or castclass
+        {
+            if (i + 5 > il.Length) return false;
+            i++;
+            int typeToken = BitConverter.ToInt32(il, i); i += 4;
+            try { if (module.ResolveType(typeToken) != expectedType) return false; }
+            catch { return false; }
+        }
+        else if (expectedType != typeof(object))
+        {
+            return false;
+        }
+        return true;
+    }
+
+    private static bool TryConsumeInt32Constant(byte[] il, ref int i, out int value)
+    {
+        value = 0;
+        if (i >= il.Length) return false;
+        byte op = il[i++];
+        if (op is >= 0x16 and <= 0x1E) // ldc.i4.0 .. ldc.i4.8
+        {
+            value = op - 0x16;
+            return true;
+        }
+        if (op == 0x1F) // ldc.i4.s
+        {
+            if (i >= il.Length) return false;
+            value = (sbyte)il[i++];
+            return true;
+        }
+        if (op == 0x20) // ldc.i4
+        {
+            if (i + 4 > il.Length) return false;
+            value = BitConverter.ToInt32(il, i);
+            i += 4;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -110,7 +411,7 @@ internal static partial class ReflectionFastRead
     /// fallback never violates the single-execution invariant.
     /// </summary>
     [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
-    private static bool IsPureConstructor(ConstructorInfo ctor, HashSet<Type> ctorVisiting)
+    private static bool IsPureConstructor(ConstructorInfo ctor, HashSet<Type> ctorVisiting, bool allowParameters = false)
     {
         Type? ownerType = ctor.DeclaringType;
         if (ownerType is null || !ctorVisiting.Add(ownerType)) return false;
@@ -154,6 +455,17 @@ internal static partial class ReflectionFastRead
                     case 0x2A: // ret
                         break;
 
+                    case 0x03: // ldarg.1
+                    case 0x04: // ldarg.2
+                    case 0x05: // ldarg.3
+                        if (!allowParameters) return false;
+                        break;
+
+                    case 0x0E: // ldarg.s
+                        if (!allowParameters || i >= il.Length) return false;
+                        i += 1;
+                        break;
+
                     case 0x11: // ldloc.s
                     case 0x12: // ldloca.s
                     case 0x13: // stloc.s
@@ -173,6 +485,7 @@ internal static partial class ReflectionFastRead
                         i += 8;
                         break;
 
+                    case 0x7C: // ldflda
                     case 0x7D: // stfld
                     {
                         if (i + 4 > il.Length) return false;
@@ -191,9 +504,15 @@ internal static partial class ReflectionFastRead
                         FieldInfo? field = ResolveFieldSafe(module, token, typeArgs);
                         if (field is null || !field.IsInitOnly) return false;
                         Type? dt = field.DeclaringType;
-                        if (dt != typeof(string) && dt != typeof(Guid) && dt != typeof(TimeSpan) && dt != typeof(DateTime) && dt != typeof(DateTimeOffset))
-                            return false;
-                        break;
+                        if (dt is null) return false;
+                        if (dt == typeof(string) || IsPureValueOrScalarType(dt)) break;
+                        if (dt.IsGenericType &&
+                            dt.GetGenericTypeDefinition() == typeof(System.Collections.Immutable.ImmutableArray<>) &&
+                            string.Equals(field.Name, "Empty", StringComparison.Ordinal))
+                        {
+                            break;
+                        }
+                        return false;
                     }
 
                     case 0x28: // call
@@ -203,15 +522,34 @@ internal static partial class ReflectionFastRead
                         i += 4;
                         MethodBase? target = ResolveMethodSafe(module, token, typeArgs);
                         if (target is null) return false;
-                        if (target is ConstructorInfo baseCtor)
+                        if (target is ConstructorInfo baseOrStructCtor)
                         {
-                            if (baseCtor.DeclaringType == typeof(object)) break;
-                            if (baseCtor.DeclaringType == ownerType.BaseType && baseCtor.GetParameters().Length == 0 &&
-                                IsPureConstructor(baseCtor, ctorVisiting))
+                            if (baseOrStructCtor.DeclaringType == typeof(object)) break;
+                            if (baseOrStructCtor.DeclaringType is { } cdt && IsPureValueOrScalarType(cdt)) break;
+                            if (baseOrStructCtor.DeclaringType == ownerType.BaseType &&
+                                (allowParameters || baseOrStructCtor.GetParameters().Length == 0) &&
+                                IsPureConstructor(baseOrStructCtor, ctorVisiting, allowParameters))
+                            {
                                 break;
+                            }
                             return false;
                         }
                         if (target.DeclaringType == typeof(Array) && string.Equals(target.Name, nameof(Array.Empty), StringComparison.Ordinal))
+                            break;
+                        if (target.DeclaringType == typeof(System.Collections.Immutable.ImmutableArray) &&
+                            string.Equals(target.Name, nameof(System.Collections.Immutable.ImmutableArray.Create), StringComparison.Ordinal) &&
+                            target.GetParameters().Length == 0)
+                        {
+                            break;
+                        }
+                        if (target.DeclaringType == typeof(System.Runtime.InteropServices.ImmutableCollectionsMarshal) &&
+                            string.Equals(target.Name, nameof(System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray), StringComparison.Ordinal))
+                        {
+                            break;
+                        }
+                        if (target.DeclaringType is { IsGenericType: true } gdt &&
+                            (gdt.GetGenericTypeDefinition() == typeof(Memory<>) || gdt.GetGenericTypeDefinition() == typeof(ReadOnlyMemory<>)) &&
+                            string.Equals(target.Name, "get_Empty", StringComparison.Ordinal))
                             break;
                         return false;
                     }
@@ -225,8 +563,17 @@ internal static partial class ReflectionFastRead
                         if (target is not ConstructorInfo targetCtor) return false;
                         Type? dt = targetCtor.DeclaringType;
                         if (dt is null) return false;
-                        if (dt.IsGenericType && dt.GetGenericTypeDefinition() == typeof(List<>)) break;
-                        if (dt == typeof(decimal) || dt == typeof(DateTime) || dt == typeof(DateTimeOffset) || dt == typeof(TimeSpan) || dt == typeof(Guid)) break;
+                        if (dt.IsGenericType)
+                        {
+                            Type gDef = dt.GetGenericTypeDefinition();
+                            if (gDef == typeof(List<>)) break;
+                            if ((gDef == typeof(System.Collections.ObjectModel.Collection<>) || gDef == typeof(HashSet<>)) &&
+                                targetCtor.GetParameters().Length == 0)
+                            {
+                                break;
+                            }
+                        }
+                        if (IsPureValueOrScalarType(dt) || dt == typeof(Version)) break;
                         if (dt.IsClass && targetCtor.GetParameters().Length == 0 && IsPureConstructor(targetCtor, ctorVisiting))
                             break;
                         return false;
@@ -254,6 +601,27 @@ internal static partial class ReflectionFastRead
         {
             ctorVisiting.Remove(ownerType);
         }
+    }
+
+    private static bool IsPureValueOrScalarType(Type dt)
+    {
+        if (dt.IsGenericType)
+        {
+            Type gtd = dt.GetGenericTypeDefinition();
+            return gtd == typeof(Memory<>) || gtd == typeof(ReadOnlyMemory<>) || gtd == typeof(Nullable<>);
+        }
+        return dt == typeof(decimal) ||
+               dt == typeof(DateTime) ||
+               dt == typeof(DateTimeOffset) ||
+               dt == typeof(DateOnly) ||
+               dt == typeof(TimeOnly) ||
+               dt == typeof(TimeSpan) ||
+               dt == typeof(Guid) ||
+               dt == typeof(XmlHexBinary) ||
+               dt == typeof(Int128) ||
+               dt == typeof(UInt128) ||
+               dt == typeof(Half) ||
+               Platform.NumericCompat.IsExtendedNumeric(dt);
     }
 
     [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]

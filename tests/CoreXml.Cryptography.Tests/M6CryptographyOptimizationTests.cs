@@ -7,6 +7,7 @@ using Xunit;
 
 namespace CoreXml.Cryptography.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class M6CryptographyOptimizationTests
 {
     private static X509Certificate2 CreateSelfSignedRsaCert(string cn)
@@ -78,12 +79,17 @@ public sealed class M6CryptographyOptimizationTests
         Assert.True(d2.IsTrusted);
         Assert.Same(d1.Signer, d2.Signer);
 
-        // Warm ResolveCandidateCertificates & EvaluateSigner path
+        // Warm ResolveCandidateCertificates & EvaluateSigner path past Tier-1 JIT threshold
         IReadOnlyList<X509Certificate2> c1 = policy.ResolveCandidateCertificates(hint);
         IReadOnlyList<X509Certificate2> c2 = policy.ResolveCandidateCertificates(XmlSignerHint.Empty);
         Assert.Single(c1);
         Assert.Single(c2);
         Assert.Same(c2, policy.ResolveCandidateCertificates(XmlSignerHint.Empty));
+        for (int i = 0; i < 40; i++)
+        {
+            _ = policy.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048);
+            _ = policy.ResolveCandidateCertificates(XmlSignerHint.Empty);
+        }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 64; i++)
@@ -106,7 +112,7 @@ public sealed class M6CryptographyOptimizationTests
 
         byte[] doc = Encoding.UTF8.GetBytes(
             "<Envelope xmlns=\"urn:env\" xmlns:p=\"urn:prefixed\">" +
-            "<Header/><Body Id=\"b1\"><A><B><C><D><E><F><p:Leaf>hello</p:Leaf></F></E></D></C></B></A><Second>world</Second></Body>" +
+            "<Header/><Body Id=\"b1\"><A><B><C><D><p:Leaf>hello</p:Leaf></D></C></B></A><Second>world</Second></Body>" +
             "</Envelope>");
 
         XmlTargetSelector bodySelector = XmlTargetSelector.ForElement(
@@ -114,7 +120,7 @@ public sealed class M6CryptographyOptimizationTests
             [new XmlExpandedName("Envelope", "urn:env")]);
 
         // Encrypt input at default limits first; encrypted XML has depth 7 (<Envelope>/<Body>/<xenc:EncryptedData>/<ds:KeyInfo>/<xenc:EncryptedKey>/<xenc:EncryptionMethod>/<ds:DigestMethod>),
-        // while decrypted content fragment also reaches exact depth 7.
+        // and reconstructed document (<Envelope>/<Body> at baseDepth 2 + inner fragment depth 5) also reaches exact combined depth 7.
         byte[] encrypted = XmlEncryption.Encrypt(doc, bodySelector, XmlEncryptionMode.Content, recipient);
 
         var atBoundary = new XmlDecryptionOptions { Limits = new XmlSecurityLimits { MaxDepth = 7 } };
@@ -126,9 +132,9 @@ public sealed class M6CryptographyOptimizationTests
             Assert.Contains("<Second>world</Second>", decryptedFrag, StringComparison.Ordinal);
         }
 
-        // Plaintext reaching MaxDepth + 1 (depth 8) inside content fragment fails closed.
+        // Plaintext reaching combined outerDepth + innerDepth = MaxDepth + 1 (2 + 6 = 8 > 7) inside content fragment fails closed.
         byte[] deepDoc = Encoding.UTF8.GetBytes(
-            "<Envelope xmlns=\"urn:env\"><Body Id=\"b1\"><A><B><C><D><E><F><G><H>too-deep</H></G></F></E></D></C></B></A></Body></Envelope>");
+            "<Envelope xmlns=\"urn:env\"><Body Id=\"b1\"><A><B><C><D><E><F>too-deep</F></E></D></C></B></A></Body></Envelope>");
         byte[] encDeep = XmlEncryption.Encrypt(deepDoc, bodySelector, XmlEncryptionMode.Content, recipient);
         XmlSecurityException depthEx = Assert.Throws<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(encDeep, bodySelector, resolver, atBoundary));

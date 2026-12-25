@@ -523,7 +523,14 @@ internal static class RelaxNgCompiler
             switch (p)
             {
                 case RefPatternAst r when reachable.Add(r.Name):
-                    CollectReachable(_defines[r.Name], reachable, visitedNodes, depth + 1);
+                    if (!_defines.TryGetValue(r.Name, out PatternAst? defPattern))
+                    {
+                        throw new RelaxNgException(
+                            $"Reference to undefined RELAX NG define '{r.Name}'.",
+                            RelaxNgErrorCode.SchemaCompileError,
+                            _options.BaseUri);
+                    }
+                    CollectReachable(defPattern, reachable, visitedNodes, depth + 1);
                     break;
                 case ElementPatternAst e:
                     CollectReachable(e.Content, reachable, visitedNodes, depth + 1);

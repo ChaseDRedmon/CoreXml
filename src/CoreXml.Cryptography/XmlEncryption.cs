@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 
 namespace CoreXml.Cryptography;
@@ -333,9 +334,7 @@ public static partial class XmlEncryption
             byte[]? wireCipherBytes = null;
             byte[]? cekBuf = null;
             byte[]? plaintextPooled = null;
-            int plaintextLen = 0;
             byte[]? reconstructedPooled = null;
-            int reconstructedLen = 0;
             bool transferredOwnership = false;
 
             try
@@ -411,9 +410,7 @@ public static partial class XmlEncryption
                     cekBuf.AsSpan(0, expectedKeyBytes),
                     wireCipherBytes,
                     out plaintextPooled,
-                    out plaintextLen,
                     out reconstructedPooled,
-                    out reconstructedLen,
                     out transferredOwnership,
                     cancellationToken);
             }
@@ -421,10 +418,7 @@ public static partial class XmlEncryption
             {
                 extraction.ZeroOwnedSensitiveBuffers();
                 if (cekBuf is not null)
-                {
-                    CryptographicOperations.ZeroMemory(cekBuf);
-                    ArrayPool<byte>.Shared.Return(cekBuf);
-                }
+                    ArrayPool<byte>.Shared.Return(cekBuf, clearArray: true);
                 if (wrappedKeyBytes is not null)
                     CryptographicOperations.ZeroMemory(wrappedKeyBytes);
                 if (wireCipherBytes is not null)
@@ -432,15 +426,9 @@ public static partial class XmlEncryption
                 if (!transferredOwnership)
                 {
                     if (plaintextPooled is not null)
-                    {
-                        CryptographicOperations.ZeroMemory(plaintextPooled.AsSpan(0, Math.Min(plaintextLen, plaintextPooled.Length)));
-                        ArrayPool<byte>.Shared.Return(plaintextPooled);
-                    }
+                        ArrayPool<byte>.Shared.Return(plaintextPooled, clearArray: true);
                     if (reconstructedPooled is not null)
-                    {
-                        CryptographicOperations.ZeroMemory(reconstructedPooled.AsSpan(0, Math.Min(reconstructedLen, reconstructedPooled.Length)));
-                        ArrayPool<byte>.Shared.Return(reconstructedPooled);
-                    }
+                        ArrayPool<byte>.Shared.Return(reconstructedPooled, clearArray: true);
                 }
             }
         }
@@ -489,9 +477,7 @@ public static partial class XmlEncryption
         byte[]? originatorPubBytes = null;
         byte[]? cekBuf = null;
         byte[]? plaintextPooled = null;
-        int plaintextLen = 0;
         byte[]? reconstructedPooled = null;
-        int reconstructedLen = 0;
         bool transferredOwnership = false;
 
         try
@@ -545,9 +531,7 @@ public static partial class XmlEncryption
                 cekBuf.AsSpan(0, expectedKeyBytes),
                 wireCipherBytes,
                 out plaintextPooled,
-                out plaintextLen,
                 out reconstructedPooled,
-                out reconstructedLen,
                 out transferredOwnership,
                 cancellationToken);
         }
@@ -555,10 +539,7 @@ public static partial class XmlEncryption
         {
             extraction.ZeroOwnedSensitiveBuffers();
             if (cekBuf is not null)
-            {
-                CryptographicOperations.ZeroMemory(cekBuf);
-                ArrayPool<byte>.Shared.Return(cekBuf);
-            }
+                ArrayPool<byte>.Shared.Return(cekBuf, clearArray: true);
             if (wrappedKeyBytes is not null)
                 CryptographicOperations.ZeroMemory(wrappedKeyBytes);
             if (wireCipherBytes is not null)
@@ -568,15 +549,9 @@ public static partial class XmlEncryption
             if (!transferredOwnership)
             {
                 if (plaintextPooled is not null)
-                {
-                    CryptographicOperations.ZeroMemory(plaintextPooled.AsSpan(0, Math.Min(plaintextLen, plaintextPooled.Length)));
-                    ArrayPool<byte>.Shared.Return(plaintextPooled);
-                }
+                    ArrayPool<byte>.Shared.Return(plaintextPooled, clearArray: true);
                 if (reconstructedPooled is not null)
-                {
-                    CryptographicOperations.ZeroMemory(reconstructedPooled.AsSpan(0, Math.Min(reconstructedLen, reconstructedPooled.Length)));
-                    ArrayPool<byte>.Shared.Return(reconstructedPooled);
-                }
+                    ArrayPool<byte>.Shared.Return(reconstructedPooled, clearArray: true);
             }
         }
     }
@@ -623,9 +598,7 @@ public static partial class XmlEncryption
         byte[]? originatorPubBytes = null;
         byte[]? cekBuf = null;
         byte[]? plaintextPooled = null;
-        int plaintextLen = 0;
         byte[]? reconstructedPooled = null;
-        int reconstructedLen = 0;
         bool transferredOwnership = false;
 
         try
@@ -737,8 +710,9 @@ public static partial class XmlEncryption
 
             if (isCustomContent)
             {
+                bool isAuthenticatedContent = customContentProv!.IsAuthenticatedEncryption(contentAlgUri);
                 plaintextPooled = ArrayPool<byte>.Shared.Rent(Math.Max(wireCipherBytes.Length, 1));
-                plaintextLen = customContentProv!.Decrypt(wireCipherBytes, cekBuf.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextPooled);
+                int plaintextLen = customContentProv.Decrypt(wireCipherBytes, cekBuf.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextPooled);
                 return FinalizeDecryptedPlaintext(
                     utf8,
                     ref extraction,
@@ -750,8 +724,8 @@ public static partial class XmlEncryption
                     kmAlgUri,
                     plaintextPooled,
                     plaintextLen,
+                    isAuthenticatedContent,
                     out reconstructedPooled,
-                    out reconstructedLen,
                     out transferredOwnership,
                     cancellationToken);
             }
@@ -769,9 +743,7 @@ public static partial class XmlEncryption
                 cekBuf.AsSpan(0, expectedKeyBytes),
                 wireCipherBytes,
                 out plaintextPooled,
-                out plaintextLen,
                 out reconstructedPooled,
-                out reconstructedLen,
                 out transferredOwnership,
                 cancellationToken);
         }
@@ -779,10 +751,7 @@ public static partial class XmlEncryption
         {
             extraction.ZeroOwnedSensitiveBuffers();
             if (cekBuf is not null)
-            {
-                CryptographicOperations.ZeroMemory(cekBuf);
-                ArrayPool<byte>.Shared.Return(cekBuf);
-            }
+                ArrayPool<byte>.Shared.Return(cekBuf, clearArray: true);
             if (wrappedKeyBytes is not null)
                 CryptographicOperations.ZeroMemory(wrappedKeyBytes);
             if (wireCipherBytes is not null)
@@ -792,15 +761,9 @@ public static partial class XmlEncryption
             if (!transferredOwnership)
             {
                 if (plaintextPooled is not null)
-                {
-                    CryptographicOperations.ZeroMemory(plaintextPooled.AsSpan(0, Math.Min(plaintextLen, plaintextPooled.Length)));
-                    ArrayPool<byte>.Shared.Return(plaintextPooled);
-                }
+                    ArrayPool<byte>.Shared.Return(plaintextPooled, clearArray: true);
                 if (reconstructedPooled is not null)
-                {
-                    CryptographicOperations.ZeroMemory(reconstructedPooled.AsSpan(0, Math.Min(reconstructedLen, reconstructedPooled.Length)));
-                    ArrayPool<byte>.Shared.Return(reconstructedPooled);
-                }
+                    ArrayPool<byte>.Shared.Return(reconstructedPooled, clearArray: true);
             }
         }
     }
@@ -834,18 +797,15 @@ public static partial class XmlEncryption
         Span<byte> cek,
         byte[] wireCipherBytes,
         out byte[]? plaintextPooled,
-        out int plaintextLen,
         out byte[]? reconstructedPooled,
-        out int reconstructedLen,
         out bool transferredOwnership,
         CancellationToken cancellationToken)
     {
         plaintextPooled = null;
         reconstructedPooled = null;
-        reconstructedLen = 0;
         transferredOwnership = false;
 
-        plaintextLen = wireCipherBytes.Length - GcmNonceBytes - GcmTagBytes;
+        int plaintextLen = wireCipherBytes.Length - GcmNonceBytes - GcmTagBytes;
         if (plaintextLen > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
@@ -872,6 +832,8 @@ public static partial class XmlEncryption
         ValidateDecryptedXmlPostAuth(
             plaintextPooled.AsSpan(0, plaintextLen),
             extraction.EncryptionMode,
+            extraction.ResolvedEncDataDepth,
+            extraction.EncDataStart,
             extraction.ContainerNamespaces ?? [],
             limits,
             cancellationToken);
@@ -880,7 +842,7 @@ public static partial class XmlEncryption
         int prefixLen = extraction.EncDataStart;
         int suffixStart = extraction.EncDataEnd;
         int suffixLen = utf8.Length - suffixStart;
-        reconstructedLen = checked(prefixLen + plaintextLen + suffixLen);
+        int reconstructedLen = checked(prefixLen + plaintextLen + suffixLen);
         if (reconstructedLen > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
@@ -923,33 +885,48 @@ public static partial class XmlEncryption
         string kmAlgUri,
         byte[] plaintextPooled,
         int plaintextLen,
+        bool isAuthenticatedContent,
         out byte[]? reconstructedPooled,
-        out int reconstructedLen,
         out bool transferredOwnership,
         CancellationToken cancellationToken)
     {
         reconstructedPooled = null;
-        reconstructedLen = 0;
         transferredOwnership = false;
 
-        ValidateDecryptedXmlPostAuth(
-            plaintextPooled.AsSpan(0, plaintextLen),
-            extraction.EncryptionMode,
-            extraction.ContainerNamespaces ?? [],
-            limits,
-            cancellationToken);
+        if ((uint)plaintextLen > (uint)plaintextPooled.Length)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
 
-        int prefixLen = extraction.EncDataStart;
-        int suffixStart = extraction.EncDataEnd;
-        int suffixLen = utf8.Length - suffixStart;
-        reconstructedLen = checked(prefixLen + plaintextLen + suffixLen);
-        if (reconstructedLen > limits.MaxInputBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+        int reconstructedLen;
+        try
+        {
+            if (plaintextLen > limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
-        reconstructedPooled = ArrayPool<byte>.Shared.Rent(Math.Max(reconstructedLen, 1));
-        utf8[..prefixLen].CopyTo(reconstructedPooled);
-        plaintextPooled.AsSpan(0, plaintextLen).CopyTo(reconstructedPooled.AsSpan(prefixLen));
-        utf8[suffixStart..].CopyTo(reconstructedPooled.AsSpan(prefixLen + plaintextLen));
+            ValidateDecryptedXmlPostAuth(
+                plaintextPooled.AsSpan(0, plaintextLen),
+                extraction.EncryptionMode,
+                extraction.ResolvedEncDataDepth,
+                extraction.EncDataStart,
+                extraction.ContainerNamespaces ?? [],
+                limits,
+                cancellationToken);
+
+            int prefixLen = extraction.EncDataStart;
+            int suffixStart = extraction.EncDataEnd;
+            int suffixLen = utf8.Length - suffixStart;
+            reconstructedLen = checked(prefixLen + plaintextLen + suffixLen);
+            if (reconstructedLen > limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+
+            reconstructedPooled = ArrayPool<byte>.Shared.Rent(Math.Max(reconstructedLen, 1));
+            utf8[..prefixLen].CopyTo(reconstructedPooled);
+            plaintextPooled.AsSpan(0, plaintextLen).CopyTo(reconstructedPooled.AsSpan(prefixLen));
+            utf8[suffixStart..].CopyTo(reconstructedPooled.AsSpan(prefixLen + plaintextLen));
+        }
+        catch (Exception ex) when (!isAuthenticatedContent && ex is not OperationCanceledException)
+        {
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+        }
 
         XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmAlgUri);
         var result = new DecryptedXmlResult(
@@ -1120,7 +1097,8 @@ public static partial class XmlEncryption
         byte[]? originatorPub = null;
         string curveOid;
         int kekBytes = XmlSecurityAlgorithmUris.GetKeyWrapKekBytes(keyMgmtAlg);
-        Span<byte> kek = stackalloc byte[32];
+        StackBuffer32<byte> kekStorage = default;
+        Span<byte> kek = kekStorage.AsSpan();
         Span<byte> kekSlice = kek[..kekBytes];
         try
         {
@@ -1184,7 +1162,8 @@ public static partial class XmlEncryption
     {
         byte[]? sharedSecret = null;
         int kekBytes = XmlSecurityAlgorithmUris.GetKeyWrapKekBytes(keyMgmtAlg);
-        Span<byte> kek = stackalloc byte[32];
+        StackBuffer32<byte> kekStorage = default;
+        Span<byte> kek = kekStorage.AsSpan();
         Span<byte> kekSlice = kek[..kekBytes];
         XmlKeyConstraintPolicy effectiveConstraints = keyConstraints ?? XmlKeyConstraintPolicy.Default;
         string keyId;
@@ -1587,13 +1566,9 @@ public static partial class XmlEncryption
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(cek.AsSpan(0, keyBytes));
-            ArrayPool<byte>.Shared.Return(cek);
+            ArrayPool<byte>.Shared.Return(cek, clearArray: true);
             if (rentedWireCipher is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedWireCipher.AsSpan(0, wireCipherLen));
-                ArrayPool<byte>.Shared.Return(rentedWireCipher);
-            }
+                ArrayPool<byte>.Shared.Return(rentedWireCipher, clearArray: true);
             if (customCipherBytes is not null)
                 CryptographicOperations.ZeroMemory(customCipherBytes);
             if (wrappedKey is not null)
@@ -1676,8 +1651,7 @@ public static partial class XmlEncryption
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(combined.AsSpan(0, totalLen));
-                ArrayPool<byte>.Shared.Return(combined);
+                ArrayPool<byte>.Shared.Return(combined, clearArray: true);
             }
         }
         else
@@ -1692,23 +1666,47 @@ public static partial class XmlEncryption
     private static void ValidateDecryptedXmlPostAuth(
         ReadOnlySpan<byte> plaintextUtf8,
         XmlEncryptionMode mode,
+        int encDataDepth,
+        int encDataStart,
         (byte[] Prefix, byte[] Uri)[] containerNamespaces,
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
     {
+        int baseDepth = Math.Max(0, encDataDepth - 1);
+        int remainingMaxDepth = limits.MaxDepth - baseDepth;
+        if (remainingMaxDepth <= 0)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_DEPTH");
+
+        XmlSecurityLimits innerLimits = baseDepth == 0 ? limits : limits with { MaxDepth = remainingMaxDepth };
+
         if (mode == XmlEncryptionMode.Element)
         {
             if (plaintextUtf8.IsEmpty)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_DECRYPTED_XML");
 
-            _ = XmlSecurityPreflight.AnalyzeCore(
+            if ((encDataDepth > 1 || encDataStart > 0) &&
+                (plaintextUtf8.StartsWith("\xEF\xBB\xBF"u8) || StartsWithXmlDeclarationAfterWhitespace(plaintextUtf8)))
+            {
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_DECRYPTED_XML");
+            }
+
+            XmlSecurityPreflightResult innerRes = XmlSecurityPreflight.AnalyzeCore(
                 plaintextUtf8,
                 XmlTargetSelector.WholeDocument,
                 signatureProfile: null,
                 encryptionProfile: null,
-                limits,
+                innerLimits,
                 requireTargetReferenceMatch: false,
                 cancellationToken);
+
+            if (encDataDepth > 1)
+            {
+                ReadOnlySpan<byte> prolog = plaintextUtf8[..innerRes.TargetStartOffset];
+                ReadOnlySpan<byte> epilog = plaintextUtf8[(innerRes.TargetStartOffset + innerRes.TargetLength)..];
+                if (!XmlWhitespace.IsAllXmlWhitespace(prolog) || !XmlWhitespace.IsAllXmlWhitespace(epilog))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_DECRYPTED_XML");
+            }
+
             return;
         }
 
@@ -1723,10 +1721,27 @@ public static partial class XmlEncryption
             XmlTargetSelector.WholeDocument,
             signatureProfile: null,
             encryptionProfile: null,
-            limits,
+            innerLimits,
             requireTargetReferenceMatch: false,
             ref fragExtraction,
             cancellationToken);
+    }
+
+    private static bool StartsWithXmlDeclarationAfterWhitespace(ReadOnlySpan<byte> utf8)
+    {
+        int nonWs = utf8.IndexOfAnyExcept(XmlWhitespace.Utf8SearchValues);
+        if (nonWs < 0)
+            return false;
+
+        ReadOnlySpan<byte> trimmed = utf8[nonWs..];
+        if (trimmed.Length < 5 || trimmed[0] != (byte)'<' || trimmed[1] != (byte)'?')
+            return false;
+        if (!Ascii.EqualsIgnoreCase(trimmed.Slice(2, 3), "xml"u8))
+            return false;
+
+        return trimmed.Length == 5 ||
+            trimmed[5] == (byte)'?' ||
+            XmlWhitespace.Utf8SearchValues.Contains(trimmed[5]);
     }
 
     private static readonly SearchValues<byte> s_startTagNameDelims = SearchValues.Create(" \t\r\n>/"u8);

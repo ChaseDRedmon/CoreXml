@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Catalogs;
 
@@ -95,7 +96,8 @@ internal static class XmlCatalogIdentifier
 
         if (span.Length <= 256)
         {
-            Span<char> buf = stackalloc char[256];
+            StackBuffer256<char> bufStorage = default;
+            Span<char> buf = bufStorage.AsSpan();
             if (TryNormalizePublicId(span, buf, out int written))
                 return new string(buf[..written]);
         }
@@ -108,7 +110,7 @@ internal static class XmlCatalogIdentifier
         }
         finally
         {
-            ArrayPool<char>.Shared.Return(rented);
+            ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -124,11 +126,13 @@ internal static class XmlCatalogIdentifier
         ReadOnlySpan<char> body = urn[UrnPublicIdPrefix.Length..];
         int maxRaw = Math.Max(body.Length * 2, 16);
         char[]? rented = null;
-        Span<char> raw = maxRaw <= 256 ? stackalloc char[256] : (rented = ArrayPool<char>.Shared.Rent(maxRaw));
+        StackBuffer256<char> rawStorage = default;
+        Span<char> raw = maxRaw <= 256 ? rawStorage.AsSpan() : (rented = ArrayPool<char>.Shared.Rent(maxRaw));
         try
         {
             int rawLen = 0;
-            Span<byte> utf8 = stackalloc byte[16];
+            StackBuffer16<byte> utf8Storage = default;
+            Span<byte> utf8 = utf8Storage.AsSpan();
             for (int i = 0; i < body.Length; i++)
             {
                 char c = body[i];
@@ -181,7 +185,7 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -193,7 +197,8 @@ internal static class XmlCatalogIdentifier
         int cap = Math.Max(urn.Length * 2, 16);
         if (cap <= 256)
         {
-            Span<char> stackBuf = stackalloc char[256];
+            StackBuffer256<char> stackBufStorage = default;
+            Span<char> stackBuf = stackBufStorage.AsSpan();
             if (TryUnwrapUrnPublicId(urn.AsSpan(), stackBuf, out int written))
                 return new string(stackBuf[..written]);
         }
@@ -206,7 +211,7 @@ internal static class XmlCatalogIdentifier
         }
         finally
         {
-            ArrayPool<char>.Shared.Return(buf);
+            ArrayPool<char>.Shared.Return(buf, clearArray: true);
         }
     }
 
@@ -324,7 +329,8 @@ internal static class XmlCatalogIdentifier
             return uri[..(lastSlash + 1)];
 
         char[]? rented = null;
-        Span<char> buf = dir.Length <= 256 ? stackalloc char[256] : (rented = ArrayPool<char>.Shared.Rent(dir.Length));
+        StackBuffer256<char> bufStorage = default;
+        Span<char> buf = dir.Length <= 256 ? bufStorage.AsSpan() : (rented = ArrayPool<char>.Shared.Rent(dir.Length));
         try
         {
             for (int i = 0; i < dir.Length; i++)
@@ -334,7 +340,7 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -345,7 +351,8 @@ internal static class XmlCatalogIdentifier
     {
         int totalLen = first.Length + second.Length;
         char[]? rented = null;
-        Span<char> combined = totalLen <= 256 ? stackalloc char[256] : (rented = ArrayPool<char>.Shared.Rent(totalLen));
+        StackBuffer256<char> combinedStorage = default;
+        Span<char> combined = totalLen <= 256 ? combinedStorage.AsSpan() : (rented = ArrayPool<char>.Shared.Rent(totalLen));
         try
         {
             first.CopyTo(combined);
@@ -364,7 +371,7 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -374,8 +381,10 @@ internal static class XmlCatalogIdentifier
         bool trailingSlash = path.Length > 1 && path[^1] == '/';
 
         const int StackCap = 64;
-        Span<int> stackStarts = stackalloc int[StackCap];
-        Span<int> stackLengths = stackalloc int[StackCap];
+        StackBuffer64<int> stackStartsStorage = default;
+        StackBuffer64<int> stackLengthsStorage = default;
+        Span<int> stackStarts = stackStartsStorage.AsSpan(StackCap);
+        Span<int> stackLengths = stackLengthsStorage.AsSpan(StackCap);
         int[]? rentedStarts = null;
         int[]? rentedLengths = null;
         Span<int> starts = stackStarts;
@@ -440,7 +449,8 @@ internal static class XmlCatalogIdentifier
 
             int resultLen = totalChars + (count - 1) + (rooted ? 1 : 0) + (trailingSlash ? 1 : 0);
             char[]? rentedChars = null;
-            Span<char> dst = resultLen <= 256 ? stackalloc char[256] : (rentedChars = ArrayPool<char>.Shared.Rent(resultLen));
+            StackBuffer256<char> dstStorage = default;
+            Span<char> dst = resultLen <= 256 ? dstStorage.AsSpan() : (rentedChars = ArrayPool<char>.Shared.Rent(resultLen));
             try
             {
                 int dstPos = 0;
@@ -463,16 +473,15 @@ internal static class XmlCatalogIdentifier
             finally
             {
                 if (rentedChars is not null)
-                    ArrayPool<char>.Shared.Return(rentedChars);
+                    ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
             }
         }
         finally
         {
             if (rentedStarts is not null)
-            {
-                ArrayPool<int>.Shared.Return(rentedStarts);
-                ArrayPool<int>.Shared.Return(rentedLengths!);
-            }
+                ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
+            if (rentedLengths is not null)
+                ArrayPool<int>.Shared.Return(rentedLengths, clearArray: true);
         }
     }
 
@@ -483,21 +492,38 @@ internal static class XmlCatalogIdentifier
         ref int[]? rentedLengths,
         int count)
     {
-        int newCap = starts.Length * 2;
+        int newCap = checked(starts.Length * 2);
         int[] newStarts = ArrayPool<int>.Shared.Rent(newCap);
-        int[] newLengths = ArrayPool<int>.Shared.Rent(newCap);
-        starts[..count].CopyTo(newStarts);
-        lengths[..count].CopyTo(newLengths);
-        if (rentedStarts is not null)
+        int[]? newLengths = null;
+        bool committed = false;
+        try
         {
-            ArrayPool<int>.Shared.Return(rentedStarts);
-            ArrayPool<int>.Shared.Return(rentedLengths!);
-        }
+            newLengths = ArrayPool<int>.Shared.Rent(newCap);
+            starts[..count].CopyTo(newStarts);
+            lengths[..count].CopyTo(newLengths);
 
-        rentedStarts = newStarts;
-        rentedLengths = newLengths;
-        starts = newStarts;
-        lengths = newLengths;
+            int[]? oldStarts = rentedStarts;
+            int[]? oldLengths = rentedLengths;
+            rentedStarts = newStarts;
+            rentedLengths = newLengths;
+            starts = newStarts;
+            lengths = newLengths;
+            committed = true;
+
+            if (oldStarts is not null)
+                ArrayPool<int>.Shared.Return(oldStarts, clearArray: true);
+            if (oldLengths is not null)
+                ArrayPool<int>.Shared.Return(oldLengths, clearArray: true);
+        }
+        finally
+        {
+            if (!committed)
+            {
+                ArrayPool<int>.Shared.Return(newStarts, clearArray: true);
+                if (newLengths is not null)
+                    ArrayPool<int>.Shared.Return(newLengths, clearArray: true);
+            }
+        }
     }
 
     internal static string FormatInt(int value) => value.ToString(CultureInfo.InvariantCulture);

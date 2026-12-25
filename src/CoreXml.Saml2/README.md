@@ -22,6 +22,7 @@ Standalone, bounded, NativeAOT-compatible OASIS SAML 2.0 (2005-03-15) WebSSO pro
 - **Comment and PI injection defense**: SAML identifier and value elements (`NameID`, `Issuer`, `Audience`, `NameIDFormat`, `AuthnContextClassRef`, `StatusMessage`, `AttributeValue`, etc.) are scanned with `SkipComments = false` and `SkipProcessingInstructions = false` on raw wire and decrypted bytes before verification; any comment or processing instruction inside these elements fails closed.
 - **XML Signature Wrapping (XSW 1–8) defense**: Enforces unique `ID` attributes across the entire document, validates exact parent-child structural slots (e.g., `samlp:Response/saml:Assertion`), enforces a single `ds:Signature` on the expected element, and consumes strictly `VerifiedXmlSelection.OpenVerifiedDocument()` / authenticated slice bytes.
 - **Algorithm allowlist**: SHA-1, MD5, AES-CBC, RSA-PKCS1-v1.5 key transport, legacy XPath 1.0/XSLT transforms, `ds:RetrievalMethod`, external URI/network fetches, and DTDs are permanently rejected fail-closed.
+- **0.2.0 hardening**: Adds `Saml2Limits.MaxCertificatesPerEntity` and `Saml2Limits.MaxCandidateVerificationAttempts`, delegates strict timestamp parsing to `XmlScalar.TryParseXsdDateTime`, hardens multi-BOM handling, and ships strong-name signed (`PublicKeyToken=cb1b1974a756f606`).
 
 ## Wire Format Notes
 

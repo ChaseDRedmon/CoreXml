@@ -25,6 +25,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
 
     private readonly CoreXmlReader _reader;
     private readonly int _initialDepth;
+    private readonly int _maxDepth;
     private State _state;
     private readonly ReaderNamespaceContext _namespaces;
     private readonly List<NodeData> _nsAttributes = [];
@@ -37,13 +38,28 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
     private readonly NodeData _emptyNode = new(CoreXmlNodeType.None, "", "", "", "", "");
 
     internal CoreXmlSubtreeReader(CoreXmlReader reader)
+        : this(reader, ResolveDefaultMaxDepth(reader))
+    {
+    }
+
+    internal CoreXmlSubtreeReader(CoreXmlReader reader, int maxDepth)
     {
         _reader = reader;
         _initialDepth = reader.Depth;
+        _maxDepth = maxDepth;
         _namespaces = new ReaderNamespaceContext(reader.NameTable);
         _xmlns = reader.NameTable.Add("xmlns");
         _xmlnsUri = reader.NameTable.Add("http://www.w3.org/2000/xmlns/");
         _curNode = _emptyNode;
+    }
+
+    private static int ResolveDefaultMaxDepth(CoreXmlReader reader)
+    {
+        if (reader is CoreXmlSubtreeReader parent && parent._maxDepth >= 0)
+            return Math.Max(0, parent._maxDepth - parent.Depth);
+        return reader.Settings is { MaxDepth: > 0 } settings
+            ? Math.Max(0, settings.MaxDepth - reader.Depth)
+            : -1;
     }
 
     private bool ParentFaultedOrClosed => _reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed;
@@ -294,15 +310,70 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
         _reader.MoveToElement();
         if (_reader.Depth == _initialDepth)
         {
-            if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement && _reader.Read())
-                // A nested EndElement is not the subtree boundary.
-                while (_reader.Depth > _initialDepth && _reader.ReadState == CoreXmlReadState.Interactive) _reader.Skip();
+            if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement)
+            {
+                if (_maxDepth >= 0)
+                {
+                    while (_reader.Read())
+                    {
+                        CheckElementDepth();
+                        if (_reader.Depth <= _initialDepth)
+                            break;
+                    }
+                }
+                else if (_reader.Read())
+                {
+                    // A nested EndElement is not the subtree boundary.
+                    while (_reader.Depth > _initialDepth && _reader.ReadState == CoreXmlReadState.Interactive) _reader.Skip();
+                }
+            }
             SetEndOfFile();
             return;
         }
-        if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement) _namespaces.PopScope();
+        if (_reader.NodeType == CoreXmlNodeType.Element && !_reader.IsEmptyElement)
+        {
+            _namespaces.PopScope();
+            if (_maxDepth >= 0)
+            {
+                int skipDepth = _reader.Depth;
+                while (_reader.Read())
+                {
+                    CheckElementDepth();
+                    if (_reader.Depth <= skipDepth && _reader.NodeType == CoreXmlNodeType.EndElement)
+                    {
+                        if (!_reader.Read())
+                        {
+                            SetEmptyNode();
+                            return;
+                        }
+                        ProcessNamespaces();
+                        return;
+                    }
+                    if (_reader.Depth < skipDepth)
+                    {
+                        ProcessNamespaces();
+                        return;
+                    }
+                }
+                SetEmptyNode();
+                return;
+            }
+        }
         _reader.Skip();
-        ProcessNamespaces();
+        if (_reader.ReadState != CoreXmlReadState.Interactive)
+            SetEmptyNode();
+        else
+            ProcessNamespaces();
+    }
+
+    private void CheckElementDepth()
+    {
+        if (_reader.NodeType == CoreXmlNodeType.Element && _maxDepth >= 0 && _reader.Depth - _initialDepth >= _maxDepth)
+        {
+            _state = State.Error;
+            SetEmptyNode();
+            XmlSerializer.ThrowDepthExceeded(_reader, _maxDepth);
+        }
     }
 
     public override object ReadContentAsObject() => ReadContent(static reader => reader.ReadContentAsObject());
@@ -385,6 +456,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
         switch (_reader.NodeType)
         {
             case CoreXmlNodeType.Element:
+                CheckElementDepth();
                 _namespaces.PushScope();
                 string prefix = _reader.Prefix;
                 string ns = _reader.NamespaceURI;

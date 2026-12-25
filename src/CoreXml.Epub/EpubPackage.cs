@@ -190,7 +190,7 @@ public sealed class EpubPackage : IDisposable
         int initialCapacity = info.UncompressedLength > 0 && info.UncompressedLength <= 1024 * 1024
             ? (int)info.UncompressedLength
             : 0;
-        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: maxBytes);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: maxBytes);
         if (!pooled.TryReadFrom(stream))
         {
             throw new EpubException(

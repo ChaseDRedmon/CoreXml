@@ -1,5 +1,6 @@
 using System.Buffers;
 using CoreXml.Dom;
+using CoreXml.Internal;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -208,6 +209,9 @@ public sealed class OpcPackageReader : IDisposable
         return true;
     }
 
+    private static ReadOnlySpan<byte> RelationshipsNamespaceUtf8 =>
+        "http://schemas.openxmlformats.org/package/2006/relationships"u8;
+
     internal static List<OpcRelationship> ParseRelationships(
         ReadOnlySpan<byte> utf8Xml,
         string relsPartPath,
@@ -216,12 +220,17 @@ public sealed class OpcPackageReader : IDisposable
     {
         var list = new List<OpcRelationship>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var resolver = new Utf8XmlNamespaceResolver(int.MaxValue, options.ReaderOptions.Version);
 
         try
         {
             var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(options.ReaderOptions));
+            int depth = 0;
             bool sawRoot = false;
             bool inRel = false;
+            bool pendingStartTag = false;
+            int pendingPrefixStart = 0;
+            int pendingPrefixLength = 0;
             string? id = null;
             string? type = null;
             string? target = null;
@@ -229,16 +238,42 @@ public sealed class OpcPackageReader : IDisposable
 
             while (reader.Read())
             {
+                if (pendingStartTag && reader.TokenType != XmlTokenType.Attribute)
+                {
+                    ReadOnlySpan<byte> pendingElemPrefix = pendingPrefixLength == 0
+                        ? default
+                        : utf8Xml.Slice(pendingPrefixStart, pendingPrefixLength);
+                    ReadOnlySpan<byte> elemNs = resolver.LookupNamespace(pendingElemPrefix, isAttribute: false);
+                    if (!elemNs.SequenceEqual(RelationshipsNamespaceUtf8))
+                    {
+                        throw new XmlZipPackageException(
+                            XmlZipPackageFailureKind.InvalidRelationships,
+                            $"Element in '{relsPartPath}' must be in the '{RelationshipsNamespaceUri}' namespace.",
+                            relsPartPath);
+                    }
+                    pendingStartTag = false;
+                }
+
                 switch (reader.TokenType)
                 {
                     case XmlTokenType.StartElement:
-                        if (!sawRoot)
+                        depth++;
+                        resolver.PushScope();
+                        _ = reader.TryGetPrefixRange(out pendingPrefixStart, out pendingPrefixLength);
+                        pendingStartTag = true;
+
+                        if (depth == 1)
                         {
-                            if (!reader.LocalNameEquals("Relationships"u8))
-                                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidRelationships, $"Root element of '{relsPartPath}' must be 'Relationships'.", relsPartPath);
+                            if (sawRoot || !reader.LocalNameEquals("Relationships"u8))
+                            {
+                                throw new XmlZipPackageException(
+                                    XmlZipPackageFailureKind.InvalidRelationships,
+                                    $"Root element of '{relsPartPath}' must be 'Relationships'.",
+                                    relsPartPath);
+                            }
                             sawRoot = true;
                         }
-                        else if (reader.LocalNameEquals("Relationship"u8))
+                        else if (depth == 2 && reader.LocalNameEquals("Relationship"u8))
                         {
                             inRel = true;
                             id = null;
@@ -246,20 +281,71 @@ public sealed class OpcPackageReader : IDisposable
                             target = null;
                             targetModeStr = null;
                         }
+                        else
+                        {
+                            throw new XmlZipPackageException(
+                                XmlZipPackageFailureKind.InvalidRelationships,
+                                $"Unexpected element '{reader.GetName()}' in '{relsPartPath}'.",
+                                relsPartPath);
+                        }
                         break;
 
                     case XmlTokenType.Attribute:
-                        if (inRel)
+                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> declaredPrefix))
                         {
+                            _ = resolver.DeclareAttributeValue(declaredPrefix, ref reader);
+                            break;
+                        }
+
+                        if (depth == 2 && inRel)
+                        {
+                            if (reader.PrefixByteLength != 0)
+                            {
+                                throw new XmlZipPackageException(
+                                    XmlZipPackageFailureKind.InvalidRelationships,
+                                    $"Prefixed attribute '{reader.GetName()}' is not permitted on Relationship in '{relsPartPath}'.",
+                                    relsPartPath);
+                            }
+
                             if (reader.LocalNameEquals("Id"u8)) id = reader.GetString();
                             else if (reader.LocalNameEquals("Type"u8)) type = reader.GetString();
                             else if (reader.LocalNameEquals("Target"u8)) target = reader.GetString();
                             else if (reader.LocalNameEquals("TargetMode"u8)) targetModeStr = reader.GetString();
+                            else
+                            {
+                                throw new XmlZipPackageException(
+                                    XmlZipPackageFailureKind.InvalidRelationships,
+                                    $"Unexpected attribute '{reader.GetName()}' on Relationship in '{relsPartPath}'.",
+                                    relsPartPath);
+                            }
+                        }
+                        else
+                        {
+                            throw new XmlZipPackageException(
+                                XmlZipPackageFailureKind.InvalidRelationships,
+                                $"Unexpected attribute '{reader.GetName()}' on Relationships in '{relsPartPath}'.",
+                                relsPartPath);
+                        }
+                        break;
+
+                    case XmlTokenType.CData:
+                        throw new XmlZipPackageException(
+                            XmlZipPackageFailureKind.InvalidRelationships,
+                            $"CDATA sections are not permitted in '{relsPartPath}'.",
+                            relsPartPath);
+
+                    case XmlTokenType.Text:
+                        if (!IsAllXmlWhitespace(in reader))
+                        {
+                            throw new XmlZipPackageException(
+                                XmlZipPackageFailureKind.InvalidRelationships,
+                                $"Unexpected character data in '{relsPartPath}'.",
+                                relsPartPath);
                         }
                         break;
 
                     case XmlTokenType.EndElement:
-                        if (inRel)
+                        if (depth == 2 && inRel)
                         {
                             inRel = false;
                             if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(type) || target is null)
@@ -269,7 +355,7 @@ public sealed class OpcPackageReader : IDisposable
                                 throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidRelationships, $"Duplicate relationship Id '{id}' in '{relsPartPath}'.", relsPartPath);
 
                             OpcTargetMode mode = OpcTargetMode.Internal;
-                            if (!string.IsNullOrEmpty(targetModeStr))
+                            if (targetModeStr is not null)
                             {
                                 if (string.Equals(targetModeStr, "External", StringComparison.Ordinal))
                                     mode = OpcTargetMode.External;
@@ -297,6 +383,9 @@ public sealed class OpcPackageReader : IDisposable
 
                             list.Add(new OpcRelationship(id, type, target, mode, resolved));
                         }
+
+                        resolver.PopScope();
+                        depth--;
                         break;
                 }
             }
@@ -308,13 +397,21 @@ public sealed class OpcPackageReader : IDisposable
         {
             throw;
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or NotSupportedException)
         {
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, relsPartPath, ex);
+        }
+        finally
+        {
+            resolver.Dispose();
         }
 
         return list;
     }
+
+    private static bool IsAllXmlWhitespace(ref readonly Utf8XmlReader reader) =>
+        XmlWhitespace.IsAllXmlWhitespace(reader.ValueSpan) ||
+        (reader.ValueIsEscaped && XmlWhitespace.IsAllXmlWhitespace(reader.GetString().AsSpan()));
 
     internal static string ResolveInternalTarget(
         string? sourcePartPath,
@@ -359,10 +456,12 @@ public sealed class OpcPackageReader : IDisposable
         int[]? rentedStarts = null;
         try
         {
+            StackBuffer256<char> outBufStorage = default;
             Span<char> outBuf = combinedSpan.Length <= 256
-                ? stackalloc char[256]
+                ? outBufStorage.AsSpan()
                 : (rentedOut = ArrayPool<char>.Shared.Rent(combinedSpan.Length));
-            Span<int> segmentStarts = stackalloc int[32];
+            StackBuffer32<int> segmentStartsStorage = default;
+            Span<int> segmentStarts = segmentStartsStorage.AsSpan();
             int depth = 0;
             int writePos = 0;
 
@@ -385,7 +484,7 @@ public sealed class OpcPackageReader : IDisposable
                         int[] grown = ArrayPool<int>.Shared.Rent(segmentStarts.Length * 2);
                         segmentStarts.CopyTo(grown);
                         if (rentedStarts is not null)
-                            ArrayPool<int>.Shared.Return(rentedStarts);
+                            ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
                         rentedStarts = grown;
                         segmentStarts = grown;
                     }
@@ -408,9 +507,9 @@ public sealed class OpcPackageReader : IDisposable
         finally
         {
             if (rentedOut is not null)
-                ArrayPool<char>.Shared.Return(rentedOut);
+                ArrayPool<char>.Shared.Return(rentedOut, clearArray: true);
             if (rentedStarts is not null)
-                ArrayPool<int>.Shared.Return(rentedStarts);
+                ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
         }
     }
 

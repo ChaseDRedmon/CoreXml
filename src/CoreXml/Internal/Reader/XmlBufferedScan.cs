@@ -41,12 +41,12 @@ internal static class XmlBufferedScan
         {
             if (text.Length >= Vector512<ushort>.Count)
             {
-                ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(text));
+                ReadOnlySpan<ushort> units = MemoryMarshal.Cast<char, ushort>(text);
                 var crVec = Vector512.Create((ushort)'\r');
                 var lfVec = Vector512.Create((ushort)'\n');
-                for (; offset <= text.Length - Vector512<ushort>.Count; offset += Vector512<ushort>.Count)
+                for (; offset <= units.Length - Vector512<ushort>.Count; offset += Vector512<ushort>.Count)
                 {
-                    var block = Vector512.LoadUnsafe(ref first, (nuint)offset);
+                    var block = Vector512.Create(units.Slice(offset));
                     var cr = Vector512.Equals(block, crVec).ExtractMostSignificantBits();
                     var lf = Vector512.Equals(block, lfVec).ExtractMostSignificantBits();
                     AddLines((uint)cr, (uint)lf, offset, Vector512<ushort>.Count, ref carry, ref lines, ref last);
@@ -58,12 +58,12 @@ internal static class XmlBufferedScan
         {
             if (text.Length >= Vector256<ushort>.Count)
             {
-                ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(text));
+                ReadOnlySpan<ushort> units = MemoryMarshal.Cast<char, ushort>(text);
                 var crVec = Vector256.Create((ushort)'\r');
                 var lfVec = Vector256.Create((ushort)'\n');
-                for (; offset <= text.Length - Vector256<ushort>.Count; offset += Vector256<ushort>.Count)
+                for (; offset <= units.Length - Vector256<ushort>.Count; offset += Vector256<ushort>.Count)
                 {
-                    var block = Vector256.LoadUnsafe(ref first, (nuint)offset);
+                    var block = Vector256.Create(units.Slice(offset));
                     var cr = Vector256.Equals(block, crVec).ExtractMostSignificantBits();
                     var lf = Vector256.Equals(block, lfVec).ExtractMostSignificantBits();
                     AddLines(cr, lf, offset, Vector256<ushort>.Count, ref carry, ref lines, ref last);
@@ -75,12 +75,12 @@ internal static class XmlBufferedScan
         {
             if (text.Length >= Vector128<ushort>.Count)
             {
-                ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(text));
+                ReadOnlySpan<ushort> units = MemoryMarshal.Cast<char, ushort>(text);
                 var crVec = Vector128.Create((ushort)'\r');
                 var lfVec = Vector128.Create((ushort)'\n');
-                for (; offset <= text.Length - Vector128<ushort>.Count; offset += Vector128<ushort>.Count)
+                for (; offset <= units.Length - Vector128<ushort>.Count; offset += Vector128<ushort>.Count)
                 {
-                    var block = Vector128.LoadUnsafe(ref first, (nuint)offset);
+                    var block = Vector128.Create(units.Slice(offset));
                     var cr = Vector128.Equals(block, crVec).ExtractMostSignificantBits();
                     var lf = Vector128.Equals(block, lfVec).ExtractMostSignificantBits();
                     AddLines(cr, lf, offset, Vector128<ushort>.Count, ref carry, ref lines, ref last);
@@ -92,12 +92,12 @@ internal static class XmlBufferedScan
         {
             if (text.Length >= Vector64<ushort>.Count)
             {
-                ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(text));
+                ReadOnlySpan<ushort> units = MemoryMarshal.Cast<char, ushort>(text);
                 var crVec = Vector64.Create((ushort)'\r');
                 var lfVec = Vector64.Create((ushort)'\n');
-                for (; offset <= text.Length - Vector64<ushort>.Count; offset += Vector64<ushort>.Count)
+                for (; offset <= units.Length - Vector64<ushort>.Count; offset += Vector64<ushort>.Count)
                 {
-                    var block = Vector64.LoadUnsafe(ref first, (nuint)offset);
+                    var block = Vector64.Create(units.Slice(offset));
                     var cr = Vector64.Equals(block, crVec).ExtractMostSignificantBits();
                     var lf = Vector64.Equals(block, lfVec).ExtractMostSignificantBits();
                     AddLines(cr, lf, offset, Vector64<ushort>.Count, ref carry, ref lines, ref last);
@@ -222,29 +222,29 @@ internal static class XmlBufferedScan
             if (value.Length < Vector512<ushort>.Count)
                 return CountTextScalar(value);
 
-            ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
+            ReadOnlySpan<ushort> units = MemoryMarshal.Cast<char, ushort>(value);
             var space = Vector512.Create((ushort)' ');
             var range = Vector512.Create((ushort)0xD7DF);
             var amp = Vector512.Create((ushort)'&');
             var bracket = Vector512.Create((ushort)']');
             var bit1 = Vector512.Create((ushort)2);
             var gt = Vector512.Create((ushort)'>');
-            nuint last = (nuint)(value.Length - Vector512<ushort>.Count);
-            for (nuint offset = 0; offset < last; offset += (nuint)Vector512<ushort>.Count)
+            int last = units.Length - Vector512<ushort>.Count;
+            for (int offset = 0; offset < last; offset += Vector512<ushort>.Count)
             {
-                var block = Vector512.LoadUnsafe(ref first, offset);
+                var block = Vector512.Create(units.Slice(offset));
                 var special = Vector512.GreaterThan(block - space, range) |
                     Vector512.Equals(block, amp) | Vector512.Equals(block, bracket) |
                     Vector512.Equals(block | bit1, gt);
                 if (special != Vector512<ushort>.Zero)
-                    return (int)offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
+                    return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
             }
-            var tail = Vector512.LoadUnsafe(ref first, last);
+            var tail = Vector512.Create(units.Slice(last));
             var tailSpecial = Vector512.GreaterThan(tail - space, range) |
                 Vector512.Equals(tail, amp) | Vector512.Equals(tail, bracket) |
                 Vector512.Equals(tail | bit1, gt);
             return tailSpecial != Vector512<ushort>.Zero
-                ? (int)last + BitOperations.TrailingZeroCount(tailSpecial.ExtractMostSignificantBits())
+                ? last + BitOperations.TrailingZeroCount(tailSpecial.ExtractMostSignificantBits())
                 : value.Length;
         }
         if (Vector256.IsHardwareAccelerated)
@@ -252,29 +252,29 @@ internal static class XmlBufferedScan
             if (value.Length < Vector256<ushort>.Count)
                 return CountTextScalar(value);
 
-            ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
+            ReadOnlySpan<ushort> units = MemoryMarshal.Cast<char, ushort>(value);
             var space = Vector256.Create((ushort)' ');
             var range = Vector256.Create((ushort)0xD7DF);
             var amp = Vector256.Create((ushort)'&');
             var bracket = Vector256.Create((ushort)']');
             var bit1 = Vector256.Create((ushort)2);
             var gt = Vector256.Create((ushort)'>');
-            nuint last = (nuint)(value.Length - Vector256<ushort>.Count);
-            for (nuint offset = 0; offset < last; offset += (nuint)Vector256<ushort>.Count)
+            int last = units.Length - Vector256<ushort>.Count;
+            for (int offset = 0; offset < last; offset += Vector256<ushort>.Count)
             {
-                var block = Vector256.LoadUnsafe(ref first, offset);
+                var block = Vector256.Create(units.Slice(offset));
                 var special = Vector256.GreaterThan(block - space, range) |
                     Vector256.Equals(block, amp) | Vector256.Equals(block, bracket) |
                     Vector256.Equals(block | bit1, gt);
                 if (special != Vector256<ushort>.Zero)
-                    return (int)offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
+                    return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
             }
-            var tail = Vector256.LoadUnsafe(ref first, last);
+            var tail = Vector256.Create(units.Slice(last));
             var tailSpecial = Vector256.GreaterThan(tail - space, range) |
                 Vector256.Equals(tail, amp) | Vector256.Equals(tail, bracket) |
                 Vector256.Equals(tail | bit1, gt);
             return tailSpecial != Vector256<ushort>.Zero
-                ? (int)last + BitOperations.TrailingZeroCount(tailSpecial.ExtractMostSignificantBits())
+                ? last + BitOperations.TrailingZeroCount(tailSpecial.ExtractMostSignificantBits())
                 : value.Length;
         }
         if (Vector128.IsHardwareAccelerated)
@@ -282,29 +282,29 @@ internal static class XmlBufferedScan
             if (value.Length < Vector128<ushort>.Count)
                 return CountTextScalar(value);
 
-            ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
+            ReadOnlySpan<ushort> units = MemoryMarshal.Cast<char, ushort>(value);
             var space = Vector128.Create((ushort)' ');
             var range = Vector128.Create((ushort)0xD7DF);
             var amp = Vector128.Create((ushort)'&');
             var bracket = Vector128.Create((ushort)']');
             var bit1 = Vector128.Create((ushort)2);
             var gt = Vector128.Create((ushort)'>');
-            nuint last = (nuint)(value.Length - Vector128<ushort>.Count);
-            for (nuint offset = 0; offset < last; offset += (nuint)Vector128<ushort>.Count)
+            int last = units.Length - Vector128<ushort>.Count;
+            for (int offset = 0; offset < last; offset += Vector128<ushort>.Count)
             {
-                var block = Vector128.LoadUnsafe(ref first, offset);
+                var block = Vector128.Create(units.Slice(offset));
                 var special = Vector128.GreaterThan(block - space, range) |
                     Vector128.Equals(block, amp) | Vector128.Equals(block, bracket) |
                     Vector128.Equals(block | bit1, gt);
                 if (special != Vector128<ushort>.Zero)
-                    return (int)offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
+                    return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
             }
-            var tail = Vector128.LoadUnsafe(ref first, last);
+            var tail = Vector128.Create(units.Slice(last));
             var tailSpecial = Vector128.GreaterThan(tail - space, range) |
                 Vector128.Equals(tail, amp) | Vector128.Equals(tail, bracket) |
                 Vector128.Equals(tail | bit1, gt);
             return tailSpecial != Vector128<ushort>.Zero
-                ? (int)last + BitOperations.TrailingZeroCount(tailSpecial.ExtractMostSignificantBits())
+                ? last + BitOperations.TrailingZeroCount(tailSpecial.ExtractMostSignificantBits())
                 : value.Length;
         }
         if (Vector64.IsHardwareAccelerated)
@@ -312,29 +312,29 @@ internal static class XmlBufferedScan
             if (value.Length < Vector64<ushort>.Count)
                 return CountTextScalar(value);
 
-            ref ushort first = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(value));
+            ReadOnlySpan<ushort> units = MemoryMarshal.Cast<char, ushort>(value);
             var space = Vector64.Create((ushort)' ');
             var range = Vector64.Create((ushort)0xD7DF);
             var amp = Vector64.Create((ushort)'&');
             var bracket = Vector64.Create((ushort)']');
             var bit1 = Vector64.Create((ushort)2);
             var gt = Vector64.Create((ushort)'>');
-            nuint last = (nuint)(value.Length - Vector64<ushort>.Count);
-            for (nuint offset = 0; offset < last; offset += (nuint)Vector64<ushort>.Count)
+            int last = units.Length - Vector64<ushort>.Count;
+            for (int offset = 0; offset < last; offset += Vector64<ushort>.Count)
             {
-                var block = Vector64.LoadUnsafe(ref first, offset);
+                var block = Vector64.Create(units.Slice(offset));
                 var special = Vector64.GreaterThan(block - space, range) |
                     Vector64.Equals(block, amp) | Vector64.Equals(block, bracket) |
                     Vector64.Equals(block | bit1, gt);
                 if (special != Vector64<ushort>.Zero)
-                    return (int)offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
+                    return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
             }
-            var tail = Vector64.LoadUnsafe(ref first, last);
+            var tail = Vector64.Create(units.Slice(last));
             var tailSpecial = Vector64.GreaterThan(tail - space, range) |
                 Vector64.Equals(tail, amp) | Vector64.Equals(tail, bracket) |
                 Vector64.Equals(tail | bit1, gt);
             return tailSpecial != Vector64<ushort>.Zero
-                ? (int)last + BitOperations.TrailingZeroCount(tailSpecial.ExtractMostSignificantBits())
+                ? last + BitOperations.TrailingZeroCount(tailSpecial.ExtractMostSignificantBits())
                 : value.Length;
         }
         return CountTextScalar(value);

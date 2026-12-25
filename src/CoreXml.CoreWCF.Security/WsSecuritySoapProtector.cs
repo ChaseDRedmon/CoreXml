@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -331,7 +332,8 @@ public static class WsSecuritySoapProtector
 
         using var arena = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
         using var fragmentScratch = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
-        Span<WsSecurityXmlHelpers.ByteEdit> stackEdits = stackalloc WsSecurityXmlHelpers.ByteEdit[16];
+        StackBuffer16<WsSecurityXmlHelpers.ByteEdit> stackEditsStorage = default;
+        Span<WsSecurityXmlHelpers.ByteEdit> stackEdits = stackEditsStorage.AsSpan();
         int editCount = 0;
         List<WsSecurityXmlHelpers.ByteEdit>? overflowEdits = null;
 
@@ -836,8 +838,7 @@ public static class WsSecuritySoapProtector
                 }
                 finally
                 {
-                    CryptographicOperations.ZeroMemory(rentedWithout.AsSpan(0, withoutLen));
-                    ArrayPool<byte>.Shared.Return(rentedWithout);
+                    ArrayPool<byte>.Shared.Return(rentedWithout, clearArray: true);
                 }
             }
             else
@@ -962,8 +963,7 @@ public static class WsSecuritySoapProtector
                     }
                     finally
                     {
-                        CryptographicOperations.ZeroMemory(rentedWithoutMsgSig.AsSpan(0, withoutMsgSigLen));
-                        ArrayPool<byte>.Shared.Return(rentedWithoutMsgSig);
+                        ArrayPool<byte>.Shared.Return(rentedWithoutMsgSig, clearArray: true);
                     }
                 }
 
@@ -1142,9 +1142,7 @@ public static class WsSecuritySoapProtector
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         FrameInfo[] stack = ArrayPool<FrameInfo>.Shared.Rent(16);
         int stackDepth = 0;
-        int maxStackUsed = 0;
-        var seenWsuIds = default(SmallOrdinalSet);
-        HashSet<string>? seenSamlIds = null;
+        var seenIds = default(SmallOrdinalSet);
 
         string envelopePrefix = string.Empty;
         string? envelopeWsuPrefix = null;
@@ -1259,21 +1257,29 @@ public static class WsSecuritySoapProtector
                         if (aNs.SequenceEqual(WsuNamespaceUtf8) && aLocal.SequenceEqual("Id"u8))
                         {
                             string aValStr = Encoding.UTF8.GetString(aVal);
-                            if (string.IsNullOrWhiteSpace(aValStr) || !seenWsuIds.Add(aValStr))
+                            if (string.IsNullOrWhiteSpace(aValStr) || !XmlName.IsValidNCName(aVal) || !seenIds.Add(aValStr))
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_WSU_ID");
-                            if (seenWsuIds.Count > limits.MaxIdsInDocument)
+                            if (seenIds.Count > limits.MaxIdsInDocument)
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
                             wsuId = aValStr;
                         }
                         else if (aNs.IsEmpty && aLocal.SequenceEqual("ID"u8))
                         {
                             string aValStr = Encoding.UTF8.GetString(aVal);
-                            seenSamlIds ??= new HashSet<string>(StringComparer.Ordinal);
-                            if (!seenSamlIds.Add(aValStr))
+                            if (string.IsNullOrWhiteSpace(aValStr) || !XmlName.IsValidNCName(aVal) || !seenIds.Add(aValStr))
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_SAML_ID");
-                            if (seenSamlIds.Count > limits.MaxIdsInDocument)
+                            if (seenIds.Count > limits.MaxIdsInDocument)
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
                             samlId = aValStr;
+                        }
+                        else if ((aNs.IsEmpty && aLocal.SequenceEqual("Id"u8)) ||
+                                 (aNs.SequenceEqual("http://www.w3.org/XML/1998/namespace"u8) && aLocal.SequenceEqual("id"u8)))
+                        {
+                            string aValStr = Encoding.UTF8.GetString(aVal);
+                            if (string.IsNullOrWhiteSpace(aValStr) || !XmlName.IsValidNCName(aVal) || !seenIds.Add(aValStr))
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_ID");
+                            if (seenIds.Count > limits.MaxIdsInDocument)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
                         }
                         else if (aNs.SequenceEqual(WsaNamespaceUtf8) && aLocal.SequenceEqual("IsReferenceParameter"u8))
                         {
@@ -1604,8 +1610,6 @@ public static class WsSecuritySoapProtector
                         stack = grown;
                     }
                     stack[stackDepth++] = new FrameInfo(elemStart, elemNameEnd, rawQName, wsuId, slot, insideAssertion, refParamName);
-                    if (stackDepth > maxStackUsed)
-                        maxStackUsed = stackDepth;
                     continue;
                 }
 
@@ -1687,9 +1691,7 @@ public static class WsSecuritySoapProtector
         }
         finally
         {
-            if (maxStackUsed > 0)
-                stack.AsSpan(0, maxStackUsed).Clear();
-            ArrayPool<FrameInfo>.Shared.Return(stack, clearArray: false);
+            ArrayPool<FrameInfo>.Shared.Return(stack, clearArray: true);
         }
 
         if (bodyCount != 1 || bodySpan is null)
@@ -1749,14 +1751,14 @@ public static class WsSecuritySoapProtector
 
     private static string ExtractVerifiedEprAddress(VerifiedXmlSelection selection, XmlSecurityLimits limits, string failureCode)
     {
-        Span<byte> stackBytes = stackalloc byte[512];
-        byte[]? rentedBytes = null;
-        ReadOnlySpan<byte> span = WsSecurityXmlHelpers.CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         XmlPooledBufferWriter? overflowText = null;
         char[]? rentedChars = null;
-
+        StackBuffer512<byte> stackBytesStorage = default;
+        Span<byte> stackBytes = stackBytesStorage.AsSpan();
+        byte[]? rentedBytes = null;
+        ReadOnlySpan<byte> span = WsSecurityXmlHelpers.CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         try
         {
             var reader = new Utf8XmlReader(span, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
@@ -1771,8 +1773,10 @@ public static class WsSecuritySoapProtector
             int depth = 0;
             bool inAddress = false;
             int addressCount = 0;
-            Span<byte> addrBuf = stackalloc byte[256];
-            Span<char> stackChars = stackalloc char[256];
+            StackBuffer256<byte> addrBufStorage = default;
+            Span<byte> addrBuf = addrBufStorage.AsSpan();
+            StackBuffer256<char> stackCharsStorage = default;
+            Span<char> stackChars = stackCharsStorage.AsSpan();
             int addrLen = 0;
             string? address = null;
 
@@ -1882,7 +1886,7 @@ public static class WsSecuritySoapProtector
             if (rentedBytes is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, span.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes);
+                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
             }
             else
             {
@@ -2010,12 +2014,14 @@ public static class WsSecuritySoapProtector
         DateTimeOffset nowUtc,
         DateTimeOffset expiresUtc)
     {
-        Span<byte> guidBuf = stackalloc byte[40];
+        StackBuffer64<byte> guidBufStorage = default;
+        Span<byte> guidBuf = guidBufStorage.AsSpan(40);
         "_stx_ts_"u8.CopyTo(guidBuf);
         Guid.NewGuid().TryFormat(guidBuf[8..], out int guidLen, "N");
         ReadOnlySpan<byte> tsIdUtf8 = guidBuf[..(8 + guidLen)];
 
-        Span<byte> timeBuf = stackalloc byte[32];
+        StackBuffer32<byte> timeBufStorage = default;
+        Span<byte> timeBuf = timeBufStorage.AsSpan();
 
         using var writer = new Utf8XmlWriter(
             buffer,

@@ -2,6 +2,8 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
+using System.Text.Unicode;
+using CoreXml.Internal;
 
 namespace CoreXml.Media.TimedText;
 
@@ -103,6 +105,12 @@ public sealed class TtmlDocument
     /// <summary>Gets whether any cue had an explicit <c>begin</c> or <c>end</c> attribute missing.</summary>
     internal IReadOnlyList<string> MissingCueTimingLocations { get; }
 
+    /// <summary>Gets cues that lacked an explicit <c>end</c> attribute (even if <c>dur</c> was supplied).</summary>
+    internal IReadOnlyList<string> CuesMissingExplicitEnd { get; }
+
+    /// <summary>Gets cues that specified a <c>dur</c> attribute.</summary>
+    internal IReadOnlyList<string> CuesWithDur { get; }
+
     /// <summary>Gets unresolved style or region references discovered during parsing.</summary>
     internal IReadOnlyList<string> UnresolvedReferences { get; }
 
@@ -138,6 +146,8 @@ public sealed class TtmlDocument
         bool hasExplicitTickRate,
         int maxDivDepth,
         IReadOnlyList<string> missingCueTimingLocations,
+        IReadOnlyList<string> cuesMissingExplicitEnd,
+        IReadOnlyList<string> cuesWithDur,
         IReadOnlyList<string> unresolvedReferences,
         bool hasTextCueContent,
         bool hasFontElement,
@@ -161,6 +171,8 @@ public sealed class TtmlDocument
         HasExplicitTickRate = hasExplicitTickRate;
         MaxDivDepth = maxDivDepth;
         MissingCueTimingLocations = missingCueTimingLocations;
+        CuesMissingExplicitEnd = cuesMissingExplicitEnd;
+        CuesWithDur = cuesWithDur;
         UnresolvedReferences = unresolvedReferences;
         HasTextCueContent = hasTextCueContent;
         HasFontElement = hasFontElement;
@@ -189,20 +201,23 @@ public sealed class TtmlDocument
         int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
         if (maxBytes <= 4096)
         {
-            Span<byte> stack = stackalloc byte[maxBytes];
-            int len = Encoding.UTF8.GetBytes(xml, stack);
+            StackBuffer4096<byte> stackStorage = default;
+            Span<byte> stack = stackStorage.AsSpan(maxBytes);
+            if (Utf8.FromUtf16(xml.AsSpan(), stack, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new TtmlFormatException("TTML_MALFORMED_XML", "Malformed TTML XML: Invalid UTF-16 surrogate in XML input.");
             return Parse(stack[..len], opts);
         }
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
         try
         {
-            int len = Encoding.UTF8.GetBytes(xml, rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new TtmlFormatException("TTML_MALFORMED_XML", "Malformed TTML XML: Invalid UTF-16 surrogate in XML input.");
             return Parse(rented.AsSpan(0, len), opts);
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -212,7 +227,7 @@ public sealed class TtmlDocument
         ArgumentNullException.ThrowIfNull(utf8Xml);
         TtmlOptions opts = options ?? TtmlOptions.Default;
         ValidateOptions(opts);
-        using var buffer = new XmlPooledBufferWriter(initialCapacity: 4096, zeroBuffersOnDispose: false, maxBytes: opts.MaxDocumentBytes);
+        using var buffer = new XmlPooledBufferWriter(initialCapacity: 4096, zeroBuffersOnDispose: true, maxBytes: opts.MaxDocumentBytes);
         if (!buffer.TryReadFrom(utf8Xml))
             throw new TtmlFormatException("TTML_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"TTML stream exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
         return ParseInternal(buffer.WrittenSpan, opts, out _, out _);
@@ -400,6 +415,8 @@ public sealed class TtmlDocument
             var cues = new List<TtmlCue>();
             var externalFonts = new List<string>();
             var missingCueTiming = new List<string>();
+            var cuesMissingExplicitEnd = new List<string>();
+            var cuesWithDur = new List<string>();
             var unresolvedRefs = new List<string>();
             var invalidRanges = new List<string>();
             var textBuffer = new StringBuilder(128);
@@ -414,6 +431,8 @@ public sealed class TtmlDocument
                 cues,
                 externalFonts,
                 missingCueTiming,
+                cuesMissingExplicitEnd,
+                cuesWithDur,
                 unresolvedRefs,
                 invalidRanges,
                 textBuffer,
@@ -451,6 +470,8 @@ public sealed class TtmlDocument
                     IReadOnlyDictionary<string, string> bodyStyle = CombineStyles(EmptyStyles, attrBag.StyleIds, attrBag.TtsStyles, ref state);
                     bool bodySpace = ResolvePreserveSpace(attrBag.XmlSpace, preserveDefault);
                     TtmlTimecode bodyBegin = TryParseBegin(attrBag.Begin, TtmlTimecode.Zero, ctx);
+                    ValidateOptionalTiming(attrBag.End, ctx);
+                    ValidateOptionalTiming(attrBag.Dur, ctx);
                     ParseBody(ref reader, ref hasCurrent, ns, ref attrBag, ref state, bodyStyle, bodySpace, bodyBegin);
                 }
                 else
@@ -481,6 +502,8 @@ public sealed class TtmlDocument
                 hasExplicitTickRate,
                 state.MaxDivDepth,
                 missingCueTiming,
+                cuesMissingExplicitEnd,
+                cuesWithDur,
                 unresolvedRefs,
                 state.HasTextCueContent,
                 state.HasFontElement,
@@ -488,7 +511,11 @@ public sealed class TtmlDocument
                 state.HasBackgroundImage,
                 invalidRanges);
         }
-        catch (XmlProcessingException ex)
+        catch (TtmlFormatException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
             throw new TtmlFormatException("TTML_MALFORMED_XML", $"Malformed TTML XML: {ex.Message}", ex);
         }
@@ -722,7 +749,7 @@ public sealed class TtmlDocument
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
 
@@ -914,6 +941,8 @@ public sealed class TtmlDocument
                 divStyle = CombineStyles(divStyle, attrBag.StyleIds, attrBag.TtsStyles, ref state);
                 bool divSpace = ResolvePreserveSpace(attrBag.XmlSpace, inheritedSpace);
                 TtmlTimecode divBegin = TryParseBegin(attrBag.Begin, inheritedBegin, state.Context);
+                ValidateOptionalTiming(attrBag.End, state.Context);
+                ValidateOptionalTiming(attrBag.Dur, state.Context);
                 ParseContainer(ref reader, ref hasCurrent, ns, ref attrBag, ref state, divStyle, divSpace, divBegin, divRegion, nextDivDepth);
             }
             else if (local.SequenceEqual("p"u8))
@@ -969,18 +998,30 @@ public sealed class TtmlDocument
         TtmlTimecode begin = hasBegin
             ? inheritedBegin + TtmlTimecode.Parse(attrBag.Begin.AsSpan(), state.Context)
             : inheritedBegin;
-        TtmlTimecode end;
-        if (hasEnd)
-            end = inheritedBegin + TtmlTimecode.Parse(attrBag.End.AsSpan(), state.Context);
-        else if (hasDur)
-            end = begin + TtmlTimecode.Parse(attrBag.Dur.AsSpan(), state.Context);
-        else
-            end = begin;
+        TtmlTimecode? endFromAttr = hasEnd
+            ? inheritedBegin + TtmlTimecode.Parse(attrBag.End.AsSpan(), state.Context)
+            : null;
+        TtmlTimecode? endFromDur = hasDur
+            ? begin + TtmlTimecode.Parse(attrBag.Dur.AsSpan(), state.Context)
+            : null;
+        TtmlTimecode end = (endFromAttr, endFromDur) switch
+        {
+            ({ } e1, { } e2) => e1 <= e2 ? e1 : e2,
+            ({ } e1, null) => e1,
+            (null, { } e2) => e2,
+            _ => begin,
+        };
 
+        string cueLoc = cueId ?? $"cue#{state.Cues.Count}";
         if (!hasBegin || (!hasEnd && !hasDur))
-            state.MissingCueTimingLocations.Add(cueId ?? $"cue#{state.Cues.Count}");
+            state.MissingCueTimingLocations.Add(cueLoc);
         else if (end <= begin)
-            state.InvalidCueRanges.Add(cueId ?? $"cue#{state.Cues.Count}");
+            state.InvalidCueRanges.Add(cueLoc);
+
+        if (hasBegin && !hasEnd && hasDur)
+            state.CuesMissingExplicitEnd.Add(cueLoc);
+        if (hasDur)
+            state.CuesWithDur.Add(cueLoc);
 
         StringBuilder fullText = state.TextBuffer;
         fullText.Clear();
@@ -1028,6 +1069,9 @@ public sealed class TtmlDocument
                 }
                 else if (childLocal.SequenceEqual("span"u8))
                 {
+                    ValidateOptionalTiming(attrBag.Begin, state.Context);
+                    ValidateOptionalTiming(attrBag.End, state.Context);
+                    ValidateOptionalTiming(attrBag.Dur, state.Context);
                     // Flush prior plain cue text as a span if this is the first span element.
                     if (spans is null && fullText.Length > 0)
                     {
@@ -1270,6 +1314,12 @@ public sealed class TtmlDocument
 
     private static TtmlTimecode TryParseBegin(string? begin, TtmlTimecode inherited, TtmlTimecodeContext ctx) =>
         string.IsNullOrEmpty(begin) ? inherited : inherited + TtmlTimecode.Parse(begin.AsSpan(), ctx);
+
+    private static void ValidateOptionalTiming(string? timing, TtmlTimecodeContext ctx)
+    {
+        if (!string.IsNullOrEmpty(timing))
+            _ = TtmlTimecode.Parse(timing.AsSpan(), ctx);
+    }
 
     private static string NormalizeInlineWhitespace(string input)
     {
@@ -1606,8 +1656,10 @@ public sealed class TtmlDocument
     {
         if (options.MaxDocumentBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(options), "MaxDocumentBytes must be positive.");
-        if (options.MaxDepth <= 0)
-            throw new ArgumentOutOfRangeException(nameof(options), "MaxDepth must be positive.");
+        if (options.MaxDepth is <= 0 or > 1024)
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxDepth must be between 1 and 1024.");
+        if (options.MaxStyleChainDepth is <= 0 or > 1024)
+            throw new ArgumentOutOfRangeException(nameof(options), "MaxStyleChainDepth must be between 1 and 1024.");
         if (options.MaxCues <= 0)
             throw new ArgumentOutOfRangeException(nameof(options), "MaxCues must be positive.");
         if (options.MaxBase64Bytes < 0)
@@ -1685,6 +1737,8 @@ public sealed class TtmlDocument
         List<TtmlCue> cues,
         List<string> externalFonts,
         List<string> missingCueTiming,
+        List<string> cuesMissingExplicitEnd,
+        List<string> cuesWithDur,
         List<string> unresolvedRefs,
         List<string> invalidRanges,
         StringBuilder textBuffer,
@@ -1701,6 +1755,8 @@ public sealed class TtmlDocument
         public readonly List<TtmlCue> Cues = cues;
         public readonly List<string> ExternalFonts = externalFonts;
         public readonly List<string> MissingCueTimingLocations = missingCueTiming;
+        public readonly List<string> CuesMissingExplicitEnd = cuesMissingExplicitEnd;
+        public readonly List<string> CuesWithDur = cuesWithDur;
         public readonly List<string> UnresolvedReferences = unresolvedRefs;
         public readonly List<string> InvalidCueRanges = invalidRanges;
         public readonly StringBuilder TextBuffer = textBuffer;

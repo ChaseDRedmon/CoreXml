@@ -537,6 +537,7 @@ public static class ImfPackageReader
         string id = string.Empty;
         string? trackFileId = null, editRate = null;
         long intrinsic = 0, entryPoint = 0, sourceDuration = 0;
+        bool hasSourceDuration = false;
         hasCurrent = SkipStartAttrs(ref reader);
         while (hasCurrent)
         {
@@ -547,12 +548,22 @@ public static class ImfPackageReader
             else if (local.SequenceEqual("TrackFileId"u8)) trackFileId = ReadElementText(ref reader, ref hasCurrent);
             else if (local.SequenceEqual("IntrinsicDuration"u8)) intrinsic = ParseLong(ReadElementText(ref reader, ref hasCurrent), "IntrinsicDuration");
             else if (local.SequenceEqual("EntryPoint"u8)) entryPoint = ParseLong(ReadElementText(ref reader, ref hasCurrent), "EntryPoint");
-            else if (local.SequenceEqual("SourceDuration"u8)) sourceDuration = ParseLong(ReadElementText(ref reader, ref hasCurrent), "SourceDuration");
+            else if (local.SequenceEqual("SourceDuration"u8))
+            {
+                sourceDuration = ParseLong(ReadElementText(ref reader, ref hasCurrent), "SourceDuration");
+                hasSourceDuration = true;
+            }
             else if (local.SequenceEqual("EditRate"u8)) editRate = ReadElementText(ref reader, ref hasCurrent);
             else SkipBody(ref reader, ref hasCurrent);
         }
-        if (sourceDuration == 0)
+        if (intrinsic < 0 || entryPoint < 0 || sourceDuration < 0)
+            throw new ImfException("IMF_INVALID_DURATION", $"Resource '{id}' duration values cannot be negative.");
+        if (entryPoint > intrinsic)
+            throw new ImfException("IMF_INVALID_DURATION", string.Create(CultureInfo.InvariantCulture, $"Resource '{id}' EntryPoint ({entryPoint}) exceeds IntrinsicDuration ({intrinsic})."));
+        if (!hasSourceDuration)
             sourceDuration = intrinsic - entryPoint;
+        else if (sourceDuration > intrinsic - entryPoint)
+            throw new ImfException("IMF_INVALID_DURATION", string.Create(CultureInfo.InvariantCulture, $"Resource '{id}' EntryPoint ({entryPoint}) + SourceDuration ({sourceDuration}) exceeds IntrinsicDuration ({intrinsic})."));
         return new ImfResource(id, trackFileId, intrinsic, entryPoint, sourceDuration, editRate);
     }
 
@@ -683,8 +694,7 @@ public static class ImfPackageReader
 
     private static DateTimeOffset? ParseDate(string v)
     {
-        ReadOnlySpan<char> trimmed = v.AsSpan().Trim(" \t\r\n");
-        return XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto)
+        return XmlScalar.TryParseXsdDateTime(v.AsSpan(), out DateTimeOffset dto)
             ? dto.ToUniversalTime()
             : null;
     }

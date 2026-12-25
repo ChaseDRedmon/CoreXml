@@ -429,6 +429,7 @@ public sealed class XmlSerializerOptions
     public XmlSerializerNamespaces? Namespaces { get => _namespaces; set { VerifyMutable(); _namespaces = value; } }
     internal XmlSerializerNamespaces? FrozenNamespaces => _frozenNamespaces;
     internal bool HasNamespacePrefixes => _frozenNamespaces is { Count: > 0 } || _namespaces is { Count: > 0 };
+    internal System.Collections.Concurrent.ConcurrentDictionary<XmlTypeInfo, object>? PrefixedFastWritePlans;
     public IList<XmlConverter> Converters => _converters;
     public IList<XmlUnionTypeClassifierFactory> UnionClassifiers => _unionClassifiers;
 
@@ -769,7 +770,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = CreatePublicByteReader(input);
+        var reader = CreatePublicByteReaderCore(input, eventObservation: false, maxNameLength: int.MaxValue);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -784,7 +785,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = CreatePublicByteReader(input, eventObservation: true);
+        var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -797,7 +798,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true), this, normalizeParserFailures: true);
+        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true, maxNameLength: int.MaxValue), this, normalizeParserFailures: true);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -811,7 +812,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         AdmitInternalDtdValidation();
-        using var reader = CreatePublicByteReader(input, eventObservation: true);
+        using var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
         return reader.ValidateInternalDtd();
     }
 
@@ -822,7 +823,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         AdmitInternalDtdValidation();
-        using var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true), this, normalizeParserFailures: true);
+        using var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true, maxNameLength: int.MaxValue), this, normalizeParserFailures: true);
         return reader.ValidateInternalDtd();
     }
 
@@ -835,7 +836,10 @@ public sealed class XmlSerializerOptions
 
     // Callers select from these actual frozen options, never from decoder/input failure.
     // No initial fill here: awaited serializer construction must never perform synchronous I/O.
-    internal DepthLimitedXmlReader CreatePublicByteReader(Stream input, bool eventObservation = false)
+    internal DepthLimitedXmlReader CreatePublicByteReader(Stream input, bool eventObservation = false) =>
+        CreatePublicByteReaderCore(input, eventObservation, maxNameLength: eventObservation ? int.MaxValue : 4096);
+
+    private DepthLimitedXmlReader CreatePublicByteReaderCore(Stream input, bool eventObservation, int maxNameLength)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
@@ -849,8 +853,27 @@ public sealed class XmlSerializerOptions
             contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
             eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
             allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
-            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits);
+            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits,
+            maxAttributes: 256, maxNameLength: maxNameLength);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
+    }
+
+    internal CoreXmlReader CreateSerializerReader(Stream input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        MakeReadOnly();
+        var reader = CreatePublicByteReaderCore(input, eventObservation: false, maxNameLength: 4096);
+        reader.PrimeDecodedInput();
+        return reader;
+    }
+
+    internal CoreXmlReader CreateSerializerReader(TextReader input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        MakeReadOnly();
+        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: 4096), this, normalizeParserFailures: true);
+        reader.PrimeDecodedInput();
+        return reader;
     }
 
     /// <summary>Creates a bounded decoded-text reader implementing <see cref="ICoreXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding. The default candidate performs an initial bounded physical read without parsing. Leaves input open; freezes these options.</summary>
@@ -860,7 +883,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input), this, normalizeParserFailures: true);
+        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: int.MaxValue), this, normalizeParserFailures: true);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -878,7 +901,8 @@ public sealed class XmlSerializerOptions
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             xml11: IsXml11,
-            contentModelDepthLimit: CandidateContentModelDepthLimit, fourthEdition: FourthEdition);
+            contentModelDepthLimit: CandidateContentModelDepthLimit, fourthEdition: FourthEdition,
+            maxAttributes: 256, maxNameLength: int.MaxValue);
         return new DepthLimitedXmlReader(candidate, this);
     }
 
@@ -886,10 +910,10 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        return new DepthLimitedXmlReader(CreateDecodedCandidate(input), this);
+        return new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: int.MaxValue), this);
     }
 
-    private Internal.Reader.StandardXmlReader CreateDecodedCandidate(TextReader input, bool eventObservation = false) =>
+    private Internal.Reader.StandardXmlReader CreateDecodedCandidate(TextReader input, bool eventObservation = false, int maxNameLength = int.MaxValue) =>
         new(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
@@ -899,7 +923,8 @@ public sealed class XmlSerializerOptions
             eventObservation: eventObservation, fourthEdition: FourthEdition,
             strictUtf8Utf16: true, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
             allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
-            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits);
+            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits,
+            maxAttributes: 256, maxNameLength: maxNameLength);
 
     // Finite synchronous candidate transport; owned-output selection lives in XmlSerializer.
     internal CoreXmlWriter CreateCandidateWriter(Stream output)

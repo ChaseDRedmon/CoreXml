@@ -1,6 +1,5 @@
 using System.Buffers;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
 using System.Text;
 using CoreXml.Internal;
 
@@ -245,7 +244,6 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
     {
         private byte[]? _buffer;
         private int _written;
-        private int _highWaterMark;
 
         public Span<byte> GetSpan(int sizeHint = 0)
         {
@@ -272,17 +270,13 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             int required = checked(_written + needed);
             byte[] next = ArrayPool<byte>.Shared.Rent(required);
             if (_written > 0) _buffer.AsSpan(0, _written).CopyTo(next);
-            if (_highWaterMark > 0)
-                CryptographicOperations.ZeroMemory(_buffer.AsSpan(0, Math.Min(_highWaterMark, _buffer.Length)));
-            ArrayPool<byte>.Shared.Return(_buffer);
+            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
             _buffer = next;
-            _highWaterMark = _written;
         }
 
         public void Advance(int count)
         {
             _written += count;
-            if (_written > _highWaterMark) _highWaterMark = _written;
             FlushBuffer();
         }
 
@@ -305,9 +299,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
                 int maxChars = written.Length;
                 if (maxChars <= 1024)
                 {
-                    Span<char> chars = stackalloc char[maxChars];
-                    int charCount = s_utf8.GetChars(written, chars);
-                    text!.Write(chars[..charCount]);
+                    WriteUtf8ToTextSmall(text!, written);
                 }
                 else
                 {
@@ -319,11 +311,19 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
                     }
                     finally
                     {
-                        CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, maxChars)));
-                        ArrayPool<char>.Shared.Return(rented);
+                        ArrayPool<char>.Shared.Return(rented, clearArray: true);
                     }
                 }
             }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void WriteUtf8ToTextSmall(TextWriter text, ReadOnlySpan<byte> written)
+        {
+            StackBuffer1024<char> charsStorage = default;
+            Span<char> chars = charsStorage.AsSpan(written.Length);
+            int charCount = s_utf8.GetChars(written, chars);
+            text.Write(chars[..charCount]);
         }
 
         public void Flush()
@@ -337,12 +337,9 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         {
             if (_buffer is not null)
             {
-                if (_highWaterMark > 0)
-                    CryptographicOperations.ZeroMemory(_buffer.AsSpan(0, Math.Min(_highWaterMark, _buffer.Length)));
-                ArrayPool<byte>.Shared.Return(_buffer);
+                ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
                 _buffer = null;
                 _written = 0;
-                _highWaterMark = 0;
             }
         }
     }

@@ -7,6 +7,7 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlWriterS1bPerfTests
 {
     private sealed class CountingBufferWriter : IBufferWriter<byte>
@@ -75,9 +76,9 @@ public sealed class Utf8XmlWriterS1bPerfTests
             w.Complete();
         }
 
-        // Warmup so arena and element list capacity are established.
-        WriteBatch(writer, sink);
-        WriteBatch(writer, sink);
+        // Warmup so arena, element list capacity, and Tier-1 JIT are established.
+        for (int i = 0; i < 40; i++)
+            WriteBatch(writer, sink);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int iter = 0; iter < 50; iter++)

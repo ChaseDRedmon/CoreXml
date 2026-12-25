@@ -166,6 +166,7 @@ public sealed class VerifiedXmlSelection : IDisposable
     [RequiresDynamicCode("Reflection-based XML serialization may require runtime code generation. Use an XmlSerializerContext overload for AOT.")]
     public T? Deserialize<T>(XmlSerializerOptions? options = null)
     {
+        EnsureDtdProhibited(options);
         byte[] buffer = EnterRead();
         try
         {
@@ -181,6 +182,7 @@ public sealed class VerifiedXmlSelection : IDisposable
     public T? Deserialize<T>(XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        EnsureDtdProhibited(context.Options);
         byte[] buffer = EnterRead();
         try
         {
@@ -198,6 +200,7 @@ public sealed class VerifiedXmlSelection : IDisposable
     public T? Deserialize<T>(XmlTypeInfo<T> typeInfo, XmlSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
+        EnsureDtdProhibited(options);
         byte[] buffer = EnterRead();
         try
         {
@@ -206,6 +209,15 @@ public sealed class VerifiedXmlSelection : IDisposable
         finally
         {
             ExitRead();
+        }
+    }
+
+    internal static void EnsureDtdProhibited(XmlSerializerOptions? options)
+    {
+        if (options is not null && (options.AllowDtd || options.ExternalDtdResolver is not null))
+        {
+            throw new NotSupportedException(
+                "DTD processing and external DTD resolvers are prohibited when deserializing verified or decrypted XML selections.");
         }
     }
 
@@ -254,8 +266,9 @@ public sealed class VerifiedXmlSelection : IDisposable
     private void ReturnBuffer(byte[]? buffer)
     {
         if (buffer is null) return;
-        CryptographicOperations.ZeroMemory(buffer.AsSpan(0, _length));
         if (_returnToPool)
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        else
+            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, _length));
     }
 }

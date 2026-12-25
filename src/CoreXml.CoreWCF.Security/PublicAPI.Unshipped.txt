@@ -60,6 +60,8 @@ CoreXml.CoreWCF.Security.XuaSamlValidationOptions.RequireMustUnderstand.get -> b
 CoreXml.CoreWCF.Security.XuaSamlValidationOptions.RequireMustUnderstand.init -> void
 CoreXml.CoreWCF.Security.XuaSamlValidationOptions.SignerTrustPolicy.get -> CoreXml.Cryptography.IXmlSignerTrustPolicy!
 CoreXml.CoreWCF.Security.XuaSamlValidationOptions.SignerTrustPolicy.init -> void
+CoreXml.CoreWCF.Security.XuaSamlValidationOptions.StripVerifiedSecurityHeader.get -> bool
+CoreXml.CoreWCF.Security.XuaSamlValidationOptions.StripVerifiedSecurityHeader.init -> void
 CoreXml.CoreWCF.Security.XuaSamlValidationOptions.TimeProvider.get -> System.TimeProvider!
 CoreXml.CoreWCF.Security.XuaSamlValidationOptions.TimeProvider.init -> void
 CoreXml.CoreWCF.Security.XuaSamlValidationOptions.ValidAudiences.get -> System.Collections.Generic.IReadOnlyList<string!>!

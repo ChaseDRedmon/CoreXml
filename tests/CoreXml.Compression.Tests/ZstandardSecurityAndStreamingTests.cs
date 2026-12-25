@@ -151,6 +151,36 @@ public sealed class ZstandardSecurityAndStreamingTests
         {
             Assert.Equal(payload, await DrainAsync(permissiveReader));
         }
+
+        // Default options = null bounds MaxWindowLog2 to 24 (16 MiB), rejecting frames declaring a 32 MiB (2^25) window.
+        byte[] largeWindowCompressed;
+        using (var memory25 = new MemoryStream())
+        {
+            var opts25 = new ZstandardCompressionOptions
+            {
+                WindowLog2 = 25,
+                AppendChecksum = true,
+            };
+            using (var stream25 = new ZstandardStream(memory25, opts25, leaveOpen: true))
+                stream25.Write(payload);
+            largeWindowCompressed = memory25.ToArray();
+        }
+
+        using (var defaultReader = new ZstandardPipeReader(
+            PipeReader.Create(new ReadOnlySequence<byte>(largeWindowCompressed)),
+            options: null,
+            leaveOpen: false))
+        {
+            await Assert.ThrowsAsync<IOException>(() => DrainAsync(defaultReader));
+        }
+
+        using (var explicit25Reader = new ZstandardPipeReader(
+            PipeReader.Create(new ReadOnlySequence<byte>(largeWindowCompressed)),
+            new ZstandardDecompressionOptions { MaxWindowLog2 = 25 },
+            leaveOpen: false))
+        {
+            Assert.Equal(payload, await DrainAsync(explicit25Reader));
+        }
     }
 
     [Fact]

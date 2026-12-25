@@ -320,6 +320,8 @@ public static partial class XmlSerializer
         private PipeReader? _activeReader;
         private Utf8XmlReaderState _state;
         private StreamingDeserializer.ReadWorkspace? _workspace;
+        private Internal.XmlStreamingRetryState _retryState;
+        private long _separatorScannedBytes;
 
         public T? Current { get; private set; }
 
@@ -395,8 +397,8 @@ public static partial class XmlSerializer
             if (_stream is not null)
             {
                 Stream source = _stream is XmlUtf8TransportStream transport ? transport.Input : _stream;
-                _declarationMode = _stream is XmlTranscodingReadStream { IsTransport: true }
-                    ? ByteDeclarationMode.Transport
+                _declarationMode = _stream is XmlTranscodingReadStream trans
+                    ? (trans.IsTransport ? ByteDeclarationMode.Transport : ByteDeclarationMode.CustomEncoding)
                     : _stream is XmlUtf8TransportStream
                         ? ByteDeclarationMode.Utf8Document
                         : ByteDeclarationMode.None;
@@ -426,6 +428,7 @@ public static partial class XmlSerializer
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
         private async ValueTask<bool> MoveWrappedAsync()
         {
+            long declScannedBytes = 0;
             while (true)
             {
                 ReadResult result = default;
@@ -459,7 +462,7 @@ public static partial class XmlSerializer
                         bool needMoreBytes;
                         try
                         {
-                            encoding = DetectEncoding(buffer, result.IsCompleted, _options, allowLegacy, allowAdditional, out detected, out needMoreBytes);
+                            encoding = DetectEncoding(buffer, result.IsCompleted, _options, allowLegacy, allowAdditional, ref declScannedBytes, out detected, out needMoreBytes);
                             if (_declarationMode == ByteDeclarationMode.Utf8Document &&
                                 detected is ByteDeclarationMode.BomlessUtf16Le or ByteDeclarationMode.BomlessUtf16Be or ByteDeclarationMode.BomlessUtf32Le or ByteDeclarationMode.BomlessUtf32Be)
                                 ThrowHelper.ThrowXmlProcessingException("UTF-16 without a BOM conflicts with the UTF-8 transport charset.");
@@ -503,6 +506,21 @@ public static partial class XmlSerializer
                     CreateReferenceResolver(_options),
                     _options);
 
+                if (_retryState.ShouldDefer(in buffer, result.IsCompleted))
+                {
+                    try
+                    {
+                        _workspace.Parser.CheckBufferedByteLowerBound(buffer.Length);
+                    }
+                    catch
+                    {
+                        _activeReader!.AdvanceTo(buffer.Start);
+                        throw;
+                    }
+                    _activeReader!.AdvanceTo(buffer.Start, buffer.End);
+                    continue;
+                }
+
                 SequencePosition consumed;
                 SequencePosition examined;
                 try
@@ -515,9 +533,14 @@ public static partial class XmlSerializer
                     throw;
                 }
 
+                bool hasCompletedItem = _workspace.Parser.HasCompletedItem;
+                bool madeProgress = hasCompletedItem || !consumed.Equals(buffer.Start);
+                ReadOnlySequence<byte> remaining = madeProgress ? buffer.Slice(consumed) : buffer;
+                _retryState.UpdateAfterPass(in remaining, madeProgress, result.IsCompleted);
+
                 _activeReader!.AdvanceTo(consumed, examined);
 
-                if (_workspace.Parser.HasCompletedItem)
+                if (hasCompletedItem)
                 {
                     _token.ThrowIfCancellationRequested();
                     Current = (T?)_workspace.Parser.TakeCompletedItem();
@@ -546,7 +569,15 @@ public static partial class XmlSerializer
 
             while (true)
             {
-                ReadResult result = await _activeReader!.ReadAsync(_token).ConfigureAwait(false);
+                ReadResult result = default;
+                try
+                {
+                    result = await _activeReader!.ReadAsync(_token).ConfigureAwait(false);
+                }
+                catch (DecoderFallbackException ex) when (_isTranscoded && _declarationMode != ByteDeclarationMode.Transport)
+                {
+                    ThrowHelper.ThrowXmlProcessingException("Invalid or truncated XML byte sequence.", ex);
+                }
                 ReadOnlySequence<byte> rawBuffer = result.Buffer;
                 if (result.IsCanceled)
                 {
@@ -557,9 +588,25 @@ public static partial class XmlSerializer
                 ReadOnlySequence<byte> working = rawBuffer;
                 if (_framedState == FramedReadState.AwaitingPostRootSeparator)
                 {
-                    SequencePosition? sepPos = working.PositionOf(RecordSeparatorByte);
+                    SequencePosition? sepPos = FindRecordSeparator(in working, _separatorScannedBytes);
                     bool tailDone = sepPos.HasValue || result.IsCompleted;
                     ReadOnlySequence<byte> tailSlice = sepPos.HasValue ? working.Slice(0, sepPos.Value) : working;
+                    if (!tailDone && _retryState.ShouldDefer(in tailSlice, isFinalBlock: false))
+                    {
+                        try
+                        {
+                            _workspace!.Parser.CheckBufferedByteLowerBound(tailSlice.Length);
+                        }
+                        catch
+                        {
+                            _activeReader.AdvanceTo(rawBuffer.Start);
+                            throw;
+                        }
+                        _separatorScannedBytes = tailSlice.Length;
+                        _activeReader.AdvanceTo(rawBuffer.Start, rawBuffer.End);
+                        continue;
+                    }
+
                     SequencePosition tailConsumed;
                     try
                     {
@@ -573,11 +620,15 @@ public static partial class XmlSerializer
 
                     if (sepPos.HasValue)
                     {
+                        _retryState.Reset();
+                        _separatorScannedBytes = 0;
                         _framedState = FramedReadState.AwaitingSeparator;
                         working = working.Slice(sepPos.Value);
                     }
                     else if (result.IsCompleted)
                     {
+                        _retryState.Reset();
+                        _separatorScannedBytes = 0;
                         _activeReader.AdvanceTo(rawBuffer.End, rawBuffer.End);
                         _token.ThrowIfCancellationRequested();
                         await CleanupAsync().ConfigureAwait(false);
@@ -585,6 +636,10 @@ public static partial class XmlSerializer
                     }
                     else
                     {
+                        bool tailProgress = !tailConsumed.Equals(tailSlice.Start);
+                        ReadOnlySequence<byte> tailRem = tailProgress ? tailSlice.Slice(tailConsumed) : tailSlice;
+                        _retryState.UpdateAfterPass(in tailRem, tailProgress, isFinalBlock: false);
+                        _separatorScannedBytes = tailRem.Length;
                         _activeReader.AdvanceTo(tailConsumed, rawBuffer.End);
                         continue;
                     }
@@ -592,6 +647,8 @@ public static partial class XmlSerializer
 
                 if (_framedState == FramedReadState.AwaitingSeparator)
                 {
+                    _retryState.Reset();
+                    _separatorScannedBytes = 0;
                     if (working.IsEmpty)
                     {
                         _activeReader.AdvanceTo(rawBuffer.End);
@@ -634,9 +691,25 @@ public static partial class XmlSerializer
                     }
                 }
 
-                SequencePosition? nextSep = working.PositionOf(RecordSeparatorByte);
+                SequencePosition? nextSep = FindRecordSeparator(in working, _separatorScannedBytes);
                 bool frameComplete = nextSep.HasValue || result.IsCompleted;
                 ReadOnlySequence<byte> frameSlice = nextSep.HasValue ? working.Slice(0, nextSep.Value) : working;
+
+                if (!frameComplete && _retryState.ShouldDefer(in frameSlice, isFinalBlock: false))
+                {
+                    try
+                    {
+                        _workspace!.Parser.CheckBufferedByteLowerBound(frameSlice.Length);
+                    }
+                    catch
+                    {
+                        _activeReader.AdvanceTo(rawBuffer.Start);
+                        throw;
+                    }
+                    _separatorScannedBytes = frameSlice.Length;
+                    _activeReader.AdvanceTo(frameSlice.Start, rawBuffer.End);
+                    continue;
+                }
 
                 SequencePosition consumed;
                 try
@@ -652,6 +725,8 @@ public static partial class XmlSerializer
 
                 if (frameComplete)
                 {
+                    _retryState.Reset();
+                    _separatorScannedBytes = 0;
                     SequencePosition advanceTo = nextSep ?? rawBuffer.End;
                     _activeReader.AdvanceTo(advanceTo, advanceTo);
                     _token.ThrowIfCancellationRequested();
@@ -663,6 +738,8 @@ public static partial class XmlSerializer
 
                 if (_workspace.Parser.IsRootCompleted)
                 {
+                    _retryState.Reset();
+                    _separatorScannedBytes = frameSlice.Slice(consumed).Length;
                     _activeReader.AdvanceTo(consumed, consumed);
                     _token.ThrowIfCancellationRequested();
                     object? docValue = _workspace.Parser.CompleteDocument();
@@ -671,8 +748,21 @@ public static partial class XmlSerializer
                     return true;
                 }
 
+                bool frameProgress = !consumed.Equals(frameSlice.Start);
+                ReadOnlySequence<byte> frameRem = frameProgress ? frameSlice.Slice(consumed) : frameSlice;
+                _retryState.UpdateAfterPass(in frameRem, frameProgress, isFinalBlock: false);
+                _separatorScannedBytes = frameRem.Length;
                 _activeReader.AdvanceTo(consumed, rawBuffer.End);
             }
+        }
+
+        private static SequencePosition? FindRecordSeparator(in ReadOnlySequence<byte> working, long alreadyScannedBytes)
+        {
+            if (alreadyScannedBytes <= 0)
+                return working.PositionOf(RecordSeparatorByte);
+            if (alreadyScannedBytes >= working.Length)
+                return null;
+            return working.Slice(alreadyScannedBytes).PositionOf(RecordSeparatorByte);
         }
 
         public ValueTask DisposeAsync()

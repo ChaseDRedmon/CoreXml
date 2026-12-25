@@ -1,8 +1,8 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Saml2;
 
@@ -38,6 +38,17 @@ internal static class Saml2XmlScanner
         public required bool AnyCipherReference { get; init; }
     }
 
+    internal static ReadOnlySpan<byte> StripSingleUtf8Bom(ReadOnlySpan<byte> utf8)
+    {
+        if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
+        {
+            utf8 = utf8[3..];
+            if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
+                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_MALFORMED_XML");
+        }
+        return utf8;
+    }
+
     internal static Utf8XmlReaderOptions CreateStrictReaderOptions(Saml2Limits limits) => new()
     {
         MaxDepth = limits.MaxDepth,
@@ -60,9 +71,8 @@ internal static class Saml2XmlScanner
         if (utf8.Length > limits.MaxXmlBytes)
             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_XML_BYTES");
 
-        // Strip UTF-8 BOM if present for clean scanning; reader handles XML declaration directly.
-        if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
-            utf8 = utf8[3..];
+        // Strip at most a single leading UTF-8 BOM; reject a second leading UTF-8 BOM fail-closed.
+        utf8 = StripSingleUtf8Bom(utf8);
 
         var options = CreateStrictReaderOptions(limits);
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(options));
@@ -73,7 +83,8 @@ internal static class Saml2XmlScanner
             zeroBuffersOnDispose: true,
             maxBytes: limits.MaxXmlBytes);
         var seenIds = new PooledUtf8IdSet();
-        Span<ElementFrame> inlineFrames = stackalloc ElementFrame[64];
+        StackBuffer64<ElementFrame> inlineFramesStorage = default;
+        Span<ElementFrame> inlineFrames = inlineFramesStorage.AsSpan();
         List<ElementFrame>? overflowFrames = null;
         int frameCount = 0;
 
@@ -132,6 +143,8 @@ internal static class Saml2XmlScanner
                                 ReadOnlySpan<byte> attrVal = tag.GetAttributeValueUtf8(i);
                                 if (IsWhiteSpaceOnlyUtf8(attrVal))
                                     throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_EMPTY_ID");
+                                if (!XmlName.IsValidNCName(attrVal))
+                                    throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_ID");
                                 if (seenIds.Count >= limits.MaxIdsInDocument)
                                     throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_IDS");
                                 if (!seenIds.TryAdd(attrVal))
@@ -445,8 +458,7 @@ internal static class Saml2XmlScanner
                 {
                     if (_arenaUsed > 0)
                         _arena.AsSpan(0, _arenaUsed).CopyTo(next);
-                    CryptographicOperations.ZeroMemory(_arena.AsSpan(0, _arenaUsed));
-                    ArrayPool<byte>.Shared.Return(_arena);
+                    ArrayPool<byte>.Shared.Return(_arena, clearArray: true);
                 }
                 _arena = next;
             }
@@ -482,9 +494,7 @@ internal static class Saml2XmlScanner
         {
             if (_arena is not null)
             {
-                if (_arenaUsed > 0)
-                    CryptographicOperations.ZeroMemory(_arena.AsSpan(0, _arenaUsed));
-                ArrayPool<byte>.Shared.Return(_arena);
+                ArrayPool<byte>.Shared.Return(_arena, clearArray: true);
                 _arena = null;
             }
             if (_buckets is not null)
@@ -554,7 +564,8 @@ internal static class Saml2XmlScanner
             if (!reader.ValueIsEscaped && tokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
                 return Encoding.UTF8.GetString(raw);
             byte[]? rented = raw.Length > 256 ? ArrayPool<byte>.Shared.Rent(raw.Length) : null;
-            Span<byte> dest = rented is not null ? rented.AsSpan(0, raw.Length) : stackalloc byte[raw.Length];
+            StackBuffer256<byte> destStorage = default;
+            Span<byte> dest = rented is not null ? rented.AsSpan(0, raw.Length) : destStorage.AsSpan(raw.Length);
             try
             {
                 if (!Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, dest, out int written))
@@ -564,7 +575,7 @@ internal static class Saml2XmlScanner
             finally
             {
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
         ReadOnlySequence<byte> seq = reader.ValueSequence;
@@ -581,8 +592,8 @@ internal static class Saml2XmlScanner
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rawBuf);
-            ArrayPool<byte>.Shared.Return(destBuf);
+            ArrayPool<byte>.Shared.Return(rawBuf, clearArray: true);
+            ArrayPool<byte>.Shared.Return(destBuf, clearArray: true);
         }
     }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using CoreXml.Internal;
 
 namespace CoreXml.XPath;
 
@@ -185,7 +186,8 @@ public readonly struct XmlXPathValue : IEquatable<XmlXPathValue>
         int exponent = int.Parse(roundTrip.AsSpan(expIdx + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
 
         int dotIdx = mantissa.IndexOf('.');
-        Span<char> digits = stackalloc char[32];
+        StackBuffer32<char> digitsStorage = default;
+        Span<char> digits = digitsStorage.AsSpan();
         int digitCount = 0;
         int intDigitsBeforeShift;
         if (dotIdx < 0)

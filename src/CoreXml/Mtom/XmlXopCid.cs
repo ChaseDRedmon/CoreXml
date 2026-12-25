@@ -1,8 +1,8 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Mtom;
 
@@ -208,7 +208,8 @@ public static class XmlXopCid
         }
 
         byte[]? rented = encoded.Length > 256 ? ArrayPool<byte>.Shared.Rent(encoded.Length) : null;
-        Span<byte> bytes = rented is not null ? rented.AsSpan(0, encoded.Length) : stackalloc byte[encoded.Length];
+        StackBuffer256<byte> bytesStorage = default;
+        Span<byte> bytes = rented is not null ? rented.AsSpan(0, encoded.Length) : bytesStorage.AsSpan(encoded.Length);
         try
         {
             int byteLen = 0;
@@ -219,7 +220,7 @@ public static class XmlXopCid
                 {
                     byte decodedByte = 0;
                     if (i + 2 >= encoded.Length ||
-                        Convert.FromHexString(encoded.Slice(i + 1, 2), MemoryMarshal.CreateSpan(ref decodedByte, 1), out _, out int written) != OperationStatus.Done ||
+                        Convert.FromHexString(encoded.Slice(i + 1, 2), new Span<byte>(ref decodedByte), out _, out int written) != OperationStatus.Done ||
                         written != 1)
                     {
                         malformedHex = true;
@@ -246,7 +247,7 @@ public static class XmlXopCid
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 }

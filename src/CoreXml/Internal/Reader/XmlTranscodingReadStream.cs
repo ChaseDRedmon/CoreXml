@@ -187,28 +187,89 @@ internal sealed class XmlTranscodingReadStream : Stream
 
     private int ResolveTransportBom(ReadOnlySpan<byte> bytes)
     {
-        if (Utf8XmlPrimitives.UnsupportedByteSignature(bytes)) throw new XmlProcessingException("Unsupported XML byte signature/order.");
+        bool isUtf32 = _encoding.CodePage is 12000 or 12001;
+        // Unusual 4-byte orders (2143 / 3412) and EBCDIC are always unsupported on transport streams.
+        if (bytes is [0x00, 0x00, 0xFF, 0xFE, ..] or [0xFE, 0xFF, 0x00, 0x00, ..] or
+            [0x00, 0x00, 0x3C, 0x00, ..] or [0x00, 0x3C, 0x00, 0x00, ..] or
+            [0x4C, 0x6F, 0xA7, 0x94, ..])
+        {
+            throw new XmlProcessingException("Unsupported XML byte signature/order.");
+        }
+
+        // Check 4-byte UTF-32 signatures before 2-byte UTF-16 BOMs (FF FE 00 00 shares prefix FF FE).
+        if (bytes is [0x00, 0x00, 0xFE, 0xFF, ..])
+        {
+            if (!isUtf32)
+                throw new XmlProcessingException("Unsupported XML byte signature/order.");
+            if (_explicitEndian && _encoding.CodePage == 12000)
+                throw new XmlProcessingException("UTF-32BE BOM conflicts with Content-Type charset 'utf-32le'.");
+            _encoding = XmlEncoding.StrictUtf32BeNoBom;
+            return 4;
+        }
+        if (bytes is [0xFF, 0xFE, 0x00, 0x00, ..])
+        {
+            if (!isUtf32)
+                throw new XmlProcessingException("Unsupported XML byte signature/order.");
+            if (_explicitEndian && _encoding.CodePage == 12001)
+                throw new XmlProcessingException("UTF-32LE BOM conflicts with Content-Type charset 'utf-32be'.");
+            _encoding = XmlEncoding.StrictUtf32LeNoBom;
+            return 4;
+        }
+        if (bytes is [0x00, 0x00, 0x00, 0x3C, ..])
+        {
+            if (!isUtf32)
+                throw new XmlProcessingException("Unsupported XML byte signature/order.");
+            if (_encoding.CodePage == 12000)
+            {
+                throw new XmlProcessingException(_explicitEndian
+                    ? "UTF-32BE byte signature conflicts with Content-Type charset 'utf-32le'."
+                    : "UTF-32BE byte signature without a BOM conflicts with Content-Type charset 'utf-32'.");
+            }
+            return 0;
+        }
+        if (bytes is [0x3C, 0x00, 0x00, 0x00, ..])
+        {
+            if (!isUtf32)
+                throw new XmlProcessingException("Unsupported XML byte signature/order.");
+            if (_explicitEndian && _encoding.CodePage == 12001)
+                throw new XmlProcessingException("UTF-32LE byte signature conflicts with Content-Type charset 'utf-32be'.");
+            return 0;
+        }
+
         if (bytes.StartsWith("\uFEFF"u8))
         {
+            if (_explicitEndian)
+            {
+                throw new XmlProcessingException($"UTF-8 BOM conflicts with Content-Type charset '{GetExplicitEndianLabel()}'.");
+            }
             _encoding = s_utf8;
             return 3;
         }
         if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
         {
-            if (_explicitEndian && _encoding.CodePage == 1200)
-                throw new XmlProcessingException("UTF-16BE BOM conflicts with Content-Type charset 'utf-16le'.");
+            if (_explicitEndian && _encoding.CodePage != 1201)
+                throw new XmlProcessingException($"UTF-16BE BOM conflicts with Content-Type charset '{GetExplicitEndianLabel()}'.");
             _encoding = Utf16Be;
             return 2;
         }
         if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
         {
-            if (_explicitEndian && _encoding.CodePage == 1201)
-                throw new XmlProcessingException("UTF-16LE BOM conflicts with Content-Type charset 'utf-16be'.");
+            if (_explicitEndian && _encoding.CodePage != 1200)
+                throw new XmlProcessingException($"UTF-16LE BOM conflicts with Content-Type charset '{GetExplicitEndianLabel()}'.");
             _encoding = Utf16Le;
             return 2;
         }
         return 0;
     }
+
+    private string GetExplicitEndianLabel() => _encoding.CodePage switch
+    {
+        1200 => "utf-16le",
+        1201 => "utf-16be",
+        12000 => "utf-32le",
+        12001 => "utf-32be",
+        _ => _encoding.WebName,
+    };
 
     protected override void Dispose(bool disposing)
     {

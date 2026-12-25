@@ -1,6 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
-using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
 using CoreXml.Internal;
 
 namespace CoreXml;
@@ -140,9 +140,16 @@ public ref partial struct Utf8XmlReader
             trimmed = Utf8XmlPrimitives.TrimXmlSpace(scratch[..written]);
             return !trimmed.IsEmpty;
         }
+        return TryNormalizeAndTrimOversizedScalar(raw, scratch, out trimmed);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryNormalizeAndTrimOversizedScalar(ReadOnlySpan<byte> raw, Span<byte> scratch, out ReadOnlySpan<byte> trimmed)
+    {
         byte[]? rented = null;
         int length = raw.Length;
-        Span<byte> buf = length <= 512 ? stackalloc byte[length] : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
+        StackBuffer512<byte> stackStorage = default;
+        Span<byte> buf = length <= 512 ? stackStorage.AsSpan(length) : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
         try
         {
             int copied = UnescapeToUtf8(raw, XmlTokenType.Text, buf, xml11: false);
@@ -158,10 +165,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(rented.AsSpan(0, length));
-                ArrayPool<byte>.Shared.Return(rented);
-            }
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -174,7 +178,8 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
         {
@@ -194,7 +199,8 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
         {
@@ -214,7 +220,8 @@ public ref partial struct Utf8XmlReader
             value = false;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[64];
+        StackBuffer64<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             XmlScalar.TryParseBoolean(trimmed, out value))
         {
@@ -234,7 +241,8 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             XmlScalar.TryParseDecimal(trimmed, out value))
         {
@@ -254,7 +262,8 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             XmlScalar.TryParseDouble(trimmed, out value))
         {
@@ -274,7 +283,8 @@ public ref partial struct Utf8XmlReader
             value = default;
             return false;
         }
-        Span<byte> scratch = stackalloc byte[128];
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
             Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
         {
@@ -286,44 +296,48 @@ public ref partial struct Utf8XmlReader
     }
 
     /// <summary>Attempts to read a complete attribute-free <see cref="DateTime"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
-    public bool TryReadDateTimeElement(XmlScalarElement element, out DateTime value)
-    {
-        int savedConsumed = _consumed;
-        if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
-        {
-            value = default;
-            return false;
-        }
-        Span<byte> scratch = stackalloc byte[128];
-        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed))
-        {
-            trimmed = TrimUnicodeWhitespace(trimmed);
-            if (!trimmed.IsEmpty && ScalarCalendar.TryParseDateTimeUtf8(trimmed, out value))
-                return true;
-        }
-        _consumed = savedConsumed;
-        value = default;
-        return false;
-    }
+    public bool TryReadDateTimeElement(XmlScalarElement element, out DateTime value) =>
+        TryReadCalendarElement(element, withOffset: false, out value, out _);
 
     /// <summary>Attempts to read a complete attribute-free <see cref="DateTimeOffset"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
-    public bool TryReadDateTimeOffsetElement(XmlScalarElement element, out DateTimeOffset value)
+    public bool TryReadDateTimeOffsetElement(XmlScalarElement element, out DateTimeOffset value) =>
+        TryReadCalendarElement(element, withOffset: true, out _, out value);
+
+    private bool TryReadCalendarElement(XmlScalarElement element, bool withOffset, out DateTime date, out DateTimeOffset offset)
     {
+        date = default;
+        offset = default;
         int savedConsumed = _consumed;
         if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
-        {
-            value = default;
             return false;
-        }
-        Span<byte> scratch = stackalloc byte[128];
-        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed))
+
+        byte[]? rented = null;
+        try
         {
-            trimmed = TrimUnicodeWhitespace(trimmed);
-            if (!trimmed.IsEmpty && ScalarCalendar.TryParseDateTimeOffsetUtf8(trimmed, out value))
+            StackBuffer128<byte> scratchStorage = default;
+            scoped ReadOnlySpan<byte> span = raw;
+            if (escaped)
+            {
+                Span<byte> scratch = raw.Length <= 128
+                    ? scratchStorage.AsSpan()
+                    : (rented = ArrayPool<byte>.Shared.Rent(raw.Length)).AsSpan(0, raw.Length);
+                int written = UnescapeToUtf8(raw, XmlTokenType.Text, scratch, xml11: false);
+                span = scratch[..written];
+            }
+            span = TrimUnicodeWhitespace(Utf8XmlPrimitives.TrimXmlSpace(span));
+            if (!span.IsEmpty && (withOffset
+                ? ScalarCalendar.TryParseDateTimeOffsetUtf8(span, out offset)
+                : ScalarCalendar.TryParseDateTimeUtf8(span, out date)))
+            {
                 return true;
+            }
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
         _consumed = savedConsumed;
-        value = default;
         return false;
     }
 }

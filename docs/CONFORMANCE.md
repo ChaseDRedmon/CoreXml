@@ -12,6 +12,8 @@ These suites verify the documented profiles and bounded subsets below — they d
 
 ## Specification & Companion Boundaries
 
+- **`0.2.0` conformance & hardening additions:** Strict UTF-8/UTF-16/UTF-32 decoding with multi-BOM and transport-charset conflict rejection, XML 1.1 control-character and line-ending parity, NCR overflow/leading-zero rejection, canonical Base64 padding validation, writer-side CDATA/comment/PI breakout prevention, strict `xsd:dateTime`/`TimeOnly`/duration overflow checks via `XmlScalar.TryParseXsdDateTime` and `CoreXml.Schema.XmlSchemaDuration`, exponential retry backoff (`XmlStreamingRetryState`), and `RelaxNgCompiler` `SchemaCompileError` handling for bare undefined compact-syntax define references (`#1251`–`#1345`, `#1361`).
+
 - **Default reader posture:** Secure, nonvalidating, namespace-aware (`AllowDtd = false`, `ExternalDtdResolver = null`, `MaxDepth = 64`, `MaxCharactersInDocument = 16 MiB`, `MaxCharactersFromEntities = 1 MiB`).
 - **XML 1.0 & XML 1.1:** `Xml10Edition.Fourth` / `Fifth` (default `Fifth`) and `XmlVersion.Xml10` / `Xml11` (Namespaces 1.1) are selectable. Strict UTF-8/UTF-16 validation rejects unpaired surrogates, illegal C0 controls, overlong encodings, and BOM/encoding declaration contradictions (including appendix F unmarked wide signatures).
 - **External DTDs & DTD Infoset:** External DTD subsets and external entities remain disabled by default. Core opt-in uses `XmlSerializerOptions.ExternalDtdResolver` + `XmlExternalDtdLimits`; the optional `CoreXml.DtdInfoset` package provides an opt-in, catalog-jailed DTD Infoset adapter (DITA defaults, `NDATA`/`NOTATION`, allowlisted MathML/JATS entities) without weakening core defaults.

@@ -41,6 +41,8 @@ CoreXml.As4.As4Limits.MaxAttachmentBytes.get -> long
 CoreXml.As4.As4Limits.MaxAttachmentBytes.init -> void
 CoreXml.As4.As4Limits.MaxAttachments.get -> int
 CoreXml.As4.As4Limits.MaxAttachments.init -> void
+CoreXml.As4.As4Limits.MaxCandidateVerificationAttempts.get -> int
+CoreXml.As4.As4Limits.MaxCandidateVerificationAttempts.init -> void
 CoreXml.As4.As4Limits.MaxCompressionRatio.get -> double
 CoreXml.As4.As4Limits.MaxCompressionRatio.init -> void
 CoreXml.As4.As4Limits.MaxCryptoInputBytes.get -> int

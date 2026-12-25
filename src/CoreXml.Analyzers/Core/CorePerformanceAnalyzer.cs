@@ -289,7 +289,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
         }
 
         // CXML2005: XmlSerializer.Deserialize(Encoding.UTF8.GetString(bytes), ...) or Dom.XmlDocument.Parse(Encoding.UTF8.GetString(bytes), ...)
-        // Skip XmlSerializer.Deserialize with XmlRootOverride (no ReadOnlySpan<byte> + XmlRootOverride overload exists).
+        // Keep XmlSerializer.Deserialize with XmlRootOverride out of CXML2005 until its dedicated fixer updates argument lists safely.
         if (encodingType is not null
             && ((SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.StxXmlSerializer)
                     && string.Equals(method.Name, "Deserialize", StringComparison.Ordinal)

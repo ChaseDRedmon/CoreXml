@@ -160,10 +160,7 @@ internal static class XmlSignatureCrypto
                 if (shouldDispose)
                     signingKey.Dispose();
                 if (rented is not null)
-                {
-                    CryptographicOperations.ZeroMemory(rented);
-                    ArrayPool<byte>.Shared.Return(rented);
-                }
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
 
@@ -281,6 +278,28 @@ internal static class XmlSignatureCrypto
         }
 
         throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG");
+    }
+
+    private const string RsaPublicKeyOid = "1.2.840.113549.1.1.1";
+    private const string RsaPssPublicKeyOid = "1.2.840.113549.1.1.10";
+    private const string EccPublicKeyOid = "1.2.840.10045.2.1";
+
+    internal static bool IsCertificateKeyCompatibleWithBuiltInAlgorithm(X509Certificate2 certificate, XmlSignatureAlgorithm? builtInAlgorithm)
+    {
+        if (builtInAlgorithm is not { } alg)
+            return true;
+
+        string? keyOid = certificate.PublicKey.Oid?.Value;
+        return alg switch
+        {
+            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512
+                or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 =>
+                string.Equals(keyOid, RsaPublicKeyOid, StringComparison.Ordinal) ||
+                string.Equals(keyOid, RsaPssPublicKeyOid, StringComparison.Ordinal),
+            XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512 =>
+                string.Equals(keyOid, EccPublicKeyOid, StringComparison.Ordinal),
+            _ => true,
+        };
     }
 
     internal static bool VerifyByUri(

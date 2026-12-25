@@ -293,15 +293,15 @@ public sealed class XuaCoreWcfEndToEndTests
             DateTimeOffset? issueInstantOverride = null)
         {
             string scData = recipient is not null || inResponseTo is not null
-                ? $"<saml:SubjectConfirmationData{(recipient is not null ? $" Recipient=\"{recipient}\"" : "")}{(inResponseTo is not null ? $" InResponseTo=\"{inResponseTo}\"" : "")} NotOnOrAfter=\"{notOnOrAfter:O}\"/>"
+                ? $"<saml:SubjectConfirmationData{(recipient is not null ? $" Recipient=\"{recipient}\"" : "")}{(inResponseTo is not null ? $" InResponseTo=\"{inResponseTo}\"" : "")} NotOnOrAfter=\"{notOnOrAfter.UtcDateTime:O}\"/>"
                 : string.Empty;
             string method = confirmationMethod ?? "urn:oasis:names:tc:SAML:2.0:cm:bearer";
             DateTimeOffset issueInstant = issueInstantOverride ?? notBefore;
             string assertion =
-                $"<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" ID=\"{assertionId}\" IssueInstant=\"{issueInstant:O}\">" +
+                $"<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" Version=\"2.0\" ID=\"{assertionId}\" IssueInstant=\"{issueInstant.UtcDateTime:O}\">" +
                 $"<saml:Issuer>{issuer}</saml:Issuer>" +
                 $"<saml:Subject><saml:NameID>clinician-1</saml:NameID><saml:SubjectConfirmation Method=\"{method}\">{scData}</saml:SubjectConfirmation></saml:Subject>" +
-                $"<saml:Conditions NotBefore=\"{notBefore:O}\" NotOnOrAfter=\"{notOnOrAfter:O}\"><saml:AudienceRestriction><saml:Audience>{audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>" +
+                $"<saml:Conditions NotBefore=\"{notBefore.UtcDateTime:O}\" NotOnOrAfter=\"{notOnOrAfter.UtcDateTime:O}\"><saml:AudienceRestriction><saml:Audience>{audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>" +
                 "<saml:AttributeStatement>" +
                 "<saml:Attribute Name=\"urn:oasis:names:tc:xspa:1.0:subject:purposeofuse\"><saml:AttributeValue><PurposeOfUse xmlns=\"urn:hl7-org:v3\" code=\"TREATMENT\" codeSystem=\"2.16.840.1.113883.3.18.7.1\"/></saml:AttributeValue></saml:Attribute>" +
                 "</saml:AttributeStatement>" +

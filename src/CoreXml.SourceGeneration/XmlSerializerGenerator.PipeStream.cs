@@ -96,7 +96,8 @@ public sealed partial class XmlSerializerGenerator
         bool supportsUtf8Literals,
         string editionCheck,
         string writeInteropCheck,
-        bool canBufferWriter)
+        bool canBufferWriter,
+        bool contextPreserveInitOnly)
     {
         var streamable = ComputeStreamableModels(coreAssembly, module, writeModels);
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
@@ -112,7 +113,7 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (var m in streamableList)
         {
-            EmitPipeModelHelpers(b, w, coreAssembly, module, m, writeModels, streamable, nsModels, supportIndentation, supportsUtf8Literals);
+            EmitPipeModelHelpers(b, w, coreAssembly, module, m, writeModels, streamable, nsModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly);
         }
 
         foreach (var m in flatModels)
@@ -346,26 +347,26 @@ public sealed partial class XmlSerializerGenerator
                     continue;
                 }
 
-                var prop = Escape(p.Name);
+                var propAccess = FormatFastPropertyAccess(m, p, "o");
                 var t = UnwrapNullable(coreAssembly, p.Type);
                 if (IsPipeByteArrayProperty(coreAssembly, p))
                 {
-                    w.WriteLine($"if (o.{prop} is {{ Length: > 3072 }}) return false;");
+                    w.WriteLine($"if ({propAccess} is {{ Length: > 3072 }}) return false;");
                 }
                 else if (t.SpecialType == SpecialType.System_String)
                 {
-                    w.WriteLine($"if (o.{prop} is {{ Length: > 4096 }}) return false;");
+                    w.WriteLine($"if ({propAccess} is {{ Length: > 4096 }}) return false;");
                 }
                 else if (t is INamedTypeSymbol nested && writeSet.Contains(nested) && !streamable.Contains(nested) &&
                     HasFlatRuntimeCheck(coreAssembly, nested, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)))
                 {
                     var nestedSimple = FastMethodName(nested);
                     if (nested.IsValueType && IsNullableValueType(p.Type))
-                        w.WriteLine($"if (o.{prop}.HasValue && !__IsSmallPipeFlat_{nestedSimple}(o.{prop}.GetValueOrDefault())) return false;");
+                        w.WriteLine($"if ({propAccess}.HasValue && !__IsSmallPipeFlat_{nestedSimple}({propAccess}.GetValueOrDefault())) return false;");
                     else if (nested.IsValueType)
-                        w.WriteLine($"if (!__IsSmallPipeFlat_{nestedSimple}(o.{prop})) return false;");
+                        w.WriteLine($"if (!__IsSmallPipeFlat_{nestedSimple}({propAccess})) return false;");
                     else
-                        w.WriteLine($"if (o.{prop} is not null && !__IsSmallPipeFlat_{nestedSimple}(o.{prop})) return false;");
+                        w.WriteLine($"if ({propAccess} is not null && !__IsSmallPipeFlat_{nestedSimple}({propAccess})) return false;");
                 }
             }
             w.WriteReturn("true");
@@ -409,11 +410,12 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> streamable,
         HashSet<INamedTypeSymbol> nsModels,
         bool supportIndentation,
-        bool supportsUtf8Literals)
+        bool supportsUtf8Literals,
+        bool contextPreserveInitOnly)
     {
         var full = ModelSymbolCache.Get(m).FullyQualifiedName;
         var simple = FastMethodName(m);
-        var rootName = GetRoot(coreAssembly, m);
+        var rootName = GetFastRoot(coreAssembly, m);
         var rootNs = GetRootNamespace(coreAssembly, m);
         var rootNsSuffix = rootNs.Length == 0 ? "" : " xmlns=\"" + EscapeXmlAttribute(rootNs) + "\"";
         bool modelHasNs = nsModels.Contains(m);
@@ -432,20 +434,20 @@ public sealed partial class XmlSerializerGenerator
             {
                 foreach (var p in elemProps)
                 {
-                    var prop = Escape(p.Name);
+                    var propAccess = FormatFastPropertyAccess(m, p, "o");
                     var t = UnwrapNullable(coreAssembly, p.Type);
                     if (IsPipeStreamableCollection(coreAssembly, module, p))
                     {
                         var lenExpr = t is IArrayTypeSymbol ? "Length" : "Count";
-                        w.WriteLine($"if (o.{prop} is {{ {lenExpr}: > 32 }}) return false;");
+                        w.WriteLine($"if ({propAccess} is {{ {lenExpr}: > 32 }}) return false;");
                     }
                     else if (IsPipeByteArrayProperty(coreAssembly, p))
                     {
-                        w.WriteLine($"if (o.{prop} is {{ Length: > 3072 }}) return false;");
+                        w.WriteLine($"if ({propAccess} is {{ Length: > 3072 }}) return false;");
                     }
                     else if (t.SpecialType == SpecialType.System_String)
                     {
-                        w.WriteLine($"if (o.{prop} is {{ Length: > 4096 }}) return false;");
+                        w.WriteLine($"if ({propAccess} is {{ Length: > 4096 }}) return false;");
                     }
                 }
                 w.WriteReturn("true");
@@ -542,7 +544,7 @@ public sealed partial class XmlSerializerGenerator
             var seg = segments[segIdx];
             if (!seg.IsStreaming)
             {
-                EmitPipeNonStreamingSliceHelper(b, w, coreAssembly, module, m, writeModels, nsModels, elemProps, seg.StartIdx, seg.EndIdx, segIdx, supportIndentation, supportsUtf8Literals);
+                EmitPipeNonStreamingSliceHelper(b, w, coreAssembly, module, m, writeModels, nsModels, elemProps, seg.StartIdx, seg.EndIdx, segIdx, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly);
             }
             else
             {
@@ -564,9 +566,9 @@ public sealed partial class XmlSerializerGenerator
             if (textMember is not null)
             {
                 // Root/element with [XmlText] byte[]
-                var prop = Escape(textMember.Name);
+                var propAccess = FormatFastPropertyAccess(m, textMember, "o");
                 var memberName = GetMemberName(coreAssembly, textMember);
-                w.WriteLine($"var __tx = o.{prop};");
+                w.WriteLine($"var __tx = {propAccess};");
                 using (w.If("__tx is null"))
                 {
                     w.WriteLine($"global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember({Literal(memberName)});");
@@ -597,15 +599,15 @@ public sealed partial class XmlSerializerGenerator
                     var t = UnwrapNullable(coreAssembly, p.Type);
                     if (IsPipeStreamableCollection(coreAssembly, module, p))
                     {
-                        EmitPipeCollectionPropertyAsyncCalls(w, coreAssembly, module, m, p, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
+                        EmitPipeCollectionPropertyAsyncCalls(w, coreAssembly, module, m, p, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly);
                     }
                     else if (IsPipeByteArrayProperty(coreAssembly, p))
                     {
-                        EmitPipeByteArrayPropertyAsyncCalls(w, coreAssembly, m, p, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
+                        EmitPipeByteArrayPropertyAsyncCalls(w, coreAssembly, module, m, p, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly);
                     }
                     else if (t is INamedTypeSymbol nested && streamable.Contains(nested))
                     {
-                        EmitPipeNestedStreamablePropertyAsyncCalls(w, coreAssembly, m, p, nested, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
+                        EmitPipeNestedStreamablePropertyAsyncCalls(w, coreAssembly, module, m, p, nested, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly);
                     }
                 }
 
@@ -650,7 +652,8 @@ public sealed partial class XmlSerializerGenerator
         int endIdx,
         int segIdx,
         bool supportIndentation,
-        bool supportsUtf8Literals)
+        bool supportsUtf8Literals,
+        bool contextPreserveInitOnly)
     {
         var full = ModelSymbolCache.Get(m).FullyQualifiedName;
         var simple = FastMethodName(m);
@@ -675,7 +678,7 @@ public sealed partial class XmlSerializerGenerator
                 }
                 for (int i = startIdx; i <= endIdx; i++)
                 {
-                    EmitWriteProperty(b, coreAssembly, module, elemProps[i], writeModels, nsModels, m, i, supportIndentation, supportsUtf8Literals);
+                    EmitWriteProperty(b, coreAssembly, module, elemProps[i], writeModels, nsModels, m, i, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly);
                 }
                 if (supportIndentation)
                 {
@@ -819,7 +822,7 @@ public sealed partial class XmlSerializerGenerator
             nsAttrLiteral = emitStaticNsAttr ? " xmlns=\"" + EscapeXmlAttribute(itemNsValue) + "\"" : "";
         }
 
-        if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalar(coreAssembly, n))
+        if (itemNamed is INamedTypeSymbol n && IsWriteSupportedScalarOrEnum(coreAssembly, n, extendedWriteScalars: true))
         {
             if (n.SpecialType == SpecialType.System_String)
             {
@@ -925,15 +928,16 @@ public sealed partial class XmlSerializerGenerator
         int propIdx,
         HashSet<INamedTypeSymbol> nsModels,
         bool supportIndentation,
-        bool supportsUtf8Literals)
+        bool supportsUtf8Literals,
+        bool contextPreserveInitOnly)
     {
         var simple = FastMethodName(m);
-        var prop = Escape(p.Name);
+        var propAccess = FormatFastPropertyAccess(m, p, "o");
         var xmlName = GetMemberName(coreAssembly, p);
         var childNs = PropertyNamespace(coreAssembly, p);
         bool modelHasNs = nsModels.Contains(m);
         bool isUnwrapped = IsUnwrappedElement(coreAssembly, p);
-        bool isRequired = Find(coreAssembly, p, Required) is not null;
+        bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
         bool neverIgnore = isRequired || GetIgnoreCondition(coreAssembly, p) == 0;
         var t = UnwrapNullable(coreAssembly, p.Type);
         bool isArray = t is IArrayTypeSymbol;
@@ -946,7 +950,7 @@ public sealed partial class XmlSerializerGenerator
         string depthArg = supportIndentation ? ", depth" : "";
         string nsArg = isUnwrapped && modelHasNs ? ", parentNs" : "";
 
-        w.WriteLine($"var {colVar} = o.{prop};");
+        w.WriteLine($"var {colVar} = {propAccess};");
         using (w.If($"{colVar} is null"))
         {
             if (isUnwrapped)
@@ -958,7 +962,7 @@ public sealed partial class XmlSerializerGenerator
             }
             else
             {
-                if (GetIgnoreCondition(coreAssembly, p) != 3)
+                if (GetIgnoreCondition(coreAssembly, p) != 3 || isRequired)
                     EmitPipeNilElement(w, xmlName, childNs, nsAttrLiteral, modelHasNs, supportIndentation, supportsUtf8Literals, neverIgnore);
             }
         }
@@ -1101,26 +1105,28 @@ public sealed partial class XmlSerializerGenerator
     private static void EmitPipeByteArrayPropertyAsyncCalls(
         SourceWriter w,
         IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
         INamedTypeSymbol m,
         IPropertySymbol p,
         int propIdx,
         HashSet<INamedTypeSymbol> nsModels,
         bool supportIndentation,
-        bool supportsUtf8Literals)
+        bool supportsUtf8Literals,
+        bool contextPreserveInitOnly)
     {
-        var prop = Escape(p.Name);
+        var propAccess = FormatFastPropertyAccess(m, p, "o");
         var xmlName = GetMemberName(coreAssembly, p);
         var childNs = PropertyNamespace(coreAssembly, p);
         bool modelHasNs = nsModels.Contains(m);
-        bool isRequired = Find(coreAssembly, p, Required) is not null;
+        bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
         bool neverIgnore = isRequired || GetIgnoreCondition(coreAssembly, p) == 0;
         var nsAttrLiteral = " xmlns=\"" + (childNs is null ? "" : EscapeXmlAttribute(childNs)) + "\"";
         string bVar = "__b" + propIdx.ToString(CultureInfo.InvariantCulture);
 
-        w.WriteLine($"var {bVar} = o.{prop};");
+        w.WriteLine($"var {bVar} = {propAccess};");
         using (w.If($"{bVar} is null"))
         {
-            if (GetIgnoreCondition(coreAssembly, p) != 3)
+            if (GetIgnoreCondition(coreAssembly, p) != 3 || isRequired)
                 EmitPipeNilElement(w, xmlName, childNs, nsAttrLiteral, modelHasNs, supportIndentation, supportsUtf8Literals, neverIgnore);
         }
         using (w.ElseIf($"{bVar}.Length == 0"))
@@ -1165,29 +1171,31 @@ public sealed partial class XmlSerializerGenerator
     private static void EmitPipeNestedStreamablePropertyAsyncCalls(
         SourceWriter w,
         IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
         INamedTypeSymbol m,
         IPropertySymbol p,
         INamedTypeSymbol nested,
         int propIdx,
         HashSet<INamedTypeSymbol> nsModels,
         bool supportIndentation,
-        bool supportsUtf8Literals)
+        bool supportsUtf8Literals,
+        bool contextPreserveInitOnly)
     {
-        var prop = Escape(p.Name);
+        var propAccess = FormatFastPropertyAccess(m, p, "o");
         var xmlName = GetMemberName(coreAssembly, p);
         var childNs = PropertyNamespace(coreAssembly, p);
         bool modelHasNs = nsModels.Contains(m);
-        bool isRequired = Find(coreAssembly, p, Required) is not null;
+        bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
         bool neverIgnore = isRequired || GetIgnoreCondition(coreAssembly, p) == 0;
         var nsAttrLiteral = " xmlns=\"" + (childNs is null ? "" : EscapeXmlAttribute(childNs)) + "\"";
         var nestedFull = nested.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var nestedSimple = FastMethodName(nested);
         string mVar = "__nm" + propIdx.ToString(CultureInfo.InvariantCulture);
 
-        w.WriteLine($"var {mVar} = o.{prop};");
+        w.WriteLine($"var {mVar} = {propAccess};");
         using (w.If($"{mVar} is null"))
         {
-            if (GetIgnoreCondition(coreAssembly, p) != 3)
+            if (GetIgnoreCondition(coreAssembly, p) != 3 || isRequired)
                 EmitPipeNilElement(w, xmlName, childNs, nsAttrLiteral, modelHasNs, supportIndentation, supportsUtf8Literals, neverIgnore);
         }
         using (w.Else())

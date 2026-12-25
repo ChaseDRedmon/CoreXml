@@ -1,8 +1,8 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Schema.Datatypes;
 using CoreXml.Schema.Model;
 
@@ -119,6 +119,11 @@ internal sealed class StreamingValidationState : IDisposable
 
         switch (token)
         {
+            case XmlTokenType.XmlDeclaration:
+                if (_options.ReaderOptions.Version != XmlVersion.Xml11 && IsXml11Declaration(ref reader))
+                    RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode.XmlSyntaxError, "XML 1.1 declaration requires XmlVersion.Xml11.", _currentTokenOffset, "xml-version", currentChunk);
+                break;
+
             case XmlTokenType.StartElement:
                 BeginStartTag(ref reader, _currentTokenOffset, currentChunk);
                 break;
@@ -140,6 +145,48 @@ internal sealed class StreamingValidationState : IDisposable
                 OnWhitespace(ref reader, currentChunk);
                 break;
         }
+    }
+
+    private static bool IsXml11Declaration(ref Utf8XmlReader reader)
+    {
+        if (!reader.HasValueSequence)
+            return IsXml11DeclarationData(reader.ValueSpan);
+
+        var seqReader = new SequenceReader<byte>(reader.ValueSequence);
+        if (!seqReader.IsNext("version"u8, advancePast: true))
+            return false;
+        while (seqReader.TryPeek(out byte b) && b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            seqReader.Advance(1);
+        if (!seqReader.TryRead(out byte eq) || eq != (byte)'=')
+            return false;
+        while (seqReader.TryPeek(out byte b) && b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            seqReader.Advance(1);
+        if (!seqReader.TryRead(out byte q) || q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return seqReader.TryRead(out byte v0) && v0 == (byte)'1' &&
+               seqReader.TryRead(out byte v1) && v1 == (byte)'.' &&
+               seqReader.TryRead(out byte v2) && v2 == (byte)'1' &&
+               seqReader.TryRead(out byte v3) && v3 == q;
+    }
+
+    private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
+    {
+        if (!data.StartsWith("version"u8))
+            return false;
+        int i = 7;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i >= data.Length || data[i] != (byte)'=')
+            return false;
+        i++;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i + 4 >= data.Length)
+            return false;
+        byte q = data[i];
+        if (q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return data[i + 1] == (byte)'1' && data[i + 2] == (byte)'.' && data[i + 3] == (byte)'1' && data[i + 4] == q;
     }
 
     internal void RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode code, string message, long byteOffset, string rule, ReadOnlySpan<byte> currentChunk)
@@ -171,26 +218,22 @@ internal sealed class StreamingValidationState : IDisposable
         _namespaces.Dispose();
         if (_elemNameBuf is not null)
         {
-            CryptographicOperations.ZeroMemory(_elemNameBuf);
-            ArrayPool<byte>.Shared.Return(_elemNameBuf);
+            ArrayPool<byte>.Shared.Return(_elemNameBuf, clearArray: true);
             _elemNameBuf = null;
         }
         if (_attrArena is not null)
         {
-            CryptographicOperations.ZeroMemory(_attrArena);
-            ArrayPool<byte>.Shared.Return(_attrArena);
+            ArrayPool<byte>.Shared.Return(_attrArena, clearArray: true);
             _attrArena = null;
         }
         if (_leafTextUtf8 is not null)
         {
-            CryptographicOperations.ZeroMemory(_leafTextUtf8);
-            ArrayPool<byte>.Shared.Return(_leafTextUtf8);
+            ArrayPool<byte>.Shared.Return(_leafTextUtf8, clearArray: true);
             _leafTextUtf8 = null;
         }
         if (_cachedNsUtf8 is not null)
         {
-            CryptographicOperations.ZeroMemory(_cachedNsUtf8);
-            ArrayPool<byte>.Shared.Return(_cachedNsUtf8);
+            ArrayPool<byte>.Shared.Return(_cachedNsUtf8, clearArray: true);
             _cachedNsUtf8 = null;
         }
     }
@@ -255,7 +298,8 @@ internal sealed class StreamingValidationState : IDisposable
 
         if (prefixLen == 0 && localLen == 5)
         {
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyLocalNameTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
                 _ = _namespaces.DeclareAttributeValue(ReadOnlySpan<byte>.Empty, ref reader);
@@ -264,7 +308,8 @@ internal sealed class StreamingValidationState : IDisposable
         }
         else if (prefixLen == 5)
         {
-            Span<byte> buf = stackalloc byte[5];
+            StackBuffer8<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyPrefixTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
                 DeclarePrefixedNamespace(localLen, ref reader);
@@ -378,7 +423,8 @@ internal sealed class StreamingValidationState : IDisposable
     private void DeclarePrefixedNamespace(int localLen, ref Utf8XmlReader reader)
     {
         byte[]? rented = localLen > StackCharThreshold ? ArrayPool<byte>.Shared.Rent(localLen) : null;
-        Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : stackalloc byte[localLen];
+        StackBuffer256<byte> localBufStorage = default;
+        Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : localBufStorage.AsSpan(localLen);
         try
         {
             if (!reader.TryCopyLocalNameTo(localBuf, out int written) || written != localLen)
@@ -388,10 +434,7 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(rented.AsSpan(0, localLen));
-                ArrayPool<byte>.Shared.Return(rented);
-            }
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -750,8 +793,9 @@ internal sealed class StreamingValidationState : IDisposable
     {
         char[]? rented = null;
         int charCount = valueUtf8.IsEmpty ? 0 : Encoding.UTF8.GetMaxCharCount(valueUtf8.Length);
+        StackBuffer256<char> charBufStorage = default;
         Span<char> charBuf = charCount <= StackCharThreshold
-            ? stackalloc char[StackCharThreshold]
+            ? charBufStorage.AsSpan(StackCharThreshold)
             : (rented = ArrayPool<char>.Shared.Rent(charCount));
         try
         {
@@ -782,10 +826,7 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, rented.Length)));
-                ArrayPool<char>.Shared.Return(rented);
-            }
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -984,8 +1025,9 @@ internal sealed class StreamingValidationState : IDisposable
         ReadOnlySpan<byte> utf8 = _leafTextUtf8.AsSpan(0, _leafTextUtf8Len);
         int maxChars = Encoding.UTF8.GetMaxCharCount(utf8.Length);
         char[]? rented = null;
+        StackBuffer256<char> charBufStorage = default;
         Span<char> charBuf = maxChars <= StackCharThreshold
-            ? stackalloc char[StackCharThreshold]
+            ? charBufStorage.AsSpan(StackCharThreshold)
             : (rented = ArrayPool<char>.Shared.Rent(maxChars));
         try
         {
@@ -995,10 +1037,7 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, maxChars)));
-                ArrayPool<char>.Shared.Return(rented);
-            }
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1230,7 +1269,9 @@ internal sealed class StreamingValidationState : IDisposable
                 sliceLen--;
         }
 
-        Span<char> chars = stackalloc char[Encoding.UTF8.GetMaxCharCount(maxBytes)];
+        int maxChars = Encoding.UTF8.GetMaxCharCount(maxBytes);
+        StackBuffer1024<char> charsStorage = default;
+        Span<char> chars = charsStorage.AsSpan(maxChars);
         int written = Encoding.UTF8.GetChars(utf8[..sliceLen], chars);
         return XsdValueParser.FormatDiagnosticValue(chars[..written]);
     }
@@ -1257,8 +1298,9 @@ internal sealed class StreamingValidationState : IDisposable
             return;
         int maxChars = Encoding.UTF8.GetMaxCharCount(utf8.Length);
         char[]? rented = null;
+        StackBuffer256<char> bufStorage = default;
         Span<char> buf = maxChars <= StackCharThreshold
-            ? stackalloc char[StackCharThreshold]
+            ? bufStorage.AsSpan(StackCharThreshold)
             : (rented = ArrayPool<char>.Shared.Rent(maxChars));
         try
         {
@@ -1268,10 +1310,7 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
-            {
-                CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan(0, maxChars)));
-                ArrayPool<char>.Shared.Return(rented);
-            }
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1286,8 +1325,7 @@ internal sealed class StreamingValidationState : IDisposable
         {
             if (preserveBytes > 0)
                 buffer.AsSpan(0, preserveBytes).CopyTo(grown);
-            CryptographicOperations.ZeroMemory(buffer);
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
         buffer = grown;
     }

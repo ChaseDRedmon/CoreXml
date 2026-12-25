@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -105,7 +106,8 @@ internal sealed class ModelSymbolCache
         // uppercase hex encoding whenever it fits in a 255-byte component.
         if (display.Length <= (255 - suffix.Length) / 4)
         {
-            Span<byte> bytes = stackalloc byte[display.Length * 2];
+            HintByteBuffer128 bytesBuf = default;
+            Span<byte> bytes = bytesBuf.AsSpan(display.Length * 2);
             Encoding.BigEndianUnicode.GetBytes(display.AsSpan(), bytes);
             return Convert.ToHexString(bytes) + suffix;
         }
@@ -114,6 +116,23 @@ internal sealed class ModelSymbolCache
         // including case and separators, independent of host byte order.
         var digest = SHA256.HashData(Encoding.BigEndianUnicode.GetBytes(display));
         return "H" + Convert.ToHexString(digest) + suffix;
+    }
+
+    private ref struct HintByteBuffer128
+    {
+        [InlineArray(128)]
+        private struct Storage
+        {
+            private byte _element0;
+        }
+
+        private Storage _storage;
+
+#pragma warning disable MA0102
+        [UnscopedRef]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Span<byte> AsSpan(int length) => ((Span<byte>)_storage).Slice(0, length);
+#pragma warning restore MA0102
     }
 }
 

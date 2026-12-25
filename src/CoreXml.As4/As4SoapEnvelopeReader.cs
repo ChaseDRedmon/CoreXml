@@ -31,31 +31,13 @@ internal static class As4SoapEnvelopeReader
 
     internal static bool TryParseXsdDateTimeWithTimezone(string value, out DateTimeOffset result)
     {
-        result = default;
-        if (string.IsNullOrWhiteSpace(value))
-            return false;
-
-        string s = value.Trim();
-        int tIdx = s.IndexOf('T', StringComparison.Ordinal);
-        if (tIdx <= 0 || tIdx == s.Length - 1)
-            return false;
-
-        // Require explicit UTC 'Z' or +/-HH:MM timezone designator after 'T'.
-        ReadOnlySpan<char> timePart = s.AsSpan(tIdx + 1);
-        bool hasTimezone = timePart[^1] == 'Z';
-        if (!hasTimezone && timePart.Length >= 6)
+        if (value is null || !XmlScalar.TryParseXsdDateTime(value.AsSpan(), out DateTimeOffset parsed, requireTimezone: true))
         {
-            char sign = timePart[^6];
-            hasTimezone = (sign == '+' || sign == '-') && timePart[^3] == ':';
-        }
-        if (!hasTimezone)
+            result = default;
             return false;
-
-        return DateTimeOffset.TryParse(
-            s,
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.RoundtripKind | DateTimeStyles.AdjustToUniversal,
-            out result);
+        }
+        result = parsed.ToUniversalTime();
+        return true;
     }
 
     internal static As4SoapEnvelopeInfo Inspect(ReadOnlySpan<byte> envelopeUtf8, As4Limits limits)
@@ -76,7 +58,8 @@ internal static class As4SoapEnvelopeReader
 
         using var nsResolver = new Utf8XmlNamespaceResolver();
         using var startTag = new Utf8XmlStartTag();
-        var scanner = new Scanner(envelopeUtf8, options, nsResolver, startTag);
+        int maxIdsInDocument = limits.ToXmlSecurityLimits().MaxIdsInDocument;
+        var scanner = new Scanner(envelopeUtf8, options, maxIdsInDocument, nsResolver, startTag);
         return scanner.Run();
     }
 
@@ -85,6 +68,7 @@ internal static class As4SoapEnvelopeReader
         private readonly ReadOnlySpan<byte> _xml;
         private Utf8XmlReader _reader;
         private bool _hasToken;
+        private readonly int _maxIdsInDocument;
         private readonly Utf8XmlNamespaceResolver _nsResolver;
         private readonly Utf8XmlStartTag _startTag;
         private readonly List<(string Ns, string Local)> _elemStack;
@@ -130,11 +114,12 @@ internal static class As4SoapEnvelopeReader
         private StringBuilder? _curRefDigestValue;
         private int _refChildMode; // 1 = DigestValue
 
-        public Scanner(ReadOnlySpan<byte> xml, Utf8XmlReaderOptions options, Utf8XmlNamespaceResolver nsResolver, Utf8XmlStartTag startTag)
+        public Scanner(ReadOnlySpan<byte> xml, Utf8XmlReaderOptions options, int maxIdsInDocument, Utf8XmlNamespaceResolver nsResolver, Utf8XmlStartTag startTag)
         {
             _xml = xml;
             _reader = new Utf8XmlReader(_xml, isFinalBlock: true, new Utf8XmlReaderState(options));
             _hasToken = false;
+            _maxIdsInDocument = maxIdsInDocument;
             _nsResolver = nsResolver;
             _startTag = startTag;
             _elemStack = [];
@@ -270,11 +255,18 @@ internal static class As4SoapEnvelopeReader
                 else if (alocalUtf8.SequenceEqual("Id"u8) &&
                          ansUtf8.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8))
                 {
-                    wsuId = DecodeUtf8(_startTag.GetAttributeValueUtf8(i));
-                    if (string.IsNullOrWhiteSpace(wsuId))
+                    ReadOnlySpan<byte> idValUtf8 = _startTag.GetAttributeValueUtf8(i);
+                    if (idValUtf8.IsEmpty || XmlWhitespace.IsAllXmlWhitespace(idValUtf8))
                         throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_EMPTY_WSU_ID");
-                    if (!_seenWsuIds.TryAdd(wsuId, true))
+                    if (!XmlName.IsValidNCName(idValUtf8))
+                        throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_WSU_ID");
+
+                    wsuId = DecodeUtf8(idValUtf8);
+                    if (_seenWsuIds.ContainsKey(wsuId))
                         throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_WSU_ID");
+                    if (_seenWsuIds.Count >= _maxIdsInDocument)
+                        throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_WSU_IDS");
+                    _seenWsuIds.Add(wsuId, true);
                 }
             }
 
@@ -408,7 +400,7 @@ internal static class As4SoapEnvelopeReader
 
             if (_tsChildMode != 0 && _timestampDepth == 4 && depth == 5)
             {
-                string txt = _tsText?.ToString().Trim() ?? string.Empty;
+                string txt = _tsText?.ToString() ?? string.Empty;
                 if (!TryParseXsdDateTimeWithTimezone(txt, out DateTimeOffset parsed))
                     throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
                 if (_tsChildMode == 1) _createdUtc = parsed;

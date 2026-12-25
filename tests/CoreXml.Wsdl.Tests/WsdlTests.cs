@@ -656,4 +656,64 @@ public sealed class WsdlTests
         Assert.DoesNotContain("fallback/x.xsd", xsdRequested, StringComparer.Ordinal);
         Assert.Contains("missing/x.xsd", xsdRequested, StringComparer.Ordinal);
     }
+
+    [Fact]
+    public void Wsdl_SchemaPathTraversal_And_XsRedefine_FailClosedEvenWhenCompileSchemasFalse()
+    {
+        const string wsdlWithTraversal = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                              xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                              targetNamespace="urn:trav">
+              <wsdl:types>
+                <xs:schema targetNamespace="urn:trav">
+                  <xs:include schemaLocation="../../etc/passwd"/>
+                </xs:schema>
+              </wsdl:types>
+            </wsdl:definitions>
+            """;
+        var emptyCatalog = XmlCatalog.Empty;
+        var virtualResolver = new CatalogRestrictedResolver(emptyCatalog, static _ => null);
+
+        WsdlException travEx = Assert.Throws<WsdlException>(() =>
+            Wsdl11Document.Parse(wsdlWithTraversal, new WsdlParseOptions { Resolver = virtualResolver, CompileSchemas = false }, "sub/service.wsdl"));
+        Assert.Equal(WsdlFailureKind.ExternalResolutionFailed, travEx.FailureKind);
+
+        const string wsdlWithRedefine = """
+            <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                              xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                              targetNamespace="urn:redef">
+              <wsdl:types>
+                <xs:schema targetNamespace="urn:redef">
+                  <xs:redefine schemaLocation="base.xsd"/>
+                </xs:schema>
+              </wsdl:types>
+            </wsdl:definitions>
+            """;
+        WsdlException redefEx = Assert.Throws<WsdlException>(() =>
+            Wsdl11Document.Parse(wsdlWithRedefine, new WsdlParseOptions { Resolver = virtualResolver, CompileSchemas = false }));
+        Assert.Equal(WsdlFailureKind.SchemaCompilationFailed, redefEx.FailureKind);
+
+        // Also rejected when Resolver is null (default) or MaxImportDepth == 1, across WSDL 1.1 and WSDL 2.0
+        Assert.Equal(
+            WsdlFailureKind.SchemaCompilationFailed,
+            Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(wsdlWithRedefine, new WsdlParseOptions { CompileSchemas = false })).FailureKind);
+        Assert.Equal(
+            WsdlFailureKind.SchemaCompilationFailed,
+            Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(wsdlWithRedefine, new WsdlParseOptions { Resolver = virtualResolver, CompileSchemas = false, MaxImportDepth = 1 })).FailureKind);
+
+        const string wsdl20WithRedefine = """
+            <wsdl:description xmlns:wsdl="http://www.w3.org/ns/wsdl"
+                              xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                              targetNamespace="urn:redef20">
+              <wsdl:types>
+                <xs:schema targetNamespace="urn:redef20">
+                  <xs:redefine schemaLocation="base.xsd"/>
+                </xs:schema>
+              </wsdl:types>
+            </wsdl:description>
+            """;
+        Assert.Equal(
+            WsdlFailureKind.SchemaCompilationFailed,
+            Assert.Throws<WsdlException>(() => Wsdl20Document.Parse(wsdl20WithRedefine, new WsdlParseOptions { CompileSchemas = false })).FailureKind);
+    }
 }

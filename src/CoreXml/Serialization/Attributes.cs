@@ -4,6 +4,7 @@ using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
+using CoreXml.Internal;
 
 namespace CoreXml.Serialization;
 
@@ -447,7 +448,10 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     internal bool TryDeserializeFast(Type type, ReadOnlySpan<byte> xml, out object? value)
     {
-        if (Options.IsXml11 || Options.PreservesReferences || Options.XopResolver is not null || (Options.UsesNestedDiscriminator && xml.IndexOf(":nil"u8) >= 0))
+        if (Options.IsXml11 ||
+            (Options.PreservesReferences && !Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(Options)) ||
+            Options.XopResolver is not null ||
+            (Options.TypeDiscriminatorAttribute is not null && xml.IndexOf(":nil"u8) >= 0))
         {
             value = null;
             return false;
@@ -465,14 +469,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
             return false;
         }
         if (xml.Length <= 680)
-        {
-            Span<byte> stackBuf = stackalloc byte[2048];
-            if (System.Text.Unicode.Utf8.FromUtf16(xml, stackBuf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
-                TryDeserializeFast(type, stackBuf[..written], out value))
-                return true;
-            value = null;
-            return false;
-        }
+            return TryDeserializeShortChars(type, xml, out value);
         int maxBytes = xml.Length <= 65536
             ? Encoding.UTF8.GetMaxByteCount(xml.Length)
             : Encoding.UTF8.GetByteCount(xml);
@@ -487,7 +484,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -523,15 +520,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
             {
                 int len = (int)remaining;
                 if (len <= 2048)
-                {
-                    Span<byte> stackBuf = stackalloc byte[len];
-                    int read = xml.ReadAtLeast(stackBuf, len, throwOnEndOfStream: false);
-                    if (read == len && TryDeserializeFast(type, stackBuf, out value))
-                        return true;
-                    xml.Position = startPos;
-                    value = null;
-                    return false;
-                }
+                    return TryDeserializeShortStream(type, xml, startPos, len, out value);
                 byte[] rented = ArrayPool<byte>.Shared.Rent(len);
                 try
                 {
@@ -542,10 +531,35 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 }
             }
         }
+        value = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryDeserializeShortChars(Type type, ReadOnlySpan<char> xml, out object? value)
+    {
+        StackBuffer2048<byte> storage = default;
+        Span<byte> stackBuf = storage.AsSpan();
+        if (System.Text.Unicode.Utf8.FromUtf16(xml, stackBuf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
+            TryDeserializeFast(type, stackBuf[..written], out value))
+            return true;
+        value = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryDeserializeShortStream(Type type, Stream xml, long startPos, int len, out object? value)
+    {
+        StackBuffer2048<byte> storage = default;
+        Span<byte> stackBuf = storage.AsSpan(len);
+        int read = xml.ReadAtLeast(stackBuf, len, throwOnEndOfStream: false);
+        if (read == len && TryDeserializeFast(type, stackBuf, out value))
+            return true;
+        xml.Position = startPos;
         value = null;
         return false;
     }

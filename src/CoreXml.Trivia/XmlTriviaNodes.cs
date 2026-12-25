@@ -1,5 +1,7 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Unicode;
+using CoreXml.Internal;
 
 namespace CoreXml.Trivia;
 
@@ -348,26 +350,28 @@ public sealed class XmlTriviaElement : XmlTriviaNode
 
         byte[]? rented = null;
         int maxBytes = prefix.Length == 0 ? 0 : 6 + Encoding.UTF8.GetMaxByteCount(prefix.Length);
+        StackBuffer256<byte> bufStorage = default;
         Span<byte> buf = maxBytes == 0
             ? default
             : maxBytes <= 192
-                ? stackalloc byte[192]
+                ? bufStorage.AsSpan(192)
                 : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
-
-        scoped ReadOnlySpan<byte> attrNameUtf8;
-        if (prefix.Length == 0)
-        {
-            attrNameUtf8 = "xmlns"u8;
-        }
-        else
-        {
-            "xmlns:"u8.CopyTo(buf);
-            int written = Encoding.UTF8.GetBytes(prefix, buf[6..]);
-            attrNameUtf8 = buf[..(6 + written)];
-        }
 
         try
         {
+            scoped ReadOnlySpan<byte> attrNameUtf8;
+            if (prefix.Length == 0)
+            {
+                attrNameUtf8 = "xmlns"u8;
+            }
+            else
+            {
+                "xmlns:"u8.CopyTo(buf);
+                if (Utf8.FromUtf16(prefix.AsSpan(), buf[6..], out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+                    return string.Empty;
+                attrNameUtf8 = buf[..(6 + written)];
+            }
+
             XmlTriviaElement? current = this;
             while (current is not null)
             {
@@ -381,7 +385,7 @@ public sealed class XmlTriviaElement : XmlTriviaNode
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -493,19 +497,21 @@ public sealed class XmlTriviaElement : XmlTriviaNode
 
         byte[]? rented = null;
         int maxBytes = Encoding.UTF8.GetMaxByteCount(name.Length);
+        StackBuffer256<byte> utf8NameStorage = default;
         Span<byte> utf8Name = maxBytes <= 192
-            ? stackalloc byte[192]
+            ? utf8NameStorage.AsSpan(192)
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
         try
         {
-            int len = Encoding.UTF8.GetBytes(name, utf8Name);
+            if (Utf8.FromUtf16(name.AsSpan(), utf8Name, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
+                return null;
             return GetAttribute(utf8Name[..len]);
         }
         finally
         {
             if (rented is not null)
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -577,7 +583,12 @@ public sealed class XmlTriviaElement : XmlTriviaNode
             yield break;
         }
 
-        byte[] utf8Name = Encoding.UTF8.GetBytes(name);
+        byte[]? utf8Name = TryEncodeLookupNameUtf8(name);
+        if (utf8Name is null)
+        {
+            yield break;
+        }
+
         int start = doc.Elements[_elementIndex].ChildStart;
         int[] childIndices = doc.ChildIndices;
         NodeRecord[] nodes = doc.Nodes;
@@ -605,12 +616,18 @@ public sealed class XmlTriviaElement : XmlTriviaNode
 
         byte[]? rented = null;
         int maxBytes = Encoding.UTF8.GetMaxByteCount(name.Length);
+        StackBuffer256<byte> bufStorage = default;
         Span<byte> buf = maxBytes <= 192
-            ? stackalloc byte[192]
+            ? bufStorage.AsSpan(192)
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
         try
         {
-            ReadOnlySpan<byte> utf8Name = buf[..Encoding.UTF8.GetBytes(name, buf)];
+            if (Utf8.FromUtf16(name.AsSpan(), buf, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+            {
+                return null;
+            }
+
+            ReadOnlySpan<byte> utf8Name = buf[..written];
             int start = doc.Elements[_elementIndex].ChildStart;
             int[] childIndices = doc.ChildIndices;
             NodeRecord[] nodes = doc.Nodes;
@@ -630,7 +647,7 @@ public sealed class XmlTriviaElement : XmlTriviaNode
         {
             if (rented is not null)
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -648,12 +665,18 @@ public sealed class XmlTriviaElement : XmlTriviaNode
 
         byte[]? rented = null;
         int maxBytes = Encoding.UTF8.GetMaxByteCount(localName.Length);
+        StackBuffer256<byte> bufStorage = default;
         Span<byte> buf = maxBytes <= 192
-            ? stackalloc byte[192]
+            ? bufStorage.AsSpan(192)
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
         try
         {
-            ReadOnlySpan<byte> utf8Local = buf[..Encoding.UTF8.GetBytes(localName, buf)];
+            if (Utf8.FromUtf16(localName.AsSpan(), buf, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+            {
+                return null;
+            }
+
+            ReadOnlySpan<byte> utf8Local = buf[..written];
             int start = doc.Elements[_elementIndex].ChildStart;
             int[] childIndices = doc.ChildIndices;
             NodeRecord[] nodes = doc.Nodes;
@@ -678,7 +701,7 @@ public sealed class XmlTriviaElement : XmlTriviaNode
         {
             if (rented is not null)
             {
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }
@@ -702,7 +725,12 @@ public sealed class XmlTriviaElement : XmlTriviaNode
     {
         ArgumentNullException.ThrowIfNull(name);
         XmlTriviaDocument doc = OwnerDocument;
-        byte[] utf8Name = Encoding.UTF8.GetBytes(name);
+        byte[]? utf8Name = TryEncodeLookupNameUtf8(name);
+        if (utf8Name is null)
+        {
+            yield break;
+        }
+
         var stack = new Stack<int>();
         PushChildElementsReversed(stack, doc, _elementIndex);
         while (stack.Count > 0)
@@ -714,6 +742,18 @@ public sealed class XmlTriviaElement : XmlTriviaNode
             }
 
             PushChildElementsReversed(stack, doc, elemIdx);
+        }
+    }
+
+    private static byte[]? TryEncodeLookupNameUtf8(string name)
+    {
+        try
+        {
+            return XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(name);
+        }
+        catch (EncoderFallbackException)
+        {
+            return null;
         }
     }
 

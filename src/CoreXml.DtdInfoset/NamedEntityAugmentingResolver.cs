@@ -19,6 +19,13 @@ internal sealed class NamedEntityAugmentingResolver(
     internal const string VirtualSubsetUri = "urn:stx:dtd-infoset:named-entities";
     internal const string WrappedRootSubsetUri = "urn:stx:dtd-infoset:wrapped-external-subset";
 
+    private static readonly Encoding s_strictUtf8NoBom = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
+    private static readonly Encoding s_strictUtf16LeNoBom = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16LittleEndian);
+    private static readonly Encoding s_strictUtf16BeNoBom = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16BigEndian);
+    private static readonly UTF32Encoding s_strictUtf32LeNoBom = new(bigEndian: false, byteOrderMark: false, throwOnInvalidCharacters: true);
+    private static readonly UTF32Encoding s_strictUtf32BeNoBom = new(bigEndian: true, byteOrderMark: false, throwOnInvalidCharacters: true);
+    private static readonly Encoding s_strictAscii = Encoding.GetEncoding(20127, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+
     // Per-instance unguessable NCName suffixes prevent internal-subset shadowing / hijacking.
     private readonly string _wrappedPeName = "__stx_orig_" + Guid.NewGuid().ToString("N");
     private readonly string _neRefPeName = "__stx_ne_" + Guid.NewGuid().ToString("N");
@@ -173,7 +180,7 @@ internal sealed class NamedEntityAugmentingResolver(
             sb.Append(";\n");
             sb.Append(table.ExternalSubsetText);
 
-            resource = XmlExternalResource.FromBytes(Encoding.UTF8.GetBytes(sb.ToString()), WrappedRootSubsetUri);
+            resource = XmlExternalResource.FromBytes(GetStrictBytes(s_strictUtf8NoBom, sb.ToString()), WrappedRootSubsetUri);
             return true;
         }
 
@@ -232,7 +239,7 @@ internal sealed class NamedEntityAugmentingResolver(
             ((headerBytes[0] == 0x00 && headerBytes[1] == 0x00 && headerBytes[2] == 0xFE && headerBytes[3] == 0xFF) ||
              (headerBytes[0] == 0x00 && headerBytes[1] == 0x00 && headerBytes[2] == 0x00 && headerBytes[3] == 0x3C)))
         {
-            return new UTF32Encoding(bigEndian: true, byteOrderMark: false).GetBytes(trailerText);
+            return GetStrictBytes(s_strictUtf32BeNoBom, trailerText);
         }
 
         // UTF-32LE BOM or "<"
@@ -240,7 +247,7 @@ internal sealed class NamedEntityAugmentingResolver(
             ((headerBytes[0] == 0xFF && headerBytes[1] == 0xFE && headerBytes[2] == 0x00 && headerBytes[3] == 0x00) ||
              (headerBytes[0] == 0x3C && headerBytes[1] == 0x00 && headerBytes[2] == 0x00 && headerBytes[3] == 0x00)))
         {
-            return new UTF32Encoding(bigEndian: false, byteOrderMark: false).GetBytes(trailerText);
+            return GetStrictBytes(s_strictUtf32LeNoBom, trailerText);
         }
 
         // UTF-16BE BOM or "<"
@@ -248,7 +255,7 @@ internal sealed class NamedEntityAugmentingResolver(
             ((headerBytes[0] == 0xFE && headerBytes[1] == 0xFF) ||
              (headerBytes[0] == 0x00 && headerBytes[1] == 0x3C)))
         {
-            return Encoding.BigEndianUnicode.GetBytes(trailerText);
+            return GetStrictBytes(s_strictUtf16BeNoBom, trailerText);
         }
 
         // UTF-16LE BOM or "<"
@@ -256,17 +263,29 @@ internal sealed class NamedEntityAugmentingResolver(
             ((headerBytes[0] == 0xFF && headerBytes[1] == 0xFE) ||
              (headerBytes[0] == 0x3C && headerBytes[1] == 0x00)))
         {
-            return Encoding.Unicode.GetBytes(trailerText);
+            return GetStrictBytes(s_strictUtf16LeNoBom, trailerText);
         }
 
         // ASCII-compatible stream (UTF-8 / US-ASCII / ISO-8859-1 / Windows-1252).
         if (!table.IsAsciiOnly && HasNonUtf8TextDeclEncoding(headerBytes))
         {
             string peTrailer = "\n<!ENTITY % " + neRefPeName + " SYSTEM \"" + VirtualSubsetUri + "\">%" + neRefPeName + ";\n";
-            return Encoding.ASCII.GetBytes(peTrailer);
+            return GetStrictBytes(s_strictAscii, peTrailer);
         }
 
-        return Encoding.UTF8.GetBytes(trailerText);
+        return GetStrictBytes(s_strictUtf8NoBom, trailerText);
+    }
+
+    private static byte[] GetStrictBytes(Encoding encoding, string text)
+    {
+        try
+        {
+            return encoding.GetBytes(text);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new FormatException("Invalid character sequence while encoding DTD subset.", ex);
+        }
     }
 
     private static bool HasNonUtf8TextDeclEncoding(ReadOnlySpan<byte> header)
@@ -290,7 +309,16 @@ internal sealed class NamedEntityAugmentingResolver(
             return true;
         }
 
-        string decl = Encoding.ASCII.GetString(data[..end]);
+        string decl;
+        try
+        {
+            decl = s_strictAscii.GetString(data[..end]);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new FormatException("Invalid non-ASCII byte sequence in external DTD text declaration.", ex);
+        }
+
         return !decl.Contains("utf-8", StringComparison.OrdinalIgnoreCase);
     }
 

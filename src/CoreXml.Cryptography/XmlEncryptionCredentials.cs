@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 
 namespace CoreXml.Cryptography;
@@ -533,7 +534,8 @@ public sealed class StaticRsaDecryptionKeyResolver : IXmlDecryptionKeyResolver
 
     internal static string ComputeSha256HexLower(ReadOnlySpan<byte> data)
     {
-        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        StackBuffer32<byte> hashStorage = default;
+        Span<byte> hash = hashStorage.AsSpan(SHA256.HashSizeInBytes);
         SHA256.HashData(data, hash);
         return Convert.ToHexStringLower(hash);
     }
@@ -882,6 +884,7 @@ public sealed class DecryptedXmlResult : IDisposable
     public T? DeserializeDecrypted<T>(XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        VerifiedXmlSelection.EnsureDtdProhibited(context.Options);
         byte[] buf = EnterRead(out _);
         try
         {
@@ -900,6 +903,7 @@ public sealed class DecryptedXmlResult : IDisposable
     [RequiresDynamicCode("Reflection-based XML deserialization may require runtime code generation. Use the XmlSerializerContext overload for AOT.")]
     public T? DeserializeDecrypted<T>(XmlSerializerOptions? options = null)
     {
+        VerifiedXmlSelection.EnsureDtdProhibited(options);
         byte[] buf = EnterRead(out _);
         try
         {
@@ -968,17 +972,11 @@ public sealed class DecryptedXmlResult : IDisposable
         byte[]? dec = _decryptedPooled;
         _decryptedPooled = null;
         if (dec is not null)
-        {
-            CryptographicOperations.ZeroMemory(dec.AsSpan(0, _decryptedLength));
-            ArrayPool<byte>.Shared.Return(dec);
-        }
+            ArrayPool<byte>.Shared.Return(dec, clearArray: true);
 
         byte[]? rec = _reconstructedPooled;
         _reconstructedPooled = null;
         if (rec is not null)
-        {
-            CryptographicOperations.ZeroMemory(rec.AsSpan(0, _reconstructedLength));
-            ArrayPool<byte>.Shared.Return(rec);
-        }
+            ArrayPool<byte>.Shared.Return(rec, clearArray: true);
     }
 }

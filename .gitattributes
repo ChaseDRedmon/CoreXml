@@ -44,3 +44,4 @@
 *.dll binary
 *.pdb binary
 *.exe binary
+*.snk binary

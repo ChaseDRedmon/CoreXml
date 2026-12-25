@@ -3,6 +3,7 @@ using System.Collections.Frozen;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Unicode;
 
 namespace CoreXml.CodeLists;
 
@@ -61,12 +62,19 @@ public static class GenericodeReader
         byte[] rented = ArrayPool<byte>.Shared.Rent(maxByteCount);
         try
         {
-            int written = Encoding.UTF8.GetBytes(xml.AsSpan(), rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+            {
+                string msg = opts.PrivacySafeDiagnostics
+                    ? "Malformed genericode XML document."
+                    : "Malformed genericode XML document: Invalid UTF-16 surrogate in XML input.";
+                throw new CodeListsException(msg, CodeListsFailureKind.SyntaxError);
+            }
+
             return Read(rented.AsSpan(0, written), opts);
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -77,7 +85,7 @@ public static class GenericodeReader
         CodeListOptions opts = (options ?? new CodeListOptions()).ValidateAndClone();
 
         int pooledMax = (int)Math.Min(opts.MaxBytes, Array.MaxLength);
-        using var pooled = new XmlPooledBufferWriter(initialCapacity: Math.Min(16 * 1024, pooledMax), zeroBuffersOnDispose: false, maxBytes: pooledMax);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity: Math.Min(16 * 1024, pooledMax), zeroBuffersOnDispose: true, maxBytes: pooledMax);
         if (!pooled.TryReadFrom(utf8Stream))
         {
             string message = opts.MaxBytes > Array.MaxLength
@@ -874,7 +882,7 @@ public static class GenericodeReader
             {
                 throw new CodeListsException("Genericode document exceeded MaxDepth.", CodeListsFailureKind.LimitExceeded, ex);
             }
-            catch (XmlProcessingException ex)
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
                 string msg = _options.PrivacySafeDiagnostics ? "Malformed genericode XML document." : $"Malformed genericode XML document: {ex.Message}";
                 throw new CodeListsException(msg, CodeListsFailureKind.SyntaxError, ex);

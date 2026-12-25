@@ -223,7 +223,17 @@ public sealed class DictionarySchematronIncludeResolver : ISchematronIncludeReso
     {
         ArgumentException.ThrowIfNullOrEmpty(href);
         ArgumentNullException.ThrowIfNull(xml);
-        _entries[href] = Encoding.UTF8.GetBytes(xml);
+        if (xml.Length > 0 && xml[0] == '\uFEFF')
+            throw new FormatException("Leading U+FEFF (BOM) is not permitted in Schematron XML include.");
+        try
+        {
+            _entries[href] = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new FormatException("Invalid UTF-16 surrogate in Schematron XML include.", ex);
+        }
+
         return this;
     }
 

@@ -33,7 +33,8 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
         if (utf8.IsEmpty) return string.Empty;
         if (utf8.Length <= 128)
         {
-            Span<char> buf = stackalloc char[utf8.Length];
+            StackBuffer128<char> bufStorage = default;
+            Span<char> buf = bufStorage.AsSpan(utf8.Length);
             int len = System.Text.Ascii.ToUtf16(utf8, buf, out int written) == System.Buffers.OperationStatus.Done
                 ? written
                 : System.Text.Encoding.UTF8.GetChars(utf8, buf);
@@ -49,7 +50,7 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
         }
         finally
         {
-            System.Buffers.ArrayPool<char>.Shared.Return(rented);
+            System.Buffers.ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -91,6 +92,8 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
 // declaration carries its undo index, and each scope marks its first declaration.
 internal sealed class ReaderNamespaceContext
 {
+    internal const int DefaultMaxActiveBindings = 65_536;
+    private const int ImplicitDeclarationCount = 3;
     private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
     private const string XmlnsUri = "http://www.w3.org/2000/xmlns/";
     private readonly record struct Declaration(string Prefix, string Uri, int Previous);
@@ -98,6 +101,8 @@ internal sealed class ReaderNamespaceContext
     private readonly List<Declaration> _declarations = [];
     private readonly Dictionary<string, int> _active = new(StringComparer.Ordinal);
     private readonly Stack<int> _scopes = new();
+
+    internal int ExplicitDeclarationCount => Math.Max(0, _declarations.Count - ImplicitDeclarationCount);
 
     internal ReaderNamespaceContext(CoreXmlNameTable atoms)
     {
@@ -146,6 +151,11 @@ internal sealed class ReaderNamespaceContext
 
     private void Append(string prefix, string uri, int previous)
     {
+        if (_declarations.Count >= ImplicitDeclarationCount &&
+            _declarations.Count - ImplicitDeclarationCount >= DefaultMaxActiveBindings)
+        {
+            throw new ParserFailure(ParserErrorCode.NamespaceDeclarationLimit, "XML namespace declaration quota exceeded.", default);
+        }
         _active[prefix] = _declarations.Count;
         _declarations.Add(new(prefix, uri, previous));
     }

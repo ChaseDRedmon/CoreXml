@@ -102,8 +102,7 @@ internal static class BroadcastXmlHelper
         if (string.IsNullOrEmpty(v))
             return null;
 
-        ReadOnlySpan<char> trimmed = v.AsSpan().Trim(" \t\r\n");
-        return XmlScalar.TryParseDateTimeOffset(trimmed, TimeSpan.Zero, out DateTimeOffset dto)
+        return XmlScalar.TryParseXsdDateTime(v.AsSpan(), out DateTimeOffset dto)
             ? dto.ToUniversalTime()
             : null;
     }

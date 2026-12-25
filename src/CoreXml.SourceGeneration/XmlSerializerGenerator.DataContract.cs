@@ -34,6 +34,10 @@ public sealed partial class XmlSerializerGenerator
         settings.Any(s => s.NamedArguments.Any(a =>
             string.Equals(a.Key, "PreserveObjectReferences", StringComparison.Ordinal) && a.Value.Value is true));
 
+    private static bool ContextIsMetadataOnly(AttributeData[] settings) =>
+        settings.Any(s => s.NamedArguments.Any(a =>
+            string.Equals(a.Key, "GenerationMode", StringComparison.Ordinal) && a.Value.Value is int gm && gm != 0));
+
     private sealed class DcMemberPlan
     {
         public required ISymbol Symbol { get; init; }
@@ -81,12 +85,15 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol contextType,
         List<INamedTypeSymbol> roots,
         AttributeData[] registrations,
+        Dictionary<INamedTypeSymbol, int> requests,
         AttributeData[] settings,
         string defaults,
+        bool supportsUtf8Literals,
         DiagnosticBag diagnostics,
         CancellationToken cancellationToken)
     {
         bool preserveAllRefs = ContextPreservesDataContractReferences(settings);
+        bool contextMetadataOnly = ContextIsMetadataOnly(settings);
 
         var models = new List<INamedTypeSymbol>();
         var modelSet = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
@@ -206,7 +213,7 @@ public sealed partial class XmlSerializerGenerator
         string[]? propNames = ComputeDcPropertyNames(contextType, models, plans, registrations, collections, diagnostics, cancellationToken);
         if (propNames is null)
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
-        string source = EmitDataContractContext(contextType, plans, planByType, propNames, collections, enums, dictionaries, defaults, preserveAllRefs, cancellationToken);
+        string source = EmitDataContractContext(coreAssembly, module, contextType, plans, planByType, requests, propNames, collections, enums, dictionaries, defaults, preserveAllRefs, contextMetadataOnly, supportsUtf8Literals, cancellationToken);
         return new ContextResult(SafeHint(contextType), source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
     }
 
@@ -267,6 +274,10 @@ public sealed partial class XmlSerializerGenerator
 
         var reserved = new List<string>();
         reserved.AddRange(s_reservedContextMembers);
+        reserved.Add("__xmlDcAreConvertersSafe");
+        reserved.Add("__xmlDcTrySerializeCore");
+        reserved.Add("__xmlDcAppendEscaped");
+        reserved.Add("__xmlDcAppendLayout");
         for (int i = 0; i < plans.Count; i++)
         {
             DcModelPlan plan = plans[i];
@@ -274,6 +285,10 @@ public sealed partial class XmlSerializerGenerator
             reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Base"));
             reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Create"));
             reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}CreateBase"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcWrite_{i}"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcRead_{i}"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcMat_{i}"));
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{i}"));
             if (collections[plan.Type].Count != 0)
                 reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"));
             CollectDcUnsafeAccessorMemberNames(reserved, i, plan);
@@ -316,12 +331,16 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
+    private static bool NeedsDcUnsafeConstructor(INamedTypeSymbol type, IMethodSymbol paramless) =>
+        paramless.DeclaredAccessibility != Accessibility.Public ||
+        (HasCSharpRequiredMembers(type) && !SetsRequiredMembers(paramless));
+
     private static void CollectDcUnsafeAccessorMemberNames(List<string> reserved, int modelIdx, DcModelPlan plan)
     {
-        if (!plan.Type.IsAbstract && plan.Type.TypeKind == TypeKind.Class)
+        if (!plan.Type.IsAbstract && plan.Type.TypeKind == TypeKind.Class && !plan.Type.IsGenericType)
         {
             IMethodSymbol? paramless = plan.Type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
-            if (paramless is not null && paramless.DeclaredAccessibility != Accessibility.Public)
+            if (paramless is not null && NeedsDcUnsafeConstructor(plan.Type, paramless))
                 reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcCtor_{modelIdx}"));
         }
 
@@ -360,15 +379,20 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static string EmitDataContractContext(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
         INamedTypeSymbol contextType,
         List<DcModelPlan> plans,
         Dictionary<INamedTypeSymbol, int> planByType,
+        Dictionary<INamedTypeSymbol, int> requests,
         string[] propNames,
         Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
         List<INamedTypeSymbol> enums,
         List<(INamedTypeSymbol DictType, ITypeSymbol KeyType, ITypeSymbol ValueType)> dictionaries,
         string defaults,
         bool preserveAllRefs,
+        bool contextMetadataOnly,
+        bool supportsUtf8Literals,
         CancellationToken cancellationToken)
     {
         var b = new StringBuilder("// <auto-generated/>\n#nullable enable\n");
@@ -431,8 +455,8 @@ public sealed partial class XmlSerializerGenerator
             b.Append("__opts.Converters.Add(new global::CoreXml.Serialization.DataContractDictionaryConverter<")
                 .Append(dictFqn).Append(", ").Append(keyFqn).Append(", ").Append(valFqn).Append(">(")
                 .Append(Literal(entryName)).Append(", ").Append(Literal(keyName)).Append(", ").Append(Literal(valName)).Append(", ").Append(Literal(dictNs))
-                .Append(", static () => new ").Append(concreteFqn).Append("(), static (__d, __k, __v) => ((global::System.Collections.Generic.IDictionary<")
-                .Append(keyFqn).Append(", ").Append(valFqn).AppendLine(">)__d)[__k] = __v));");
+                .Append(", static () => new ").Append(concreteFqn).Append("(), static (__d, __k, __v) => { var __map = (global::System.Collections.Generic.IDictionary<")
+                .Append(keyFqn).Append(", ").Append(valFqn).AppendLine(">)__d; if (__map.ContainsKey(__k)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); __map.Add(__k, __v); }));");
         }
         b.AppendLine("return __opts;");
         b.AppendLine("}");
@@ -485,7 +509,7 @@ public sealed partial class XmlSerializerGenerator
             for (int m = 0; m < plan.Members.Count; m++)
             {
                 if (m > 0) b.Append(", ");
-                EmitDcPropertyInfoExpr(b, i, m, plan.Members[m]);
+                EmitDcPropertyInfoExpr(b, i, m, plan.Type, plan.Members[m]);
             }
             b.AppendLine("];");
 
@@ -555,6 +579,40 @@ public sealed partial class XmlSerializerGenerator
             }
         }
 
+        Dictionary<INamedTypeSymbol, int> fastPathRequests = requests;
+        for (int i = 0; i < plans.Count; i++)
+        {
+            DcModelPlan plan = plans[i];
+            bool excludeFromFastPath = false;
+            if (!plan.Type.IsAbstract && plan.Type.TypeKind == TypeKind.Class && HasCSharpRequiredMembers(plan.Type))
+            {
+                IMethodSymbol? paramless = plan.Type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
+                if (paramless is { DeclaredAccessibility: Accessibility.Public } && !SetsRequiredMembers(paramless))
+                    excludeFromFastPath = true;
+            }
+            if (!excludeFromFastPath)
+            {
+                for (int m = 0; m < plan.Members.Count; m++)
+                {
+                    DcMemberPlan member = plan.Members[m];
+                    INamedTypeSymbol decl = member.DeclaringType;
+                    if ((decl.IsGenericType && !SymbolEqualityComparer.Default.Equals(decl, plan.Type)) ||
+                        HasAnnotatedGenericModelType(module, member.MemberType))
+                    {
+                        excludeFromFastPath = true;
+                        break;
+                    }
+                }
+            }
+            if (excludeFromFastPath)
+            {
+                if (ReferenceEquals(fastPathRequests, requests))
+                    fastPathRequests = new Dictionary<INamedTypeSymbol, int>(requests, SymbolEqualityComparer.Default);
+                fastPathRequests[plan.Type] = 1;
+            }
+        }
+        EmitDcFastPaths(b, coreAssembly, module, plans, planByType, fastPathRequests, enums, dictionaries, preserveAllRefs, contextMetadataOnly, supportsUtf8Literals);
+
         b.AppendLine("public override global::CoreXml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(global::System.Type type) {");
         b.AppendLine("global::System.ArgumentNullException.ThrowIfNull(type);");
         for (int i = 0; i < plans.Count; i++)
@@ -594,10 +652,10 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitDcUnsafeAccessors(StringBuilder b, int modelIdx, DcModelPlan plan)
     {
-        if (!plan.Type.IsAbstract && plan.Type.TypeKind == TypeKind.Class)
+        if (!plan.Type.IsAbstract && plan.Type.TypeKind == TypeKind.Class && !plan.Type.IsGenericType)
         {
             IMethodSymbol? paramless = plan.Type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
-            if (paramless is not null && paramless.DeclaredAccessibility != Accessibility.Public)
+            if (paramless is not null && NeedsDcUnsafeConstructor(plan.Type, paramless))
             {
                 string modelFqn = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 b.Append("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Constructor)] private static extern ")
@@ -669,9 +727,9 @@ public sealed partial class XmlSerializerGenerator
         if (plan.Type.TypeKind == TypeKind.Struct)
             return $"static () => default({modelFqn})";
         IMethodSymbol? paramless = plan.Type.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0);
-        if (paramless is { DeclaredAccessibility: Accessibility.Public })
+        if (paramless is not null && !NeedsDcUnsafeConstructor(plan.Type, paramless))
             return $"static () => new {modelFqn}()";
-        if (paramless is not null)
+        if (paramless is not null && !plan.Type.IsGenericType)
             return string.Create(CultureInfo.InvariantCulture, $"static () => __xmlDcCtor_{modelIdx}()");
         return $"static () => ({modelFqn})global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof({modelFqn}))";
     }
@@ -704,10 +762,12 @@ public sealed partial class XmlSerializerGenerator
         return sb.ToString();
     }
 
-    private static void EmitDcPropertyInfoExpr(StringBuilder b, int modelIdx, int memberIdx, DcMemberPlan member)
+    private static void EmitDcPropertyInfoExpr(StringBuilder b, int modelIdx, int memberIdx, INamedTypeSymbol ownerType, DcMemberPlan member)
     {
         string declFqn = member.DeclaringType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string typeFqn = member.MemberType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        string castTypeFqn = member.MemberType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
+            SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
         bool isStruct = member.DeclaringType.TypeKind == TypeKind.Struct;
         bool isNullableVal = member.MemberType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
         bool canBeNull = !member.MemberType.IsValueType || isNullableVal;
@@ -730,7 +790,7 @@ public sealed partial class XmlSerializerGenerator
             if (!member.HasSetter)
                 setExpr = "null";
             else if (member.SetterIsPublic)
-                setExpr = $"static (__o, __v) => {targetAccess}.{Escape(member.Symbol.Name)} = ({typeFqn})__v!";
+                setExpr = $"static (__o, __v) => {targetAccess}.{Escape(member.Symbol.Name)} = ({castTypeFqn})__v!";
             else
                 setExpr = string.Create(CultureInfo.InvariantCulture, $"static (__o, __v) => __xmlDcField_{modelIdx}_{memberIdx}({targetArg}) = ({typeFqn})__v!");
         }
@@ -744,7 +804,7 @@ public sealed partial class XmlSerializerGenerator
             if (!member.HasSetter)
                 setExpr = "null";
             else if (member.SetterIsPublic)
-                setExpr = $"static (__o, __v) => {targetAccess}.{Escape(member.Symbol.Name)} = ({typeFqn})__v!";
+                setExpr = $"static (__o, __v) => {targetAccess}.{Escape(member.Symbol.Name)} = ({castTypeFqn})__v!";
             else
                 setExpr = string.Create(CultureInfo.InvariantCulture, $"static (__o, __v) => __xmlDcSet_{modelIdx}_{memberIdx}({targetArg}, ({typeFqn})__v!)");
         }
@@ -767,6 +827,9 @@ public sealed partial class XmlSerializerGenerator
                 : "global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingDefault";
         }
 
+        bool isGetNullable = canBeNull && MemberNullable(member.Symbol, member.MemberType, output: true, ownerType);
+        bool isSetNullable = canBeNull && MemberNullable(member.Symbol, member.MemberType, output: false, ownerType);
+
         b.Append("new global::CoreXml.Serialization.Metadata.XmlPropertyInfo(")
             .Append(Literal(member.WireName)).Append(", typeof(").Append(typeFqn).Append("), ")
             .Append(getExpr).Append(", ").Append(setExpr).Append(", ")
@@ -775,8 +838,8 @@ public sealed partial class XmlSerializerGenerator
             .Append(member.IsRequired ? "true" : "false").Append(", ")
             .Append(memberIdx.ToString(CultureInfo.InvariantCulture)).Append(", ")
             .Append(shouldSerializeExpr).Append(", ")
-            .Append(canBeNull ? "true" : "false").Append(", ")
-            .Append(canBeNull ? "true" : "false").Append(", ")
+            .Append(isGetNullable ? "true" : "false").Append(", ")
+            .Append(isSetNullable ? "true" : "false").Append(", ")
             .Append(ignoreCondExpr).Append(')');
 
         if (member.CollectionItemName is not null)
@@ -830,7 +893,7 @@ public sealed partial class XmlSerializerGenerator
                     string wireName = XmlNameCharacters.EncodeLocalName(GetNamedString(dm, "Name") is { Length: > 0 } n ? n : prop.Name);
                     int dcOrder = GetNamedInt(dm, "Order", -1);
                     bool emitDefault = GetNamedBool(dm, "EmitDefaultValue", true);
-                    bool isRequired = GetNamedBool(dm, "IsRequired", false);
+                    bool isRequired = GetNamedBool(dm, "IsRequired", false) || prop.IsRequired;
                     string? itemName = null;
                     string? itemNs = null;
                     if (TryGetDcCollectionItemType(prop.Type, out ITypeSymbol? colItem))
@@ -849,7 +912,7 @@ public sealed partial class XmlSerializerGenerator
                         IsField = false,
                         HasSetter = prop.SetMethod is not null,
                         GetterIsPublic = prop.DeclaredAccessibility == Accessibility.Public && prop.GetMethod.DeclaredAccessibility == Accessibility.Public,
-                        SetterIsPublic = prop.SetMethod is { DeclaredAccessibility: Accessibility.Public } && prop.DeclaredAccessibility == Accessibility.Public,
+                        SetterIsPublic = prop.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false } && prop.DeclaredAccessibility == Accessibility.Public,
                         CollectionItemName = itemName,
                         CollectionItemNamespace = itemNs
                     });
@@ -875,7 +938,7 @@ public sealed partial class XmlSerializerGenerator
                     string wireName = XmlNameCharacters.EncodeLocalName(GetNamedString(dm, "Name") is { Length: > 0 } n ? n : field.Name);
                     int dcOrder = GetNamedInt(dm, "Order", -1);
                     bool emitDefault = GetNamedBool(dm, "EmitDefaultValue", true);
-                    bool isRequired = GetNamedBool(dm, "IsRequired", false);
+                    bool isRequired = GetNamedBool(dm, "IsRequired", false) || field.IsRequired;
                     string? itemName = null;
                     string? itemNs = null;
                     if (TryGetDcCollectionItemType(field.Type, out ITypeSymbol? colItem))

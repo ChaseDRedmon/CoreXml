@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using CoreXml.Dom;
 using CoreXml.Schematron;
 using CoreXml.XPath;
 using Xunit;
@@ -181,5 +182,37 @@ public sealed class P30SchematronSecurityTests
         // Root schema alone exceeding MaxTotalSchemaBytes is rejected before parsing.
         SchematronException rootEx = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(root, new SchematronCompilationOptions { MaxTotalSchemaBytes = 16 }));
         Assert.Equal("CXML_SCH_LIMIT_SCHEMA_BYTES", rootEx.FailureCode);
+    }
+
+    [Fact]
+    public void ParseMessageNodes_ExceedingDepth64_FailsClosedWithMessageDepthLimit()
+    {
+        var sb = new StringBuilder(2048);
+        sb.Append("""<schema xmlns="http://purl.oclc.org/dsdl/schematron"><pattern id="p"><rule context="/r"><assert test="false()">""");
+        for (int i = 0; i < 66; i++)
+            sb.Append("<emph>");
+        sb.Append("deep");
+        for (int i = 0; i < 66; i++)
+            sb.Append("</emph>");
+        sb.Append("</assert></rule></pattern></schema>");
+
+        using XmlDocument deepDoc = XmlDocument.Parse(sb.ToString(), new XmlDocumentOptions { ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = 128 } });
+        SchematronException ex = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(deepDoc));
+        Assert.Equal("CXML_SCH_LIMIT_MESSAGE_DEPTH", ex.FailureCode);
+
+        // Depth 64 succeeds cleanly.
+        var okSb = new StringBuilder(2048);
+        okSb.Append("""<schema xmlns="http://purl.oclc.org/dsdl/schematron"><pattern id="p"><rule context="/r"><assert test="false()">""");
+        for (int i = 0; i < 64; i++)
+            okSb.Append("<emph>");
+        okSb.Append("ok");
+        for (int i = 0; i < 64; i++)
+            okSb.Append("</emph>");
+        okSb.Append("</assert></rule></pattern></schema>");
+
+        using XmlDocument okDoc = XmlDocument.Parse(okSb.ToString(), new XmlDocumentOptions { ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = 128 } });
+        SchematronSchema compiled = SchematronSchema.Compile(okDoc);
+        SchematronReport report = compiled.Validate("<r/>");
+        Assert.Equal("ok", Assert.Single(report.Findings).Message);
     }
 }

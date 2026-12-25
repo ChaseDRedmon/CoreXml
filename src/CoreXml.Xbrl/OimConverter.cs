@@ -228,6 +228,7 @@ public static class OimConverter
         {
             using JsonDocument doc = JsonDocument.Parse(utf8Json.ToArray(), new JsonDocumentOptions { MaxDepth = effectiveLimits.MaxDepth });
             JsonElement root = doc.RootElement;
+            ValidateJsonXml10Strings(root, "CXML_OIM_INVALID_XML_CHAR");
             if (root.ValueKind != JsonValueKind.Object)
                 throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_ROOT", "xBRL-JSON root must be an object.");
 
@@ -322,8 +323,9 @@ public static class OimConverter
                 string entityStr = dimsElem.TryGetProperty("entity", out JsonElement entElem) ? RequireJsonString(entElem, "entity", factId) : string.Empty;
                 ParseEntityOim(entityStr, out string scheme, out string identifier);
 
-                string periodStr = dimsElem.TryGetProperty("period", out JsonElement perElem) ? RequireJsonString(perElem, "period", factId) : string.Empty;
-                XbrlPeriod period = ParsePeriodOim(periodStr);
+                XbrlPeriod period = dimsElem.TryGetProperty("period", out JsonElement perElem)
+                    ? ParsePeriodOim(RequireJsonString(perElem, "period", factId))
+                    : new XbrlPeriod(XbrlPeriodKind.Forever);
 
                 HashSet<string>? explicitScenarioDims = null;
                 if (dimsElem.TryGetProperty("stxScenarioDims", out JsonElement scenListElem))
@@ -430,6 +432,10 @@ public static class OimConverter
         {
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_JSON", $"Invalid xBRL-JSON payload: {ex.Message}", ex);
         }
+        catch (InvalidOperationException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_JSON", $"Invalid xBRL-JSON payload: {ex.Message}", ex);
+        }
 
         return new XbrlInstance(schemaRefs, linkbaseRefs, contexts, units, facts, footnotes, namespaces);
     }
@@ -438,7 +444,17 @@ public static class OimConverter
     public static XbrlInstance FromJson(string json, XbrlLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(json);
-        return FromJson(Encoding.UTF8.GetBytes(json), limits);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(json);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_JSON", $"Invalid xBRL-JSON payload: {ex.Message}", ex);
+        }
+
+        return FromJson(utf8, limits);
     }
 
     /// <summary>Converts an <see cref="XbrlInstance"/> into a lossless OIM 1.0 xBRL-CSV package.</summary>
@@ -539,9 +555,19 @@ public static class OimConverter
             csv.Append('\n');
         }
 
+        byte[] csvBytes;
+        try
+        {
+            csvBytes = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(csv.ToString());
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV", $"Invalid UTF-16 surrogate in xBRL-CSV output: {ex.Message}", ex);
+        }
+
         var tables = new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
-            [FactsCsvFileName] = Encoding.UTF8.GetBytes(csv.ToString()),
+            [FactsCsvFileName] = csvBytes,
         };
 
         return new XbrlCsvPackage(metaBuf.WrittenSpan.ToArray(), tables);
@@ -563,6 +589,7 @@ public static class OimConverter
         {
             using JsonDocument meta = JsonDocument.Parse(package.MetadataJson, new JsonDocumentOptions { MaxDepth = effectiveLimits.MaxDepth });
             JsonElement root = meta.RootElement;
+            ValidateJsonXml10Strings(root, "CXML_OIM_INVALID_XML_CHAR");
             if (!root.TryGetProperty("documentInfo", out JsonElement docInfo) ||
                 !docInfo.TryGetProperty("documentType", out JsonElement docType) ||
                 !string.Equals(docType.GetString(), XbrlNamespaces.OimCsvDocumentType, StringComparison.Ordinal))
@@ -615,13 +642,35 @@ public static class OimConverter
         {
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV_JSON", $"Invalid xBRL-CSV metadata JSON: {ex.Message}", ex);
         }
+        catch (InvalidOperationException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV_JSON", $"Invalid xBRL-CSV metadata JSON: {ex.Message}", ex);
+        }
 
         if (!package.Tables.TryGetValue(tableUrl, out byte[]? csvBytes))
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_MISSING_TABLE", $"xBRL-CSV table '{tableUrl}' not found.");
         if (csvBytes.Length > effectiveLimits.MaxCsvBytes)
             throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_OIM_CSV_BYTES", "xBRL-CSV table exceeds MaxCsvBytes.");
 
-        string csvText = Encoding.UTF8.GetString(csvBytes);
+        ReadOnlySpan<byte> csvSpan = csvBytes;
+        if (csvSpan.Length >= 3 && csvSpan[0] == 0xEF && csvSpan[1] == 0xBB && csvSpan[2] == 0xBF)
+        {
+            csvSpan = csvSpan[3..];
+            if (csvSpan.Length >= 3 && csvSpan[0] == 0xEF && csvSpan[1] == 0xBB && csvSpan[2] == 0xBF)
+                throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV", "xBRL-CSV table contains duplicate leading UTF-8 BOM.");
+        }
+
+        string csvText;
+        try
+        {
+            csvText = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetString(csvSpan);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV", $"Invalid UTF-8 byte sequence in xBRL-CSV table: {ex.Message}", ex);
+        }
+        if (!XmlName.IsValidXmlChars(csvText.AsSpan(), XmlVersion.Xml10))
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_INVALID_XML_CHAR", "xBRL-CSV table contains a disallowed XML 1.0 character.");
         List<List<string>> rows = ParseRfc4180Csv(csvText, effectiveLimits.MaxCsvRows);
         if (rows.Count == 0)
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_EMPTY_CSV", "xBRL-CSV table is empty.");
@@ -651,6 +700,7 @@ public static class OimConverter
                 XbrlPeriodKind.Duration => new XbrlPeriod(pKind, StartDate: cols[6], EndDate: cols[7]),
                 _ => new XbrlPeriod(XbrlPeriodKind.Forever),
             };
+            XbrlGuards.ValidatePeriod(period, XbrlFailureKind.OimError, "CXML_OIM_BAD_PERIOD");
             DecodeDimensionsCsv(cols[15], namespaces, out List<XbrlDimensionMember> segDims, out List<XbrlDimensionMember> scenDims);
 
             string ctxSig = BuildContextSignature(scheme, identifier, period, segDims, scenDims);
@@ -846,10 +896,23 @@ public static class OimConverter
     {
         if (string.Equals(periodStr, "forever", StringComparison.Ordinal))
             return new XbrlPeriod(XbrlPeriodKind.Forever);
+        if (string.IsNullOrEmpty(periodStr))
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_PERIOD", "OIM period value cannot be empty.");
         int slash = periodStr.IndexOf('/', StringComparison.Ordinal);
+        XbrlPeriod period;
         if (slash >= 0)
-            return new XbrlPeriod(XbrlPeriodKind.Duration, StartDate: periodStr[..slash], EndDate: periodStr[(slash + 1)..]);
-        return new XbrlPeriod(XbrlPeriodKind.Instant, Instant: periodStr);
+        {
+            if (periodStr.AsSpan(slash + 1).IndexOf('/') >= 0)
+                throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_PERIOD", $"OIM duration period '{periodStr}' contains more than one '/'.");
+            period = new XbrlPeriod(XbrlPeriodKind.Duration, StartDate: periodStr[..slash], EndDate: periodStr[(slash + 1)..]);
+        }
+        else
+        {
+            period = new XbrlPeriod(XbrlPeriodKind.Instant, Instant: periodStr);
+        }
+
+        XbrlGuards.ValidatePeriod(period, XbrlFailureKind.OimError, "CXML_OIM_BAD_PERIOD");
+        return period;
     }
 
     private static string BuildContextSignature(string scheme, string identifier, XbrlPeriod period, List<XbrlDimensionMember> seg, List<XbrlDimensionMember> scen)
@@ -911,12 +974,21 @@ public static class OimConverter
                 string[] triple = rhs.Split('|');
                 if (triple.Length != 3)
                     throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_TYPED_CSV", $"Invalid typed dimension '{part}'.");
+                string typedNs = Uri.UnescapeDataString(triple[0]);
+                string typedElem = Uri.UnescapeDataString(triple[1]);
+                string typedVal = Uri.UnescapeDataString(triple[2]);
+                if (!XmlName.IsValidXmlChars(typedNs.AsSpan(), XmlVersion.Xml10) ||
+                    !XmlName.IsValidXmlChars(typedElem.AsSpan(), XmlVersion.Xml10) ||
+                    !XmlName.IsValidXmlChars(typedVal.AsSpan(), XmlVersion.Xml10))
+                {
+                    throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_INVALID_XML_CHAR", "xBRL-CSV typed dimension contains a disallowed XML 1.0 character.");
+                }
                 member = new XbrlDimensionMember(
                     dimName,
                     IsTyped: true,
-                    TypedMemberNamespaceUri: Uri.UnescapeDataString(triple[0]),
-                    TypedMemberElementName: Uri.UnescapeDataString(triple[1]),
-                    TypedMemberValue: Uri.UnescapeDataString(triple[2]));
+                    TypedMemberNamespaceUri: typedNs,
+                    TypedMemberElementName: typedElem,
+                    TypedMemberValue: typedVal);
             }
             (isSeg ? seg : scen).Add(member);
         }
@@ -938,6 +1010,49 @@ public static class OimConverter
             else sb.Append(c);
         }
         sb.Append('"');
+    }
+
+    private static void ValidateJsonXml10Strings(JsonElement root, string invalidCharCode)
+    {
+        var stack = new Stack<JsonElement>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            JsonElement current = stack.Pop();
+            switch (current.ValueKind)
+            {
+                case JsonValueKind.String:
+                    string? s = current.GetString();
+                    if (s is not null && !XmlName.IsValidXmlChars(s.AsSpan(), XmlVersion.Xml10))
+                    {
+                        throw new XbrlException(
+                            XbrlFailureKind.OimError,
+                            invalidCharCode,
+                            "OIM JSON string contains a disallowed XML 1.0 character or unpaired UTF-16 surrogate.");
+                    }
+                    break;
+                case JsonValueKind.Object:
+                    foreach (JsonProperty prop in current.EnumerateObject())
+                    {
+                        string name = prop.Name;
+                        if (!XmlName.IsValidXmlChars(name.AsSpan(), XmlVersion.Xml10))
+                        {
+                            throw new XbrlException(
+                                XbrlFailureKind.OimError,
+                                invalidCharCode,
+                                "OIM JSON property name contains a disallowed XML 1.0 character or unpaired UTF-16 surrogate.");
+                        }
+                        stack.Push(prop.Value);
+                    }
+                    break;
+                case JsonValueKind.Array:
+                    foreach (JsonElement item in current.EnumerateArray())
+                    {
+                        stack.Push(item);
+                    }
+                    break;
+            }
+        }
     }
 
     private static string RequireJsonString(JsonElement elem, string propertyName, string factId)

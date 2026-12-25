@@ -140,4 +140,20 @@ public static class NegativeConsumer
     public static void Route123(CoreXmlReader reader, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Deserialize(reader, typeof(ProbeModel), rootOverride, context); }
     public static void Route124(string text, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.Deserialize<ProbeModel>(text, rootOverride, options); }
     public static void Route125(string text, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Deserialize<ProbeModel>(text, rootOverride, context); }
+    public static void Route126(System.Buffers.IBufferWriter<byte> buffer, ProbeModel model, XmlRootOverride rootOverride, XmlSerializerOptions options) { Serializer.Serialize<ProbeModel>(buffer, model, rootOverride, options); }
+    public static void Route127(System.Buffers.IBufferWriter<byte> buffer, ProbeModel model, XmlRootOverride rootOverride, XmlSerializerOptions options) { Serializer.Serialize(buffer, model, typeof(ProbeModel), rootOverride, options); }
+    public static void Route128(System.Buffers.IBufferWriter<byte> buffer, ProbeModel model, XmlRootOverride rootOverride, XmlSerializerContext context) { Serializer.Serialize<ProbeModel>(buffer, model, rootOverride, context); }
+    public static void Route129(System.Buffers.IBufferWriter<byte> buffer, ProbeModel model, XmlRootOverride rootOverride, XmlSerializerContext context) { Serializer.Serialize(buffer, model, typeof(ProbeModel), rootOverride, context); }
+    public static void Route130(ReadOnlySpan<byte> utf8, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.Deserialize<ProbeModel>(utf8, rootOverride, options); }
+    public static void Route131(ReadOnlySpan<byte> utf8, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.Deserialize(utf8, typeof(ProbeModel), rootOverride, options); }
+    public static void Route132(ReadOnlySpan<byte> utf8, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Deserialize<ProbeModel>(utf8, rootOverride, context); }
+    public static void Route133(ReadOnlySpan<byte> utf8, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Deserialize(utf8, typeof(ProbeModel), rootOverride, context); }
+    public static void Route134(System.Buffers.ReadOnlySequence<byte> sequence, XmlSerializerOptions options) { _ = Serializer.Deserialize<ProbeModel>(sequence, options); }
+    public static void Route135(System.Buffers.ReadOnlySequence<byte> sequence, XmlSerializerOptions options) { _ = Serializer.Deserialize(sequence, typeof(ProbeModel), options); }
+    public static void Route136(System.Buffers.ReadOnlySequence<byte> sequence, XmlSerializerContext context) { _ = Serializer.Deserialize<ProbeModel>(sequence, context); }
+    public static void Route137(System.Buffers.ReadOnlySequence<byte> sequence, XmlSerializerContext context) { _ = Serializer.Deserialize(sequence, typeof(ProbeModel), context); }
+    public static void Route138(System.Buffers.ReadOnlySequence<byte> sequence, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.Deserialize<ProbeModel>(sequence, rootOverride, options); }
+    public static void Route139(System.Buffers.ReadOnlySequence<byte> sequence, XmlRootOverride rootOverride, XmlSerializerOptions options) { _ = Serializer.Deserialize(sequence, typeof(ProbeModel), rootOverride, options); }
+    public static void Route140(System.Buffers.ReadOnlySequence<byte> sequence, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Deserialize<ProbeModel>(sequence, rootOverride, context); }
+    public static void Route141(System.Buffers.ReadOnlySequence<byte> sequence, XmlRootOverride rootOverride, XmlSerializerContext context) { _ = Serializer.Deserialize(sequence, typeof(ProbeModel), rootOverride, context); }
 }

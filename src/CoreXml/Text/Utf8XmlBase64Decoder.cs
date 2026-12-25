@@ -31,8 +31,8 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
 
     /// <summary>Initializes a new <see cref="Utf8XmlBase64Decoder"/>.</summary>
     /// <param name="maxDecodedBytes">Maximum total decoded bytes permitted across all fed chunks (default unbounded).</param>
-    /// <param name="zeroBuffersOnDispose">When <see langword="true"/>, zeroes pooled scratch buffers on <see cref="Reset"/> and <see cref="Dispose"/>.</param>
-    public Utf8XmlBase64Decoder(long maxDecodedBytes = long.MaxValue, bool zeroBuffersOnDispose = false)
+    /// <param name="zeroBuffersOnDispose">When <see langword="true"/>, zeroes pooled scratch buffers on <see cref="Reset"/> and <see cref="Dispose"/>. Defaults to <see langword="true"/>.</param>
+    public Utf8XmlBase64Decoder(long maxDecodedBytes = long.MaxValue, bool zeroBuffersOnDispose = true)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxDecodedBytes);
         _maxDecodedBytes = maxDecodedBytes;
@@ -388,18 +388,14 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         if (q is not null)
         {
             _quartetBuf = null;
-            if (_zeroBuffersOnDispose)
-                CryptographicOperations.ZeroMemory(q.AsSpan(0, Math.Min(QuartetBufferSize, q.Length)));
-            ArrayPool<byte>.Shared.Return(q);
+            ArrayPool<byte>.Shared.Return(q, clearArray: _zeroBuffersOnDispose);
         }
 
         byte[]? d = _decodedBuf;
         if (d is not null)
         {
             _decodedBuf = null;
-            if (_zeroBuffersOnDispose)
-                CryptographicOperations.ZeroMemory(d.AsSpan(0, Math.Min(DecodedBufferSize, d.Length)));
-            ArrayPool<byte>.Shared.Return(d);
+            ArrayPool<byte>.Shared.Return(d, clearArray: _zeroBuffersOnDispose);
         }
 
         _quartetPos = 0;
@@ -431,6 +427,8 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         int remainder = _quartetPos - fullQuartets;
         if (padded)
         {
+            if (!HasCanonicalPaddingBits(qSpan))
+                ThrowHelper.ThrowInvalidBase64();
             _seenPadding = true;
             if (remainder > 0)
                 ThrowHelper.ThrowInvalidBase64();
@@ -446,5 +444,21 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         _quartetPos = remainder;
 
         return written;
+    }
+
+    internal static bool HasCanonicalPaddingBits(ReadOnlySpan<byte> compactBase64)
+    {
+        if (compactBase64.IsEmpty || compactBase64[^1] != (byte)'=')
+            return true;
+        if (compactBase64.Length < 4)
+            return false;
+        byte c2 = compactBase64[^2];
+        if (c2 == (byte)'=')
+            return compactBase64[^3] is (byte)'A' or (byte)'Q' or (byte)'g' or (byte)'w';
+
+        return c2 is (byte)'A' or (byte)'E' or (byte)'I' or (byte)'M'
+            or (byte)'Q' or (byte)'U' or (byte)'Y' or (byte)'c'
+            or (byte)'g' or (byte)'k' or (byte)'o' or (byte)'s'
+            or (byte)'w' or (byte)'0' or (byte)'4' or (byte)'8';
     }
 }

@@ -145,7 +145,7 @@ internal sealed class ExternalResourceLoader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk);
+            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
     }
 
@@ -295,7 +295,8 @@ internal sealed class ExternalResourceLoader
 
     private Encoding ResolveAsciiCompatibleEncoding(string declaredEncoding, bool hasUtf8Bom, ParserInput input)
     {
-        Span<char> lowerBuf = stackalloc char[64];
+        StackBuffer64<char> lowerStorage = default;
+        Span<char> lowerBuf = lowerStorage.AsSpan();
         ReadOnlySpan<char> lower = declaredEncoding.Length <= lowerBuf.Length &&
             Ascii.ToLower(declaredEncoding, lowerBuf, out int written) == OperationStatus.Done
             ? lowerBuf[..written]
@@ -344,7 +345,8 @@ internal sealed class ExternalResourceLoader
 
     private void ValidateUtf16DeclaredName(string declared, XmlDetectedEncoding detected, ParserInput input)
     {
-        Span<char> lowerBuf = stackalloc char[64];
+        StackBuffer64<char> lowerStorage = default;
+        Span<char> lowerBuf = lowerStorage.AsSpan();
         ReadOnlySpan<char> lower = declared.Length <= lowerBuf.Length &&
             Ascii.ToLower(declared, lowerBuf, out int written) == OperationStatus.Done
             ? lowerBuf[..written]
@@ -366,7 +368,8 @@ internal sealed class ExternalResourceLoader
 
     private static void ValidateUtf32DeclaredName(string declared, XmlDetectedEncoding detected, ParserInput input)
     {
-        Span<char> lowerBuf = stackalloc char[64];
+        StackBuffer64<char> lowerStorage = default;
+        Span<char> lowerBuf = lowerStorage.AsSpan();
         ReadOnlySpan<char> lower = declared.Length <= lowerBuf.Length &&
             Ascii.ToLower(declared, lowerBuf, out int written) == OperationStatus.Done
             ? lowerBuf[..written]

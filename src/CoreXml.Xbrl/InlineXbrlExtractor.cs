@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
+using CoreXml.Internal;
 
 namespace CoreXml.Xbrl;
 
@@ -25,7 +26,17 @@ public static class InlineXbrlExtractor
     public static XbrlInstance Extract(string xhtml, XbrlLimits? limits = null, bool requireLanguageOnNonNumeric = true)
     {
         ArgumentNullException.ThrowIfNull(xhtml);
-        return Extract(Encoding.UTF8.GetBytes(xhtml), limits, requireLanguageOnNonNumeric);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xhtml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", $"Failed to parse XML 'ixbrl-document': {ex.Message}", ex);
+        }
+
+        return Extract(utf8, limits, requireLanguageOnNonNumeric);
     }
 
     /// <summary>Extracts an <see cref="XbrlInstance"/> from a parsed <see cref="XmlDocument"/>.</summary>
@@ -336,7 +347,7 @@ public static class InlineXbrlExtractor
         if (escapeMarkup)
         {
             // Collect serialized inner markup fragment (omitting any ix:exclude subtrees).
-            using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: false, maxBytes: limits.MaxDocumentBytes);
+            using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true, maxBytes: limits.MaxDocumentBytes);
             var writerOptions = new XmlWriterOptions
             {
                 FragmentMode = true,
@@ -520,7 +531,8 @@ public static class InlineXbrlExtractor
         char[]? rented = trimmed.Length > 128 ? ArrayPool<char>.Shared.Rent(trimmed.Length) : null;
         try
         {
-            Span<char> dest = rented is not null ? rented.AsSpan(0, trimmed.Length) : stackalloc char[128];
+            StackBuffer128<char> destStorage = default;
+            Span<char> dest = rented is not null ? rented.AsSpan(0, trimmed.Length) : destStorage.AsSpan();
             int written = 0;
             for (int i = 0; i < trimmed.Length; i++)
             {
@@ -561,11 +573,11 @@ public static class InlineXbrlExtractor
                     return dmy.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", $"Invalid date '{text}' for format '{format.Name}'.");
             case "datemonthdayyear" or "date-month-day-year":
-                if (DateOnly.TryParseExact(text, ["MM/dd/yyyy", "MM-dd-yyyy", "M/d/yyyy", "M-d-yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly mdy))
+                if (DateOnly.TryParseExact(text, ["MM/dd/yyyy", "MM-dd-yyyy", "MM.dd.yyyy", "M/d/yyyy", "M-d-yyyy", "M.d.yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly mdy))
                     return mdy.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", $"Invalid date '{text}' for format '{format.Name}'.");
             case "dateyearmonthday" or "date-year-month-day":
-                if (DateOnly.TryParseExact(text, ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly ymd))
+                if (DateOnly.TryParseExact(text, ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd", "yyyy-M-d", "yyyy/M/d", "yyyy.M.d"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly ymd))
                     return ymd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", $"Invalid date '{text}' for format '{format.Name}'.");
             default:
@@ -656,6 +668,7 @@ public static class InlineXbrlExtractor
                         : inst is not null ? new XbrlPeriod(XbrlPeriodKind.Instant, Instant: inst)
                         : (start is not null && end is not null) ? new XbrlPeriod(XbrlPeriodKind.Duration, StartDate: start, EndDate: end)
                         : throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD", $"Context '{id}' has invalid period.");
+                    XbrlGuards.ValidatePeriod(period, XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD", id);
                     break;
                 case "scenario":
                     ParseDomDimensions(child, scenDims);

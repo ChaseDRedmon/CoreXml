@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Globalization;
+using CoreXml.Internal;
 
 namespace CoreXml.Iso20022;
 
@@ -158,25 +160,54 @@ public static class Iso20022DateTimeValidator
         out Iso20022ValidationDiagnostic? error,
         int maxFractionDigits = 9)
     {
-        if (utf8Value.Length > 64)
+        ArgumentOutOfRangeException.ThrowIfNegative(maxFractionDigits);
+        long maxLen = 26L + maxFractionDigits;
+        if (utf8Value.Length > maxLen || utf8Value.Length > 4096)
         {
             utcValue = default;
             error = new(Iso20022ErrorCode.DateTimeFormatViolation, "Timestamp exceeds maximum expected length.");
             return false;
         }
-        Span<char> chars = stackalloc char[utf8Value.Length];
-        for (int i = 0; i < utf8Value.Length; i++)
+
+        if (utf8Value.Length <= 64)
         {
-            byte b = utf8Value[i];
-            if (b >= 0x80)
+            StackBuffer64<char> charsStorage = default;
+            Span<char> chars = charsStorage.AsSpan(utf8Value.Length);
+            for (int i = 0; i < utf8Value.Length; i++)
             {
-                utcValue = default;
-                error = new(Iso20022ErrorCode.DateTimeFormatViolation, "Timestamp contains non-ASCII byte.");
-                return false;
+                byte b = utf8Value[i];
+                if (b >= 0x80)
+                {
+                    utcValue = default;
+                    error = new(Iso20022ErrorCode.DateTimeFormatViolation, "Timestamp contains non-ASCII byte.");
+                    return false;
+                }
+                chars[i] = (char)b;
             }
-            chars[i] = (char)b;
+            return TryParseUtc(chars, out utcValue, out error, maxFractionDigits);
         }
-        return TryParseUtc(chars, out utcValue, out error, maxFractionDigits);
+
+        char[] rented = ArrayPool<char>.Shared.Rent(utf8Value.Length);
+        try
+        {
+            Span<char> chars = rented.AsSpan(0, utf8Value.Length);
+            for (int i = 0; i < utf8Value.Length; i++)
+            {
+                byte b = utf8Value[i];
+                if (b >= 0x80)
+                {
+                    utcValue = default;
+                    error = new(Iso20022ErrorCode.DateTimeFormatViolation, "Timestamp contains non-ASCII byte.");
+                    return false;
+                }
+                chars[i] = (char)b;
+            }
+            return TryParseUtc(chars, out utcValue, out error, maxFractionDigits);
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
     }
 
     /// <summary>Parses and normalizes an ISO 20022 timestamp to UTC, throwing <see cref="Iso20022ValidationException"/> on failure.</summary>

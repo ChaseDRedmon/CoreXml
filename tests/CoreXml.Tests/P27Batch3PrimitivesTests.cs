@@ -34,19 +34,20 @@ public sealed class P27Batch3PrimitivesTests
         writer.Advance(5);
         Assert.Equal(5, writer.WrittenCount);
         Assert.Equal("hello"u8.ToArray(), writer.WrittenSpan.ToArray());
-        Assert.Equal("hello"u8.ToArray(), writer.WrittenMemory.ToArray());
+        ReadOnlyMemory<byte> snapshot = writer.WrittenMemory;
+        Assert.Equal("hello"u8.ToArray(), snapshot.ToArray());
 
-        Assert.True(MemoryMarshal.TryGetArray(writer.WrittenMemory, out ArraySegment<byte> backing));
-        byte[] backingArray = backing.Array!;
+        byte[] backingArray = writer.GetBackingArrayForTests();
         Assert.Equal((byte)'h', backingArray[0]);
         Assert.Equal((byte)0xAA, backingArray[10]);
 
-        // Reset zeroes both written and scratch extents in-place
+        // Reset zeroes both written and scratch extents in-place without mutating the owned WrittenMemory snapshot
         writer.Reset();
         Assert.Equal(0, writer.WrittenCount);
         Assert.True(writer.WrittenSpan.IsEmpty);
         for (int i = 0; i < 21; i++)
             Assert.Equal((byte)0, backingArray[i]);
+        Assert.Equal("hello"u8.ToArray(), snapshot.ToArray());
 
         // Force growth beyond initial rented buffer
         Span<byte> big = writer.GetSpan(8192);

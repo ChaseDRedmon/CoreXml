@@ -79,10 +79,7 @@ public sealed class IncrementalHashBufferWriter : IBufferWriter<byte>, IDisposab
         byte[]? buf = _buffer;
         _buffer = null;
         if (buf is not null)
-        {
-            CryptographicOperations.ZeroMemory(buf);
             ArrayPool<byte>.Shared.Return(buf, clearArray: true);
-        }
     }
 
     private byte[] EnsureCapacity(int sizeHint)
@@ -93,7 +90,6 @@ public sealed class IncrementalHashBufferWriter : IBufferWriter<byte>, IDisposab
         if (sizeHint > current.Length)
         {
             _buffer = null;
-            CryptographicOperations.ZeroMemory(current);
             ArrayPool<byte>.Shared.Return(current, clearArray: true);
             current = ArrayPool<byte>.Shared.Rent(Math.Max(sizeHint, DefaultBufferSize));
             _buffer = current;

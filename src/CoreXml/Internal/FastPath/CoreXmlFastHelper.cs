@@ -176,12 +176,26 @@ public static class CoreXmlFastHelper
         {
             if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
                 ThrowError(reader, "Unexpected end of XML.");
-            if (reader.NodeType is CoreXmlNodeType.Element or CoreXmlNodeType.CDATA)
-                ThrowError(reader, "A nil element must be empty.");
-            if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+            switch (reader.NodeType)
             {
-                if (!IsXmlWhitespaceOrEmpty(reader.Value))
-                    ThrowError(reader, "A nil element must be empty.");
+                case CoreXmlNodeType.Element:
+                    ThrowError(reader, "A nil element must not contain child elements.");
+                    break;
+                case CoreXmlNodeType.CDATA:
+                    ThrowError(reader, "A nil element must not contain CDATA sections.");
+                    break;
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
+                    if (!IsXmlWhitespaceOrEmpty(reader.Value))
+                        ThrowError(reader, "A nil element must be empty.");
+                    break;
+                case CoreXmlNodeType.Comment:
+                case CoreXmlNodeType.ProcessingInstruction:
+                    break;
+                default:
+                    ThrowError(reader, "Unexpected node in a nil element.");
+                    break;
             }
             if (!reader.Read())
                 ThrowError(reader, "Unexpected end of XML.");
@@ -272,8 +286,20 @@ public static class CoreXmlFastHelper
         return Convert.FromBase64String(reader.ReadElementContentAsString());
     }
 
+    /// <summary>Skips the current element subtree while enforcing <paramref name="maxDepth"/> from <paramref name="elementDepth"/>.</summary>
+    public static void SkipBounded(CoreXmlReader reader, int elementDepth, int maxDepth) =>
+        XmlSerializer.SkipBounded(reader, elementDepth, maxDepth);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ResolveDefaultTextSkipMaxDepth(CoreXmlReader reader) =>
+        reader.Settings is { MaxDepth: > 0 } settings ? settings.MaxDepth : 64;
+
     /// <summary>Reads the text body of an element with <c>[XmlText] byte[]</c> (attributes already inspected; positioned on element start).</summary>
-    public static byte[] ReadTextElementBase64(CoreXmlReader reader)
+    public static byte[] ReadTextElementBase64(CoreXmlReader reader) =>
+        ReadTextElementBase64(reader, Math.Max(0, reader.Depth), ResolveDefaultTextSkipMaxDepth(reader));
+
+    /// <summary>Reads the text body of an element with <c>[XmlText] byte[]</c> while enforcing <paramref name="maxDepth"/> on any skipped child elements.</summary>
+    public static byte[] ReadTextElementBase64(CoreXmlReader reader, int elementDepth, int maxDepth)
     {
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
@@ -290,7 +316,7 @@ public static class CoreXmlFastHelper
                         ThrowError(reader, "Unexpected end of XML.");
                     if (reader.NodeType == CoreXmlNodeType.Element)
                     {
-                        reader.Skip();
+                        XmlSerializer.SkipBounded(reader, elementDepth + 1, maxDepth);
                         continue;
                     }
                     if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
@@ -310,20 +336,24 @@ public static class CoreXmlFastHelper
             }
         }
 
-        string text = ReadTextElementBodyString(reader);
+        string text = ReadTextElementBodyString(reader, elementDepth, maxDepth);
         return Convert.FromBase64String(text);
     }
 
     /// <summary>Reads the text body of an element with <c>[XmlText]</c> (attributes already inspected; positioned on element start).</summary>
-    public static string ReadTextElementString(CoreXmlReader reader)
+    public static string ReadTextElementString(CoreXmlReader reader) =>
+        ReadTextElementString(reader, Math.Max(0, reader.Depth), ResolveDefaultTextSkipMaxDepth(reader));
+
+    /// <summary>Reads the text body of an element with <c>[XmlText]</c> while enforcing <paramref name="maxDepth"/> on any skipped child elements.</summary>
+    public static string ReadTextElementString(CoreXmlReader reader, int elementDepth, int maxDepth)
     {
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
         if (empty) return string.Empty;
-        return ReadTextElementBodyString(reader);
+        return ReadTextElementBodyString(reader, elementDepth, maxDepth);
     }
 
-    private static string ReadTextElementBodyString(CoreXmlReader reader)
+    private static string ReadTextElementBodyString(CoreXmlReader reader, int elementDepth, int maxDepth)
     {
         string? first = null;
         StringBuilder? sb = null;
@@ -333,7 +363,7 @@ public static class CoreXmlFastHelper
                 ThrowError(reader, "Unexpected end of XML.");
             if (reader.NodeType == CoreXmlNodeType.Element)
             {
-                reader.Skip();
+                XmlSerializer.SkipBounded(reader, elementDepth + 1, maxDepth);
                 continue;
             }
             if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)

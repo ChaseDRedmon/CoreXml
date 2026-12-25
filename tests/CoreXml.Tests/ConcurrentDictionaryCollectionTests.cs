@@ -177,7 +177,7 @@ public sealed class ConcurrentDictionaryCollectionTests
             var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
             const string duplicate = "<ConcurrentDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='a'><Value>intentionally-bad-not-read</Value></Entry></ConcurrentDictionary>";
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(duplicate));
-            Assert.Contains("Duplicate dictionary key 'a'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(stream, options)).Message);
+            Assert.Contains("Duplicate dictionary key.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(stream, options)).Message);
             Assert.Equal(1, converter.Reads); Assert.True(stream.CanRead);
         }
         finally { CultureInfo.CurrentCulture = prior; }

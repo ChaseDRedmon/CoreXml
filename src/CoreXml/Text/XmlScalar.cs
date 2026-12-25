@@ -3,12 +3,14 @@ using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
 /// <summary>
 /// Strict W3C XML Schema (XSD) lexical parsing helpers for primitive scalar values over UTF-8 bytes and UTF-16 characters.
-/// Inputs are expected in their whitespace-collapsed (trimmed) lexical form; leading or trailing whitespace is rejected.
+/// Numeric and boolean helpers expect whitespace-collapsed (trimmed) input and reject leading or trailing whitespace;
+/// <c>TryParseXsdDateTime</c> trims XML 1.0 whitespace before validation.
 /// </summary>
 public static class XmlScalar
 {
@@ -589,7 +591,8 @@ public static class XmlScalar
         }
 
         byte[]? rented = lexical.Length > 128 ? ArrayPool<byte>.Shared.Rent(lexical.Length) : null;
-        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : stackalloc byte[lexical.Length];
+        StackBuffer128<byte> utf8Storage = default;
+        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : utf8Storage.AsSpan(lexical.Length);
         try
         {
             if (Ascii.FromUtf16(lexical, utf8, out _) != OperationStatus.Done)
@@ -602,7 +605,7 @@ public static class XmlScalar
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -623,7 +626,8 @@ public static class XmlScalar
         }
 
         byte[]? rented = lexical.Length > 128 ? ArrayPool<byte>.Shared.Rent(lexical.Length) : null;
-        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : stackalloc byte[lexical.Length];
+        StackBuffer128<byte> utf8Storage = default;
+        Span<byte> utf8 = rented is not null ? rented.AsSpan(0, lexical.Length) : utf8Storage.AsSpan(lexical.Length);
         try
         {
             if (Ascii.FromUtf16(lexical, utf8, out _) != OperationStatus.Done)
@@ -636,8 +640,253 @@ public static class XmlScalar
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
+    }
+
+    /// <summary>
+    /// Parses a strict W3C XSD 1.0 <c>xs:dateTime</c> lexical value representable in <see cref="DateTimeOffset"/>
+    /// (4-digit year <c>0001..9999</c>, uppercase <c>'T'</c>, <c>YYYY-MM-DD'T'HH:mm:ss(.frac)?(Z|[+-]HH:MM)?</c>,
+    /// rejecting <c>xs:date</c>/<c>xs:time</c>/<c>g*</c>, lowercase <c>'z'</c>, and trailing dots; truncating
+    /// fractional digits beyond 7 digits / 100ns ticks). Trims only XML 1.0 whitespace (<c>#x20</c>, <c>#x9</c>,
+    /// <c>#xA</c>, <c>#xD</c>). Validates that the UTC-normalized instant fits within <see cref="DateTimeOffset"/> bounds.
+    /// </summary>
+    /// <param name="utf8Lexical">UTF-8 lexical <c>xs:dateTime</c> bytes.</param>
+    /// <param name="value">The parsed <see cref="DateTimeOffset"/> preserving its explicit offset (or <see cref="TimeSpan.Zero"/> when unzoned).</param>
+    /// <param name="requireTimezone">When <see langword="true"/>, requires an explicit uppercase <c>'Z'</c> or <c>[+-]HH:MM</c> offset.</param>
+    /// <param name="requireUtcZ">When <see langword="true"/>, requires an explicit uppercase <c>'Z'</c> UTC suffix (takes precedence over <paramref name="requireTimezone"/>).</param>
+    public static bool TryParseXsdDateTime(
+        ReadOnlySpan<byte> utf8Lexical,
+        out DateTimeOffset value,
+        bool requireTimezone = false,
+        bool requireUtcZ = false)
+    {
+        value = default;
+        ReadOnlySpan<byte> s = TrimXmlSpace(utf8Lexical);
+        if (s.Length < 19 || s[4] != (byte)'-' || s[7] != (byte)'-' || s[10] != (byte)'T' || s[13] != (byte)':' || s[16] != (byte)':')
+            return false;
+
+        int year = ParseAsciiDigits(s, 0, 4);
+        int month = ParseAsciiDigits(s, 5, 2);
+        int day = ParseAsciiDigits(s, 8, 2);
+        int hour = ParseAsciiDigits(s, 11, 2);
+        int minute = ParseAsciiDigits(s, 14, 2);
+        int second = ParseAsciiDigits(s, 17, 2);
+        if (year < 1 || month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(year, month) ||
+            hour < 0 || minute < 0 || second < 0)
+        {
+            return false;
+        }
+
+        int fracEnd;
+        TimeSpan offset = TimeSpan.Zero;
+        byte last = s[^1];
+        if (last == (byte)'Z')
+        {
+            fracEnd = s.Length - 1;
+        }
+        else if (last == (byte)'z')
+        {
+            return false;
+        }
+        else if (!requireUtcZ && s.Length >= 25 && (s[^6] is (byte)'+' or (byte)'-') && s[^3] == (byte)':')
+        {
+            int zh = ParseAsciiDigits(s, s.Length - 5, 2);
+            int zm = ParseAsciiDigits(s, s.Length - 2, 2);
+            if (zh < 0 || zm < 0 || zh > 14 || zm > 59 || (zh == 14 && zm != 0))
+                return false;
+            int sign = s[^6] == (byte)'-' ? -1 : 1;
+            offset = new TimeSpan(sign * zh, sign * zm, 0);
+            fracEnd = s.Length - 6;
+        }
+        else if (requireUtcZ || requireTimezone)
+        {
+            return false;
+        }
+        else
+        {
+            fracEnd = s.Length;
+        }
+
+        long fracTicks = 0;
+        bool allFracZero = true;
+        if (fracEnd != 19)
+        {
+            if (fracEnd < 21 || s[19] != (byte)'.')
+                return false;
+
+            long scale = TimeSpan.TicksPerSecond / 10;
+            for (int i = 20; i < fracEnd; i++)
+            {
+                uint d = (uint)(s[i] - (byte)'0');
+                if (d > 9)
+                    return false;
+                if (d != 0)
+                    allFracZero = false;
+                if (scale > 0)
+                {
+                    fracTicks += d * scale;
+                    scale /= 10;
+                }
+            }
+        }
+
+        return TryBuildDateTimeOffset(year, month, day, hour, minute, second, fracTicks, allFracZero, offset, out value);
+    }
+
+    /// <summary>
+    /// Parses a strict W3C XSD 1.0 <c>xs:dateTime</c> lexical value representable in <see cref="DateTimeOffset"/>
+    /// (4-digit year <c>0001..9999</c>, uppercase <c>'T'</c>, <c>YYYY-MM-DD'T'HH:mm:ss(.frac)?(Z|[+-]HH:MM)?</c>,
+    /// rejecting <c>xs:date</c>/<c>xs:time</c>/<c>g*</c>, lowercase <c>'z'</c>, and trailing dots; truncating
+    /// fractional digits beyond 7 digits / 100ns ticks). Trims only XML 1.0 whitespace (<c>#x20</c>, <c>#x9</c>,
+    /// <c>#xA</c>, <c>#xD</c>). Validates that the UTC-normalized instant fits within <see cref="DateTimeOffset"/> bounds.
+    /// </summary>
+    /// <param name="lexical">UTF-16 lexical <c>xs:dateTime</c> characters.</param>
+    /// <param name="value">The parsed <see cref="DateTimeOffset"/> preserving its explicit offset (or <see cref="TimeSpan.Zero"/> when unzoned).</param>
+    /// <param name="requireTimezone">When <see langword="true"/>, requires an explicit uppercase <c>'Z'</c> or <c>[+-]HH:MM</c> offset.</param>
+    /// <param name="requireUtcZ">When <see langword="true"/>, requires an explicit uppercase <c>'Z'</c> UTC suffix (takes precedence over <paramref name="requireTimezone"/>).</param>
+    public static bool TryParseXsdDateTime(
+        ReadOnlySpan<char> lexical,
+        out DateTimeOffset value,
+        bool requireTimezone = false,
+        bool requireUtcZ = false)
+    {
+        value = default;
+        ReadOnlySpan<char> s = TrimXmlSpace(lexical);
+        if (s.Length < 19 || s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':' || s[16] != ':')
+            return false;
+
+        int year = ParseAsciiDigits(s, 0, 4);
+        int month = ParseAsciiDigits(s, 5, 2);
+        int day = ParseAsciiDigits(s, 8, 2);
+        int hour = ParseAsciiDigits(s, 11, 2);
+        int minute = ParseAsciiDigits(s, 14, 2);
+        int second = ParseAsciiDigits(s, 17, 2);
+        if (year < 1 || month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(year, month) ||
+            hour < 0 || minute < 0 || second < 0)
+        {
+            return false;
+        }
+
+        int fracEnd;
+        TimeSpan offset = TimeSpan.Zero;
+        char last = s[^1];
+        if (last == 'Z')
+        {
+            fracEnd = s.Length - 1;
+        }
+        else if (last == 'z')
+        {
+            return false;
+        }
+        else if (!requireUtcZ && s.Length >= 25 && (s[^6] is '+' or '-') && s[^3] == ':')
+        {
+            int zh = ParseAsciiDigits(s, s.Length - 5, 2);
+            int zm = ParseAsciiDigits(s, s.Length - 2, 2);
+            if (zh < 0 || zm < 0 || zh > 14 || zm > 59 || (zh == 14 && zm != 0))
+                return false;
+            int sign = s[^6] == '-' ? -1 : 1;
+            offset = new TimeSpan(sign * zh, sign * zm, 0);
+            fracEnd = s.Length - 6;
+        }
+        else if (requireUtcZ || requireTimezone)
+        {
+            return false;
+        }
+        else
+        {
+            fracEnd = s.Length;
+        }
+
+        long fracTicks = 0;
+        bool allFracZero = true;
+        if (fracEnd != 19)
+        {
+            if (fracEnd < 21 || s[19] != '.')
+                return false;
+
+            long scale = TimeSpan.TicksPerSecond / 10;
+            for (int i = 20; i < fracEnd; i++)
+            {
+                uint d = (uint)(s[i] - '0');
+                if (d > 9)
+                    return false;
+                if (d != 0)
+                    allFracZero = false;
+                if (scale > 0)
+                {
+                    fracTicks += d * scale;
+                    scale /= 10;
+                }
+            }
+        }
+
+        return TryBuildDateTimeOffset(year, month, day, hour, minute, second, fracTicks, allFracZero, offset, out value);
+    }
+
+    private static bool TryBuildDateTimeOffset(
+        int year,
+        int month,
+        int day,
+        int hour,
+        int minute,
+        int second,
+        long fracTicks,
+        bool allFracZero,
+        TimeSpan offset,
+        out DateTimeOffset value)
+    {
+        long baseTicks;
+        if (hour == 24)
+        {
+            if (minute != 0 || second != 0 || !allFracZero || (year == 9999 && month == 12 && day == 31))
+            {
+                value = default;
+                return false;
+            }
+            baseTicks = new DateTime(year, month, day, 0, 0, 0, DateTimeKind.Unspecified).AddDays(1).Ticks;
+        }
+        else
+        {
+            if (hour > 23 || minute > 59 || second > 59)
+            {
+                value = default;
+                return false;
+            }
+            baseTicks = new DateTime(year, month, day, hour, minute, second, DateTimeKind.Unspecified).Ticks + fracTicks;
+        }
+
+        long utcTicks = baseTicks - offset.Ticks;
+        if (utcTicks < DateTimeOffset.MinValue.Ticks || utcTicks > DateTimeOffset.MaxValue.Ticks)
+        {
+            value = default;
+            return false;
+        }
+
+        value = new DateTimeOffset(baseTicks, offset);
+        return true;
+    }
+
+    private static ReadOnlySpan<byte> TrimXmlSpace(ReadOnlySpan<byte> span)
+    {
+        int start = 0;
+        while (start < span.Length && span[start] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            start++;
+        int end = span.Length;
+        while (end > start && span[end - 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            end--;
+        return span.Slice(start, end - start);
+    }
+
+    private static ReadOnlySpan<char> TrimXmlSpace(ReadOnlySpan<char> span)
+    {
+        int start = 0;
+        while (start < span.Length && span[start] is ' ' or '\t' or '\r' or '\n')
+            start++;
+        int end = span.Length;
+        while (end > start && span[end - 1] is ' ' or '\t' or '\r' or '\n')
+            end--;
+        return span.Slice(start, end - start);
     }
 
     private static int ParseAsciiDigits(ReadOnlySpan<byte> span, int start, int count)

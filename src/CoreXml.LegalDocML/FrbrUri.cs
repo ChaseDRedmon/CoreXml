@@ -266,7 +266,8 @@ public sealed class FrbrUri : IEquatable<FrbrUri>
         if (value.Length == 4)
         {
             return char.IsAsciiDigit(value[0]) && char.IsAsciiDigit(value[1]) &&
-                   char.IsAsciiDigit(value[2]) && char.IsAsciiDigit(value[3]);
+                   char.IsAsciiDigit(value[2]) && char.IsAsciiDigit(value[3]) &&
+                   !string.Equals(value, "0000", StringComparison.Ordinal);
         }
 
         if (value.Length == 10)
@@ -287,6 +288,20 @@ public sealed class FrbrUri : IEquatable<FrbrUri>
             char c = value[i];
             if (!char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.'))
                 return false;
+        }
+
+        if (string.Equals(value, "0000", StringComparison.Ordinal))
+            return false;
+
+        if (value.Length == 10 &&
+            char.IsAsciiDigit(value[0]) && char.IsAsciiDigit(value[1]) &&
+            char.IsAsciiDigit(value[2]) && char.IsAsciiDigit(value[3]) &&
+            value[4] == '-' &&
+            char.IsAsciiDigit(value[5]) && char.IsAsciiDigit(value[6]) &&
+            value[7] == '-' &&
+            char.IsAsciiDigit(value[8]) && char.IsAsciiDigit(value[9]))
+        {
+            return XmlScalar.TryParseDateOnly(value.AsSpan(), out _);
         }
 
         return true;

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Dom;
+using CoreXml.Internal;
 using StxXmlDocument = CoreXml.Dom.XmlDocument;
 
 namespace CoreXml.CoreWCF.Security;
@@ -36,8 +37,15 @@ internal static class WsSecurityXmlHelpers
     internal static bool ContainsMimeControlOrQuote(string value) =>
         value.AsSpan().ContainsAny(s_mimeControlOrQuoteChars);
 
-    internal static DateTimeOffset AddSkewClamped(DateTimeOffset valueUtc, TimeSpan skew) =>
-        DateTimeOffset.MaxValue - valueUtc <= skew ? DateTimeOffset.MaxValue : valueUtc + skew;
+    internal static DateTimeOffset AddSkewClamped(DateTimeOffset valueUtc, TimeSpan skew)
+    {
+        if (skew >= TimeSpan.Zero)
+            return DateTimeOffset.MaxValue - valueUtc <= skew ? DateTimeOffset.MaxValue : valueUtc + skew;
+        if (skew == TimeSpan.MinValue)
+            return DateTimeOffset.MinValue;
+        TimeSpan absSkew = -skew;
+        return valueUtc - DateTimeOffset.MinValue <= absSkew ? DateTimeOffset.MinValue : valueUtc + skew;
+    }
 
     internal static byte[] ApplyByteEdits(
         ReadOnlySpan<byte> source,
@@ -100,11 +108,33 @@ internal static class WsSecurityXmlHelpers
         out byte[]? rentedBuffer)
     {
         int len = selection.VerifiedUtf8Length;
-        rentedBuffer = len > stackBuffer.Length ? ArrayPool<byte>.Shared.Rent(len) : null;
-        Span<byte> dest = rentedBuffer is not null ? rentedBuffer.AsSpan(0, len) : stackBuffer[..len];
-        if (!selection.TryCopyVerifiedUtf8(dest, out int written) || written != len)
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
-        return dest;
+        rentedBuffer = null;
+        byte[]? localRented = len > stackBuffer.Length ? ArrayPool<byte>.Shared.Rent(len) : null;
+        bool committed = false;
+        try
+        {
+            Span<byte> dest = localRented is not null ? localRented.AsSpan(0, len) : stackBuffer[..len];
+            if (!selection.TryCopyVerifiedUtf8(dest, out int written) || written != len)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
+            rentedBuffer = localRented;
+            committed = true;
+            return dest;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                if (localRented is not null)
+                {
+                    CryptographicOperations.ZeroMemory(localRented.AsSpan(0, len));
+                    ArrayPool<byte>.Shared.Return(localRented, clearArray: true);
+                }
+                else if (len > 0 && len <= stackBuffer.Length)
+                {
+                    CryptographicOperations.ZeroMemory(stackBuffer[..len]);
+                }
+            }
+        }
     }
 
     internal static int CopyReaderValueUtf8(ref readonly Utf8XmlReader reader, Span<byte> destination)
@@ -159,13 +189,13 @@ internal static class WsSecurityXmlHelpers
         XmlSecurityLimits limits,
         bool requireStrictBsp11Utc = false)
     {
-        Span<byte> stackBytes = stackalloc byte[512];
-        byte[]? rentedBytes = null;
-        ReadOnlySpan<byte> tsSpan = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         XmlPooledBufferWriter? overflowText = null;
-
+        StackBuffer512<byte> stackBytesStorage = default;
+        Span<byte> stackBytes = stackBytesStorage.AsSpan();
+        byte[]? rentedBytes = null;
+        ReadOnlySpan<byte> tsSpan = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         try
         {
             var reader = new Utf8XmlReader(tsSpan, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
@@ -187,7 +217,8 @@ internal static class WsSecurityXmlHelpers
             int expiresCount = 0;
             int activeKind = 0; // 1 = Created, 2 = Expires
 
-            Span<byte> activeBuf = stackalloc byte[64];
+            StackBuffer64<byte> activeBufStorage = default;
+            Span<byte> activeBuf = activeBufStorage.AsSpan();
             int activeLen = 0;
 
             bool more = reader.Read();
@@ -334,7 +365,7 @@ internal static class WsSecurityXmlHelpers
             if (rentedBytes is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, tsSpan.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes);
+                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
             }
             else
             {
@@ -345,10 +376,19 @@ internal static class WsSecurityXmlHelpers
 
     internal static bool TryParseStrictUtcTimestamp(ReadOnlySpan<byte> utf8Trimmed, out DateTimeOffset valueUtc)
     {
-        // Require explicit timezone indicator ('Z' or +/-HH:MM) per WS-Security 1.1.1 §10.
-        bool hasZone = (utf8Trimmed.Length > 0 && utf8Trimmed[^1] is (byte)'Z' or (byte)'z') ||
-            (utf8Trimmed.Length >= 6 && (utf8Trimmed[^6] is (byte)'+' or (byte)'-') && utf8Trimmed[^3] == (byte)':');
-        if (!hasZone || !XmlScalar.TryParseDateTimeOffset(utf8Trimmed, out DateTimeOffset parsed))
+        if (!XmlScalar.TryParseXsdDateTime(utf8Trimmed, out DateTimeOffset parsed, requireTimezone: true, requireUtcZ: false))
+        {
+            valueUtc = default;
+            return false;
+        }
+
+        valueUtc = parsed.ToUniversalTime();
+        return true;
+    }
+
+    internal static bool TryParseStrictSaml2UtcTimestamp(ReadOnlySpan<byte> utf8Trimmed, out DateTimeOffset valueUtc)
+    {
+        if (!XmlScalar.TryParseXsdDateTime(utf8Trimmed, out DateTimeOffset parsed, requireTimezone: true, requireUtcZ: true))
         {
             valueUtc = default;
             return false;
@@ -363,47 +403,31 @@ internal static class WsSecurityXmlHelpers
         // OASIS WS-I BSP 1.1 R3203/R3220/R3221/R3224:
         // - MUST specify UTC using uppercase 'Z' (reject lowercase 'z' and +/-HH:MM offsets).
         // - MUST NOT include fractional seconds beyond millisecond precision (1..3 digits after '.').
-        if (utf8Trimmed.Length < 20 || utf8Trimmed[^1] != (byte)'Z')
+        ReadOnlySpan<byte> s = XmlWhitespace.Trim(utf8Trimmed);
+        if (!XmlScalar.TryParseXsdDateTime(s, out DateTimeOffset parsed, requireTimezone: true, requireUtcZ: true))
         {
             valueUtc = default;
             return false;
         }
 
-        int dotIdx = utf8Trimmed.IndexOf((byte)'.');
+        int dotIdx = s.IndexOf((byte)'.');
         if (dotIdx >= 0)
         {
-            int fracDigits = utf8Trimmed.Length - 1 - (dotIdx + 1);
+            int fracDigits = s.Length - 1 - (dotIdx + 1);
             if (fracDigits < 1 || fracDigits > 3)
             {
                 valueUtc = default;
                 return false;
             }
-            for (int i = dotIdx + 1; i < utf8Trimmed.Length - 1; i++)
-            {
-                if ((uint)(utf8Trimmed[i] - (byte)'0') > 9)
-                {
-                    valueUtc = default;
-                    return false;
-                }
-            }
-        }
-
-        if (!XmlScalar.TryParseDateTimeOffset(utf8Trimmed, out DateTimeOffset parsed))
-        {
-            valueUtc = default;
-            return false;
         }
 
         valueUtc = parsed.ToUniversalTime();
         return true;
     }
 
-    internal static bool TryParseStrictUtcTimestamp(string text, out DateTimeOffset valueUtc)
+    internal static bool TryParseStrictUtcTimestamp(ReadOnlySpan<char> text, out DateTimeOffset valueUtc)
     {
-        // Require explicit timezone indicator ('Z' or +/-HH:MM) per WS-Security 1.1.1 §10.
-        bool hasZone = (text.Length > 0 && text[^1] is 'Z' or 'z') ||
-            (text.Length >= 6 && (text[^6] is '+' or '-') && text[^3] == ':');
-        if (!hasZone || !XmlScalar.TryParseDateTimeOffset(text.AsSpan(), out DateTimeOffset parsed))
+        if (!XmlScalar.TryParseXsdDateTime(text, out DateTimeOffset parsed, requireTimezone: true, requireUtcZ: false))
         {
             valueUtc = default;
             return false;
@@ -415,12 +439,12 @@ internal static class WsSecurityXmlHelpers
 
     internal static string ReadVerifiedLeafElementText(VerifiedXmlSelection selection, XmlSecurityLimits limits, string errorCode)
     {
-        Span<byte> stackBytes = stackalloc byte[512];
-        byte[]? rentedBytes = null;
-        ReadOnlySpan<byte> bytes = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         XmlPooledBufferWriter? overflowText = null;
         char[]? rentedChars = null;
-
+        StackBuffer512<byte> stackBytesStorage = default;
+        Span<byte> stackBytes = stackBytesStorage.AsSpan();
+        byte[]? rentedBytes = null;
+        ReadOnlySpan<byte> bytes = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         try
         {
             var reader = new Utf8XmlReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
@@ -434,7 +458,8 @@ internal static class WsSecurityXmlHelpers
             }));
 
             int depth = 0;
-            Span<byte> textBuf = stackalloc byte[256];
+            StackBuffer256<byte> textBufStorage = default;
+            Span<byte> textBuf = textBufStorage.AsSpan();
             int textLen = 0;
 
             bool more = reader.Read();
@@ -485,7 +510,8 @@ internal static class WsSecurityXmlHelpers
                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, errorCode);
 
             int charCount = XmlEncoding.CountUtf16Chars(utf8Text);
-            Span<char> stackChars = stackalloc char[256];
+            StackBuffer256<char> stackCharsStorage = default;
+            Span<char> stackChars = stackCharsStorage.AsSpan();
             Span<char> charDest = charCount > stackChars.Length
                 ? (rentedChars = ArrayPool<char>.Shared.Rent(charCount)).AsSpan(0, charCount)
                 : stackChars[..charCount];
@@ -508,7 +534,7 @@ internal static class WsSecurityXmlHelpers
             if (rentedBytes is not null)
             {
                 CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, bytes.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes);
+                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
             }
             else
             {

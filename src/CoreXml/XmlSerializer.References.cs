@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -212,11 +214,11 @@ public static partial class XmlSerializer
         }
         catch (Exception ex)
         {
-            throw Error(reader, $"Failed to resolve XML reference '{refTarget}': {ex.Message}", ex);
+            throw Error(reader, "Failed to resolve XML reference.", ex);
         }
 
         if (resolved is null)
-            ThrowError(reader, $"Unresolved XML reference id '{refTarget}'.");
+            ThrowError(reader, "Unresolved XML reference id.");
 
         ValidateResolvedReferenceType(reader, resolved, expectedType, options, rootInfo, isCollectionOrDictionary);
         return resolved;
@@ -236,22 +238,28 @@ public static partial class XmlSerializer
         if (!actualExpected.IsInstanceOfType(resolved))
             ThrowError(reader, $"Resolved XML reference type '{runtimeType}' is not assignable to '{actualExpected}'.");
 
-        if (isCollectionOrDictionary)
-            return;
-
         if (runtimeType == actualExpected)
             return;
 
+        if (isCollectionOrDictionary && (actualExpected.IsInterface || actualExpected.IsAbstract))
+        {
+            if (IsAllowedStandardCollectionRuntimeType(runtimeType) &&
+                HasCompatibleStandardCollectionElementTypes(actualExpected, runtimeType, options))
+            {
+                return;
+            }
+        }
+
         // Enforce strict polymorphic/union allowlist: an unregistered derived type serialized via a concrete
-        // property must not smuggle into a polymorphic or concrete base slot via z:ref.
-        XmlTypeInfo? expectedInfo = rootInfo is not null && (rootInfo.Type == expectedType || rootInfo.Type == actualExpected)
-            ? rootInfo
-            : options.TryGetTypeInfoCore(actualExpected, out XmlTypeInfo? resolvedInfo)
-                ? resolvedInfo
-                : null;
+        // property must not smuggle into a polymorphic, union, or concrete collection/base slot via z:ref.
+        XmlTypeInfo? expectedInfo = TryResolveReferenceExpectedTypeInfo(expectedType, actualExpected, options, rootInfo, isCollectionOrDictionary);
 
         if (expectedInfo is { IsUnion: true })
-            return;
+        {
+            if (IsAllowlistedUnionRuntimeType(expectedInfo, actualExpected, resolved, runtimeType))
+                return;
+            ThrowError(reader, $"Resolved XML reference runtime type '{runtimeType}' is not allowlisted for '{actualExpected}'.");
+        }
 
         if (options.UsesNestedDiscriminator && expectedInfo is not null && expectedInfo.PolymorphicBase is not null && expectedInfo.DerivedTypes is { Count: > 0 } derivedTypes)
         {
@@ -263,6 +271,214 @@ public static partial class XmlSerializer
         }
 
         ThrowError(reader, $"Resolved XML reference runtime type '{runtimeType}' is not allowlisted for '{actualExpected}'.");
+    }
+
+    private static XmlTypeInfo? TryResolveReferenceExpectedTypeInfo(
+        Type expectedType,
+        Type actualExpected,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        bool isCollectionOrDictionary)
+    {
+        if (rootInfo is not null && (rootInfo.Type == expectedType || rootInfo.Type == actualExpected))
+            return rootInfo;
+        if (options.TryGetCachedTypeInfo(actualExpected, out XmlTypeInfo? cached))
+            return cached;
+        if (isCollectionOrDictionary && options.TypeInfoResolver is null &&
+            !actualExpected.IsDefined(typeof(XmlDerivedTypeAttribute), inherit: false) &&
+            !actualExpected.IsDefined(typeof(XmlIncludeAttribute), inherit: false))
+        {
+            return null;
+        }
+        try
+        {
+            return options.TryGetTypeInfoCore(actualExpected, out XmlTypeInfo? resolvedInfo)
+                ? resolvedInfo
+                : null;
+        }
+        catch (NotSupportedException) when (isCollectionOrDictionary)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsAllowlistedUnionRuntimeType(XmlTypeInfo expectedInfo, Type actualExpected, object resolved, Type runtimeType)
+    {
+        XmlUnionMetadata? unionMeta = expectedInfo.UnionMetadata;
+        if (unionMeta is null)
+            return false;
+
+        if (unionMeta.FSharpPlan is { } fsPlan)
+        {
+            Type expectedDecl = actualExpected.IsGenericType ? actualExpected.GetGenericTypeDefinition() : actualExpected;
+            if (runtimeType.BaseType == actualExpected &&
+                runtimeType.IsNested &&
+                runtimeType.DeclaringType == expectedDecl)
+            {
+                int tag = fsPlan.ReadTag(resolved);
+                for (int i = 0; i < fsPlan.Cases.Length; i++)
+                {
+                    if (fsPlan.Cases[i].Tag == tag)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        IReadOnlyList<XmlUnionCaseInfo> cases = unionMeta.Cases;
+        for (int i = 0; i < cases.Count; i++)
+        {
+            Type caseActual = Nullable.GetUnderlyingType(cases[i].CaseType) ?? cases[i].CaseType;
+            if (caseActual == runtimeType)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsAllowedStandardCollectionRuntimeType(Type runtimeType)
+    {
+        if (runtimeType.IsSZArray)
+            return true;
+        if (!runtimeType.IsGenericType)
+            return false;
+        Type def = runtimeType.GetGenericTypeDefinition();
+        return def == typeof(List<>) ||
+               def == typeof(System.Collections.ObjectModel.Collection<>) ||
+               def == typeof(HashSet<>) ||
+               def == typeof(SortedSet<>) ||
+               def == typeof(LinkedList<>) ||
+               def == typeof(Queue<>) ||
+               def == typeof(Stack<>) ||
+               def == typeof(System.Collections.Concurrent.ConcurrentQueue<>) ||
+               def == typeof(System.Collections.Concurrent.ConcurrentStack<>) ||
+               def == typeof(Dictionary<,>) ||
+               def == typeof(SortedDictionary<,>) ||
+               def == typeof(SortedList<,>) ||
+               def == typeof(System.Collections.Concurrent.ConcurrentDictionary<,>) ||
+               def == typeof(ImmutableList<>) ||
+               def == typeof(ImmutableHashSet<>) ||
+               def == typeof(ImmutableSortedSet<>) ||
+               def == typeof(ImmutableQueue<>) ||
+               def == typeof(ImmutableStack<>) ||
+               def == typeof(ImmutableDictionary<,>) ||
+               def == typeof(ImmutableSortedDictionary<,>);
+    }
+
+    private static bool HasCompatibleStandardCollectionElementTypes(Type actualExpected, Type runtimeType, XmlSerializerOptions options)
+    {
+        if (!TryExtractStandardRuntimeCollectionTypes(runtimeType, out bool runtimeIsDict, out Type? runtimeKey, out Type? runtimeItem))
+            return false;
+        if (!TryExtractExpectedCollectionTypes(actualExpected, options, out bool expectedIsDict, out Type? expectedKey, out Type? expectedItem))
+            return false;
+
+        if (expectedIsDict)
+            return runtimeIsDict && runtimeKey == expectedKey && runtimeItem == expectedItem;
+
+        if (!runtimeIsDict)
+            return runtimeItem == expectedItem;
+
+        return expectedItem is { IsGenericType: true } kv &&
+               kv.GetGenericTypeDefinition() == typeof(KeyValuePair<,>) &&
+               kv.GetGenericArguments() is [Type kvKey, Type kvVal] &&
+               kvKey == runtimeKey &&
+               kvVal == runtimeItem;
+    }
+
+    private static bool TryExtractStandardRuntimeCollectionTypes(
+        Type runtimeType,
+        out bool isDictionary,
+        out Type? keyType,
+        out Type? itemType)
+    {
+        if (runtimeType.IsSZArray)
+        {
+            isDictionary = false;
+            keyType = null;
+            itemType = runtimeType.GetElementType();
+            return itemType is not null;
+        }
+        if (runtimeType.IsGenericType)
+        {
+            Type[] args = runtimeType.GetGenericArguments();
+            if (args.Length == 2)
+            {
+                isDictionary = true;
+                keyType = args[0];
+                itemType = args[1];
+                return true;
+            }
+            if (args.Length == 1)
+            {
+                isDictionary = false;
+                keyType = null;
+                itemType = args[0];
+                return true;
+            }
+        }
+        isDictionary = false;
+        keyType = null;
+        itemType = null;
+        return false;
+    }
+
+    private static bool TryExtractExpectedCollectionTypes(
+        Type expectedType,
+        XmlSerializerOptions options,
+        out bool isDictionary,
+        out Type? keyType,
+        out Type? itemType)
+    {
+        if (expectedType.IsGenericType)
+        {
+            Type def = expectedType.GetGenericTypeDefinition();
+            if (def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>) || def == typeof(IImmutableDictionary<,>))
+            {
+                Type[] args = expectedType.GetGenericArguments();
+                isDictionary = true;
+                keyType = args[0];
+                itemType = args[1];
+                return true;
+            }
+            if (def == typeof(IEnumerable<>) ||
+                def == typeof(ICollection<>) ||
+                def == typeof(IList<>) ||
+                def == typeof(IReadOnlyCollection<>) ||
+                def == typeof(IReadOnlyList<>) ||
+                def == typeof(ISet<>) ||
+                def == typeof(IReadOnlySet<>) ||
+                def == typeof(IImmutableList<>) ||
+                def == typeof(IImmutableSet<>) ||
+                def == typeof(IImmutableQueue<>) ||
+                def == typeof(IImmutableStack<>) ||
+                def == typeof(System.Collections.Concurrent.IProducerConsumerCollection<>))
+            {
+                isDictionary = false;
+                keyType = null;
+                itemType = expectedType.GetGenericArguments()[0];
+                return true;
+            }
+        }
+
+        try
+        {
+            CollectionShape shape = options.GetCollection(expectedType);
+            if (shape.ItemType is not null)
+            {
+                isDictionary = shape.IsDictionary;
+                keyType = shape.KeyType;
+                itemType = shape.ItemType;
+                return true;
+            }
+        }
+        catch (NotSupportedException)
+        {
+        }
+
+        isDictionary = false;
+        keyType = null;
+        itemType = null;
+        return false;
     }
 
     internal static void AddReferenceChecked(CoreXmlReader reader, XmlReferenceResolver? resolver, string? refId, object instance)
@@ -279,7 +495,96 @@ public static partial class XmlSerializer
         }
         catch (Exception ex)
         {
-            throw Error(reader, $"Failed to register XML reference '{refId}': {ex.Message}", ex);
+            throw Error(reader, "Failed to register XML reference.", ex);
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Collection set classification checks standard generic set interfaces only when reference preservation is active.")]
+    internal static bool TryClassifyHashedOrOrderedCollection(Type collectionType, out bool requiresComparison)
+    {
+        requiresComparison = false;
+        for (Type? cur = collectionType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType)
+            {
+                Type def = cur.GetGenericTypeDefinition();
+                if (def == typeof(SortedSet<>) || def == typeof(ImmutableSortedSet<>))
+                {
+                    requiresComparison = true;
+                    return true;
+                }
+                if (def == typeof(HashSet<>) || def == typeof(ImmutableHashSet<>))
+                    return true;
+            }
+        }
+
+        if (collectionType.IsInterface && collectionType.IsGenericType)
+        {
+            Type def = collectionType.GetGenericTypeDefinition();
+            if (def == typeof(ISet<>) || def == typeof(IReadOnlySet<>) || def == typeof(IImmutableSet<>))
+                return true;
+        }
+
+        foreach (Type iface in collectionType.GetInterfaces())
+        {
+            if (iface.IsGenericType)
+            {
+                Type idef = iface.GetGenericTypeDefinition();
+                if (idef == typeof(ISet<>) || idef == typeof(IReadOnlySet<>) || idef == typeof(IImmutableSet<>))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool TryClassifyHashedOrOrderedCollection(Type declaredType, Type builderType, out bool requiresComparison)
+    {
+        bool isDeclared = TryClassifyHashedOrOrderedCollection(declaredType, out bool reqDeclared);
+        bool reqBuilder = false;
+        bool isBuilder = builderType != declaredType && TryClassifyHashedOrOrderedCollection(builderType, out reqBuilder);
+        requiresComparison = reqDeclared || reqBuilder;
+        return isDeclared || isBuilder;
+    }
+
+    internal static bool IsOrderedDictionaryType(Type dictionaryType)
+    {
+        for (Type? cur = dictionaryType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType)
+            {
+                Type def = cur.GetGenericTypeDefinition();
+                if (def == typeof(SortedDictionary<,>) ||
+                    def == typeof(SortedList<,>) ||
+                    def == typeof(ImmutableSortedDictionary<,>))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    internal static void ValidateHashedOrOrderedKeyOrElement(
+        CoreXmlReader reader,
+        XmlReferenceResolver? resolver,
+        object? candidate,
+        bool requiresComparison,
+        XmlSerializerOptions? options = null)
+    {
+        if (resolver is null || candidate is null)
+            return;
+        try
+        {
+            resolver.ValidateHashedOrOrderedKeyOrElement(candidate, requiresComparison, options);
+        }
+        catch (XmlProcessingException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw Error(reader, "Failed to validate hashed or ordered collection key or element.", ex);
         }
     }
 }

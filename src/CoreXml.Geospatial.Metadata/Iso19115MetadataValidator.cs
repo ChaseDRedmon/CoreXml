@@ -20,7 +20,7 @@ public static class Iso19115MetadataValidator
           <pattern id="inspire-core-gmd">
             <rule context="gmd:MD_Metadata">
               <assert id="ins-id" test="exists(gmd:fileIdentifier/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty fileIdentifier.</assert>
-              <assert id="ins-date" test="exists(gmd:dateStamp/gco:Date[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')]) or exists(gmd:dateStamp/gco:DateTime[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}')])">INSPIRE requires an ISO-8601 dateStamp.</assert>
+              <assert id="ins-date" test="exists(gmd:dateStamp/gco:Date[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') and normalize-space(.) castable as xs:date]) or exists(gmd:dateStamp/gco:DateTime[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$') and normalize-space(.) castable as xs:dateTime])">INSPIRE requires an ISO-8601 dateStamp.</assert>
               <assert id="ins-contact" test="exists(gmd:contact)">INSPIRE requires at least one metadata contact.</assert>
             </rule>
             <rule context="gmd:MD_DataIdentification">
@@ -106,7 +106,16 @@ public static class Iso19115MetadataValidator
     public static Iso19115ValidationResult Validate(string xml, Iso19115ValidationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+        }
+
         return Validate(utf8, options);
     }
 
@@ -138,7 +147,7 @@ public static class Iso19115MetadataValidator
               <pattern id="{{patternId}}">
                 <rule context="mdb:MD_Metadata">
                   <assert id="ins-id" test="exists(mdb:metadataIdentifier/mcc:MD_Identifier/mcc:code/gco:CharacterString[string-length(normalize-space(.)) gt 0])">INSPIRE requires a non-empty metadataIdentifier code.</assert>
-                  <assert id="ins-date" test="exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:DateTime[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}')]) or exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:Date[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')])">INSPIRE requires an ISO-8601 metadata date.</assert>
+                  <assert id="ins-date" test="exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:DateTime[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$') and normalize-space(.) castable as xs:dateTime]) or exists(mdb:dateInfo/cit:CI_Date/cit:date/gco:Date[matches(normalize-space(.), '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') and normalize-space(.) castable as xs:date])">INSPIRE requires an ISO-8601 metadata date.</assert>
                   <assert id="ins-contact" test="exists(mdb:contact)">INSPIRE requires at least one metadata contact.</assert>
                 </rule>
                 <rule context="mri:MD_DataIdentification">
@@ -168,6 +177,8 @@ public static class Iso19115MetadataValidator
             issues.Add(new Iso19115ValidationIssue("ISO19115_MISSING_ABSTRACT", "Resource abstract is required."));
         if (string.IsNullOrWhiteSpace(record.ContactName))
             issues.Add(new Iso19115ValidationIssue("ISO19115_MISSING_CONTACT", "Metadata contact is required."));
+        if (!string.IsNullOrWhiteSpace(record.DateStamp) && !IsValidIsoDateOrDateTime(record.DateStamp.AsSpan().Trim()))
+            issues.Add(new Iso19115ValidationIssue("ISO19115_INVALID_DATE", $"Metadata dateStamp '{record.DateStamp}' is not a valid ISO-8601 date or dateTime."));
         if (record.BoundingBox is Iso19115GeographicBoundingBox bbox && !bbox.IsValid)
             issues.Add(new Iso19115ValidationIssue("ISO19115_INVALID_BBOX", $"Geographic bounding box {bbox} is out of valid WGS 84 bounds."));
         if (options.RequireReferenceSystem && string.IsNullOrWhiteSpace(record.ReferenceSystemCode))
@@ -222,5 +233,16 @@ public static class Iso19115MetadataValidator
         }
 
         return new Iso19115ValidationResult(record, issues, schemaResult, schReport);
+    }
+
+    private static bool IsValidIsoDateOrDateTime(ReadOnlySpan<char> value)
+    {
+        if (value.Length == 10)
+            return XmlScalar.TryParseDateOnly(value, out _);
+
+        return value.Length >= 19 &&
+               value[4] == '-' && value[7] == '-' && value[10] == 'T' &&
+               value[^1] != 'z' &&
+               XmlScalar.TryParseDateTimeOffset(value, TimeSpan.Zero, out _);
     }
 }

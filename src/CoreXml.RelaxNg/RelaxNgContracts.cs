@@ -117,7 +117,26 @@ public sealed class DictionaryRelaxNgResourceResolver : IRelaxNgResourceResolver
     {
         ArgumentException.ThrowIfNullOrEmpty(href);
         ArgumentNullException.ThrowIfNull(content);
-        _entries[href] = Encoding.UTF8.GetBytes(content);
+        if (content.Length > 0 && content[0] == '\uFEFF')
+        {
+            throw new RelaxNgException(
+                $"Leading U+FEFF (BOM) is not permitted in RELAX NG string resource '{href}'.",
+                RelaxNgErrorCode.XmlSyntaxError,
+                href);
+        }
+        try
+        {
+            _entries[href] = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(content);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new RelaxNgException(
+                $"Invalid UTF-16 surrogate in RELAX NG resource '{href}': {ex.Message}",
+                RelaxNgErrorCode.XmlSyntaxError,
+                href,
+                innerException: ex);
+        }
+
         return this;
     }
 
@@ -342,10 +361,10 @@ public sealed class RelaxNgCompilationOptions
     internal RelaxNgCompilationOptions ValidateAndClone()
     {
         if (MaxSchemaBytes < 1) throw new InvalidOperationException("MaxSchemaBytes must be at least 1.");
-        if (MaxIncludeDepth < 0) throw new InvalidOperationException("MaxIncludeDepth cannot be negative.");
+        if (MaxIncludeDepth is < 0 or > 1024) throw new InvalidOperationException("MaxIncludeDepth must be between 0 and 1024.");
         if (MaxIncludeDocuments < 1) throw new InvalidOperationException("MaxIncludeDocuments must be at least 1.");
         if (MaxPatterns < 1) throw new InvalidOperationException("MaxPatterns must be at least 1.");
-        if (MaxRecursionDepth < 1) throw new InvalidOperationException("MaxRecursionDepth must be at least 1.");
+        if (MaxRecursionDepth is < 1 or > 1024) throw new InvalidOperationException("MaxRecursionDepth must be between 1 and 1024.");
         if (MaxPatternExpansionSteps < 1) throw new InvalidOperationException("MaxPatternExpansionSteps must be at least 1.");
         if (MaxRegexPatternLength < 1) throw new InvalidOperationException("MaxRegexPatternLength must be at least 1.");
         if (RegexMatchTimeout <= TimeSpan.Zero) throw new InvalidOperationException("RegexMatchTimeout must be positive.");
@@ -403,7 +422,7 @@ public sealed class RelaxNgValidationOptions
     internal RelaxNgValidationOptions ValidateAndClone()
     {
         if (MaxDocumentBytes < 1) throw new InvalidOperationException("MaxDocumentBytes must be at least 1.");
-        if (MaxDepth < 1) throw new InvalidOperationException("MaxDepth must be at least 1.");
+        if (MaxDepth is < 1 or > 1024) throw new InvalidOperationException("MaxDepth must be between 1 and 1024.");
         if (MaxDiagnostics < 1) throw new InvalidOperationException("MaxDiagnostics must be at least 1.");
         if (MaxActiveDerivativeStates < 1) throw new InvalidOperationException("MaxActiveDerivativeStates must be at least 1.");
         if (MaxDerivativeSteps < 1) throw new InvalidOperationException("MaxDerivativeSteps must be at least 1.");
@@ -443,7 +462,29 @@ public sealed class RelaxNgSchema
     public static RelaxNgSchema Compile(string schema, RelaxNgSyntax syntax = RelaxNgSyntax.Auto, RelaxNgCompilationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        return Compile(Encoding.UTF8.GetBytes(schema).AsSpan(), syntax, options);
+        RelaxNgCompilationOptions opts = options is null ? new RelaxNgCompilationOptions() : options.ValidateAndClone();
+        if (schema.Length > 0 && schema[0] == '\uFEFF')
+        {
+            throw new RelaxNgException(
+                "Leading U+FEFF (BOM) is not permitted in a string RELAX NG schema input.",
+                syntax == RelaxNgSyntax.Compact ? RelaxNgErrorCode.CompactSyntaxError : RelaxNgErrorCode.XmlSyntaxError,
+                opts.BaseUri);
+        }
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(schema);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new RelaxNgException(
+                $"Invalid UTF-16 surrogate in RELAX NG schema: {ex.Message}",
+                syntax == RelaxNgSyntax.Compact ? RelaxNgErrorCode.CompactSyntaxError : RelaxNgErrorCode.XmlSyntaxError,
+                opts.BaseUri,
+                innerException: ex);
+        }
+
+        return new RelaxNgSchema(RelaxNgCompiler.Compile(utf8, syntax, opts));
     }
 
     /// <summary>Compiles a UTF-8 RELAX NG schema span using automatic or explicit syntax selection.</summary>
@@ -457,7 +498,7 @@ public sealed class RelaxNgSchema
     public static RelaxNgSchema CompileXml(string schemaXml, RelaxNgCompilationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schemaXml);
-        return Compile(Encoding.UTF8.GetBytes(schemaXml).AsSpan(), RelaxNgSyntax.Xml, options);
+        return Compile(schemaXml, RelaxNgSyntax.Xml, options);
     }
 
     /// <summary>Compiles a UTF-8 RELAX NG XML syntax (<c>.rng</c>) schema span.</summary>
@@ -468,7 +509,7 @@ public sealed class RelaxNgSchema
     public static RelaxNgSchema CompileCompact(string schemaCompact, RelaxNgCompilationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schemaCompact);
-        return Compile(Encoding.UTF8.GetBytes(schemaCompact).AsSpan(), RelaxNgSyntax.Compact, options);
+        return Compile(schemaCompact, RelaxNgSyntax.Compact, options);
     }
 
     /// <summary>Compiles a UTF-8 RELAX NG Compact syntax (<c>.rnc</c>) schema span.</summary>
@@ -493,7 +534,73 @@ public sealed class RelaxNgSchema
     public RelaxNgValidationResult Validate(string xml, RelaxNgValidationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Validate(Encoding.UTF8.GetBytes(xml).AsMemory(), options);
+        RelaxNgValidationOptions opts = options is null ? DefaultValidationOptions : options.ValidateAndClone();
+        if (xml.Length > opts.MaxDocumentBytes)
+        {
+            return new RelaxNgValidationResult([
+                new RelaxNgDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.LimitExceeded,
+                    string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({opts.MaxDocumentBytes})."),
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    rule: "stx-limit-max-document-bytes"),
+            ], truncated: true);
+        }
+
+        if (opts.CancellationToken.IsCancellationRequested)
+        {
+            return new RelaxNgValidationResult([
+                new RelaxNgDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.Cancelled,
+                    "RELAX NG validation was cancelled.",
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    rule: "rng-cancelled"),
+            ], truncated: true);
+        }
+
+        if (xml.Length > 0 && xml[0] == '\uFEFF')
+        {
+            return new RelaxNgValidationResult([
+                new RelaxNgDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.XmlSyntaxError,
+                    "Leading U+FEFF (BOM) is not permitted in a string XML input.",
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    rule: "xml-well-formed"),
+            ], truncated: true);
+        }
+
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException)
+        {
+            return new RelaxNgValidationResult([
+                new RelaxNgDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.XmlSyntaxError,
+                    "Invalid UTF-16 surrogate in XML input.",
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    rule: "xml-well-formed"),
+            ], truncated: true);
+        }
+
+        return RelaxNgStreamingRunner.ValidateSpan(_grammar, utf8, opts);
     }
 
     /// <summary>Streams and validates a UTF-8 XML <see cref="Stream"/> without closing it.</summary>

@@ -47,8 +47,7 @@ public static class Saml2MetadataReader
         if (utf8Xml.Length > effective.MaxXmlBytes)
             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_XML_BYTES");
 
-        if (utf8Xml.Length >= 3 && utf8Xml[0] == 0xEF && utf8Xml[1] == 0xBB && utf8Xml[2] == 0xBF)
-            utf8Xml = utf8Xml[3..];
+        utf8Xml = Saml2XmlScanner.StripSingleUtf8Bom(utf8Xml);
 
         Saml2EntitiesDescriptor bundle = ParseEntitiesDescriptorStreaming(utf8Xml, effective);
         if (validateValidity)
@@ -67,7 +66,7 @@ public static class Saml2MetadataReader
     public static void ValidateValidity(DateTimeOffset? validUntil, TimeProvider timeProvider, TimeSpan clockSkew)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
-        if (validUntil.HasValue && timeProvider.GetUtcNow() - clockSkew >= validUntil.Value)
+        if (validUntil.HasValue && Saml2ProtocolSerializer.SubtractSkewClamped(timeProvider.GetUtcNow(), clockSkew) >= validUntil.Value)
             throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_METADATA_EXPIRED");
     }
 
@@ -80,6 +79,7 @@ public static class Saml2MetadataReader
         ArgumentNullException.ThrowIfNull(descriptor);
         var signingCerts = new List<X509Certificate2>();
         var encryptionCerts = new List<X509Certificate2>();
+        var loadedByDer = new List<(ReadOnlyMemory<byte> Der, X509Certificate2 Cert)>();
         var ssoServices = new List<Saml2Endpoint>();
         var acsServices = new List<Saml2IndexedEndpoint>();
 
@@ -87,15 +87,19 @@ public static class Saml2MetadataReader
         {
             if (descriptor.IdpSsoDescriptor is { } idp)
             {
-                AddCertificates(idp.KeyDescriptors, signingCerts, encryptionCerts);
+                AddCertificates(idp.KeyDescriptors, signingCerts, encryptionCerts, loadedByDer);
                 ssoServices.AddRange(idp.SingleSignOnServices);
             }
 
             if (descriptor.SpSsoDescriptor is { } sp)
             {
-                AddCertificates(sp.KeyDescriptors, signingCerts, encryptionCerts);
+                AddCertificates(sp.KeyDescriptors, signingCerts, encryptionCerts, loadedByDer);
                 acsServices.AddRange(sp.AssertionConsumerServices);
             }
+
+            var ownedCerts = new X509Certificate2[loadedByDer.Count];
+            for (int i = 0; i < loadedByDer.Count; i++)
+                ownedCerts[i] = loadedByDer[i].Cert;
 
             return new Saml2TrustedEntity(
                 descriptor.EntityId,
@@ -103,14 +107,13 @@ public static class Saml2MetadataReader
                 [.. signingCerts],
                 [.. encryptionCerts],
                 ssoServices,
-                acsServices);
+                acsServices,
+                ownedCerts);
         }
         catch
         {
-            foreach (X509Certificate2 cert in signingCerts)
-                cert.Dispose();
-            foreach (X509Certificate2 cert in encryptionCerts)
-                cert.Dispose();
+            for (int i = 0; i < loadedByDer.Count; i++)
+                loadedByDer[i].Cert.Dispose();
             throw;
         }
     }
@@ -118,23 +121,40 @@ public static class Saml2MetadataReader
     private static void AddCertificates(
         IReadOnlyList<Saml2KeyDescriptor> descriptors,
         List<X509Certificate2> signingCerts,
-        List<X509Certificate2> encryptionCerts)
+        List<X509Certificate2> encryptionCerts,
+        List<(ReadOnlyMemory<byte> Der, X509Certificate2 Cert)> loadedByDer)
     {
         foreach (Saml2KeyDescriptor kd in descriptors)
         {
             foreach (ReadOnlyMemory<byte> der in kd.CertificatesDer)
             {
-                try
+                X509Certificate2? cert = null;
+                for (int i = 0; i < loadedByDer.Count; i++)
                 {
-                    if (kd.Use is Saml2KeyUse.Signing or Saml2KeyUse.Unspecified)
-                        signingCerts.Add(X509CertificateLoader.LoadCertificate(der.Span));
-                    if (kd.Use is Saml2KeyUse.Encryption or Saml2KeyUse.Unspecified)
-                        encryptionCerts.Add(X509CertificateLoader.LoadCertificate(der.Span));
+                    if (loadedByDer[i].Der.Span.SequenceEqual(der.Span))
+                    {
+                        cert = loadedByDer[i].Cert;
+                        break;
+                    }
                 }
-                catch (CryptographicException ex)
+
+                if (cert is null)
                 {
-                    throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_CERTIFICATE", ex);
+                    try
+                    {
+                        cert = X509CertificateLoader.LoadCertificate(der.Span);
+                    }
+                    catch (CryptographicException ex)
+                    {
+                        throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_CERTIFICATE", ex);
+                    }
+                    loadedByDer.Add((der, cert));
                 }
+
+                if (kd.Use is Saml2KeyUse.Signing or Saml2KeyUse.Unspecified && !signingCerts.Contains(cert))
+                    signingCerts.Add(cert);
+                if (kd.Use is Saml2KeyUse.Encryption or Saml2KeyUse.Unspecified && !encryptionCerts.Contains(cert))
+                    encryptionCerts.Add(cert);
             }
         }
     }
@@ -147,19 +167,28 @@ public static class Saml2MetadataReader
         TimeSpan? cacheDuration = ParseOptionalDuration(Saml2ProtocolSerializer.GetAttr(elem, "cacheDuration"));
         Saml2IdpSsoDescriptor? idp = null;
         Saml2SpSsoDescriptor? sp = null;
+        int entityCertCount = 0;
 
         foreach (XmlElementView child in elem.Elements())
         {
             if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "IDPSSODescriptor"))
-                idp = ParseIdpSsoDescriptor(child, limits);
+            {
+                if (idp is not null)
+                    throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                idp = ParseIdpSsoDescriptor(child, limits, ref entityCertCount);
+            }
             else if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "SPSSODescriptor"))
-                sp = ParseSpSsoDescriptor(child, limits);
+            {
+                if (sp is not null)
+                    throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                sp = ParseSpSsoDescriptor(child, limits, ref entityCertCount);
+            }
         }
 
         return new Saml2EntityDescriptor(entityId, id, validUntil, cacheDuration, idp, sp);
     }
 
-    private static Saml2IdpSsoDescriptor ParseIdpSsoDescriptor(XmlElementView elem, Saml2Limits limits)
+    private static Saml2IdpSsoDescriptor ParseIdpSsoDescriptor(XmlElementView elem, Saml2Limits limits, ref int entityCertCount)
     {
         string[] protocols = SplitProtocols(Saml2ProtocolSerializer.RequireAttr(elem, "protocolSupportEnumeration"));
         var keys = new List<Saml2KeyDescriptor>();
@@ -173,7 +202,7 @@ public static class Saml2MetadataReader
             {
                 if (keys.Count >= limits.MaxKeyDescriptorsPerRole)
                     throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_KEY_DESCRIPTORS");
-                keys.Add(ParseKeyDescriptor(child));
+                keys.Add(ParseKeyDescriptor(child, limits, ref entityCertCount));
             }
             else if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "SingleSignOnService"))
             {
@@ -204,7 +233,7 @@ public static class Saml2MetadataReader
             Saml2ProtocolSerializer.ParseOptionalBool(Saml2ProtocolSerializer.GetAttr(elem, "WantAuthnRequestsSigned")));
     }
 
-    private static Saml2SpSsoDescriptor ParseSpSsoDescriptor(XmlElementView elem, Saml2Limits limits)
+    private static Saml2SpSsoDescriptor ParseSpSsoDescriptor(XmlElementView elem, Saml2Limits limits, ref int entityCertCount)
     {
         string[] protocols = SplitProtocols(Saml2ProtocolSerializer.RequireAttr(elem, "protocolSupportEnumeration"));
         var keys = new List<Saml2KeyDescriptor>();
@@ -218,7 +247,7 @@ public static class Saml2MetadataReader
             {
                 if (keys.Count >= limits.MaxKeyDescriptorsPerRole)
                     throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_KEY_DESCRIPTORS");
-                keys.Add(ParseKeyDescriptor(child));
+                keys.Add(ParseKeyDescriptor(child, limits, ref entityCertCount));
             }
             else if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "AssertionConsumerService"))
             {
@@ -250,26 +279,40 @@ public static class Saml2MetadataReader
             Saml2ProtocolSerializer.ParseOptionalBool(Saml2ProtocolSerializer.GetAttr(elem, "WantAssertionsSigned")));
     }
 
-    private static Saml2KeyDescriptor ParseKeyDescriptor(XmlElementView elem)
+    private static Saml2KeyDescriptor ParseKeyDescriptor(XmlElementView elem, Saml2Limits limits, ref int entityCertCount)
     {
         Saml2KeyUse use = ParseKeyUse(Saml2ProtocolSerializer.GetAttr(elem, "use"));
         var certs = new List<ReadOnlyMemory<byte>>();
         string? keyName = null;
+        bool seenKeyInfo = false;
+        bool seenKeyName = false;
 
         foreach (XmlElementView child in elem.Elements())
         {
             if (Saml2ProtocolSerializer.IsElement(child, XmlSecurityAlgorithmUris.XmlDsigNamespace, "KeyInfo"))
             {
+                if (seenKeyInfo)
+                    throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                seenKeyInfo = true;
                 foreach (XmlElementView kiChild in child.Elements())
                 {
                     if (Saml2ProtocolSerializer.IsElement(kiChild, XmlSecurityAlgorithmUris.XmlDsigNamespace, "KeyName"))
+                    {
+                        if (seenKeyName)
+                            throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                        seenKeyName = true;
                         keyName = kiChild.GetInnerText();
+                    }
                     else if (Saml2ProtocolSerializer.IsElement(kiChild, XmlSecurityAlgorithmUris.XmlDsigNamespace, "X509Data"))
                     {
                         foreach (XmlElementView xChild in kiChild.Elements())
                         {
                             if (Saml2ProtocolSerializer.IsElement(xChild, XmlSecurityAlgorithmUris.XmlDsigNamespace, "X509Certificate"))
+                            {
+                                if (++entityCertCount > limits.MaxCertificatesPerEntity)
+                                    throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_CERTS_PER_ENTITY");
                                 certs.Add(DecodeCertificateBase64(xChild.GetInnerText()));
+                            }
                         }
                     }
                 }
@@ -322,7 +365,10 @@ public static class Saml2MetadataReader
         bool inKeyDesc = false;
         Saml2KeyUse curKeyUse = Saml2KeyUse.Unspecified;
         string? curKeyName = null;
+        bool curKeyInfoSeen = false;
+        bool curKeyNameSeen = false;
         var curCerts = new List<ReadOnlyMemory<byte>>();
+        int curEntityCertCount = 0;
         bool inKeyName = false;
         bool inX509Cert = false;
         bool inNameIdFormat = false;
@@ -432,6 +478,8 @@ public static class Saml2MetadataReader
                 {
                     if (string.IsNullOrWhiteSpace(a.Value))
                         throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_EMPTY_ID");
+                    if (!XmlName.IsValidNCName(a.Value))
+                        throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_ID");
                     if (seenIds.Count >= limits.MaxIdsInDocument)
                         throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_IDS");
                     if (!seenIds.Add(a.Value))
@@ -477,12 +525,15 @@ public static class Saml2MetadataReader
                     curCacheDuration = ParseOptionalDuration(FindAttr("cacheDuration"));
                     curIdp = null;
                     curSp = null;
+                    curEntityCertCount = 0;
                     marker = "EntityDescriptor";
                 }
                 else if (string.Equals(pLocal, "IDPSSODescriptor", StringComparison.Ordinal) && inEntity)
                 {
                     if (inIdp || inSp)
                         throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_NESTED_ROLE_DESCRIPTOR");
+                    if (curIdp is not null)
+                        throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
                     inIdp = true;
                     curProtocols = SplitProtocols(FindAttr("protocolSupportEnumeration") ?? throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_ATTRIBUTE"));
                     curWantAuthnSigned = Saml2ProtocolSerializer.ParseOptionalBool(FindAttr("WantAuthnRequestsSigned"));
@@ -496,6 +547,8 @@ public static class Saml2MetadataReader
                 {
                     if (inIdp || inSp)
                         throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_NESTED_ROLE_DESCRIPTOR");
+                    if (curSp is not null)
+                        throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
                     inSp = true;
                     curProtocols = SplitProtocols(FindAttr("protocolSupportEnumeration") ?? throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_ATTRIBUTE"));
                     curAuthnSigned = Saml2ProtocolSerializer.ParseOptionalBool(FindAttr("AuthnRequestsSigned"));
@@ -515,6 +568,8 @@ public static class Saml2MetadataReader
                     inKeyDesc = true;
                     curKeyUse = ParseKeyUse(FindAttr("use"));
                     curKeyName = null;
+                    curKeyInfoSeen = false;
+                    curKeyNameSeen = false;
                     curCerts.Clear();
                     marker = "KeyDescriptor";
                 }
@@ -568,8 +623,17 @@ public static class Saml2MetadataReader
             {
                 if (string.Equals(pLocal, "RetrievalMethod", StringComparison.Ordinal))
                     throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_RETRIEVAL_METHOD_FORBIDDEN");
-                if (inKeyDesc && string.Equals(pLocal, "KeyName", StringComparison.Ordinal))
+                if (inKeyDesc && string.Equals(pLocal, "KeyInfo", StringComparison.Ordinal))
                 {
+                    if (curKeyInfoSeen)
+                        throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                    curKeyInfoSeen = true;
+                }
+                else if (inKeyDesc && string.Equals(pLocal, "KeyName", StringComparison.Ordinal))
+                {
+                    if (curKeyNameSeen)
+                        throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                    curKeyNameSeen = true;
                     inKeyName = true;
                     enteredNoComment = true;
                     textAcc.Clear();
@@ -577,6 +641,8 @@ public static class Saml2MetadataReader
                 }
                 else if (inKeyDesc && string.Equals(pLocal, "X509Certificate", StringComparison.Ordinal))
                 {
+                    if (++curEntityCertCount > limits.MaxCertificatesPerEntity)
+                        throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_CERTS_PER_ENTITY");
                     inX509Cert = true;
                     enteredNoComment = true;
                     textAcc.Clear();
@@ -697,7 +763,10 @@ public static class Saml2MetadataReader
     {
         try
         {
-            return Convert.FromBase64String(base64);
+            byte[] decoded = Convert.FromBase64String(base64);
+            if (!Saml2HttpRedirectBinding.HasCanonicalBase64Padding(base64.AsSpan()))
+                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_CERTIFICATE_BASE64");
+            return decoded;
         }
         catch (FormatException ex)
         {
@@ -707,7 +776,7 @@ public static class Saml2MetadataReader
 
     internal static TimeSpan? ParseOptionalDuration(string? value)
     {
-        if (string.IsNullOrEmpty(value))
+        if (value is null)
             return null;
         if (!TryParseIsoDuration(value, out TimeSpan result))
             throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_DURATION");
@@ -717,15 +786,12 @@ public static class Saml2MetadataReader
     private static bool TryParseIsoDuration(string value, out TimeSpan result)
     {
         result = default;
-        ReadOnlySpan<char> span = value.AsSpan();
+        ReadOnlySpan<char> span = XmlWhitespace.Trim(value.AsSpan());
         if (span.Length < 2 || span[0] != 'P')
             return false;
         span = span[1..];
 
-        long days = 0;
-        long hours = 0;
-        long minutes = 0;
-        double seconds = 0;
+        long totalTicks = 0;
         bool inTime = false;
         bool sawComponentAfterT = false;
         int seenDateUnits = 0; // bit0=Y, bit1=M, bit2=D
@@ -762,19 +828,21 @@ public static class Saml2MetadataReader
 
                     if (!inTime)
                     {
-                        if (num.Contains('.') || !long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long v))
+                        if (!TryParseAsciiNonNegativeInt64Checked(num, out long v))
                             return false;
                         int rank = unit switch { 'Y' => 0, 'M' => 1, 'D' => 2, _ => -1 };
                         if (rank < 0 || rank <= lastDateRank || (seenDateUnits & (1 << rank)) != 0)
                             return false;
                         lastDateRank = rank;
                         seenDateUnits |= 1 << rank;
-                        switch (unit)
+                        long unitDays = unit switch
                         {
-                            case 'D': days += v; break;
-                            case 'Y': days += v * 365; break;
-                            case 'M': days += v * 30; break;
-                        }
+                            'D' => v,
+                            'Y' => v * 365L,
+                            'M' => v * 30L,
+                            _ => throw new OverflowException(),
+                        };
+                        totalTicks += unitDays * TimeSpan.TicksPerDay;
                     }
                     else
                     {
@@ -787,35 +855,87 @@ public static class Saml2MetadataReader
                         switch (unit)
                         {
                             case 'H':
-                                if (num.Contains('.') || !long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long h))
+                                if (!TryParseAsciiNonNegativeInt64Checked(num, out long h))
                                     return false;
-                                hours += h;
+                                totalTicks += h * TimeSpan.TicksPerHour;
                                 break;
                             case 'M':
-                                if (num.Contains('.') || !long.TryParse(num, NumberStyles.None, CultureInfo.InvariantCulture, out long m))
+                                if (!TryParseAsciiNonNegativeInt64Checked(num, out long m))
                                     return false;
-                                minutes += m;
+                                totalTicks += m * TimeSpan.TicksPerMinute;
                                 break;
                             case 'S':
-                                if (!double.TryParse(num, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double s))
+                                if (!TryParseFractionalSecondsTicksChecked(num, out long secTicks))
                                     return false;
-                                seconds += s;
+                                totalTicks += secTicks;
                                 break;
                         }
                     }
                 }
             }
 
-            if (!anyComponent || (inTime && !sawComponentAfterT))
+            if (!anyComponent || (inTime && !sawComponentAfterT) || totalTicks < 0)
                 return false;
 
-            result = TimeSpan.FromDays(days) + TimeSpan.FromHours(hours) + TimeSpan.FromMinutes(minutes) + TimeSpan.FromSeconds(seconds);
-            return result >= TimeSpan.Zero;
+            result = new TimeSpan(totalTicks);
+            return true;
         }
         catch (OverflowException)
         {
             return false;
         }
+    }
+
+    private static bool TryParseAsciiNonNegativeInt64Checked(ReadOnlySpan<char> digits, out long value)
+    {
+        value = 0;
+        if (digits.IsEmpty)
+            return false;
+        for (int i = 0; i < digits.Length; i++)
+        {
+            char c = digits[i];
+            if (!char.IsAsciiDigit(c))
+                return false;
+            value = checked(value * 10 + (c - '0'));
+        }
+        return true;
+    }
+
+    private static bool TryParseFractionalSecondsTicksChecked(ReadOnlySpan<char> num, out long ticks)
+    {
+        ticks = 0;
+        int dotIdx = num.IndexOf('.');
+        if (dotIdx < 0)
+        {
+            if (!TryParseAsciiNonNegativeInt64Checked(num, out long wholeSecs))
+                return false;
+            ticks = checked(wholeSecs * TimeSpan.TicksPerSecond);
+            return true;
+        }
+
+        if (dotIdx == 0 || dotIdx == num.Length - 1)
+            return false;
+
+        if (!TryParseAsciiNonNegativeInt64Checked(num[..dotIdx], out long secs))
+            return false;
+
+        ReadOnlySpan<char> fracPart = num[(dotIdx + 1)..];
+        long fracTicks = 0;
+        long scale = TimeSpan.TicksPerSecond / 10;
+        for (int j = 0; j < fracPart.Length; j++)
+        {
+            char c = fracPart[j];
+            if (!char.IsAsciiDigit(c))
+                return false;
+            if (scale > 0)
+            {
+                fracTicks += (c - '0') * scale;
+                scale /= 10;
+            }
+        }
+
+        ticks = checked(checked(secs * TimeSpan.TicksPerSecond) + fracTicks);
+        return true;
     }
 }
 
@@ -977,8 +1097,19 @@ public static class Saml2MetadataWriter
         }
     }
 
-    private static string FormatDuration(TimeSpan duration) =>
-        string.Create(CultureInfo.InvariantCulture, $"PT{(long)Math.Max(0, duration.TotalSeconds)}S");
+    private static string FormatDuration(TimeSpan duration)
+    {
+        if (duration < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(duration), "Duration must be non-negative.");
+
+        long totalSeconds = duration.Ticks / TimeSpan.TicksPerSecond;
+        long fracTicks = duration.Ticks % TimeSpan.TicksPerSecond;
+        if (fracTicks == 0)
+            return string.Create(CultureInfo.InvariantCulture, $"PT{totalSeconds}S");
+
+        string frac = fracTicks.ToString("D7", CultureInfo.InvariantCulture).TrimEnd('0');
+        return string.Create(CultureInfo.InvariantCulture, $"PT{totalSeconds}.{frac}S");
+    }
 }
 
 /// <summary>Enveloped XMLDSig signing and fail-closed verification for SAML 2.0 metadata.</summary>

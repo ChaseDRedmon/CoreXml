@@ -7,6 +7,7 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlReaderTests
 {
     private static readonly UTF8Encoding s_utf8 = new(false, true);
@@ -147,6 +148,11 @@ public sealed class Utf8XmlReaderTests
         ReadOnlySequence<byte> multiSeq = SplitIntoSequence(bytes, chunkSize: 7);
         int warmMultiCount = ScanZeroAllocSequence(multiSeq);
         Assert.Equal(32, warmMultiCount);
+        for (int i = 0; i < 40; i++)
+        {
+            _ = ScanZeroAlloc(bytes);
+            _ = ScanZeroAllocSequence(multiSeq);
+        }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         int sum = 0;
@@ -593,6 +599,8 @@ public sealed class Utf8XmlReaderTests
         // Verify 0 bytes allocated when scanning the deep C-CDA-style multi-segment sequence.
         int warm = ScanDeep(multiSeq);
         Assert.True(warm > 20);
+        for (int i = 0; i < 40; i++)
+            _ = ScanDeep(multiSeq);
         long before = GC.GetAllocatedBytesForCurrentThread();
         int total = 0;
         for (int i = 0; i < 50; i++)

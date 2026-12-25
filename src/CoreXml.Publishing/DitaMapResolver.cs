@@ -196,7 +196,17 @@ public sealed class DitavalFilter
     public static DitavalFilter Parse(string xml, int maxBytes = 1024 * 1024)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        return Parse(Encoding.UTF8.GetBytes(xml), maxBytes);
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+        }
+
+        return Parse(utf8, maxBytes);
     }
 
     /// <summary>
@@ -294,16 +304,33 @@ public sealed class DitaMapOptions
     /// <summary>Gets or sets whether the resolver runs in pre-release DITA 2.0 compatibility mode (default <see langword="false"/> for DITA 1.3).</summary>
     public bool IsPreReleaseDita20 { get; set; }
 
-    internal void Validate()
+    internal DitaMapOptions ValidateAndClone()
     {
-        if (MaxDepth <= 0) throw new InvalidOperationException("MaxDepth must be positive.");
-        if (MaxXmlDepth <= 0) throw new InvalidOperationException("MaxXmlDepth must be positive.");
+        if (MaxDepth is <= 0 or > 1024) throw new InvalidOperationException("MaxDepth must be between 1 and 1024.");
+        if (MaxXmlDepth is <= 0 or > 1024) throw new InvalidOperationException("MaxXmlDepth must be between 1 and 1024.");
         if (MaxTopics <= 0) throw new InvalidOperationException("MaxTopics must be positive.");
         if (MaxConrefExpansions <= 0) throw new InvalidOperationException("MaxConrefExpansions must be positive.");
-        if (MaxKeyscopeDepth <= 0) throw new InvalidOperationException("MaxKeyscopeDepth must be positive.");
+        if (MaxKeyscopeDepth is <= 0 or > 1024) throw new InvalidOperationException("MaxKeyscopeDepth must be between 1 and 1024.");
         if (MaxKeys <= 0) throw new InvalidOperationException("MaxKeys must be positive.");
         if (MaxDocumentBytes <= 0) throw new InvalidOperationException("MaxDocumentBytes must be positive.");
         if (MaxCharactersFromEntities <= 0) throw new InvalidOperationException("MaxCharactersFromEntities must be positive.");
+
+        return new DitaMapOptions
+        {
+            MaxDepth = MaxDepth,
+            MaxXmlDepth = MaxXmlDepth,
+            MaxTopics = MaxTopics,
+            MaxConrefExpansions = MaxConrefExpansions,
+            MaxKeyscopeDepth = MaxKeyscopeDepth,
+            MaxKeys = MaxKeys,
+            MaxDocumentBytes = MaxDocumentBytes,
+            MaxCharactersFromEntities = MaxCharactersFromEntities,
+            DtdResolver = DtdResolver,
+            AllowInternalSubset = AllowInternalSubset,
+            NamedEntityTable = NamedEntityTable,
+            DitavalFilter = DitavalFilter,
+            IsPreReleaseDita20 = IsPreReleaseDita20,
+        };
     }
 }
 
@@ -381,8 +408,7 @@ public sealed class DitaMapResolver
     public DitaMapResolver(CatalogRestrictedResolver catalogResolver, DitaMapOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(catalogResolver);
-        _options = options ?? new DitaMapOptions();
-        _options.Validate();
+        _options = (options ?? new DitaMapOptions()).ValidateAndClone();
         _resourceProvider = uri =>
             catalogResolver.ResolveUriOrSystemBytes(uri, out ReadOnlyMemory<byte> bytes, out _) == CatalogResolutionStatus.Resolved
                 ? (ReadOnlyMemory<byte>?)bytes
@@ -393,8 +419,7 @@ public sealed class DitaMapResolver
     public DitaMapResolver(Func<string, ReadOnlyMemory<byte>?> resourceProvider, DitaMapOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(resourceProvider);
-        _options = options ?? new DitaMapOptions();
-        _options.Validate();
+        _options = (options ?? new DitaMapOptions()).ValidateAndClone();
         _resourceProvider = resourceProvider;
     }
 

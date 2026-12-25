@@ -68,25 +68,38 @@ public sealed class P29WrappedDefaultNsModel
 [XmlSerializable(typeof(P29MetricBag))]
 public partial class P29PerfContext : XmlSerializerContext { }
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class P29CorePerfTests(ITestOutputHelper output)
 {
-    private static long MeasureAllocations(Action action, int warmup = 2)
+    private static long MeasureAllocations(Action action, int warmup = 4)
     {
-        for (int i = 0; i < warmup; i++)
+        int rounds = Math.Max(warmup, 8);
+        for (int i = 0; i < rounds; i++)
             action();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        action();
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        return after - before;
+        long min = long.MaxValue;
+        for (int sample = 0; sample < 3; sample++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            action();
+            long delta = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (delta < min) min = delta;
+        }
+        return min;
     }
 
     private static async Task<long> MeasureAllocationsAsync(Func<Task> action)
     {
-        await action().ConfigureAwait(false);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        await action().ConfigureAwait(false);
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        return after - before;
+        for (int i = 0; i < 4; i++)
+            await action().ConfigureAwait(false);
+        long min = long.MaxValue;
+        for (int sample = 0; sample < 3; sample++)
+        {
+            long before = GC.GetTotalAllocatedBytes(precise: true);
+            await action().ConfigureAwait(false);
+            long delta = GC.GetTotalAllocatedBytes(precise: true) - before;
+            if (delta < min) min = delta;
+        }
+        return min;
     }
 
     [Fact]

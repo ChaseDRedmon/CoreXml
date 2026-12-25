@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using System.Text.Unicode;
 
 namespace CoreXml.Media.Broadcast;
 
@@ -50,7 +51,11 @@ public static class EbuCoreCodec
             ns.PopScope();
             return doc;
         }
-        catch (XmlProcessingException ex)
+        catch (BroadcastException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
             throw new BroadcastException("EBUCORE_MALFORMED_XML", $"Malformed EBUCore XML: {ex.Message}", ex);
         }
@@ -64,12 +69,13 @@ public static class EbuCoreCodec
         byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
         try
         {
-            int len = Encoding.UTF8.GetBytes(xml, rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new BroadcastException("EBUCORE_MALFORMED_XML", "Malformed EBUCore XML: Invalid UTF-16 surrogate in XML input.");
             return Read(rented.AsSpan(0, len), options);
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

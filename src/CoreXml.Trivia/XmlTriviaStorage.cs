@@ -262,7 +262,7 @@ internal struct PooledList<T> : IDisposable where T : unmanaged
         if (old is not null)
         {
             Array.Copy(old, 0, rented, 0, _count);
-            ArrayPool<T>.Shared.Return(old);
+            ArrayPool<T>.Shared.Return(old, clearArray: true);
         }
 
         _array = rented;
@@ -275,7 +275,7 @@ internal struct PooledList<T> : IDisposable where T : unmanaged
         {
             _array = null;
             _count = 0;
-            ArrayPool<T>.Shared.Return(arr);
+            ArrayPool<T>.Shared.Return(arr, clearArray: true);
         }
     }
 }

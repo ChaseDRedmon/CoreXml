@@ -1,6 +1,6 @@
 # CoreXml Package Catalog
 
-52 `src/*` projects produce **51 packable NuGet packages** (`CoreXml.Analyzers.csproj` is `IsPackable=false`, while `CoreXml.CodeFixes.csproj` packs under `PackageId=CoreXml.Analyzers`). **50** packages apply on `net10.0`, and all **51** (including `net11.0`-only `CoreXml.Compression`) apply on `net11.0`. The core `CoreXml` package auto-bundles `CoreXml.Analyzers`.
+52 `src/*` projects produce **51 packable NuGet packages** (`CoreXml.Analyzers.csproj` is `IsPackable=false`, while `CoreXml.CodeFixes.csproj` packs under `PackageId=CoreXml.Analyzers`). **50** packages apply on `net10.0`, and all **51** (including `net11.0`-only `CoreXml.Compression`) apply on `net11.0`. The core `CoreXml` package auto-bundles `CoreXml.Analyzers`. All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with `<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`.
 
 ## Core & Tooling
 
@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [CoreXml](../src/CoreXml/README.md) | `net10.0`, `net11.0` | Core reflection & async XML serializer, `Utf8XmlReader`/`Utf8XmlWriter`, `XmlDocument` DOM, `XmlElementNode`, `DataContract`, MTOM/XOP, XML 1.0/1.1 & XInclude (auto-bundles `CoreXml.Analyzers`) |
 | [CoreXml.SourceGeneration](../src/CoreXml.SourceGeneration/README.md) | `net10.0` analyzer | Roslyn compile-time serializer & AOT-ready metadata generator (`CXMLG001`–`CXMLG011`) |
-| [CoreXml.Analyzers](../src/CoreXml.CodeFixes/README.md) | `netstandard2.0` analyzer | 143 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`) & 86 code fixes (`81` `CXML*`, `5` `CXMLG*`) for correctness, security, AOT fast paths & `System.Xml` migration (auto-bundled + standalone) |
+| [CoreXml.Analyzers](../src/CoreXml.CodeFixes/README.md) | `netstandard2.0` analyzer | 145 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`) & 86 code fixes (`81` `CXML*`, `5` `CXMLG*`) for correctness, security, AOT fast paths & `System.Xml` migration (auto-bundled + standalone) |
 
 ## Web, HTTP, SOAP & Messaging
 

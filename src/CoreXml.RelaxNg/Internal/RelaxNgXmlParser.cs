@@ -29,7 +29,12 @@ internal static class RelaxNgXmlParser
         try
         {
             int maxDocBytes = (int)Math.Min(options.MaxSchemaBytes, int.MaxValue);
-            doc = XmlDocument.Parse(utf8Xml, new XmlDocumentOptions { MaxDocumentBytes = maxDocBytes });
+            int readerMaxDepth = (int)Math.Clamp(Math.Max(64L, (long)options.MaxRecursionDepth * 2L), 64L, 1024L);
+            doc = XmlDocument.Parse(utf8Xml, new XmlDocumentOptions
+            {
+                MaxDocumentBytes = maxDocBytes,
+                ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = readerMaxDepth },
+            });
         }
         catch (XmlProcessingException ex)
         {
@@ -41,7 +46,7 @@ internal static class RelaxNgXmlParser
                 ex.LinePosition,
                 ex);
         }
-        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or NotSupportedException)
         {
             throw new RelaxNgException(
                 $"Invalid RELAX NG XML schema: {ex.Message}",

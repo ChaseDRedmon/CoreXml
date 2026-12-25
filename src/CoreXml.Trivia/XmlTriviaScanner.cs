@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using CoreXml.Internal;
 
 namespace CoreXml.Trivia;
 
@@ -10,6 +11,8 @@ namespace CoreXml.Trivia;
 /// </summary>
 internal static class XmlTriviaScanner
 {
+    private const string XmlNamespaceUri = "http://www.w3.org/XML/1998/namespace";
+    private const string XmlnsNamespaceUri = "http://www.w3.org/2000/xmlns/";
     private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
 
     internal static void ValidateFragment(ReadOnlySpan<byte> utf8, XmlTriviaOptions options, bool requireElement, int remainingDepth)
@@ -60,13 +63,79 @@ internal static class XmlTriviaScanner
                 XmlProcessingFailureKind.MaxNameLengthExceeded);
         }
 
-        if (!XmlName.IsValidName(utf8Name, options.XmlEdition, options.XmlVersion))
+        Xml10Edition effectiveEdition = options.XmlVersion == XmlVersion.Xml11 ? Xml10Edition.Fifth : options.XmlEdition;
+        int colon = utf8Name.IndexOf((byte)':');
+        if (colon < 0)
         {
-            throw new FormatException("Invalid XML attribute name.");
+            if (!XmlName.IsValidNCName(utf8Name, effectiveEdition))
+            {
+                throw new FormatException("Invalid XML attribute name.");
+            }
+        }
+        else
+        {
+            ReadOnlySpan<byte> prefix = utf8Name[..colon];
+            ReadOnlySpan<byte> local = utf8Name[(colon + 1)..];
+            if (prefix.IsEmpty || local.IsEmpty ||
+                !XmlName.IsValidNCName(prefix, effectiveEdition) ||
+                !XmlName.IsValidNCName(local, effectiveEdition))
+            {
+                throw new FormatException("Invalid XML attribute QName.");
+            }
         }
     }
 
-    internal static ScanResult ValidateAndScan(ReadOnlySpan<byte> utf8, XmlTriviaOptions options)
+    internal static void ValidateNamespaceDeclaration(string name, string value, XmlTriviaOptions options)
+    {
+        if (string.Equals(name, "xmlns", StringComparison.Ordinal))
+        {
+            if (string.Equals(value, XmlNamespaceUri, StringComparison.Ordinal) ||
+                string.Equals(value, XmlnsNamespaceUri, StringComparison.Ordinal))
+            {
+                throw new FormatException("Cannot bind the default namespace to a reserved XML namespace URI.");
+            }
+
+            return;
+        }
+
+        if (!name.StartsWith("xmlns:", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        ReadOnlySpan<char> prefix = name.AsSpan(6);
+        if (prefix is "xmlns")
+        {
+            throw new FormatException("The prefix 'xmlns' cannot be declared.");
+        }
+
+        if (string.Equals(value, XmlnsNamespaceUri, StringComparison.Ordinal))
+        {
+            throw new FormatException("No prefix may be bound to the reserved 'http://www.w3.org/2000/xmlns/' namespace.");
+        }
+
+        if (prefix is "xml")
+        {
+            if (!string.Equals(value, XmlNamespaceUri, StringComparison.Ordinal))
+            {
+                throw new FormatException("The prefix 'xml' may only be bound to 'http://www.w3.org/XML/1998/namespace'.");
+            }
+
+            return;
+        }
+
+        if (string.Equals(value, XmlNamespaceUri, StringComparison.Ordinal))
+        {
+            throw new FormatException("Only the prefix 'xml' may be bound to 'http://www.w3.org/XML/1998/namespace'.");
+        }
+
+        if (value.Length == 0 && options.XmlVersion != XmlVersion.Xml11)
+        {
+            throw new FormatException("Prefix unbinding (xmlns:prefix=\"\") is not permitted in XML 1.0.");
+        }
+    }
+
+    internal static ScanResult ValidateAndScan(ReadOnlySpan<byte> utf8, XmlTriviaOptions options, bool allowBom = true)
     {
         if (utf8.Length > options.MaxInputBytes)
         {
@@ -76,6 +145,10 @@ internal static class XmlTriviaScanner
         }
 
         bool hasBom = utf8.StartsWith(Utf8Bom);
+        if (hasBom && !allowBom)
+        {
+            throw new FormatException("Leading U+FEFF (BOM) is not permitted in a string XML input.");
+        }
         XmlTriviaSpan bomSpan = hasBom ? new XmlTriviaSpan(0, 3) : XmlTriviaSpan.Empty;
         bool xml11 = options.XmlVersion == XmlVersion.Xml11;
 
@@ -120,9 +193,8 @@ internal static class XmlTriviaScanner
 
         int maxDepth = options.MaxDepth;
         ElementFrame[]? rentedStack = null;
-        Span<ElementFrame> stack = maxDepth <= 64
-            ? stackalloc ElementFrame[64]
-            : (rentedStack = ArrayPool<ElementFrame>.Shared.Rent(maxDepth));
+        StackBuffer64<ElementFrame> stackStorage = default;
+        Span<ElementFrame> stack = stackStorage.AsSpan();
 
         try
         {
@@ -164,6 +236,17 @@ internal static class XmlTriviaScanner
                         }
 
                         bool openTagPending = (consumedEnd - openStart) == 1 + nameLen;
+                        if (stackDepth >= stack.Length)
+                        {
+                            int nextCap = Math.Min(maxDepth, checked(stack.Length * 2));
+                            ElementFrame[] grown = ArrayPool<ElementFrame>.Shared.Rent(nextCap);
+                            stack[..stackDepth].CopyTo(grown);
+                            if (rentedStack is not null)
+                                ArrayPool<ElementFrame>.Shared.Return(rentedStack, clearArray: true);
+                            rentedStack = grown;
+                            stack = rentedStack;
+                        }
+
                         stack[stackDepth++] = new ElementFrame
                         {
                             ElementIndex = elemIdx,
@@ -360,6 +443,10 @@ internal static class XmlTriviaScanner
                         int start = (int)reader.TokenStartIndex;
                         int end = (int)reader.BytesConsumed;
                         DeclarationRecord decl = ScanDeclaration(utf8, start, end);
+                        if (!xml11 && decl.VersionSpan.Slice(utf8).SequenceEqual("1.1"u8))
+                        {
+                            throw new NotSupportedException("XML 1.1 declaration requires XmlVersion.Xml11.");
+                        }
                         declaration = decl;
                         int nodeIdx = nodes.Count;
                         nodes.Add(new NodeRecord(start, end - start, XmlTriviaNodeKind.Declaration, 0));
@@ -393,7 +480,7 @@ internal static class XmlTriviaScanner
         {
             if (rentedStack is not null)
             {
-                ArrayPool<ElementFrame>.Shared.Return(rentedStack);
+                ArrayPool<ElementFrame>.Shared.Return(rentedStack, clearArray: true);
             }
 
             nodes.Dispose();

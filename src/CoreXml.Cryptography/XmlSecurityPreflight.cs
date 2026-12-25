@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -269,6 +270,8 @@ public static partial class XmlSecurityPreflight
             for (int i = 0; i < extraction.InheritedNamespaces.Length; i++)
             {
                 (byte[] pfx, byte[] uri) = extraction.InheritedNamespaces[i];
+                if (!IsAbsoluteNamespaceUri(uri))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_RELATIVE_NAMESPACE_URI");
                 nsResolver.Declare(pfx, uri);
             }
         }
@@ -305,7 +308,8 @@ public static partial class XmlSecurityPreflight
         XmlPooledBufferWriter? extractLeafWriter = null;
         bool captureCurrentCertBase64 = false;
         XmlPooledBufferWriter? keyNameWriter = null;
-        Span<byte> textScratch = stackalloc byte[512];
+        StackBuffer512<byte> textScratchStorage = default;
+        Span<byte> textScratch = textScratchStorage.AsSpan();
 
         try
         {
@@ -362,6 +366,8 @@ public static partial class XmlSecurityPreflight
                             ChargeWork(1, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
                             if (nsResolver.BindingCount >= nsMaxBindings)
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_NAMESPACES");
+                            if (!IsAbsoluteNamespaceUri(aValSpan))
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_RELATIVE_NAMESPACE_URI");
                             try
                             {
                                 nsResolver.Declare(declaredPrefix, aValSpan);
@@ -1369,6 +1375,10 @@ public static partial class XmlSecurityPreflight
 
                     nsResolver.PopScope();
                 }
+                else if (reader.TokenType == XmlTokenType.XmlDeclaration)
+                {
+                    ValidateXmlDeclarationVersion(ref reader);
+                }
                 else if (reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace
                          or XmlTokenType.Comment or XmlTokenType.ProcessingInstruction)
                 {
@@ -1427,14 +1437,9 @@ public static partial class XmlSecurityPreflight
                             finally
                             {
                                 if (rented is not null)
-                                {
-                                    CryptographicOperations.ZeroMemory(rented.AsSpan(0, len));
-                                    ArrayPool<byte>.Shared.Return(rented);
-                                }
+                                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                                 else
-                                {
                                     CryptographicOperations.ZeroMemory(textScratch[..len]);
-                                }
                             }
                         }
                     }
@@ -1615,9 +1620,10 @@ public static partial class XmlSecurityPreflight
         ReadOnlySpan<byte> span = nulDelimitedUris[..len];
         int idByteLen = !isWholeDocument && targetId is not null ? Encoding.UTF8.GetByteCount(targetId) : 0;
         byte[]? rented = null;
+        StackBuffer256<byte> expectedStorage = default;
         Span<byte> expected = isWholeDocument
             ? default
-            : (1 + idByteLen <= 256 ? stackalloc byte[256] : (rented = ArrayPool<byte>.Shared.Rent(1 + idByteLen)));
+            : (1 + idByteLen <= 256 ? expectedStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(1 + idByteLen)));
         try
         {
             int expectedLen = 0;
@@ -2152,5 +2158,81 @@ public static partial class XmlSecurityPreflight
         internal bool PendingKdfDigestValid;
         internal byte PendingKdfDigestKind;
         internal bool PendingCustomKeyMgmtValid;
+    }
+
+    internal static bool IsAbsoluteNamespaceUri(ReadOnlySpan<byte> uriUtf8)
+    {
+        if (uriUtf8.IsEmpty)
+            return true;
+
+        byte first = uriUtf8[0];
+        if (!((uint)(first - 'A') <= ('Z' - 'A') || (uint)(first - 'a') <= ('z' - 'a')))
+            return false;
+
+        for (int i = 1; i < uriUtf8.Length; i++)
+        {
+            byte b = uriUtf8[i];
+            if (b == (byte)':')
+                return true;
+
+            bool isValidSchemeChar =
+                (uint)(b - 'A') <= ('Z' - 'A') ||
+                (uint)(b - 'a') <= ('z' - 'a') ||
+                (uint)(b - '0') <= ('9' - '0') ||
+                b is (byte)'+' or (byte)'-' or (byte)'.';
+            if (!isValidSchemeChar)
+                return false;
+        }
+
+        return false;
+    }
+
+    internal static void ValidateXmlDeclarationVersion(ref Utf8XmlReader reader)
+    {
+        if (!reader.HasValueSequence)
+        {
+            ValidateXmlDeclarationVersion(reader.ValueSpan);
+            return;
+        }
+
+        long seqLen = reader.ValueSequence.Length;
+        int len = (int)Math.Min(seqLen, 256L);
+        StackBuffer256<byte> stackBufStorage = default;
+        Span<byte> dest = stackBufStorage.AsSpan(len);
+        reader.ValueSequence.Slice(0, len).CopyTo(dest);
+        ValidateXmlDeclarationVersion(dest);
+    }
+
+    internal static void ValidateXmlDeclarationVersion(ReadOnlySpan<byte> declDataUtf8)
+    {
+        ReadOnlySpan<byte> s = declDataUtf8;
+        int i = 0;
+        while (i < s.Length && s[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        s = s[i..];
+
+        if (!s.StartsWith("version"u8))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_UNSUPPORTED_XML_VERSION");
+        s = s[7..];
+
+        i = 0;
+        while (i < s.Length && s[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i >= s.Length || s[i] != (byte)'=')
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_UNSUPPORTED_XML_VERSION");
+        i++;
+        while (i < s.Length && s[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i >= s.Length)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_UNSUPPORTED_XML_VERSION");
+
+        byte quote = s[i];
+        if (quote is not ((byte)'"' or (byte)'\''))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_UNSUPPORTED_XML_VERSION");
+
+        ReadOnlySpan<byte> rest = s[(i + 1)..];
+        int closeIdx = rest.IndexOf(quote);
+        if (closeIdx < 0 || !rest[..closeIdx].SequenceEqual("1.0"u8))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_UNSUPPORTED_XML_VERSION");
     }
 }

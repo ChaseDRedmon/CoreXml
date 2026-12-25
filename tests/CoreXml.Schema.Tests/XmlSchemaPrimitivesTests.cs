@@ -48,10 +48,12 @@ public sealed class XmlSchemaPrimitivesTests
         Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", maxPatternLength: -5));
         Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", matchTimeout: TimeSpan.Zero));
         Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", matchTimeout: TimeSpan.FromMilliseconds(-2)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a+", matchTimeout: Regex.InfiniteMatchTimeout));
+        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a+", matchTimeout: TimeSpan.FromSeconds(11)));
 
-        Regex infinite = XmlSchemaRegex.Compile("a+", matchTimeout: Regex.InfiniteMatchTimeout);
-        Assert.Equal(Regex.InfiniteMatchTimeout, infinite.MatchTimeout);
-        Assert.Equal(RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, infinite.Options);
+        Regex bounded = XmlSchemaRegex.Compile("a+", matchTimeout: TimeSpan.FromSeconds(1));
+        Assert.Equal(TimeSpan.FromSeconds(1), bounded.MatchTimeout);
+        Assert.Equal(RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, bounded.Options);
 
         Regex defaultTimeout = XmlSchemaRegex.Compile("a+");
         Assert.Equal(TimeSpan.FromMilliseconds(250), defaultTimeout.MatchTimeout);

@@ -53,11 +53,15 @@ internal sealed class RawXmlFragmentValidator : IDisposable
     }
 
     internal void Validate(string content, Utf8XmlNamespaceScope scope, int bracketSuffix,
-        int depthLimit, int maxNameLength, int maxAttributes, bool fourthEdition)
+        int depthLimit, int maxNameLength, int maxAttributes, bool fourthEdition, bool xml11 = false)
     {
+        if (xml11 && content.AsSpan().IndexOfAnyInRange('\u007F', '\u009F') >= 0)
+            ThrowHelper.ThrowXmlProcessingException("Raw XML 1.1 fragment cannot contain literal C1 control characters (U+007F-U+009F).");
+
         CheckBindingCount(scope);
+        const string Xml11Declaration = "<?xml version=\"1.1\"?>";
         // Measure before allocating the escaped context. Charge before scanning each URI.
-        long contextLength = "<r>".Length + "</r>".Length + bracketSuffix;
+        long contextLength = (xml11 ? Xml11Declaration.Length : 0) + "<r>".Length + "</r>".Length + bracketSuffix;
         string defaultNamespace = string.Empty;
         foreach (var binding in scope.RawBindings())
         {
@@ -69,14 +73,15 @@ internal sealed class RawXmlFragmentValidator : IDisposable
             // code units and UTF-8 bytes. Never inspect an unbounded URI.
             contextLength += binding.Value.Length;
             if (contextLength > MaxContextLength) ContextLimit();
-            contextLength += XmlEscapeScan.AttributeExpansion(binding.Value);
+            contextLength += xml11 ? MeasureXml11AttributeExpansion(binding.Value) : XmlEscapeScan.AttributeExpansion(binding.Value);
             if (contextLength > MaxContextLength) ContextLimit();
         }
         // Charge the entire synthetic input before allocation, location inspection or parsing.
         int inputLength = checked((int)contextLength + content.Length);
         Charge(inputLength);
-        string input = string.Create(inputLength, (scope, bracketSuffix, content), static (target, state) =>
+        string input = string.Create(inputLength, (scope, bracketSuffix, content, xml11), static (target, state) =>
         {
+            if (state.xml11) Copy(ref target, Xml11Declaration);
             Copy(ref target, "<r");
             foreach (var binding in state.scope.RawBindings())
             {
@@ -87,7 +92,7 @@ internal sealed class RawXmlFragmentValidator : IDisposable
                     Copy(ref target, binding.Key);
                 }
                 Copy(ref target, "=\"");
-                CopyAttribute(ref target, binding.Value);
+                CopyAttribute(ref target, binding.Value, state.xml11);
                 Copy(ref target, "\"");
             }
             Copy(ref target, ">");
@@ -98,13 +103,16 @@ internal sealed class RawXmlFragmentValidator : IDisposable
             "</r>".CopyTo(target);
         });
 
-        var closingOrigin = ClosingOrigin(input.AsSpan(0, inputLength - "</r>".Length));
+        var closingOrigin = ClosingOrigin(input.AsSpan(0, inputLength - "</r>".Length), xml11);
         using var source = new StringReader(input);
         using var reader = new StandardXmlReader(source, allowDtd: false,
             documentLimit: inputLength, entityLimit: inputLength, elementDepthLimit: depthLimit,
-            xml11: false, fourthEdition: fourthEdition);
+            xml11: xml11, fourthEdition: !xml11 && fourthEdition);
+        if (xml11 && (!reader.Read() || reader.NodeType != CoreXmlNodeType.XmlDeclaration))
+            InvalidFragment();
+        var wrapperOrigin = xml11 ? new SourceLocation("", 1, 1 + Xml11Declaration.Length, 0) : new SourceLocation("", 1, 1, 0);
         if (!reader.Read() || !IsWrapper(reader, CoreXmlNodeType.Element, defaultNamespace) ||
-            reader.IsEmptyElement || reader.ValidationLocation != new SourceLocation("", 1, 1, 0))
+            reader.IsEmptyElement || reader.ValidationLocation != wrapperOrigin)
             InvalidFragment();
         bool closed = false;
         while (reader.Read())
@@ -146,8 +154,48 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         target = target[value.Length..];
     }
 
-    private static void CopyAttribute(ref Span<char> target, scoped ReadOnlySpan<char> value)
+    private static long MeasureXml11AttributeExpansion(ReadOnlySpan<char> value)
     {
+        long extra = 0;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (Utf8XmlWriter.CharacterEscape(c, attribute: true) is { } escape)
+                extra += escape.Length - 1;
+            else if (Utf8XmlWriter.NeedsXml11NumericEscape(c))
+                extra += (c < 0x10 ? 5 : c < 0x100 ? 6 : 8) - 1;
+        }
+        return extra;
+    }
+
+    private static void CopyAttribute(ref Span<char> target, scoped ReadOnlySpan<char> value, bool xml11)
+    {
+        if (xml11)
+        {
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (Utf8XmlWriter.CharacterEscape(c, attribute: true) is { } escape)
+                {
+                    Copy(ref target, escape);
+                }
+                else if (Utf8XmlWriter.NeedsXml11NumericEscape(c))
+                {
+                    Copy(ref target, "&#x");
+                    _ = ((int)c).TryFormat(target, out int digits, "X", System.Globalization.CultureInfo.InvariantCulture);
+                    target = target[digits..];
+                    target[0] = ';';
+                    target = target[1..];
+                }
+                else
+                {
+                    target[0] = c;
+                    target = target[1..];
+                }
+            }
+            return;
+        }
+
         while (!value.IsEmpty)
         {
             if (Utf8XmlWriter.CharacterEscape(value[0], attribute: true) is { } escape)
@@ -163,13 +211,40 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         }
     }
 
-    // Match ParserInput's one-based physical UTF-16 coordinates. CRLF counts once.
-    private static SourceLocation ClosingOrigin(ReadOnlySpan<char> input)
+    // Match ParserInput's one-based physical UTF-16 coordinates. CRLF (and CR+NEL in XML 1.1) counts once.
+    private static SourceLocation ClosingOrigin(ReadOnlySpan<char> input, bool xml11)
     {
-        int first = input.IndexOfAny('\r', '\n');
-        if (first < 0) return new SourceLocation("", 1, input.Length + 1, 0);
-        int lines = XmlBufferedScan.CountLineBreaks(input[first..], previousCr: false, out int column);
-        return new SourceLocation("", lines + 1, column, 0);
+        if (!xml11)
+        {
+            int first = input.IndexOfAny('\r', '\n');
+            if (first < 0) return new SourceLocation("", 1, input.Length + 1, 0);
+            int lines = XmlBufferedScan.CountLineBreaks(input[first..], previousCr: false, out int column);
+            return new SourceLocation("", lines + 1, column, 0);
+        }
+
+        int line = 1;
+        int col = 1;
+        for (int i = 0; i < input.Length; i++)
+        {
+            char c = input[i];
+            if (c == '\r')
+            {
+                line++;
+                col = 1;
+                if (i + 1 < input.Length && (input[i + 1] == '\n' || input[i + 1] == '\u0085'))
+                    i++;
+            }
+            else if (c is '\n' or '\u0085' or '\u2028')
+            {
+                line++;
+                col = 1;
+            }
+            else
+            {
+                col++;
+            }
+        }
+        return new SourceLocation("", line, col, 0);
     }
 
     [DoesNotReturn]
@@ -201,11 +276,10 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         int clampedBrackets = Math.Clamp(bracketSuffix, 0, 2);
         Charge((long)clampedBrackets + utf8XmlFragment.Length);
         byte[]? staged = null;
-        int stagedLen = 0;
         ReadOnlySpan<byte> inputSpan;
         if (clampedBrackets > 0)
         {
-            stagedLen = checked(clampedBrackets + utf8XmlFragment.Length);
+            int stagedLen = checked(clampedBrackets + utf8XmlFragment.Length);
             staged = ArrayPool<byte>.Shared.Rent(stagedLen);
             staged.AsSpan(0, clampedBrackets).Fill((byte)']');
             utf8XmlFragment.CopyTo(staged.AsSpan(clampedBrackets));
@@ -375,10 +449,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                 resolver?.Dispose();
             }
             if (staged is not null)
-            {
-                Array.Clear(staged, 0, stagedLen);
-                ArrayPool<byte>.Shared.Return(staged);
-            }
+                ArrayPool<byte>.Shared.Return(staged, clearArray: true);
         }
     }
 

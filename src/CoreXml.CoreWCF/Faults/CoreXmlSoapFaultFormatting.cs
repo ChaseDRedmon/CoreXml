@@ -56,6 +56,10 @@ namespace CoreXml.CoreWCF
             XmlSerializerOptions? serializerOptions = null)
         {
             ArgumentNullException.ThrowIfNull(detailType);
+            if (serializerOptions is not null && (serializerOptions.AllowDtd || serializerOptions.ExternalDtdResolver is not null))
+            {
+                throw new NotSupportedException("DTD processing and external DTD resolvers are prohibited for SOAP fault serialization.");
+            }
             _detailType = detailType;
             _serializerContext = serializerContext;
             _useDataContract = useDataContract;

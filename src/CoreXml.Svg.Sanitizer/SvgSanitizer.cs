@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.Text;
 using System.Text.Unicode;
+using CoreXml.Internal;
 
 namespace CoreXml.Svg.Sanitizer;
 
@@ -87,7 +88,7 @@ public sealed class SvgSanitizer
     public byte[] Sanitize(ReadOnlySpan<byte> utf8Svg, out SvgSanitizationReport report)
     {
         int initialCapacity = Math.Min(Math.Max(utf8Svg.Length, 256), 1024 * 1024);
-        using var output = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: GetMaxOutputBytes());
+        using var output = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: GetMaxOutputBytes());
         SanitizeCore(utf8Svg, output, out report);
         return output.WrittenSpan.ToArray();
     }
@@ -106,7 +107,7 @@ public sealed class SvgSanitizer
         // Buffer internally so destination never receives partial output if DTD, quota,
         // malformed XML, non-SVG root, duplicate id, or <use> DAG validation fails later in the stream.
         int initialCapacity = Math.Min(Math.Max(utf8Svg.Length, 256), 1024 * 1024);
-        using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: GetMaxOutputBytes());
+        using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: GetMaxOutputBytes());
         SanitizeCore(utf8Svg, staging, out report);
 
         ReadOnlySpan<byte> written = staging.WrittenSpan;
@@ -146,9 +147,17 @@ public sealed class SvgSanitizer
                 "Input SVG exceeds configured MaxInputBytes.");
         }
 
+        if (svg.Length > 0 && svg[0] == '\uFEFF')
+        {
+            throw new SvgSanitizationException(
+                SvgSanitizationFailureKind.MalformedXml,
+                "Leading U+FEFF (BOM) is not permitted in a string SVG input.");
+        }
+
         byte[]? rented = null;
+        StackBuffer1024<byte> inputBufStorage = default;
         Span<byte> inputBuf = maxBytes <= 1024
-            ? stackalloc byte[maxBytes]
+            ? inputBufStorage.AsSpan(maxBytes)
             : (rented = ArrayPool<byte>.Shared.Rent(maxBytes)).AsSpan(0, maxBytes);
 
         try
@@ -174,14 +183,14 @@ public sealed class SvgSanitizer
             }
 
             int initialCapacity = Math.Min(Math.Max(byteCount, 256), 1024 * 1024);
-            using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: false, maxBytes: GetMaxOutputBytes());
+            using var staging = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: GetMaxOutputBytes());
             SanitizeCore(inputBuf[..byteCount], staging, out report);
             return s_strictUtf8.GetString(staging.WrittenSpan);
         }
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -253,9 +262,12 @@ public sealed class SvgSanitizer
         List<(string Name, string Value)>? pendingStyleAttrs = null;
         StringBuilder? styleCssBuffer = null;
 
-        Span<char> elemNameBuf = stackalloc char[64];
-        Span<char> attrNameBuf = stackalloc char[64];
-        Span<char> attrValBuf = stackalloc char[256];
+        StackBuffer64<char> elemNameBufStorage = default;
+        Span<char> elemNameBuf = elemNameBufStorage.AsSpan();
+        StackBuffer64<char> attrNameBufStorage = default;
+        Span<char> attrNameBuf = attrNameBufStorage.AsSpan();
+        StackBuffer256<char> attrValBufStorage = default;
+        Span<char> attrValBuf = attrValBufStorage.AsSpan();
 
         try
         {
@@ -274,6 +286,12 @@ public sealed class SvgSanitizer
                 switch (reader.TokenType)
                 {
                     case XmlTokenType.XmlDeclaration:
+                        if (IsXml11DeclarationData(reader.ValueSpan))
+                        {
+                            throw new SvgSanitizationException(
+                                SvgSanitizationFailureKind.MalformedXml,
+                                "XML 1.1 declarations are not supported; input must be XML 1.0.");
+                        }
                         findings.Record(SvgSanitizationFindingKind.XmlDeclarationStripped, "xml", "Normalized to UTF-8 without XML declaration.");
                         break;
 
@@ -402,7 +420,7 @@ public sealed class SvgSanitizer
                                 {
                                     ReadOnlySpan<byte> styleTypeUtf8 = startTag.GetAttributeValueUtf8(i);
                                     ReadOnlySpan<char> styleTypeChars = DecodeValueChars(styleTypeUtf8, attrValBuf, out _).Trim();
-                                    if (!styleTypeChars.IsEmpty && !styleTypeChars.Equals("text/css".AsSpan(), StringComparison.OrdinalIgnoreCase))
+                                    if (!styleTypeChars.IsEmpty && !Ascii.EqualsIgnoreCase(styleTypeChars, "text/css"))
                                     {
                                         styleTypeAllowed = false;
                                         break;
@@ -984,6 +1002,26 @@ public sealed class SvgSanitizer
 
     private static string GetXmlQualifiedNameString(ReadOnlySpan<byte> localUtf8) =>
         localUtf8.SequenceEqual("lang"u8) ? "xml:lang" : "xml:space";
+
+    private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
+    {
+        if (!data.StartsWith("version"u8))
+            return false;
+        int i = 7;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i >= data.Length || data[i] != (byte)'=')
+            return false;
+        i++;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i + 4 >= data.Length)
+            return false;
+        byte q = data[i];
+        if (q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return data[i + 1] == (byte)'1' && data[i + 2] == (byte)'.' && data[i + 3] == (byte)'1' && data[i + 4] == q;
+    }
 
     private static void ValidateEncodingAndBom(ReadOnlySpan<byte> utf8Svg)
     {

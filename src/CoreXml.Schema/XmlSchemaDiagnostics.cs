@@ -249,7 +249,28 @@ public sealed class DictionaryXmlSchemaResolver : IXmlSchemaResolver
     public DictionaryXmlSchemaResolver Add(string? schemaLocation, string xsdXml, string? targetNamespace = null)
     {
         ArgumentNullException.ThrowIfNull(xsdXml);
-        return Add(schemaLocation, Encoding.UTF8.GetBytes(xsdXml), targetNamespace);
+        if (xsdXml.Length > 0 && xsdXml[0] == '\uFEFF')
+        {
+            throw new XmlSchemaException(
+                "Malformed XSD schema XML: Leading U+FEFF (BOM) is not permitted in a string XML input.",
+                XmlSchemaErrorCode.XmlSyntaxError,
+                schemaLocation);
+        }
+        byte[] utf8;
+        try
+        {
+            utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xsdXml);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XmlSchemaException(
+                $"Malformed XSD schema XML: {ex.Message}",
+                XmlSchemaErrorCode.XmlSyntaxError,
+                schemaLocation,
+                innerException: ex);
+        }
+
+        return Add(schemaLocation, utf8, targetNamespace);
     }
 
     /// <inheritdoc/>
@@ -300,12 +321,13 @@ public sealed class XmlSchemaCompilationOptions
     {
         if (MaxSchemaDocuments < 1) throw new InvalidOperationException("MaxSchemaDocuments must be at least 1.");
         if (MaxSchemaBytes < 1) throw new InvalidOperationException("MaxSchemaBytes must be at least 1.");
-        if (MaxIncludeDepth < 0) throw new InvalidOperationException("MaxIncludeDepth cannot be negative.");
+        if (MaxIncludeDepth is < 0 or > 1024) throw new InvalidOperationException("MaxIncludeDepth must be between 0 and 1024.");
         if (MaxComponents < 1) throw new InvalidOperationException("MaxComponents must be at least 1.");
-        if (MaxCompilationDepth < 1) throw new InvalidOperationException("MaxCompilationDepth must be at least 1.");
+        if (MaxCompilationDepth is < 1 or > 1024) throw new InvalidOperationException("MaxCompilationDepth must be between 1 and 1024.");
         if (MaxParticles < 1) throw new InvalidOperationException("MaxParticles must be at least 1.");
         if (MaxPatternLength < 1) throw new InvalidOperationException("MaxPatternLength must be at least 1.");
-        if (RegexMatchTimeout <= TimeSpan.Zero) throw new InvalidOperationException("RegexMatchTimeout must be positive.");
+        if (RegexMatchTimeout <= TimeSpan.Zero || RegexMatchTimeout > XmlSchemaRegex.MaxMatchTimeout)
+            throw new InvalidOperationException("RegexMatchTimeout must be greater than TimeSpan.Zero and less than or equal to 10 seconds.");
 
         return new XmlSchemaCompilationOptions
         {
@@ -359,7 +381,7 @@ public sealed class XmlSchemaValidationOptions
     internal XmlSchemaValidationOptions ValidateAndClone()
     {
         if (MaxDiagnostics < 1) throw new InvalidOperationException("MaxDiagnostics must be at least 1.");
-        if (MaxDepth < 1) throw new InvalidOperationException("MaxDepth must be at least 1.");
+        if (MaxDepth is < 1 or > 1024) throw new InvalidOperationException("MaxDepth must be between 1 and 1024.");
         if (MaxDocumentBytes < 1) throw new InvalidOperationException("MaxDocumentBytes must be at least 1.");
         if (MaxIdentityKeyCount < 1) throw new InvalidOperationException("MaxIdentityKeyCount must be at least 1.");
         if (MaxElementTextChars < 1) throw new InvalidOperationException("MaxElementTextChars must be at least 1.");

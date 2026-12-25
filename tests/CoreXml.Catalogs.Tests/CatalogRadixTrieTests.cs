@@ -492,8 +492,18 @@ public sealed class CatalogRadixTrieTests
         using (var ns = new NonSeekableStream(payload))
             Assert.Equal(1, XmlCatalog.Parse(ns, exactOpts).EntryCount);
 
-        // Limit - 1 fails with LimitExceeded and preserves exact error messages.
-        var tightOpts = new XmlCatalogOptions { MaxCatalogBytes = payload.Length - 1 };
+        // Limit - 1 fails with LimitExceeded: default options are privacy-safe, and explicit opt-out preserves exact error messages.
+        var defaultTightOpts = new XmlCatalogOptions { MaxCatalogBytes = payload.Length - 1 };
+        Assert.True(defaultTightOpts.PrivacySafeDiagnostics);
+        using (var ms = new MemoryStream(payload))
+        {
+            var ex = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(ms, defaultTightOpts, "/secret/cat.xml"));
+            Assert.Equal(XmlCatalogFailureKind.LimitExceeded, ex.FailureKind);
+            Assert.Equal($"Catalog stream exceeds MaxCatalogBytes ({payload.Length - 1}).", ex.Message);
+            Assert.Null(ex.CatalogUri);
+        }
+
+        var tightOpts = new XmlCatalogOptions { MaxCatalogBytes = payload.Length - 1, PrivacySafeDiagnostics = false };
         using (var ms = new MemoryStream(payload))
         {
             var ex = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(ms, tightOpts, "cat.xml"));
@@ -516,7 +526,7 @@ public sealed class CatalogRadixTrieTests
             Assert.Equal($"Catalog stream exceeds MaxCatalogBytes ({payload.Length - 1}).", ex.Message);
         }
 
-        // Resource path message wording preserved via internal helper.
+        // Resource path message wording preserved via internal helper when PrivacySafeDiagnostics is explicitly disabled.
         using (var ns = new NonSeekableStream(payload))
         {
             var ex = Assert.Throws<XmlCatalogException>(() =>

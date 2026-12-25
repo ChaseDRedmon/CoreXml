@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using CoreXml.Internal;
 using static CoreXml.Json.FhirTokens;
 
 namespace CoreXml.Json;
@@ -48,8 +49,8 @@ internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOpt
     private void Members(FhirKind kind, ReadOnlySpan<byte> bytes, bool resource = false)
     {
         FhirField[] fields = FhirSchema.Members(kind);
-        Span<Slot> slots = stackalloc Slot[fields.Length];
-        slots.Clear();
+        StackBuffer32<Slot> slotStorage = default;
+        Span<Slot> slots = slotStorage.AsSpan(fields.Length);
         ulong seen = 0;
         bool typeSeen = false;
         ReadOnlySpan<byte> members = Payload(bytes, JsonTokenType.StartObject);

@@ -307,7 +307,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         int maxBytes = (int)Math.Min(options.MaxCatalogBytes, Array.MaxLength);
         using var bufferWriter = new XmlPooledBufferWriter(
             initialCapacity: Math.Min(4096, Math.Max(maxBytes, 1)),
-            zeroBuffersOnDispose: false,
+            zeroBuffersOnDispose: true,
             maxBytes: maxBytes);
 
         try

@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace CoreXml.Manufacturing;
@@ -608,17 +607,13 @@ public static class Ipc2581Reader
                 _revCDfxCount++;
 
             string sev = string.IsNullOrEmpty(_dfxSeverity) ? "UNKNOWN" : _dfxSeverity;
-            if (_severityCounts.Count < MaxDistinctSeverities)
+            if (_severityCounts.Count < MaxDistinctSeverities || _severityCounts.ContainsKey(sev))
             {
                 CollectionsMarshal.GetValueRefOrAddDefault(_severityCounts, sev, out _)++;
             }
             else
             {
-                ref long existing = ref CollectionsMarshal.GetValueRefOrNullRef(_severityCounts, sev);
-                if (!Unsafe.IsNullRef(ref existing))
-                    existing++;
-                else
-                    CollectionsMarshal.GetValueRefOrAddDefault(_severityCounts, "OTHER", out _)++;
+                CollectionsMarshal.GetValueRefOrAddDefault(_severityCounts, "OTHER", out _)++;
             }
             opts.OnDfxMeasurement?.Invoke(new Ipc2581DfxMeasurement(_dfxId, _dfxSeverity, _dfxCategory, _dfxMode, _dfxRevC));
         }

@@ -14,6 +14,18 @@ internal static class LocalizationXmlHelper
     internal static bool IsXmlSpacePreserve(XmlTriviaElement element) =>
         string.Equals(element.GetAttribute("xml:space")?.DecodedValue, "preserve", StringComparison.Ordinal);
 
+    internal static byte[] EncodeStrictUtf8(string text)
+    {
+        try
+        {
+            return XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(text);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new XmlProcessingException("Invalid UTF-16 surrogate in XML fragment.", ex);
+        }
+    }
+
     internal static void WriteWhitespace(Utf8XmlWriter writer, string whitespace, bool topLevel)
     {
         if (whitespace.Length == 0)
@@ -31,7 +43,7 @@ internal static class LocalizationXmlHelper
         }
         else
         {
-            writer.WriteRawUtf8(Encoding.UTF8.GetBytes(whitespace));
+            writer.WriteRawUtf8(EncodeStrictUtf8(whitespace));
         }
     }
 

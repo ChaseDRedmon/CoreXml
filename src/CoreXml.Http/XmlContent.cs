@@ -132,7 +132,7 @@ public sealed class XmlContent : HttpContent
         using var sink = XmlEncoding.CreateTranscodingWriteStream(
             stream,
             targetEncoding!,
-            emitPreamble: kind == XmlTransportCharsetKind.Utf16Ambiguous,
+            emitPreamble: ShouldEmitPreamble(targetEncoding!, kind),
             synchronous: true,
             cancellationToken);
         if (_context is not null)
@@ -185,7 +185,7 @@ public sealed class XmlContent : HttpContent
         using var sink = XmlEncoding.CreateTranscodingWriteStream(
             stream,
             targetEncoding!,
-            emitPreamble: kind == XmlTransportCharsetKind.Utf16Ambiguous,
+            emitPreamble: ShouldEmitPreamble(targetEncoding!, kind),
             synchronous: false,
             cancellationToken);
         if (_context is not null)
@@ -218,6 +218,10 @@ public sealed class XmlContent : HttpContent
     private const int MaxEncodedBytes = 16 * 1024;
     private const int MaxInputChars = MaxEncodedBytes / sizeof(char);
 
+    private static bool ShouldEmitPreamble(Encoding encoding, XmlTransportCharsetKind kind) =>
+        kind == XmlTransportCharsetKind.Utf16Ambiguous ||
+        (encoding.CodePage == 12000 && encoding.Preamble.Length == 4);
+
     private static void WriteEncoded(
         Stream stream,
         Encoding encoding,
@@ -226,7 +230,7 @@ public sealed class XmlContent : HttpContent
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (kind == XmlTransportCharsetKind.Utf16Ambiguous)
+        if (ShouldEmitPreamble(encoding, kind))
         {
             stream.Write(encoding.Preamble);
             cancellationToken.ThrowIfCancellationRequested();
@@ -263,7 +267,7 @@ public sealed class XmlContent : HttpContent
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (kind == XmlTransportCharsetKind.Utf16Ambiguous)
+        if (ShouldEmitPreamble(encoding, kind))
         {
             await WritePreambleAsync(stream, encoding, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -335,7 +339,7 @@ public sealed class XmlContent : HttpContent
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 

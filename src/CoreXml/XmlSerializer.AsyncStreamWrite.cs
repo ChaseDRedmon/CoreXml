@@ -3,6 +3,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO.Pipelines;
+using CoreXml.Internal;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
@@ -174,9 +175,12 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
+        bool allowReflectionFastWrite = options.ReferenceHandler is null || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
+        bool allowContextFastWrite = allowReflectionFastWrite && !options.HasNamespacePrefixes;
+        if (!options.IsXml11 && !prepared.Participating && value is not null && allowReflectionFastWrite)
         {
-            if (rootInfo is null &&
+            if (allowContextFastWrite &&
+                rootInfo is null &&
                 options.TypeInfoResolver is XmlSerializerContext streamingContext &&
                 ReferenceEquals(options, streamingContext.Options) &&
                 streamingContext.TrySerializeAsync(type, value, utf8Xml, cancellationToken, out Task? contextStreamingTask))
@@ -191,7 +195,8 @@ public static partial class XmlSerializer
                     {
                         if (Internal.ReflectionFastWrite.IsPlanWithinBudget(fastPlan, value, options.DefaultBufferSize))
                         {
-                            if (rootInfo is null &&
+                            if (allowContextFastWrite &&
+                                rootInfo is null &&
                                 options.TypeInfoResolver is XmlSerializerContext context &&
                                 ReferenceEquals(options, context.Options) &&
                                 context.TrySerialize(type, value, utf8Xml))
@@ -215,8 +220,9 @@ public static partial class XmlSerializer
                         fastPlan!, value, options, new PipeWriterSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
                 }
             }
-            if (Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
-                value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
+            if (options.ReferenceHandler is null && !options.HasNamespacePrefixes &&
+                Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
+                    value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
             {
                 return Internal.ReflectionFastWrite.WriteStreamingCollectionAsync(
                     colPlan, value, options, new PipeWriterSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
@@ -252,13 +258,16 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!options.IsXml11 && !prepared.Participating && value is not null && !options.HasNamespacePrefixes && options.ReferenceHandler is null)
+        bool allowReflectionFastWrite = options.ReferenceHandler is null || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
+        bool allowContextFastWrite = allowReflectionFastWrite && !options.HasNamespacePrefixes;
+        if (!options.IsXml11 && !prepared.Participating && value is not null && allowReflectionFastWrite)
         {
             if (Internal.Platform.StreamCompat.IsDirectMemoryWriteStream(utf8Xml))
             {
                 try
                 {
-                    if (rootInfo is null &&
+                    if (allowContextFastWrite &&
+                        rootInfo is null &&
                         options.TypeInfoResolver is XmlSerializerContext context &&
                         ReferenceEquals(options, context.Options) &&
                         context.TrySerialize(type, value, utf8Xml))
@@ -288,7 +297,8 @@ public static partial class XmlSerializer
                             bool wroteFast = false;
                             try
                             {
-                                if (rootInfo is null &&
+                                if (allowContextFastWrite &&
+                                    rootInfo is null &&
                                     options.TypeInfoResolver is XmlSerializerContext context &&
                                     ReferenceEquals(options, context.Options) &&
                                     context.TrySerialize(type, value, sink))
@@ -315,7 +325,8 @@ public static partial class XmlSerializer
                         return Task.FromException(ex);
                     }
                 }
-                if (rootInfo is null &&
+                if (allowContextFastWrite &&
+                    rootInfo is null &&
                     options.TypeInfoResolver is XmlSerializerContext streamingContext &&
                     ReferenceEquals(options, streamingContext.Options))
                 {
@@ -329,15 +340,17 @@ public static partial class XmlSerializer
                 }
                 return WriteRootStreamingAsync(new PooledStreamSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
             }
-            if (rootInfo is null &&
+            if (allowContextFastWrite &&
+                rootInfo is null &&
                 options.TypeInfoResolver is XmlSerializerContext collectionContext &&
                 ReferenceEquals(options, collectionContext.Options))
             {
                 if (TryStartContextPipeStreamAsync(collectionContext, type, value, utf8Xml, cancellationToken, out Task? contextTask))
                     return contextTask!;
             }
-            if (Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
-                value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
+            if (options.ReferenceHandler is null && !options.HasNamespacePrefixes &&
+                Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
+                    value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
             {
                 return Internal.ReflectionFastWrite.WriteStreamingCollectionAsync(
                     colPlan, value, options, new PooledStreamSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
@@ -441,7 +454,7 @@ public static partial class XmlSerializer
             refResolver = CreateReferenceResolver(options);
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
         bool hasConverters = options.Converters.Count != 0;
-        var resolvedConverter = memberConverter ?? options.FindConverter(type, rootInfo);
+        var resolvedConverter = value is null ? null : (memberConverter ?? options.FindConverter(type, rootInfo));
         bool isScalar = Scalar.IsSupported(actualType);
         if (value is not null && !participatingRoot && options.UsesNestedDiscriminator && discriminator is null &&
             actualType.IsInstanceOfType(value) &&
@@ -490,7 +503,7 @@ public static partial class XmlSerializer
                 && value is not null
                 && active is not null
                 && active.Contains(value)
-                && resolvedConverter is null
+                && (resolvedConverter is null || resolvedConverter is IDataContractReferenceAwareConverter)
                 && !isScalar);
         XmlSerializerNamespaces? optionsNs = depth == 0 ? options.FrozenNamespaces : null;
         List<KeyValuePair<string, string>>? instanceNs = refAlreadyExists ? null : ResolveInstanceNamespaces(value, actualType, options, active, rootInfo, resolvedConverter, isScalar);
@@ -536,6 +549,22 @@ public static partial class XmlSerializer
         }
         else if (resolvedConverter is not null)
         {
+            bool addedConverterToActive = false;
+            if (resolvedConverter is IDataContractReferenceAwareConverter)
+            {
+                bool convCycle = active is not null && active.Contains(value);
+                if (convCycle)
+                {
+                    if (!options.EffectiveIgnoreReferenceCycles)
+                        ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
+                    writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+                    writer.WriteEndElement();
+                    if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                addedConverterToActive = active.Add(value);
+            }
             var prevCtx = s_converterWriteContext;
             s_converterWriteContext = new ConverterWriteContext(active, depth, refResolver);
             try
@@ -545,6 +574,7 @@ public static partial class XmlSerializer
             finally
             {
                 s_converterWriteContext = prevCtx;
+                if (addedConverterToActive) active!.Remove(value);
             }
         }
         else if (isScalar)
@@ -1229,7 +1259,8 @@ public static partial class XmlSerializer
             ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         if (layoutContent) WriteLayout(writer, depth + 2, options);
         writer.WriteStartElement("Value", "");
-        Span<byte> intBuf = stackalloc byte[16];
+        StackBuffer16<byte> intStorage = default;
+        Span<byte> intBuf = intStorage.AsSpan();
         System.Buffers.Text.Utf8Formatter.TryFormat(entryValue, intBuf, out int written);
         writer.WriteValidatedAscii(intBuf[..written]);
         writer.WriteEndElement();
@@ -1306,7 +1337,8 @@ public static partial class XmlSerializer
             return default;
         }
         {
-            Span<byte> buf = stackalloc byte[64];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             if (Scalar.TryFormatAsciiUtf8(value, actualType, buf, out int written))
             {
                 if (written > 0) writer.WriteValidatedAscii(buf[..written]);
@@ -1525,7 +1557,7 @@ public static partial class XmlSerializer
             byte[] next = ArrayPool<byte>.Shared.Rent(target);
             buf.AsSpan(0, _written).CopyTo(next);
             _buffer = next;
-            ArrayPool<byte>.Shared.Return(buf);
+            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
         }
 
         public override ValueTask FlushThresholdAsync(CancellationToken cancellationToken)
@@ -1584,7 +1616,7 @@ public static partial class XmlSerializer
             _buffer = null;
             _written = 0;
             if (buf is not null)
-                ArrayPool<byte>.Shared.Return(buf);
+                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
             base.Dispose();
         }
     }

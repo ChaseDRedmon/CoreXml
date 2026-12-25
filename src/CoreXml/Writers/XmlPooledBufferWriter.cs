@@ -9,26 +9,32 @@ namespace CoreXml;
 
 /// <summary>
 /// A reusable pooled <see cref="IBufferWriter{T}"/> backed by <see cref="ArrayPool{T}.Shared"/> with
-/// optional zeroing of all written and recorded scratch extents on buffer growth, <see cref="Reset"/>,
-/// and <see cref="Dispose"/> (delegating to <see cref="CryptographicOperations.ZeroMemory"/>).
+/// optional zeroing of written and recorded scratch extents on <see cref="Reset"/> (via
+/// <see cref="CryptographicOperations.ZeroMemory"/>) and full rented-buffer clearing via
+/// <see cref="ArrayPool{T}.Shared"/> on buffer growth and <see cref="Dispose"/>.
 /// </summary>
 public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 {
+    private readonly Lock _sync = new();
     private readonly bool _zeroBuffersOnDispose;
     private readonly int _maxBytes;
     private byte[]? _buffer;
     private int _written;
     private int _highWaterMark;
+    private int _version;
+    private int _activeReaders;
+    private bool _disposed;
+    private List<byte[]>? _deferredReturns;
 
     /// <summary>
     /// Initializes a new <see cref="XmlPooledBufferWriter"/> with at least <paramref name="initialCapacity"/> bytes rented from <see cref="ArrayPool{T}.Shared"/>.
     /// </summary>
     /// <param name="initialCapacity">Requested minimum initial buffer capacity in bytes (floored at 256).</param>
     /// <param name="zeroBuffersOnDispose">
-    /// When <see langword="true"/>, zeroes all written and scratch-recorded bytes with a non-elidable clear
-    /// before returning buffers to <see cref="ArrayPool{T}.Shared"/> on growth, <see cref="Reset"/>, and <see cref="Dispose"/>.
+    /// When <see langword="true"/>, zeroes written and scratch-recorded bytes via <see cref="CryptographicOperations.ZeroMemory"/>
+    /// on <see cref="Reset"/> and clears full rented buffers via <see cref="ArrayPool{T}.Shared"/> on growth and <see cref="Dispose"/>. Defaults to <see langword="true"/>.
     /// </param>
-    public XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = false)
+    public XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = true)
         : this(initialCapacity, zeroBuffersOnDispose, int.MaxValue)
     {
     }
@@ -39,8 +45,8 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     /// </summary>
     /// <param name="initialCapacity">Requested minimum initial buffer capacity in bytes (clamped to <paramref name="maxBytes"/>).</param>
     /// <param name="zeroBuffersOnDispose">
-    /// When <see langword="true"/>, zeroes all written and scratch-recorded bytes with a non-elidable clear
-    /// before returning buffers to <see cref="ArrayPool{T}.Shared"/> on growth, <see cref="Reset"/>, and <see cref="Dispose"/>.
+    /// When <see langword="true"/>, zeroes written and scratch-recorded bytes via <see cref="CryptographicOperations.ZeroMemory"/>
+    /// on <see cref="Reset"/> and clears full rented buffers via <see cref="ArrayPool{T}.Shared"/> on growth and <see cref="Dispose"/>.
     /// </param>
     /// <param name="maxBytes">Hard maximum byte capacity permitted for this writer.</param>
     public XmlPooledBufferWriter(int initialCapacity, bool zeroBuffersOnDispose, int maxBytes)
@@ -53,7 +59,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         _buffer = ArrayPool<byte>.Shared.Rent(rentSize);
     }
 
-    /// <summary>Gets whether written and scratch extents are cryptographically zeroed on growth, reset, and disposal.</summary>
+    /// <summary>Gets whether written and scratch extents are zeroed on <see cref="Reset"/> and rented buffers are cleared on growth and <see cref="Dispose"/>.</summary>
     public bool ZeroBuffersOnDispose => _zeroBuffersOnDispose;
 
     /// <summary>Gets the configured maximum byte capacity (defaults to <see cref="int.MaxValue"/>).</summary>
@@ -64,7 +70,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_buffer is null, this);
+            ObjectDisposedException.ThrowIf(_disposed || _buffer is null, this);
             return _written;
         }
     }
@@ -75,19 +81,198 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         get
         {
             byte[]? buf = _buffer;
-            ObjectDisposedException.ThrowIf(buf is null, this);
+            ObjectDisposedException.ThrowIf(_disposed || buf is null, this);
             return buf.AsSpan(0, _written);
         }
     }
 
-    /// <summary>Gets a read-only memory slice over the bytes written so far.</summary>
+    /// <summary>
+    /// Gets an owned read-only memory snapshot of the bytes written so far, isolated from subsequent
+    /// <see cref="Reset"/>, buffer growth, and <see cref="Dispose"/> operations.
+    /// </summary>
     public ReadOnlyMemory<byte> WrittenMemory
     {
         get
         {
+            lock (_sync)
+            {
+                byte[]? buf = _buffer;
+                ObjectDisposedException.ThrowIf(_disposed || buf is null, this);
+                return _written == 0 ? ReadOnlyMemory<byte>.Empty : buf.AsSpan(0, _written).ToArray();
+            }
+        }
+    }
+
+    internal int Version => Volatile.Read(ref _version);
+
+    internal byte[] GetBackingArrayForTests()
+    {
+        lock (_sync)
+        {
             byte[]? buf = _buffer;
-            ObjectDisposedException.ThrowIf(buf is null, this);
-            return buf.AsMemory(0, _written);
+            ObjectDisposedException.ThrowIf(_disposed || buf is null, this);
+            return buf;
+        }
+    }
+
+    internal bool IsReadStreamValid(int expectedVersion) =>
+        !Volatile.Read(ref _disposed) && Volatile.Read(ref _buffer) is not null && Volatile.Read(ref _version) == expectedVersion;
+
+    internal void ValidateReadStreamVersion(int expectedVersion)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) || Volatile.Read(ref _buffer) is null, this);
+        if (Volatile.Read(ref _version) != expectedVersion)
+            ThrowHelper.ThrowInvalidOperationException("The underlying XmlPooledBufferWriter was reset after this read stream was created.");
+    }
+
+    internal int ReadIntoSpan(int position, int expectedVersion, Span<byte> destination)
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _buffer is null, this);
+            if (_version != expectedVersion)
+                ThrowHelper.ThrowInvalidOperationException("The underlying XmlPooledBufferWriter was reset after this read stream was created.");
+            int available = _written - position;
+            if (available <= 0 || destination.IsEmpty)
+                return 0;
+            int toCopy = Math.Min(available, destination.Length);
+            _buffer.AsSpan(position, toCopy).CopyTo(destination);
+            return toCopy;
+        }
+    }
+
+    internal int ReadByteAt(int position, int expectedVersion)
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _buffer is null, this);
+            if (_version != expectedVersion)
+                ThrowHelper.ThrowInvalidOperationException("The underlying XmlPooledBufferWriter was reset after this read stream was created.");
+            if (position >= _written)
+                return -1;
+            return _buffer[position];
+        }
+    }
+
+    internal int CopyToStream(Stream destination, int position, int expectedVersion)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        byte[] buf;
+        int available;
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _buffer is null, this);
+            if (_version != expectedVersion)
+                ThrowHelper.ThrowInvalidOperationException("The underlying XmlPooledBufferWriter was reset after this read stream was created.");
+            available = _written - position;
+            if (available <= 0)
+                return 0;
+            buf = _buffer;
+            _activeReaders++;
+        }
+
+        try
+        {
+            destination.Write(buf.AsSpan(position, available));
+            return available;
+        }
+        finally
+        {
+            ReleaseActiveReader();
+        }
+    }
+
+    internal ValueTask WriteToAsync(Stream destination, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (cancellationToken.IsCancellationRequested)
+            return ValueTask.FromCanceled(cancellationToken);
+
+        byte[] buf;
+        int len;
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _buffer is null, this);
+            len = _written;
+            if (len == 0)
+                return ValueTask.CompletedTask;
+            buf = _buffer;
+            _activeReaders++;
+        }
+
+        return WriteLeasedValueTaskAsync(destination, buf, 0, len, cancellationToken);
+    }
+
+    private async ValueTask WriteLeasedValueTaskAsync(Stream destination, byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await destination.WriteAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseActiveReader();
+        }
+    }
+
+    internal Task WriteToAsync(Stream destination, int offset, int count, int expectedVersion, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromCanceled(cancellationToken);
+
+        byte[] buf;
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed || _buffer is null, this);
+            if (_version != expectedVersion)
+                ThrowHelper.ThrowInvalidOperationException("The underlying XmlPooledBufferWriter was reset after this read stream was created.");
+            if ((uint)offset > (uint)_written || (uint)count > (uint)(_written - offset))
+                ThrowHelper.ThrowArgumentOutOfRangeException(nameof(count));
+            if (count == 0)
+                return Task.CompletedTask;
+            buf = _buffer;
+            _activeReaders++;
+        }
+
+        return WriteLeasedAsync(destination, buf, offset, count, cancellationToken);
+    }
+
+    private async Task WriteLeasedAsync(Stream destination, byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await destination.WriteAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ReleaseActiveReader();
+        }
+    }
+
+    private void ReleaseActiveReader()
+    {
+        List<byte[]>? toReturn = null;
+        lock (_sync)
+        {
+            _activeReaders--;
+            if (_activeReaders == 0 && _deferredReturns is not null)
+            {
+                toReturn = _deferredReturns;
+                _deferredReturns = null;
+            }
+        }
+        ReturnDeferred(null, toReturn);
+    }
+
+    private void ReturnDeferred(byte[]? single, List<byte[]>? many)
+    {
+        if (single is not null)
+            ArrayPool<byte>.Shared.Return(single, clearArray: _zeroBuffersOnDispose);
+        if (many is not null)
+        {
+            for (int i = 0; i < many.Count; i++)
+                ArrayPool<byte>.Shared.Return(many[i], clearArray: _zeroBuffersOnDispose);
         }
     }
 
@@ -124,16 +309,22 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     /// </summary>
     public void Reset()
     {
-        byte[]? buf = _buffer;
-        ObjectDisposedException.ThrowIf(buf is null, this);
-        if (_zeroBuffersOnDispose)
+        lock (_sync)
         {
-            int clearLen = Math.Min(_highWaterMark, buf.Length);
-            if (clearLen > 0)
-                ZeroMemory(buf.AsSpan(0, clearLen));
+            byte[]? buf = _buffer;
+            ObjectDisposedException.ThrowIf(_disposed || buf is null, this);
+            if (_activeReaders > 0)
+                ThrowHelper.ThrowInvalidOperationException("Cannot reset XmlPooledBufferWriter while an active read operation is in progress.");
+            if (_zeroBuffersOnDispose)
+            {
+                int clearLen = Math.Min(_highWaterMark, buf.Length);
+                if (clearLen > 0)
+                    ZeroMemory(buf.AsSpan(0, clearLen));
+            }
+            _written = 0;
+            _highWaterMark = 0;
+            _version++;
         }
-        _written = 0;
-        _highWaterMark = 0;
     }
 
     /// <inheritdoc />
@@ -243,9 +434,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
         finally
         {
-            if (_zeroBuffersOnDispose)
-                ZeroMemory(probe.AsSpan(0, 1));
-            ArrayPool<byte>.Shared.Return(probe);
+            ArrayPool<byte>.Shared.Return(probe, clearArray: _zeroBuffersOnDispose);
         }
     }
 
@@ -439,17 +628,24 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
     private sealed class PooledBufferReadStream(XmlPooledBufferWriter owner, bool leaveOpen) : Stream
     {
+        private readonly int _version = owner.Version;
         private int _position;
         private bool _disposed;
 
-        public override bool CanRead => !_disposed;
-        public override bool CanSeek => !_disposed;
+        private void EnsureValid()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            owner.ValidateReadStreamVersion(_version);
+        }
+
+        public override bool CanRead => !_disposed && owner.IsReadStreamValid(_version);
+        public override bool CanSeek => !_disposed && owner.IsReadStreamValid(_version);
         public override bool CanWrite => false;
         public override long Length
         {
             get
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                EnsureValid();
                 return owner.WrittenCount;
             }
         }
@@ -457,13 +653,13 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         {
             get
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                EnsureValid();
                 _ = owner.WrittenCount;
                 return _position;
             }
             set
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                EnsureValid();
                 int length = owner.WrittenCount;
                 if (value < 0 || value > length)
                     ThrowHelper.ThrowArgumentOutOfRangeException(nameof(value));
@@ -479,24 +675,19 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
         public override int Read(Span<byte> buffer)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            ReadOnlySpan<byte> written = owner.WrittenSpan;
-            int available = written.Length - _position;
-            if (available <= 0 || buffer.IsEmpty)
-                return 0;
-            int toCopy = Math.Min(available, buffer.Length);
-            written.Slice(_position, toCopy).CopyTo(buffer);
-            _position += toCopy;
-            return toCopy;
+            EnsureValid();
+            int copied = owner.ReadIntoSpan(_position, _version, buffer);
+            _position += copied;
+            return copied;
         }
 
         public override int ReadByte()
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            ReadOnlySpan<byte> written = owner.WrittenSpan;
-            if (_position >= written.Length)
-                return -1;
-            return written[_position++];
+            EnsureValid();
+            int b = owner.ReadByteAt(_position, _version);
+            if (b >= 0)
+                _position++;
+            return b;
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
@@ -507,7 +698,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureValid();
             if (cancellationToken.IsCancellationRequested)
                 return ValueTask.FromCanceled<int>(cancellationToken);
             return ValueTask.FromResult(Read(buffer.Span));
@@ -515,34 +706,28 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
         public override void CopyTo(Stream destination, int bufferSize)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureValid();
             ArgumentNullException.ThrowIfNull(destination);
-            ReadOnlySpan<byte> written = owner.WrittenSpan;
-            int available = written.Length - _position;
-            if (available <= 0)
-                return;
-            destination.Write(written.Slice(_position, available));
-            _position += available;
+            _position += owner.CopyToStream(destination, _position, _version);
         }
 
         public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureValid();
             ArgumentNullException.ThrowIfNull(destination);
             if (cancellationToken.IsCancellationRequested)
                 return Task.FromCanceled(cancellationToken);
-            ReadOnlyMemory<byte> written = owner.WrittenMemory;
-            int available = written.Length - _position;
+            int available = owner.WrittenCount - _position;
             if (available <= 0)
                 return Task.CompletedTask;
             int start = _position;
             _position += available;
-            return destination.WriteAsync(written.Slice(start, available), cancellationToken).AsTask();
+            return owner.WriteToAsync(destination, start, available, _version, cancellationToken);
         }
 
         public override long Seek(long offset, SeekOrigin origin)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureValid();
             int length = owner.WrittenCount;
             long target = origin switch
             {
@@ -557,7 +742,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             return _position;
         }
 
-        public override void Flush() => ObjectDisposedException.ThrowIf(_disposed, this);
+        public override void Flush() => EnsureValid();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
@@ -587,7 +772,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     private void EnsureCapacity(int sizeHint)
     {
         byte[]? current = _buffer;
-        ObjectDisposedException.ThrowIf(current is null, this);
+        ObjectDisposedException.ThrowIf(_disposed || current is null, this);
         ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
 
         int needed = Math.Max(sizeHint, 1);
@@ -604,27 +789,63 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         int maxAlloc = Math.Min(_maxBytes, Array.MaxLength);
         int nextSize = (int)Math.Min(Math.Max((long)current.Length * 2, minRequired), maxAlloc);
         byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-        current.AsSpan(0, _written).CopyTo(grown);
-        if (_zeroBuffersOnDispose)
-            ZeroMemory(current.AsSpan(0, Math.Min(_highWaterMark, current.Length)));
-        ArrayPool<byte>.Shared.Return(current);
-        _buffer = grown;
-        _highWaterMark = _written;
+        byte[]? toReturnImmediately = null;
+        bool adopted = false;
+        try
+        {
+            lock (_sync)
+            {
+                ObjectDisposedException.ThrowIf(_disposed || _buffer is null, this);
+                byte[] live = _buffer;
+                live.AsSpan(0, _written).CopyTo(grown);
+                _buffer = grown;
+                _highWaterMark = _written;
+                adopted = true;
+                if (_activeReaders > 0)
+                    (_deferredReturns ??= []).Add(live);
+                else
+                    toReturnImmediately = live;
+            }
+        }
+        finally
+        {
+            if (!adopted)
+                ArrayPool<byte>.Shared.Return(grown, clearArray: _zeroBuffersOnDispose);
+        }
+
+        if (toReturnImmediately is not null)
+            ArrayPool<byte>.Shared.Return(toReturnImmediately, clearArray: _zeroBuffersOnDispose);
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        byte[]? buf = _buffer;
-        if (buf is not null)
+        byte[]? toReturn = null;
+        List<byte[]>? deferredToReturn = null;
+        lock (_sync)
         {
-            _buffer = null;
-            if (_zeroBuffersOnDispose)
-                ZeroMemory(buf.AsSpan(0, Math.Min(_highWaterMark, buf.Length)));
-            ArrayPool<byte>.Shared.Return(buf);
+            if (_disposed)
+                return;
+            _disposed = true;
+            _version++;
             _written = 0;
             _highWaterMark = 0;
+            if (_buffer is { } buf)
+            {
+                _buffer = null;
+                if (_activeReaders == 0)
+                {
+                    toReturn = buf;
+                    deferredToReturn = _deferredReturns;
+                    _deferredReturns = null;
+                }
+                else
+                {
+                    (_deferredReturns ??= []).Add(buf);
+                }
+            }
         }
+        ReturnDeferred(toReturn, deferredToReturn);
     }
 
     internal static void ZeroMemory(Span<byte> buffer) => CryptographicOperations.ZeroMemory(buffer);

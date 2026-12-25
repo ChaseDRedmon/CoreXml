@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Security.Cryptography.X509Certificates;
 
 namespace CoreXml.Cryptography.XAdES;
@@ -35,6 +36,11 @@ public enum XadesPackaging
 /// <summary>Immutable bounded resource limits enforced by XAdES signing and verification.</summary>
 public sealed record XadesLimits
 {
+    private const int MaxAllowedDepth = 1024;
+    private const int MaxAllowedNamespaceBindings = 1024;
+    private const int MaxAllowedUnsignedProperties = 256;
+    private const int MaxAllowedCandidateVerificationAttempts = 256;
+
     /// <summary>Gets the default conservative XAdES resource limits.</summary>
     public static XadesLimits Default { get; } = new();
 
@@ -54,6 +60,8 @@ public sealed record XadesLimits
     private readonly int _maxOcspDerBytes = 128 * 1024;
     private readonly int _maxTimestampCount = 8;
     private readonly int _maxTimestampDerBytes = 128 * 1024;
+    private readonly int _maxUnsignedProperties = 32;
+    private readonly int _maxCandidateVerificationAttempts = 16;
     private readonly int _maxDecodedBase64Bytes = 4 * 1024 * 1024;
     private readonly int _maxExpandedCanonicalBytes = 4 * 1024 * 1024;
     private readonly long _maxAggregateWorkUnits = 2_000_000;
@@ -65,14 +73,14 @@ public sealed record XadesLimits
     /// <summary>Gets the maximum permitted decoded XML character count (default 2,097,152).</summary>
     public int MaxDecodedCharacters { get => _maxDecodedCharacters; init => _maxDecodedCharacters = RequirePositive(value, nameof(MaxDecodedCharacters)); }
 
-    /// <summary>Gets the maximum permitted XML element nesting depth (default 64).</summary>
-    public int MaxDepth { get => _maxDepth; init => _maxDepth = RequirePositive(value, nameof(MaxDepth)); }
+    /// <summary>Gets the maximum permitted XML element nesting depth (default 64, range 1..1024).</summary>
+    public int MaxDepth { get => _maxDepth; init => _maxDepth = RequireInRange(value, 1, MaxAllowedDepth, nameof(MaxDepth)); }
 
     /// <summary>Gets the maximum permitted attributes per XML element (default 64).</summary>
     public int MaxAttributesPerElement { get => _maxAttributesPerElement; init => _maxAttributesPerElement = RequirePositive(value, nameof(MaxAttributesPerElement)); }
 
-    /// <summary>Gets the maximum permitted active namespace declarations (default 64).</summary>
-    public int MaxNamespaceBindings { get => _maxNamespaceBindings; init => _maxNamespaceBindings = RequirePositive(value, nameof(MaxNamespaceBindings)); }
+    /// <summary>Gets the maximum permitted active namespace declarations (default 64, range 1..1024).</summary>
+    public int MaxNamespaceBindings { get => _maxNamespaceBindings; init => _maxNamespaceBindings = RequireInRange(value, 1, MaxAllowedNamespaceBindings, nameof(MaxNamespaceBindings)); }
 
     /// <summary>Gets the maximum permitted ID attributes in a single document (default 256).</summary>
     public int MaxIdsInDocument { get => _maxIdsInDocument; init => _maxIdsInDocument = RequirePositive(value, nameof(MaxIdsInDocument)); }
@@ -106,6 +114,12 @@ public sealed record XadesLimits
 
     /// <summary>Gets the maximum permitted DER byte length per RFC 3161 timestamp token (default 128 KiB).</summary>
     public int MaxTimestampDerBytes { get => _maxTimestampDerBytes; init => _maxTimestampDerBytes = RequirePositive(value, nameof(MaxTimestampDerBytes)); }
+
+    /// <summary>Gets the maximum permitted child elements inside <c>xades:UnsignedSignatureProperties</c> (default 32, range 1..256).</summary>
+    public int MaxUnsignedProperties { get => _maxUnsignedProperties; init => _maxUnsignedProperties = RequireInRange(value, 1, MaxAllowedUnsignedProperties, nameof(MaxUnsignedProperties)); }
+
+    /// <summary>Gets the maximum permitted candidate public-key signature verification attempts (default 16, range 1..256).</summary>
+    public int MaxCandidateVerificationAttempts { get => _maxCandidateVerificationAttempts; init => _maxCandidateVerificationAttempts = RequireInRange(value, 1, MaxAllowedCandidateVerificationAttempts, nameof(MaxCandidateVerificationAttempts)); }
 
     /// <summary>Gets the maximum permitted aggregate decoded Base64 bytes (default 4 MiB).</summary>
     public int MaxDecodedBase64Bytes { get => _maxDecodedBase64Bytes; init => _maxDecodedBase64Bytes = RequirePositive(value, nameof(MaxDecodedBase64Bytes)); }
@@ -147,7 +161,15 @@ public sealed record XadesLimits
         MaxDecodedBase64Bytes = MaxDecodedBase64Bytes,
         MaxExpandedCanonicalBytes = MaxExpandedCanonicalBytes,
         MaxAggregateWorkUnits = MaxAggregateWorkUnits,
+        MaxCandidateVerificationAttempts = MaxCandidateVerificationAttempts,
     };
+
+    private static int RequireInRange(int value, int min, int max, string name)
+    {
+        if (value < min || value > max)
+            throw new ArgumentOutOfRangeException(name, string.Create(CultureInfo.InvariantCulture, $"Resource limit must be between {min} and {max}."));
+        return value;
+    }
 
     private static int RequirePositive(int value, string name)
     {
@@ -815,6 +837,14 @@ public sealed class XadesVerificationResult
     /// <summary>Gets all verified <c>ds:Reference</c> URIs.</summary>
     public IReadOnlyList<string> VerifiedReferenceUris { get; }
 
+    /// <summary>
+    /// Gets the canonicalized, cryptographically verified target XML UTF-8 bytes for
+    /// <see cref="XadesPackaging.Enveloped"/> and <see cref="XadesPackaging.Enveloping"/> signatures,
+    /// or <see cref="ReadOnlyMemory{T}.Empty"/> for <see cref="XadesPackaging.Detached"/> signatures.
+    /// Callers should parse authenticated application content strictly from this buffer rather than re-parsing raw input XML.
+    /// </summary>
+    public ReadOnlyMemory<byte> VerifiedTargetXmlUtf8 { get; }
+
     /// <summary>Initializes a new <see cref="XadesVerificationResult"/>.</summary>
     public XadesVerificationResult(
         XadesLevel verifiedLevel,
@@ -834,6 +864,48 @@ public sealed class XadesVerificationResult
         IReadOnlyList<XadesTimestampInfo> archiveTimestamps,
         string targetReferenceUri,
         IReadOnlyList<string> verifiedReferenceUris)
+        : this(
+            verifiedLevel,
+            packaging,
+            signatureId,
+            signatureValueId,
+            signedPropertiesId,
+            signatureAlgorithm,
+            digestAlgorithm,
+            canonicalizationAlgorithm,
+            signer,
+            claimedSigningTimeUtc,
+            signatureTimestamps,
+            certificateValueCount,
+            crlValueCount,
+            ocspValueCount,
+            archiveTimestamps,
+            targetReferenceUri,
+            verifiedReferenceUris,
+            ReadOnlyMemory<byte>.Empty)
+    {
+    }
+
+    /// <summary>Initializes a new <see cref="XadesVerificationResult"/> including canonicalized verified target XML bytes.</summary>
+    public XadesVerificationResult(
+        XadesLevel verifiedLevel,
+        XadesPackaging packaging,
+        string signatureId,
+        string? signatureValueId,
+        string signedPropertiesId,
+        XmlSignatureAlgorithm signatureAlgorithm,
+        XmlDigestAlgorithm digestAlgorithm,
+        XmlCanonicalizationAlgorithm canonicalizationAlgorithm,
+        XmlVerifiedSigner signer,
+        DateTimeOffset? claimedSigningTimeUtc,
+        IReadOnlyList<XadesTimestampInfo> signatureTimestamps,
+        int certificateValueCount,
+        int crlValueCount,
+        int ocspValueCount,
+        IReadOnlyList<XadesTimestampInfo> archiveTimestamps,
+        string targetReferenceUri,
+        IReadOnlyList<string> verifiedReferenceUris,
+        ReadOnlyMemory<byte> verifiedTargetXmlUtf8)
     {
         VerifiedLevel = verifiedLevel;
         Packaging = packaging;
@@ -852,5 +924,6 @@ public sealed class XadesVerificationResult
         ArchiveTimestamps = archiveTimestamps;
         TargetReferenceUri = targetReferenceUri;
         VerifiedReferenceUris = verifiedReferenceUris;
+        VerifiedTargetXmlUtf8 = verifiedTargetXmlUtf8;
     }
 }

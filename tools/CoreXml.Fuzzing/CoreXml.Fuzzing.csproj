@@ -8,17 +8,34 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CoreXml.FuzzRegressions" />
+  </ItemGroup>
+
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="SharpFuzz" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\CoreXml\CoreXml.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.SourceGeneration\CoreXml.SourceGeneration.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\CoreXml.Cryptography\CoreXml.Cryptography.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Cryptography.XAdES\CoreXml.Cryptography.XAdES.csproj" />
     <ProjectReference Include="..\..\src\CoreXml.CoreWCF\CoreXml.CoreWCF.csproj" />
     <ProjectReference Include="..\..\src\CoreXml.CoreWCF.Security\CoreXml.CoreWCF.Security.csproj" />
     <ProjectReference Include="..\..\src\CoreXml.Json\CoreXml.Json.csproj" />
     <ProjectReference Include="..\..\src\CoreXml.Json.AspNetCore\CoreXml.Json.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Schema\CoreXml.Schema.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.RelaxNg\CoreXml.RelaxNg.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.XPath2\CoreXml.XPath2.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Packaging.Zip\CoreXml.Packaging.Zip.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Saml2\CoreXml.Saml2.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.As4\CoreXml.As4.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Media.Dash\CoreXml.Media.Dash.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Media.TimedText\CoreXml.Media.TimedText.csproj" />
+    <ProjectReference Include="..\..\src\CoreXml.Xbrl\CoreXml.Xbrl.csproj" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">

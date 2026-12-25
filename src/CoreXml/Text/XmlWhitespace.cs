@@ -66,9 +66,9 @@ public static class XmlWhitespace
             if (pos > 0)
                 src[..pos].CopyTo(dest);
 
-            ref ushort srcRef = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(src));
-            ref ushort dstRef = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(dest));
-            int length = src.Length;
+            ReadOnlySpan<ushort> srcUnits = MemoryMarshal.Cast<char, ushort>(src);
+            Span<ushort> dstUnits = MemoryMarshal.Cast<char, ushort>(dest);
+            int length = srcUnits.Length;
 
             if (Vector512.IsHardwareAccelerated && length - pos >= Vector512<ushort>.Count)
             {
@@ -77,9 +77,9 @@ public static class XmlWhitespace
                 Vector512<ushort> space = Vector512.Create((ushort)' ');
                 for (; pos <= length - Vector512<ushort>.Count; pos += Vector512<ushort>.Count)
                 {
-                    Vector512<ushort> v = Vector512.LoadUnsafe(ref srcRef, (nuint)pos);
+                    Vector512<ushort> v = Vector512.Create(srcUnits.Slice(pos));
                     Vector512<ushort> mask = Vector512.LessThanOrEqual(v - tab, Vector512<ushort>.One) | Vector512.Equals(v, cr);
-                    Vector512.ConditionalSelect(mask, space, v).StoreUnsafe(ref dstRef, (nuint)pos);
+                    Vector512.ConditionalSelect(mask, space, v).CopyTo(dstUnits.Slice(pos));
                 }
             }
 
@@ -90,9 +90,9 @@ public static class XmlWhitespace
                 Vector256<ushort> space = Vector256.Create((ushort)' ');
                 for (; pos <= length - Vector256<ushort>.Count; pos += Vector256<ushort>.Count)
                 {
-                    Vector256<ushort> v = Vector256.LoadUnsafe(ref srcRef, (nuint)pos);
+                    Vector256<ushort> v = Vector256.Create(srcUnits.Slice(pos));
                     Vector256<ushort> mask = Vector256.LessThanOrEqual(v - tab, Vector256<ushort>.One) | Vector256.Equals(v, cr);
-                    Vector256.ConditionalSelect(mask, space, v).StoreUnsafe(ref dstRef, (nuint)pos);
+                    Vector256.ConditionalSelect(mask, space, v).CopyTo(dstUnits.Slice(pos));
                 }
             }
 
@@ -103,16 +103,16 @@ public static class XmlWhitespace
                 Vector128<ushort> space = Vector128.Create((ushort)' ');
                 for (; pos <= length - Vector128<ushort>.Count; pos += Vector128<ushort>.Count)
                 {
-                    Vector128<ushort> v = Vector128.LoadUnsafe(ref srcRef, (nuint)pos);
+                    Vector128<ushort> v = Vector128.Create(srcUnits.Slice(pos));
                     Vector128<ushort> mask = Vector128.LessThanOrEqual(v - tab, Vector128<ushort>.One) | Vector128.Equals(v, cr);
-                    Vector128.ConditionalSelect(mask, space, v).StoreUnsafe(ref dstRef, (nuint)pos);
+                    Vector128.ConditionalSelect(mask, space, v).CopyTo(dstUnits.Slice(pos));
                 }
             }
 
             for (; pos < length; pos++)
             {
-                ushort c = Unsafe.Add(ref srcRef, pos);
-                Unsafe.Add(ref dstRef, pos) = c is '\t' or '\n' or '\r' ? (ushort)' ' : c;
+                char c = src[pos];
+                dest[pos] = c is '\t' or '\n' or '\r' ? ' ' : c;
             }
         });
     }
@@ -153,8 +153,8 @@ public static class XmlWhitespace
         int i = 0;
         int written = 0;
         int length = source.Length;
-        ref ushort srcRef = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(source));
-        ref ushort dstRef = ref MemoryMarshal.GetReference(MemoryMarshal.Cast<char, ushort>(destination));
+        ReadOnlySpan<ushort> srcUnits = MemoryMarshal.Cast<char, ushort>(source);
+        Span<ushort> dstUnits = MemoryMarshal.Cast<char, ushort>(destination);
 
         if (Vector256.IsHardwareAccelerated && (Avx2.IsSupported || Avx512Vbmi2.VL.IsSupported) && length >= Vector256<ushort>.Count)
         {
@@ -165,14 +165,14 @@ public static class XmlWhitespace
 
             for (; i <= length - Vector256<ushort>.Count; i += Vector256<ushort>.Count)
             {
-                Vector256<ushort> block = Vector256.LoadUnsafe(ref srcRef, (nuint)i);
+                Vector256<ushort> block = Vector256.Create(srcUnits.Slice(i));
                 Vector256<ushort> ws = Vector256.LessThanOrEqual(block - tab, Vector256<ushort>.One) |
                                        Vector256.Equals(block, cr) |
                                        Vector256.Equals(block, space);
                 uint mask = ws.ExtractMostSignificantBits();
                 if (mask == 0)
                 {
-                    block.StoreUnsafe(ref dstRef, (nuint)written);
+                    block.CopyTo(dstUnits.Slice(written));
                     written += Vector256<ushort>.Count;
                 }
                 else if (mask != 0xFFFF)
@@ -180,26 +180,26 @@ public static class XmlWhitespace
                     uint loMask = (byte)mask;
                     if (loMask == 0)
                     {
-                        block.GetLower().StoreUnsafe(ref dstRef, (nuint)written);
+                        block.GetLower().CopyTo(dstUnits.Slice(written));
                         written += Vector128<ushort>.Count;
                     }
                     else if (loMask != 0xFF)
                     {
                         Vector128<byte> loPacked = Vector128.Shuffle(block.GetLower().AsByte(), shuffle[loMask]);
-                        loPacked.AsUInt16().StoreUnsafe(ref dstRef, (nuint)written);
+                        loPacked.AsUInt16().CopyTo(dstUnits.Slice(written));
                         written += Vector128<ushort>.Count - BitOperations.PopCount(loMask);
                     }
 
                     uint hiMask = (byte)(mask >> 8);
                     if (hiMask == 0)
                     {
-                        block.GetUpper().StoreUnsafe(ref dstRef, (nuint)written);
+                        block.GetUpper().CopyTo(dstUnits.Slice(written));
                         written += Vector128<ushort>.Count;
                     }
                     else if (hiMask != 0xFF)
                     {
                         Vector128<byte> hiPacked = Vector128.Shuffle(block.GetUpper().AsByte(), shuffle[hiMask]);
-                        hiPacked.AsUInt16().StoreUnsafe(ref dstRef, (nuint)written);
+                        hiPacked.AsUInt16().CopyTo(dstUnits.Slice(written));
                         written += Vector128<ushort>.Count - BitOperations.PopCount(hiMask);
                     }
                 }
@@ -216,20 +216,20 @@ public static class XmlWhitespace
 
             for (; i <= length - Vector128<ushort>.Count; i += Vector128<ushort>.Count)
             {
-                Vector128<ushort> block = Vector128.LoadUnsafe(ref srcRef, (nuint)i);
+                Vector128<ushort> block = Vector128.Create(srcUnits.Slice(i));
                 Vector128<ushort> ws = Vector128.LessThanOrEqual(block - tab, Vector128<ushort>.One) |
                                        Vector128.Equals(block, cr) |
                                        Vector128.Equals(block, space);
                 uint mask = ws.ExtractMostSignificantBits();
                 if (mask == 0)
                 {
-                    block.StoreUnsafe(ref dstRef, (nuint)written);
+                    block.CopyTo(dstUnits.Slice(written));
                     written += Vector128<ushort>.Count;
                 }
                 else if (mask != 0xFF)
                 {
                     Vector128<byte> packed = Vector128.Shuffle(block.AsByte(), shuffle[mask]);
-                    packed.AsUInt16().StoreUnsafe(ref dstRef, (nuint)written);
+                    packed.AsUInt16().CopyTo(dstUnits.Slice(written));
                     written += Vector128<ushort>.Count - BitOperations.PopCount(mask);
                 }
             }
@@ -237,9 +237,9 @@ public static class XmlWhitespace
 
         for (; i < length; i++)
         {
-            ushort c = Unsafe.Add(ref srcRef, i);
+            char c = source[i];
             if (c is not (' ' or '\t' or '\n' or '\r'))
-                Unsafe.Add(ref dstRef, written++) = c;
+                destination[written++] = c;
         }
 
         return written;
@@ -252,7 +252,8 @@ public static class XmlWhitespace
         private static Vector128<byte>[] Create()
         {
             var table = new Vector128<byte>[256];
-            Span<byte> lanes = stackalloc byte[16];
+            StackBuffer16<byte> lanesStorage = default;
+            Span<byte> lanes = lanesStorage.AsSpan();
             for (int mask = 0; mask < table.Length; mask++)
             {
                 lanes.Fill(0x80);
@@ -284,8 +285,9 @@ public static class XmlWhitespace
         char[]? rented = null;
         try
         {
+            StackBuffer256<char> bufStorage = default;
             Span<char> buf = trimmed.Length <= 256
-                ? stackalloc char[256]
+                ? bufStorage.AsSpan()
                 : (rented = ArrayPool<char>.Shared.Rent(trimmed.Length));
 
             int written = 0;

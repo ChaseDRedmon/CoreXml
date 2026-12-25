@@ -1,0 +1,135 @@
+// Banned BCL types and members across all CoreXml production libraries (src/).
+// Enforced at compile time via Microsoft.CodeAnalysis.BannedApiAnalyzers (RS0030).
+
+// 1. Entire unsafe / unmanaged / uninitialized-locals types
+T:System.Runtime.CompilerServices.Unsafe;Do not bypass CLR type or bounds checks in src/; use safe Span<T> indexing, BinaryPrimitives, or CLR-checked (TTo)(object)value specialization casts.
+T:System.Runtime.CompilerServices.SkipLocalsInitAttribute;Do not leave stack locals uninitialized in src/; keep definite zero-initialization enabled.
+T:System.Runtime.InteropServices.Marshal;Do not use unmanaged Marshal APIs in src/.
+T:System.Runtime.InteropServices.GCHandle;Do not pin or manipulate GCHandles in src/.
+T:System.Runtime.InteropServices.NativeMemory;Do not allocate unmanaged NativeMemory in src/; use managed arrays or ArrayPool<T>.Shared with clearArray: true.
+
+// 2. Uninitialized heap / collection resizing APIs
+M:System.GC.AllocateUninitializedArray``1(System.Int32,System.Boolean);Do not allocate uninitialized arrays in src/; use zero-initialized new T[] or ArrayPool<T>.Shared (returned with clearArray: true).
+M:System.Runtime.InteropServices.CollectionsMarshal.SetCount``1(System.Collections.Generic.List{``0},System.Int32);Do not expose uninitialized List<T> backing elements via CollectionsMarshal.SetCount.
+M:System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef``2(System.Collections.Generic.Dictionary{``0,``1},``0);Do not create null managed refs; use Dictionary<TKey, TValue>.TryGetValue or CollectionsMarshal.GetValueRefOrAddDefault instead.
+M:System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef``3(System.Collections.Generic.Dictionary{``0,``1}.AlternateLookup{``2},``2);Do not create null managed refs; use AlternateLookup.TryGetValue or CollectionsMarshal.GetValueRefOrAddDefault instead.
+
+// 3. Bounds-check-bypassing and raw-reference MemoryMarshal APIs
+M:System.Runtime.InteropServices.MemoryMarshal.GetReference``1(System.Span{``0});Do not obtain unchecked span references; use bounds-checked Span<T> indexing/slicing, Vector*.Create(ReadOnlySpan<T>), or MemoryExtensions.Overlaps.
+M:System.Runtime.InteropServices.MemoryMarshal.GetReference``1(System.ReadOnlySpan{``0});Do not obtain unchecked span references; use bounds-checked ReadOnlySpan<T> indexing/slicing, Vector*.Create(ReadOnlySpan<T>), or MemoryExtensions.Overlaps.
+M:System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(System.Array);Do not obtain unchecked array data references; use bounds-checked array or Span<T> indexing.
+M:System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference``1(``0[]);Do not obtain unchecked array data references; use bounds-checked array or Span<T> indexing.
+M:System.Runtime.InteropServices.MemoryMarshal.CreateSpan``1(``0@,System.Int32);Do not forge arbitrary-length spans from a reference; use new Span<T>(ref value) for single elements or slice an existing Span<T>.
+M:System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan``1(``0@,System.Int32);Do not forge arbitrary-length spans from a reference; use new ReadOnlySpan<T>(in value) for single elements or slice an existing ReadOnlySpan<T>.
+M:System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpanFromNullTerminated(System.Byte*);Do not use raw pointer spans in src/.
+M:System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpanFromNullTerminated(System.Char*);Do not use raw pointer spans in src/.
+M:System.Runtime.InteropServices.MemoryMarshal.CreateFromPinnedArray``1(``0[],System.Int32,System.Int32);Do not assume pinned arrays in src/; use standard AsMemory(start, length).
+M:System.Runtime.InteropServices.MemoryMarshal.AsMemory``1(System.ReadOnlyMemory{``0});Do not strip ReadOnlyMemory<T> immutability via MemoryMarshal.AsMemory.
+M:System.Runtime.InteropServices.MemoryMarshal.AsRef``1(System.Span{System.Byte});Do not reinterpret byte spans as arbitrary struct references; use BinaryPrimitives or MemoryMarshal.Cast with explicit bounds.
+M:System.Runtime.InteropServices.MemoryMarshal.AsRef``1(System.ReadOnlySpan{System.Byte});Do not reinterpret byte spans as arbitrary struct references; use BinaryPrimitives or MemoryMarshal.Cast with explicit bounds.
+M:System.Runtime.InteropServices.MemoryMarshal.Read``1(System.ReadOnlySpan{System.Byte});Use explicit-endianness BinaryPrimitives instead of host-endian MemoryMarshal.Read.
+M:System.Runtime.InteropServices.MemoryMarshal.TryRead``1(System.ReadOnlySpan{System.Byte},``0@);Use explicit-endianness BinaryPrimitives instead of host-endian MemoryMarshal.TryRead.
+M:System.Runtime.InteropServices.MemoryMarshal.Write``1(System.Span{System.Byte},``0@);Use explicit-endianness BinaryPrimitives instead of host-endian MemoryMarshal.Write.
+M:System.Runtime.InteropServices.MemoryMarshal.TryWrite``1(System.Span{System.Byte},``0@);Use explicit-endianness BinaryPrimitives instead of host-endian MemoryMarshal.TryWrite.
+
+// 4. Unchecked and uninitialized-lane SIMD vector APIs (System.Numerics & System.Runtime.Intrinsics)
+M:System.Numerics.Vector.LoadUnsafe``1(``0@);Use bounds-checked new Vector<T>(ReadOnlySpan<T>) instead of Vector.LoadUnsafe.
+M:System.Numerics.Vector.LoadUnsafe``1(``0@,System.UIntPtr);Use bounds-checked new Vector<T>(ReadOnlySpan<T>) instead of Vector.LoadUnsafe.
+M:System.Numerics.Vector.StoreUnsafe``1(System.Numerics.Vector{``0},``0@);Use bounds-checked Vector<T>.CopyTo(Span<T>) instead of Vector.StoreUnsafe.
+M:System.Numerics.Vector.StoreUnsafe``1(System.Numerics.Vector{``0},``0@,System.UIntPtr);Use bounds-checked Vector<T>.CopyTo(Span<T>) instead of Vector.StoreUnsafe.
+M:System.Numerics.Vector.StoreUnsafe(System.Numerics.Vector2,System.Single@);Use bounds-checked Vector2.CopyTo(Span<float>) instead of Vector.StoreUnsafe.
+M:System.Numerics.Vector.StoreUnsafe(System.Numerics.Vector2,System.Single@,System.UIntPtr);Use bounds-checked Vector2.CopyTo(Span<float>) instead of Vector.StoreUnsafe.
+M:System.Numerics.Vector.StoreUnsafe(System.Numerics.Vector3,System.Single@);Use bounds-checked Vector3.CopyTo(Span<float>) instead of Vector.StoreUnsafe.
+M:System.Numerics.Vector.StoreUnsafe(System.Numerics.Vector3,System.Single@,System.UIntPtr);Use bounds-checked Vector3.CopyTo(Span<float>) instead of Vector.StoreUnsafe.
+M:System.Numerics.Vector.StoreUnsafe(System.Numerics.Vector4,System.Single@);Use bounds-checked Vector4.CopyTo(Span<float>) instead of Vector.StoreUnsafe.
+M:System.Numerics.Vector.StoreUnsafe(System.Numerics.Vector4,System.Single@,System.UIntPtr);Use bounds-checked Vector4.CopyTo(Span<float>) instead of Vector.StoreUnsafe.
+M:System.Numerics.Vector.CreateScalarUnsafe``1(``0);Use zero-extending Vector.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Numerics.Vector.AsVector3Unsafe(System.Numerics.Vector2);Do not leave upper vector lanes uninitialized via AsVector3Unsafe.
+M:System.Numerics.Vector.AsVector4Unsafe(System.Numerics.Vector2);Do not leave upper vector lanes uninitialized via AsVector4Unsafe.
+M:System.Numerics.Vector.AsVector4Unsafe(System.Numerics.Vector3);Do not leave upper vector lanes uninitialized via AsVector4Unsafe.
+M:System.Numerics.Vector2.LoadUnsafe(System.Single@);Use bounds-checked ReadOnlySpan<float> constructors instead of Vector2.LoadUnsafe.
+M:System.Numerics.Vector2.LoadUnsafe(System.Single@,System.UIntPtr);Use bounds-checked ReadOnlySpan<float> constructors instead of Vector2.LoadUnsafe.
+M:System.Numerics.Vector2.CreateScalarUnsafe(System.Single);Use zero-extending Vector2.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Numerics.Vector3.LoadUnsafe(System.Single@);Use bounds-checked ReadOnlySpan<float> constructors instead of Vector3.LoadUnsafe.
+M:System.Numerics.Vector3.LoadUnsafe(System.Single@,System.UIntPtr);Use bounds-checked ReadOnlySpan<float> constructors instead of Vector3.LoadUnsafe.
+M:System.Numerics.Vector3.CreateScalarUnsafe(System.Single);Use zero-extending Vector3.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Numerics.Vector4.LoadUnsafe(System.Single@);Use bounds-checked ReadOnlySpan<float> constructors instead of Vector4.LoadUnsafe.
+M:System.Numerics.Vector4.LoadUnsafe(System.Single@,System.UIntPtr);Use bounds-checked ReadOnlySpan<float> constructors instead of Vector4.LoadUnsafe.
+M:System.Numerics.Vector4.CreateScalarUnsafe(System.Single);Use zero-extending Vector4.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+
+M:System.Runtime.Intrinsics.Vector64.LoadUnsafe``1(``0@);Use bounds-checked Vector64.Create(ReadOnlySpan<T>) instead of Vector64.LoadUnsafe.
+M:System.Runtime.Intrinsics.Vector64.LoadUnsafe``1(``0@,System.UIntPtr);Use bounds-checked Vector64.Create(ReadOnlySpan<T>) instead of Vector64.LoadUnsafe.
+M:System.Runtime.Intrinsics.Vector64.StoreUnsafe``1(System.Runtime.Intrinsics.Vector64{``0},``0@);Use bounds-checked Vector64.CopyTo(Span<T>) instead of Vector64.StoreUnsafe.
+M:System.Runtime.Intrinsics.Vector64.StoreUnsafe``1(System.Runtime.Intrinsics.Vector64{``0},``0@,System.UIntPtr);Use bounds-checked Vector64.CopyTo(Span<T>) instead of Vector64.StoreUnsafe.
+M:System.Runtime.Intrinsics.Vector64.ToVector128Unsafe``1(System.Runtime.Intrinsics.Vector64{``0});Use zero-extending Vector64.ToVector128 instead of uninitialized-lane ToVector128Unsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.Byte);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.Double);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.Int16);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.Int32);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.Int64);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.IntPtr);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.SByte);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.Single);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.UInt16);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.UInt32);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.UInt64);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe(System.UIntPtr);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector64.CreateScalarUnsafe``1(``0);Use zero-extending Vector64.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+
+M:System.Runtime.Intrinsics.Vector128.LoadUnsafe``1(``0@);Use bounds-checked Vector128.Create(ReadOnlySpan<T>) instead of Vector128.LoadUnsafe.
+M:System.Runtime.Intrinsics.Vector128.LoadUnsafe``1(``0@,System.UIntPtr);Use bounds-checked Vector128.Create(ReadOnlySpan<T>) instead of Vector128.LoadUnsafe.
+M:System.Runtime.Intrinsics.Vector128.StoreUnsafe``1(System.Runtime.Intrinsics.Vector128{``0},``0@);Use bounds-checked Vector128.CopyTo(Span<T>) instead of Vector128.StoreUnsafe.
+M:System.Runtime.Intrinsics.Vector128.StoreUnsafe``1(System.Runtime.Intrinsics.Vector128{``0},``0@,System.UIntPtr);Use bounds-checked Vector128.CopyTo(Span<T>) instead of Vector128.StoreUnsafe.
+M:System.Runtime.Intrinsics.Vector128.ToVector256Unsafe``1(System.Runtime.Intrinsics.Vector128{``0});Use zero-extending Vector128.ToVector256 instead of uninitialized-lane ToVector256Unsafe.
+M:System.Runtime.Intrinsics.Vector128.AsVector128Unsafe(System.Numerics.Vector2);Do not leave upper vector lanes uninitialized via AsVector128Unsafe.
+M:System.Runtime.Intrinsics.Vector128.AsVector128Unsafe(System.Numerics.Vector3);Do not leave upper vector lanes uninitialized via AsVector128Unsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.Byte);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.Double);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.Int16);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.Int32);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.Int64);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.IntPtr);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.SByte);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.Single);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.UInt16);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.UInt32);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.UInt64);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe(System.UIntPtr);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector128.CreateScalarUnsafe``1(``0);Use zero-extending Vector128.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+
+M:System.Runtime.Intrinsics.Vector256.LoadUnsafe``1(``0@);Use bounds-checked Vector256.Create(ReadOnlySpan<T>) instead of Vector256.LoadUnsafe.
+M:System.Runtime.Intrinsics.Vector256.LoadUnsafe``1(``0@,System.UIntPtr);Use bounds-checked Vector256.Create(ReadOnlySpan<T>) instead of Vector256.LoadUnsafe.
+M:System.Runtime.Intrinsics.Vector256.StoreUnsafe``1(System.Runtime.Intrinsics.Vector256{``0},``0@);Use bounds-checked Vector256.CopyTo(Span<T>) instead of Vector256.StoreUnsafe.
+M:System.Runtime.Intrinsics.Vector256.StoreUnsafe``1(System.Runtime.Intrinsics.Vector256{``0},``0@,System.UIntPtr);Use bounds-checked Vector256.CopyTo(Span<T>) instead of Vector256.StoreUnsafe.
+M:System.Runtime.Intrinsics.Vector256.ToVector512Unsafe``1(System.Runtime.Intrinsics.Vector256{``0});Use zero-extending Vector256.ToVector512 instead of uninitialized-lane ToVector512Unsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.Byte);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.Double);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.Int16);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.Int32);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.Int64);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.IntPtr);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.SByte);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.Single);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.UInt16);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.UInt32);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.UInt64);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe(System.UIntPtr);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector256.CreateScalarUnsafe``1(``0);Use zero-extending Vector256.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+
+M:System.Runtime.Intrinsics.Vector512.LoadUnsafe``1(``0@);Use bounds-checked Vector512.Create(ReadOnlySpan<T>) instead of Vector512.LoadUnsafe.
+M:System.Runtime.Intrinsics.Vector512.LoadUnsafe``1(``0@,System.UIntPtr);Use bounds-checked Vector512.Create(ReadOnlySpan<T>) instead of Vector512.LoadUnsafe.
+M:System.Runtime.Intrinsics.Vector512.StoreUnsafe``1(System.Runtime.Intrinsics.Vector512{``0},``0@);Use bounds-checked Vector512.CopyTo(Span<T>) instead of Vector512.StoreUnsafe.
+M:System.Runtime.Intrinsics.Vector512.StoreUnsafe``1(System.Runtime.Intrinsics.Vector512{``0},``0@,System.UIntPtr);Use bounds-checked Vector512.CopyTo(Span<T>) instead of Vector512.StoreUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.Byte);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.Double);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.Int16);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.Int32);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.Int64);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.IntPtr);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.SByte);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.Single);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.UInt16);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.UInt32);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.UInt64);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe(System.UIntPtr);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.
+M:System.Runtime.Intrinsics.Vector512.CreateScalarUnsafe``1(``0);Use zero-extending Vector512.CreateScalar instead of uninitialized-lane CreateScalarUnsafe.

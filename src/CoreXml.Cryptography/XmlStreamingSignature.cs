@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 
 namespace CoreXml.Cryptography;
@@ -331,7 +332,8 @@ public static class XmlStreamingSignature
                 Limits = effective.Limits,
             };
 
-            Span<byte> digestBuf = stackalloc byte[64];
+            StackBuffer64<byte> digestBufStorage = default;
+            Span<byte> digestBuf = digestBufStorage.AsSpan();
             int digestLen = Utf8Canonicalizer.ComputeDigestByUri(objectElementXml, effective.ResolveDigestAlgorithmUri(), effective.Profile.CryptoProviders, digestBuf, c14nOpts, cancellationToken);
 
             var refSpec = new BuiltReference(
@@ -420,7 +422,8 @@ public static class XmlStreamingSignature
         if (binaryPayload.Length > effective.Limits.MaxDecodedBase64Bytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_BASE64_BYTES");
 
-        Span<byte> digest = stackalloc byte[64];
+        StackBuffer64<byte> digestStorage = default;
+        Span<byte> digest = digestStorage.AsSpan();
         int digestLen;
         using (IncrementalHash hasher = Utf8Canonicalizer.CreateIncrementalHash(effective.ResolveDigestAlgorithmUri(), effective.Profile.CryptoProviders, out _))
         {
@@ -969,7 +972,8 @@ public static class XmlStreamingSignature
         ref int builtCount,
         CancellationToken cancellationToken)
     {
-        Span<byte> digestBuf = stackalloc byte[64];
+        StackBuffer64<byte> digestBufStorage = default;
+        Span<byte> digestBuf = digestBufStorage.AsSpan();
         try
         {
             XmlTransformAlgorithm refC14nTransform = XmlSecurityAlgorithmUris.MapCanonicalizationToTransform(effective.CanonicalizationAlgorithm);
@@ -1045,6 +1049,7 @@ public static class XmlStreamingSignature
         if (xmlInput.Length > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
+        var sharedBudget = new CanonicalBudget(limits);
         VerifyMultiReferencePrelude(
             xmlInput,
             expectedReferences,
@@ -1053,6 +1058,7 @@ public static class XmlStreamingSignature
             trustPolicy,
             profile,
             limits,
+            sharedBudget,
             effective.CustomSignatureProvider,
             cancellationToken,
             out XmlVerifiedSigner verifiedSigner,
@@ -1074,11 +1080,11 @@ public static class XmlStreamingSignature
                 switch (expected.Kind)
                 {
                     case XmlReferenceKind.SameDocumentXml:
-                        verifiedRefs.Add(VerifySameDocumentXmlReference(xmlInput, actual, selector!, profile, limits, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
+                        verifiedRefs.Add(VerifySameDocumentXmlReference(xmlInput, actual, selector!, profile, limits, sharedBudget, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
                         break;
 
                     case XmlReferenceKind.EnvelopingXmlObject:
-                        verifiedRefs.Add(VerifyEnvelopingXmlObjectReference(xmlInput, objectOrdinalsById, actual, objId!, profile, limits, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
+                        verifiedRefs.Add(VerifyEnvelopingXmlObjectReference(xmlInput, objectOrdinalsById, actual, objId!, profile, limits, sharedBudget, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
                         break;
 
                     case XmlReferenceKind.EnvelopingBase64Object:
@@ -1131,6 +1137,7 @@ public static class XmlStreamingSignature
                             actual.PrefixList ?? [],
                             detachedC14nAlg,
                             teeHashers: null,
+                            sharedBudget,
                             cancellationToken: cancellationToken);
                         byte[] computedDigest = digestResult.Digest;
                         long consumedBytes = digestResult.ConsumedBytes;
@@ -1195,6 +1202,7 @@ public static class XmlStreamingSignature
         if (xmlInput.Length > limits.MaxInputBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
+        var sharedBudget = new CanonicalBudget(limits);
         XmlVerifiedSigner verifiedSigner;
         (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs;
         Dictionary<string, int>? objectOrdinalsById;
@@ -1206,6 +1214,7 @@ public static class XmlStreamingSignature
             trustPolicy,
             profile,
             limits,
+            sharedBudget,
             effective.CustomSignatureProvider,
             cancellationToken,
             out verifiedSigner,
@@ -1227,11 +1236,11 @@ public static class XmlStreamingSignature
                 switch (expected.Kind)
                 {
                     case XmlReferenceKind.SameDocumentXml:
-                        verifiedRefs.Add(VerifySameDocumentXmlReference(xmlInput.Span, actual, selector!, profile, limits, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
+                        verifiedRefs.Add(VerifySameDocumentXmlReference(xmlInput.Span, actual, selector!, profile, limits, sharedBudget, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
                         break;
 
                     case XmlReferenceKind.EnvelopingXmlObject:
-                        verifiedRefs.Add(VerifyEnvelopingXmlObjectReference(xmlInput.Span, objectOrdinalsById, actual, objId!, profile, limits, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
+                        verifiedRefs.Add(VerifyEnvelopingXmlObjectReference(xmlInput.Span, objectOrdinalsById, actual, objId!, profile, limits, sharedBudget, verifiedSigner, sigAlgUri, securityTier, cancellationToken));
                         break;
 
                     case XmlReferenceKind.EnvelopingBase64Object:
@@ -1284,6 +1293,7 @@ public static class XmlStreamingSignature
                             actual.PrefixList ?? [],
                             detachedC14nAlg,
                             teeHashers: null,
+                            sharedBudget,
                             cancellationToken).ConfigureAwait(false);
                         byte[] computedDigest = digestResult.Digest;
                         long consumedBytes = digestResult.ConsumedBytes;
@@ -1327,6 +1337,7 @@ public static class XmlStreamingSignature
         IXmlSignerTrustPolicy trustPolicy,
         XmlSignatureProfile profile,
         XmlSecurityLimits limits,
+        CanonicalBudget sharedBudget,
         IXmlCustomSignatureProvider? customSignatureProvider,
         CancellationToken cancellationToken,
         out XmlVerifiedSigner verifiedSigner,
@@ -1477,21 +1488,31 @@ public static class XmlStreamingSignature
                         InclusiveNamespacePrefixes = extraction.SignedInfoPrefixList ?? [],
                         Limits = limits,
                     },
+                    sharedBudget,
                     cancellationToken);
 
+                int verificationAttempts = 0;
                 for (int i = 0; i < trustedCandidates.Count; i++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    X509Certificate2 cert = trustedCandidates[i].Cert;
+                    if (!XmlSignatureCrypto.IsCertificateKeyCompatibleWithBuiltInAlgorithm(cert, builtInSigAlg))
+                        continue;
+                    if (verificationAttempts >= limits.MaxCandidateVerificationAttempts)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_CANDIDATE_KEY_LIMIT");
+                    verificationAttempts++;
+
                     if (XmlSignatureCrypto.VerifyByUri(
                         signedInfoWriter.WrittenSpan,
                         extraction.SignatureValueBytes!,
                         sigAlgUri,
-                        trustedCandidates[i].Cert,
+                        cert,
                         profile,
                         customSignatureProvider,
                         extraction.SignatureMethodParameters))
                     {
                         resolvedSigner = trustedCandidates[i].Decision.Signer!;
-                        resolvedCert = trustedCandidates[i].Cert;
+                        resolvedCert = cert;
                         break;
                     }
                 }
@@ -1525,6 +1546,7 @@ public static class XmlStreamingSignature
         XmlTargetSelector selector,
         XmlSignatureProfile profile,
         XmlSecurityLimits limits,
+        CanonicalBudget sharedBudget,
         XmlVerifiedSigner verifiedSigner,
         string sigAlgUri,
         XmlAlgorithmSecurityTier securityTier,
@@ -1534,7 +1556,8 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_C14N");
 
         string refDigestUri = actual.DigestAlgorithmUri ?? XmlSecurityAlgorithmUris.GetUri(actual.DigestAlgorithm);
-        Span<byte> computed = stackalloc byte[64];
+        StackBuffer64<byte> computedStorage = default;
+        Span<byte> computed = computedStorage.AsSpan();
         var canonWriter = new XmlPooledBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes), zeroBuffersOnDispose: true);
         try
         {
@@ -1552,6 +1575,7 @@ public static class XmlStreamingSignature
                     TargetSelector = selector,
                     ExcludeEnvelopedSignature = false,
                 },
+                sharedBudget,
                 cancellationToken);
 
             if (!CryptographicOperations.FixedTimeEquals(computed[..len], actual.DeclaredDigestBytes))
@@ -1593,6 +1617,7 @@ public static class XmlStreamingSignature
         string objId,
         XmlSignatureProfile profile,
         XmlSecurityLimits limits,
+        CanonicalBudget sharedBudget,
         XmlVerifiedSigner verifiedSigner,
         string sigAlgUri,
         XmlAlgorithmSecurityTier securityTier,
@@ -1605,7 +1630,8 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_C14N");
 
         string refDigestUri = actual.DigestAlgorithmUri ?? XmlSecurityAlgorithmUris.GetUri(actual.DigestAlgorithm);
-        Span<byte> computed = stackalloc byte[64];
+        StackBuffer64<byte> computedStorage = default;
+        Span<byte> computed = computedStorage.AsSpan();
         var canonWriter = new XmlPooledBufferWriter(Math.Min(Math.Max(xmlInput.Length, 512), limits.MaxExpandedCanonicalBytes), zeroBuffersOnDispose: true);
         try
         {
@@ -1619,6 +1645,7 @@ public static class XmlStreamingSignature
                     InclusiveNamespacePrefixes = actual.PrefixList ?? [],
                     Limits = limits,
                 },
+                sharedBudget,
                 cancellationToken);
 
             int len;
@@ -2054,8 +2081,7 @@ public static class XmlStreamingSignature
                         }
                         finally
                         {
-                            CryptographicOperations.ZeroMemory(scratch.AsSpan(0, rawLen));
-                            ArrayPool<byte>.Shared.Return(scratch);
+                            ArrayPool<byte>.Shared.Return(scratch, clearArray: true);
                         }
                     }
                 }
@@ -2109,7 +2135,10 @@ public static class XmlStreamingSignature
         {
             int end = span.IndexOf("?>"u8);
             if (end >= 0)
+            {
+                XmlSecurityPreflight.ValidateXmlDeclarationVersion(span[5..end]);
                 span = span[(end + 2)..];
+            }
         }
         return span;
     }

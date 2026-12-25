@@ -1,6 +1,6 @@
 # CoreXml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`CoreXml` ships **143 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`)**, **11 source generator diagnostics (`CXMLG001`–`CXMLG011`)**, and **86 automated IDE / `dotnet format` code fixes** (`81` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
+`CoreXml` ships **145 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`, including `0.2.0` security quota/zeroing rules `CXML1013` and `CXML1014`)**, **11 source generator diagnostics (`CXMLG001`–`CXMLG011`)**, and **86 automated IDE / `dotnet format` code fixes** (`81` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF.
 
 ## Installation
 
@@ -14,7 +14,7 @@ To audit a legacy `System.Xml` codebase *before* adopting `CoreXml`, install the
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="CoreXml.Analyzers" Version="0.1.0" PrivateAssets="all" />
+  <PackageReference Include="CoreXml.Analyzers" Version="0.2.0" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -92,6 +92,8 @@ dotnet_analyzer_diagnostic.category-CoreXml.Migration.severity = none
 | [CXML1010](CXML1010.md) | `CoreXml.Usage` | `Warning` | Yes | Unsafe Utf8XmlReader span access on segmented or escaped input |
 | [CXML1011](CXML1011.md) | `CoreXml.Usage` | `Warning` | — | Do not enumerate DeserializeAsyncEnumerable more than once |
 | [CXML1012](CXML1012.md) | `CoreXml.AOT` | `Warning` | Yes | Use XmlSerializableConverterFactory.CreateAotSafe in AOT or trimmed projects |
+| [CXML1013](CXML1013.md) | `CoreXml.Security` | `Warning` | — | Review unbounded or excessive CoreXml resource quota |
+| [CXML1014](CXML1014.md) | `CoreXml.Security` | `Warning` | — | Review disabled pooled buffer zeroing opt-out |
 
 ### Core Performance, UTF-8 Fast Paths & NativeAOT (`CoreXml`)
 

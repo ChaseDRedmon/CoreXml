@@ -156,7 +156,7 @@ public sealed class SortedListCollectionTests
                 var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
                 string duplicate = "<SortedList><Entry key='" + first + "'><Value>1</Value></Entry><Entry key='" + second + "'><Value>intentionally-bad-not-read</Value></Entry></SortedList>";
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(duplicate));
-                Assert.Contains("Duplicate dictionary key '" + second + "'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(stream, options)).Message);
+                Assert.Contains("Duplicate dictionary key.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(stream, options)).Message);
                 Assert.Equal(1, converter.Reads); Assert.True(stream.CanRead);
             }
         }

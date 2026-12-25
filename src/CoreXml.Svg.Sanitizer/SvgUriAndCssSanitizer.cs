@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Svg.Sanitizer;
 
@@ -79,7 +80,8 @@ internal static class SvgUriAndCssSanitizer
 
         // Inspect scheme prefix with ALL ASCII whitespace and control characters removed
         // so obfuscations like "java\nscript:", "j\tava\rscript:", or "\x01data:" are caught.
-        Span<char> schemeBuf = stackalloc char[32];
+        StackBuffer32<char> schemeBufStorage = default;
+        Span<char> schemeBuf = schemeBufStorage.AsSpan();
         int schemeLen = 0;
         bool foundColon = false;
         bool foundProtocolRelative = false;
@@ -114,7 +116,7 @@ internal static class SvgUriAndCssSanitizer
                 break;
 
             if (schemeLen < schemeBuf.Length)
-                schemeBuf[schemeLen++] = char.ToLowerInvariant(ch);
+                schemeBuf[schemeLen++] = ToAsciiLower(ch);
             else
                 break;
         }
@@ -178,11 +180,11 @@ internal static class SvgUriAndCssSanitizer
             }
 
             string candidate = trimmed.ToString();
-            if ((candidate.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                 candidate.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) &&
+            if ((StartsWithAsciiIgnoreCase(trimmed, "http://") ||
+                 StartsWithAsciiIgnoreCase(trimmed, "https://")) &&
                 Uri.TryCreate(candidate, UriKind.Absolute, out Uri? parsed) &&
-                (string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) &&
+                (Ascii.EqualsIgnoreCase(parsed.Scheme, Uri.UriSchemeHttp) ||
+                 Ascii.EqualsIgnoreCase(parsed.Scheme, Uri.UriSchemeHttps)) &&
                 !string.IsNullOrEmpty(parsed.Host))
             {
                 if (!wasTrimmed)
@@ -227,7 +229,7 @@ internal static class SvgUriAndCssSanitizer
     public static bool IsSafeRasterDataUri(ReadOnlySpan<char> uri)
     {
         // Strictly require "data:<safe-raster-mime>;base64,<base64-payload>".
-        if (!uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        if (!StartsWithAsciiIgnoreCase(uri, "data:"))
             return false;
 
         ReadOnlySpan<char> rest = uri[5..];
@@ -238,11 +240,11 @@ internal static class SvgUriAndCssSanitizer
         ReadOnlySpan<char> header = rest[..commaIdx];
         ReadOnlySpan<char> payload = rest[(commaIdx + 1)..];
 
-        if (!header.EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
+        if (!EndsWithAsciiIgnoreCase(header, ";base64"))
             return false;
 
         ReadOnlySpan<char> mime = header[..^7];
-        if (mime.Contains(';'))
+        if (!Ascii.IsValid(mime) || mime.Contains(';'))
             return false;
 
         if (!SvgDefaultAllowlists.SafeRasterDataMimeTypesLookup.Contains(mime))
@@ -756,7 +758,7 @@ internal static class SvgUriAndCssSanitizer
 
                 if (next < len && value[next] == '(')
                 {
-                    if (ident.Equals("url", StringComparison.OrdinalIgnoreCase))
+                    if (Ascii.EqualsIgnoreCase(ident, "url"))
                     {
                         int closeParen = FindClosingParen(value, next + 1);
                         if (closeParen < 0)
@@ -793,22 +795,22 @@ internal static class SvgUriAndCssSanitizer
 
                 if (next < len && value[next] == ':')
                 {
-                    if (ident.Equals("javascript", StringComparison.OrdinalIgnoreCase) ||
-                        ident.Equals("vbscript", StringComparison.OrdinalIgnoreCase) ||
-                        ident.Equals("data", StringComparison.OrdinalIgnoreCase) ||
-                        ident.Equals("file", StringComparison.OrdinalIgnoreCase) ||
-                        ident.Equals("http", StringComparison.OrdinalIgnoreCase) ||
-                        ident.Equals("https", StringComparison.OrdinalIgnoreCase) ||
-                        ident.Equals("behavior", StringComparison.OrdinalIgnoreCase) ||
-                        ident.Equals("-moz-binding", StringComparison.OrdinalIgnoreCase))
+                    if (Ascii.EqualsIgnoreCase(ident, "javascript") ||
+                        Ascii.EqualsIgnoreCase(ident, "vbscript") ||
+                        Ascii.EqualsIgnoreCase(ident, "data") ||
+                        Ascii.EqualsIgnoreCase(ident, "file") ||
+                        Ascii.EqualsIgnoreCase(ident, "http") ||
+                        Ascii.EqualsIgnoreCase(ident, "https") ||
+                        Ascii.EqualsIgnoreCase(ident, "behavior") ||
+                        Ascii.EqualsIgnoreCase(ident, "-moz-binding"))
                     {
                         rejectReason = $"Forbidden CSS token '{ident.ToString()}:'.";
                         return false;
                     }
                 }
 
-                if (ident.Equals("-moz-binding", StringComparison.OrdinalIgnoreCase) ||
-                    ident.Equals("behavior", StringComparison.OrdinalIgnoreCase))
+                if (Ascii.EqualsIgnoreCase(ident, "-moz-binding") ||
+                    Ascii.EqualsIgnoreCase(ident, "behavior"))
                 {
                     rejectReason = $"Forbidden CSS token '{ident.ToString()}'.";
                     return false;
@@ -1012,6 +1014,15 @@ internal static class SvgUriAndCssSanitizer
         }
         return true;
     }
+
+    private static char ToAsciiLower(char ch) =>
+        (uint)(ch - 'A') <= ('Z' - 'A') ? (char)(ch | 0x20) : ch;
+
+    private static bool StartsWithAsciiIgnoreCase(ReadOnlySpan<char> value, ReadOnlySpan<char> prefix) =>
+        value.Length >= prefix.Length && Ascii.EqualsIgnoreCase(value[..prefix.Length], prefix);
+
+    private static bool EndsWithAsciiIgnoreCase(ReadOnlySpan<char> value, ReadOnlySpan<char> suffix) =>
+        value.Length >= suffix.Length && Ascii.EqualsIgnoreCase(value[^suffix.Length..], suffix);
 
     private static bool IsCssIdentStart(char ch) =>
         (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch is '_' or '-';

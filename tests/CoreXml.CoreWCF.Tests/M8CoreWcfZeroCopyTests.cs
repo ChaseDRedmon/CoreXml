@@ -15,6 +15,7 @@ using Xunit;
 
 namespace CoreXml.CoreWCF.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class M8CoreWcfZeroCopyTests
 {
     private static XmlDictionaryReader OpenElement(string xml, string transport)
@@ -173,20 +174,26 @@ public sealed class M8CoreWcfZeroCopyTests
         using var ms = new MemoryStream();
         using var inner = XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false);
         using var mtom = new CoreXmlMtomXmlDictionaryWriter(inner, resolver, thresholdBytes: 256);
+        try
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            mtom.WriteStartElement("Root");
+            mtom.WriteBase64(working, 0, working.Length);
+            Array.Clear(working);
+            mtom.WriteEndElement();
+            mtom.Flush();
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        mtom.WriteStartElement("Root");
-        mtom.WriteBase64(working, 0, working.Length);
-        Array.Clear(working);
-        mtom.WriteEndElement();
-        mtom.Flush();
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-        string cid = Assert.Single(resolver.ContentIds);
-        Assert.True(resolver.TryReadAttachmentBytes(cid, out ReadOnlyMemory<byte> stored));
-        Assert.Equal(expected, stored.ToArray());
-        // Must not allocate a 64 KiB byte[] copy.
-        Assert.True(allocated < 4096, $"Expected pooled WriteBase64 without 64 KiB array copy, allocated {allocated} bytes.");
+            string cid = Assert.Single(resolver.ContentIds);
+            Assert.True(resolver.TryReadAttachmentBytes(cid, out ReadOnlyMemory<byte> stored));
+            Assert.Equal(expected, stored.ToArray());
+            // Must not allocate a 64 KiB byte[] copy.
+            Assert.True(allocated < 4096, $"Expected pooled WriteBase64 without 64 KiB array copy, allocated {allocated} bytes.");
+        }
+        finally
+        {
+            mtom.ReturnRentedBuffers();
+        }
 
         static void RunWriteBase64(byte[] working)
         {
@@ -194,10 +201,17 @@ public sealed class M8CoreWcfZeroCopyTests
             using var ms = new MemoryStream();
             using var inner = XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false);
             using var mtom = new CoreXmlMtomXmlDictionaryWriter(inner, resolver, thresholdBytes: 256);
-            mtom.WriteStartElement("Root");
-            mtom.WriteBase64(working, 0, working.Length);
-            mtom.WriteEndElement();
-            mtom.Flush();
+            try
+            {
+                mtom.WriteStartElement("Root");
+                mtom.WriteBase64(working, 0, working.Length);
+                mtom.WriteEndElement();
+                mtom.Flush();
+            }
+            finally
+            {
+                mtom.ReturnRentedBuffers();
+            }
         }
     }
 
@@ -325,8 +339,9 @@ public sealed class M8CoreWcfZeroCopyTests
         };
         var matchingContext = new P23CoreWcfTestContext(matchingOptions);
 
-        // Warmup context.Options
-        _ = matchingContext.Options;
+        // Warmup context.Options and GetContextPartOptions past Tier-1 JIT threshold
+        for (int i = 0; i < 40; i++)
+            _ = CoreXmlWcfSerializer.GetContextPartOptions(matchingContext);
 
         long beforeOpts = GC.GetAllocatedBytesForCurrentThread();
         XmlSerializerOptions resolvedMatching = CoreXmlWcfSerializer.GetContextPartOptions(matchingContext);

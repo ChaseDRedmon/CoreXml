@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -64,11 +65,115 @@ public ref partial struct FastXmlReader
         return null;
     }
 
-    private string DecodeAttributeValue(ReadOnlySpan<byte> raw)
+    internal readonly int AttributeStart => _attrStart;
+
+    internal readonly bool TryReadNextUnqualifiedAttribute(ref int cursor, out ReadOnlySpan<byte> nameUtf8, out ReadOnlySpan<byte> rawValueUtf8)
     {
-        if (XmlByteScan.IndexOfAttributeSpecial(raw) < 0)
-            return TryDecodeValue(raw, out var decoded) ? decoded : "";
-        if (!IsValidXmlUtf8(raw) || !Utf8XmlPrimitives.TryDecodeAndUnescapeUtf8(raw, isAttribute: true, out string result))
+        if (StructuralError)
+        {
+            cursor = _attrEnd;
+            nameUtf8 = default;
+            rawValueUtf8 = default;
+            return false;
+        }
+        int i = cursor;
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0) continue;
+            if (name.Contains((byte)':') || name.SequenceEqual("xmlns"u8))
+                continue;
+            int v = SkipWhitespace(equals + 1, _attrEnd);
+            if (v < _attrEnd && (_bytes[v] == (byte)'\'' || _bytes[v] == (byte)'"'))
+            {
+                byte quote = _bytes[v];
+                int valEnd = IndexOf(quote, v + 1);
+                if (valEnd >= 0 && valEnd <= _attrEnd)
+                {
+                    cursor = i;
+                    nameUtf8 = name;
+                    rawValueUtf8 = _bytes.Slice(v + 1, valEnd - v - 1);
+                    return true;
+                }
+            }
+        }
+        cursor = _attrEnd;
+        nameUtf8 = default;
+        rawValueUtf8 = default;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool HasDisallowedRoutineElementAttributes() =>
+        DisallowUnmappedOptions && HasAttributes && HasDisallowedScalarAttribute();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly bool HasDisallowedObjectPrefixedAttributes() =>
+        DisallowUnmappedOptions && HasDisallowedPrefixedAttribute(allowXsiType: false);
+
+    internal readonly bool HasDisallowedPrefixedAttribute(bool allowXsiType)
+    {
+        if (StructuralError) return true;
+        int i = _attrStart;
+        var prefixLookup = _xsiPrefixMap?.GetAlternateLookup<ReadOnlySpan<char>>();
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0) continue;
+            int colon = name.IndexOf((byte)':');
+            if (colon < 0) continue;
+            if (Utf8XmlLexical.IsPrefixedNamespaceDeclarationName(name)) continue;
+            ReadOnlySpan<byte> prefix = name.Slice(0, colon);
+            ReadOnlySpan<byte> local = name.Slice(colon + 1);
+            if (_activeXsiCount > 0 && prefixLookup is { } lookup && IsXsiPrefix(lookup, prefix))
+            {
+                if (local.SequenceEqual("nil"u8)) continue;
+                if (allowXsiType && local.SequenceEqual("type"u8)) continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    internal readonly bool HasDisallowedScalarAttribute()
+    {
+        if (StructuralError) return true;
+        int i = _attrStart;
+        var prefixLookup = _xsiPrefixMap?.GetAlternateLookup<ReadOnlySpan<char>>();
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0) continue;
+            if (name.SequenceEqual("xmlns"u8) || Utf8XmlLexical.IsPrefixedNamespaceDeclarationName(name))
+                continue;
+            int colon = name.IndexOf((byte)':');
+            if (colon > 0 && _activeXsiCount > 0 && prefixLookup is { } lookup &&
+                name.Slice(colon + 1).SequenceEqual("nil"u8) &&
+                IsXsiPrefix(lookup, name.Slice(0, colon)))
+            {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    internal string DecodeAttributeValue(scoped ReadOnlySpan<byte> raw)
+    {
+        if (raw.IsEmpty) return string.Empty;
+        int firstSpecial = raw.IndexOfAnyExcept(Utf8XmlPrimitives.SafeAttributeAscii);
+        if (firstSpecial < 0)
+            return Encoding.Latin1.GetString(raw);
+        if (!Utf8XmlPrimitives.TryDecodeAndUnescapeXmlUtf8(raw, firstSpecial, isAttribute: true, rejectCdataClose: false, out string result))
         {
             StructuralError = true;
             return "";
@@ -121,7 +226,8 @@ public ref partial struct FastXmlReader
     {
         if (prefixBytes.IsEmpty) return false;
         char[]? rented = prefixBytes.Length > 256 ? ArrayPool<char>.Shared.Rent(prefixBytes.Length) : null;
-        Span<char> chars = rented is not null ? rented : stackalloc char[256];
+        StackBuffer256<char> charsStorage = default;
+        Span<char> chars = rented is not null ? rented : charsStorage.AsSpan();
         try
         {
             if (System.Text.Unicode.Utf8.ToUtf16(prefixBytes, chars, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
@@ -135,8 +241,9 @@ public ref partial struct FastXmlReader
         }
     }
 
-    private void PushXsiPrefixes()
+    private void PushXsiPrefixes(int prefixEntryStart)
     {
+        int entryIdx = prefixEntryStart;
         int i = _attrStart;
         while (i < _attrEnd)
         {
@@ -158,6 +265,18 @@ public ref partial struct FastXmlReader
                     {
                         var valSpan = _bytes.Slice(v + 1, valEnd - v - 1);
                         if (!TryDecodeValue(valSpan, out var uri)) { i = next; continue; }
+                        _hasNamespaceState = true;
+                        if (entryIdx < _prefixUriCount &&
+                            _prefixUriEntries![entryIdx].Depth == _scopeDepth &&
+                            pfxBytes.SequenceEqual(_prefixUriEntries[entryIdx].PrefixUtf8))
+                        {
+                            _prefixUriEntries[entryIdx].Uri = uri;
+                            entryIdx++;
+                        }
+                        else
+                        {
+                            PushPrefixEntry(_scopeDepth, pfxBytes, uri);
+                        }
                         bool isXsi = string.Equals(uri, XsiNamespace, StringComparison.Ordinal);
                         bool prevIsXsi = false;
                         bool hadPrev = _xsiPrefixMap is not null && _xsiPrefixMap.TryGetValue(prefix, out prevIsXsi);
@@ -176,6 +295,87 @@ public ref partial struct FastXmlReader
                 }
             }
             i = next;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int HashPrefix(ReadOnlySpan<byte> prefixUtf8)
+    {
+        var hash = new HashCode();
+        hash.AddBytes(prefixUtf8);
+        return hash.ToHashCode();
+    }
+
+    private void PushPrefixEntry(int depth, ReadOnlySpan<byte> prefixUtf8, string? uri)
+    {
+        int idx = _prefixUriCount;
+        int nextCount = idx + 1;
+        if (_prefixUriEntries is null || nextCount > _prefixUriEntries.Length)
+        {
+            int nextLen = _prefixUriEntries is null ? 4 : Math.Max(_prefixUriEntries.Length * 2, nextCount);
+            var grown = new PrefixUriEntry[nextLen];
+            if (_prefixUriEntries is not null && idx > 0)
+                _prefixUriEntries.AsSpan(0, idx).CopyTo(grown);
+            _prefixUriEntries = grown;
+        }
+
+        if (_prefixBucketCapacity == 0)
+        {
+            if (nextCount > LinearPrefixThreshold)
+                RebuildPrefixBuckets(nextCount);
+        }
+        else if (nextCount > _prefixBucketCapacity && _prefixBucketCapacity < (1 << 30))
+        {
+            RebuildPrefixBuckets(nextCount);
+        }
+
+        int hash = 0;
+        int prevInBucket = -1;
+        if (_prefixBucketCapacity > 0)
+        {
+            hash = HashPrefix(prefixUtf8);
+            int slot = hash & (_prefixBucketCapacity - 1);
+            prevInBucket = _prefixBuckets![slot];
+            _prefixBuckets[slot] = idx;
+        }
+
+        _prefixUriEntries[idx] = new PrefixUriEntry
+        {
+            Depth = depth,
+            PrefixUtf8 = prefixUtf8.ToArray(),
+            Uri = uri,
+            PrefixHash = hash,
+            PrevInBucket = prevInBucket,
+        };
+        _prefixUriCount = nextCount;
+    }
+
+    private void RebuildPrefixBuckets(int minEntries)
+    {
+        bool wasUnbucketed = _prefixBucketCapacity == 0;
+        long minCapacity = Math.Max(32L, (long)minEntries * 2L);
+        int targetSize = 32;
+        while (targetSize < minCapacity && targetSize < (1 << 30))
+            targetSize <<= 1;
+
+        if (_prefixBuckets is null || _prefixBuckets.Length < targetSize)
+            _prefixBuckets = new int[targetSize];
+
+        _prefixBucketCapacity = targetSize;
+        int[] buckets = _prefixBuckets;
+        buckets.AsSpan(0, targetSize).Fill(-1);
+
+        int mask = targetSize - 1;
+        PrefixUriEntry[] entries = _prefixUriEntries!;
+        int count = _prefixUriCount;
+        for (int i = 0; i < count; i++)
+        {
+            ref PrefixUriEntry e = ref entries[i];
+            if (wasUnbucketed)
+                e.PrefixHash = HashPrefix(e.PrefixUtf8);
+            int slot = e.PrefixHash & mask;
+            e.PrevInBucket = buckets[slot];
+            buckets[slot] = i;
         }
     }
 
@@ -220,7 +420,7 @@ public ref partial struct FastXmlReader
 
         int nameStart = _i + 1;
         int nameLength = XmlByteScan.IndexOfOpenNameEnd(_bytes[nameStart..]);
-        if (nameLength <= 0) return TruncatedOpenTag();
+        if (nameLength <= 0 || nameLength > MaxNameBytes) return TruncatedOpenTag();
         ReadOnlySpan<byte> name = _bytes.Slice(nameStart, nameLength);
         bool hasNs = name.Contains((byte)':');
         int pos = nameStart + nameLength;
@@ -258,9 +458,12 @@ public ref partial struct FastXmlReader
         _attrStart = pos;
         _attrEnd = selfClosing ? gt - 1 : gt;
         _i = gt + 1;
-        _scopeDepth++;
+        int maxDepth = _maxDepth > 0 ? _maxDepth : 64;
+        if (++_scopeDepth > maxDepth)
+            return TruncatedOpenTag();
         bool hasDefaultNs = false;
         bool hasPrefixedNs = false;
+        int prefixEntryStart = _prefixUriCount;
         bool hasAttrs = _attrEnd > _attrStart && ValidateAttributeRegion(out hasDefaultNs, out hasPrefixedNs);
         HasAttributes = hasAttrs;
         HasNamespacePrefix = hasNs;
@@ -280,7 +483,7 @@ public ref partial struct FastXmlReader
             }
         }
         if (hasPrefixedNs && !StructuralError)
-            PushXsiPrefixes();
+            PushXsiPrefixes(prefixEntryStart);
         return name;
     }
 
@@ -321,13 +524,31 @@ public ref partial struct FastXmlReader
                     }
                 }
             }
-            if (_prefixEntries is { Count: > 0 })
+            int count = _prefixUriCount;
+            if (count > 0)
             {
-                while (_prefixEntries.Count > 0 && _prefixEntries[^1].Depth == _scopeDepth)
-                    _prefixEntries.RemoveAt(_prefixEntries.Count - 1);
+                PrefixUriEntry[] entries = _prefixUriEntries!;
+                int[]? buckets = _prefixBucketCapacity > 0 ? _prefixBuckets : null;
+                int mask = _prefixBucketCapacity - 1;
+                while (count > 0 && entries[count - 1].Depth == _scopeDepth)
+                {
+                    count--;
+                    if (buckets is not null)
+                    {
+                        ref readonly PrefixUriEntry e = ref entries[count];
+                        buckets[e.PrefixHash & mask] = e.PrevInBucket;
+                    }
+                    entries[count] = default;
+                }
+                _prefixUriCount = count;
             }
         }
         _scopeDepth--;
+        if (_scopeDepth == 0 && _prefixBuckets is not null)
+        {
+            _prefixBuckets = null;
+            _prefixBucketCapacity = 0;
+        }
     }
 
     private string? ReadOwnNamespace()
@@ -381,11 +602,86 @@ public ref partial struct FastXmlReader
         return v;
     }
 
-    private readonly bool IsPrefixInScope(scoped ReadOnlySpan<byte> prefixBytes)
+    private readonly bool TryLookupPrefix(scoped ReadOnlySpan<byte> prefixBytes, out string? uri)
     {
-        if (_prefixEntries is null) return false;
-        for (int i = _prefixEntries.Count - 1; i >= 0; i--)
-            if (IsName(prefixBytes, _prefixEntries[i].Prefix)) return true;
+        int count = _prefixUriCount;
+        if (count == 0)
+        {
+            uri = null;
+            return false;
+        }
+
+        PrefixUriEntry[] entries = _prefixUriEntries!;
+        if (_prefixBucketCapacity > 0)
+        {
+            int hash = HashPrefix(prefixBytes);
+            int idx = _prefixBuckets![hash & (_prefixBucketCapacity - 1)];
+            while (idx >= 0)
+            {
+                ref readonly PrefixUriEntry e = ref entries[idx];
+                if (e.PrefixHash == hash && prefixBytes.SequenceEqual(e.PrefixUtf8))
+                {
+                    uri = e.Uri;
+                    return true;
+                }
+                idx = e.PrevInBucket;
+            }
+            uri = null;
+            return false;
+        }
+
+        for (int i = count - 1; i >= 0; i--)
+        {
+            if (prefixBytes.SequenceEqual(entries[i].PrefixUtf8))
+            {
+                uri = entries[i].Uri;
+                return true;
+            }
+        }
+        uri = null;
+        return false;
+    }
+
+    private readonly bool IsPrefixInScope(scoped ReadOnlySpan<byte> prefixBytes) =>
+        TryLookupPrefix(prefixBytes, out _);
+
+    /// <summary>Resolves an element's raw UTF-8 tag name (possibly prefixed) into its local name bytes and bound namespace URI (or <see langword="null"/> for the empty namespace).</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly bool TryResolveElementTag(ReadOnlySpan<byte> rawTagName, out ReadOnlySpan<byte> localName, out string? namespaceUri)
+    {
+        if (StructuralError)
+        {
+            localName = default;
+            namespaceUri = null;
+            return false;
+        }
+        if (!HasNamespacePrefix)
+        {
+            localName = rawTagName;
+            namespaceUri = NamespaceUri;
+            return true;
+        }
+        return TryResolvePrefixedTagCore(rawTagName, out localName, out namespaceUri);
+    }
+
+    private readonly bool TryResolvePrefixedTagCore(ReadOnlySpan<byte> rawTagName, out ReadOnlySpan<byte> localName, out string? namespaceUri)
+    {
+        localName = default;
+        namespaceUri = null;
+        if (_prefixUriCount == 0) return false;
+        int colon = rawTagName.IndexOf((byte)':');
+        if (colon <= 0 || colon + 1 >= rawTagName.Length) return false;
+        ReadOnlySpan<byte> rest = rawTagName.Slice(colon + 1);
+        if (rest.IndexOf((byte)':') >= 0) return false;
+        ReadOnlySpan<byte> prefix = rawTagName.Slice(0, colon);
+        if (prefix.SequenceEqual("xml"u8) || prefix.SequenceEqual("xmlns"u8)) return false;
+        if (TryLookupPrefix(prefix, out string? uri) && uri is not null)
+        {
+            localName = rest;
+            namespaceUri = uri;
+            return true;
+        }
         return false;
     }
 
@@ -409,6 +705,11 @@ public ref partial struct FastXmlReader
                     return false;
                 }
                 int next = NextAttributeToken(i, out var name, out _);
+                if (name.Length > MaxNameBytes)
+                {
+                    StructuralError = true;
+                    return false;
+                }
                 if (Utf8XmlLexical.IsPrefixedNamespaceDeclarationName(name))
                 {
                     var pfxBytes = name.Slice(6);
@@ -416,7 +717,7 @@ public ref partial struct FastXmlReader
                         !pfxBytes.SequenceEqual("xml"u8) && !pfxBytes.SequenceEqual("xmlns"u8))
                     {
                         _hasNamespaceState = true;
-                        (_prefixEntries ??= new()).Add((_scopeDepth, Encoding.UTF8.GetString(pfxBytes)));
+                        PushPrefixEntry(_scopeDepth, pfxBytes, uri: null);
                     }
                 }
                 i = next;
@@ -424,7 +725,8 @@ public ref partial struct FastXmlReader
         }
 
         bool hasNonNamespace = false;
-        Span<(int Start, int Length)> seenBuf = stackalloc (int Start, int Length)[PairwiseDuplicateCap];
+        StackBuffer32<(int Start, int Length)> seenStorage = default;
+        Span<(int Start, int Length)> seenBuf = seenStorage.AsSpan(PairwiseDuplicateCap);
         int seenCount = 0;
         ulong seenBloom = 0;
         HashSet<string>? dupSet = null;
@@ -445,6 +747,11 @@ public ref partial struct FastXmlReader
             if (anyToken && i == beforeWhitespace) StructuralError = true;
             int tokenStart = i;
             int next = NextAttributeToken(tokenStart, out var name, out int equals);
+            if (name.Length > MaxNameBytes)
+            {
+                StructuralError = true;
+                return false;
+            }
             anyToken = true;
 
             if (dupSet is not null)
@@ -538,7 +845,9 @@ public ref partial struct FastXmlReader
                             }
                             else if (name.Length > 6 && valSpan.Length == 0)
                                 StructuralError = true;
-                            else if (valSpan.IndexOfAny((byte)'<', (byte)'&') >= 0 || !IsValidXmlUtf8(valSpan))
+                            else if (valSpan.IndexOfAny((byte)'<', (byte)'&') >= 0 ||
+                                     valSpan.IndexOfAny((byte)'\t', (byte)'\r', (byte)'\n') >= 0 ||
+                                     !IsValidXmlUtf8(valSpan))
                                 StructuralError = true;
                             else if (valSpan.SequenceEqual(ReservedXmlNamespace) || valSpan.SequenceEqual(ReservedXmlnsNamespace))
                                 StructuralError = true;
@@ -548,6 +857,10 @@ public ref partial struct FastXmlReader
                             if (valSpan.IndexOf((byte)'<') >= 0 || !IsValidXmlUtf8(valSpan))
                                 StructuralError = true;
                             else if (valSpan.IndexOf((byte)'&') >= 0 && !AreAttributeReferencesValid(valSpan))
+                                StructuralError = true;
+                            else if (name.SequenceEqual("xml:space"u8) &&
+                                     !valSpan.SequenceEqual("default"u8) &&
+                                     !valSpan.SequenceEqual("preserve"u8))
                                 StructuralError = true;
                         }
                     }

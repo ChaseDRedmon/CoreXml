@@ -106,8 +106,9 @@ public sealed class XmlBaseScope : IDisposable
         byte[]? rented = null;
         try
         {
+            StackBuffer256<byte> bufStorage = default;
             Span<byte> buf = byteCount <= 256
-                ? stackalloc byte[256]
+                ? bufStorage.AsSpan()
                 : (rented = ArrayPool<byte>.Shared.Rent(byteCount));
             int written = Encoding.UTF8.GetBytes(xmlBaseAttribute.AsSpan(), buf);
             PushScope(buf[..written]);
@@ -198,7 +199,7 @@ public sealed class XmlBaseScope : IDisposable
         }
         if (_entries is not null)
         {
-            ArrayPool<Entry>.Shared.Return(_entries, clearArray: false);
+            ArrayPool<Entry>.Shared.Return(_entries, clearArray: true);
             _entries = null;
         }
         _bytesUsed = 0;
@@ -215,8 +216,9 @@ public sealed class XmlBaseScope : IDisposable
         byte[]? rented = null;
         try
         {
+            StackBuffer256<byte> bufStorage = default;
             Span<byte> buf = byteCount <= 256
-                ? stackalloc byte[256]
+                ? bufStorage.AsSpan()
                 : (rented = ArrayPool<byte>.Shared.Rent(byteCount));
             int written = Encoding.UTF8.GetBytes(documentBaseUri.AsSpan(), buf);
             InitializeRootUtf8(buf[..written]);
@@ -267,7 +269,7 @@ public sealed class XmlBaseScope : IDisposable
         if (_entries is not null)
         {
             _entries.AsSpan(0, _entryCount).CopyTo(grown);
-            ArrayPool<Entry>.Shared.Return(_entries, clearArray: false);
+            ArrayPool<Entry>.Shared.Return(_entries, clearArray: true);
         }
         _entries = grown;
     }

@@ -222,14 +222,14 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )"
         }
       },
       "corexml.healthcare.contracts": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "Microsoft.Bcl.Cryptography": {
@@ -463,14 +463,14 @@
         "dependencies": {
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
-          "CoreXml": "[0.1.0, )",
+          "CoreXml": "[0.2.0, )",
           "Microsoft.Bcl.Cryptography": "[11.0.1, )"
         }
       },
       "corexml.healthcare.contracts": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.1.0, )"
+          "CoreXml": "[0.2.0, )"
         }
       },
       "Microsoft.Bcl.Cryptography": {

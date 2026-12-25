@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
+using CoreXml.Internal;
 using CoreXml.XPath;
 
 namespace CoreXml.Schematron.Internal;
@@ -171,7 +172,7 @@ internal static class SchematronEvaluator
         }
         finally
         {
-            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: false);
+            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: true);
         }
 
         return new SchematronReport(
@@ -330,7 +331,7 @@ internal static class SchematronEvaluator
         }
         finally
         {
-            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: false);
+            ArrayPool<ulong>.Shared.Return(firedBits, clearArray: true);
         }
 
         return new SchematronReport(
@@ -589,7 +590,8 @@ internal static class SchematronEvaluator
         if (node.Kind == XmlXPathNodeKind.Root)
             return "/";
 
-        Span<int> stackPairs = stackalloc int[128]; // (DocumentOrder, SiblingPosition) for up to 64 levels
+        StackBuffer128<int> stackPairsStorage = default;
+        Span<int> stackPairs = stackPairsStorage.AsSpan(); // (DocumentOrder, SiblingPosition) for up to 64 levels
         int[]? rentedPairs = null;
         int pairCount = 0;
 
@@ -622,7 +624,7 @@ internal static class SchematronEvaluator
                     int[] grown = ArrayPool<int>.Shared.Rent(newLen);
                     pairs[..(pairCount * 2)].CopyTo(grown);
                     if (rentedPairs is not null)
-                        ArrayPool<int>.Shared.Return(rentedPairs);
+                        ArrayPool<int>.Shared.Return(rentedPairs, clearArray: true);
                     rentedPairs = grown;
                     pairs = grown;
                 }
@@ -670,7 +672,7 @@ internal static class SchematronEvaluator
         finally
         {
             if (rentedPairs is not null)
-                ArrayPool<int>.Shared.Return(rentedPairs);
+                ArrayPool<int>.Shared.Return(rentedPairs, clearArray: true);
         }
     }
 }

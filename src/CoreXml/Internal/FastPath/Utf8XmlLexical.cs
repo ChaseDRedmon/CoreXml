@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace CoreXml.Internal;
 
@@ -44,19 +43,14 @@ internal static class Utf8XmlLexical
     internal static int ScanAsciiQName(ReadOnlySpan<byte> span, out int colonIndex)
     {
         colonIndex = -1;
-        int len = span.Length;
-        if (len == 0)
-            return -1;
-
-        ref byte ptr = ref MemoryMarshal.GetReference(span);
-        if (!XmlNameCharacters.IsAsciiNcNameStartByte(ptr))
+        if (span.IsEmpty || !XmlNameCharacters.IsAsciiNcNameStartByte(span[0]))
             return -1;
 
         int q = 1;
         int localColon = -1;
-        while ((uint)q < (uint)len)
+        while (q < span.Length)
         {
-            byte b = Unsafe.Add(ref ptr, q);
+            byte b = span[q];
             if (XmlNameCharacters.IsAsciiNcNameCharacterByte(b))
             {
                 q++;
@@ -68,7 +62,7 @@ internal static class Utf8XmlLexical
                     return -1;
                 localColon = q;
                 q++;
-                if ((uint)q >= (uint)len || !XmlNameCharacters.IsAsciiNcNameStartByte(Unsafe.Add(ref ptr, q)))
+                if (q >= span.Length || !XmlNameCharacters.IsAsciiNcNameStartByte(span[q]))
                     return -1;
                 q++;
                 continue;

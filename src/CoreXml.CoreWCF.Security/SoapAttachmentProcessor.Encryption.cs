@@ -7,6 +7,20 @@ namespace CoreXml.CoreWCF.Security;
 
 public static partial class SoapAttachmentProcessor
 {
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    private static string DecodeStrictUtf8Header(ReadOnlySpan<byte> utf8)
+    {
+        try
+        {
+            return StrictUtf8.GetString(utf8);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+        }
+    }
+
     private static async ValueTask<(StagedAttachment Encrypted, byte[] EncryptedDataUtf8)> EncryptStagedAttachmentAsync(
         StagedAttachment plain,
         SoapAttachmentSecurityProfile profile,
@@ -19,7 +33,6 @@ public static partial class SoapAttachmentProcessor
         CancellationToken cancellationToken)
     {
         byte[]? rentedPlaintext = null;
-        int plainTotalLen = 0;
         try
         {
             byte[] headerPrefix = profile.Model == SoapAttachmentSecurityModel.SwaComplete
@@ -33,7 +46,7 @@ public static partial class SoapAttachmentProcessor
             }
             else
             {
-                plainTotalLen = checked((int)(headerPrefix.Length + plain.Length));
+                int plainTotalLen = checked((int)(headerPrefix.Length + plain.Length));
                 rentedPlaintext = ArrayPool<byte>.Shared.Rent(plainTotalLen);
                 if (headerPrefix.Length > 0)
                     headerPrefix.CopyTo(rentedPlaintext, 0);
@@ -97,10 +110,7 @@ public static partial class SoapAttachmentProcessor
         finally
         {
             if (rentedPlaintext is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedPlaintext.AsSpan(0, plainTotalLen));
-                ArrayPool<byte>.Shared.Return(rentedPlaintext);
-            }
+                ArrayPool<byte>.Shared.Return(rentedPlaintext, clearArray: true);
         }
     }
 
@@ -119,7 +129,6 @@ public static partial class SoapAttachmentProcessor
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
 
         byte[]? rentedCipher = null;
-        int cipherLen = 0;
         try
         {
             ReadOnlySpan<byte> cipherSpan;
@@ -129,7 +138,7 @@ public static partial class SoapAttachmentProcessor
             }
             else
             {
-                cipherLen = checked((int)cipherPart.Length);
+                int cipherLen = checked((int)cipherPart.Length);
                 rentedCipher = ArrayPool<byte>.Shared.Rent(cipherLen);
                 using (Stream src = cipherPart.OpenReadStream())
                 {
@@ -193,8 +202,11 @@ public static partial class SoapAttachmentProcessor
                         int colon = line.IndexOf((byte)':');
                         if (colon <= 0)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
-                        string hName = Encoding.UTF8.GetString(XmlWhitespace.Trim(line[..colon]));
-                        string hVal = Encoding.UTF8.GetString(XmlWhitespace.Trim(line[(colon + 1)..]));
+                        ReadOnlySpan<byte> nameSpan = XmlWhitespace.Trim(line[..colon]);
+                        if (nameSpan.IsEmpty)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                        string hName = DecodeStrictUtf8Header(nameSpan);
+                        string hVal = DecodeStrictUtf8Header(XmlWhitespace.Trim(line[(colon + 1)..]));
                         restoredHeaders[hName] = hVal;
                     }
                     contentOffset = splitIdx + 4;
@@ -229,10 +241,7 @@ public static partial class SoapAttachmentProcessor
         finally
         {
             if (rentedCipher is not null)
-            {
-                CryptographicOperations.ZeroMemory(rentedCipher.AsSpan(0, cipherLen));
-                ArrayPool<byte>.Shared.Return(rentedCipher);
-            }
+                ArrayPool<byte>.Shared.Return(rentedCipher, clearArray: true);
         }
     }
 

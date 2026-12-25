@@ -40,9 +40,9 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     /// <see langword="false"/> to dispose it. Defaults to <see langword="true"/>.
     /// </param>
     /// <param name="zeroBuffersOnDispose">
-    /// When <see langword="true"/>, zeroes buffered extents on flush and zeroes rented buffers
-    /// with <see cref="CryptographicOperations.ZeroMemory"/> before returning them to
-    /// <see cref="ArrayPool{T}.Shared"/> on oversized shrink or disposal. Defaults to <see langword="false"/>.
+    /// When <see langword="true"/>, zeroes buffered extents with <see cref="CryptographicOperations.ZeroMemory"/>
+    /// on flush and clears rented buffers via <see cref="ArrayPool{T}.Shared"/> on oversized shrink or disposal.
+    /// Defaults to <see langword="true"/>.
     /// </param>
     /// <param name="maxBytes">
     /// Hard maximum total byte count permitted across flushed and buffered writes. Must be positive.
@@ -55,7 +55,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         Stream stream,
         int bufferSize = 65536,
         bool leaveOpen = true,
-        bool zeroBuffersOnDispose = false,
+        bool zeroBuffersOnDispose = true,
         long maxBytes = long.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -406,8 +406,8 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         public override void WriteByte(byte value)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            Span<byte> single = stackalloc byte[1];
-            single[0] = value;
+            byte singleByte = value;
+            Span<byte> single = new Span<byte>(ref singleByte);
             owner.WriteSpanCore(single);
         }
 
@@ -475,8 +475,6 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
 
     private void ReturnBuffer(byte[] buf)
     {
-        if (_zeroBuffersOnDispose)
-            CryptographicOperations.ZeroMemory(buf);
-        ArrayPool<byte>.Shared.Return(buf);
+        ArrayPool<byte>.Shared.Return(buf, clearArray: _zeroBuffersOnDispose);
     }
 }

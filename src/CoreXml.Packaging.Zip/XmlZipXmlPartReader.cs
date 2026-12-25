@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using CoreXml.Internal;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -56,16 +57,44 @@ public sealed class XmlZipXmlPartReader : IDisposable
     public bool ValueIsEscaped => _valueIsEscaped;
 
     /// <summary>Gets the raw UTF-8 qualified name bytes for the current token (valid until the next read call).</summary>
-    public ReadOnlySpan<byte> NameSpan => _buffer.AsSpan(_nameStart, _nameLength);
+    public ReadOnlySpan<byte> NameSpan
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _buffer.AsSpan(_nameStart, _nameLength);
+        }
+    }
 
     /// <summary>Gets the raw UTF-8 local name bytes for the current token (valid until the next read call).</summary>
-    public ReadOnlySpan<byte> LocalNameSpan => _buffer.AsSpan(_localNameStart, _localNameLength);
+    public ReadOnlySpan<byte> LocalNameSpan
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _buffer.AsSpan(_localNameStart, _localNameLength);
+        }
+    }
 
     /// <summary>Gets the raw UTF-8 prefix bytes for the current token (valid until the next read call).</summary>
-    public ReadOnlySpan<byte> PrefixSpan => _buffer.AsSpan(_prefixStart, _prefixLength);
+    public ReadOnlySpan<byte> PrefixSpan
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _buffer.AsSpan(_prefixStart, _prefixLength);
+        }
+    }
 
     /// <summary>Gets the raw UTF-8 value bytes for the current token (valid until the next read call).</summary>
-    public ReadOnlySpan<byte> ValueSpan => _buffer.AsSpan(_valueStart, _valueLength);
+    public ReadOnlySpan<byte> ValueSpan
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _buffer.AsSpan(_valueStart, _valueLength);
+        }
+    }
 
     /// <summary>Gets the unescaped string value of the current token using <see cref="Utf8XmlReader"/> decoding rules.</summary>
     public string GetString()
@@ -81,8 +110,9 @@ public sealed class XmlZipXmlPartReader : IDisposable
         byte[]? rented = null;
         try
         {
+            StackBuffer256<byte> destStorage = default;
             Span<byte> dest = raw.Length <= 256
-                ? stackalloc byte[256]
+                ? destStorage.AsSpan()
                 : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
 
             while (true)
@@ -101,7 +131,7 @@ public sealed class XmlZipXmlPartReader : IDisposable
                 int nextSize = checked(dest.Length * 2);
                 byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
                 rented = grown;
                 dest = grown;
             }
@@ -109,24 +139,44 @@ public sealed class XmlZipXmlPartReader : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
     /// <summary>Gets the qualified name of the current token as a string.</summary>
-    public string GetName() => _nameLength == 0 ? string.Empty : System.Text.Encoding.UTF8.GetString(NameSpan);
+    public string GetName()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _nameLength == 0 ? string.Empty : System.Text.Encoding.UTF8.GetString(NameSpan);
+    }
 
     /// <summary>Gets the local name of the current token as a string.</summary>
-    public string GetLocalName() => _localNameLength == 0 ? string.Empty : System.Text.Encoding.UTF8.GetString(LocalNameSpan);
+    public string GetLocalName()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _localNameLength == 0 ? string.Empty : System.Text.Encoding.UTF8.GetString(LocalNameSpan);
+    }
 
     /// <summary>Gets the namespace prefix of the current token as a string.</summary>
-    public string GetPrefix() => _prefixLength == 0 ? string.Empty : System.Text.Encoding.UTF8.GetString(PrefixSpan);
+    public string GetPrefix()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _prefixLength == 0 ? string.Empty : System.Text.Encoding.UTF8.GetString(PrefixSpan);
+    }
 
     /// <summary>Checks whether the current token's UTF-8 local name matches <paramref name="utf8LocalName"/>.</summary>
-    public bool LocalNameEquals(ReadOnlySpan<byte> utf8LocalName) => LocalNameSpan.SequenceEqual(utf8LocalName);
+    public bool LocalNameEquals(ReadOnlySpan<byte> utf8LocalName)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return LocalNameSpan.SequenceEqual(utf8LocalName);
+    }
 
     /// <summary>Checks whether the current token's UTF-8 qualified name matches <paramref name="utf8Name"/>.</summary>
-    public bool NameEquals(ReadOnlySpan<byte> utf8Name) => NameSpan.SequenceEqual(utf8Name);
+    public bool NameEquals(ReadOnlySpan<byte> utf8Name)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return NameSpan.SequenceEqual(utf8Name);
+    }
 
     /// <summary>Advances to the next XML token in the stream, refilling the sliding buffer as needed.</summary>
     /// <returns><see langword="true"/> if a token was read; <see langword="false"/> at end of stream.</returns>
@@ -178,6 +228,10 @@ public sealed class XmlZipXmlPartReader : IDisposable
                 throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, innerException: ex);
             }
             catch (FormatException ex)
+            {
+                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, innerException: ex);
+            }
+            catch (NotSupportedException ex)
             {
                 throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, innerException: ex);
             }
@@ -252,10 +306,13 @@ public sealed class XmlZipXmlPartReader : IDisposable
         if (!_disposed)
         {
             _disposed = true;
+            _tokenType = XmlTokenType.None;
+            _currentDepth = 0;
+            ClearTokenSlices();
             byte[] buf = _buffer;
             _buffer = [];
             if (buf.Length > 0)
-                ArrayPool<byte>.Shared.Return(buf);
+                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
             _stream.Dispose();
         }
     }
@@ -305,7 +362,7 @@ public sealed class XmlZipXmlPartReader : IDisposable
 
             byte[] grown = ArrayPool<byte>.Shared.Rent((int)nextSize);
             _buffer.AsSpan(_offset, _count).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(_buffer);
+            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
             _buffer = grown;
             _offset = 0;
         }

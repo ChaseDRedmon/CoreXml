@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -100,7 +101,7 @@ public static partial class XmlSerializer
                 && value is not null
                 && active is not null
                 && active.Contains(value)
-                && resolvedConverter is null
+                && (resolvedConverter is null || resolvedConverter is IDataContractReferenceAwareConverter)
                 && !isScalar);
         XmlSerializerNamespaces? optionsNs = depth == 0 ? options.FrozenNamespaces : null;
         XmlSerializerNamespaces? overrideNs = depth == 0 && rootOverrideNamespaces is { Count: > 0 } ? rootOverrideNamespaces : null;
@@ -210,11 +211,26 @@ public static partial class XmlSerializer
                         Type dictKeyType = shape.KeyType ?? typeof(string);
                         var keyPolicy = dictKeyType == typeof(string) ? options.DictionaryKeyPolicy : null;
                         var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
-                        if (!hasConverters && writer is Internal.Writer.CoreUtf8XmlWriter feDictWriter &&
+                        if (!hasConverters &&
+                            !layoutContent &&
+                            depth + 2 < options.MaxDepth &&
+                            keyPolicy is null &&
+                            defaultElementNamespace is null &&
+                            refResolver is null &&
+                            (shape.ItemType != typeof(byte[]) || (options.XopResolver is null && writer.XopResolver is null)) &&
+                            shape.TryWriteRawStringKeyedDictionary is { } rawDictWriter &&
+                            writer is Internal.Writer.CoreUtf8XmlWriter rawDictUtf8Writer &&
+                            rawDictUtf8Writer.CanWriteRawUnqualifiedChildContent(2) &&
+                            rawDictWriter(rawDictUtf8Writer, value, out bool rawWroteChild))
+                        {
+                            if (rawWroteChild) wroteChild = true;
+                        }
+                        else if (!hasConverters && writer is Internal.Writer.CoreUtf8XmlWriter feDictWriter &&
                             value.GetType() == typeof(Dictionary<string, int>) && shape.ItemType == typeof(int))
                         {
                             var intDict = (Dictionary<string, int>)value;
-                            Span<byte> intBuf = stackalloc byte[16];
+                            StackBuffer16<byte> intStorage = default;
+                            Span<byte> intBuf = intStorage.AsSpan();
                             foreach (var kvp in intDict)
                             {
                                 string attrKey = PrepareDictionaryEntryKey(kvp.Key, depth, options, keyPolicy, keys);
@@ -398,6 +414,10 @@ public static partial class XmlSerializer
             {
                 var p = properties[i];
                 if (p.Kind != XmlMemberKind.Attribute) continue;
+                if (p.ShouldSerialize is null && !p.HasDefaultValue &&
+                    p.GetOrCreateTypedScalarSlot() is { } attrSlot &&
+                    attrSlot.TryWriteAttribute(writer, value, p, options))
+                    continue;
                 var member = p.Get(value);
                 if (!ShouldWriteMember(p, value, member, options)) continue;
                 if (member is null)
@@ -419,10 +439,33 @@ public static partial class XmlSerializer
         }
         info.ExtensionData?.WriteAttributes(writer, value, info);
         if (info.Wildcards is not null) WriteWildcardAttributes(writer, value, info, options);
+        bool hasDcDto = false;
+        bool hasDcEnum = false;
+        bool canUseScalarSlots = !hasConverters || Internal.ReflectionFastCommon.AreConvertersFastPathCompatible(options, out hasDcDto, out hasDcEnum);
+        bool allowDateTimeOffsetSlot = !hasConverters || !hasDcDto;
+        bool allowEnumSlot = !hasConverters || !hasDcEnum;
         for (int i = 0; i < properties.Length; i++)
         {
             var p = properties[i];
             if (p.Kind == XmlMemberKind.Attribute) continue;
+            if (p.Kind == XmlMemberKind.Element &&
+                canUseScalarSlots &&
+                p.Converter is null &&
+                p.ChoiceInfo is null &&
+                !p.IsUnwrappedCollection &&
+                p.ShouldSerialize is null &&
+                !p.HasDefaultValue &&
+                (allowDateTimeOffsetSlot || p.ActualType != typeof(DateTimeOffset)) &&
+                (allowEnumSlot || !p.ActualType.IsEnum) &&
+                p.GetOrCreateTypedScalarSlot() is { } elemSlot)
+            {
+                string memberNs = p.NamespaceUri.Length == 0 && defaultElementNamespace is not null ? defaultElementNamespace : p.NamespaceUri;
+                if (elemSlot.TryWriteElement(writer, value, p, memberNs, options, depth, layoutContent, out bool elemWroteChild))
+                {
+                    if (elemWroteChild) wroteChild = true;
+                    continue;
+                }
+            }
             var member = p.Get(value);
             if (!ShouldWriteMember(p, value, member, options)) continue;
             if (p.Kind == XmlMemberKind.Text)
@@ -758,7 +801,8 @@ public static partial class XmlSerializer
         }
         if (writer is Internal.Writer.CoreUtf8XmlWriter feWriter)
         {
-            Span<byte> buf = stackalloc byte[64];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             if (Scalar.TryFormatAsciiUtf8(value, actualType, buf, out int written))
             {
                 if (written > 0) feWriter.WriteValidatedAscii(buf[..written]);
@@ -879,7 +923,8 @@ public static partial class XmlSerializer
         if (span.IsEmpty) return;
         if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
-        Span<byte> buf = stackalloc byte[16];
+        StackBuffer16<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
         for (int i = 0; i < span.Length; i++)
         {
             if (layoutContent) WriteLayout(writer, itemDepth, options);
@@ -897,7 +942,8 @@ public static partial class XmlSerializer
         if (span.IsEmpty) return;
         if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
-        Span<byte> buf = stackalloc byte[24];
+        StackBuffer32<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan(24);
         for (int i = 0; i < span.Length; i++)
         {
             if (layoutContent) WriteLayout(writer, itemDepth, options);
@@ -932,7 +978,8 @@ public static partial class XmlSerializer
         if (span.IsEmpty) return;
         if (itemDepth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         var feWriter = writer as Internal.Writer.CoreUtf8XmlWriter;
-        Span<byte> buf = stackalloc byte[40];
+        StackBuffer64<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan(40);
         for (int i = 0; i < span.Length; i++)
         {
             if (layoutContent) WriteLayout(writer, itemDepth, options);
@@ -971,7 +1018,7 @@ public static partial class XmlSerializer
         }
     }
 
-    private static void WriteBase64Memory(CoreXmlWriter writer, ReadOnlyMemory<byte> memory)
+    internal static void WriteBase64Memory(CoreXmlWriter writer, ReadOnlyMemory<byte> memory)
     {
         if (memory.IsEmpty) return;
         if (MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> seg) && seg.Array is not null)
@@ -1126,6 +1173,12 @@ public static partial class XmlSerializer
 
     internal static void WriteLayoutForExtension(CoreXmlWriter writer, int depth, XmlSerializerOptions options) =>
         WriteLayout(writer, depth, options);
+
+    internal static void WriteLayoutForSlot(CoreXmlWriter writer, int depth, XmlSerializerOptions options) =>
+        WriteLayout(writer, depth, options);
+
+    internal static void VerifySelectedEditionNameForSlot(string name, XmlSerializerOptions options) =>
+        VerifySelectedEditionName(name, options);
 
     private static string NormalizeAttributeText(string name, string ns, string text)
     {

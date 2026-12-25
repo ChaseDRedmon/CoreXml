@@ -476,6 +476,8 @@ public static partial class XmlSerializer
 
             if (top.IsNil)
             {
+                if (token == XmlTokenType.CData)
+                    ThrowHelper.ThrowXmlProcessingException("A nil element must not contain CDATA sections.");
                 if (token != XmlTokenType.Whitespace)
                 {
                     InReaderPhase = true;
@@ -872,7 +874,7 @@ public static partial class XmlSerializer
                 else
                 {
                     ms = new MemoryStream(utf8.ToArray(), writable: false);
-                    itemReader = _options.CreateReader(ms);
+                    itemReader = _options.CreateSerializerReader(ms);
                 }
 
                 ThrowIfReaderFailed(itemReader);
@@ -921,7 +923,7 @@ public static partial class XmlSerializer
                 itemReader?.Dispose();
                 ms?.Dispose();
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented);
+                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
             }
         }
     }

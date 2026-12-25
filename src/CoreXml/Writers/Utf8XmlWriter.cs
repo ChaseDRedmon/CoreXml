@@ -38,7 +38,8 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private static SearchValues<byte> CreateValidXmlAscii()
     {
-        Span<byte> valid = stackalloc byte[3 + 0x80 - 0x20];
+        StackBuffer128<byte> validStorage = default;
+        Span<byte> valid = validStorage.AsSpan(3 + 0x80 - 0x20);
         valid[0] = (byte)'\t';
         valid[1] = (byte)'\n';
         valid[2] = (byte)'\r';
@@ -268,6 +269,7 @@ public sealed class Utf8XmlWriter : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDepth);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxDepth, 4096);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxNameLength);
         ArgumentOutOfRangeException.ThrowIfNegative(maxAttributes);
         ArgumentOutOfRangeException.ThrowIfNegative(maxNamespaceDeclarations);
@@ -433,12 +435,12 @@ public sealed class Utf8XmlWriter : IDisposable
         ResetStateCore();
         if (_elementNameArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_elementNameArena);
+            ArrayPool<byte>.Shared.Return(_elementNameArena, clearArray: true);
             _elementNameArena = null;
         }
         if (_pendingAttrArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_pendingAttrArena);
+            ArrayPool<byte>.Shared.Return(_pendingAttrArena, clearArray: true);
             _pendingAttrArena = null;
         }
         _namespaceScope = null;
@@ -1230,20 +1232,7 @@ public sealed class Utf8XmlWriter : IDisposable
 
         if (_attributes is not null)
         {
-            char[]? rented = charCount > 256 ? ArrayPool<char>.Shared.Rent(charCount) : null;
-            Span<char> scratch = rented is not null ? rented.AsSpan(0, charCount) : stackalloc char[charCount];
-            try
-            {
-                int decodedLen = Utf8.GetChars(utf8Name, scratch);
-                ReadOnlySpan<char> chars = scratch[..decodedLen];
-                if (_attributes.GetAlternateLookup<ReadOnlySpan<char>>().Contains(chars))
-                    ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
-                _attributes.Add(new string(chars));
-            }
-            finally
-            {
-                if (rented is not null) ArrayPool<char>.Shared.Return(rented);
-            }
+            AddNamespaceAttributeUtf8ToSet(utf8Name, charCount);
         }
         else if (count < 8)
         {
@@ -1310,7 +1299,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (arena is not null)
             {
                 if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
-                ArrayPool<byte>.Shared.Return(arena);
+                ArrayPool<byte>.Shared.Return(arena, clearArray: true);
             }
             arena = _elementNameArena = next;
         }
@@ -1331,7 +1320,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (arena is not null)
             {
                 if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
-                ArrayPool<byte>.Shared.Return(arena);
+                ArrayPool<byte>.Shared.Return(arena, clearArray: true);
             }
             arena = _pendingAttrArena = next;
         }
@@ -1408,10 +1397,31 @@ public sealed class Utf8XmlWriter : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddNamespaceAttributeUtf8ToSet(ReadOnlySpan<byte> utf8Name, int charCount)
+    {
+        char[]? rented = charCount > 256 ? ArrayPool<char>.Shared.Rent(charCount) : null;
+        StackBuffer256<char> scratchStorage = default;
+        Span<char> scratch = rented is not null ? rented.AsSpan(0, charCount) : scratchStorage.AsSpan(charCount);
+        try
+        {
+            int decodedLen = Utf8.GetChars(utf8Name, scratch);
+            ReadOnlySpan<char> chars = scratch[..decodedLen];
+            if (_attributes!.GetAlternateLookup<ReadOnlySpan<char>>().Contains(chars))
+                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(utf8Name));
+            _attributes.Add(new string(chars));
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddUtf8NameToAttributeSet(ReadOnlySpan<byte> utf8Name, bool isAsciiName, int charCount)
     {
         char[]? rented = charCount > 256 ? ArrayPool<char>.Shared.Rent(charCount) : null;
-        Span<char> scratch = rented is not null ? rented.AsSpan(0, charCount) : stackalloc char[charCount];
+        StackBuffer256<char> scratchStorage = default;
+        Span<char> scratch = rented is not null ? rented.AsSpan(0, charCount) : scratchStorage.AsSpan(charCount);
         try
         {
             int decodedLen;
@@ -1422,7 +1432,7 @@ public sealed class Utf8XmlWriter : IDisposable
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented);
+            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1625,32 +1635,46 @@ public sealed class Utf8XmlWriter : IDisposable
                 finally { _inSinkCallback = false; }
                 return;
             }
-            Span<byte> buf = stackalloc byte[text.Length * 6];
-            int written = ValidateAndEscapeTextToUtf8(text, buf);
-            CloseStart();
-            WriteUtf8Direct(buf[..written]);
+            WriteShortNonPlainText(text);
             return;
         }
         if (text.Length <= WriteChunkChars && XmlAsciiWrite.IsPlainTextAscii(text[0]))
         {
-            Span<byte> buf = stackalloc byte[text.Length];
-            int narrowed = XmlAsciiWrite.ValidateAndNarrowPlainText(text, buf);
-            if (narrowed == text.Length)
-            {
-                CloseStart();
-                WriteUtf8Direct(buf);
-                return;
-            }
-            FastWriteValidation.ValidateSpan(text[narrowed..]);
-            CloseStart();
-            if (narrowed > 0)
-                WriteUtf8Direct(buf[..narrowed]);
-            WriteEscaped(text[narrowed..], attribute: false);
+            WriteMediumPlainStartText(text);
             return;
         }
         FastWriteValidation.ValidateSpan(text);
         CloseStart();
         WriteEscaped(text, attribute: false);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void WriteShortNonPlainText(ReadOnlySpan<char> text)
+    {
+        StackBuffer1024<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan(text.Length * 6);
+        int written = ValidateAndEscapeTextToUtf8(text, buf);
+        CloseStart();
+        WriteUtf8Direct(buf[..written]);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void WriteMediumPlainStartText(ReadOnlySpan<char> text)
+    {
+        StackBuffer1024<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan(text.Length);
+        int narrowed = XmlAsciiWrite.ValidateAndNarrowPlainText(text, buf);
+        if (narrowed == text.Length)
+        {
+            CloseStart();
+            WriteUtf8Direct(buf);
+            return;
+        }
+        FastWriteValidation.ValidateSpan(text[narrowed..]);
+        CloseStart();
+        if (narrowed > 0)
+            WriteUtf8Direct(buf[..narrowed]);
+        WriteEscaped(text[narrowed..], attribute: false);
     }
 
     // Trusted internal entry point for pre-formatted pure ASCII scalar text (digits, booleans, ISO timestamps, GUIDs)
@@ -1744,7 +1768,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
                 finally { _inSinkCallback = false; }
             }
-            Span<byte> buf = stackalloc byte[MaxBytes];
+            StackBuffer16<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             Utf8Formatter.TryFormat(value, buf, out int fallbackWritten);
             WriteAsciiChecked(buf[..fallbackWritten]);
         }
@@ -1785,7 +1810,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
                 finally { _inSinkCallback = false; }
             }
-            Span<byte> buf = stackalloc byte[MaxBytes];
+            StackBuffer32<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(MaxBytes);
             Utf8Formatter.TryFormat(value, buf, out int fallbackWritten);
             WriteAsciiChecked(buf[..fallbackWritten]);
         }
@@ -1843,7 +1869,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 WriteValidatedText(Scalar.Format(value, typeof(double)).AsSpan());
                 return;
             }
-            Span<byte> buf = stackalloc byte[MaxBytes];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             if (value.TryFormat(buf, out int fallbackWritten, "R", NumberFormatInfo.InvariantInfo))
                 WriteAsciiChecked(buf[..fallbackWritten]);
             else
@@ -1886,7 +1913,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
                 finally { _inSinkCallback = false; }
             }
-            Span<byte> buf = stackalloc byte[MaxBytes];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             value.TryFormat(buf, out int fallbackWritten, default, NumberFormatInfo.InvariantInfo);
             WriteAsciiChecked(buf[..fallbackWritten]);
         }
@@ -1927,7 +1955,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
                 finally { _inSinkCallback = false; }
             }
-            Span<byte> buf = stackalloc byte[MaxBytes];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(MaxBytes);
             Utf8Formatter.TryFormat(value, buf, out int fallbackWritten);
             WriteAsciiChecked(buf[..fallbackWritten]);
         }
@@ -1968,7 +1997,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
                 finally { _inSinkCallback = false; }
             }
-            Span<byte> buf = stackalloc byte[MaxBytes];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             int fallbackWritten = FastUtf8Buffer.FormatDateTime(buf, value);
             WriteAsciiChecked(buf[..fallbackWritten]);
         }
@@ -2009,7 +2039,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
                 finally { _inSinkCallback = false; }
             }
-            Span<byte> buf = stackalloc byte[MaxBytes];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             int fallbackWritten = FastUtf8Buffer.FormatDateTimeOffset(buf, value);
             WriteAsciiChecked(buf[..fallbackWritten]);
         }
@@ -2066,7 +2097,8 @@ public sealed class Utf8XmlWriter : IDisposable
             }
             ValidateUtf8XmlCharacters(value);
             ReservePendingBytes(4L + key.Length + value.Length);
-            Span<byte> suffix = stackalloc byte[5 + key.Length + value.Length];
+            StackBuffer1024<byte> suffixStorage = default;
+            Span<byte> suffix = suffixStorage.AsSpan(5 + key.Length + value.Length);
             suffix[0] = (byte)' ';
             key.CopyTo(suffix[1..]);
             "=\""u8.CopyTo(suffix[(1 + key.Length)..]);
@@ -2335,10 +2367,11 @@ public sealed class Utf8XmlWriter : IDisposable
         EnsureActive();
         try
         {
+            StackBuffer64<byte> bufStorage = default;
             if (!CanFastWriteScalarElement(element, maxValueBytes, out ReadOnlySpan<byte> start, out ReadOnlySpan<byte> end))
             {
                 StartElement(element.Name);
-                Span<byte> fallbackBuf = stackalloc byte[maxValueBytes];
+                Span<byte> fallbackBuf = bufStorage.AsSpan(maxValueBytes);
                 int n = format(value, fallbackBuf);
                 TextValidatedAscii(fallbackBuf[..n]);
                 EndElement();
@@ -2376,7 +2409,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 }
                 finally { _inSinkCallback = false; }
             }
-            Span<byte> buf = stackalloc byte[maxValueBytes];
+            Span<byte> buf = bufStorage.AsSpan(maxValueBytes);
             int exactWritten = format(value, buf);
             WriteScalarElementPreformatted(start, buf[..exactWritten], end);
         }
@@ -2510,7 +2543,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 EndElement();
                 return;
             }
-            Span<byte> buf = stackalloc byte[MaxBytes];
+            StackBuffer64<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan();
             if (value.TryFormat(buf, out int exactWritten, "R", NumberFormatInfo.InvariantInfo))
                 WriteScalarElementPreformatted(start, buf[..exactWritten], end);
             else
@@ -2656,7 +2690,8 @@ public sealed class Utf8XmlWriter : IDisposable
             WriteXml11EscapedUtf8(value, attribute);
             return;
         }
-        Span<byte> scratch = stackalloc byte[1024];
+        StackBuffer1024<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
         int buffered = 0;
         int previous = -1;
         while (!value.IsEmpty)
@@ -2766,7 +2801,8 @@ public sealed class Utf8XmlWriter : IDisposable
             if (_elements.Count == 0)
                 ThrowHelper.ThrowInvalidOperationException(base64 ? "Base64Value requires an element." : "BinHex requires an element.");
             CloseStart();
-            Span<byte> scratch = stackalloc byte[1024];
+            StackBuffer1024<byte> scratchStorage = default;
+            Span<byte> scratch = scratchStorage.AsSpan();
             while (!value.IsEmpty)
             {
                 // Full Base64 chunks are aligned to triples; only the final chunk needs padding.
@@ -2822,7 +2858,8 @@ public sealed class Utf8XmlWriter : IDisposable
                 ThrowHelper.ThrowInvalidOperationException("Character references require an element.");
             if (!(_xml11 ? Utf8XmlPrimitives.IsXml11Char(scalar) : IsXmlCharacter(scalar)))
                 ThrowHelper.ThrowArgumentOutOfRangeException(nameof(scalar), _xml11 ? "An XML 1.1 character is required." : "An XML 1.0 character is required.");
-            Span<byte> reference = stackalloc byte[10];
+            StackBuffer16<byte> referenceStorage = default;
+            Span<byte> reference = referenceStorage.AsSpan(10);
             "&#x"u8.CopyTo(reference);
             if (!scalar.TryFormat(reference[3..^1], out int digits, "X", CultureInfo.InvariantCulture))
                 ThrowHelper.ThrowInvalidOperationException("Character reference formatting failed.");
@@ -3024,7 +3061,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 tentative = true;
             }
             validator.Validate(value, _namespaceScope, _startOpen ? 0 : _bracketSuffix,
-                (int)depthLimit, _maxNameLength, _maxAttributes, _fourthEdition);
+                (int)depthLimit, _maxNameLength, _maxAttributes, _fourthEdition, _xml11);
         }
         finally
         {
@@ -3837,11 +3874,13 @@ public sealed class Utf8XmlWriter : IDisposable
         Write(name);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void WriteNameChars(ReadOnlySpan<char> name, bool isAscii)
     {
         if (isAscii && name.Length <= 1024)
         {
-            Span<byte> buf = stackalloc byte[name.Length];
+            StackBuffer1024<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan(name.Length);
             Ascii.FromUtf16(name, buf, out _);
             WriteUtf8Direct(buf);
             return;
@@ -3854,7 +3893,8 @@ public sealed class Utf8XmlWriter : IDisposable
         long maxBytes = (isAsciiName ? (long)name.Length : (long)name.Length * 3) + (long)value.Length * 6 + 4;
         if (!_xml11 && maxBytes <= 1024)
         {
-            Span<byte> buf = stackalloc byte[(int)maxBytes];
+            StackBuffer1024<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan((int)maxBytes);
             int pos = 0;
             buf[pos++] = (byte)' ';
             if (isAsciiName)
@@ -3886,7 +3926,8 @@ public sealed class Utf8XmlWriter : IDisposable
         long maxBytes = (long)nameUtf8.Length + (long)value.Length * 6 + 4;
         if (!_xml11 && maxBytes <= 1024)
         {
-            Span<byte> buf = stackalloc byte[(int)maxBytes];
+            StackBuffer1024<byte> bufStorage = default;
+            Span<byte> buf = bufStorage.AsSpan((int)maxBytes);
             int pos = 0;
             buf[pos++] = (byte)' ';
             nameUtf8.CopyTo(buf[pos..]);
@@ -4232,9 +4273,11 @@ public sealed class Utf8XmlWriter : IDisposable
         _ => 4
     };
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void WriteXml11Escaped(ReadOnlySpan<char> value, bool attribute)
     {
-        Span<byte> buf = stackalloc byte[1024];
+        StackBuffer1024<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
         int buffered = 0;
         for (int i = 0; i < value.Length;)
         {
@@ -4249,9 +4292,11 @@ public sealed class Utf8XmlWriter : IDisposable
         if (buffered > 0) WriteUtf8Direct(buf[..buffered]);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void WriteXml11EscapedUtf8(ReadOnlySpan<byte> value, bool attribute)
     {
-        Span<byte> buf = stackalloc byte[1024];
+        StackBuffer1024<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
         int buffered = 0;
         while (!value.IsEmpty)
         {
@@ -4319,9 +4364,7 @@ public sealed class Utf8XmlWriter : IDisposable
         }
         if (value.Length <= 128)
         {
-            Span<byte> smallBuf = stackalloc byte[value.Length * 6];
-            int written = WriteEscapedCharsToUtf8Span(value, attribute, smallBuf, 0);
-            if (written > 0) WriteUtf8Direct(smallBuf[..written]);
+            WriteShortEscaped(value, attribute);
             return;
         }
 
@@ -4383,7 +4426,23 @@ public sealed class Utf8XmlWriter : IDisposable
             Write(value);
             return;
         }
-        Span<byte> buf = stackalloc byte[1024];
+        WriteLongEscaped(value, attribute, firstEscape);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void WriteShortEscaped(ReadOnlySpan<char> value, bool attribute)
+    {
+        StackBuffer1024<byte> smallBufStorage = default;
+        Span<byte> smallBuf = smallBufStorage.AsSpan(value.Length * 6);
+        int written = WriteEscapedCharsToUtf8Span(value, attribute, smallBuf, 0);
+        if (written > 0) WriteUtf8Direct(smallBuf[..written]);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void WriteLongEscaped(ReadOnlySpan<char> value, bool attribute, int firstEscape)
+    {
+        StackBuffer1024<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
         int buffered = 0;
         int closeHits = 0;
         while (!value.IsEmpty)
@@ -4659,11 +4718,13 @@ public sealed class Utf8XmlWriter : IDisposable
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void WriteMixed(ReadOnlySpan<char> value)
     {
         // Reuse one stack buffer starting at the first non-ASCII chunk.
         // A UTF-16 unit needs at most three bytes and a pair needs four in total.
-        Span<byte> scratch = stackalloc byte[Math.Min(value.Length, WriteChunkChars) * 3];
+        StackBuffer4096<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan(Math.Min(value.Length, WriteChunkChars) * 3);
         while (!value.IsEmpty)
         {
             int length = Math.Min(value.Length, WriteChunkChars);

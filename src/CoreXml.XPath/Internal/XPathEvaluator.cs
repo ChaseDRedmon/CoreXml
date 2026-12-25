@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.XPath.Internal;
 
@@ -364,7 +365,7 @@ internal struct XPathEvaluator
             finally
             {
                 if (rNumCache is not null)
-                    ArrayPool<(bool HasValue, double Value)>.Shared.Return(rNumCache, clearArray: false);
+                    ArrayPool<(bool HasValue, double Value)>.Shared.Return(rNumCache, clearArray: true);
             }
         }
 
@@ -1183,7 +1184,7 @@ internal struct XPathEvaluator
             }
             finally
             {
-                ArrayPool<ulong>.Shared.Return(bits);
+                ArrayPool<ulong>.Shared.Return(bits, clearArray: true);
             }
         }
 
@@ -1734,7 +1735,8 @@ internal struct XPathEvaluator
 
     private string EvaluateTranslateBmp(string s, ReadOnlySpan<char> sSpan, ReadOnlySpan<char> fromSpan, ReadOnlySpan<char> toSpan)
     {
-        Span<int> asciiMap = stackalloc int[128];
+        StackBuffer128<int> asciiMapStorage = default;
+        Span<int> asciiMap = asciiMapStorage.AsSpan();
         asciiMap.Fill(-1);
         Dictionary<char, int>? nonAsciiMap = null;
 
@@ -1763,7 +1765,8 @@ internal struct XPathEvaluator
         int maxLen = _options.MaxStringLength;
         int bufLen = Math.Min(sSpan.Length, maxLen);
         char[]? rented = bufLen > 256 ? ArrayPool<char>.Shared.Rent(bufLen) : null;
-        Span<char> dest = rented is not null ? rented.AsSpan(0, bufLen) : stackalloc char[256];
+        StackBuffer256<char> destStorage = default;
+        Span<char> dest = rented is not null ? rented.AsSpan(0, bufLen) : destStorage.AsSpan();
         try
         {
             int written = 0;
@@ -1818,7 +1821,7 @@ internal struct XPathEvaluator
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented);
+                ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -1850,7 +1853,8 @@ internal struct XPathEvaluator
 
         int maxLen = _options.MaxStringLength;
         char[]? rentedOut = null;
-        Span<char> outBuf = stackalloc char[256];
+        StackBuffer256<char> outBufStorage = default;
+        Span<char> outBuf = outBufStorage.AsSpan();
         int written = 0;
         int sIdx = 0;
 
@@ -1883,7 +1887,7 @@ internal struct XPathEvaluator
                     char[] next = ArrayPool<char>.Shared.Rent(newCap);
                     outBuf[..written].CopyTo(next);
                     if (rentedOut is not null)
-                        ArrayPool<char>.Shared.Return(rentedOut);
+                        ArrayPool<char>.Shared.Return(rentedOut, clearArray: true);
                     rentedOut = next;
                     outBuf = next;
                 }
@@ -1900,7 +1904,7 @@ internal struct XPathEvaluator
         finally
         {
             if (rentedOut is not null)
-                ArrayPool<char>.Shared.Return(rentedOut);
+                ArrayPool<char>.Shared.Return(rentedOut, clearArray: true);
         }
     }
 

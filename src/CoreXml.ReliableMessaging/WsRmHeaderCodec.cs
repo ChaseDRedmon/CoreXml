@@ -3,6 +3,8 @@ using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Unicode;
+using CoreXml.Internal;
 
 namespace CoreXml.ReliableMessaging;
 
@@ -276,7 +278,7 @@ public static class WsRmHeaderCodec
     {
         ArgumentNullException.ThrowIfNull(headerSet);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        using var buffer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: false, maxBytes: effective.MaxHeaderBytes);
+        using var buffer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true, maxBytes: effective.MaxHeaderBytes);
         var options = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -347,12 +349,13 @@ public static class WsRmHeaderCodec
         byte[] rented = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(xml.Length));
         try
         {
-            int written = Encoding.UTF8.GetBytes(xml.AsSpan(), rented);
+            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+                throw new WsRmException("Malformed WS-RM XML header: Invalid UTF-16 surrogate in XML input.", WsRmFailureKind.InvalidMessage);
             return Parse(rented.AsSpan(0, written), effective);
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented);
+            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
         }
     }
 
@@ -368,7 +371,7 @@ public static class WsRmHeaderCodec
     {
         ArgumentNullException.ThrowIfNull(value);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: false, maxBytes: effective.MaxHeaderBytes);
+        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true, maxBytes: effective.MaxHeaderBytes);
         var options = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -409,7 +412,8 @@ public static class WsRmHeaderCodec
 
     private static void WriteUInt64Text(Utf8XmlWriter writer, ulong value)
     {
-        Span<byte> scratch = stackalloc byte[20];
+        StackBuffer32<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan(20);
         if (!Utf8Formatter.TryFormat(value, scratch, out int written))
             throw new WsRmException("Failed to format WS-RM integer.", WsRmFailureKind.InvalidMessage);
         writer.TextUtf8(scratch[..written]);
@@ -438,14 +442,15 @@ public static class WsRmHeaderCodec
     internal static string FormatIsoDuration(TimeSpan duration)
     {
         if (duration < TimeSpan.Zero)
-            throw new WsRmException("WS-RM Expires duration must be non-negative.", WsRmFailureKind.InvalidMessage);
+            throw new ArgumentOutOfRangeException(nameof(duration), "WS-RM Expires duration must be non-negative.");
 
-        var sb = new StringBuilder(16);
+        var sb = new StringBuilder(24);
         sb.Append('P');
         if (duration.Days > 0)
             sb.Append(duration.Days.ToString(CultureInfo.InvariantCulture)).Append('D');
 
-        bool hasTime = duration.Hours > 0 || duration.Minutes > 0 || duration.Seconds > 0 || duration.Milliseconds > 0 || duration.Days == 0;
+        long fracTicks = duration.Ticks % TimeSpan.TicksPerSecond;
+        bool hasTime = duration.Hours > 0 || duration.Minutes > 0 || duration.Seconds > 0 || fracTicks > 0 || duration.Days == 0;
         if (hasTime)
         {
             sb.Append('T');
@@ -453,10 +458,12 @@ public static class WsRmHeaderCodec
                 sb.Append(duration.Hours.ToString(CultureInfo.InvariantCulture)).Append('H');
             if (duration.Minutes > 0)
                 sb.Append(duration.Minutes.ToString(CultureInfo.InvariantCulture)).Append('M');
-            if (duration.Milliseconds > 0)
+            if (fracTicks > 0)
             {
-                double secs = duration.Seconds + (duration.Milliseconds / 1000.0);
-                sb.Append(secs.ToString("0.###", CultureInfo.InvariantCulture)).Append('S');
+                sb.Append(duration.Seconds.ToString(CultureInfo.InvariantCulture))
+                  .Append('.')
+                  .Append(fracTicks.ToString("D7", CultureInfo.InvariantCulture).TrimEnd('0'))
+                  .Append('S');
             }
             else if (duration.Seconds > 0 || (duration.Hours == 0 && duration.Minutes == 0 && duration.Days == 0))
             {
@@ -469,65 +476,160 @@ public static class WsRmHeaderCodec
 
     internal static TimeSpan ParseIsoDuration(string text)
     {
-        if (string.IsNullOrWhiteSpace(text) || text[0] != 'P')
+        if (text is null)
             throw new WsRmException("Invalid ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
 
+        ReadOnlySpan<char> span = XmlWhitespace.Trim(text.AsSpan());
+        if (span.Length < 2 || span[0] != 'P')
+            throw new WsRmException("Invalid ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+
+        span = span[1..];
         bool inTime = false;
+        bool anyComponent = false;
+        bool sawComponentAfterT = false;
+        int seenDateUnits = 0; // bit0=Y, bit1=M, bit2=D
+        int seenTimeUnits = 0; // bit0=H, bit1=M, bit2=S
+        int lastDateRank = -1;
+        int lastTimeRank = -1;
         long totalTicks = 0;
-        int i = 1;
-        while (i < text.Length)
+        int i = 0;
+
+        try
         {
-            if (text[i] == 'T')
+            checked
             {
-                if (inTime)
-                    throw new WsRmException("Invalid ISO 8601 duration: duplicate 'T'.", WsRmFailureKind.InvalidMessage);
-                inTime = true;
-                i++;
-                continue;
-            }
-
-            int start = i;
-            while (i < text.Length && (char.IsAsciiDigit(text[i]) || text[i] == '.'))
-                i++;
-
-            if (i == start || i >= text.Length)
-                throw new WsRmException("Invalid ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
-
-            ReadOnlySpan<char> numSpan = text.AsSpan(start, i - start);
-            char unit = text[i++];
-            if (!decimal.TryParse(numSpan, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal number) || number < 0)
-                throw new WsRmException("Invalid numeric component in ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
-
-            try
-            {
-                checked
+                while (i < span.Length)
                 {
+                    if (span[i] == 'T')
+                    {
+                        if (inTime)
+                            throw new WsRmException("Invalid ISO 8601 duration: duplicate 'T'.", WsRmFailureKind.InvalidMessage);
+                        inTime = true;
+                        i++;
+                        continue;
+                    }
+
+                    int start = i;
+                    while (i < span.Length && (char.IsAsciiDigit(span[i]) || span[i] == '.'))
+                        i++;
+
+                    if (i == start || i >= span.Length)
+                        throw new WsRmException("Invalid ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+
+                    ReadOnlySpan<char> numSpan = span[start..i];
+                    char unit = span[i++];
+                    anyComponent = true;
+
                     if (!inTime)
                     {
-                        if (unit == 'D')
-                            totalTicks += (long)(number * TimeSpan.TicksPerDay);
-                        else
-                            throw new WsRmException("Unsupported date unit in WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+                        int rank = unit switch { 'Y' => 0, 'M' => 1, 'D' => 2, _ => -1 };
+                        if (rank < 0 || rank <= lastDateRank || (seenDateUnits & (1 << rank)) != 0)
+                            throw new WsRmException("Invalid or out-of-order date unit in WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+                        if (!TryParseAsciiNonNegativeInt64Checked(numSpan, out long number))
+                            throw new WsRmException("Invalid numeric component in ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+                        lastDateRank = rank;
+                        seenDateUnits |= 1 << rank;
+                        long unitDays = unit switch
+                        {
+                            'D' => number,
+                            'Y' => number * 365L,
+                            'M' => number * 30L,
+                            _ => throw new WsRmException("Unsupported date unit in WS-RM Expires duration.", WsRmFailureKind.InvalidMessage),
+                        };
+                        totalTicks += unitDays * TimeSpan.TicksPerDay;
                     }
                     else
                     {
-                        totalTicks += unit switch
+                        sawComponentAfterT = true;
+                        int rank = unit switch { 'H' => 0, 'M' => 1, 'S' => 2, _ => -1 };
+                        if (rank < 0 || rank <= lastTimeRank || (seenTimeUnits & (1 << rank)) != 0)
+                            throw new WsRmException("Invalid or out-of-order time unit in WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+                        lastTimeRank = rank;
+                        seenTimeUnits |= 1 << rank;
+
+                        switch (unit)
                         {
-                            'H' => (long)(number * TimeSpan.TicksPerHour),
-                            'M' => (long)(number * TimeSpan.TicksPerMinute),
-                            'S' => (long)(number * TimeSpan.TicksPerSecond),
-                            _ => throw new WsRmException("Unsupported time unit in WS-RM Expires duration.", WsRmFailureKind.InvalidMessage),
-                        };
+                            case 'H':
+                                if (!TryParseAsciiNonNegativeInt64Checked(numSpan, out long h))
+                                    throw new WsRmException("Invalid numeric component in ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+                                totalTicks += h * TimeSpan.TicksPerHour;
+                                break;
+                            case 'M':
+                                if (!TryParseAsciiNonNegativeInt64Checked(numSpan, out long m))
+                                    throw new WsRmException("Invalid numeric component in ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+                                totalTicks += m * TimeSpan.TicksPerMinute;
+                                break;
+                            case 'S':
+                                if (!TryParseFractionalSecondsTicksChecked(numSpan, out long secTicks))
+                                    throw new WsRmException("Invalid numeric component in ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+                                totalTicks += secTicks;
+                                break;
+                        }
                     }
                 }
             }
-            catch (OverflowException ex)
+        }
+        catch (OverflowException ex)
+        {
+            throw new WsRmException("WS-RM Expires duration overflows TimeSpan.", WsRmFailureKind.LimitExceeded, ex);
+        }
+
+        if (!anyComponent || (inTime && !sawComponentAfterT) || totalTicks < 0)
+            throw new WsRmException("Invalid ISO 8601 WS-RM Expires duration.", WsRmFailureKind.InvalidMessage);
+
+        return new TimeSpan(totalTicks);
+    }
+
+    private static bool TryParseAsciiNonNegativeInt64Checked(ReadOnlySpan<char> digits, out long value)
+    {
+        value = 0;
+        if (digits.IsEmpty)
+            return false;
+        for (int i = 0; i < digits.Length; i++)
+        {
+            char c = digits[i];
+            if (!char.IsAsciiDigit(c))
+                return false;
+            value = checked(value * 10 + (c - '0'));
+        }
+        return true;
+    }
+
+    private static bool TryParseFractionalSecondsTicksChecked(ReadOnlySpan<char> num, out long ticks)
+    {
+        ticks = 0;
+        int dotIdx = num.IndexOf('.');
+        if (dotIdx < 0)
+        {
+            if (!TryParseAsciiNonNegativeInt64Checked(num, out long wholeSecs))
+                return false;
+            ticks = checked(wholeSecs * TimeSpan.TicksPerSecond);
+            return true;
+        }
+
+        if (dotIdx == 0 || dotIdx == num.Length - 1)
+            return false;
+
+        if (!TryParseAsciiNonNegativeInt64Checked(num[..dotIdx], out long secs))
+            return false;
+
+        ReadOnlySpan<char> fracPart = num[(dotIdx + 1)..];
+        long fracTicks = 0;
+        long scale = TimeSpan.TicksPerSecond / 10;
+        for (int j = 0; j < fracPart.Length; j++)
+        {
+            char c = fracPart[j];
+            if (!char.IsAsciiDigit(c))
+                return false;
+            if (scale > 0)
             {
-                throw new WsRmException("WS-RM Expires duration overflows TimeSpan.", WsRmFailureKind.LimitExceeded, ex);
+                fracTicks += (c - '0') * scale;
+                scale /= 10;
             }
         }
 
-        return new TimeSpan(totalTicks);
+        ticks = checked(checked(secs * TimeSpan.TicksPerSecond) + fracTicks);
+        return true;
     }
 
     private ref struct Parser
@@ -1306,7 +1408,7 @@ public static class WsRmHeaderCodec
             {
                 throw new WsRmException("WS-RM header exceeded MaxXmlDepth.", WsRmFailureKind.LimitExceeded, ex);
             }
-            catch (XmlProcessingException ex)
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
                 throw new WsRmException($"Malformed WS-RM XML header: {ex.Message}", WsRmFailureKind.InvalidMessage, ex);
             }

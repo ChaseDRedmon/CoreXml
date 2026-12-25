@@ -32,7 +32,8 @@ internal readonly struct XmlTokenScan
         _references = references;
         _attribute = attribute;
         _xml11 = xml11;
-        Span<byte> plain = stackalloc byte[0x80];
+        StackBuffer128<byte> plainStorage = default;
+        Span<byte> plain = plainStorage.AsSpan();
         int n = 0;
         if (!attribute)
         {

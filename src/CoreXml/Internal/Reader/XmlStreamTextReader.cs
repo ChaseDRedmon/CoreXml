@@ -62,9 +62,9 @@ internal sealed class XmlStreamTextReader : TextReader
         _allowLatin1AndWindows1252 = allowLatin1AndWindows1252 && source is not XmlUtf8TransportStream;
         _allowAdditionalEncodings = allowAdditionalEncodings && source is not XmlUtf8TransportStream;
         _encodingProvider = encodingProvider;
-        if (source is XmlTranscodingReadStream { IsTransport: true })
+        if (source is XmlTranscodingReadStream)
         {
-            // The transport consumed at most one BOM. Interpret all output as
+            // The transcoding stream outputs strict UTF-8. Interpret all output as
             // UTF-8 data, including any subsequent U+FEFF or NUL.
             SetEncoding(Kind.Utf8);
             _initialized = _configured = true;
@@ -117,7 +117,16 @@ internal sealed class XmlStreamTextReader : TextReader
             {
                 var (offset, request) = GetRawReadRequest();
                 // Await settlement even if cancellation is ignored. A late source exception wins.
-                int read = await _source.ReadAsync(_bytes.AsMemory(offset, request), cancellationToken).ConfigureAwait(false);
+                int read;
+                try
+                {
+                    read = await _source.ReadAsync(_bytes.AsMemory(offset, request), cancellationToken).ConfigureAwait(false);
+                }
+                catch (DecoderFallbackException error) when (_source is XmlTranscodingReadStream { IsTransport: false })
+                {
+                    _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
+                    throw;
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 CommitRawRead(offset, request, read);
             }
@@ -641,7 +650,8 @@ internal sealed class XmlStreamTextReader : TextReader
     private DecoderFallbackException CaptureDecoderFailure(ReadOnlySpan<byte> invalidTail, bool flush)
     {
         var decoder = _encoding!.GetDecoder();
-        Span<char> scratch = stackalloc char[4];
+        StackBuffer4<char> scratchStorage = default;
+        Span<char> scratch = scratchStorage.AsSpan();
         try
         {
             decoder.Convert(invalidTail, scratch, flush, out _, out _, out _);
@@ -685,7 +695,8 @@ internal sealed class XmlStreamTextReader : TextReader
         }
         else
         {
-            Span<char> lowerBuf = stackalloc char[64];
+            StackBuffer64<char> lowerStorage = default;
+            Span<char> lowerBuf = lowerStorage.AsSpan();
             ReadOnlySpan<char> normalized = name.Length <= maxEncodingNameLength &&
                 Ascii.ToLower(name, lowerBuf, out int written) == OperationStatus.Done
                 ? lowerBuf[..written]

@@ -117,29 +117,102 @@ public static class FastXmlEscape
         WriteText(ref buffer, value.AsSpan());
 
     internal static void WriteText(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span) =>
-        WriteEscaped(ref buffer, span, attribute: false);
+        WriteEscaped(ref buffer, span, attribute: false, validate: false);
+
+    /// <summary>Validates XML 1.0 character legality and writes escaped UTF-8 text content into <paramref name="buffer"/> in a single pass for plain ASCII.</summary>
+    public static void WriteValidatedText(ref FastUtf8Buffer buffer, string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        WriteEscaped(ref buffer, value.AsSpan(), attribute: false, validate: true);
+    }
+
+    internal static void WriteValidatedText(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span) =>
+        WriteEscaped(ref buffer, span, attribute: false, validate: true);
 
     /// <summary>Writes a validated XML attribute value directly as UTF-8 bytes into <paramref name="buffer"/>.</summary>
     public static void WriteAttribute(ref FastUtf8Buffer buffer, string value) =>
-        WriteEscaped(ref buffer, value.AsSpan(), attribute: true);
+        WriteEscaped(ref buffer, value.AsSpan(), attribute: true, validate: false);
 
-    private static void WriteEscaped(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span, bool attribute)
+    /// <summary>Validates XML 1.0 character legality and writes an escaped UTF-8 attribute value into <paramref name="buffer"/> in a single pass for plain ASCII.</summary>
+    public static void WriteValidatedAttribute(ref FastUtf8Buffer buffer, string value)
     {
-        if (span.Length >= 16 &&
-            (attribute ? XmlAsciiWrite.IsPlainAttributeAscii(span[0]) : XmlAsciiWrite.IsPlainTextAscii(span[0])))
+        ArgumentNullException.ThrowIfNull(value);
+        WriteEscaped(ref buffer, value.AsSpan(), attribute: true, validate: true);
+    }
+
+    private static void WriteEscaped(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span, bool attribute, bool validate)
+    {
+        int len = span.Length;
+        if (len == 0)
+            return;
+
+        if (len < 16)
         {
-            Span<byte> dst = buffer.GetSpan(span.Length);
+            Span<byte> dst = buffer.GetSpan(len);
+            int i = 0;
+            if (attribute)
+            {
+                for (; i < len; i++)
+                {
+                    ushort c = span[i];
+                    if (!XmlAsciiWrite.IsPlainAttributeAscii(c)) break;
+                    dst[i] = (byte)c;
+                }
+            }
+            else
+            {
+                for (; i < len; i++)
+                {
+                    ushort c = span[i];
+                    if (!XmlAsciiWrite.IsPlainTextAscii(c)) break;
+                    dst[i] = (byte)c;
+                }
+            }
+            if (i == len)
+            {
+                buffer.Advance(len);
+                return;
+            }
+            if (validate)
+                FastWriteValidation.ValidateSpan(span[i..]);
+            if (i > 0)
+            {
+                buffer.Advance(i);
+                span = span[i..];
+            }
+            WriteEscapedRemainder(ref buffer, span, attribute);
+            return;
+        }
+
+        if (attribute ? XmlAsciiWrite.IsPlainAttributeAscii(span[0]) : XmlAsciiWrite.IsPlainTextAscii(span[0]))
+        {
+            Span<byte> dst = buffer.GetSpan(len);
             int narrowed = attribute
                 ? XmlAsciiWrite.ValidateAndNarrowPlainAttribute(span, dst)
                 : XmlAsciiWrite.ValidateAndNarrowPlainText(span, dst);
+            if (narrowed == len)
+            {
+                buffer.Advance(narrowed);
+                return;
+            }
+            if (validate)
+                FastWriteValidation.ValidateSpan(span[narrowed..]);
             if (narrowed > 0)
             {
                 buffer.Advance(narrowed);
                 span = span[narrowed..];
-                if (span.IsEmpty)
-                    return;
             }
+            WriteEscapedRemainder(ref buffer, span, attribute);
+            return;
         }
+
+        if (validate)
+            FastWriteValidation.ValidateSpan(span);
+        WriteEscapedRemainder(ref buffer, span, attribute);
+    }
+
+    private static void WriteEscapedRemainder(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span, bool attribute)
+    {
         int closeHits = 0;
         while (!span.IsEmpty)
         {

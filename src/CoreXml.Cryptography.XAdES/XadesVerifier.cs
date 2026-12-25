@@ -145,6 +145,7 @@ public static class XadesVerifier
                 limits,
                 prep.C14nAlg,
                 envelopingObjectId: null,
+                verifiedTargetXmlUtf8: ReadOnlyMemory<byte>.Empty,
                 cancellationToken);
         }
         finally
@@ -218,11 +219,13 @@ public static class XadesVerifier
             int idx = 0;
             foreach (XmlElementView child in usp.EnumerateElements())
             {
+                if (idx >= limits.MaxUnsignedProperties)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_LIMIT_UNSIGNED_PROPS", "UnsignedSignatureProperties exceeds configured maximum child count.");
                 if (child.NamespaceUriEquals(XadesConstants.Xades141Namespace) && child.LocalNameEquals("ArchiveTimeStamp"))
                 {
                     if (atsSpecs.Count >= limits.MaxTimestampCount)
                         throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_LIMIT_TIMESTAMPS", "Too many ArchiveTimeStamp elements.");
-                    _ = ReadOptionalC14nMethod(child, c14nAlg, effective.AllowedCanonicalizationAlgorithms);
+                    _ = ReadOptionalC14nMethod(child, c14nAlg, effective.AllowedCanonicalizationAlgorithms, out _);
                     byte[] tokenDer = ReadEncapsulatedTimeStamp(child, limits);
                     XadesTimestampInfo info = XadesTimestampCodec.ParseTimestampToken(tokenDer, limits);
                     if (!Contains(effective.AllowedDigestAlgorithms, info.DigestAlgorithm))
@@ -351,6 +354,7 @@ public static class XadesVerifier
             // 13. Verify target reference digest(s) according to packaging mode (feeding ATS hashers in SignedInfo document order).
             XmlCanonicalizationAlgorithm targetC14nAlg = prep.C14nAlg;
             string? envelopingObjectId = null;
+            ReadOnlyMemory<byte> verifiedTargetXmlUtf8 = ReadOnlyMemory<byte>.Empty;
             if (prep.Packaging == XadesPackaging.Detached)
             {
                 if (prehashedMode)
@@ -387,7 +391,9 @@ public static class XadesVerifier
                     limits,
                     cancellationToken,
                     out targetC14nAlg,
-                    out envelopingObjectId);
+                    out envelopingObjectId,
+                    out byte[] canonicalTargetBytes);
+                verifiedTargetXmlUtf8 = canonicalTargetBytes;
             }
 
             return FinalizeVerification(
@@ -397,6 +403,7 @@ public static class XadesVerifier
                 limits,
                 targetC14nAlg,
                 envelopingObjectId,
+                verifiedTargetXmlUtf8,
                 cancellationToken);
         }
         finally
@@ -532,6 +539,22 @@ public static class XadesVerifier
         if (qpElem is null)
             throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_XSW_SP_OUTSIDE_OBJECT", "xades:QualifyingProperties must be a direct child of the signing ds:Signature's own ds:Object.");
 
+        int qpObjectChildCount = 0;
+        foreach (XmlElementView _ in qpObjectElem!.Value.EnumerateElements())
+            qpObjectChildCount++;
+        if (qpObjectChildCount != 1)
+            throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_UNEXPECTED_OBJECT_CHILD", "ds:Object containing QualifyingProperties cannot contain additional child elements.");
+
+        if (packaging == XadesPackaging.Enveloping)
+        {
+            if (objectElems.Count != 2)
+                throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_UNEXPECTED_OBJECT", "Enveloping XAdES signatures must contain exactly two ds:Object elements.");
+        }
+        else if (objectElems.Count != 1)
+        {
+            throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_UNEXPECTED_OBJECT", "Enveloped and detached XAdES signatures cannot contain extra unsigned ds:Object elements.");
+        }
+
         string? qpTarget = qpElem.Value.GetAttribute("Target");
         if (!string.Equals(qpTarget, "#" + sigId, StringComparison.Ordinal))
             throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_TARGET_BINDING_MISMATCH", "xades:QualifyingProperties/@Target does not match ds:Signature/@Id.");
@@ -552,6 +575,7 @@ public static class XadesVerifier
         {
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_C14N", "SignedInfo canonicalization algorithm is disallowed.");
         }
+        IReadOnlyList<string> signedInfoInclusivePrefixes = ParseC14nInclusivePrefixes(c14nElem, c14nAlg);
 
         XmlElementView sigMethodElem = XadesXmlHelpers.FindDirectChild(signedInfo.Value, "SignatureMethod", XadesConstants.XmlDsigNamespace)
             ?? throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MISSING_SIG_METHOD", "Missing ds:SignatureMethod.");
@@ -708,6 +732,7 @@ public static class XadesVerifier
             new XmlCanonicalizationOptions
             {
                 Algorithm = c14nAlg,
+                InclusiveNamespacePrefixes = signedInfoInclusivePrefixes,
                 TargetSelector = XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignedInfoName, sigPath),
                 Limits = limits.ToXmlSecurityLimits(),
             },
@@ -716,14 +741,21 @@ public static class XadesVerifier
         byte[] sigBytes = XadesXmlHelpers.DecodeBase64Bounded(sigValue.Value.GetInnerText(), limits.MaxDecodedBase64Bytes, "CXML_XADES_LIMIT_BASE64");
         X509Certificate2? verifiedCert = null;
         XmlVerifiedSigner? verifiedSigner = null;
+        int verificationAttempts = 0;
         for (int i = 0; i < trustedCandidates.Count; i++)
         {
+            X509Certificate2 candidateCert = trustedCandidates[i].Cert;
+            if (customSigProv is null && !IsCertificateKeyCompatibleWithBuiltInAlgorithm(candidateCert, sigAlg))
+                continue;
+            if (++verificationAttempts > limits.MaxCandidateVerificationAttempts)
+                throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_CANDIDATE_KEY_LIMIT", "Candidate signer certificate verification attempts exceeded configured limit.");
+
             bool valid = customSigProv is not null
-                ? customSigProv.Verify(canonicalSignedInfo, sigBytes, sigMethodUri!, trustedCandidates[i].Cert)
-                : VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, trustedCandidates[i].Cert, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+                ? customSigProv.Verify(canonicalSignedInfo, sigBytes, sigMethodUri!, candidateCert)
+                : VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, candidateCert, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
             if (valid)
             {
-                verifiedCert = trustedCandidates[i].Cert;
+                verifiedCert = candidateCert;
                 verifiedSigner = trustedCandidates[i].Decision.Signer!;
                 break;
             }
@@ -741,8 +773,14 @@ public static class XadesVerifier
         DateTimeOffset? claimedSigningTime = null;
         if (XadesXmlHelpers.FindDirectChild(signedSigProps, "SigningTime", XadesConstants.Xades132Namespace) is { } stElem)
         {
-            if (DateTimeOffset.TryParse(stElem.GetInnerText().Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset parsedSt))
-                claimedSigningTime = parsedSt;
+            foreach (XmlElementView _ in stElem.EnumerateElements())
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_SIGNING_TIME", "Invalid xades:SigningTime lexical value.");
+
+            ReadOnlySpan<char> stText = XmlWhitespace.Trim(stElem.GetInnerText().AsSpan());
+            if (!TryParseStrictXsdDateTimeWithZone(stText, out DateTimeOffset parsedSt))
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_SIGNING_TIME", "Invalid xades:SigningTime lexical value.");
+
+            claimedSigningTime = parsedSt;
         }
 
         // 12. Verify SignedProperties digest.
@@ -755,6 +793,7 @@ public static class XadesVerifier
             XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
             excludeEnvelopedSignature: false,
             limits,
+            spRef.InclusiveNamespacePrefixes,
             cancellationToken);
         if (!CryptographicOperations.FixedTimeEquals(actualSpDigest, spRef.DigestBytes))
             throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_SP_DIGEST_MISMATCH", "xades:SignedProperties digest mismatch.");
@@ -795,12 +834,14 @@ public static class XadesVerifier
             int atsSeen = 0;
             foreach (XmlElementView child in preUsp.EnumerateElements())
             {
+                if (preIdx >= limits.MaxUnsignedProperties)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_LIMIT_UNSIGNED_PROPS", "UnsignedSignatureProperties exceeds configured maximum child count.");
                 if (child.NamespaceUriEquals(XadesConstants.Xades141Namespace) && child.LocalNameEquals("ArchiveTimeStamp"))
                 {
                     atsSeen++;
                     if (atsSeen > limits.MaxTimestampCount)
                         throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_LIMIT_TIMESTAMPS", "Too many ArchiveTimeStamp elements.");
-                    _ = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
+                    _ = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms, out _);
                     byte[] atsTokenDer = ReadEncapsulatedTimeStamp(child, limits);
                     XadesTimestampInfo unverifiedAts = XadesTimestampCodec.ParseTimestampToken(atsTokenDer, limits);
                     if (!Contains(options.AllowedDigestAlgorithms, unverifiedAts.DigestAlgorithm))
@@ -861,6 +902,7 @@ public static class XadesVerifier
         XadesLimits limits,
         XmlCanonicalizationAlgorithm targetC14nAlg,
         string? envelopingObjectId,
+        ReadOnlyMemory<byte> verifiedTargetXmlUtf8,
         CancellationToken cancellationToken)
     {
         XadesPackaging packaging = prep.Packaging;
@@ -897,16 +939,21 @@ public static class XadesVerifier
 
             if (unsignedSigProps is { } usp)
             {
+                var sharedAtsBudget = new XadesXmlHelpers.XadesCanonicalBudget(limits);
+                var unsignedPropC14nCache = new Dictionary<(int ChildIndex, XmlCanonicalizationAlgorithm C14nAlg, string PrefixKey), byte[]>();
                 int childIndex = 0;
                 foreach (XmlElementView child in usp.EnumerateElements())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (childIndex >= limits.MaxUnsignedProperties)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_LIMIT_UNSIGNED_PROPS", "UnsignedSignatureProperties exceeds configured maximum child count.");
+
                     if (child.NamespaceUriEquals(XadesConstants.Xades132Namespace) && child.LocalNameEquals("SignatureTimeStamp"))
                     {
                         if (verifiedSigTimestamps.Count >= limits.MaxTimestampCount)
                             throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_LIMIT_TIMESTAMPS", "Too many SignatureTimeStamp elements.");
 
-                        XmlCanonicalizationAlgorithm tsC14n = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
+                        XmlCanonicalizationAlgorithm tsC14n = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms, out IReadOnlyList<string> tsInclusivePrefixes);
                         byte[] tokenDer = ReadEncapsulatedTimeStamp(child, limits);
                         XadesTimestampInfo unverified = XadesTimestampCodec.ParseTimestampToken(tokenDer, limits);
                         if (!Contains(options.AllowedDigestAlgorithms, unverified.DigestAlgorithm))
@@ -919,6 +966,7 @@ public static class XadesVerifier
                             XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignatureValueName, sigPath),
                             excludeEnvelopedSignature: false,
                             limits,
+                            tsInclusivePrefixes,
                             cancellationToken);
 
                         XadesTimestampInfo verified = XadesTimestampCodec.ParseAndValidateTimestampToken(
@@ -1024,7 +1072,7 @@ public static class XadesVerifier
                         if (verifiedArchiveTimestamps.Count >= limits.MaxTimestampCount)
                             throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_LIMIT_TIMESTAMPS", "Too many ArchiveTimeStamp elements.");
 
-                        XmlCanonicalizationAlgorithm atsC14n = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms);
+                        XmlCanonicalizationAlgorithm atsC14n = ReadOptionalC14nMethod(child, c14nAlg, options.AllowedCanonicalizationAlgorithms, out IReadOnlyList<string> atsInclusivePrefixes);
                         byte[] atsTokenDer = ReadEncapsulatedTimeStamp(child, limits);
                         XadesTimestampInfo unverifiedAts = XadesTimestampCodec.ParseTimestampToken(atsTokenDer, limits);
                         if (!Contains(options.AllowedDigestAlgorithms, unverifiedAts.DigestAlgorithm))
@@ -1040,6 +1088,10 @@ public static class XadesVerifier
                                 usp,
                                 exclusiveArchiveTimestampIndex: childIndex,
                                 limits,
+                                spRef.InclusiveNamespacePrefixes,
+                                atsInclusivePrefixes,
+                                sharedAtsBudget,
+                                unsignedPropC14nCache,
                                 cancellationToken)
                             : XadesXmlHelpers.ComputeArchiveTimestampImprint(
                                 signedXmlUtf8,
@@ -1054,6 +1106,11 @@ public static class XadesVerifier
                                 usp,
                                 exclusiveArchiveTimestampIndex: childIndex,
                                 limits,
+                                firstTargetRef.InclusiveNamespacePrefixes,
+                                spRef.InclusiveNamespacePrefixes,
+                                atsInclusivePrefixes,
+                                sharedAtsBudget,
+                                unsignedPropC14nCache,
                                 cancellationToken);
 
                         XadesTimestampInfo verifiedAts = XadesTimestampCodec.ParseAndValidateTimestampToken(
@@ -1067,6 +1124,10 @@ public static class XadesVerifier
                             options.EvaluationTimeUtc);
                         verifiedArchiveTimestamps.Add(verifiedAts);
                         archiveTsIndices.Add(childIndex);
+                    }
+                    else
+                    {
+                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_UNEXPECTED_UNSIGNED_PROP", "Unexpected or unsupported child element inside xades:UnsignedSignatureProperties.");
                     }
 
                     childIndex++;
@@ -1125,7 +1186,8 @@ public static class XadesVerifier
                 ocspValueCount,
                 verifiedArchiveTimestamps,
                 firstTargetRef.Uri,
-                verifiedRefUris);
+                verifiedRefUris,
+                verifiedTargetXmlUtf8);
     }
 
     private static void VerifyPrehashedDetachedBinaryReferences(
@@ -1284,7 +1346,8 @@ public static class XadesVerifier
         XadesLimits limits,
         CancellationToken cancellationToken,
         out XmlCanonicalizationAlgorithm targetC14nAlg,
-        out string? envelopingObjectId)
+        out string? envelopingObjectId,
+        out byte[] verifiedTargetXmlUtf8)
     {
         cancellationToken.ThrowIfCancellationRequested();
         envelopingObjectId = null;
@@ -1306,16 +1369,21 @@ public static class XadesVerifier
                 }
 
                 var rootName = new XmlExpandedName(doc.RootElement.LocalName, doc.RootElement.NamespaceUri);
-                byte[] actualDigest = XadesXmlHelpers.ComputeCanonicalDigest(
+                (byte[] canonicalBytes, byte[] actualDigest) = XadesXmlHelpers.ComputeCanonicalBytesAndDigest(
                     signedXmlUtf8,
                     targetRef.DigestAlgorithm,
                     targetC14nAlg,
                     XmlTargetSelector.ForWholeDocument(rootName),
                     excludeEnvelopedSignature: true,
                     limits,
+                    targetRef.InclusiveNamespacePrefixes,
                     cancellationToken);
                 if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
+                {
+                    CryptographicOperations.ZeroMemory(canonicalBytes);
                     throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TARGET_DIGEST_MISMATCH", "Enveloped target document digest mismatch.");
+                }
+                verifiedTargetXmlUtf8 = canonicalBytes;
                 break;
             }
 
@@ -1340,22 +1408,39 @@ public static class XadesVerifier
 
                 envelopingObjectId = objId;
                 targetC14nAlg = ResolveSingleC14nTransform(targetRef.Transforms, defaultC14n, options.AllowedCanonicalizationAlgorithms);
-                byte[] actualDigest = XadesXmlHelpers.ComputeCanonicalDigest(
+                (byte[] canonicalBytes, byte[] actualDigest) = XadesXmlHelpers.ComputeCanonicalBytesAndDigest(
                     signedXmlUtf8,
                     targetRef.DigestAlgorithm,
                     targetC14nAlg,
                     XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.DsObjectName, XmlIdAttributeRule.Id, sigPath),
                     excludeEnvelopedSignature: false,
                     limits,
+                    targetRef.InclusiveNamespacePrefixes,
                     cancellationToken);
                 if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
+                {
+                    CryptographicOperations.ZeroMemory(canonicalBytes);
                     throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TARGET_DIGEST_MISMATCH", "Enveloping target ds:Object digest mismatch.");
+                }
+                verifiedTargetXmlUtf8 = canonicalBytes;
                 break;
             }
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(packaging));
         }
+    }
+
+    private static bool TryParseStrictXsdDateTimeWithZone(ReadOnlySpan<char> s, out DateTimeOffset resultUtc)
+    {
+        if (!XmlScalar.TryParseXsdDateTime(s, out DateTimeOffset parsed, requireTimezone: true))
+        {
+            resultUtc = default;
+            return false;
+        }
+
+        resultUtc = parsed.ToUniversalTime();
+        return true;
     }
 
     private static void VerifySigningCertificateV2(
@@ -1511,15 +1596,52 @@ public static class XadesVerifier
     private static XmlCanonicalizationAlgorithm ReadOptionalC14nMethod(
         XmlElementView timestampElem,
         XmlCanonicalizationAlgorithm defaultAlg,
-        IReadOnlyList<XmlCanonicalizationAlgorithm> allowlist)
+        IReadOnlyList<XmlCanonicalizationAlgorithm> allowlist,
+        out IReadOnlyList<string> inclusivePrefixes)
     {
         XmlElementView? c14nElem = XadesXmlHelpers.FindDirectChild(timestampElem, "CanonicalizationMethod", XadesConstants.XmlDsigNamespace);
         if (c14nElem is null)
+        {
+            inclusivePrefixes = [];
             return defaultAlg;
+        }
         string? uri = c14nElem.Value.GetAttribute("Algorithm");
         if (!XmlSecurityAlgorithmUris.TryParseCanonicalizationAlgorithm(uri, out XmlCanonicalizationAlgorithm alg) || !Contains(allowlist, alg))
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_C14N", "Timestamp canonicalization algorithm is disallowed.");
+        inclusivePrefixes = ParseC14nInclusivePrefixes(c14nElem.Value, alg);
         return alg;
+    }
+
+    private static IReadOnlyList<string> ParseC14nInclusivePrefixes(XmlElementView c14nElem, XmlCanonicalizationAlgorithm c14nAlg)
+    {
+        IReadOnlyList<string>? inclusivePrefixes = null;
+        foreach (XmlElementView paramElem in c14nElem.EnumerateElements())
+        {
+            if (!XadesXmlHelpers.IsExclusiveCanonicalization(c14nAlg))
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_UNEXPECTED_C14N_CHILD", "CanonicalizationMethod parameters are only permitted for Exclusive C14N.");
+            if (!paramElem.NamespaceUriEquals(XadesConstants.ExcC14nNamespace) || !paramElem.LocalNameEquals("InclusiveNamespaces"))
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_UNEXPECTED_C14N_CHILD", "Unexpected parameter element inside CanonicalizationMethod.");
+            if (inclusivePrefixes is not null)
+                throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_DUPLICATE_INCLUSIVE_NAMESPACES", "Multiple ec:InclusiveNamespaces elements inside CanonicalizationMethod.");
+            inclusivePrefixes = ParseInclusiveNamespacePrefixList(paramElem.GetAttribute("PrefixList"));
+        }
+        return inclusivePrefixes ?? [];
+    }
+
+    private static bool IsCertificateKeyCompatibleWithBuiltInAlgorithm(X509Certificate2 cert, XmlSignatureAlgorithm algorithm)
+    {
+        string? oid = cert.PublicKey.Oid?.Value;
+        return algorithm switch
+        {
+            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512 =>
+                string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal),
+            XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 =>
+                string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal) ||
+                string.Equals(oid, "1.2.840.113549.1.1.10", StringComparison.Ordinal),
+            XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512 =>
+                string.Equals(oid, "1.2.840.10045.2.1", StringComparison.Ordinal),
+            _ => true,
+        };
     }
 
     private static byte[] ReadEncapsulatedTimeStamp(XmlElementView timestampElem, XadesLimits limits)

@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text;
 using CoreXml;
 using CoreXml.Localization;
+using CoreXml.Trivia;
 using Xunit;
 
 namespace CoreXml.Localization.Tests;
@@ -442,6 +444,59 @@ public sealed class LocalizationTests
         x2.SetTargetText("u1", "s1", payload, state: "translated", preserveWhitespace: true);
         Assert.Equal(payload, Xliff2Document.Parse(x2.ToXmlString()).Files[0].Units[0].Segments[0].Target!.PlainText);
         Assert.Throws<XmlProcessingException>(() => Xliff2Document.Parse(x2Xml).SetTargetRawXml("u1", "s1", "<ph id=\"1\">unclosed"));
+    }
+
+    [Fact]
+    public void Issue1278_Xliff12AndXliff2_DeepNestedGroupsAndInlineCodes_TraverseIterativelyInOrder()
+    {
+        const int nesting = 300;
+        var opts = new XmlTriviaOptions { MaxDepth = 1024 };
+
+        // XLIFF 1.2: deeply nested <group> + deeply nested <g> inline codes + sibling order check
+        var sb12 = new StringBuilder();
+        sb12.Append("<xliff version=\"1.2\" xmlns=\"urn:oasis:names:tc:xliff:document:1.2\"><file original=\"a\" source-language=\"en\"><body>");
+        sb12.Append("<trans-unit id=\"u0\"><source>first</source></trans-unit>");
+        for (int i = 0; i < nesting; i++) sb12.Append("<group>");
+        sb12.Append("<trans-unit id=\"u1\"><source>");
+        for (int i = 0; i < nesting; i++) sb12.Append(CultureInfo.InvariantCulture, $"<g id=\"g{i}\">");
+        sb12.Append("inner");
+        for (int i = 0; i < nesting; i++) sb12.Append("</g>");
+        sb12.Append("</source></trans-unit>");
+        for (int i = 0; i < nesting; i++) sb12.Append("</group>");
+        sb12.Append("<trans-unit id=\"u2\"><source>last</source></trans-unit>");
+        sb12.Append("</body></file></xliff>");
+
+        Xliff12Document d12 = Xliff12Document.Parse(sb12.ToString(), opts);
+        Assert.Equal(["u0", "u1", "u2"], d12.Files[0].Units.Select(u => u.Id).ToArray());
+        IReadOnlyList<XliffInlineCode> codes12 = d12.Files[0].Units[1].Source.InlineCodes;
+        Assert.Equal(nesting, codes12.Count);
+        Assert.Equal("g0", codes12[0].Id);
+        Assert.Equal(0, codes12[0].Depth);
+        Assert.Equal($"g{nesting - 1}", codes12[nesting - 1].Id);
+        Assert.Equal(nesting - 1, codes12[nesting - 1].Depth);
+
+        // XLIFF 2.1: deeply nested <group> + deeply nested <pc> inline codes + sibling order check
+        var sb2 = new StringBuilder();
+        sb2.Append("<xliff version=\"2.1\" srcLang=\"en\" xmlns=\"urn:oasis:names:tc:xliff:document:2.0\"><file id=\"f1\">");
+        sb2.Append("<unit id=\"u0\"><segment><source>first</source></segment></unit>");
+        for (int i = 0; i < nesting; i++) sb2.Append("<group>");
+        sb2.Append("<unit id=\"u1\"><segment><source>");
+        for (int i = 0; i < nesting; i++) sb2.Append(CultureInfo.InvariantCulture, $"<pc id=\"p{i}\">");
+        sb2.Append("inner");
+        for (int i = 0; i < nesting; i++) sb2.Append("</pc>");
+        sb2.Append("</source></segment></unit>");
+        for (int i = 0; i < nesting; i++) sb2.Append("</group>");
+        sb2.Append("<unit id=\"u2\"><segment><source>last</source></segment></unit>");
+        sb2.Append("</file></xliff>");
+
+        Xliff2Document d2 = Xliff2Document.Parse(sb2.ToString(), opts);
+        Assert.Equal(["u0", "u1", "u2"], d2.Files[0].Units.Select(u => u.Id).ToArray());
+        IReadOnlyList<XliffInlineCode> codes2 = d2.Files[0].Units[1].Segments[0].Source.InlineCodes;
+        Assert.Equal(nesting, codes2.Count);
+        Assert.Equal("p0", codes2[0].Id);
+        Assert.Equal(0, codes2[0].Depth);
+        Assert.Equal($"p{nesting - 1}", codes2[nesting - 1].Id);
+        Assert.Equal(nesting - 1, codes2[nesting - 1].Depth);
     }
 
     private static string CreateTempDirectory()

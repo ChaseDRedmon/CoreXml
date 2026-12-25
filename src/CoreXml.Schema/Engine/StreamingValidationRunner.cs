@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
+using CoreXml.Internal;
 using CoreXml.Schema.Model;
 
 namespace CoreXml.Schema.Engine;
@@ -74,6 +75,7 @@ internal static class StreamingValidationRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
+        XmlStreamingRetryState retryState = default;
 
         try
         {
@@ -112,6 +114,9 @@ internal static class StreamingValidationRunner
                     break;
                 }
 
+                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
+                    continue;
+
                 int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
                 if (consumed > 0)
                 {
@@ -122,6 +127,7 @@ internal static class StreamingValidationRunner
                         buffer.AsSpan(consumed, leftover).CopyTo(buffer);
                     buffered = leftover;
                 }
+                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
                 if (isFinal)
                     break;
@@ -148,6 +154,7 @@ internal static class StreamingValidationRunner
         byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
         int buffered = 0;
         long totalConsumed = 0;
+        XmlStreamingRetryState retryState = default;
 
         try
         {
@@ -186,6 +193,9 @@ internal static class StreamingValidationRunner
                     break;
                 }
 
+                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
+                    continue;
+
                 int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
                 if (consumed > 0)
                 {
@@ -196,6 +206,7 @@ internal static class StreamingValidationRunner
                         buffer.AsSpan(consumed, leftover).CopyTo(buffer);
                     buffered = leftover;
                 }
+                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
 
                 if (isFinal)
                     break;
@@ -220,37 +231,65 @@ internal static class StreamingValidationRunner
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
         long totalConsumed = 0;
+        XmlStreamingRetryState retryState = default;
 
         while (!state.ShouldStopEarly)
         {
             ReadResult result = await utf8Xml.ReadAsync(cancellationToken).ConfigureAwait(false);
             ReadOnlySequence<byte> buffer = result.Buffer;
-            bool isFinal = result.IsCompleted;
-
-            if (totalConsumed + buffer.Length > options.MaxDocumentBytes)
+            bool readActive = true;
+            try
             {
-                utf8Xml.AdvanceTo(buffer.End);
-                state.RecordFatalSyntaxOrLimitError(
-                    XmlSchemaErrorCode.LimitExceeded,
-                    string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
-                    totalConsumed + buffer.Length,
-                    "stx-limit-max-document-bytes",
-                    ReadOnlySpan<byte>.Empty);
-                break;
-            }
+                if (result.IsCanceled)
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.Start);
+                    throw new OperationCanceledException(cancellationToken);
+                }
 
-            long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
-            SequencePosition consumedPos = buffer.GetPosition(consumed);
-            if (consumed > 0)
+                bool isFinal = result.IsCompleted;
+
+                if (totalConsumed + buffer.Length > options.MaxDocumentBytes)
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.End);
+                    state.RecordFatalSyntaxOrLimitError(
+                        XmlSchemaErrorCode.LimitExceeded,
+                        string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
+                        totalConsumed + buffer.Length,
+                        "stx-limit-max-document-bytes",
+                        ReadOnlySpan<byte>.Empty);
+                    break;
+                }
+
+                if (retryState.ShouldDefer(in buffer, isFinal))
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.Start, buffer.End);
+                    continue;
+                }
+
+                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
+                SequencePosition consumedPos = buffer.GetPosition(consumed);
+                if (consumed > 0)
+                {
+                    AdvanceLineInfoOverSequence(buffer.Slice(0, consumedPos), state);
+                    totalConsumed += consumed;
+                }
+                ReadOnlySequence<byte> remaining = consumed > 0 ? buffer.Slice(consumedPos) : buffer;
+                retryState.UpdateAfterPass(in remaining, madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
+
+                readActive = false;
+                utf8Xml.AdvanceTo(consumedPos, buffer.End);
+
+                if (isFinal)
+                    break;
+            }
+            finally
             {
-                AdvanceLineInfoOverSequence(buffer.Slice(0, consumedPos), state);
-                totalConsumed += consumed;
+                if (readActive)
+                    utf8Xml.AdvanceTo(buffer.Start);
             }
-
-            utf8Xml.AdvanceTo(consumedPos, buffer.End);
-
-            if (isFinal)
-                break;
         }
 
         return state.Complete();

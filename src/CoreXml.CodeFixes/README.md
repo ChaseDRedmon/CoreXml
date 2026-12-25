@@ -1,6 +1,6 @@
 # CoreXml.Analyzers
 
-Roslyn `DiagnosticAnalyzer` and `CodeFixProvider` suite (`PackageId`: `CoreXml.Analyzers`, `netstandard2.0`, `DevelopmentDependency=true`, zero runtime dependencies) providing **143** `CXML*` diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`) and **86** automated code fixes (`81` `CXML*` rules + `5` for `CXMLG001`–`CXMLG011` source-generator diagnostics) across all **51** packable packages (`CoreXml`, `CoreXml.SourceGeneration`, the 48 companion runtime packages, and this standalone package).
+Roslyn `DiagnosticAnalyzer` and `CodeFixProvider` suite (`PackageId`: `CoreXml.Analyzers`, `netstandard2.0`, `DevelopmentDependency=true`, zero runtime dependencies, strong-name signed `PublicKeyToken=cb1b1974a756f606`) providing **145** `CXML*` diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`, including `0.2.0` security quota/buffer-zeroing rules `CXML1013` and `CXML1014`) and **86** automated code fixes (`81` `CXML*` rules + `5` for `CXMLG001`–`CXMLG011` source-generator diagnostics) across all **51** packable packages (`CoreXml`, `CoreXml.SourceGeneration`, the 48 companion runtime packages, and this standalone package).
 
 ## Packaging
 
@@ -24,4 +24,4 @@ dotnet_analyzer_diagnostic.category-CoreXml.Migration.severity = warning
 
 ## Full Rule Reference
 
-See the complete [143-rule index, `.editorconfig` presets, and per-rule documentation](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/analyzers/README.md).
+See the complete [145-rule index, `.editorconfig` presets, and per-rule documentation](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/analyzers/README.md).

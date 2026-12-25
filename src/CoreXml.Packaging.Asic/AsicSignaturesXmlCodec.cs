@@ -26,7 +26,7 @@ internal static class AsicSignaturesXmlCodec
         var buf = new ArrayBufferWriter<byte>((int)Math.Min(totalLen, int.MaxValue));
         buf.Write("<?xml version=\"1.0\" encoding=\"utf-8\"?>"u8);
         buf.Write("<asic:XAdESSignatures xmlns:asic=\""u8);
-        buf.Write(Encoding.UTF8.GetBytes(AsicConstants.AsicNamespace));
+        buf.Write(XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(AsicConstants.AsicNamespace));
         buf.Write("\">"u8);
 
         for (int i = 0; i < signatureFragmentsUtf8.Count; i++)

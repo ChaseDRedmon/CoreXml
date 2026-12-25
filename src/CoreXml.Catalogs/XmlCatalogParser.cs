@@ -184,6 +184,16 @@ internal static class XmlCatalogParser
                     CatalogUri,
                     ex);
             }
+            catch (NotSupportedException ex)
+            {
+                throw XmlCatalogPathGuard.CreateException(
+                    Options,
+                    XmlCatalogFailureKind.SyntaxError,
+                    "Unsupported XML catalog encoding or declaration.",
+                    $"Unsupported XML catalog encoding or declaration in '{CatalogUri}': {ex.Message}",
+                    CatalogUri,
+                    ex);
+            }
         }
     }
 

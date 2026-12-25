@@ -290,6 +290,7 @@ CoreXml.Internal.FastXmlReader.TryReadFloat(out float value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadGuid(out System.Guid value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadInt32(out int value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadInt64(out long value) -> bool
+CoreXml.Internal.FastXmlReader.TryResolveElementTag(System.ReadOnlySpan<byte> rawTagName, out System.ReadOnlySpan<byte> localName, out string? namespaceUri) -> bool
 CoreXml.Internal.FastXmlReader.TrySkipElement(System.ReadOnlySpan<byte> tagName) -> bool
 CoreXml.Internal.PendingBuffer<T>
 CoreXml.Internal.PendingBuffer<T>.AddSlot() -> T
@@ -299,6 +300,57 @@ CoreXml.Internal.PendingBuffer<T>.MutableSpan.get -> System.Span<T>
 CoreXml.Internal.PendingBuffer<T>.PendingBuffer() -> void
 CoreXml.Internal.PendingBuffer<T>.Span.get -> System.ReadOnlySpan<T>
 CoreXml.Internal.PipeStreamingHelper
+CoreXml.Internal.StackBuffer1024<T>
+CoreXml.Internal.StackBuffer1024<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer1024<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer1024<T>.StackBuffer1024() -> void
+CoreXml.Internal.StackBuffer128<T>
+CoreXml.Internal.StackBuffer128<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer128<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer128<T>.StackBuffer128() -> void
+CoreXml.Internal.StackBuffer16<T>
+CoreXml.Internal.StackBuffer16<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer16<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer16<T>.StackBuffer16() -> void
+CoreXml.Internal.StackBuffer256<T>
+CoreXml.Internal.StackBuffer256<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer256<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer256<T>.StackBuffer256() -> void
+CoreXml.Internal.StackBuffer32<T>
+CoreXml.Internal.StackBuffer32<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer32<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer32<T>.StackBuffer32() -> void
+CoreXml.Internal.StackBuffer4096<T>
+CoreXml.Internal.StackBuffer4096<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer4096<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer4096<T>.StackBuffer4096() -> void
+CoreXml.Internal.StackBuffer4<T>
+CoreXml.Internal.StackBuffer4<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer4<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer4<T>.StackBuffer4() -> void
+CoreXml.Internal.StackBuffer512<T>
+CoreXml.Internal.StackBuffer512<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer512<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer512<T>.StackBuffer512() -> void
+CoreXml.Internal.StackBuffer64<T>
+CoreXml.Internal.StackBuffer64<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer64<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer64<T>.StackBuffer64() -> void
+CoreXml.Internal.StackBuffer8<T>
+CoreXml.Internal.StackBuffer8<T>.AsSpan() -> System.Span<T>
+CoreXml.Internal.StackBuffer8<T>.AsSpan(int length) -> System.Span<T>
+CoreXml.Internal.StackBuffer8<T>.StackBuffer8() -> void
+CoreXml.Internal.Utf8LineTracker
+CoreXml.Internal.Utf8LineTracker.AdvanceChunk(System.ReadOnlySpan<byte> chunk) -> void
+CoreXml.Internal.Utf8LineTracker.CurrentPosition.get -> (int Line, int Column)
+CoreXml.Internal.Utf8LineTracker.Utf8LineTracker() -> void
+CoreXml.Internal.XmlStreamingRetryState
+CoreXml.Internal.XmlStreamingRetryState.Reset() -> void
+CoreXml.Internal.XmlStreamingRetryState.ShouldDefer(System.ReadOnlySpan<byte> unconsumed, bool isFinalBlock) -> bool
+CoreXml.Internal.XmlStreamingRetryState.ShouldDefer(in System.Buffers.ReadOnlySequence<byte> unconsumed, bool isFinalBlock) -> bool
+CoreXml.Internal.XmlStreamingRetryState.UpdateAfterPass(System.ReadOnlySpan<byte> remainingUnconsumed, bool madeProgress, bool isFinalBlock, long maxLimit = 9223372036854775807) -> void
+CoreXml.Internal.XmlStreamingRetryState.UpdateAfterPass(in System.Buffers.ReadOnlySequence<byte> remainingUnconsumed, bool madeProgress, bool isFinalBlock, long maxLimit = 9223372036854775807) -> void
+CoreXml.Internal.XmlStreamingRetryState.XmlStreamingRetryState() -> void
 CoreXml.Internal.XmlThrowHelper
 CoreXml.Nodes.XmlAttributeNode
 CoreXml.Nodes.XmlAttributeNode.LocalName.get -> string!
@@ -392,6 +444,7 @@ CoreXml.Serialization.Metadata.XmlPropertyInfo.WithCollectionItem(string? elemen
 CoreXml.Serialization.Metadata.XmlPropertyInfo.WithCollectionItem(string? elementName, string? namespaceUri, System.Type? itemType, bool isNullable = true, int nestingLevel = 0) -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
 CoreXml.Serialization.Metadata.XmlPropertyInfo.WithCollectionNullability(bool isNullable) -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
 CoreXml.Serialization.Metadata.XmlPropertyInfo.WithDefaultValue(object? defaultValue) -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
+CoreXml.Serialization.Metadata.XmlPropertyInfo.WithNamespace(string! namespaceUri) -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
 CoreXml.Serialization.Metadata.XmlPropertyInfo.WithUnwrappedCollection() -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
 CoreXml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, CoreXml.Serialization.Metadata.XmlMemberKind kind = CoreXml.Serialization.Metadata.XmlMemberKind.Element, string! namespaceUri = "", bool isRequired = false) -> void
 CoreXml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, CoreXml.Serialization.Metadata.XmlMemberKind kind, string! namespaceUri, bool isRequired, int order) -> void
@@ -668,7 +721,7 @@ CoreXml.Utf8XmlNamespaceResolver.TryAddExpandedAttribute(System.ReadOnlySpan<byt
 CoreXml.Utf8XmlNamespaceResolver.TryDeclare(System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<byte> localNameUtf8, System.ReadOnlySpan<byte> valueUtf8) -> bool
 CoreXml.Utf8XmlNamespaceResolver.TryLookupNamespace(System.ReadOnlySpan<byte> prefixUtf8, bool isAttribute, out System.ReadOnlySpan<byte> namespaceUriUtf8) -> bool
 CoreXml.Utf8XmlNamespaceResolver.TryLookupPrefix(System.ReadOnlySpan<byte> namespaceUriUtf8, out System.ReadOnlySpan<byte> prefixUtf8) -> bool
-CoreXml.Utf8XmlNamespaceResolver.Utf8XmlNamespaceResolver(int maxBindings = 2147483647) -> void
+CoreXml.Utf8XmlNamespaceResolver.Utf8XmlNamespaceResolver(int maxBindings = 65536) -> void
 static CoreXml.Utf8XmlNamespaceResolver.IsNamespaceDeclaration(System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<byte> localNameUtf8, out System.ReadOnlySpan<byte> declaredPrefixUtf8) -> bool
 static CoreXml.Utf8XmlNamespaceResolver.XmlNamespaceUtf8.get -> System.ReadOnlySpan<byte>
 static CoreXml.Utf8XmlNamespaceResolver.XmlPrefixUtf8.get -> System.ReadOnlySpan<byte>
@@ -762,7 +815,7 @@ CoreXml.Utf8XmlStreamBuffer.IsEndOfStream.get -> bool
 CoreXml.Utf8XmlStreamBuffer.MaxBufferBytes.get -> int
 CoreXml.Utf8XmlStreamBuffer.TryFill() -> bool
 CoreXml.Utf8XmlStreamBuffer.TryFill(int minBytes) -> bool
-CoreXml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.IO.Stream! stream, int initialBufferSize = 65536, int maxBufferBytes = 16777216, bool leaveOpen = true, bool zeroBuffersOnDispose = false) -> void
+CoreXml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.IO.Stream! stream, int initialBufferSize = 65536, int maxBufferBytes = 16777216, bool leaveOpen = true, bool zeroBuffersOnDispose = true) -> void
 CoreXml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.ReadOnlyMemory<byte> memory) -> void
 CoreXml.Utf8XmlStreamBuffer.ZeroBuffersOnDispose.get -> bool
 CoreXml.Utf8XmlStreamWriter
@@ -1201,7 +1254,10 @@ static CoreXml.Internal.CoreXmlFastHelper.ReadElementInt64(CoreXml.CoreXmlReader
 static CoreXml.Internal.CoreXmlFastHelper.ReadElementScalar(CoreXml.CoreXmlReader! reader, System.Type! targetType) -> object!
 static CoreXml.Internal.CoreXmlFastHelper.ReadElementString(CoreXml.CoreXmlReader! reader) -> string!
 static CoreXml.Internal.CoreXmlFastHelper.ReadTextElementBase64(CoreXml.CoreXmlReader! reader) -> byte[]!
+static CoreXml.Internal.CoreXmlFastHelper.ReadTextElementBase64(CoreXml.CoreXmlReader! reader, int elementDepth, int maxDepth) -> byte[]!
 static CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString(CoreXml.CoreXmlReader! reader) -> string!
+static CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString(CoreXml.CoreXmlReader! reader, int elementDepth, int maxDepth) -> string!
+static CoreXml.Internal.CoreXmlFastHelper.SkipBounded(CoreXml.CoreXmlReader! reader, int elementDepth, int maxDepth) -> void
 static CoreXml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(CoreXml.CoreXmlReader! reader) -> void
 static CoreXml.Internal.CoreXmlFastHelper.ThrowError(CoreXml.CoreXmlReader! reader, string! message) -> void
 static CoreXml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(CoreXml.CoreXmlReader! reader, System.Type! type) -> void
@@ -1241,6 +1297,8 @@ static CoreXml.Internal.FastXmlEscape.AppendAttribute(System.Text.StringBuilder!
 static CoreXml.Internal.FastXmlEscape.AppendText(System.Text.StringBuilder! sb, string! value) -> void
 static CoreXml.Internal.FastXmlEscape.WriteAttribute(ref CoreXml.Internal.FastUtf8Buffer buffer, string! value) -> void
 static CoreXml.Internal.FastXmlEscape.WriteText(ref CoreXml.Internal.FastUtf8Buffer buffer, string! value) -> void
+static CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref CoreXml.Internal.FastUtf8Buffer buffer, string! value) -> void
+static CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref CoreXml.Internal.FastUtf8Buffer buffer, string! value) -> void
 static CoreXml.Internal.FastXmlReader.IsName(System.ReadOnlySpan<byte> name, string! expected) -> bool
 static CoreXml.Internal.PipeStreamingHelper.CommitBuffer(System.IO.Pipelines.PipeWriter! writer, ref CoreXml.Internal.FastUtf8Buffer sb) -> int
 static CoreXml.Internal.PipeStreamingHelper.FlushChunkAsync(System.IO.Pipelines.PipeWriter! writer, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
@@ -1706,6 +1764,22 @@ static CoreXml.XmlRootOverride.operator !=(CoreXml.XmlRootOverride left, CoreXml
 static CoreXml.XmlRootOverride.operator ==(CoreXml.XmlRootOverride left, CoreXml.XmlRootOverride right) -> bool
 static CoreXml.XmlSerializer.Deserialize(CoreXml.CoreXmlReader! reader, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> object?
 static CoreXml.XmlSerializer.Deserialize(CoreXml.CoreXmlReader! reader, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Type! returnType, CoreXml.Serialization.XmlSerializerContext! context) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.Buffers.ReadOnlySequence<byte> utf8Xml, System.Type! returnType, CoreXml.XmlSerializerOptions? options = null) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.ReadOnlySpan<byte> utf8Xml, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> object?
+static CoreXml.XmlSerializer.Deserialize(System.ReadOnlySpan<byte> utf8Xml, System.Type! returnType, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> object?
+static CoreXml.XmlSerializer.Deserialize<T>(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.Serialization.XmlSerializerContext! context) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.Buffers.ReadOnlySequence<byte> utf8Xml, CoreXml.XmlSerializerOptions? options = null) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<byte> utf8Xml, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> T?
+static CoreXml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<byte> utf8Xml, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> T?
+static CoreXml.XmlSerializer.Serialize(System.Buffers.IBufferWriter<byte>! utf8Xml, object? value, System.Type! inputType, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> void
+static CoreXml.XmlSerializer.Serialize(System.Buffers.IBufferWriter<byte>! utf8Xml, object? value, System.Type! inputType, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> void
+static CoreXml.XmlSerializer.Serialize<T>(System.Buffers.IBufferWriter<byte>! utf8Xml, T value, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> void
+static CoreXml.XmlSerializer.Serialize<T>(System.Buffers.IBufferWriter<byte>! utf8Xml, T value, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> void
 static CoreXml.XmlSerializer.Deserialize<T>(CoreXml.CoreXmlReader! reader, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> T?
 static CoreXml.XmlSerializer.Deserialize<T>(CoreXml.CoreXmlReader! reader, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> T?
 static CoreXml.XmlSerializer.Deserialize<T>(string! xml, CoreXml.XmlRootOverride rootOverride, CoreXml.Serialization.XmlSerializerContext! context) -> T?
@@ -2514,7 +2588,7 @@ CoreXml.Utf8XmlBase64Decoder.Dispose() -> void
 CoreXml.Utf8XmlBase64Decoder.IsCompleted.get -> bool
 CoreXml.Utf8XmlBase64Decoder.MaxDecodedBytes.get -> long
 CoreXml.Utf8XmlBase64Decoder.Reset(long? maxDecodedBytes = null) -> void
-CoreXml.Utf8XmlBase64Decoder.Utf8XmlBase64Decoder(long maxDecodedBytes = 9223372036854775807, bool zeroBuffersOnDispose = false) -> void
+CoreXml.Utf8XmlBase64Decoder.Utf8XmlBase64Decoder(long maxDecodedBytes = 9223372036854775807, bool zeroBuffersOnDispose = true) -> void
 static CoreXml.XmlName.IsValidXmlChars(System.ReadOnlySpan<char> value, CoreXml.XmlVersion version = CoreXml.XmlVersion.Xml10) -> bool
 static CoreXml.XmlName.IsValidXmlChars(string? value, CoreXml.XmlVersion version = CoreXml.XmlVersion.Xml10) -> bool
 static CoreXml.XmlScalar.TryParseDateOnly(System.ReadOnlySpan<byte> utf8Lexical, out System.DateOnly value) -> bool
@@ -2523,6 +2597,8 @@ static CoreXml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<byte> utf8Le
 static CoreXml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<byte> utf8Lexical, out System.DateTimeOffset value) -> bool
 static CoreXml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<char> lexical, System.TimeSpan defaultOffset, out System.DateTimeOffset value) -> bool
 static CoreXml.XmlScalar.TryParseDateTimeOffset(System.ReadOnlySpan<char> lexical, out System.DateTimeOffset value) -> bool
+static CoreXml.XmlScalar.TryParseXsdDateTime(System.ReadOnlySpan<byte> utf8Lexical, out System.DateTimeOffset value, bool requireTimezone = false, bool requireUtcZ = false) -> bool
+static CoreXml.XmlScalar.TryParseXsdDateTime(System.ReadOnlySpan<char> lexical, out System.DateTimeOffset value, bool requireTimezone = false, bool requireUtcZ = false) -> bool
 static CoreXml.XmlScalar.TryParseInt64(System.ReadOnlySpan<byte> utf8Lexical, out long value) -> bool
 static CoreXml.XmlScalar.TryParseInt64(System.ReadOnlySpan<char> lexical, out long value) -> bool
 static CoreXml.XmlScalar.TryParseUInt64(System.ReadOnlySpan<byte> utf8Lexical, out ulong value) -> bool
@@ -2544,7 +2620,7 @@ CoreXml.XmlPooledBufferWriter.ToArray() -> byte[]!
 CoreXml.XmlPooledBufferWriter.WrittenCount.get -> int
 CoreXml.XmlPooledBufferWriter.WrittenMemory.get -> System.ReadOnlyMemory<byte>
 CoreXml.XmlPooledBufferWriter.WrittenSpan.get -> System.ReadOnlySpan<byte>
-CoreXml.XmlPooledBufferWriter.XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = false) -> void
+CoreXml.XmlPooledBufferWriter.XmlPooledBufferWriter(int initialCapacity = 256, bool zeroBuffersOnDispose = true) -> void
 CoreXml.XmlPooledBufferWriter.ZeroBuffersOnDispose.get -> bool
 CoreXml.XmlWriterOptions.MaxNamespaceDeclarations.get -> int
 CoreXml.XmlWriterOptions.MaxNamespaceDeclarations.set -> void
@@ -2616,7 +2692,7 @@ CoreXml.Utf8XmlStartTag.TryGetAttributeValue(System.ReadOnlySpan<byte> namespace
 CoreXml.Utf8XmlStartTag.TryGetAttributeValue(System.ReadOnlySpan<byte> qNameUtf8, out System.ReadOnlySpan<byte> valueUtf8) -> bool
 CoreXml.Utf8XmlStartTag.TryReadStartTag(ref CoreXml.Utf8XmlReader reader, CoreXml.Utf8XmlNamespaceResolver? resolver = null, bool stageNamespaceDeclarations = false, bool checkDuplicateExpandedAttributes = false) -> bool
 CoreXml.Utf8XmlStartTag.TryResolveNamespaces(CoreXml.Utf8XmlNamespaceResolver! resolver, out System.ReadOnlySpan<byte> unboundPrefixUtf8, bool checkDuplicateExpandedAttributes = false) -> bool
-CoreXml.Utf8XmlStartTag.Utf8XmlStartTag(int initialByteCapacity = 512, int initialAttributeCapacity = 16, bool zeroBuffersOnDispose = false, int maxBytes = 2147483647) -> void
+CoreXml.Utf8XmlStartTag.Utf8XmlStartTag(int initialByteCapacity = 512, int initialAttributeCapacity = 16, bool zeroBuffersOnDispose = true, int maxBytes = 2147483647) -> void
 CoreXml.Utf8XmlStartTag.ZeroBuffersOnDispose.get -> bool
 CoreXml.XmlWriterOptions.FragmentMode.get -> bool
 CoreXml.XmlWriterOptions.FragmentMode.set -> void
@@ -2657,7 +2733,7 @@ static CoreXml.XmlEncoding.CountUtf16Chars(System.ReadOnlySpan<byte> validUtf8) 
 static CoreXml.Utf8XmlReader.TryUnescapeUtf8(System.ReadOnlySpan<byte> rawUtf8, CoreXml.XmlTokenType tokenType, CoreXml.XmlVersion xmlVersion, System.Span<byte> destination, out int bytesWritten) -> bool
 static CoreXml.XmlName.IsValidName(System.ReadOnlySpan<byte> utf8Name, CoreXml.Xml10Edition edition = CoreXml.Xml10Edition.Fifth, CoreXml.XmlVersion version = CoreXml.XmlVersion.Xml10) -> bool
 CoreXml.XmlStreamBufferWriter
-CoreXml.XmlStreamBufferWriter.XmlStreamBufferWriter(System.IO.Stream! stream, int bufferSize = 65536, bool leaveOpen = true, bool zeroBuffersOnDispose = false, long maxBytes = 9223372036854775807) -> void
+CoreXml.XmlStreamBufferWriter.XmlStreamBufferWriter(System.IO.Stream! stream, int bufferSize = 65536, bool leaveOpen = true, bool zeroBuffersOnDispose = true, long maxBytes = 9223372036854775807) -> void
 CoreXml.XmlStreamBufferWriter.Advance(int count) -> void
 CoreXml.XmlStreamBufferWriter.AsWriteStream(bool leaveOpen = true) -> System.IO.Stream!
 CoreXml.XmlStreamBufferWriter.BufferedBytes.get -> int

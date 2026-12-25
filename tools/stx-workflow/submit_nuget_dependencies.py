@@ -24,11 +24,14 @@ DEV_DIR_PREFIXES = ("tests/", "benchmarks/", "tools/")
 DEV_SRC_PROJECTS = {
     "corexml.analyzers",
     "corexml.codefixes",
+    "corexml.internalanalyzers",
     "corexml.sourcegeneration",
 }
 DEV_ONLY_PACKAGES = {
     "meziantou.analyzer",
+    "microsoft.codeanalysis.bannedapianalyzers",
     "microsoft.codeanalysis.publicapianalyzers",
+    "microsoft.net.illink.tasks",
 }
 DETECTOR_NAME = "stx-nuget-lockfile-submission"
 DETECTOR_VERSION = "1.0.0"
