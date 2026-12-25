@@ -1258,7 +1258,10 @@ static CoreXml.Internal.CoreXmlFastHelper.ReadElementInt64(CoreXml.CoreXmlReader
 static CoreXml.Internal.CoreXmlFastHelper.ReadElementScalar(CoreXml.CoreXmlReader! reader, System.Type! targetType) -> object!
 static CoreXml.Internal.CoreXmlFastHelper.ReadElementString(CoreXml.CoreXmlReader! reader) -> string!
 static CoreXml.Internal.CoreXmlFastHelper.ReadTextElementBase64(CoreXml.CoreXmlReader! reader) -> byte[]!
+static CoreXml.Internal.CoreXmlFastHelper.ReadTextElementBase64(CoreXml.CoreXmlReader! reader, int elementDepth, int maxDepth) -> byte[]!
 static CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString(CoreXml.CoreXmlReader! reader) -> string!
+static CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString(CoreXml.CoreXmlReader! reader, int elementDepth, int maxDepth) -> string!
+static CoreXml.Internal.CoreXmlFastHelper.SkipBounded(CoreXml.CoreXmlReader! reader, int elementDepth, int maxDepth) -> void
 static CoreXml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(CoreXml.CoreXmlReader! reader) -> void
 static CoreXml.Internal.CoreXmlFastHelper.ThrowError(CoreXml.CoreXmlReader! reader, string! message) -> void
 static CoreXml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(CoreXml.CoreXmlReader! reader, System.Type! type) -> void

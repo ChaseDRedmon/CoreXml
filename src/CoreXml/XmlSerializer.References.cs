@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -280,6 +282,95 @@ public static partial class XmlSerializer
         catch (Exception ex)
         {
             throw Error(reader, "Failed to register XML reference.", ex);
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Collection set classification checks standard generic set interfaces only when reference preservation is active.")]
+    internal static bool TryClassifyHashedOrOrderedCollection(Type collectionType, out bool requiresComparison)
+    {
+        requiresComparison = false;
+        for (Type? cur = collectionType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType)
+            {
+                Type def = cur.GetGenericTypeDefinition();
+                if (def == typeof(SortedSet<>) || def == typeof(ImmutableSortedSet<>))
+                {
+                    requiresComparison = true;
+                    return true;
+                }
+                if (def == typeof(HashSet<>) || def == typeof(ImmutableHashSet<>))
+                    return true;
+            }
+        }
+
+        if (collectionType.IsInterface && collectionType.IsGenericType)
+        {
+            Type def = collectionType.GetGenericTypeDefinition();
+            if (def == typeof(ISet<>) || def == typeof(IReadOnlySet<>) || def == typeof(IImmutableSet<>))
+                return true;
+        }
+
+        foreach (Type iface in collectionType.GetInterfaces())
+        {
+            if (iface.IsGenericType)
+            {
+                Type idef = iface.GetGenericTypeDefinition();
+                if (idef == typeof(ISet<>) || idef == typeof(IReadOnlySet<>) || idef == typeof(IImmutableSet<>))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool TryClassifyHashedOrOrderedCollection(Type declaredType, Type builderType, out bool requiresComparison)
+    {
+        bool isDeclared = TryClassifyHashedOrOrderedCollection(declaredType, out bool reqDeclared);
+        bool reqBuilder = false;
+        bool isBuilder = builderType != declaredType && TryClassifyHashedOrOrderedCollection(builderType, out reqBuilder);
+        requiresComparison = reqDeclared || reqBuilder;
+        return isDeclared || isBuilder;
+    }
+
+    internal static bool IsOrderedDictionaryType(Type dictionaryType)
+    {
+        for (Type? cur = dictionaryType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType)
+            {
+                Type def = cur.GetGenericTypeDefinition();
+                if (def == typeof(SortedDictionary<,>) ||
+                    def == typeof(SortedList<,>) ||
+                    def == typeof(ImmutableSortedDictionary<,>))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    internal static void ValidateHashedOrOrderedKeyOrElement(
+        CoreXmlReader reader,
+        XmlReferenceResolver? resolver,
+        object? candidate,
+        bool requiresComparison,
+        XmlSerializerOptions? options = null)
+    {
+        if (resolver is null || candidate is null)
+            return;
+        try
+        {
+            resolver.ValidateHashedOrOrderedKeyOrElement(candidate, requiresComparison, options);
+        }
+        catch (XmlProcessingException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw Error(reader, "Failed to validate hashed or ordered collection key or element.", ex);
         }
     }
 }

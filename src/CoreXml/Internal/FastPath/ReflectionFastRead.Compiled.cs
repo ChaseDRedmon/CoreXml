@@ -2775,6 +2775,11 @@ internal static partial class ReflectionFastRead
                     if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                     continue;
                 }
+                if (r.HasDisallowedRoutineElementAttributes())
+                {
+                    result = null;
+                    return false;
+                }
                 if (r.HasAttributes && r.IsNilElement())
                 {
                     if (r.StructuralError || !r.TryConsumeNilElementBody()) { result = null; return false; }
@@ -2824,6 +2829,11 @@ internal static partial class ReflectionFastRead
             {
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
+            }
+            if (r.HasDisallowedRoutineElementAttributes())
+            {
+                result = null;
+                return false;
             }
             if (r.HasAttributes && r.IsNilElement())
             {

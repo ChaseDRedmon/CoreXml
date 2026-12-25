@@ -113,19 +113,19 @@ internal static partial class ReflectionFastRead
             object? textVal;
             if (tp.Scalar == FastScalarKind.ByteArray)
             {
-                textVal = CoreXmlFastHelper.ReadTextElementBase64(reader);
+                textVal = CoreXmlFastHelper.ReadTextElementBase64(reader, currentDepth, maxDepth);
             }
             else if (tp.Scalar == FastScalarKind.MemoryByte && !tp.IsNullableValueType)
             {
-                textVal = new Memory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader));
+                textVal = new Memory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader, currentDepth, maxDepth));
             }
             else if (tp.Scalar == FastScalarKind.ReadOnlyMemoryByte && !tp.IsNullableValueType)
             {
-                textVal = new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader));
+                textVal = new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader, currentDepth, maxDepth));
             }
             else
             {
-                string raw = CoreXmlFastHelper.ReadTextElementString(reader);
+                string raw = CoreXmlFastHelper.ReadTextElementString(reader, currentDepth, maxDepth);
                 textVal = raw.Length == 0 && tp.IsNullableValueType
                     ? null
                     : ParseScalarFromString(raw, tp.Scalar, tp.MemberType);
@@ -293,19 +293,19 @@ internal static partial class ReflectionFastRead
             object? textVal;
             if (tp.Scalar == FastScalarKind.ByteArray)
             {
-                textVal = CoreXmlFastHelper.ReadTextElementBase64(reader);
+                textVal = CoreXmlFastHelper.ReadTextElementBase64(reader, currentDepth, maxDepth);
             }
             else if (tp.Scalar == FastScalarKind.MemoryByte && !tp.IsNullableValueType)
             {
-                textVal = new Memory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader));
+                textVal = new Memory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader, currentDepth, maxDepth));
             }
             else if (tp.Scalar == FastScalarKind.ReadOnlyMemoryByte && !tp.IsNullableValueType)
             {
-                textVal = new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader));
+                textVal = new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader, currentDepth, maxDepth));
             }
             else
             {
-                string raw = CoreXmlFastHelper.ReadTextElementString(reader);
+                string raw = CoreXmlFastHelper.ReadTextElementString(reader, currentDepth, maxDepth);
                 textVal = raw.Length == 0 && tp.IsNullableValueType
                     ? null
                     : ParseScalarFromString(raw, tp.Scalar, tp.MemberType);

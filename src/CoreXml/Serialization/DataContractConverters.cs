@@ -327,7 +327,7 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
     public override DateTimeOffset Read(CoreXmlReader reader, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(reader);
-        return ReadCoreDateTimeOffset(reader);
+        return ReadCoreDateTimeOffset(reader, options);
     }
 
     /// <inheritdoc />
@@ -337,7 +337,7 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
         WriteCoreDateTimeOffset(writer, value);
     }
 
-    internal static DateTimeOffset ReadCoreDateTimeOffset(CoreXmlReader reader)
+    internal static DateTimeOffset ReadCoreDateTimeOffset(CoreXmlReader reader, XmlSerializerOptions? options = null)
     {
         if (reader.IsEmptyElement)
         {
@@ -379,7 +379,7 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
                         continue;
                     }
                 }
-                reader.Skip();
+                XmlSerializer.SkipConverterElementBounded(reader, options);
             }
             else
             {
@@ -419,7 +419,7 @@ public sealed class DataContractNullableDateTimeOffsetConverter : XmlConverter<D
     public override DateTimeOffset? Read(CoreXmlReader reader, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(reader);
-        return DataContractDateTimeOffsetConverter.ReadCoreDateTimeOffset(reader);
+        return DataContractDateTimeOffsetConverter.ReadCoreDateTimeOffset(reader, options);
     }
 
     /// <inheritdoc />
@@ -644,85 +644,96 @@ public sealed class DataContractDictionaryConverter<TDict, TKey, TValue> : XmlCo
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(options);
         TDict dict = _factory();
-        if (reader.IsEmptyElement)
+        bool trackedRef = XmlSerializer.TryRegisterConverterInstance(reader, dict);
+        try
         {
-            reader.Read();
-            return dict;
-        }
-
-        reader.ReadStartElement();
-        while (reader.NodeType != CoreXmlNodeType.EndElement)
-        {
-            if (reader.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction)
+            if (reader.IsEmptyElement)
             {
                 reader.Read();
-                continue;
+                return dict;
             }
-            if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                throw new XmlProcessingException("Unexpected end of XML while reading DataContract dictionary.");
 
-            if (reader.NodeType == CoreXmlNodeType.Element &&
-                string.Equals(reader.LocalName, _entryName, StringComparison.Ordinal) &&
-                string.Equals(reader.NamespaceURI, _namespaceUri, StringComparison.Ordinal))
+            bool requiresComparison = XmlSerializer.IsOrderedDictionaryType(dict.GetType());
+            reader.ReadStartElement();
+            while (reader.NodeType != CoreXmlNodeType.EndElement)
             {
-                if (reader.IsEmptyElement)
+                if (reader.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction)
                 {
                     reader.Read();
-                    throw new XmlProcessingException($"Dictionary entry '{_entryName}' is missing '{_keyName}' and '{_valueName}'.");
+                    continue;
                 }
-                reader.ReadStartElement();
-                bool hasKey = false;
-                bool hasValue = false;
-                TKey? key = default;
-                TValue? value = default;
-                while (reader.NodeType != CoreXmlNodeType.EndElement)
+                if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+                    throw new XmlProcessingException("Unexpected end of XML while reading DataContract dictionary.");
+
+                if (reader.NodeType == CoreXmlNodeType.Element &&
+                    string.Equals(reader.LocalName, _entryName, StringComparison.Ordinal) &&
+                    string.Equals(reader.NamespaceURI, _namespaceUri, StringComparison.Ordinal))
                 {
-                    if (reader.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction)
+                    if (reader.IsEmptyElement)
                     {
                         reader.Read();
-                        continue;
+                        throw new XmlProcessingException($"Dictionary entry '{_entryName}' is missing '{_keyName}' and '{_valueName}'.");
                     }
-                    if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                        throw new XmlProcessingException("Unexpected end of XML while reading DataContract dictionary entry.");
-
-                    if (reader.NodeType == CoreXmlNodeType.Element &&
-                        string.Equals(reader.NamespaceURI, _namespaceUri, StringComparison.Ordinal))
+                    reader.ReadStartElement();
+                    bool hasKey = false;
+                    bool hasValue = false;
+                    TKey? key = default;
+                    TValue? value = default;
+                    while (reader.NodeType != CoreXmlNodeType.EndElement)
                     {
-                        if (string.Equals(reader.LocalName, _keyName, StringComparison.Ordinal))
+                        if (reader.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction)
                         {
-                            object? kObj = XmlSerializer.ReadNestedElement(reader, typeof(TKey), options);
-                            if (kObj is null)
-                                throw new XmlProcessingException($"Dictionary key '{_keyName}' cannot be null.");
-                            key = (TKey)kObj;
-                            hasKey = true;
+                            reader.Read();
                             continue;
                         }
-                        if (string.Equals(reader.LocalName, _valueName, StringComparison.Ordinal))
+                        if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+                            throw new XmlProcessingException("Unexpected end of XML while reading DataContract dictionary entry.");
+
+                        if (reader.NodeType == CoreXmlNodeType.Element &&
+                            string.Equals(reader.NamespaceURI, _namespaceUri, StringComparison.Ordinal))
                         {
-                            object? vObj = XmlSerializer.ReadNestedElement(reader, typeof(TValue), options);
-                            value = vObj is null ? default : (TValue)vObj;
-                            hasValue = true;
-                            continue;
+                            if (string.Equals(reader.LocalName, _keyName, StringComparison.Ordinal))
+                            {
+                                object? kObj = XmlSerializer.ReadNestedElement(reader, typeof(TKey), options);
+                                if (kObj is null)
+                                    throw new XmlProcessingException($"Dictionary key '{_keyName}' cannot be null.");
+                                key = (TKey)kObj;
+                                hasKey = true;
+                                continue;
+                            }
+                            if (string.Equals(reader.LocalName, _valueName, StringComparison.Ordinal))
+                            {
+                                object? vObj = XmlSerializer.ReadNestedElement(reader, typeof(TValue), options);
+                                value = vObj is null ? default : (TValue)vObj;
+                                hasValue = true;
+                                continue;
+                            }
                         }
+                        XmlSerializer.SkipConverterElementBounded(reader, options);
                     }
-                    reader.Skip();
+                    reader.ReadEndElement();
+                    if (!hasKey || !hasValue)
+                        throw new XmlProcessingException($"Dictionary entry '{_entryName}' requires both '{_keyName}' and '{_valueName}'.");
+                    XmlSerializer.ValidateConverterHashedOrOrderedKey(reader, key!, requiresComparison, options);
+                    _add(dict, key!, value!);
                 }
-                reader.ReadEndElement();
-                if (!hasKey || !hasValue)
-                    throw new XmlProcessingException($"Dictionary entry '{_entryName}' requires both '{_keyName}' and '{_valueName}'.");
-                _add(dict, key!, value!);
+                else if (reader.NodeType == CoreXmlNodeType.Element)
+                {
+                    XmlSerializer.SkipConverterElementBounded(reader, options);
+                }
+                else
+                {
+                    reader.Read();
+                }
             }
-            else if (reader.NodeType == CoreXmlNodeType.Element)
-            {
-                reader.Skip();
-            }
-            else
-            {
-                reader.Read();
-            }
+            reader.ReadEndElement();
+            return dict;
         }
-        reader.ReadEndElement();
-        return dict;
+        finally
+        {
+            if (trackedRef)
+                XmlSerializer.EndConverterInstanceConstruction(dict);
+        }
     }
 
     /// <inheritdoc />
