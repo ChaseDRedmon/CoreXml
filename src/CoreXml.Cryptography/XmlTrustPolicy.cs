@@ -340,9 +340,12 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
         if (_enforceValidityWindow)
         {
             DateTimeOffset now = _timeProvider.GetUtcNow();
-            if (now + _clockSkew < matched.NotBeforeUtc)
+            long nowTicks = now.UtcTicks;
+            long skewTicks = _clockSkew.Ticks;
+            // Compare UtcTicks directly so extreme clocks/cert bounds never overflow, and treat RFC 5280 §4.1.2.5 boundaries inclusively.
+            if (matched.NotBeforeUtc.UtcTicks - nowTicks > skewTicks)
                 return XmlTrustDecision.Untrusted("CXML_TRUST_CERT_NOT_YET_VALID");
-            if (now - _clockSkew >= matched.NotAfterUtc)
+            if (nowTicks - matched.NotAfterUtc.UtcTicks > skewTicks)
                 return XmlTrustDecision.Untrusted("CXML_TRUST_CERT_EXPIRED");
         }
 

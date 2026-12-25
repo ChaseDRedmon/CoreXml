@@ -546,6 +546,8 @@ public sealed class XuaSamlAssertionValidator
 
         try
         {
+            ValidateStrictSamlTimestamps(verifiedAssertionBytes, nowUtc, _options.ClockSkew, _options.Limits);
+
             (principal, samlToken) = ValidateSaml2TokenPolicy(
                 soapEnvelopeUtf8,
                 assertionSpan,
@@ -799,12 +801,22 @@ public sealed class XuaSamlAssertionValidator
 
         DateTime nb = NormalizeUtc(notBefore.Value);
         DateTime exp = NormalizeUtc(expires.Value);
-        if (nb > exp || (exp - nb) > maxAssertionLifetime)
+        if (nb >= exp || (exp - nb) > maxAssertionLifetime)
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_INVALID_LIFETIME");
         if (nowUtc < SubtractSkewClamped(nb, clockSkew))
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_TOKEN_NOT_YET_VALID");
         if (nowUtc >= AddSkewClamped(exp, clockSkew))
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_TOKEN_EXPIRED");
+
+        foreach (Saml2Statement statement in samlToken.Assertion.Statements)
+        {
+            if (statement is Saml2AuthenticationStatement authn && authn.SessionNotOnOrAfter is DateTime sessionExp)
+            {
+                DateTime sExp = NormalizeUtc(sessionExp);
+                if (nowUtc >= AddSkewClamped(sExp, clockSkew))
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_SESSION_EXPIRED");
+            }
+        }
     }
 
     private X509Certificate2? FindTrustedCertificateByThumbprint(string expectedThumbprintSha256)
@@ -966,6 +978,12 @@ public sealed class XuaSamlAssertionValidator
             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_ASSERTION_NOT_SIGNED");
 
         Saml2SubjectConfirmationData? data = confirmation.SubjectConfirmationData;
+        if (data?.NotBefore is DateTime scNotBeforeVal &&
+            data?.NotOnOrAfter is DateTime scNotOnOrAfterVal &&
+            NormalizeUtc(scNotBeforeVal) >= NormalizeUtc(scNotOnOrAfterVal))
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_INVALID_LIFETIME");
+        }
         if (data?.NotOnOrAfter is DateTime scNotOnOrAfter)
         {
             DateTime exp = NormalizeUtc(scNotOnOrAfter);
@@ -1695,14 +1713,130 @@ public sealed class XuaSamlAssertionValidator
             ? value.ToUniversalTime()
             : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
-    private static DateTime AddSkewClamped(DateTime valueUtc, TimeSpan skew) =>
-        DateTime.MaxValue - valueUtc <= skew ? DateTime.MaxValue : valueUtc + skew;
+    private static void ValidateStrictSamlTimestamps(
+        ReadOnlySpan<byte> verifiedAssertionBytes,
+        DateTimeOffset nowUtc,
+        TimeSpan clockSkew,
+        XmlSecurityLimits limits)
+    {
+        var reader = new Utf8XmlReader(verifiedAssertionBytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
+        {
+            MaxDepth = limits.MaxDepth,
+            MaxAttributes = limits.MaxAttributesPerElement,
+            MaxNamespaceDeclarations = limits.MaxNamespaceBindings,
+            SkipComments = true,
+            SkipProcessingInstructions = true,
+            SkipWhitespace = true,
+        }));
+        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
+        using var tag = new Utf8XmlStartTag();
+        int depth = 0;
 
-    private static DateTime SubtractSkewClamped(DateTime valueUtc, TimeSpan skew) =>
-        valueUtc - DateTime.MinValue <= skew ? DateTime.MinValue : valueUtc - skew;
+        try
+        {
+            bool more = reader.Read();
+            while (more)
+            {
+                if (reader.TokenType == XmlTokenType.StartElement)
+                {
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: true))
+                        break;
 
-    private static DateTimeOffset AddSkewClamped(DateTimeOffset valueUtc, TimeSpan skew) =>
-        DateTimeOffset.MaxValue - valueUtc <= skew ? DateTimeOffset.MaxValue : valueUtc + skew;
+                    depth++;
+                    ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
+                    if (ns.SequenceEqual(Saml2NamespaceUtf8))
+                    {
+                        ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
+                        if (local.SequenceEqual("Assertion"u8))
+                        {
+                            if (!tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "IssueInstant"u8, out ReadOnlySpan<byte> issueInstant) ||
+                                !WsSecurityXmlHelpers.TryParseStrictSaml2UtcTimestamp(XmlWhitespace.Trim(issueInstant), out _))
+                            {
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_XUA_INVALID_TIMESTAMP");
+                            }
+                        }
+                        else if (local.SequenceEqual("Conditions"u8) || local.SequenceEqual("SubjectConfirmationData"u8))
+                        {
+                            ValidateOptionalSamlTimestampAttr(tag, "NotBefore"u8, out _);
+                            ValidateOptionalSamlTimestampAttr(tag, "NotOnOrAfter"u8, out _);
+                        }
+                        else if (local.SequenceEqual("AuthnStatement"u8))
+                        {
+                            ValidateOptionalSamlTimestampAttr(tag, "AuthnInstant"u8, out _);
+                            if (ValidateOptionalSamlTimestampAttr(tag, "SessionNotOnOrAfter"u8, out DateTimeOffset sessionExp) &&
+                                depth == 2 &&
+                                nowUtc >= AddSkewClamped(sessionExp, clockSkew))
+                            {
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_SESSION_EXPIRED");
+                            }
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (reader.TokenType == XmlTokenType.EndElement && depth > 0)
+                {
+                    depth--;
+                    nsResolver.PopScope();
+                }
+
+                more = reader.Read();
+            }
+        }
+        catch (XmlSecurityException)
+        {
+            throw;
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw SecurityFailures.FromProcessingException(ex);
+        }
+        catch (FormatException ex)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_XUA_INVALID_TIMESTAMP", ex);
+        }
+    }
+
+    private static bool ValidateOptionalSamlTimestampAttr(Utf8XmlStartTag tag, ReadOnlySpan<byte> attrLocalName, out DateTimeOffset parsed)
+    {
+        parsed = default;
+        if (!tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, attrLocalName, out ReadOnlySpan<byte> raw))
+            return false;
+        if (!WsSecurityXmlHelpers.TryParseStrictSaml2UtcTimestamp(XmlWhitespace.Trim(raw), out parsed))
+            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_XUA_INVALID_TIMESTAMP");
+        return true;
+    }
+
+    private static DateTime AddSkewClamped(DateTime valueUtc, TimeSpan skew)
+    {
+        if (skew >= TimeSpan.Zero)
+            return DateTime.MaxValue - valueUtc <= skew ? DateTime.MaxValue : valueUtc + skew;
+        if (skew == TimeSpan.MinValue)
+            return DateTime.MinValue;
+        TimeSpan absSkew = -skew;
+        return valueUtc - DateTime.MinValue <= absSkew ? DateTime.MinValue : valueUtc + skew;
+    }
+
+    private static DateTime SubtractSkewClamped(DateTime valueUtc, TimeSpan skew)
+    {
+        if (skew >= TimeSpan.Zero)
+            return valueUtc - DateTime.MinValue <= skew ? DateTime.MinValue : valueUtc - skew;
+        if (skew == TimeSpan.MinValue)
+            return DateTime.MaxValue;
+        TimeSpan absSkew = -skew;
+        return DateTime.MaxValue - valueUtc <= absSkew ? DateTime.MaxValue : valueUtc - skew;
+    }
+
+    private static DateTimeOffset AddSkewClamped(DateTimeOffset valueUtc, TimeSpan skew)
+    {
+        if (skew >= TimeSpan.Zero)
+            return DateTimeOffset.MaxValue - valueUtc <= skew ? DateTimeOffset.MaxValue : valueUtc + skew;
+        if (skew == TimeSpan.MinValue)
+            return DateTimeOffset.MinValue;
+        TimeSpan absSkew = -skew;
+        return valueUtc - DateTimeOffset.MinValue <= absSkew ? DateTimeOffset.MinValue : valueUtc + skew;
+    }
 
     private readonly record struct SoapAssertionSpan(
         string AssertionId,

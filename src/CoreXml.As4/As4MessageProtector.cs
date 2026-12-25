@@ -160,6 +160,8 @@ public static class As4MessageProtector
 
         As4PMode pMode = request.PMode;
         pMode.ValidateRuntimeLimits();
+        if (request.TimestampTtl <= TimeSpan.Zero || request.TimestampTtl > TimeSpan.FromHours(24))
+            throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_TIMESTAMP_WINDOW_TOO_LARGE");
         As4Limits limits = pMode.Limits;
 
         IReadOnlyList<As4AttachmentInput> attachments = request.Attachments ?? [];
@@ -273,6 +275,8 @@ public static class As4MessageProtector
                 // Build SOAP 1.2 envelope with eb:Messaging, optional wsse:Security + wsu:Timestamp, and s:Body.
                 TimeProvider clock = request.TimeProvider ?? TimeProvider.System;
                 DateTimeOffset createdUtc = clock.GetUtcNow();
+                if (DateTimeOffset.MaxValue - createdUtc < request.TimestampTtl)
+                    throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_TIMESTAMP_WINDOW_TOO_LARGE");
                 DateTimeOffset expiresUtc = createdUtc.Add(request.TimestampTtl);
                 bool emitSecurityHeader = pMode.RequireSignature || pMode.RequireTimestamp || (pMode.RequireEncryption && attachments.Count > 0);
                 byte[] soapEnvelope = BuildSoap12EnvelopeUtf8(
