@@ -15,6 +15,7 @@ using Xunit;
 
 namespace CoreXml.CoreWCF.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class M8CoreWcfZeroCopyTests
 {
     private static XmlDictionaryReader OpenElement(string xml, string transport)
@@ -338,8 +339,9 @@ public sealed class M8CoreWcfZeroCopyTests
         };
         var matchingContext = new P23CoreWcfTestContext(matchingOptions);
 
-        // Warmup context.Options
-        _ = matchingContext.Options;
+        // Warmup context.Options and GetContextPartOptions past Tier-1 JIT threshold
+        for (int i = 0; i < 40; i++)
+            _ = CoreXmlWcfSerializer.GetContextPartOptions(matchingContext);
 
         long beforeOpts = GC.GetAllocatedBytesForCurrentThread();
         XmlSerializerOptions resolvedMatching = CoreXmlWcfSerializer.GetContextPartOptions(matchingContext);

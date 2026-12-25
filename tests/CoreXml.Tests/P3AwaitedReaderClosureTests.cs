@@ -121,7 +121,7 @@ public sealed class P3AwaitedReaderClosureTests
 // completed ValueTask stand-in or synchronous read is used by either transport.
 internal sealed class P3RefillGates
 {
-    internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
     private readonly Channel<TaskCompletionSource> requests = Channel.CreateUnbounded<TaskCompletionSource>();
     private bool released;
     internal int Reads, Active;

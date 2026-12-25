@@ -5,6 +5,7 @@ using Xunit;
 
 namespace CoreXml.Cryptography.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class P28CryptographyBclTests
 {
     [Fact]

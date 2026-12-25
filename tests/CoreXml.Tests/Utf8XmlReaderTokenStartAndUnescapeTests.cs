@@ -5,6 +5,7 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlReaderTokenStartAndUnescapeTests
 {
     private sealed class ByteSegment : ReadOnlySequenceSegment<byte>
@@ -276,6 +277,8 @@ public sealed class Utf8XmlReaderTokenStartAndUnescapeTests
 
         // Generous destination: zero-allocation direct unescape
         byte[] largeDest = new byte[raw.Length];
+        for (int i = 0; i < 40; i++)
+            _ = Utf8XmlReader.TryUnescapeUtf8(raw, XmlTokenType.Text, largeDest, out _);
         long allocBefore = GC.GetAllocatedBytesForCurrentThread();
         bool ok = Utf8XmlReader.TryUnescapeUtf8(raw, XmlTokenType.Text, largeDest, out int written);
         long allocAfter = GC.GetAllocatedBytesForCurrentThread();

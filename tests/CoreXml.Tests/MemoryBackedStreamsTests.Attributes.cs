@@ -4,6 +4,7 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed partial class MemoryBackedStreamsTests
 {
     [Theory]
@@ -147,7 +148,8 @@ public sealed partial class MemoryBackedStreamsTests
     {
         byte[] data = Encoding.UTF8.GetBytes("<r" +
             string.Concat(Enumerable.Range(0, 24).Select(i => $" a{i}=''")) + "/>");
-        Consume(data);
+        for (int i = 0; i < 40; i++)
+            Consume(data);
         long before = GC.GetAllocatedBytesForCurrentThread();
         int total = 0;
         for (int i = 0; i < 64; i++) total += Consume(data);

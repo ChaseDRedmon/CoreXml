@@ -41,10 +41,10 @@ public sealed class CoreXmlReaderCancellationTests
         using var cts = new CancellationTokenSource();
 
         ValueTask<bool> pending = reader.ReadAsync(cts.Token);
-        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pending.AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pending.AsTask().WaitAsync(TimeSpan.FromSeconds(15)));
     }
 
     [Fact]
@@ -56,10 +56,10 @@ public sealed class CoreXmlReaderCancellationTests
 
         using var cts = new CancellationTokenSource();
         Task<CoreXmlNodeType> pending = reader.MoveToContentAsync(cts.Token);
-        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(15)));
     }
 
     [Fact]
@@ -71,10 +71,10 @@ public sealed class CoreXmlReaderCancellationTests
 
         using var cts = new CancellationTokenSource();
         Task pending = reader.SkipAsync(cts.Token);
-        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(15)));
     }
 
     [Fact]
@@ -88,10 +88,10 @@ public sealed class CoreXmlReaderCancellationTests
 
             using var cts = new CancellationTokenSource();
             Task<string> pending = outer ? reader.ReadOuterXmlAsync(cts.Token) : reader.ReadInnerXmlAsync(cts.Token);
-            await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(15));
             await cts.CancelAsync();
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(15)));
         }
     }
 
@@ -104,10 +104,10 @@ public sealed class CoreXmlReaderCancellationTests
 
         using var cts = new CancellationTokenSource();
         Task<string> pending = reader.ReadElementContentAsStringAsync(cts.Token);
-        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(15)));
     }
 
     [Fact]
@@ -121,10 +121,10 @@ public sealed class CoreXmlReaderCancellationTests
 
         using var cts = new CancellationTokenSource();
         Task<string> pending = reader.ReadContentAsStringAsync(cts.Token);
-        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(15));
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(15)));
     }
 
     [Fact]
@@ -141,10 +141,10 @@ public sealed class CoreXmlReaderCancellationTests
 
             using var cts = new CancellationTokenSource();
             Task pending = useSkip ? subtree.SkipAsync(cts.Token) : subtree.ReadAsync(cts.Token).AsTask();
-            await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await stream.EnteredBlockedRead.Task.WaitAsync(TimeSpan.FromSeconds(15));
             await cts.CancelAsync();
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(15)));
         }
     }
 

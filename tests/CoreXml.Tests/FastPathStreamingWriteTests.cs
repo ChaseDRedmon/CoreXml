@@ -33,6 +33,7 @@ public class StreamingChild
 [XmlSerializable(typeof(StreamingChild))]
 public partial class StreamingModelContext : XmlSerializerContext;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class FastPathStreamingWriteTests
 {
     private static StreamingModel MakeModel(int childCount)

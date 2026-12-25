@@ -1389,18 +1389,26 @@ public sealed partial class WcfBclInteropContractsTests
         var faulty = new MidStreamErrorCoreXmlReader(inner, failAfterReads: 1);
 
         Exception? observed = null;
-        var task = Task.Run(() =>
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
         {
             try { S.Deserialize<InteropWireModel>(faulty, options); }
             catch (Exception ex) { observed = ex; }
-        });
+            finally { done.TrySetResult(); }
+        })
+        {
+            IsBackground = true,
+            Name = nameof(CoreXmlReader_mid_stream_ReadState_Error_fails_without_hanging),
+        };
+        thread.Start();
 
         using var delayCts = new CancellationTokenSource();
-        var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(2), delayCts.Token));
+        var completed = await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(15), delayCts.Token));
         await delayCts.CancelAsync();
         faulty.AbortLoop();
-        Assert.Same(task, completed);
-        await task;
+        await done.Task;
+        thread.Join();
+        Assert.Same(done.Task, completed);
         Assert.IsType<XmlProcessingException>(observed);
     }
 

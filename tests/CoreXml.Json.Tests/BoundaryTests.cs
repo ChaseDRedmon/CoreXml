@@ -9,6 +9,7 @@ using Xunit;
 
 namespace CoreXml.Json.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class BoundaryTests
 {
     [Theory]

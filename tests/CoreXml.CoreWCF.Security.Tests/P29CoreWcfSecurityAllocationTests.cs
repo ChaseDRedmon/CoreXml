@@ -10,6 +10,7 @@ using Xunit;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class P29CoreWcfSecurityAllocationTests
 {
     private const string Issuer = "https://sts.example.invalid/xua";
