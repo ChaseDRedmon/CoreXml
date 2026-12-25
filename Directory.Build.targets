@@ -78,4 +78,12 @@
     <Error Condition="'$(AllowUnsafeBlocks)' != 'false'"
            Text="Production projects under src/ must keep AllowUnsafeBlocks=false ('$(MSBuildProjectName)' evaluated AllowUnsafeBlocks='$(AllowUnsafeBlocks)')." />
   </Target>
+
+  <!-- Compile-time strong-name guard: require strong-name signing with CoreXml.snk across all production src/ projects. -->
+  <Target Name="VerifyStrongNameInSrc"
+          BeforeTargets="CoreCompile"
+          Condition="'$(_StxIsSrcProject)' == 'true'">
+    <Error Condition="'$(SignAssembly)' != 'true' Or '$(AssemblyOriginatorKeyFile)' == '' Or !Exists('$(AssemblyOriginatorKeyFile)')"
+           Text="Production projects under src/ must keep SignAssembly=true with an existing AssemblyOriginatorKeyFile ('$(MSBuildProjectName)' evaluated SignAssembly='$(SignAssembly)', AssemblyOriginatorKeyFile='$(AssemblyOriginatorKeyFile)')." />
+  </Target>
 </Project>

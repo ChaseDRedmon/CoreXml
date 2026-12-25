@@ -28,6 +28,9 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="CoreXml.CoreWCF.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../CoreXml/CoreXml.csproj" />
     <None Include="README.md" Pack="true" PackagePath="/" />
     <None Include="../CoreXml/DOTNET-LICENSE.txt" Pack="true" PackagePath="/" />
