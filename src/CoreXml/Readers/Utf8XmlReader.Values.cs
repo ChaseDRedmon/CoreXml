@@ -615,10 +615,28 @@ public ref partial struct Utf8XmlReader
 
     public readonly bool TryGetTimeSpan(out TimeSpan value)
     {
-        StackBuffer128<byte> scratchStorage = default;
-        Span<byte> scratch = scratchStorage.AsSpan();
-        if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = default; return false; }
-        return ScalarDuration.TryParseUtf8(span, out value);
+        byte[]? rented = null;
+        try
+        {
+            StackBuffer128<byte> scratchStorage = default;
+            scoped ReadOnlySpan<byte> raw = _valueSpan;
+            if (_valueIsEscaped || _hasValueSequence)
+            {
+                long length = RawValueLength;
+                if (length > int.MaxValue) { value = default; return false; }
+                Span<byte> scratch = length <= 128 ? scratchStorage.AsSpan() :
+                    (rented = ArrayPool<byte>.Shared.Rent((int)length)).AsSpan(0, (int)length);
+                int written = CopyNormalizedToScratch(scratch);
+                raw = scratch[..written];
+            }
+
+            raw = TrimUnicodeWhitespace(Utf8XmlPrimitives.TrimXmlSpace(raw));
+            return ScalarDuration.TryParseUtf8(raw, out value);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+        }
     }
 
     public readonly TimeSpan GetTimeSpan()
@@ -687,7 +705,7 @@ public ref partial struct Utf8XmlReader
 
     private static ReadOnlySpan<byte> TrimUnicodeWhitespace(ReadOnlySpan<byte> raw)
     {
-        if (!raw.IsEmpty && (raw[0] >= 128 || raw[^1] >= 128))
+        if (!raw.IsEmpty && (raw[0] >= 128 || raw[^1] >= 128 || raw[0] is 0x0B or 0x0C || raw[^1] is 0x0B or 0x0C))
         {
             while (Rune.DecodeFromUtf8(raw, out Rune first, out int size) == OperationStatus.Done && Rune.IsWhiteSpace(first))
                 raw = raw[size..];
