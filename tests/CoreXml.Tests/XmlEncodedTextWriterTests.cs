@@ -7,6 +7,7 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class XmlEncodedTextWriterTests
 {
     private static readonly UTF8Encoding s_utf8 = new(false, true);
@@ -214,11 +215,14 @@ public sealed class XmlEncodedTextWriterTests
         var pVal = XmlEncodedText.EncodeAttributeValue("ok");
         warmWriter.StartElement(pRoot);
         warmWriter.Attribute(xmlnsP, uri);
-        // Warm up internal stacks/lists once.
-        warmWriter.StartElement(pItem);
-        warmWriter.Attribute(pAttr, pVal);
-        warmWriter.TextValue(123);
-        warmWriter.EndElement();
+        // Warm up internal stacks/lists and Tier-1 JIT.
+        for (int i = 0; i < 40; i++)
+        {
+            warmWriter.StartElement(pItem);
+            warmWriter.Attribute(pAttr, pVal);
+            warmWriter.TextValue(123);
+            warmWriter.EndElement();
+        }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 64; i++)

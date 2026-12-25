@@ -24,6 +24,7 @@ public sealed class ContextHttpPayload
     public string Text { get; set; } = string.Empty;
 }
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class XmlContentContextAndPreambleTests
 {
     static XmlContentContextAndPreambleTests()

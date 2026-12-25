@@ -6,6 +6,7 @@ using Xunit.Abstractions;
 
 namespace CoreXml.Schema.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class P29SchemaAllocationTests(ITestOutputHelper output)
 {
     private const string BenchXsd = """

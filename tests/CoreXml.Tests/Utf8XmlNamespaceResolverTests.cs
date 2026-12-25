@@ -4,6 +4,7 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlNamespaceResolverTests
 {
     [Fact]
@@ -151,8 +152,9 @@ public sealed class Utf8XmlNamespaceResolverTests
         var resolver = new Utf8XmlNamespaceResolver(maxBindings: 4);
         Assert.Equal(4, resolver.MaxBindings);
 
-        // Warmup so pooled buffers are rented
-        RunDocumentCycle(resolver);
+        // Warmup so pooled buffers are rented and Tier-1 JIT compiles
+        for (int i = 0; i < 40; i++)
+            RunDocumentCycle(resolver);
 
         // Steady-state repeated Reset() + sibling Push/Declare/Lookup/AttrCheck/Pop allocates 0 bytes
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -231,7 +233,8 @@ public sealed class Utf8XmlNamespaceResolverTests
         resolver.PopScope();
 
         // Warmup + steady-state zero-allocation check for ReadOnlySpan<char> Declare/TryLookupNamespace(out ReadOnlySpan<byte>)/TryAddExpandedAttribute
-        RunCharCycle(resolver);
+        for (int i = 0; i < 40; i++)
+            RunCharCycle(resolver);
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++)
             RunCharCycle(resolver);

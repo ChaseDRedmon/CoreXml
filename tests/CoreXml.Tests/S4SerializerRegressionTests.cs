@@ -11,6 +11,7 @@ using S = CoreXml.XmlSerializer;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class S4SerializerRegressionTests
 {
     public sealed class DictInner
@@ -439,11 +440,14 @@ public sealed class S4SerializerRegressionTests
         object boxedOneEnum = SmallByteEnum.One;
         object boxedGuid = Guid.Empty;
         object boxedMem = default(Memory<byte>);
-        // Warm up JIT
-        _ = Scalar.IsDefault(boxedInt, typeof(int));
-        _ = Scalar.IsDefault(boxedZeroEnum, typeof(SmallByteEnum));
-        _ = Scalar.IsDefault(boxedGuid, typeof(Guid));
-        _ = Scalar.IsDefault(boxedMem, typeof(Memory<byte>));
+        // Warm up JIT past Tier-1 threshold
+        for (int i = 0; i < 40; i++)
+        {
+            _ = Scalar.IsDefault(boxedInt, typeof(int));
+            _ = Scalar.IsDefault(boxedZeroEnum, typeof(SmallByteEnum));
+            _ = Scalar.IsDefault(boxedGuid, typeof(Guid));
+            _ = Scalar.IsDefault(boxedMem, typeof(Memory<byte>));
+        }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         bool r1 = Scalar.IsDefault(boxedInt, typeof(int));
@@ -651,8 +655,11 @@ public sealed class S4SerializerRegressionTests
         // Zero allocations inside FindConverter when frozen with 0 converters
         var empty = new XmlSerializerOptions();
         empty.MakeReadOnly();
-        _ = empty.FindConverter(typeof(int));
-        _ = empty.FindConverter(typeof(string));
+        for (int i = 0; i < 40; i++)
+        {
+            _ = empty.FindConverter(typeof(int));
+            _ = empty.FindConverter(typeof(string));
+        }
         long b0 = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 1000; i++)
         {
@@ -697,6 +704,11 @@ public sealed class S4SerializerRegressionTests
         Assert.Single(longConverters.Distinct(ReferenceEqualityComparer.Instance));
 
         // Cached hot path allocates 0 bytes
+        for (int i = 0; i < 40; i++)
+        {
+            _ = options.FindConverter(typeof(int));
+            _ = options.FindConverter(typeof(double));
+        }
         long b1 = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 500; i++)
         {
@@ -842,11 +854,13 @@ public sealed class S4SerializerRegressionTests
         Assert.True(nestedInfo.HasNonScalarElement);
         Assert.Equal("<NonFlatRoot><X>0</X></NonFlatRoot>"u8.ToArray(), S.SerializeToUtf8Bytes(nonFlat, opts));
         const int iterations = 64;
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < 40; i++)
         {
             _ = S.SerializeToUtf8Bytes(flat, opts);
             _ = S.SerializeToUtf8Bytes(nonFlat, opts);
         }
+        _ = Measure(flat, opts);
+        _ = Measure(nonFlat, opts);
         long flatBytes = Measure(flat, opts);
         long nestedBytes = Measure(nonFlat, opts);
         Assert.Null(flatInfo.FastWritePlan);
@@ -1001,7 +1015,8 @@ public sealed class S4SerializerRegressionTests
             typeof(DateOnly), typeof(TimeOnly), typeof(Memory<byte>), typeof(ReadOnlyMemory<byte>),
             typeof(SmallByteEnum), typeof(HugeUlongEnum), typeof(FlagSample)
         ];
-        for (int i = 0; i < types.Length; i++) _ = Scalar.IsDefault(zeroBoxes[i], types[i]);
+        for (int w = 0; w < 40; w++)
+            for (int i = 0; i < types.Length; i++) _ = Scalar.IsDefault(zeroBoxes[i], types[i]);
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < types.Length; i++)

@@ -10,6 +10,7 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlDocumentTests
 {
     [Fact]
@@ -490,6 +491,11 @@ public sealed class Utf8XmlDocumentTests
             Assert.False(rootView.NamespaceUriEquals(ReadOnlySpan<byte>.Empty));
 
             // Zero-allocation check on NamespaceUriEquals(ReadOnlySpan<byte>) and RawUtf8Span
+            for (int i = 0; i < 40; i++)
+            {
+                _ = rootView.NamespaceUriEquals("urn:default"u8);
+                _ = rootView.RawUtf8Span.Length;
+            }
             long before = GC.GetAllocatedBytesForCurrentThread();
             bool eq = rootView.NamespaceUriEquals("urn:default"u8);
             int spanLen = rootView.RawUtf8Span.Length;

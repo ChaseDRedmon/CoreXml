@@ -7,6 +7,7 @@ using Xunit;
 
 namespace CoreXml.Cryptography.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class M6CryptographyOptimizationTests
 {
     private static X509Certificate2 CreateSelfSignedRsaCert(string cn)
@@ -78,12 +79,17 @@ public sealed class M6CryptographyOptimizationTests
         Assert.True(d2.IsTrusted);
         Assert.Same(d1.Signer, d2.Signer);
 
-        // Warm ResolveCandidateCertificates & EvaluateSigner path
+        // Warm ResolveCandidateCertificates & EvaluateSigner path past Tier-1 JIT threshold
         IReadOnlyList<X509Certificate2> c1 = policy.ResolveCandidateCertificates(hint);
         IReadOnlyList<X509Certificate2> c2 = policy.ResolveCandidateCertificates(XmlSignerHint.Empty);
         Assert.Single(c1);
         Assert.Single(c2);
         Assert.Same(c2, policy.ResolveCandidateCertificates(XmlSignerHint.Empty));
+        for (int i = 0; i < 40; i++)
+        {
+            _ = policy.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048);
+            _ = policy.ResolveCandidateCertificates(XmlSignerHint.Empty);
+        }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 64; i++)

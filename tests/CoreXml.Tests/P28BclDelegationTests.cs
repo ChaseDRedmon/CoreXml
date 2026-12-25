@@ -12,6 +12,7 @@ using Serializer = CoreXml.XmlSerializer;
 
 namespace CoreXml.Tests;
 
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class P28BclDelegationTests
 {
     [Fact]
