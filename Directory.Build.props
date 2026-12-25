@@ -6,6 +6,12 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <_StxIsSrcProject>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)').StartsWith($([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', 'src')), System.StringComparison.OrdinalIgnoreCase))</_StxIsSrcProject>
     <AllowUnsafeBlocks Condition="'$(_StxIsSrcProject)' == 'true'">false</AllowUnsafeBlocks>
+    <_StxIsConsumerSmokeProject>$([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('PublishSmoke'))</_StxIsConsumerSmokeProject>
+    <_StxIsDeploymentProject>$([System.String]::Copy('$(MSBuildProjectDirectory)').EndsWith('Deployment'))</_StxIsDeploymentProject>
+    <_StxIsBdnGeneratedProject>$([System.String]::Copy('$(MSBuildProjectDirectory)').Contains('.bdn'))</_StxIsBdnGeneratedProject>
+    <SignAssembly Condition="'$(SignAssembly)' == '' And '$(_StxIsConsumerSmokeProject)' != 'true' And '$(_StxIsDeploymentProject)' != 'true' And '$(_StxIsBdnGeneratedProject)' != 'true' And !$(MSBuildProjectDirectory.Contains('BenchmarkDotNet.Artifacts'))">true</SignAssembly>
+    <AssemblyOriginatorKeyFile Condition="'$(SignAssembly)' == 'true' And '$(AssemblyOriginatorKeyFile)' == ''">$(MSBuildThisFileDirectory)CoreXml.snk</AssemblyOriginatorKeyFile>
+    <_StxStrongNamePublicKey>0024000004800000140100000602000000240000525341310008000001000100576a40237fdc634d639c29534267547a6341bce9b4167d4c56108d7cf240f3c997697c8615bcb7e817db663cd2bde6b50fba0dc70a9e94db28a0ca89045785593642a523b89bad7e3cd110acf5511a14aab8fa7d948ea0dad8daaef04ba9c2d950d89ba7b154fce204f8e080b1771e9d2972da1eff1fc8c25bae748b2bb99d8495acf547a0d7d4cbcfcf8628e6fa9603df3ad4f0855d929189e755d3cb3968373a1b3277a2986544945a1c9cb09420049290a2726f99b3ee99c8ba007b43d5c4d58adce9af43e3e1d6fda4e701a45cee1724b7adb96dabfa61dbeb6b1bde2e95f1099c4a4c3f8f301974bf068798c93c58f04e1c95f2e3b1467d3f44156535cf</_StxStrongNamePublicKey>
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
@@ -26,4 +32,10 @@
     <NuGetAuditLevel Condition="'$(NuGetAuditLevel)' == ''">low</NuGetAuditLevel>
     <RestorePackagesWithLockFile Condition="'$(RestorePackagesWithLockFile)' == '' And '$(EnableNet11Benchmarks)' != 'true' And '$(STX_BENCHMARK_PACKAGE_VERSION)' == '' And '$(IncludeEpplusBenchmark)' != 'true' And !$(MSBuildProjectDirectory.Contains('.bdn')) And !$(MSBuildProjectDirectory.Contains('BenchmarkDotNet.Artifacts'))">true</RestorePackagesWithLockFile>
   </PropertyGroup>
+  <!-- Default InternalsVisibleTo public key metadata when strong-name signing is active; explicit per-item Key metadata overrides this default. -->
+  <ItemDefinitionGroup Condition="'$(SignAssembly)' == 'true'">
+    <InternalsVisibleTo>
+      <Key>$(_StxStrongNamePublicKey)</Key>
+    </InternalsVisibleTo>
+  </ItemDefinitionGroup>
 </Project>
