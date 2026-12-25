@@ -1,4 +1,5 @@
 #nullable enable
+CoreXml.Internal.DataContractFastHelper
 CoreXml.Internal.FastUtf8Buffer.WriteBase64(System.ReadOnlyMemory<byte> memory) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteExtendedNumeric<T>(T value) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteFormat(System.DateOnly value) -> void
@@ -28,6 +29,8 @@ CoreXml.Internal.FastXmlReader.TryReadUInt16(out ushort value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadUInt32(out uint value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadUInt64(out ulong value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadVersion(out System.Version? value) -> bool
+static CoreXml.Internal.DataContractFastHelper.TryReadDataContractDateTimeOffset(ref CoreXml.Internal.FastXmlReader r, out System.DateTimeOffset value) -> bool
+static CoreXml.Internal.DataContractFastHelper.WriteDataContractDateTimeOffset(ref CoreXml.Internal.FastUtf8Buffer sb, System.DateTimeOffset value, string! parentNs, bool indented, CoreXml.XmlSerializerOptions? options, int depth) -> void
 static CoreXml.Internal.FastScalar.ParseChar(string! text) -> char
 static CoreXml.Internal.FastScalar.ParseDateOnly(string! text) -> System.DateOnly
 static CoreXml.Internal.FastScalar.ParseExtendedNumeric<T>(string! text) -> T

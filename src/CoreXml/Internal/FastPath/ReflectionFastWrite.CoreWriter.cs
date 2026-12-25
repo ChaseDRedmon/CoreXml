@@ -264,6 +264,13 @@ internal static partial class ReflectionFastWrite
                 writer.WriteEndElement();
                 break;
             }
+            case FastScalarKind.DataContractDateTimeOffset:
+            {
+                writer.WriteStartElement(name, ns);
+                DataContractDateTimeOffsetConverter.WriteCoreDateTimeOffset(writer, (DateTimeOffset)value);
+                writer.WriteEndElement();
+                break;
+            }
             case FastScalarKind.Int32:
                 CoreXmlFastHelper.WriteInt32Element(writer, name, ns, (int)value);
                 break;
@@ -399,7 +406,7 @@ internal static partial class ReflectionFastWrite
         if (Interlocked.CompareExchange(ref plan.CoreWriterCompilationState, 1, 0) != 0)
             return plan.CompiledCoreWriter;
 
-        if (plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums) return null;
+        if (plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums || plan.UseDataContractDateTimeOffset) return null;
         if (plan.Attributes.Length == 0 && plan.Elements.Length == 0) return null;
 
         for (int i = 0; i < plan.Attributes.Length; i++)
@@ -425,7 +432,7 @@ internal static partial class ReflectionFastWrite
                     return null;
                 if (p.Scalar is FastScalarKind.None or FastScalarKind.Uri or FastScalarKind.Version
                     or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.XmlHexBinary
-                    or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.ExtendedNumeric)
+                    or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.DataContractDateTimeOffset or FastScalarKind.ExtendedNumeric)
                     return null;
             }
             else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
@@ -1040,6 +1047,13 @@ internal static partial class ReflectionFastWrite
         if (scalar == FastScalarKind.DataContractEnum)
         {
             WriteDataContractEnumItemToCoreWriter(writer, name, ns, value);
+            return;
+        }
+        if (scalar == FastScalarKind.DataContractDateTimeOffset)
+        {
+            writer.WriteStartElement(name, ns);
+            DataContractDateTimeOffsetConverter.WriteCoreDateTimeOffset(writer, (DateTimeOffset)(object)value);
+            writer.WriteEndElement();
             return;
         }
         writer.WriteStartElement(name, ns);

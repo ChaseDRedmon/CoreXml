@@ -289,6 +289,12 @@ internal sealed class CoreAssemblyCache
         type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
         MatchesReferencedType(type, "System.Uri");
 
+    public bool IsDateTimeOffsetType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        string.Equals(type.MetadataName, "DateTimeOffset", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
+        MatchesReferencedType(type, "System.DateTimeOffset");
+
     public bool IsVersionType(INamedTypeSymbol type) =>
         type.ContainingType is null &&
         string.Equals(type.MetadataName, "Version", StringComparison.Ordinal) &&
@@ -452,6 +458,21 @@ internal sealed class CoreAssemblyCache
                    HasStaticScalar(scalarType, "ParseReadOnlyMemoryByte", 1) &&
                    HasStaticScalar(scalarType, "ParseExtendedNumeric", 1, arity: 1) &&
                    HasStaticScalar(scalarType, "TryParseExtendedNumeric", 2, arity: 1);
+        });
+
+    public bool CanEmitDataContractDateTimeOffset =>
+        GetCapability("CanEmitDataContractDateTimeOffset", static asm =>
+        {
+            var helper = Get(asm).GetType("CoreXml.Internal.DataContractFastHelper");
+            if (helper is not INamedTypeSymbol helperType) return false;
+            bool hasWrite = helperType.GetMembers("WriteDataContractDateTimeOffset").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 6 && m.Parameters[0].RefKind == RefKind.Ref);
+            bool hasRead = helperType.GetMembers("TryReadDataContractDateTimeOffset").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 2 && m.Parameters[0].RefKind == RefKind.Ref && m.Parameters[1].RefKind == RefKind.Out);
+            return hasWrite && hasRead;
         });
 
     public bool IsByteMemoryDefinition(INamedTypeSymbol originalDefinition)

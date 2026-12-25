@@ -63,6 +63,7 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readDecimalElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDecimalElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readDateTimeElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDateTimeElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readDateTimeOffsetElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDateTimeOffsetElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readDcDateTimeOffsetElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDataContractDateTimeOffsetElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readTimeSpanElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadTimeSpanElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readGuidElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadGuidElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readByteArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadByteArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -83,6 +84,7 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readExtendedNumericElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadExtendedNumericElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNullableScalarElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableScalarElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNullableDataContractEnumElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableDataContractEnumElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNullableDcDateTimeOffsetElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableDataContractDateTimeOffsetElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readStringArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadStringArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readStringListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadStringListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readByteArrayArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadByteArrayArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -95,10 +97,14 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readScalarListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadScalarListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readDataContractEnumArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDataContractEnumArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readDataContractEnumListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDataContractEnumListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readDcDateTimeOffsetArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDataContractDateTimeOffsetArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readDcDateTimeOffsetListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDataContractDateTimeOffsetListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNullableScalarArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableScalarArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNullableScalarListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableScalarListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNullableDataContractEnumArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableDataContractEnumArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNullableDataContractEnumListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableDataContractEnumListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNullableDcDateTimeOffsetArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableDataContractDateTimeOffsetArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNullableDcDateTimeOffsetListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableDataContractDateTimeOffsetListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -111,8 +117,10 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readUnwrappedVersionItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedVersionItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedScalarItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedScalarItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedDataContractEnumItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedDataContractEnumItem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readUnwrappedDcDateTimeOffsetItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedDataContractDateTimeOffsetItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedNullableScalarItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNullableScalarItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedNullableDataContractEnumItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNullableDataContractEnumItem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readUnwrappedNullableDcDateTimeOffsetItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNullableDataContractDateTimeOffsetItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedNestedItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNestedItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly FieldInfo s_attributeNamesField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.AttributeNames), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_elementNamesField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.ElementNames), BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -428,6 +436,12 @@ internal static partial class ReflectionFastRead
                             {
                                 helper = s_readUnwrappedVersionItem;
                             }
+                            else if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
+                            {
+                                helper = p.IsNullableValueType
+                                    ? s_readUnwrappedNullableDcDateTimeOffsetItem
+                                    : s_readUnwrappedDcDateTimeOffsetItem;
+                            }
                             else if (p.IsNullableValueType)
                             {
                                 Type underlying = Nullable.GetUnderlyingType(p.ItemType)!;
@@ -466,9 +480,11 @@ internal static partial class ReflectionFastRead
                             ? (p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!)
                             : il.DeclareLocal(p.MemberType);
                         MethodInfo helper = p.IsNullableValueType
-                            ? (p.Scalar == FastScalarKind.DataContractEnum
-                                ? s_readNullableDataContractEnumElem
-                                : s_readNullableScalarElem).MakeGenericMethod(p.ActualType)
+                            ? (p.Scalar == FastScalarKind.DataContractDateTimeOffset
+                                ? s_readNullableDcDateTimeOffsetElem
+                                : (p.Scalar == FastScalarKind.DataContractEnum
+                                    ? s_readNullableDataContractEnumElem
+                                    : s_readNullableScalarElem).MakeGenericMethod(p.ActualType))
                             : p.Scalar switch
                             {
                                 FastScalarKind.Enum => s_readEnumElem.MakeGenericMethod(p.ActualType),
@@ -497,6 +513,8 @@ internal static partial class ReflectionFastRead
                             helper = s_readUriArrayElem;
                         else if (p.Scalar == FastScalarKind.Version)
                             helper = s_readVersionArrayElem;
+                        else if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
+                            helper = p.IsNullableValueType ? s_readNullableDcDateTimeOffsetArrayElem : s_readDcDateTimeOffsetArrayElem;
                         else if (p.IsNullableValueType)
                             helper = (p.Scalar == FastScalarKind.DataContractEnum
                                 ? s_readNullableDataContractEnumArrayElem
@@ -528,6 +546,8 @@ internal static partial class ReflectionFastRead
                             helper = s_readUriListElem;
                         else if (p.Scalar == FastScalarKind.Version)
                             helper = s_readVersionListElem;
+                        else if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
+                            helper = p.IsNullableValueType ? s_readNullableDcDateTimeOffsetListElem : s_readDcDateTimeOffsetListElem;
                         else if (p.IsNullableValueType)
                             helper = (p.Scalar == FastScalarKind.DataContractEnum
                                 ? s_readNullableDataContractEnumListElem
@@ -1335,6 +1355,7 @@ internal static partial class ReflectionFastRead
         FastScalarKind.Decimal => s_readDecimalElem,
         FastScalarKind.DateTime => s_readDateTimeElem,
         FastScalarKind.DateTimeOffset => s_readDateTimeOffsetElem,
+        FastScalarKind.DataContractDateTimeOffset => s_readDcDateTimeOffsetElem,
         FastScalarKind.TimeSpan => s_readTimeSpanElem,
         FastScalarKind.Guid => s_readGuidElem,
         FastScalarKind.ByteArray => s_readByteArrayElem,
@@ -1803,6 +1824,39 @@ internal static partial class ReflectionFastRead
             return false;
         }
         return r.TryReadDateTimeOffset(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadDataContractDateTimeOffsetElem(ref FastXmlReader r, out DateTimeOffset value)
+    {
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        {
+            value = default;
+            return false;
+        }
+        return DataContractFastHelper.TryReadDataContractDateTimeOffset(ref r, out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadNullableDataContractDateTimeOffsetElem(ref FastXmlReader r, out DateTimeOffset? value)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            value = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.IsSelfClosing || r.StructuralError || !DataContractFastHelper.TryReadDataContractDateTimeOffset(ref r, out DateTimeOffset inner))
+        {
+            value = null;
+            return false;
+        }
+        value = inner;
+        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -2389,6 +2443,20 @@ internal static partial class ReflectionFastRead
         return true;
     }
 
+    private static bool TryReadUnwrappedDataContractDateTimeOffsetItem(ref FastXmlReader r, ref List<DateTimeOffset>? list)
+    {
+        if (!TryReadDataContractDateTimeOffsetElem(ref r, out DateTimeOffset v)) return false;
+        (list ??= new List<DateTimeOffset>()).Add(v);
+        return true;
+    }
+
+    private static bool TryReadUnwrappedNullableDataContractDateTimeOffsetItem(ref FastXmlReader r, ref List<DateTimeOffset?>? list)
+    {
+        if (!TryReadNullableDataContractDateTimeOffsetElem(ref r, out DateTimeOffset? v)) return false;
+        (list ??= new List<DateTimeOffset?>()).Add(v);
+        return true;
+    }
+
     private static bool TryReadUriArrayElem(FastReadProp p, ref FastXmlReader r, out Uri?[]? result)
     {
         if (!TryReadUriListElem(p, ref r, out List<Uri?>? list)) { result = null; return false; }
@@ -2567,6 +2635,96 @@ internal static partial class ReflectionFastRead
                 continue;
             }
             if (!TryReadNullableDataContractEnumElem(ref r, out T? item)) { result = null; return false; }
+            list.Add(item);
+        }
+        result = list;
+        return true;
+    }
+
+    private static bool TryReadDataContractDateTimeOffsetArrayElem(FastReadProp p, ref FastXmlReader r, out DateTimeOffset[]? result)
+    {
+        if (!TryReadDataContractDateTimeOffsetListElem(p, ref r, out List<DateTimeOffset>? list)) { result = null; return false; }
+        result = list is null ? null : list.Count == 0 ? Array.Empty<DateTimeOffset>() : list.ToArray();
+        return true;
+    }
+
+    private static bool TryReadDataContractDateTimeOffsetListElem(FastReadProp p, ref FastXmlReader r, out List<DateTimeOffset>? result)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        var list = new List<DateTimeOffset>();
+        if (r.IsSelfClosing) { result = list; return true; }
+
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if (!TryReadDataContractDateTimeOffsetElem(ref r, out DateTimeOffset item)) { result = null; return false; }
+            list.Add(item);
+        }
+        result = list;
+        return true;
+    }
+
+    private static bool TryReadNullableDataContractDateTimeOffsetArrayElem(FastReadProp p, ref FastXmlReader r, out DateTimeOffset?[]? result)
+    {
+        if (!TryReadNullableDataContractDateTimeOffsetListElem(p, ref r, out List<DateTimeOffset?>? list)) { result = null; return false; }
+        result = list is null ? null : list.Count == 0 ? Array.Empty<DateTimeOffset?>() : list.ToArray();
+        return true;
+    }
+
+    private static bool TryReadNullableDataContractDateTimeOffsetListElem(FastReadProp p, ref FastXmlReader r, out List<DateTimeOffset?>? result)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        var list = new List<DateTimeOffset?>();
+        if (r.IsSelfClosing) { result = list; return true; }
+
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if (!TryReadNullableDataContractDateTimeOffsetElem(ref r, out DateTimeOffset? item)) { result = null; return false; }
             list.Add(item);
         }
         result = list;

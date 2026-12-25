@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http;
@@ -108,6 +110,7 @@ internal static partial class AotGateProgram
             await VerifyAspNetCoreContextFormattersAsync();
             VerifyXPathSchemaAndSchematron();
             VerifyDataContractCollectionsAot();
+            await VerifyDataContractFastPathParityAotAsync();
             VerifyXPath2AndSchematron();
             VerifyRelaxNgAndNvdl();
             VerifyLinkingAndXPointer();
@@ -629,6 +632,115 @@ internal static partial class AotGateProgram
                 parsed.Trail is { Count: 2 } && string.Equals(parsed.Trail.Peek(), "top", StringComparison.Ordinal),
             "L-11 AOT DataContract HashSet/Queue/Stack deserialization mismatch");
         Console.WriteLine("  OK DataContract HashSet/Queue/Stack AOT deserialization");
+    }
+
+    private static async Task VerifyDataContractFastPathParityAotAsync()
+    {
+        var ctx = GateDcFastParityContext.Default;
+        var sample = new GateDcFastParityRecord
+        {
+            Id = "DC-AOT-1",
+            Flags = GateDcFlags.Read | GateDcFlags.Write | GateDcFlags.Execute,
+            ZeroFlags = default,
+            UlongFlags = GateDcUlongFlags.Low | GateDcUlongFlags.High,
+            Stamp = new DateTimeOffset(2026, 9, 15, 13, 45, 30, TimeSpan.FromMinutes(-300)),
+            OptionalStamp = new DateTimeOffset(2026, 9, 16, 8, 0, 0, TimeSpan.FromMinutes(330)),
+            Ch = 'Ω',
+            HalfVal = (Half)2.5f,
+            I128 = ((Int128)(-1) << 80) + 7,
+            U128 = ((UInt128)1 << 90) + 9,
+            Date = new DateOnly(2026, 12, 25),
+            Time = new TimeOnly(14, 30, 15),
+            Link = new Uri("https://aot.local/dc?a=1&b=2", UriKind.Absolute),
+            Ver = new Version(10, 0, 16),
+            Hex = new XmlHexBinary(new byte[] { 0xCA, 0xFE }),
+            Mem = new Memory<byte>(new byte[] { 1, 2, 3 }),
+            Rom = new ReadOnlyMemory<byte>(new byte[] { 4, 5 }),
+            Tags = new HashSet<string>(StringComparer.Ordinal) { "one", "two" },
+            Codes = new HashSet<int> { 10, 20 },
+            ReadOnlyTags = new HashSet<string>(StringComparer.Ordinal) { "ro" },
+            Items = new Collection<string> { "c1", "c2" },
+            ImmNums = [7, 8, 9],
+            ImmEmpty = ImmutableArray<int>.Empty,
+            ImmStamps = [new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)],
+            Note = "aot-init",
+        };
+
+        Require(ctx.TrySerialize(typeof(GateDcFastParityRecord), sample, out byte[]? utf8) && utf8 is not null,
+            "DC parity AOT TrySerialize did not engage fast path");
+        string xml = Encoding.UTF8.GetString(utf8!);
+        Require(xml.Contains("<Flags>ReadWrite Execute</Flags>", StringComparison.Ordinal), "DC parity AOT flags greedy mismatch");
+        Require(xml.Contains("<ZeroFlags />", StringComparison.Ordinal), "DC parity AOT zero flags self-close mismatch");
+        Require(xml.Contains("<OffsetMinutes xmlns=\"http://schemas.datacontract.org/2004/07/System\">-300</OffsetMinutes>", StringComparison.Ordinal), "DC parity AOT DateTimeOffset wire mismatch");
+        Require(xml.Contains("<ImmEmpty />", StringComparison.Ordinal), "DC parity AOT empty ImmutableArray wire mismatch");
+
+        Require(ctx.TryDeserialize(typeof(GateDcFastParityRecord), utf8!, out object? backObj) && backObj is GateDcFastParityRecord,
+            "DC parity AOT TryDeserialize did not engage fast path");
+        var back = (GateDcFastParityRecord)backObj!;
+        Require(string.Equals(back.Id, sample.Id, StringComparison.Ordinal) &&
+                back.Flags == sample.Flags &&
+                back.ZeroFlags == default &&
+                back.UlongFlags == sample.UlongFlags &&
+                back.Stamp == sample.Stamp &&
+                back.OptionalStamp == sample.OptionalStamp &&
+                back.Ch == sample.Ch &&
+                back.HalfVal == sample.HalfVal &&
+                back.I128 == sample.I128 &&
+                back.U128 == sample.U128 &&
+                back.Date == sample.Date &&
+                back.Time == sample.Time &&
+                back.Link == sample.Link &&
+                back.Ver == sample.Ver &&
+                back.Hex.Equals(sample.Hex) &&
+                back.Mem.Span.SequenceEqual(sample.Mem.Span) &&
+                back.Rom.Span.SequenceEqual(sample.Rom.Span) &&
+                back.Tags is { Count: 2 } && back.Tags.Contains("one") &&
+                back.Codes is { Count: 2 } && back.Codes.Contains(20) &&
+                back.ReadOnlyTags is { Count: 1 } && back.ReadOnlyTags.Contains("ro") &&
+                back.Items is { Count: 2 } && string.Equals(back.Items[1], "c2", StringComparison.Ordinal) &&
+                !back.ImmNums.IsDefault && back.ImmNums.SequenceEqual(sample.ImmNums) &&
+                !back.ImmEmpty.IsDefault && back.ImmEmpty.IsEmpty &&
+                back.ImmStamps.Length == 1 && back.ImmStamps[0] == sample.ImmStamps[0] &&
+                string.Equals(back.Note, "aot-init", StringComparison.Ordinal),
+            "DC parity AOT round-trip mismatch");
+
+        // Verify omitted optional init preserves constructor default initializer via UnsafeAccessor ctor
+        byte[] partialXml = Encoding.UTF8.GetBytes("<GateDcFastParityRecord xmlns=\"urn:stx:aot-dc-parity\"><Id>DC-AOT-2</Id></GateDcFastParityRecord>");
+        Require(ctx.TryDeserialize(typeof(GateDcFastParityRecord), partialXml, out object? partObj) && partObj is GateDcFastParityRecord part &&
+                string.Equals(part.Id, "DC-AOT-2", StringComparison.Ordinal) &&
+                string.Equals(part.Note, "default-aot-note", StringComparison.Ordinal),
+            "DC parity AOT required-init default preservation mismatch");
+
+        // PipeWriter fast path under NativeAOT
+        var pipe = new Pipe();
+        Require(ctx.TrySerializeAsync(typeof(GateDcFastParityRecord), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask) && pipeTask is not null,
+            "DC parity AOT PipeWriter fast path declined");
+        await pipeTask!;
+        await pipe.Writer.CompleteAsync();
+        GateDcFastParityRecord? pipeBack = await Serializer.DeserializeAsync<GateDcFastParityRecord>(pipe.Reader, ctx);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeBack is not null && pipeBack.Stamp == sample.Stamp && pipeBack.Flags == sample.Flags,
+            "DC parity AOT PipeReader round-trip mismatch");
+
+#if NET11_0_OR_GREATER
+        var n11Sample = new GateDcNet11Numerics
+        {
+            Bf = (BFloat16)2.5f,
+            D32 = Decimal32.Parse("12.34", System.Globalization.CultureInfo.InvariantCulture),
+            D64 = Decimal64.PositiveInfinity,
+            D128 = Decimal128.Parse("9876543210.0005", System.Globalization.CultureInfo.InvariantCulture),
+            D128Imm = [Decimal128.NegativeZero, Decimal128.PositiveInfinity],
+        };
+        Require(ctx.TrySerialize(typeof(GateDcNet11Numerics), n11Sample, out byte[]? n11Utf8) && n11Utf8 is not null,
+            "DC parity AOT NET11 numerics TrySerialize did not engage fast path");
+        Require(ctx.TryDeserialize(typeof(GateDcNet11Numerics), n11Utf8!, out object? n11Obj) && n11Obj is GateDcNet11Numerics n11Back &&
+                n11Back.Bf == n11Sample.Bf && n11Back.D32 == n11Sample.D32 &&
+                Decimal64.IsPositiveInfinity(n11Back.D64) && n11Back.D128 == n11Sample.D128 &&
+                n11Back.D128Imm.Length == 2 && Decimal128.IsNegative(n11Back.D128Imm[0]),
+            "DC parity AOT NET11 numerics round-trip mismatch");
+#endif
+
+        Console.WriteLine("  OK DataContract SourceGen fast-path parity AOT (enums, DateTimeOffset, extended scalars, sets/ImmutableArray, required init)");
     }
 
     private static void VerifyXPathSchemaAndSchematron()
@@ -1797,3 +1909,70 @@ public sealed class GateExtendedScalars
 
 [XmlSerializable(typeof(GateExtendedScalars))]
 public partial class ExtendedScalarsGateContext : XmlSerializerContext;
+
+[Flags]
+[DataContract(Namespace = "urn:stx:aot-dc-parity")]
+public enum GateDcFlags
+{
+    [EnumMember] Read = 1,
+    [EnumMember] Write = 2,
+    [EnumMember] ReadWrite = 3,
+    [EnumMember] Execute = 4,
+}
+
+[Flags]
+[DataContract(Namespace = "urn:stx:aot-dc-parity")]
+public enum GateDcUlongFlags : ulong
+{
+    [EnumMember] Low = 1UL,
+    [EnumMember] High = 1UL << 63,
+}
+
+[DataContract(Namespace = "urn:stx:aot-dc-parity")]
+public sealed record GateDcFastParityRecord
+{
+    [DataMember(Order = 0, IsRequired = true)] public required string Id { get; init; }
+    [DataMember(Order = 1)] public GateDcFlags Flags { get; init; }
+    [DataMember(Order = 2)] public GateDcFlags ZeroFlags { get; init; }
+    [DataMember(Order = 3)] public GateDcUlongFlags UlongFlags { get; init; }
+    [DataMember(Order = 4)] public DateTimeOffset Stamp { get; init; }
+    [DataMember(Order = 5)] public DateTimeOffset? OptionalStamp { get; init; }
+    [DataMember(Order = 6)] public char Ch { get; init; }
+    [DataMember(Order = 7)] public Half HalfVal { get; init; }
+    [DataMember(Order = 8)] public Int128 I128 { get; init; }
+    [DataMember(Order = 9)] public UInt128 U128 { get; init; }
+    [DataMember(Order = 10)] public DateOnly Date { get; init; }
+    [DataMember(Order = 11)] public TimeOnly Time { get; init; }
+    [DataMember(Order = 12)] public Uri? Link { get; init; }
+    [DataMember(Order = 13)] public Version? Ver { get; init; }
+    [DataMember(Order = 14)] public XmlHexBinary Hex { get; init; }
+    [DataMember(Order = 15)] public Memory<byte> Mem { get; init; }
+    [DataMember(Order = 16)] public ReadOnlyMemory<byte> Rom { get; init; }
+    [DataMember(Order = 17)] public HashSet<string>? Tags { get; init; }
+    [DataMember(Order = 18)] public ISet<int>? Codes { get; init; }
+    [DataMember(Order = 19)] public IReadOnlySet<string>? ReadOnlyTags { get; init; }
+    [DataMember(Order = 20)] public Collection<string>? Items { get; init; }
+    [DataMember(Order = 21)] public ImmutableArray<int> ImmNums { get; init; } = ImmutableArray<int>.Empty;
+    [DataMember(Order = 22)] public ImmutableArray<int> ImmEmpty { get; init; } = ImmutableArray<int>.Empty;
+    [DataMember(Order = 23)] public ImmutableArray<DateTimeOffset> ImmStamps { get; init; } = ImmutableArray<DateTimeOffset>.Empty;
+    [DataMember(Order = 24)] public string Note { get; init; } = "default-aot-note";
+}
+
+#if NET11_0_OR_GREATER
+[DataContract(Namespace = "urn:stx:aot-dc-parity")]
+public sealed class GateDcNet11Numerics
+{
+    [DataMember(Order = 0)] public BFloat16 Bf { get; set; }
+    [DataMember(Order = 1)] public Decimal32 D32 { get; set; }
+    [DataMember(Order = 2)] public Decimal64 D64 { get; set; }
+    [DataMember(Order = 3)] public Decimal128 D128 { get; set; }
+    [DataMember(Order = 4)] public ImmutableArray<Decimal128> D128Imm { get; set; } = ImmutableArray<Decimal128>.Empty;
+}
+#endif
+
+[XmlSourceGenerationOptions(UseDataContractAttributes = true)]
+[XmlSerializable(typeof(GateDcFastParityRecord))]
+#if NET11_0_OR_GREATER
+[XmlSerializable(typeof(GateDcNet11Numerics))]
+#endif
+public partial class GateDcFastParityContext : XmlSerializerContext;

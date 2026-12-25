@@ -295,7 +295,7 @@ internal static partial class ReflectionFastWrite
                 stage, col.IsArray, value, count, col.Scalar,
                 s_defaultItemOpenTag, s_defaultItemOpenPrefix, s_emptyNsDecl, s_defaultItemCloseTag,
                 s_defaultItemEmptyTag, s_defaultItemNilTag, s_defaultItemNilWithEmptyNsTag,
-                itemSameNs, itemDepth: 1, options, indented, cancellationToken).ConfigureAwait(false);
+                itemSameNs, itemDefaultNs: string.Empty, itemDepth: 1, options, indented, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -402,12 +402,12 @@ internal static partial class ReflectionFastWrite
                     }
                     else
                     {
-                        WriteScalarElementToStage(stage, p, sameNs, member);
+                        WriteScalarElementToStage(stage, p, sameNs, member, parentNs, depth + 1, options, indented);
                     }
                 }
                 else
                 {
-                    WriteScalarElementToStage(stage, p, sameNs, member);
+                    WriteScalarElementToStage(stage, p, sameNs, member, parentNs, depth + 1, options, indented);
                 }
                 if (stage.ShouldFlush)
                 {
@@ -570,7 +570,7 @@ internal static partial class ReflectionFastWrite
                 stage, isArray, collectionObj, count, p.Scalar,
                 p.ItemOpenTag, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag,
                 p.ItemEmptyTag, p.ItemNilTag, p.ItemNilWithNsTag,
-                itemSameNs, itemDepth, options, indented, cancellationToken);
+                itemSameNs, itemDefaultNs, itemDepth, options, indented, cancellationToken);
         }
 
         return WriteNestedItemsStreamingAsync(
@@ -619,7 +619,7 @@ internal static partial class ReflectionFastWrite
         StreamingStage stage, bool isArray, object collectionObj, int count, FastScalarKind scalar,
         byte[] itemOpenTag, byte[] itemOpenPrefix, byte[] itemNsDecl, byte[] itemCloseTag,
         byte[] itemEmptyTag, byte[] itemNilTag, byte[] itemNilWithNsTag,
-        bool itemSameNs, int itemDepth, XmlSerializerOptions options, bool indented,
+        bool itemSameNs, string itemDefaultNs, int itemDepth, XmlSerializerOptions options, bool indented,
         CancellationToken cancellationToken)
     {
         int index = 0;
@@ -635,7 +635,7 @@ internal static partial class ReflectionFastWrite
                 stage, arr, list, index, count, scalar,
                 itemOpenTag, itemOpenPrefix, itemNsDecl, itemCloseTag,
                 itemEmptyTag, itemNilTag, itemNilWithNsTag,
-                itemSameNs, itemDepth, options, indented);
+                itemSameNs, itemDefaultNs, itemDepth, options, indented);
 
             if (stage.ShouldFlush)
             {
@@ -690,7 +690,7 @@ internal static partial class ReflectionFastWrite
         StreamingStage stage, Array? arr, IList? list, int startIndex, int count, FastScalarKind scalar,
         byte[] itemOpenTag, byte[] itemOpenPrefix, byte[] itemNsDecl, byte[] itemCloseTag,
         byte[] itemEmptyTag, byte[] itemNilTag, byte[] itemNilWithNsTag,
-        bool itemSameNs, int itemDepth, XmlSerializerOptions options, bool indented)
+        bool itemSameNs, string itemDefaultNs, int itemDepth, XmlSerializerOptions options, bool indented)
     {
         int threshold = stage.FlushThreshold;
         int basePos = stage.Pos;
@@ -721,6 +721,13 @@ internal static partial class ReflectionFastWrite
                 if (item is null)
                 {
                     sb.WriteBytes(itemSameNs ? itemNilTag : itemNilWithNsTag);
+                }
+                else if (scalar == FastScalarKind.DataContractDateTimeOffset)
+                {
+                    if (itemSameNs) sb.WriteBytes(itemOpenTag);
+                    else { sb.WriteBytes(itemOpenPrefix); sb.WriteBytes(itemNsDecl); sb.WriteByte((byte)'>'); }
+                    DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, (DateTimeOffset)item, itemDefaultNs, indented, options, itemDepth);
+                    sb.WriteBytes(itemCloseTag);
                 }
                 else if (!mayBeEmpty)
                 {
@@ -1056,20 +1063,22 @@ internal static partial class ReflectionFastWrite
         }
     }
 
-    private static void WriteScalarElementToStage(StreamingStage stage, FastWriteProp p, bool sameNs, object member)
+    private static void WriteScalarElementToStage(
+        StreamingStage stage, FastWriteProp p, bool sameNs, object member,
+        string parentNs, int depth, XmlSerializerOptions options, bool indented)
     {
         var sb = new FastUtf8Buffer(stage.RemainingSpan);
         try
         {
-            if (!ReflectionFastCommon.IsVariableLengthScalar(p.Scalar))
+            if (p.Scalar == FastScalarKind.DataContractDateTimeOffset || ReflectionFastCommon.IsVariableLengthScalar(p.Scalar))
+            {
+                WriteScalarElementInterpreted(p, sameNs, member, ref sb, parentNs, depth, options, indented);
+            }
+            else
             {
                 WriteOpenTag(ref sb, p, sameNs);
                 WriteScalarValue(p.Scalar, member, ref sb);
                 sb.WriteBytes(p.CloseTag);
-            }
-            else
-            {
-                WriteScalarElementInterpreted(p, sameNs, member, ref sb);
             }
             stage.CommitFrom(ref sb);
         }
