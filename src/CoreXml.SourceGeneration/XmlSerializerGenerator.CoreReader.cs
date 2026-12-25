@@ -25,6 +25,26 @@ public sealed partial class XmlSerializerGenerator
                 SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, reader));
         });
 
+    private static bool CanEmitCoreReaderSkipBounded(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitCoreReaderSkipBounded", static asm =>
+        {
+            var helper = CoreAssemblyCache.Get(asm).GetType("CoreXml.Internal.CoreXmlFastHelper");
+            if (helper is not INamedTypeSymbol helperType) return false;
+            return helperType.GetMembers("SkipBounded").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 3);
+        });
+
+    private static bool CanEmitCoreReaderBoundedText(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitCoreReaderBoundedText", static asm =>
+        {
+            var helper = CoreAssemblyCache.Get(asm).GetType("CoreXml.Internal.CoreXmlFastHelper");
+            if (helper is not INamedTypeSymbol helperType) return false;
+            return helperType.GetMembers("ReadTextElementString").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 3) &&
+                helperType.GetMembers("ReadTextElementBase64").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 3);
+        });
+
     private static List<INamedTypeSymbol> ComputeCoreReaderEligibleModels(
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -273,20 +293,22 @@ public sealed partial class XmlSerializerGenerator
             var (assignPrefix, assignSuffix) = FormatCoreAssignWrap(m, textProp, modelIndex, plan, metaProps);
             var tt = UnwrapNullable(coreAssembly, textProp.Type);
             bool nullableVal = IsNullableValueType(textProp.Type);
+            bool canBoundedText = CanEmitCoreReaderBoundedText(coreAssembly);
+            string textArgs = canBoundedText ? "(r, __depth, 64)" : "(r)";
 
             if (tt is IArrayTypeSymbol textArr && IsByteArray(textArr))
             {
-                b.Append(assignPrefix).Append("global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementBase64(r)").AppendLine(assignSuffix);
+                b.Append(assignPrefix).Append("global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementBase64").Append(textArgs).AppendLine(assignSuffix);
             }
             else if (tt.SpecialType == SpecialType.System_String)
             {
-                b.Append(assignPrefix).Append("global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString(r)").AppendLine(assignSuffix);
+                b.Append(assignPrefix).Append("global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString").Append(textArgs).AppendLine(assignSuffix);
             }
             else
             {
                 if (nullableVal)
                 {
-                    b.AppendLine("string __tx = global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString(r);");
+                    b.Append("string __tx = global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString").Append(textArgs).AppendLine(";");
                     b.Append(assignPrefix).Append("__tx.Length == 0 ? null : ");
                     EmitCoreParseScalarExpr(b, coreAssembly, tt, "__tx");
                     b.AppendLine(assignSuffix);
@@ -294,7 +316,7 @@ public sealed partial class XmlSerializerGenerator
                 else
                 {
                     b.Append(assignPrefix);
-                    EmitCoreParseScalarExpr(b, coreAssembly, tt, "global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString(r)");
+                    EmitCoreParseScalarExpr(b, coreAssembly, tt, "global::CoreXml.Internal.CoreXmlFastHelper.ReadTextElementString" + textArgs);
                     b.AppendLine(assignSuffix);
                 }
             }
@@ -386,13 +408,16 @@ public sealed partial class XmlSerializerGenerator
             b.AppendLine("}");
         }
 
+        string skipChildStmt = CanEmitCoreReaderSkipBounded(coreAssembly)
+            ? "global::CoreXml.Internal.CoreXmlFastHelper.SkipBounded(r, __depth + 1, 64);"
+            : "r.Skip();";
         if (!firstBranch)
         {
-            b.AppendLine("else { r.Skip(); }");
+            b.Append("else { ").Append(skipChildStmt).AppendLine(" }");
         }
         else
         {
-            b.AppendLine("r.Skip();");
+            b.AppendLine(skipChildStmt);
         }
 
         b.AppendLine("continue;");
@@ -582,8 +607,11 @@ public sealed partial class XmlSerializerGenerator
                 b.AppendLine("while (r.NodeType != global::CoreXml.CoreXmlNodeType.EndElement) {");
                 b.AppendLine("if (r.EOF || r.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
                 b.AppendLine("if (r.NodeType == global::CoreXml.CoreXmlNodeType.Element) {");
+                string skipItemStmt = CanEmitCoreReaderSkipBounded(coreAssembly)
+                    ? "global::CoreXml.Internal.CoreXmlFastHelper.SkipBounded(r, __depth + 2, 64);"
+                    : "r.Skip();";
                 b.Append("if (!string.Equals(r.LocalName, ").Append(itemName).Append(", global::System.StringComparison.Ordinal) || !string.Equals(r.NamespaceURI, ").Append(itemNs)
-                    .AppendLine(", global::System.StringComparison.Ordinal)) { r.Skip(); continue; }");
+                    .Append(", global::System.StringComparison.Ordinal)) { ").Append(skipItemStmt).AppendLine(" continue; }");
                 b.Append("__col").Append(suffix).AppendLine(".Add(");
                 EmitCoreReadItemExpression(b, coreAssembly, itemType, readSet, "__depth + 2");
                 b.AppendLine(");");
