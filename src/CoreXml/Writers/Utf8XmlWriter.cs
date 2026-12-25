@@ -3061,7 +3061,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 tentative = true;
             }
             validator.Validate(value, _namespaceScope, _startOpen ? 0 : _bracketSuffix,
-                (int)depthLimit, _maxNameLength, _maxAttributes, _fourthEdition);
+                (int)depthLimit, _maxNameLength, _maxAttributes, _fourthEdition, _xml11);
         }
         finally
         {

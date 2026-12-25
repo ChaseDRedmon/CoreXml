@@ -641,7 +641,23 @@ public static class OimConverter
         if (csvBytes.Length > effectiveLimits.MaxCsvBytes)
             throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_OIM_CSV_BYTES", "xBRL-CSV table exceeds MaxCsvBytes.");
 
-        string csvText = Encoding.UTF8.GetString(csvBytes);
+        ReadOnlySpan<byte> csvSpan = csvBytes;
+        if (csvSpan.Length >= 3 && csvSpan[0] == 0xEF && csvSpan[1] == 0xBB && csvSpan[2] == 0xBF)
+        {
+            csvSpan = csvSpan[3..];
+            if (csvSpan.Length >= 3 && csvSpan[0] == 0xEF && csvSpan[1] == 0xBB && csvSpan[2] == 0xBF)
+                throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV", "xBRL-CSV table contains duplicate leading UTF-8 BOM.");
+        }
+
+        string csvText;
+        try
+        {
+            csvText = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetString(csvSpan);
+        }
+        catch (DecoderFallbackException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV", $"Invalid UTF-8 byte sequence in xBRL-CSV table: {ex.Message}", ex);
+        }
         List<List<string>> rows = ParseRfc4180Csv(csvText, effectiveLimits.MaxCsvRows);
         if (rows.Count == 0)
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_EMPTY_CSV", "xBRL-CSV table is empty.");

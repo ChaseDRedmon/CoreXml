@@ -36,11 +36,13 @@ internal static class NvdlEngine
             };
             doc = XmlDocument.Parse(utf8Xml, new XmlDocumentOptions { MaxDocumentBytes = maxBytes, ReaderOptions = readerOpts });
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
         {
             string code = ex is XmlProcessingException xpe && xpe.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded
                 ? "stx-limit-max-depth"
-                : "xml-well-formed";
+                : ex is NotSupportedException && ex.Message.Contains("version", StringComparison.OrdinalIgnoreCase)
+                    ? "xml-version"
+                    : "xml-well-formed";
             return new NvdlValidationResult([
                 new NvdlDiagnostic(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, string.Empty, code, ex.Message, 0, 0, 0, "/"),
             ], sectionsValidated: 0, truncated: true);

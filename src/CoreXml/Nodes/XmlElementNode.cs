@@ -745,20 +745,31 @@ public sealed partial class XmlElementNode : XmlNode
                     }
                     break;
                 case XmlTextNode text:
+                    if (!Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(text.Value))
+                        return false;
                     Internal.FastXmlEscape.WriteText(ref sb, text.Value);
                     break;
                 case XmlCDataNode cdata:
+                    if (!Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(cdata.Value) ||
+                        cdata.Value.Contains('\r', StringComparison.Ordinal))
+                        return false;
                     sb.Write("<![CDATA["u8);
                     WriteUtf8Name(ref sb, cdata.Value);
                     sb.Write("]]>"u8);
                     break;
                 case XmlCommentNode comment:
+                    if (!Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(comment.Value) ||
+                        comment.Value.Contains('\r', StringComparison.Ordinal))
+                        return false;
                     sb.Write("<!--"u8);
                     WriteUtf8Name(ref sb, comment.Value);
                     sb.Write("-->"u8);
                     break;
                 case XmlProcessingInstructionNode pi:
                     if (pi.Target.Length > maxNameLength) return false;
+                    if (!Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(pi.Data) ||
+                        pi.Data.Contains('\r', StringComparison.Ordinal))
+                        return false;
                     sb.Write("<?"u8);
                     WriteUtf8Name(ref sb, pi.Target);
                     if (pi.Data.Length != 0)
@@ -783,13 +794,17 @@ public sealed partial class XmlElementNode : XmlNode
             case null:
                 return true;
             case XmlAttributeNode single:
-                return maxAttributes >= 1 && single.Prefix.Length == 0 && single.NamespaceUri.Length == 0 && single.LocalName.Length <= maxNameLength;
+                return maxAttributes >= 1 && single.Prefix.Length == 0 && single.NamespaceUri.Length == 0 &&
+                    single.LocalName.Length <= maxNameLength &&
+                    Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(single.Value);
             case List<XmlAttributeNode> list:
                 if (list.Count > maxAttributes) return false;
                 for (int i = 0; i < list.Count; i++)
                 {
                     XmlAttributeNode attr = list[i];
-                    if (attr.Prefix.Length != 0 || attr.NamespaceUri.Length != 0 || attr.LocalName.Length > maxNameLength)
+                    if (attr.Prefix.Length != 0 || attr.NamespaceUri.Length != 0 ||
+                        attr.LocalName.Length > maxNameLength ||
+                        !Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(attr.Value))
                         return false;
                 }
                 return true;
@@ -950,9 +965,18 @@ public sealed partial class XmlElementNode : XmlNode
     // a reference to a reader, transport, namespace stack, or pooled buffer.
     internal sealed class Builder(int maxDepth, long characterLimit)
     {
+        // Bounded default node cap (512 Ki nodes = ~50 MiB max heap) preventing dense <a/><a/>...
+        // amplification within 16 MiB documents while scaling proportionally when characterLimit is raised.
+        internal const int DefaultMaxNodes = 524_288;
+        private const long DefaultCharacterCap = 16L * 1024 * 1024;
+
+        private readonly int _maxNodes = characterLimit <= DefaultCharacterCap
+            ? DefaultMaxNodes
+            : (int)Math.Min(int.MaxValue, Math.Max((long)DefaultMaxNodes, characterLimit / 32));
         private XmlElementNode? _root;
         private XmlElementNode[] _stack = new XmlElementNode[Math.Min(Math.Max(maxDepth, 4), 16)];
         private int _depth;
+        private int _nodeCount;
         private Dictionary<byte[], string>? _uris;
         private long _remaining = characterLimit;
 
@@ -962,6 +986,14 @@ public sealed partial class XmlElementNode : XmlNode
             _remaining -= count;
             if (_remaining < 0)
                 ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the character limit.");
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void CountNode()
+        {
+            if (_nodeCount >= _maxNodes)
+                ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the maximum node count limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+            _nodeCount++;
         }
 
         internal string DecodeUri(byte[] utf8)
@@ -977,6 +1009,7 @@ public sealed partial class XmlElementNode : XmlNode
         {
             if (++_depth > maxDepth)
                 ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the depth limit.");
+            CountNode();
             Charge((long)prefix.Length + local.Length);
             XmlElementNode? parent = _depth > 1 ? _stack[_depth - 2] : null;
             var node = new XmlElementNode(local, ns, prefix, parent);
@@ -1027,30 +1060,35 @@ public sealed partial class XmlElementNode : XmlNode
                 current.SetDeclarationInternal(declPrefix, value);
                 return;
             }
+            CountNode();
             current.AddAttributeUnchecked(new XmlAttributeNode(local, value, ns, prefix, trusted: true));
         }
 
         internal void Text(string value)
         {
             if (value.Length == 0) return;
+            CountNode();
             Charge(value.Length);
             _stack[_depth - 1].AddChildUnchecked(new XmlTextNode(value, trusted: true));
         }
 
         internal void CData(string value)
         {
+            CountNode();
             Charge(value.Length);
             _stack[_depth - 1].AddChildUnchecked(new XmlCDataNode(value, trusted: true));
         }
 
         internal void Comment(string value)
         {
+            CountNode();
             Charge(value.Length);
             _stack[_depth - 1].AddChildUnchecked(new XmlCommentNode(value, trusted: true));
         }
 
         internal void ProcessingInstruction(string target, string data)
         {
+            CountNode();
             Charge((long)target.Length + data.Length);
             _stack[_depth - 1].AddChildUnchecked(new XmlProcessingInstructionNode(target, data, trusted: true));
         }

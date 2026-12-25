@@ -47,6 +47,11 @@ public sealed class XmlSpanPatcher
         ArgumentNullException.ThrowIfNull(value);
         EnsureOwned(attribute);
 
+        if (attribute.NameSpan.Slice(Document.RawBuffer).StartsWith("xmlns"u8))
+        {
+            XmlTriviaScanner.ValidateNamespaceDeclaration(attribute.Name, value, Document.Options);
+        }
+
         XmlTriviaSpan span = attribute.RawValueSpan;
         int insertAt = ValidateReplacementSpan(span);
         int arenaStart = _arena.Length;
@@ -107,6 +112,7 @@ public sealed class XmlSpanPatcher
             _arena.WriteByte((byte)' ');
             int nameLen = _arena.WriteUtf8(name.AsSpan());
             XmlTriviaScanner.ValidateAttributeName(_arena.Slice(arenaStart + 1, nameLen), Document.Options);
+            XmlTriviaScanner.ValidateNamespaceDeclaration(name, value, Document.Options);
             _arena.WriteBytes("=\""u8);
             XmlTriviaTextCodec.WriteEscapedAttributeValueUtf8(value, '"', Document.Options.XmlVersion, ref _arena, out _);
             _arena.WriteByte((byte)'"');

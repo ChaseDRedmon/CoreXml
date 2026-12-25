@@ -119,6 +119,11 @@ internal sealed class StreamingValidationState : IDisposable
 
         switch (token)
         {
+            case XmlTokenType.XmlDeclaration:
+                if (_options.ReaderOptions.Version != XmlVersion.Xml11 && IsXml11Declaration(ref reader))
+                    RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode.XmlSyntaxError, "XML 1.1 declaration requires XmlVersion.Xml11.", _currentTokenOffset, "xml-version", currentChunk);
+                break;
+
             case XmlTokenType.StartElement:
                 BeginStartTag(ref reader, _currentTokenOffset, currentChunk);
                 break;
@@ -140,6 +145,48 @@ internal sealed class StreamingValidationState : IDisposable
                 OnWhitespace(ref reader, currentChunk);
                 break;
         }
+    }
+
+    private static bool IsXml11Declaration(ref Utf8XmlReader reader)
+    {
+        if (!reader.HasValueSequence)
+            return IsXml11DeclarationData(reader.ValueSpan);
+
+        var seqReader = new SequenceReader<byte>(reader.ValueSequence);
+        if (!seqReader.IsNext("version"u8, advancePast: true))
+            return false;
+        while (seqReader.TryPeek(out byte b) && b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            seqReader.Advance(1);
+        if (!seqReader.TryRead(out byte eq) || eq != (byte)'=')
+            return false;
+        while (seqReader.TryPeek(out byte b) && b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            seqReader.Advance(1);
+        if (!seqReader.TryRead(out byte q) || q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return seqReader.TryRead(out byte v0) && v0 == (byte)'1' &&
+               seqReader.TryRead(out byte v1) && v1 == (byte)'.' &&
+               seqReader.TryRead(out byte v2) && v2 == (byte)'1' &&
+               seqReader.TryRead(out byte v3) && v3 == q;
+    }
+
+    private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
+    {
+        if (!data.StartsWith("version"u8))
+            return false;
+        int i = 7;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i >= data.Length || data[i] != (byte)'=')
+            return false;
+        i++;
+        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            i++;
+        if (i + 4 >= data.Length)
+            return false;
+        byte q = data[i];
+        if (q is not ((byte)'"' or (byte)'\''))
+            return false;
+        return data[i + 1] == (byte)'1' && data[i + 2] == (byte)'.' && data[i + 3] == (byte)'1' && data[i + 4] == q;
     }
 
     internal void RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode code, string message, long byteOffset, string rule, ReadOnlySpan<byte> currentChunk)

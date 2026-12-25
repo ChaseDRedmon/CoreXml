@@ -83,7 +83,7 @@ internal static class NvdlCompiler
                 ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = 256 },
             });
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
         {
             throw new RelaxNgException(
                 $"Invalid NVDL XML schema: {ex.Message}",
@@ -503,7 +503,7 @@ internal static class NvdlCompiler
             if (string.Equals(ns, RelaxNgConstants.SchematronNamespace, StringComparison.Ordinal))
                 return NvdlValidatorKind.Schematron;
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
         {
             // Fall through to RELAX NG XML which will report the syntax error cleanly
         }

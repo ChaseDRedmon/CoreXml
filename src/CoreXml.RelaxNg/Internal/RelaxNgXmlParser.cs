@@ -46,7 +46,7 @@ internal static class RelaxNgXmlParser
                 ex.LinePosition,
                 ex);
         }
-        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or NotSupportedException)
         {
             throw new RelaxNgException(
                 $"Invalid RELAX NG XML schema: {ex.Message}",

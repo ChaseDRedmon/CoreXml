@@ -117,6 +117,13 @@ public sealed class DictionaryRelaxNgResourceResolver : IRelaxNgResourceResolver
     {
         ArgumentException.ThrowIfNullOrEmpty(href);
         ArgumentNullException.ThrowIfNull(content);
+        if (content.Length > 0 && content[0] == '\uFEFF')
+        {
+            throw new RelaxNgException(
+                $"Leading U+FEFF (BOM) is not permitted in RELAX NG string resource '{href}'.",
+                RelaxNgErrorCode.XmlSyntaxError,
+                href);
+        }
         try
         {
             _entries[href] = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(content);
@@ -456,6 +463,13 @@ public sealed class RelaxNgSchema
     {
         ArgumentNullException.ThrowIfNull(schema);
         RelaxNgCompilationOptions opts = options is null ? new RelaxNgCompilationOptions() : options.ValidateAndClone();
+        if (schema.Length > 0 && schema[0] == '\uFEFF')
+        {
+            throw new RelaxNgException(
+                "Leading U+FEFF (BOM) is not permitted in a string RELAX NG schema input.",
+                syntax == RelaxNgSyntax.Compact ? RelaxNgErrorCode.CompactSyntaxError : RelaxNgErrorCode.XmlSyntaxError,
+                opts.BaseUri);
+        }
         byte[] utf8;
         try
         {
@@ -548,6 +562,21 @@ public sealed class RelaxNgSchema
                     byteOffset: 0,
                     path: "/",
                     rule: "rng-cancelled"),
+            ], truncated: true);
+        }
+
+        if (xml.Length > 0 && xml[0] == '\uFEFF')
+        {
+            return new RelaxNgValidationResult([
+                new RelaxNgDiagnostic(
+                    RelaxNgSeverity.Error,
+                    RelaxNgErrorCode.XmlSyntaxError,
+                    "Leading U+FEFF (BOM) is not permitted in a string XML input.",
+                    line: 0,
+                    column: 0,
+                    byteOffset: 0,
+                    path: "/",
+                    rule: "xml-well-formed"),
             ], truncated: true);
         }
 

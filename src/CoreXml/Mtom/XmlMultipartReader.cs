@@ -995,7 +995,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (rawName.SequenceEqual("Content-ID"u8)) return "Content-ID";
             if (rawName.SequenceEqual("Content-Type"u8)) return "Content-Type";
             if (rawName.SequenceEqual("Content-Transfer-Encoding"u8)) return "Content-Transfer-Encoding";
-            return Encoding.UTF8.GetString(rawName);
+            return DecodeStrictHeaderUtf8(rawName);
         }
 
         static string DecodeCommonHeaderValue(ReadOnlySpan<byte> rawVal)
@@ -1005,7 +1005,22 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (rawVal.SequenceEqual("8bit"u8)) return "8bit";
             if (rawVal.SequenceEqual("base64"u8)) return "base64";
             if (rawVal.SequenceEqual("application/octet-stream"u8)) return "application/octet-stream";
-            return Encoding.UTF8.GetString(rawVal);
+            return DecodeStrictHeaderUtf8(rawVal);
+        }
+
+        static string DecodeStrictHeaderUtf8(ReadOnlySpan<byte> bytes)
+        {
+            try
+            {
+                return XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetString(bytes);
+            }
+            catch (DecoderFallbackException ex)
+            {
+                throw new XmlProcessingException(
+                    "Malformed MIME part header contains invalid UTF-8 bytes.",
+                    XmlProcessingFailureKind.Unspecified,
+                    ex);
+            }
         }
     }
 

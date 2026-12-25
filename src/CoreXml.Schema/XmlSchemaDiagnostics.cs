@@ -249,6 +249,13 @@ public sealed class DictionaryXmlSchemaResolver : IXmlSchemaResolver
     public DictionaryXmlSchemaResolver Add(string? schemaLocation, string xsdXml, string? targetNamespace = null)
     {
         ArgumentNullException.ThrowIfNull(xsdXml);
+        if (xsdXml.Length > 0 && xsdXml[0] == '\uFEFF')
+        {
+            throw new XmlSchemaException(
+                "Malformed XSD schema XML: Leading U+FEFF (BOM) is not permitted in a string XML input.",
+                XmlSchemaErrorCode.XmlSyntaxError,
+                schemaLocation);
+        }
         byte[] utf8;
         try
         {

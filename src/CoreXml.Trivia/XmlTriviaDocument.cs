@@ -154,8 +154,13 @@ public sealed class XmlTriviaDocument
                 XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
+        if (xml.Length > 0 && xml[0] == '\uFEFF')
+        {
+            throw new FormatException("Leading U+FEFF (BOM) is not permitted in a string XML input.");
+        }
+
         byte[] utf8 = XmlTriviaTextCodec.EncodeStrictUtf8(xml);
-        XmlTriviaScanner.ScanResult scan = XmlTriviaScanner.ValidateAndScan(utf8, options);
+        XmlTriviaScanner.ScanResult scan = XmlTriviaScanner.ValidateAndScan(utf8, options, allowBom: false);
         return new XmlTriviaDocument(utf8, options, scan);
     }
 
