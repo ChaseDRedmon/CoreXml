@@ -323,8 +323,9 @@ public static class OimConverter
                 string entityStr = dimsElem.TryGetProperty("entity", out JsonElement entElem) ? RequireJsonString(entElem, "entity", factId) : string.Empty;
                 ParseEntityOim(entityStr, out string scheme, out string identifier);
 
-                string periodStr = dimsElem.TryGetProperty("period", out JsonElement perElem) ? RequireJsonString(perElem, "period", factId) : string.Empty;
-                XbrlPeriod period = ParsePeriodOim(periodStr);
+                XbrlPeriod period = dimsElem.TryGetProperty("period", out JsonElement perElem)
+                    ? ParsePeriodOim(RequireJsonString(perElem, "period", factId))
+                    : new XbrlPeriod(XbrlPeriodKind.Forever);
 
                 HashSet<string>? explicitScenarioDims = null;
                 if (dimsElem.TryGetProperty("stxScenarioDims", out JsonElement scenListElem))
@@ -699,6 +700,7 @@ public static class OimConverter
                 XbrlPeriodKind.Duration => new XbrlPeriod(pKind, StartDate: cols[6], EndDate: cols[7]),
                 _ => new XbrlPeriod(XbrlPeriodKind.Forever),
             };
+            XbrlGuards.ValidatePeriod(period, XbrlFailureKind.OimError, "CXML_OIM_BAD_PERIOD");
             DecodeDimensionsCsv(cols[15], namespaces, out List<XbrlDimensionMember> segDims, out List<XbrlDimensionMember> scenDims);
 
             string ctxSig = BuildContextSignature(scheme, identifier, period, segDims, scenDims);
@@ -894,10 +896,23 @@ public static class OimConverter
     {
         if (string.Equals(periodStr, "forever", StringComparison.Ordinal))
             return new XbrlPeriod(XbrlPeriodKind.Forever);
+        if (string.IsNullOrEmpty(periodStr))
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_PERIOD", "OIM period value cannot be empty.");
         int slash = periodStr.IndexOf('/', StringComparison.Ordinal);
+        XbrlPeriod period;
         if (slash >= 0)
-            return new XbrlPeriod(XbrlPeriodKind.Duration, StartDate: periodStr[..slash], EndDate: periodStr[(slash + 1)..]);
-        return new XbrlPeriod(XbrlPeriodKind.Instant, Instant: periodStr);
+        {
+            if (periodStr.AsSpan(slash + 1).IndexOf('/') >= 0)
+                throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_PERIOD", $"OIM duration period '{periodStr}' contains more than one '/'.");
+            period = new XbrlPeriod(XbrlPeriodKind.Duration, StartDate: periodStr[..slash], EndDate: periodStr[(slash + 1)..]);
+        }
+        else
+        {
+            period = new XbrlPeriod(XbrlPeriodKind.Instant, Instant: periodStr);
+        }
+
+        XbrlGuards.ValidatePeriod(period, XbrlFailureKind.OimError, "CXML_OIM_BAD_PERIOD");
+        return period;
     }
 
     private static string BuildContextSignature(string scheme, string identifier, XbrlPeriod period, List<XbrlDimensionMember> seg, List<XbrlDimensionMember> scen)

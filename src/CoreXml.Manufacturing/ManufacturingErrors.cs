@@ -121,10 +121,13 @@ internal static class ManufacturingDecimalParser
     {
         text = text.Trim(" \t\r\n");
         value = default;
-        if (text.IsEmpty || text.Length > 64)
+        if (text.Length < 19 || text.Length > 64 ||
+            text[4] != '-' || text[7] != '-' || text[10] != 'T' || text[^1] == 'z')
+        {
             return false;
+        }
 
-        return XmlScalar.TryParseDateTimeOffset(text, out value);
+        return XmlScalar.TryParseDateTimeOffset(text, TimeSpan.Zero, out value);
     }
 }
 

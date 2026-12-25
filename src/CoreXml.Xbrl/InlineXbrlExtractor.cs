@@ -573,11 +573,11 @@ public static class InlineXbrlExtractor
                     return dmy.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", $"Invalid date '{text}' for format '{format.Name}'.");
             case "datemonthdayyear" or "date-month-day-year":
-                if (DateOnly.TryParseExact(text, ["MM/dd/yyyy", "MM-dd-yyyy", "M/d/yyyy", "M-d-yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly mdy))
+                if (DateOnly.TryParseExact(text, ["MM/dd/yyyy", "MM-dd-yyyy", "MM.dd.yyyy", "M/d/yyyy", "M-d-yyyy", "M.d.yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly mdy))
                     return mdy.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", $"Invalid date '{text}' for format '{format.Name}'.");
             case "dateyearmonthday" or "date-year-month-day":
-                if (DateOnly.TryParseExact(text, ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly ymd))
+                if (DateOnly.TryParseExact(text, ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd", "yyyy-M-d", "yyyy/M/d", "yyyy.M.d"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly ymd))
                     return ymd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", $"Invalid date '{text}' for format '{format.Name}'.");
             default:
@@ -668,6 +668,7 @@ public static class InlineXbrlExtractor
                         : inst is not null ? new XbrlPeriod(XbrlPeriodKind.Instant, Instant: inst)
                         : (start is not null && end is not null) ? new XbrlPeriod(XbrlPeriodKind.Duration, StartDate: start, EndDate: end)
                         : throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD", $"Context '{id}' has invalid period.");
+                    XbrlGuards.ValidatePeriod(period, XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD", id);
                     break;
                 case "scenario":
                     ParseDomDimensions(child, scenDims);

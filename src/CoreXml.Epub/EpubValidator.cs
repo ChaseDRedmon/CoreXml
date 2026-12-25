@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Globalization;
+using System.Numerics;
 using CoreXml.Cryptography;
 using CoreXml.Dom;
 using CoreXml.Linking;
@@ -265,6 +266,32 @@ public static class EpubValidator
                 "EPUB_OPF_UNRESOLVED_UNIQUE_ID",
                 $"No non-empty <dc:identifier id=\"{opf.UniqueIdentifierId}\"> matched unique-identifier.",
                 opf.Path));
+        }
+
+        int modifiedCount = 0;
+        foreach (EpubMetadataProperty prop in opf.Metadata)
+        {
+            if (string.IsNullOrEmpty(prop.Refines) && string.Equals(prop.Name, "dcterms:modified", StringComparison.Ordinal))
+            {
+                modifiedCount++;
+                if (modifiedCount > 1)
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_OPF_DUPLICATE_MODIFIED",
+                        "OPF <metadata> must not contain multiple unrefined 'dcterms:modified' entries.",
+                        opf.Path));
+                }
+
+                if (!IsValidEpubModifiedTimestamp(prop.Value.AsSpan()))
+                {
+                    diagnostics.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_OPF_INVALID_MODIFIED",
+                        $"OPF 'dcterms:modified' value '{prop.Value}' must match strict UTC CCYY-MM-DDThh:mm:ssZ format.",
+                        opf.Path));
+                }
+            }
         }
 
         var byId = new Dictionary<string, EpubManifestItem>(StringComparer.Ordinal);
@@ -647,6 +674,11 @@ public static class EpubValidator
                     if (el.NamespaceUriEquals(EpubConstants.SmilNamespace) &&
                         (el.LocalNameEquals("text"u8) || el.LocalNameEquals("audio"u8)))
                     {
+                        if (el.LocalNameEquals("audio"u8))
+                        {
+                            ValidateSmilAudioClipTimes(el, item.ResolvedPath, diagnostics);
+                        }
+
                         string? src = el.GetAttribute("src");
                         if (string.IsNullOrWhiteSpace(src))
                         {
@@ -662,6 +694,236 @@ public static class EpubValidator
                     }
                 }
             }
+        }
+    }
+
+    private static bool IsValidEpubModifiedTimestamp(ReadOnlySpan<char> value)
+    {
+        if (value.Length != 20 ||
+            value[4] != '-' || value[7] != '-' || value[10] != 'T' ||
+            value[13] != ':' || value[16] != ':' || value[19] != 'Z')
+        {
+            return false;
+        }
+
+        return TryParseFixedDigits(value, 0, 4, out int year) && year >= 1 &&
+               TryParseFixedDigits(value, 5, 2, out int month) && month is >= 1 and <= 12 &&
+               TryParseFixedDigits(value, 8, 2, out int day) && day >= 1 && day <= DateTime.DaysInMonth(year, month) &&
+               TryParseFixedDigits(value, 11, 2, out int hour) && hour <= 23 &&
+               TryParseFixedDigits(value, 14, 2, out int minute) && minute <= 59 &&
+               TryParseFixedDigits(value, 17, 2, out int second) && second <= 59;
+    }
+
+    private static void ValidateSmilAudioClipTimes(XmlElementView audioEl, string smilPath, List<EpubDiagnostic> diagnostics)
+    {
+        string? clipBeginRaw = audioEl.GetAttribute("clipBegin");
+        string? clipEndRaw = audioEl.GetAttribute("clipEnd");
+        SmilClockValue? beginVal = null;
+        SmilClockValue? endVal = null;
+
+        if (clipBeginRaw is not null)
+        {
+            if (TryParseSmilClockValue(clipBeginRaw.AsSpan(), out SmilClockValue parsedBegin))
+                beginVal = parsedBegin;
+            else
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SMIL_INVALID_CLIP_TIME", $"Invalid SMIL audio clipBegin '{clipBeginRaw}'.", smilPath));
+        }
+
+        if (clipEndRaw is not null)
+        {
+            if (TryParseSmilClockValue(clipEndRaw.AsSpan(), out SmilClockValue parsedEnd))
+                endVal = parsedEnd;
+            else
+                diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SMIL_INVALID_CLIP_TIME", $"Invalid SMIL audio clipEnd '{clipEndRaw}'.", smilPath));
+        }
+
+        if (beginVal is { } b && endVal is { } e && SmilClockValue.CompareValues(e, b) <= 0)
+        {
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_SMIL_INVALID_CLIP_TIME",
+                $"SMIL audio clipEnd '{clipEndRaw}' must be strictly greater than clipBegin '{clipBeginRaw}'.",
+                smilPath));
+        }
+    }
+
+    private static bool TryParseSmilClockValue(ReadOnlySpan<char> value, out SmilClockValue clock)
+    {
+        clock = default;
+        if (value.IsEmpty || value.Length > 128)
+            return false;
+
+        int firstColon = value.IndexOf(':');
+        if (firstColon >= 0)
+        {
+            // Full clock: h+:mm:ss[.f+] or Partial clock: mm:ss[.f+]
+            ReadOnlySpan<char> afterFirst = value[(firstColon + 1)..];
+            int secondColon = afterFirst.IndexOf(':');
+            int minutes;
+            ReadOnlySpan<char> secPart;
+
+            if (secondColon >= 0)
+            {
+                ReadOnlySpan<char> hPart = value[..firstColon];
+                ReadOnlySpan<char> mPart = afterFirst[..secondColon];
+                secPart = afterFirst[(secondColon + 1)..];
+                if (hPart.IsEmpty || !TryParseBigDigits(hPart, out BigInteger hBig) ||
+                    mPart.Length != 2 || !TryParseFixedDigits(mPart, 0, 2, out minutes) || minutes >= 60)
+                {
+                    return false;
+                }
+
+                if (!TryParseClockSeconds(secPart, out int seconds, out ReadOnlySpan<char> fracDigits))
+                    return false;
+
+                BigInteger totalWhole = (hBig * 3600) + (minutes * 60) + seconds;
+                clock = FromWholeAndFraction(totalWhole, fracDigits, multiplier: 1, extraScale: 0);
+                return true;
+            }
+
+            ReadOnlySpan<char> partialMinPart = value[..firstColon];
+            secPart = afterFirst;
+            if (partialMinPart.Length != 2 || !TryParseFixedDigits(partialMinPart, 0, 2, out minutes) || minutes >= 60 ||
+                !TryParseClockSeconds(secPart, out int partialSeconds, out ReadOnlySpan<char> partialFracDigits))
+            {
+                return false;
+            }
+
+            BigInteger partialWhole = (minutes * 60) + partialSeconds;
+            clock = FromWholeAndFraction(partialWhole, partialFracDigits, multiplier: 1, extraScale: 0);
+            return true;
+        }
+
+        // Timecount value: digit+(.digit+)?(h|min|s|ms)
+        int multiplier;
+        int extraScale = 0;
+        ReadOnlySpan<char> numPart;
+        if (value.EndsWith("min", StringComparison.Ordinal))
+        {
+            multiplier = 60;
+            numPart = value[..^3];
+        }
+        else if (value.EndsWith("ms", StringComparison.Ordinal))
+        {
+            multiplier = 1;
+            extraScale = 3;
+            numPart = value[..^2];
+        }
+        else if (value[^1] == 'h')
+        {
+            multiplier = 3600;
+            numPart = value[..^1];
+        }
+        else if (value[^1] == 's')
+        {
+            multiplier = 1;
+            numPart = value[..^1];
+        }
+        else
+        {
+            return false;
+        }
+
+        if (numPart.IsEmpty)
+            return false;
+
+        int dot = numPart.IndexOf('.');
+        ReadOnlySpan<char> intSpan = dot >= 0 ? numPart[..dot] : numPart;
+        ReadOnlySpan<char> fracSpan = dot >= 0 ? numPart[(dot + 1)..] : default;
+        if (intSpan.IsEmpty || !TryParseBigDigits(intSpan, out BigInteger whole))
+            return false;
+        if (dot >= 0 && (fracSpan.IsEmpty || !AreAsciiDigits(fracSpan)))
+            return false;
+
+        clock = FromWholeAndFraction(whole, fracSpan, multiplier, extraScale);
+        return true;
+    }
+
+    private static bool TryParseClockSeconds(ReadOnlySpan<char> secPart, out int seconds, out ReadOnlySpan<char> fracDigits)
+    {
+        seconds = 0;
+        fracDigits = default;
+        if (secPart.Length < 2 || !TryParseFixedDigits(secPart, 0, 2, out seconds) || seconds >= 60)
+            return false;
+        if (secPart.Length == 2)
+            return true;
+        if (secPart[2] != '.' || secPart.Length == 3)
+            return false;
+        fracDigits = secPart[3..];
+        return AreAsciiDigits(fracDigits);
+    }
+
+    private static SmilClockValue FromWholeAndFraction(BigInteger whole, ReadOnlySpan<char> fracDigits, int multiplier, int extraScale)
+    {
+        BigInteger scaled = whole;
+        int scale = extraScale;
+        if (!fracDigits.IsEmpty)
+        {
+            if (!TryParseBigDigits(fracDigits, out BigInteger fracVal))
+                throw new FormatException("Invalid fractional digits in SMIL clock value.");
+            scaled = (scaled * BigInteger.Pow(10, fracDigits.Length)) + fracVal;
+            scale += fracDigits.Length;
+        }
+        if (multiplier != 1)
+            scaled *= multiplier;
+        return new SmilClockValue(scaled, scale);
+    }
+
+    private static bool AreAsciiDigits(ReadOnlySpan<char> span)
+    {
+        for (int i = 0; i < span.Length; i++)
+        {
+            if ((uint)(span[i] - '0') > 9)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool TryParseBigDigits(ReadOnlySpan<char> span, out BigInteger value)
+    {
+        value = BigInteger.Zero;
+        for (int i = 0; i < span.Length; i++)
+        {
+            int d = span[i] - '0';
+            if ((uint)d > 9)
+            {
+                value = BigInteger.Zero;
+                return false;
+            }
+            value = (value * 10) + d;
+        }
+        return true;
+    }
+
+    private static bool TryParseFixedDigits(ReadOnlySpan<char> span, int start, int length, out int value)
+    {
+        int result = 0;
+        for (int i = 0; i < length; i++)
+        {
+            int d = span[start + i] - '0';
+            if ((uint)d > 9)
+            {
+                value = 0;
+                return false;
+            }
+            result = (result * 10) + d;
+        }
+        value = result;
+        return true;
+    }
+
+    private readonly struct SmilClockValue(BigInteger scaled, int scale)
+    {
+        public readonly BigInteger Scaled = scaled;
+        public readonly int Scale = scale;
+
+        public static int CompareValues(SmilClockValue left, SmilClockValue right)
+        {
+            if (left.Scale == right.Scale)
+                return left.Scaled.CompareTo(right.Scaled);
+            if (left.Scale < right.Scale)
+                return (left.Scaled * BigInteger.Pow(10, right.Scale - left.Scale)).CompareTo(right.Scaled);
+            return left.Scaled.CompareTo(right.Scaled * BigInteger.Pow(10, left.Scale - right.Scale));
         }
     }
 

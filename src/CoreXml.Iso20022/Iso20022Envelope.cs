@@ -1602,14 +1602,14 @@ public sealed class Iso20022EnvelopeWriter : IDisposable
         if (header.CreationDateTimeUtc is DateTimeOffset creDt)
         {
             _writer.StartElement("CreDt");
-            _writer.Text(creDt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture));
+            _writer.Text(creDt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", System.Globalization.CultureInfo.InvariantCulture));
             _writer.EndElement();
         }
         else if (!string.IsNullOrEmpty(header.RawCreationDateTime))
         {
             DateTimeOffset utc = Iso20022DateTimeValidator.ParseUtc(header.RawCreationDateTime, elementPath: "/AppHdr/CreDt");
             _writer.StartElement("CreDt");
-            _writer.Text(utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture));
+            _writer.Text(utc.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", System.Globalization.CultureInfo.InvariantCulture));
             _writer.EndElement();
         }
 
@@ -1674,7 +1674,7 @@ public sealed class Iso20022EnvelopeWriter : IDisposable
     public void WriteDateTimeElement(string localName, DateTimeOffset value)
     {
         _writer.StartElement(localName);
-        _writer.Text(value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture));
+        _writer.Text(value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", System.Globalization.CultureInfo.InvariantCulture));
         _writer.EndElement();
     }
 

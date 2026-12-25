@@ -1059,8 +1059,8 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
                 break;
 
             case LeafField.TaxYr:
-                if (!StreamingTaxScanner.IsAsciiDigits(trimmed, 4))
-                    _diag.Add("MEF-TAX-YR", TaxDiagnosticSeverity.Error, byteOffset, depth, "/TaxYr", "IRS MeF TaxYr must be a 4-digit year.");
+                if (!StreamingTaxScanner.IsAsciiDigits(trimmed, 4) || trimmed[0] == (byte)'0')
+                    _diag.Add("MEF-TAX-YR", TaxDiagnosticSeverity.Error, byteOffset, depth, "/TaxYr", "IRS MeF TaxYr must be a 4-digit year (1000-9999).");
                 break;
 
             case LeafField.GovernmentCd:
