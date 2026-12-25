@@ -412,6 +412,7 @@ namespace CoreXml.CoreWCF
             }
 
             string? address = null;
+            bool seenAddress = false;
             List<XmlElement>? refParams = null;
             List<XmlElement>? metadata = null;
             var ownerDoc = new XmlDocument { XmlResolver = null };
@@ -428,18 +429,31 @@ namespace CoreXml.CoreWCF
                 {
                     if (string.Equals(reader.LocalName, WsAddressing10.AddressElementName, StringComparison.Ordinal))
                     {
+                        if (seenAddress)
+                        {
+                            throw new FormatException("WS-Addressing 1.0 endpoint reference contains duplicate wsa:Address (InvalidAddressingHeader / InvalidCardinality).");
+                        }
+                        seenAddress = true;
                         address = reader.ReadElementContentAsString().Trim();
                         continue;
                     }
                     if (string.Equals(reader.LocalName, WsAddressing10.ReferenceParametersElementName, StringComparison.Ordinal))
                     {
-                        refParams ??= new List<XmlElement>();
+                        if (refParams != null)
+                        {
+                            throw new FormatException("WS-Addressing 1.0 endpoint reference contains duplicate wsa:ReferenceParameters (InvalidAddressingHeader / InvalidCardinality).");
+                        }
+                        refParams = new List<XmlElement>();
                         ReadChildElements(reader, ownerDoc, refParams);
                         continue;
                     }
                     if (string.Equals(reader.LocalName, WsAddressing10.MetadataElementName, StringComparison.Ordinal))
                     {
-                        metadata ??= new List<XmlElement>();
+                        if (metadata != null)
+                        {
+                            throw new FormatException("WS-Addressing 1.0 endpoint reference contains duplicate wsa:Metadata (InvalidAddressingHeader / InvalidCardinality).");
+                        }
+                        metadata = new List<XmlElement>();
                         ReadChildElements(reader, ownerDoc, metadata);
                         continue;
                     }
@@ -679,6 +693,12 @@ namespace CoreXml.CoreWCF
 
             var result = new WsAddressingHeaders();
             var ownerDoc = new XmlDocument { XmlResolver = null };
+            bool seenAction = false;
+            bool seenTo = false;
+            bool seenMessageId = false;
+            bool seenReplyTo = false;
+            bool seenFaultTo = false;
+            bool seenFrom = false;
 
             for (int i = 0; i < headers.Count; i++)
             {
@@ -690,12 +710,27 @@ namespace CoreXml.CoreWCF
                     switch (info.Name)
                     {
                         case WsAddressing10.ActionElementName:
+                            if (seenAction)
+                            {
+                                throw CreateDuplicateAddressingHeaderException(info.Name);
+                            }
+                            seenAction = true;
                             result.Action = reader.ReadElementContentAsString().Trim();
                             break;
                         case WsAddressing10.ToElementName:
+                            if (seenTo)
+                            {
+                                throw CreateDuplicateAddressingHeaderException(info.Name);
+                            }
+                            seenTo = true;
                             result.To = reader.ReadElementContentAsString().Trim();
                             break;
                         case WsAddressing10.MessageIdElementName:
+                            if (seenMessageId)
+                            {
+                                throw CreateDuplicateAddressingHeaderException(info.Name);
+                            }
+                            seenMessageId = true;
                             result.MessageId = reader.ReadElementContentAsString().Trim();
                             break;
                         case WsAddressing10.RelatesToElementName:
@@ -707,12 +742,27 @@ namespace CoreXml.CoreWCF
                             }
                             break;
                         case WsAddressing10.ReplyToElementName:
+                            if (seenReplyTo)
+                            {
+                                throw CreateDuplicateAddressingHeaderException(info.Name);
+                            }
+                            seenReplyTo = true;
                             result.ReplyTo = WsAddressingEndpointReference.ReadFrom(reader);
                             break;
                         case WsAddressing10.FaultToElementName:
+                            if (seenFaultTo)
+                            {
+                                throw CreateDuplicateAddressingHeaderException(info.Name);
+                            }
+                            seenFaultTo = true;
                             result.FaultTo = WsAddressingEndpointReference.ReadFrom(reader);
                             break;
                         case WsAddressing10.FromElementName:
+                            if (seenFrom)
+                            {
+                                throw CreateDuplicateAddressingHeaderException(info.Name);
+                            }
+                            seenFrom = true;
                             result.From = WsAddressingEndpointReference.ReadFrom(reader);
                             break;
                     }
@@ -831,6 +881,13 @@ namespace CoreXml.CoreWCF
                 }
             }
         }
+
+        private static MessageHeaderException CreateDuplicateAddressingHeaderException(string headerLocalName) =>
+            new MessageHeaderException(
+                $"Duplicate WS-Addressing 1.0 header 'wsa:{headerLocalName}' (InvalidAddressingHeader / InvalidCardinality).",
+                headerLocalName,
+                WsAddressing10.Namespace,
+                isDuplicate: true);
 
         private static void RemoveWsaHeader(MessageHeaders headers, string localName)
         {

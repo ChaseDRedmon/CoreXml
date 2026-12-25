@@ -47,8 +47,7 @@ public static class Saml2MetadataReader
         if (utf8Xml.Length > effective.MaxXmlBytes)
             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_XML_BYTES");
 
-        if (utf8Xml.Length >= 3 && utf8Xml[0] == 0xEF && utf8Xml[1] == 0xBB && utf8Xml[2] == 0xBF)
-            utf8Xml = utf8Xml[3..];
+        utf8Xml = Saml2XmlScanner.StripSingleUtf8Bom(utf8Xml);
 
         Saml2EntitiesDescriptor bundle = ParseEntitiesDescriptorStreaming(utf8Xml, effective);
         if (validateValidity)
@@ -173,9 +172,17 @@ public static class Saml2MetadataReader
         foreach (XmlElementView child in elem.Elements())
         {
             if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "IDPSSODescriptor"))
+            {
+                if (idp is not null)
+                    throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
                 idp = ParseIdpSsoDescriptor(child, limits, ref entityCertCount);
+            }
             else if (Saml2ProtocolSerializer.IsElement(child, Saml2Constants.MetadataNamespace, "SPSSODescriptor"))
+            {
+                if (sp is not null)
+                    throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
                 sp = ParseSpSsoDescriptor(child, limits, ref entityCertCount);
+            }
         }
 
         return new Saml2EntityDescriptor(entityId, id, validUntil, cacheDuration, idp, sp);
@@ -277,15 +284,25 @@ public static class Saml2MetadataReader
         Saml2KeyUse use = ParseKeyUse(Saml2ProtocolSerializer.GetAttr(elem, "use"));
         var certs = new List<ReadOnlyMemory<byte>>();
         string? keyName = null;
+        bool seenKeyInfo = false;
+        bool seenKeyName = false;
 
         foreach (XmlElementView child in elem.Elements())
         {
             if (Saml2ProtocolSerializer.IsElement(child, XmlSecurityAlgorithmUris.XmlDsigNamespace, "KeyInfo"))
             {
+                if (seenKeyInfo)
+                    throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                seenKeyInfo = true;
                 foreach (XmlElementView kiChild in child.Elements())
                 {
                     if (Saml2ProtocolSerializer.IsElement(kiChild, XmlSecurityAlgorithmUris.XmlDsigNamespace, "KeyName"))
+                    {
+                        if (seenKeyName)
+                            throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                        seenKeyName = true;
                         keyName = kiChild.GetInnerText();
+                    }
                     else if (Saml2ProtocolSerializer.IsElement(kiChild, XmlSecurityAlgorithmUris.XmlDsigNamespace, "X509Data"))
                     {
                         foreach (XmlElementView xChild in kiChild.Elements())
@@ -348,6 +365,8 @@ public static class Saml2MetadataReader
         bool inKeyDesc = false;
         Saml2KeyUse curKeyUse = Saml2KeyUse.Unspecified;
         string? curKeyName = null;
+        bool curKeyInfoSeen = false;
+        bool curKeyNameSeen = false;
         var curCerts = new List<ReadOnlyMemory<byte>>();
         int curEntityCertCount = 0;
         bool inKeyName = false;
@@ -513,6 +532,8 @@ public static class Saml2MetadataReader
                 {
                     if (inIdp || inSp)
                         throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_NESTED_ROLE_DESCRIPTOR");
+                    if (curIdp is not null)
+                        throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
                     inIdp = true;
                     curProtocols = SplitProtocols(FindAttr("protocolSupportEnumeration") ?? throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_ATTRIBUTE"));
                     curWantAuthnSigned = Saml2ProtocolSerializer.ParseOptionalBool(FindAttr("WantAuthnRequestsSigned"));
@@ -526,6 +547,8 @@ public static class Saml2MetadataReader
                 {
                     if (inIdp || inSp)
                         throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_NESTED_ROLE_DESCRIPTOR");
+                    if (curSp is not null)
+                        throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
                     inSp = true;
                     curProtocols = SplitProtocols(FindAttr("protocolSupportEnumeration") ?? throw Saml2Exception.Create(Saml2FailureKind.TargetNotFound, "CXML_SAML2_MISSING_ATTRIBUTE"));
                     curAuthnSigned = Saml2ProtocolSerializer.ParseOptionalBool(FindAttr("AuthnRequestsSigned"));
@@ -545,6 +568,8 @@ public static class Saml2MetadataReader
                     inKeyDesc = true;
                     curKeyUse = ParseKeyUse(FindAttr("use"));
                     curKeyName = null;
+                    curKeyInfoSeen = false;
+                    curKeyNameSeen = false;
                     curCerts.Clear();
                     marker = "KeyDescriptor";
                 }
@@ -598,8 +623,17 @@ public static class Saml2MetadataReader
             {
                 if (string.Equals(pLocal, "RetrievalMethod", StringComparison.Ordinal))
                     throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_RETRIEVAL_METHOD_FORBIDDEN");
-                if (inKeyDesc && string.Equals(pLocal, "KeyName", StringComparison.Ordinal))
+                if (inKeyDesc && string.Equals(pLocal, "KeyInfo", StringComparison.Ordinal))
                 {
+                    if (curKeyInfoSeen)
+                        throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                    curKeyInfoSeen = true;
+                }
+                else if (inKeyDesc && string.Equals(pLocal, "KeyName", StringComparison.Ordinal))
+                {
+                    if (curKeyNameSeen)
+                        throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_AMBIGUOUS_ELEMENT");
+                    curKeyNameSeen = true;
                     inKeyName = true;
                     enteredNoComment = true;
                     textAcc.Clear();
@@ -729,7 +763,10 @@ public static class Saml2MetadataReader
     {
         try
         {
-            return Convert.FromBase64String(base64);
+            byte[] decoded = Convert.FromBase64String(base64);
+            if (!Saml2HttpRedirectBinding.HasCanonicalBase64Padding(base64.AsSpan()))
+                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_CERTIFICATE_BASE64");
+            return decoded;
         }
         catch (FormatException ex)
         {

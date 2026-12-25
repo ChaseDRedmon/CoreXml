@@ -38,6 +38,17 @@ internal static class Saml2XmlScanner
         public required bool AnyCipherReference { get; init; }
     }
 
+    internal static ReadOnlySpan<byte> StripSingleUtf8Bom(ReadOnlySpan<byte> utf8)
+    {
+        if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
+        {
+            utf8 = utf8[3..];
+            if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
+                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_MALFORMED_XML");
+        }
+        return utf8;
+    }
+
     internal static Utf8XmlReaderOptions CreateStrictReaderOptions(Saml2Limits limits) => new()
     {
         MaxDepth = limits.MaxDepth,
@@ -60,9 +71,8 @@ internal static class Saml2XmlScanner
         if (utf8.Length > limits.MaxXmlBytes)
             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_XML_BYTES");
 
-        // Strip UTF-8 BOM if present for clean scanning; reader handles XML declaration directly.
-        if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
-            utf8 = utf8[3..];
+        // Strip at most a single leading UTF-8 BOM; reject a second leading UTF-8 BOM fail-closed.
+        utf8 = StripSingleUtf8Bom(utf8);
 
         var options = CreateStrictReaderOptions(limits);
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(options));

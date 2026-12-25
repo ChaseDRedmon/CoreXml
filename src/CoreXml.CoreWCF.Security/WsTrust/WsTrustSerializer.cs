@@ -168,6 +168,8 @@ public static class WsTrustSerializer
         RstLeaf leaf = RstLeaf.None;
 
         // ActAs tracking
+        bool seenActAs = false;
+        bool seenActAsChild = false;
         int actAsChildStart = -1;
 
         // UseKey tracking
@@ -177,20 +179,29 @@ public static class WsTrustSerializer
         int useKeyBindingCount = 0;
         bool useKeyDone = false;
 
-        // AppliesTo tracking
+        // Singleton element tracking
         bool seenAppliesTo = false;
         bool seenRequestType = false;
+        bool seenTokenType = false;
+        bool seenKeyType = false;
+        bool seenKeySize = false;
+        bool seenLifetime = false;
         bool seenUseKey = false;
+        bool seenEntropy = false;
+        bool seenBinarySecretInEntropy = false;
         bool hasAppliesToEpr = false;
         int eprStart = -1;
         int eprNameEnd = -1;
         int eprBindingCount = 0;
         bool eprRequiresFullReader = false;
         string? eprAddress = null;
+        bool seenEprAddress = false;
         bool inEprAddress = false;
         bool eprAddressHasChild = false;
 
         // Lifetime tracking
+        bool seenLifetimeCreated = false;
+        bool seenLifetimeExpires = false;
         DateTimeOffset? lifetimeCreated = null;
         DateTimeOffset? lifetimeExpires = null;
 
@@ -243,6 +254,11 @@ public static class WsTrustSerializer
 
                         if (ns.SequenceEqual(WsTrust14NamespaceUtf8) && local.SequenceEqual("ActAs"u8))
                         {
+                            if (seenActAs)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_ACT_AS");
+                            seenActAs = true;
+                            seenActAsChild = false;
+                            actAsChildStart = -1;
                             result!.Version = WsTrustVersion.WsTrust14;
                             slot2 = RstSlot.ActAs;
                         }
@@ -264,11 +280,37 @@ public static class WsTrustSerializer
                                 leaf = RstLeaf.RequestType;
                                 textBuffer.Reset();
                             }
-                            else if (local.SequenceEqual("TokenType"u8)) { leaf = RstLeaf.TokenType; textBuffer.Reset(); }
-                            else if (local.SequenceEqual("KeyType"u8)) { leaf = RstLeaf.KeyType; textBuffer.Reset(); }
-                            else if (local.SequenceEqual("KeySize"u8)) { leaf = RstLeaf.KeySize; textBuffer.Reset(); }
+                            else if (local.SequenceEqual("TokenType"u8))
+                            {
+                                if (seenTokenType)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_TOKEN_TYPE");
+                                seenTokenType = true;
+                                leaf = RstLeaf.TokenType;
+                                textBuffer.Reset();
+                            }
+                            else if (local.SequenceEqual("KeyType"u8))
+                            {
+                                if (seenKeyType)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_KEY_TYPE");
+                                seenKeyType = true;
+                                leaf = RstLeaf.KeyType;
+                                textBuffer.Reset();
+                            }
+                            else if (local.SequenceEqual("KeySize"u8))
+                            {
+                                if (seenKeySize)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_KEY_SIZE");
+                                seenKeySize = true;
+                                leaf = RstLeaf.KeySize;
+                                textBuffer.Reset();
+                            }
                             else if (local.SequenceEqual("Lifetime"u8))
                             {
+                                if (seenLifetime)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_LIFETIME");
+                                seenLifetime = true;
+                                seenLifetimeCreated = false;
+                                seenLifetimeExpires = false;
                                 slot2 = RstSlot.Lifetime;
                                 lifetimeCreated = null;
                                 lifetimeExpires = null;
@@ -282,6 +324,14 @@ public static class WsTrustSerializer
                                 useKeyDone = false;
                                 useKeyChildStart = -1;
                             }
+                            else if (local.SequenceEqual("Entropy"u8))
+                            {
+                                if (seenEntropy)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_ENTROPY");
+                                seenEntropy = true;
+                                seenBinarySecretInEntropy = false;
+                                slot2 = RstSlot.Entropy;
+                            }
                             else if (local.SequenceEqual("Claims"u8))
                             {
                                 slot2 = RstSlot.Claims;
@@ -292,33 +342,61 @@ public static class WsTrustSerializer
                     }
                     else if (depth == 3)
                     {
-                        if (slot2 == RstSlot.ActAs && actAsChildStart < 0 && result!.ActAsRawXmlUtf8.IsEmpty)
+                        if (slot2 == RstSlot.ActAs)
                         {
+                            if (seenActAsChild || actAsChildStart >= 0)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_ACT_AS");
+                            seenActAsChild = true;
                             actAsChildStart = start;
                         }
-                        else if (slot2 == RstSlot.UseKey && !useKeyDone && useKeyChildStart < 0)
+                        else if (slot2 == RstSlot.UseKey)
                         {
+                            if (useKeyDone || useKeyChildStart >= 0)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_USE_KEY");
                             useKeyChildStart = start;
                             useKeyChildNameEnd = start + 1 + tag.ElementNameUtf8.Length;
                             useKeyChildIsKeyInfo = ns.SequenceEqual(XmlDsigNamespaceUtf8) && local.SequenceEqual("KeyInfo"u8);
                             useKeyBindingCount = CountBindingsBeforeDepth(ancestorNs, depth);
                         }
-                        else if (slot2 == RstSlot.AppliesTo && !hasAppliesToEpr &&
+                        else if (slot2 == RstSlot.AppliesTo &&
                             ns.SequenceEqual(WsaNamespaceUtf8) && local.SequenceEqual("EndpointReference"u8))
                         {
+                            if (hasAppliesToEpr)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_APPLIES_TO");
                             hasAppliesToEpr = true;
                             eprStart = start;
                             eprNameEnd = start + 1 + tag.ElementNameUtf8.Length;
                             eprBindingCount = CountBindingsBeforeDepth(ancestorNs, depth);
                             eprRequiresFullReader = false;
                             eprAddress = null;
+                            seenEprAddress = false;
                             inEprAddress = false;
                             eprAddressHasChild = false;
                         }
                         else if (slot2 == RstSlot.Lifetime && ns.SequenceEqual(WsuNamespaceUtf8))
                         {
-                            if (local.SequenceEqual("Created"u8)) { leaf = RstLeaf.LifetimeCreated; textBuffer.Reset(); }
-                            else if (local.SequenceEqual("Expires"u8)) { leaf = RstLeaf.LifetimeExpires; textBuffer.Reset(); }
+                            if (local.SequenceEqual("Created"u8))
+                            {
+                                if (seenLifetimeCreated)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_LIFETIME_CREATED");
+                                seenLifetimeCreated = true;
+                                leaf = RstLeaf.LifetimeCreated;
+                                textBuffer.Reset();
+                            }
+                            else if (local.SequenceEqual("Expires"u8))
+                            {
+                                if (seenLifetimeExpires)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_LIFETIME_EXPIRES");
+                                seenLifetimeExpires = true;
+                                leaf = RstLeaf.LifetimeExpires;
+                                textBuffer.Reset();
+                            }
+                        }
+                        else if (slot2 == RstSlot.Entropy && IsWsTrustNamespaceUtf8(ns) && local.SequenceEqual("BinarySecret"u8))
+                        {
+                            if (seenBinarySecretInEntropy)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_BINARY_SECRET");
+                            seenBinarySecretInEntropy = true;
                         }
                         else if (slot2 == RstSlot.Claims && local.SequenceEqual("ClaimType"u8))
                         {
@@ -341,6 +419,9 @@ public static class WsTrustSerializer
                         {
                             if (local.SequenceEqual("Address"u8))
                             {
+                                if (seenEprAddress)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_EPR_ADDRESS");
+                                seenEprAddress = true;
                                 inEprAddress = true;
                                 leaf = RstLeaf.EprAddress;
                                 textBuffer.Reset();
@@ -845,8 +926,21 @@ public static class WsTrustSerializer
         static RstrLeaf RstLeafToRstrLeaf() => RstrLeaf.None;
 
         bool hasTokenForActiveRstr = false;
+        bool seenRequestedTokenForActiveRstr = false;
         int activeTokenStart = -1;
 
+        bool seenTokenTypeForActiveRstr = false;
+        bool seenKeyTypeForActiveRstr = false;
+        bool seenKeySizeForActiveRstr = false;
+        bool seenLifetimeForActiveRstr = false;
+        bool seenAttachedRefForActiveRstr = false;
+        bool seenUnattachedRefForActiveRstr = false;
+        bool seenProofTokenForActiveRstr = false;
+        bool seenEntropyForActiveRstr = false;
+        bool seenBinarySecretInChild = false;
+
+        bool seenLifetimeCreated = false;
+        bool seenLifetimeExpires = false;
         DateTimeOffset? lifetimeCreated = null;
         DateTimeOffset? lifetimeExpires = null;
 
@@ -857,10 +951,13 @@ public static class WsTrustSerializer
         int eprBindingCount = 0;
         bool eprRequiresFullReader = false;
         string? eprAddress = null;
+        bool seenEprAddress = false;
         bool inEprAddress = false;
         bool eprAddressHasChild = false;
 
         bool inStr = false;
+        bool seenStrInRef = false;
+        bool seenTokenRefValue = false;
         string? refId = null;
 
         long workUnits = 0;
@@ -922,7 +1019,16 @@ public static class WsTrustSerializer
                                     : null,
                             };
                             hasTokenForActiveRstr = false;
+                            seenRequestedTokenForActiveRstr = false;
                             seenAppliesToForActiveRstr = false;
+                            seenTokenTypeForActiveRstr = false;
+                            seenKeyTypeForActiveRstr = false;
+                            seenKeySizeForActiveRstr = false;
+                            seenLifetimeForActiveRstr = false;
+                            seenAttachedRefForActiveRstr = false;
+                            seenUnattachedRefForActiveRstr = false;
+                            seenProofTokenForActiveRstr = false;
+                            seenEntropyForActiveRstr = false;
                             activeTokenStart = -1;
                         }
                     }
@@ -943,29 +1049,83 @@ public static class WsTrustSerializer
                             }
                             else if (IsWsTrustNamespaceUtf8(ns))
                             {
-                                if (local.SequenceEqual("TokenType"u8)) { leaf = RstrLeaf.TokenType; textBuffer.Reset(); }
-                                else if (local.SequenceEqual("KeySize"u8)) { leaf = RstrLeaf.KeySize; textBuffer.Reset(); }
+                                if (local.SequenceEqual("TokenType"u8))
+                                {
+                                    if (seenTokenTypeForActiveRstr)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_TOKEN_TYPE");
+                                    seenTokenTypeForActiveRstr = true;
+                                    leaf = RstrLeaf.TokenType;
+                                    textBuffer.Reset();
+                                }
+                                else if (local.SequenceEqual("KeyType"u8))
+                                {
+                                    if (seenKeyTypeForActiveRstr)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_KEY_TYPE");
+                                    seenKeyTypeForActiveRstr = true;
+                                }
+                                else if (local.SequenceEqual("KeySize"u8))
+                                {
+                                    if (seenKeySizeForActiveRstr)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_KEY_SIZE");
+                                    seenKeySizeForActiveRstr = true;
+                                    leaf = RstrLeaf.KeySize;
+                                    textBuffer.Reset();
+                                }
                                 else if (local.SequenceEqual("Lifetime"u8))
                                 {
+                                    if (seenLifetimeForActiveRstr)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_LIFETIME");
+                                    seenLifetimeForActiveRstr = true;
+                                    seenLifetimeCreated = false;
+                                    seenLifetimeExpires = false;
                                     childSlot = RstrSlot.Lifetime;
                                     lifetimeCreated = null;
                                     lifetimeExpires = null;
                                 }
                                 else if (local.SequenceEqual("RequestedSecurityToken"u8))
                                 {
+                                    if (seenRequestedTokenForActiveRstr)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_MULTIPLE_TOKENS");
+                                    seenRequestedTokenForActiveRstr = true;
                                     childSlot = RstrSlot.RequestedSecurityToken;
                                 }
                                 else if (local.SequenceEqual("RequestedAttachedReference"u8))
                                 {
+                                    if (seenAttachedRefForActiveRstr)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_ATTACHED_REFERENCE");
+                                    seenAttachedRefForActiveRstr = true;
                                     childSlot = RstrSlot.RequestedAttachedReference;
                                     inStr = false;
+                                    seenStrInRef = false;
+                                    seenTokenRefValue = false;
                                     refId = null;
                                 }
                                 else if (local.SequenceEqual("RequestedUnattachedReference"u8))
                                 {
+                                    if (seenUnattachedRefForActiveRstr)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_UNATTACHED_REFERENCE");
+                                    seenUnattachedRefForActiveRstr = true;
                                     childSlot = RstrSlot.RequestedUnattachedReference;
                                     inStr = false;
+                                    seenStrInRef = false;
+                                    seenTokenRefValue = false;
                                     refId = null;
+                                }
+                                else if (local.SequenceEqual("RequestedProofToken"u8))
+                                {
+                                    if (seenProofTokenForActiveRstr)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_PROOF_TOKEN");
+                                    seenProofTokenForActiveRstr = true;
+                                    seenBinarySecretInChild = false;
+                                    childSlot = RstrSlot.RequestedProofToken;
+                                }
+                                else if (local.SequenceEqual("Entropy"u8))
+                                {
+                                    if (seenEntropyForActiveRstr)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_ENTROPY");
+                                    seenEntropyForActiveRstr = true;
+                                    seenBinarySecretInChild = false;
+                                    childSlot = RstrSlot.Entropy;
                                 }
                             }
                         }
@@ -975,15 +1135,18 @@ public static class WsTrustSerializer
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_MULTIPLE_TOKENS");
                             activeTokenStart = start;
                         }
-                        else if (depth == eprDepth && childSlot == RstrSlot.AppliesTo && !hasAppliesToEpr &&
+                        else if (depth == eprDepth && childSlot == RstrSlot.AppliesTo &&
                             ns.SequenceEqual(WsaNamespaceUtf8) && local.SequenceEqual("EndpointReference"u8))
                         {
+                            if (hasAppliesToEpr)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_APPLIES_TO");
                             hasAppliesToEpr = true;
                             eprStart = start;
                             eprNameEnd = start + 1 + tag.ElementNameUtf8.Length;
                             eprBindingCount = CountBindingsBeforeDepth(ancestorNs, depth);
                             eprRequiresFullReader = false;
                             eprAddress = null;
+                            seenEprAddress = false;
                             inEprAddress = false;
                             eprAddressHasChild = false;
                         }
@@ -993,6 +1156,9 @@ public static class WsTrustSerializer
                             {
                                 if (local.SequenceEqual("Address"u8))
                                 {
+                                    if (seenEprAddress)
+                                        throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_EPR_ADDRESS");
+                                    seenEprAddress = true;
                                     inEprAddress = true;
                                     leaf = RstrLeaf.EprAddress;
                                     textBuffer.Reset();
@@ -1011,25 +1177,55 @@ public static class WsTrustSerializer
                         }
                         else if (depth == rstrChildDepth + 1 && childSlot == RstrSlot.Lifetime && ns.SequenceEqual(WsuNamespaceUtf8))
                         {
-                            if (local.SequenceEqual("Created"u8)) { leaf = RstrLeaf.LifetimeCreated; textBuffer.Reset(); }
-                            else if (local.SequenceEqual("Expires"u8)) { leaf = RstrLeaf.LifetimeExpires; textBuffer.Reset(); }
+                            if (local.SequenceEqual("Created"u8))
+                            {
+                                if (seenLifetimeCreated)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_LIFETIME_CREATED");
+                                seenLifetimeCreated = true;
+                                leaf = RstrLeaf.LifetimeCreated;
+                                textBuffer.Reset();
+                            }
+                            else if (local.SequenceEqual("Expires"u8))
+                            {
+                                if (seenLifetimeExpires)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_LIFETIME_EXPIRES");
+                                seenLifetimeExpires = true;
+                                leaf = RstrLeaf.LifetimeExpires;
+                                textBuffer.Reset();
+                            }
+                        }
+                        else if (depth == rstrChildDepth + 1 &&
+                            childSlot is RstrSlot.Entropy or RstrSlot.RequestedProofToken &&
+                            IsWsTrustNamespaceUtf8(ns) && local.SequenceEqual("BinarySecret"u8))
+                        {
+                            if (seenBinarySecretInChild)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_BINARY_SECRET");
+                            seenBinarySecretInChild = true;
                         }
                         else if (depth == strDepth &&
                             childSlot is RstrSlot.RequestedAttachedReference or RstrSlot.RequestedUnattachedReference &&
-                            !inStr && refId is null &&
                             ns.SequenceEqual(WsseNamespaceUtf8) && local.SequenceEqual("SecurityTokenReference"u8))
                         {
+                            if (seenStrInRef)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_TOKEN_REFERENCE");
+                            seenStrInRef = true;
                             inStr = true;
                         }
-                        else if (depth == strChildDepth && inStr && refId is null && ns.SequenceEqual(WsseNamespaceUtf8))
+                        else if (depth == strChildDepth && inStr && ns.SequenceEqual(WsseNamespaceUtf8))
                         {
                             if (local.SequenceEqual("KeyIdentifier"u8))
                             {
+                                if (seenTokenRefValue)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_TOKEN_REFERENCE");
+                                seenTokenRefValue = true;
                                 leaf = RstrLeaf.KeyIdentifier;
                                 textBuffer.Reset();
                             }
                             else if (local.SequenceEqual("Reference"u8))
                             {
+                                if (seenTokenRefValue)
+                                    throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_TOKEN_REFERENCE");
+                                seenTokenRefValue = true;
                                 if (tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "URI"u8, out ReadOnlySpan<byte> uriUtf8) && !uriUtf8.IsEmpty)
                                 {
                                     if (uriUtf8[0] == (byte)'#')
@@ -1393,6 +1589,7 @@ public static class WsTrustSerializer
         AppliesTo,
         Lifetime,
         UseKey,
+        Entropy,
         Claims,
     }
 
@@ -1416,6 +1613,8 @@ public static class WsTrustSerializer
         RequestedSecurityToken,
         RequestedAttachedReference,
         RequestedUnattachedReference,
+        RequestedProofToken,
+        Entropy,
     }
 
     private enum RstrLeaf : byte

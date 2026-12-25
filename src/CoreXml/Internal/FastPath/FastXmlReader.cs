@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace CoreXml.Internal;
@@ -38,13 +39,26 @@ public ref partial struct FastXmlReader
     private int _nameCount;
     private List<(int Start, int Length)>? _overflowNames;
 
+    [StructLayout(LayoutKind.Auto)]
+    private struct PrefixUriEntry
+    {
+        public int Depth;
+        public byte[] PrefixUtf8;
+        public string? Uri;
+        public int PrefixHash;
+        public int PrevInBucket;
+    }
+
     private List<(int Depth, string? Uri)>? _nsEntries;
     private Dictionary<string, bool>? _xsiPrefixMap;
     private List<(int Depth, string Prefix, bool HadPrev, bool PrevIsXsi)>? _xsiUndo;
     private int _activeXsiCount;
-    private List<(int Depth, string Prefix)>? _prefixEntries;
-    private List<(int Depth, byte[] PrefixUtf8, string Uri)>? _prefixUriEntries;
+    private PrefixUriEntry[]? _prefixUriEntries;
+    private int _prefixUriCount;
+    private int[]? _prefixBuckets;
+    private int _prefixBucketCapacity;
 
+    private const int LinearPrefixThreshold = 16;
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
 
     // Duplicate-name detection stays a zero-allocation pairwise scan up to this many tokens per attribute
