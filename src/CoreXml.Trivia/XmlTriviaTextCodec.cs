@@ -10,7 +10,7 @@ internal static class XmlTriviaTextCodec
     private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private static readonly SearchValues<char> s_attrEscapeChars = SearchValues.Create('&', '<', '>', '"', '\'', '\r', '\n', '\t');
-    private static readonly SearchValues<char> s_textEscapeChars = SearchValues.Create('&', '<', '>');
+    private static readonly SearchValues<char> s_textEscapeChars = SearchValues.Create('&', '<', '>', '\r');
     private static readonly SearchValues<byte> s_attrDecodeTriggerBytes = SearchValues.Create([(byte)'&', (byte)'\t', (byte)'\r', (byte)'\n']);
     private static readonly SearchValues<byte> s_attrDecodeTriggerBytes11 = SearchValues.Create([(byte)'&', (byte)'\t', (byte)'\r', (byte)'\n', 0xC2, 0xE2]);
     private static readonly SearchValues<byte> s_textDecodeTriggerBytes11 = SearchValues.Create([(byte)'&', (byte)'\r', 0xC2, 0xE2]);
@@ -195,6 +195,9 @@ internal static class XmlTriviaTextCodec
                     break;
                 case '>':
                     written += arena.WriteBytes("&gt;"u8);
+                    break;
+                case '\r':
+                    written += arena.WriteBytes("&#xD;"u8);
                     break;
                 default:
                     if (xmlVersion == XmlVersion.Xml11 && MustEscapeXml11Char(c))

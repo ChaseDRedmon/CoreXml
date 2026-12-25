@@ -101,11 +101,33 @@ internal static class WsSecurityXmlHelpers
         out byte[]? rentedBuffer)
     {
         int len = selection.VerifiedUtf8Length;
-        rentedBuffer = len > stackBuffer.Length ? ArrayPool<byte>.Shared.Rent(len) : null;
-        Span<byte> dest = rentedBuffer is not null ? rentedBuffer.AsSpan(0, len) : stackBuffer[..len];
-        if (!selection.TryCopyVerifiedUtf8(dest, out int written) || written != len)
-            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
-        return dest;
+        rentedBuffer = null;
+        byte[]? localRented = len > stackBuffer.Length ? ArrayPool<byte>.Shared.Rent(len) : null;
+        bool committed = false;
+        try
+        {
+            Span<byte> dest = localRented is not null ? localRented.AsSpan(0, len) : stackBuffer[..len];
+            if (!selection.TryCopyVerifiedUtf8(dest, out int written) || written != len)
+                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML");
+            rentedBuffer = localRented;
+            committed = true;
+            return dest;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                if (localRented is not null)
+                {
+                    CryptographicOperations.ZeroMemory(localRented.AsSpan(0, len));
+                    ArrayPool<byte>.Shared.Return(localRented, clearArray: true);
+                }
+                else if (len > 0 && len <= stackBuffer.Length)
+                {
+                    CryptographicOperations.ZeroMemory(stackBuffer[..len]);
+                }
+            }
+        }
     }
 
     internal static int CopyReaderValueUtf8(ref readonly Utf8XmlReader reader, Span<byte> destination)
@@ -160,14 +182,13 @@ internal static class WsSecurityXmlHelpers
         XmlSecurityLimits limits,
         bool requireStrictBsp11Utc = false)
     {
+        using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
+        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
+        XmlPooledBufferWriter? overflowText = null;
         StackBuffer512<byte> stackBytesStorage = default;
         Span<byte> stackBytes = stackBytesStorage.AsSpan();
         byte[]? rentedBytes = null;
         ReadOnlySpan<byte> tsSpan = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
-        using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
-        using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
-        XmlPooledBufferWriter? overflowText = null;
-
         try
         {
             var reader = new Utf8XmlReader(tsSpan, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
@@ -335,9 +356,14 @@ internal static class WsSecurityXmlHelpers
         {
             overflowText?.Dispose();
             if (rentedBytes is not null)
+            {
+                CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, tsSpan.Length));
                 ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
+            }
             else
+            {
                 CryptographicOperations.ZeroMemory(stackBytes[..tsSpan.Length]);
+            }
         }
     }
 
@@ -413,13 +439,12 @@ internal static class WsSecurityXmlHelpers
 
     internal static string ReadVerifiedLeafElementText(VerifiedXmlSelection selection, XmlSecurityLimits limits, string errorCode)
     {
+        XmlPooledBufferWriter? overflowText = null;
+        char[]? rentedChars = null;
         StackBuffer512<byte> stackBytesStorage = default;
         Span<byte> stackBytes = stackBytesStorage.AsSpan();
         byte[]? rentedBytes = null;
         ReadOnlySpan<byte> bytes = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
-        XmlPooledBufferWriter? overflowText = null;
-        char[]? rentedChars = null;
-
         try
         {
             var reader = new Utf8XmlReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
@@ -507,9 +532,14 @@ internal static class WsSecurityXmlHelpers
                 ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
             overflowText?.Dispose();
             if (rentedBytes is not null)
+            {
+                CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, bytes.Length));
                 ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
+            }
             else
+            {
                 CryptographicOperations.ZeroMemory(stackBytes[..bytes.Length]);
+            }
         }
     }
 

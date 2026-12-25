@@ -326,7 +326,8 @@ public sealed class XmlSchemaCompilationOptions
         if (MaxCompilationDepth is < 1 or > 1024) throw new InvalidOperationException("MaxCompilationDepth must be between 1 and 1024.");
         if (MaxParticles < 1) throw new InvalidOperationException("MaxParticles must be at least 1.");
         if (MaxPatternLength < 1) throw new InvalidOperationException("MaxPatternLength must be at least 1.");
-        if (RegexMatchTimeout <= TimeSpan.Zero) throw new InvalidOperationException("RegexMatchTimeout must be positive.");
+        if (RegexMatchTimeout <= TimeSpan.Zero || RegexMatchTimeout > XmlSchemaRegex.MaxMatchTimeout)
+            throw new InvalidOperationException("RegexMatchTimeout must be greater than TimeSpan.Zero and less than or equal to 10 seconds.");
 
         return new XmlSchemaCompilationOptions
         {

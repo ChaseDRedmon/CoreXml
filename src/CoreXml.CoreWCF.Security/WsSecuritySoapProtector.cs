@@ -1751,15 +1751,14 @@ public static class WsSecuritySoapProtector
 
     private static string ExtractVerifiedEprAddress(VerifiedXmlSelection selection, XmlSecurityLimits limits, string failureCode)
     {
-        StackBuffer512<byte> stackBytesStorage = default;
-        Span<byte> stackBytes = stackBytesStorage.AsSpan();
-        byte[]? rentedBytes = null;
-        ReadOnlySpan<byte> span = WsSecurityXmlHelpers.CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
         using var nsResolver = new Utf8XmlNamespaceResolver(limits.MaxNamespaceBindings);
         XmlPooledBufferWriter? overflowText = null;
         char[]? rentedChars = null;
-
+        StackBuffer512<byte> stackBytesStorage = default;
+        Span<byte> stackBytes = stackBytesStorage.AsSpan();
+        byte[]? rentedBytes = null;
+        ReadOnlySpan<byte> span = WsSecurityXmlHelpers.CopySelectionUtf8(selection, stackBytes, out rentedBytes);
         try
         {
             var reader = new Utf8XmlReader(span, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
@@ -1885,9 +1884,14 @@ public static class WsSecuritySoapProtector
                 ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
             overflowText?.Dispose();
             if (rentedBytes is not null)
+            {
+                CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, span.Length));
                 ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
+            }
             else
+            {
                 CryptographicOperations.ZeroMemory(stackBytes[..span.Length]);
+            }
         }
     }
 

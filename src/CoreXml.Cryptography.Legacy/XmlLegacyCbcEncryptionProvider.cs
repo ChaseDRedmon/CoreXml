@@ -79,11 +79,15 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
         // XML Encryption 1.0 §5.2 ISO 10126 padding: random padding bytes followed by length byte in [1..16].
         int padLen = BlockSizeBytes - (plaintext.Length & (BlockSizeBytes - 1));
         int paddedLen = checked(plaintext.Length + padLen);
-        byte[] padded = ArrayPool<byte>.Shared.Rent(paddedLen);
-        byte[] keyCopy = key.ToArray();
-        byte[] output = new byte[checked(BlockSizeBytes + paddedLen)];
+        int outputLen = checked(BlockSizeBytes + paddedLen);
+        byte[] output = new byte[outputLen];
+        byte[]? padded = null;
+        byte[]? keyCopy = null;
         try
         {
+            padded = ArrayPool<byte>.Shared.Rent(paddedLen);
+            keyCopy = key.ToArray();
+
             plaintext.CopyTo(padded);
             if (padLen > 1)
                 RandomNumberGenerator.Fill(padded.AsSpan(plaintext.Length, padLen - 1));
@@ -101,8 +105,13 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(keyCopy);
-            ArrayPool<byte>.Shared.Return(padded, clearArray: true);
+            if (keyCopy is not null)
+                CryptographicOperations.ZeroMemory(keyCopy);
+            if (padded is not null)
+            {
+                CryptographicOperations.ZeroMemory(padded.AsSpan(0, paddedLen));
+                ArrayPool<byte>.Shared.Return(padded, clearArray: true);
+            }
         }
     }
 
@@ -118,10 +127,13 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
             throw CreateUniformFailure();
 
         int bodyLen = ciphertext.Length - BlockSizeBytes;
-        byte[] keyCopy = key.ToArray();
-        byte[] decrypted = ArrayPool<byte>.Shared.Rent(bodyLen);
+        byte[]? keyCopy = null;
+        byte[]? decrypted = null;
         try
         {
+            keyCopy = key.ToArray();
+            decrypted = ArrayPool<byte>.Shared.Rent(bodyLen);
+
             using var aes = Aes.Create();
             aes.Key = keyCopy;
             int written = aes.DecryptCbc(ciphertext[BlockSizeBytes..], ciphertext[..BlockSizeBytes], decrypted.AsSpan(0, bodyLen), PaddingMode.None);
@@ -151,8 +163,13 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(keyCopy);
-            ArrayPool<byte>.Shared.Return(decrypted, clearArray: true);
+            if (keyCopy is not null)
+                CryptographicOperations.ZeroMemory(keyCopy);
+            if (decrypted is not null)
+            {
+                CryptographicOperations.ZeroMemory(decrypted.AsSpan(0, bodyLen));
+                ArrayPool<byte>.Shared.Return(decrypted, clearArray: true);
+            }
         }
     }
 

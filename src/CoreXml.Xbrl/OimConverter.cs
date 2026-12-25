@@ -228,6 +228,7 @@ public static class OimConverter
         {
             using JsonDocument doc = JsonDocument.Parse(utf8Json.ToArray(), new JsonDocumentOptions { MaxDepth = effectiveLimits.MaxDepth });
             JsonElement root = doc.RootElement;
+            ValidateJsonXml10Strings(root, "CXML_OIM_INVALID_XML_CHAR");
             if (root.ValueKind != JsonValueKind.Object)
                 throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_ROOT", "xBRL-JSON root must be an object.");
 
@@ -430,6 +431,10 @@ public static class OimConverter
         {
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_JSON", $"Invalid xBRL-JSON payload: {ex.Message}", ex);
         }
+        catch (InvalidOperationException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_JSON", $"Invalid xBRL-JSON payload: {ex.Message}", ex);
+        }
 
         return new XbrlInstance(schemaRefs, linkbaseRefs, contexts, units, facts, footnotes, namespaces);
     }
@@ -583,6 +588,7 @@ public static class OimConverter
         {
             using JsonDocument meta = JsonDocument.Parse(package.MetadataJson, new JsonDocumentOptions { MaxDepth = effectiveLimits.MaxDepth });
             JsonElement root = meta.RootElement;
+            ValidateJsonXml10Strings(root, "CXML_OIM_INVALID_XML_CHAR");
             if (!root.TryGetProperty("documentInfo", out JsonElement docInfo) ||
                 !docInfo.TryGetProperty("documentType", out JsonElement docType) ||
                 !string.Equals(docType.GetString(), XbrlNamespaces.OimCsvDocumentType, StringComparison.Ordinal))
@@ -635,6 +641,10 @@ public static class OimConverter
         {
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV_JSON", $"Invalid xBRL-CSV metadata JSON: {ex.Message}", ex);
         }
+        catch (InvalidOperationException ex)
+        {
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV_JSON", $"Invalid xBRL-CSV metadata JSON: {ex.Message}", ex);
+        }
 
         if (!package.Tables.TryGetValue(tableUrl, out byte[]? csvBytes))
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_MISSING_TABLE", $"xBRL-CSV table '{tableUrl}' not found.");
@@ -658,6 +668,8 @@ public static class OimConverter
         {
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_CSV", $"Invalid UTF-8 byte sequence in xBRL-CSV table: {ex.Message}", ex);
         }
+        if (!XmlName.IsValidXmlChars(csvText.AsSpan(), XmlVersion.Xml10))
+            throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_INVALID_XML_CHAR", "xBRL-CSV table contains a disallowed XML 1.0 character.");
         List<List<string>> rows = ParseRfc4180Csv(csvText, effectiveLimits.MaxCsvRows);
         if (rows.Count == 0)
             throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_EMPTY_CSV", "xBRL-CSV table is empty.");
@@ -947,12 +959,21 @@ public static class OimConverter
                 string[] triple = rhs.Split('|');
                 if (triple.Length != 3)
                     throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_TYPED_CSV", $"Invalid typed dimension '{part}'.");
+                string typedNs = Uri.UnescapeDataString(triple[0]);
+                string typedElem = Uri.UnescapeDataString(triple[1]);
+                string typedVal = Uri.UnescapeDataString(triple[2]);
+                if (!XmlName.IsValidXmlChars(typedNs.AsSpan(), XmlVersion.Xml10) ||
+                    !XmlName.IsValidXmlChars(typedElem.AsSpan(), XmlVersion.Xml10) ||
+                    !XmlName.IsValidXmlChars(typedVal.AsSpan(), XmlVersion.Xml10))
+                {
+                    throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_INVALID_XML_CHAR", "xBRL-CSV typed dimension contains a disallowed XML 1.0 character.");
+                }
                 member = new XbrlDimensionMember(
                     dimName,
                     IsTyped: true,
-                    TypedMemberNamespaceUri: Uri.UnescapeDataString(triple[0]),
-                    TypedMemberElementName: Uri.UnescapeDataString(triple[1]),
-                    TypedMemberValue: Uri.UnescapeDataString(triple[2]));
+                    TypedMemberNamespaceUri: typedNs,
+                    TypedMemberElementName: typedElem,
+                    TypedMemberValue: typedVal);
             }
             (isSeg ? seg : scen).Add(member);
         }
@@ -974,6 +995,49 @@ public static class OimConverter
             else sb.Append(c);
         }
         sb.Append('"');
+    }
+
+    private static void ValidateJsonXml10Strings(JsonElement root, string invalidCharCode)
+    {
+        var stack = new Stack<JsonElement>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            JsonElement current = stack.Pop();
+            switch (current.ValueKind)
+            {
+                case JsonValueKind.String:
+                    string? s = current.GetString();
+                    if (s is not null && !XmlName.IsValidXmlChars(s.AsSpan(), XmlVersion.Xml10))
+                    {
+                        throw new XbrlException(
+                            XbrlFailureKind.OimError,
+                            invalidCharCode,
+                            "OIM JSON string contains a disallowed XML 1.0 character or unpaired UTF-16 surrogate.");
+                    }
+                    break;
+                case JsonValueKind.Object:
+                    foreach (JsonProperty prop in current.EnumerateObject())
+                    {
+                        string name = prop.Name;
+                        if (!XmlName.IsValidXmlChars(name.AsSpan(), XmlVersion.Xml10))
+                        {
+                            throw new XbrlException(
+                                XbrlFailureKind.OimError,
+                                invalidCharCode,
+                                "OIM JSON property name contains a disallowed XML 1.0 character or unpaired UTF-16 surrogate.");
+                        }
+                        stack.Push(prop.Value);
+                    }
+                    break;
+                case JsonValueKind.Array:
+                    foreach (JsonElement item in current.EnumerateArray())
+                    {
+                        stack.Push(item);
+                    }
+                    break;
+            }
+        }
     }
 
     private static string RequireJsonString(JsonElement elem, string propertyName, string factId)

@@ -17,6 +17,7 @@ public static class XmlSchemaRegex
 
     private const int MaxQuantifierBound = 10_000;
     private static readonly TimeSpan DefaultMatchTimeout = TimeSpan.FromMilliseconds(250);
+    internal static readonly TimeSpan MaxMatchTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Compiles a W3C XML Schema 1.0 <c>xs:pattern</c> regular expression into a linear-time
@@ -26,13 +27,13 @@ public static class XmlSchemaRegex
     /// <param name="maxPatternLength">The maximum permitted length of <paramref name="xsdPattern"/>. Must be greater than zero.</param>
     /// <param name="matchTimeout">
     /// The match timeout to apply to the compiled <see cref="Regex"/>, or <see langword="null"/> to use the 250 ms default.
-    /// Must be positive or equal to <see cref="Regex.InfiniteMatchTimeout"/>.
+    /// Must be within <c>(TimeSpan.Zero, TimeSpan.FromSeconds(10)]</c>.
     /// </param>
     /// <returns>A compiled, culture-invariant, non-backtracking <see cref="Regex"/> anchored to the full input string.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="xsdPattern"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="maxPatternLength"/> is less than or equal to zero, or <paramref name="matchTimeout"/> is non-positive
-    /// and not equal to <see cref="Regex.InfiniteMatchTimeout"/>.
+    /// <paramref name="maxPatternLength"/> is less than or equal to zero, or <paramref name="matchTimeout"/> is not within
+    /// <c>(TimeSpan.Zero, TimeSpan.FromSeconds(10)]</c> (including <see cref="Regex.InfiniteMatchTimeout"/>).
     /// </exception>
     /// <exception cref="XmlSchemaException">
     /// <paramref name="xsdPattern"/> exceeds <paramref name="maxPatternLength"/> (<see cref="XmlSchemaErrorCode.LimitExceeded"/>),
@@ -43,12 +44,12 @@ public static class XmlSchemaRegex
     {
         ArgumentNullException.ThrowIfNull(xsdPattern);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPatternLength);
-        if (matchTimeout is { } t && t <= TimeSpan.Zero && t != Regex.InfiniteMatchTimeout)
+        if (matchTimeout is { } t && (t <= TimeSpan.Zero || t > MaxMatchTimeout))
         {
             throw new ArgumentOutOfRangeException(
                 nameof(matchTimeout),
                 matchTimeout,
-                "Match timeout must be positive or Regex.InfiniteMatchTimeout.");
+                "Match timeout must be greater than TimeSpan.Zero and less than or equal to 10 seconds.");
         }
 
         if (xsdPattern.Length > maxPatternLength)
