@@ -231,6 +231,10 @@ public sealed class XmlZipXmlPartReader : IDisposable
             {
                 throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, innerException: ex);
             }
+            catch (NotSupportedException ex)
+            {
+                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, innerException: ex);
+            }
 
             if (_eof)
             {

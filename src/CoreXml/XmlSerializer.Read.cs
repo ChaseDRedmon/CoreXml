@@ -293,18 +293,12 @@ public static partial class XmlSerializer
 
     private static bool ReadNilContentIsXmlWhitespace(CoreXmlReader reader)
     {
-        if (!reader.CanReadValueChunk)
-        {
-            string text = reader.ReadElementContentAsString();
-            ThrowIfReaderFailed(reader);
-            return IsXmlWhitespaceOrEmpty(text);
-        }
-
         bool empty = reader.IsEmptyElement;
         bool hasContent = reader.Read();
         ThrowIfReaderFailed(reader);
         if (empty) return true;
         bool whitespace = true;
+        bool sawCdata = false;
         char[]? buffer = null;
         try
         {
@@ -316,15 +310,26 @@ public static partial class XmlSerializer
                         // Match ReadElementContentAsString: reader failure past the close wins.
                         reader.Read();
                         ThrowIfReaderFailed(reader);
+                        if (sawCdata)
+                            ThrowError(reader, "A nil element must not contain CDATA sections.");
                         return whitespace;
                     case CoreXmlNodeType.Element:
                         ThrowError(reader, "A nil element must not contain child elements.");
                         break;
-                    case CoreXmlNodeType.Text:
                     case CoreXmlNodeType.CDATA:
+                        sawCdata = true;
+                        if (reader.CanReadValueChunk)
+                            _ = DrainWhitespaceChunks(reader, ref buffer, whitespace: false);
+                        else
+                            _ = reader.Value;
+                        break;
+                    case CoreXmlNodeType.Text:
                     case CoreXmlNodeType.Whitespace:
                     case CoreXmlNodeType.SignificantWhitespace:
-                        whitespace = DrainWhitespaceChunks(reader, ref buffer, whitespace);
+                        if (reader.CanReadValueChunk)
+                            whitespace = DrainWhitespaceChunks(reader, ref buffer, whitespace);
+                        else if (whitespace)
+                            whitespace = IsXmlWhitespaceOrEmpty(reader.Value);
                         break;
                     case CoreXmlNodeType.Comment:
                     case CoreXmlNodeType.ProcessingInstruction:
@@ -333,7 +338,7 @@ public static partial class XmlSerializer
                         ThrowError(reader, "Unexpected node in a nil element.");
                         break;
                 }
-                // Drain all values and parse later nodes even after finding non-S text.
+                // Drain all values and parse later nodes even after finding non-S text or CDATA.
                 hasContent = reader.Read();
                 ThrowIfReaderFailed(reader);
             }

@@ -179,6 +179,10 @@ public sealed class XmlZipPackageReader : IDisposable
         {
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, normalizedPath, ex);
         }
+        catch (NotSupportedException ex)
+        {
+            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, normalizedPath, ex);
+        }
     }
 
     /// <summary>

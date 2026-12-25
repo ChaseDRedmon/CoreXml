@@ -1147,7 +1147,16 @@ public static partial class XmlSerializer
             long total = 0;
             while (true)
             {
-                int read = await xml.ReadAsync(rented.AsMemory(), cancellationToken).ConfigureAwait(false);
+                int read;
+                try
+                {
+                    read = await xml.ReadAsync(rented.AsMemory(), cancellationToken).ConfigureAwait(false);
+                }
+                catch (DecoderFallbackException ex) when (xml is not XmlTranscodingReadStream { IsTransport: true })
+                {
+                    ThrowHelper.ThrowXmlProcessingException("Invalid or truncated XML byte sequence.", ex);
+                    return null;
+                }
                 if (read == 0) break;
                 total += read;
                 if (total > maxBytes)
@@ -1162,9 +1171,9 @@ public static partial class XmlSerializer
 
         ms.Position = 0;
         cancellationToken.ThrowIfCancellationRequested();
-        if (xml is XmlTranscodingReadStream { IsTransport: true })
+        if (xml is XmlTranscodingReadStream)
         {
-            // The union replay buffer contains UTF-8 from the transport decoder.
+            // The union replay buffer contains UTF-8 from the transcoding decoder.
             using var text = new StreamReader(ms, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
             using CoreXmlReader decoded = options.CreateSerializerReader(text);
             return ReadRootCore(decoded, returnType, options, rootInfo, allowAsyncEnumerable: true);

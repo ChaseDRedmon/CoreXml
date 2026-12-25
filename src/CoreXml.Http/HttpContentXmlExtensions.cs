@@ -130,7 +130,12 @@ public static class HttpContentXmlExtensions
     }
 
     private static Stream Decode(Stream stream, Encoding encoding, XmlTransportCharsetKind kind) =>
-        XmlEncoding.CreateTranscodingReadStream(stream, encoding, isTransportEncoding: true, explicitEndian: kind is XmlTransportCharsetKind.Utf16LittleEndian or XmlTransportCharsetKind.Utf16BigEndian);
+        XmlEncoding.CreateTranscodingReadStream(
+            stream,
+            encoding,
+            isTransportEncoding: true,
+            explicitEndian: kind is XmlTransportCharsetKind.Utf16LittleEndian or XmlTransportCharsetKind.Utf16BigEndian ||
+                (encoding.CodePage is 12000 or 12001 && encoding.Preamble.Length == 0));
 
     // Bounded threshold for single-buffer contiguous reads when HTTP Content-Length is known.
     // Larger or chunked UTF-8 payloads go to the normal async reader.
@@ -354,18 +359,21 @@ public static class HttpContentXmlExtensions
 
     private static bool CanUseContiguous(ReadOnlySpan<byte> prefix, Encoding? label, XmlSerializerOptions? options)
     {
+        _ = options;
         XmlDetectedEncoding detected = XmlEncoding.DetectEncoding(prefix);
         if (detected is XmlDetectedEncoding.Utf16LittleEndianWithBom or XmlDetectedEncoding.Utf16BigEndianWithBom or
             XmlDetectedEncoding.Utf32LittleEndianWithBom or XmlDetectedEncoding.Utf32BigEndianWithBom)
             return false;
-        // Route ambiguous signatures or opt-in legacy declarations through
-        // the labelled reader, keeping the usual contiguous UTF-8 path direct.
-        return label is null || (!XmlEncoding.IsUtf16(detected) && !XmlEncoding.IsUtf32(detected) &&
-            prefix is not [0, ..] &&
-            prefix is not [0x4C, ..] &&
-            !((options?.AllowLatin1AndWindows1252 == true ||
-               options?.AllowAdditionalEncodings == true ||
-               options?.EncodingProvider is not null) &&
-              prefix.StartsWith("<?xml"u8)));
+        // Route ambiguous signatures or XML declarations on explicit UTF-8 transport
+        // through the labelled reader, keeping the usual contiguous UTF-8 path direct.
+        if (label is null)
+            return true;
+
+        if (XmlEncoding.IsUtf16(detected) || XmlEncoding.IsUtf32(detected) ||
+            prefix is [0, ..] or [0x4C, ..] or [0xFE, ..] or [0xFF, ..])
+            return false;
+
+        ReadOnlySpan<byte> body = detected == XmlDetectedEncoding.Utf8WithBom ? prefix[3..] : prefix;
+        return !body.StartsWith("<?xml"u8);
     }
 }

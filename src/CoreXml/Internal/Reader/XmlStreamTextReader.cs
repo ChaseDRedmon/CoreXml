@@ -62,9 +62,9 @@ internal sealed class XmlStreamTextReader : TextReader
         _allowLatin1AndWindows1252 = allowLatin1AndWindows1252 && source is not XmlUtf8TransportStream;
         _allowAdditionalEncodings = allowAdditionalEncodings && source is not XmlUtf8TransportStream;
         _encodingProvider = encodingProvider;
-        if (source is XmlTranscodingReadStream { IsTransport: true })
+        if (source is XmlTranscodingReadStream)
         {
-            // The transport consumed at most one BOM. Interpret all output as
+            // The transcoding stream outputs strict UTF-8. Interpret all output as
             // UTF-8 data, including any subsequent U+FEFF or NUL.
             SetEncoding(Kind.Utf8);
             _initialized = _configured = true;
@@ -117,7 +117,16 @@ internal sealed class XmlStreamTextReader : TextReader
             {
                 var (offset, request) = GetRawReadRequest();
                 // Await settlement even if cancellation is ignored. A late source exception wins.
-                int read = await _source.ReadAsync(_bytes.AsMemory(offset, request), cancellationToken).ConfigureAwait(false);
+                int read;
+                try
+                {
+                    read = await _source.ReadAsync(_bytes.AsMemory(offset, request), cancellationToken).ConfigureAwait(false);
+                }
+                catch (DecoderFallbackException error) when (_source is XmlTranscodingReadStream { IsTransport: false })
+                {
+                    _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
+                    throw;
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 CommitRawRead(offset, request, read);
             }

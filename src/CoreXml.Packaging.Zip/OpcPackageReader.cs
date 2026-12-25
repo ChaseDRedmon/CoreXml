@@ -397,7 +397,7 @@ public sealed class OpcPackageReader : IDisposable
         {
             throw;
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or NotSupportedException)
         {
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, relsPartPath, ex);
         }

@@ -454,7 +454,7 @@ public static partial class XmlSerializer
             refResolver = CreateReferenceResolver(options);
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
         bool hasConverters = options.Converters.Count != 0;
-        var resolvedConverter = memberConverter ?? options.FindConverter(type, rootInfo);
+        var resolvedConverter = value is null ? null : (memberConverter ?? options.FindConverter(type, rootInfo));
         bool isScalar = Scalar.IsSupported(actualType);
         if (value is not null && !participatingRoot && options.UsesNestedDiscriminator && discriminator is null &&
             actualType.IsInstanceOfType(value) &&
@@ -503,7 +503,7 @@ public static partial class XmlSerializer
                 && value is not null
                 && active is not null
                 && active.Contains(value)
-                && resolvedConverter is null
+                && (resolvedConverter is null || resolvedConverter is IDataContractReferenceAwareConverter)
                 && !isScalar);
         XmlSerializerNamespaces? optionsNs = depth == 0 ? options.FrozenNamespaces : null;
         List<KeyValuePair<string, string>>? instanceNs = refAlreadyExists ? null : ResolveInstanceNamespaces(value, actualType, options, active, rootInfo, resolvedConverter, isScalar);
@@ -549,6 +549,22 @@ public static partial class XmlSerializer
         }
         else if (resolvedConverter is not null)
         {
+            bool addedConverterToActive = false;
+            if (resolvedConverter is IDataContractReferenceAwareConverter)
+            {
+                bool convCycle = active is not null && active.Contains(value);
+                if (convCycle)
+                {
+                    if (!options.EffectiveIgnoreReferenceCycles)
+                        ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
+                    writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+                    writer.WriteEndElement();
+                    if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                addedConverterToActive = active.Add(value);
+            }
             var prevCtx = s_converterWriteContext;
             s_converterWriteContext = new ConverterWriteContext(active, depth, refResolver);
             try
@@ -558,6 +574,7 @@ public static partial class XmlSerializer
             finally
             {
                 s_converterWriteContext = prevCtx;
+                if (addedConverterToActive) active!.Remove(value);
             }
         }
         else if (isScalar)

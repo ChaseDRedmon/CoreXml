@@ -397,8 +397,8 @@ public static partial class XmlSerializer
             if (_stream is not null)
             {
                 Stream source = _stream is XmlUtf8TransportStream transport ? transport.Input : _stream;
-                _declarationMode = _stream is XmlTranscodingReadStream { IsTransport: true }
-                    ? ByteDeclarationMode.Transport
+                _declarationMode = _stream is XmlTranscodingReadStream trans
+                    ? (trans.IsTransport ? ByteDeclarationMode.Transport : ByteDeclarationMode.CustomEncoding)
                     : _stream is XmlUtf8TransportStream
                         ? ByteDeclarationMode.Utf8Document
                         : ByteDeclarationMode.None;
@@ -569,7 +569,15 @@ public static partial class XmlSerializer
 
             while (true)
             {
-                ReadResult result = await _activeReader!.ReadAsync(_token).ConfigureAwait(false);
+                ReadResult result = default;
+                try
+                {
+                    result = await _activeReader!.ReadAsync(_token).ConfigureAwait(false);
+                }
+                catch (DecoderFallbackException ex) when (_isTranscoded && _declarationMode != ByteDeclarationMode.Transport)
+                {
+                    ThrowHelper.ThrowXmlProcessingException("Invalid or truncated XML byte sequence.", ex);
+                }
                 ReadOnlySequence<byte> rawBuffer = result.Buffer;
                 if (result.IsCanceled)
                 {
