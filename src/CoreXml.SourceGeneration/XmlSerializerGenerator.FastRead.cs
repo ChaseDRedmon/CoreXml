@@ -698,6 +698,16 @@ public sealed partial class XmlSerializerGenerator
             return "new global::System.Memory<byte>(global::System.Array.Empty<byte>())";
         if (cache.IsReadOnlyMemoryByteType(named))
             return "new global::System.ReadOnlyMemory<byte>(global::System.Array.Empty<byte>())";
+        if (named.TypeKind == TypeKind.Enum &&
+            TryAnalyzeFastEnum(coreAssembly, named, out var enumPlan) &&
+            enumPlan is not null &&
+            enumPlan.AcceptsEmptyOnRead)
+        {
+            if (enumPlan.IsFlags)
+                return "default(" + named.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")";
+            if (enumPlan.EmptyWireMemberValue is long emptyVal)
+                return FormatEnumCaseConstant(enumPlan.EnumType, enumPlan.UnderlyingSpecialType, emptyVal);
+        }
         return null;
     }
 

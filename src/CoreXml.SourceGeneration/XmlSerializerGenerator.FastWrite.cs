@@ -329,6 +329,8 @@ public sealed partial class XmlSerializerGenerator
         else if (IsNullableValueType(p.Type))
         {
             string? emptyCond = TryGetEmptyValueScalarCondition(coreAssembly, t, "__tx.Value");
+            bool emptyEnumCheck = t is INamedTypeSymbol nullableEnumText && nullableEnumText.TypeKind == TypeKind.Enum &&
+                TryAnalyzeFastEnum(coreAssembly, nullableEnumText, out var enumTextPlan) && enumTextPlan is not null && enumTextPlan.CanFormatEmpty;
             string emptyMsg = Literal($"Empty nullable text '{GetMemberName(coreAssembly, p)}' would read as null; use an element member.");
             if (IsEffectivelyRequired(coreAssembly, module, model, p, contextPreserveInitOnly))
             {
@@ -339,7 +341,22 @@ public sealed partial class XmlSerializerGenerator
                     b.Append("if (").Append(emptyCond).Append(") throw new global::CoreXml.XmlProcessingException(").Append(emptyMsg).Append(");");
                     b.AppendLine();
                 }
+                if (emptyEnumCheck)
+                {
+                    b.Append("int __txStart = sb.Length; ");
+                    EmitWriteScalarValue(b, coreAssembly, p.Type, "__tx", supportsUtf8Literals);
+                    b.Append(" if (sb.Length == __txStart) throw new global::CoreXml.XmlProcessingException(").Append(emptyMsg).Append(");");
+                }
+                else
+                {
+                    EmitWriteScalarValue(b, coreAssembly, p.Type, "__tx", supportsUtf8Literals);
+                }
+            }
+            else if (emptyEnumCheck)
+            {
+                b.Append("var __tx = ").Append(propAccess).Append("; if (__tx is not null) { int __txStart = sb.Length; ");
                 EmitWriteScalarValue(b, coreAssembly, p.Type, "__tx", supportsUtf8Literals);
+                b.Append(" if (sb.Length == __txStart) throw new global::CoreXml.XmlProcessingException(").Append(emptyMsg).Append("); }");
             }
             else if (emptyCond is not null)
             {
@@ -622,7 +639,8 @@ public sealed partial class XmlSerializerGenerator
 
     private static bool IsSelfClosingEmptyScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named) =>
         named.SpecialType == SpecialType.System_String ||
-        CoreAssemblyCache.Get(coreAssembly).IsVariableLengthExtendedFastScalar(named);
+        CoreAssemblyCache.Get(coreAssembly).IsVariableLengthExtendedFastScalar(named) ||
+        (named.TypeKind == TypeKind.Enum && TryAnalyzeFastEnum(coreAssembly, named, out var plan) && plan is not null && plan.CanFormatEmpty);
 
     private static void EmitWriteSelfClosingScalarBody(
         StringBuilder b,
@@ -662,6 +680,14 @@ public sealed partial class XmlSerializerGenerator
         else if (core.IsReadOnlyMemoryByteType(namedScalar))
         {
             b.Append(indent).Append("if (!").Append(valExpr).Append(".IsEmpty) { sb.WriteBase64(").Append(valExpr).Append("); sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).Append("); }");
+            b.AppendLine();
+            b.Append(indent).Append("else { sb.Length = ").Append(teVar).Append("; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).Append("); }");
+        }
+        else if (namedScalar.TypeKind == TypeKind.Enum)
+        {
+            b.Append(indent).Append("__WriteEnumUtf8_").Append(FastMethodName(namedScalar)).Append("(ref sb, ").Append(valExpr).Append(");");
+            b.AppendLine();
+            b.Append(indent).Append("if (sb.Length > ").Append(teVar).Append(" + 1) sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).Append(");");
             b.AppendLine();
             b.Append(indent).Append("else { sb.Length = ").Append(teVar).Append("; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).Append("); }");
         }
@@ -752,7 +778,7 @@ public sealed partial class XmlSerializerGenerator
             else if (t is INamedTypeSymbol uriScalar && CoreAssemblyCache.Get(coreAssembly).IsUriType(uriScalar))
                 body.Append("AppendEscapedAttr(ref sb, ").Append(local).Append(".OriginalString);");
             else
-                EmitWriteScalarValue(body, coreAssembly, p.Type, local, supportsUtf8Literals);
+                EmitWriteScalarValue(body, coreAssembly, p.Type, local, supportsUtf8Literals, isAttribute: true);
             body.Append(" sb.WriteByte((byte)'\"');");
             if (isNullable)
             {
@@ -1402,6 +1428,21 @@ public sealed partial class XmlSerializerGenerator
             AppendEmptyTag();
             b.AppendLine();
         }
+        else if (itemNamed.TypeKind == TypeKind.Enum &&
+                 TryAnalyzeFastEnum(coreAssembly, itemNamed, out var itemEnumPlan) &&
+                 itemEnumPlan is not null &&
+                 itemEnumPlan.CanFormatEmpty)
+        {
+            b.Append(indent).Append("{ ");
+            if (dynamicNs)
+                b.Append("sb.Write(").Append(Utf8BytesExpr("<" + itemName, supportsUtf8Literals)).Append("); if (").Append(NamespaceCondition(itemNsOrNull)).Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).Append("); ");
+            else
+                b.Append("sb.Write(").Append(Utf8BytesExpr("<" + itemName + nsAttrLiteral, supportsUtf8Literals)).Append("); ");
+            b.Append("int __teItem = sb.Length; sb.WriteByte((byte)'>'); __WriteEnumUtf8_").Append(FastMethodName(itemNamed)).Append("(ref sb, __it); ");
+            b.Append("if (sb.Length > __teItem + 1) sb.Write(").Append(Utf8BytesExpr("</" + itemName + ">", supportsUtf8Literals)).Append("); ");
+            b.Append("else { sb.Length = __teItem; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).Append("); } }");
+            b.AppendLine();
+        }
         else
         {
             b.Append(indent);
@@ -1412,14 +1453,19 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void EmitWriteScalarValue(StringBuilder b, IAssemblySymbol coreAssembly, ITypeSymbol type, string valueExpr, bool supportsUtf8Literals)
+    private static void EmitWriteScalarValue(StringBuilder b, IAssemblySymbol coreAssembly, ITypeSymbol type, string valueExpr, bool supportsUtf8Literals, bool isAttribute = false)
     {
         var t = UnwrapNullable(coreAssembly, type);
         if (!(t is INamedTypeSymbol named)) throw new InvalidOperationException("Unsupported scalar type in fast serializer.");
         var expr = (!SymbolEqualityComparer.Default.Equals(t, type) && t.IsValueType) ? valueExpr + ".Value" : valueExpr;
         if (named.TypeKind == TypeKind.Enum)
         {
-            b.Append("__WriteEnumUtf8_").Append(FastMethodName(named)).Append("(ref sb, ").Append(expr).Append(");");
+            bool useAttrHelper = isAttribute &&
+                TryAnalyzeFastEnum(coreAssembly, named, out var attrPlan) &&
+                attrPlan is not null &&
+                attrPlan.HasAttrSpecificEscapes;
+            b.Append(useAttrHelper ? "__WriteEnumAttrUtf8_" : "__WriteEnumUtf8_")
+                .Append(FastMethodName(named)).Append("(ref sb, ").Append(expr).Append(");");
             return;
         }
         switch (named.SpecialType)

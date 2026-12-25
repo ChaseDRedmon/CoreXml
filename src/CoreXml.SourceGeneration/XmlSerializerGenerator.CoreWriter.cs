@@ -182,20 +182,32 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (nullableVal)
             {
-                string? emptyCond = TryGetEmptyValueScalarCondition(coreAssembly, tt, "__tx");
-                if (emptyCond is not null)
+                if (tt is INamedTypeSymbol nullableEnumText && nullableEnumText.TypeKind == TypeKind.Enum &&
+                    TryAnalyzeFastEnum(coreAssembly, nullableEnumText, out var enumTextPlan) &&
+                    enumTextPlan is not null && enumTextPlan.CanFormatEmpty)
                 {
                     string emptyMsg = Literal($"Empty nullable text '{textMemberName}' would read as null; use an element member.");
-                    b.Append("if (").Append(propExpr).Append(" is { } __tx) { if (").Append(emptyCond)
-                        .Append(") throw new global::CoreXml.XmlProcessingException(").Append(emptyMsg).Append("); ");
-                    EmitCoreWriteTextFormatted(b, coreAssembly, tt, "__tx");
-                    b.AppendLine(" }");
+                    b.Append("if (").Append(propExpr).Append(" is { } __tx) { string __txs = __FormatEnum_")
+                        .Append(FastMethodName(nullableEnumText)).Append("(__tx); if (__txs.Length == 0) throw new global::CoreXml.XmlProcessingException(")
+                        .Append(emptyMsg).AppendLine("); w.WriteString(__txs); }");
                 }
                 else
                 {
-                    b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
-                    EmitCoreWriteTextFormatted(b, coreAssembly, tt, "__tx");
-                    b.AppendLine();
+                    string? emptyCond = TryGetEmptyValueScalarCondition(coreAssembly, tt, "__tx");
+                    if (emptyCond is not null)
+                    {
+                        string emptyMsg = Literal($"Empty nullable text '{textMemberName}' would read as null; use an element member.");
+                        b.Append("if (").Append(propExpr).Append(" is { } __tx) { if (").Append(emptyCond)
+                            .Append(") throw new global::CoreXml.XmlProcessingException(").Append(emptyMsg).Append("); ");
+                        EmitCoreWriteTextFormatted(b, coreAssembly, tt, "__tx");
+                        b.AppendLine(" }");
+                    }
+                    else
+                    {
+                        b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
+                        EmitCoreWriteTextFormatted(b, coreAssembly, tt, "__tx");
+                        b.AppendLine();
+                    }
                 }
                 if (IsEffectivelyRequired(coreAssembly, module, m, textMember, contextPreserveInitOnly))
                     b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(textMemberName)).AppendLine(");");
@@ -571,8 +583,9 @@ public sealed partial class XmlSerializerGenerator
     {
         if (namedScalar.TypeKind == TypeKind.Enum)
         {
-            b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs).Append("); w.WriteString(__FormatEnum_")
-                .Append(FastMethodName(namedScalar)).Append('(').Append(valExpr).AppendLine(")); w.WriteEndElement();");
+            b.Append("{ string __es = __FormatEnum_").Append(FastMethodName(namedScalar)).Append('(').Append(valExpr)
+                .Append("); w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
+                .AppendLine("); if (__es.Length > 0) w.WriteString(__es); w.WriteEndElement(); }");
             return;
         }
         switch (namedScalar.SpecialType)
