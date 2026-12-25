@@ -552,7 +552,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
         if (s.IsEmpty)
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot parse empty string as xs:decimal.");
         if (!decimal.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal value))
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:decimal lexical value '{s}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:decimal.");
         return value;
     }
 
@@ -562,7 +562,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
         if (s.IsEmpty)
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot parse empty string as xs:integer.");
         if (!long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long value))
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:integer lexical value '{s}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:integer.");
         return value;
     }
 
@@ -575,9 +575,9 @@ public readonly struct XdmItem : IEquatable<XdmItem>
         if (s is "-INF") return double.NegativeInfinity;
         if (s is "NaN") return double.NaN;
         if (s is "Infinity" or "-Infinity")
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:double lexical value '{s}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:double.");
         if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:double lexical value '{s}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:double.");
         return value;
     }
 
@@ -590,9 +590,9 @@ public readonly struct XdmItem : IEquatable<XdmItem>
         if (s is "-INF") return float.NegativeInfinity;
         if (s is "NaN") return float.NaN;
         if (s is "Infinity" or "-Infinity")
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:float lexical value '{s}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:float.");
         if (!float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out float value))
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:float lexical value '{s}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:float.");
         return value;
     }
 

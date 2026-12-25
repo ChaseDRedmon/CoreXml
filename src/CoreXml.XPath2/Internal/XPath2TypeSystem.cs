@@ -97,7 +97,7 @@ internal static class XPath2TypeSystem
                 if (!source.IsNode || !ReferenceEquals(collapsed, raw))
                     state.CheckAndChargeString(collapsed.Length);
                 if (!XmlName.IsValidNCName(collapsed))
-                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Value '{collapsed}' is not a valid xs:NCName.");
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:NCName.");
                 return XdmItem.FromString(collapsed);
             }
             case XPath2AtomicTarget.AnyUri:
@@ -158,7 +158,7 @@ internal static class XPath2TypeSystem
     private static long CheckRange(long value, long min, long max, string typeName)
     {
         if (value < min || value > max)
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", string.Create(CultureInfo.InvariantCulture, $"Value {value} is out of range for {typeName}."));
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", string.Create(CultureInfo.InvariantCulture, $"Value is out of range for {typeName}."));
         return value;
     }
 
@@ -171,7 +171,7 @@ internal static class XPath2TypeSystem
             ReadOnlySpan<char> s = XmlWhitespace.Trim(atom.StringValue);
             if (s is "true" or "1") return true;
             if (s is "false" or "0") return false;
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:boolean lexical value '{s}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:boolean.");
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:boolean."));
     }
@@ -184,7 +184,7 @@ internal static class XPath2TypeSystem
         {
             if (XdmDate.TryParse(atom.StringValue, out XdmDate d))
                 return d;
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:date lexical value '{atom.StringValue}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:date.");
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:date."));
     }
@@ -201,7 +201,7 @@ internal static class XPath2TypeSystem
         {
             if (XdmDateTime.TryParse(atom.StringValue, out XdmDateTime dt))
                 return dt;
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:dateTime lexical value '{atom.StringValue}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:dateTime.");
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:dateTime."));
     }
@@ -214,7 +214,7 @@ internal static class XPath2TypeSystem
         {
             if (XdmTime.TryParse(atom.StringValue, out XdmTime t))
                 return t;
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:time lexical value '{atom.StringValue}'.");
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:time.");
         }
         throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:time."));
     }
@@ -229,7 +229,7 @@ internal static class XPath2TypeSystem
         else if (srcType is XdmAtomicType.String or XdmAtomicType.UntypedAtomic)
         {
             if (!XdmDuration.TryParse(atom.StringValue, out parsed))
-                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:duration lexical value '{atom.StringValue}'.");
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:duration.");
         }
         else
         {
@@ -255,13 +255,13 @@ internal static class XPath2TypeSystem
             {
                 string local = s.ToString();
                 if (!XmlName.IsValidNCName(local))
-                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:QName '{s}'.");
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:QName.");
                 return new XdmQName(local);
             }
             string prefix = s[..colon].ToString();
             string localPart = s[(colon + 1)..].ToString();
             if (!XmlName.IsValidNCName(prefix) || !XmlName.IsValidNCName(localPart))
-                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Invalid xs:QName '{s}'.");
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:QName.");
             string nsUri = ResolvePrefix(prefix, state);
             return new XdmQName(localPart, nsUri, prefix);
         }

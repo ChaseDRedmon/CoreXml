@@ -90,47 +90,86 @@ public static class XmlSchemaRegex
 
         var sb = new StringBuilder(xsdPattern.Length + 16);
         sb.Append(@"\A(?:");
-        bool inCharClass = false;
         int charClassDepth = 0;
+        bool hasElement = false;
+        bool prevWasAtom = false;
+        bool inRange = false;
+        bool expectingClosingBracket = false;
 
         for (int i = 0; i < xsdPattern.Length; i++)
         {
             char c = xsdPattern[i];
-            if (c == '\\' && i + 1 < xsdPattern.Length)
+            bool inCharClass = charClassDepth > 0;
+
+            if (inCharClass && expectingClosingBracket)
             {
+                if (c != ']')
+                {
+                    throw new XmlSchemaException(
+                        $"Invalid character class subtraction in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+
+                charClassDepth--;
+                if (charClassDepth == 0)
+                    expectingClosingBracket = false;
+                sb.Append(']');
+                continue;
+            }
+
+            if (c == '\\')
+            {
+                if (i + 1 >= xsdPattern.Length)
+                {
+                    throw new XmlSchemaException(
+                        $"Trailing escape in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+
                 char next = xsdPattern[++i];
+                bool isMultiCharEscape = false;
                 switch (next)
                 {
                     case 'i':
                         AppendClass(sb, InitialNameCharClass, inCharClass, negate: false);
+                        isMultiCharEscape = true;
                         break;
                     case 'I':
                         AppendClass(sb, InitialNameCharClass, inCharClass, negate: true);
+                        isMultiCharEscape = true;
                         break;
                     case 'c':
                         AppendClass(sb, NameCharClass, inCharClass, negate: false);
+                        isMultiCharEscape = true;
                         break;
                     case 'C':
                         AppendClass(sb, NameCharClass, inCharClass, negate: true);
+                        isMultiCharEscape = true;
                         break;
                     case 's':
                         AppendClass(sb, XmlSpaceClass, inCharClass, negate: false);
+                        isMultiCharEscape = true;
                         break;
                     case 'S':
                         AppendClass(sb, XmlSpaceClass, inCharClass, negate: true);
+                        isMultiCharEscape = true;
                         break;
                     case 'd':
                         sb.Append(@"\p{Nd}");
+                        isMultiCharEscape = true;
                         break;
                     case 'D':
                         sb.Append(@"\P{Nd}");
+                        isMultiCharEscape = true;
                         break;
                     case 'w':
                         // XSD \w = [^\p{P}\p{Z}\p{C}]
                         sb.Append(inCharClass ? @"\u0000-\uFFFF-[\p{P}\p{Z}\p{C}]" : @"[^\p{P}\p{Z}\p{C}]");
+                        isMultiCharEscape = true;
                         break;
                     case 'W':
                         sb.Append(inCharClass ? @"\p{P}\p{Z}\p{C}" : @"[\p{P}\p{Z}\p{C}]");
+                        isMultiCharEscape = true;
                         break;
                     case 'p' or 'P':
                         sb.Append('\\').Append(next);
@@ -148,42 +187,139 @@ public static class XmlSchemaRegex
                             sb.Append('{').Append(MapUnicodeProperty(prop)).Append('}');
                             i += close + 1;
                         }
+                        isMultiCharEscape = true;
                         break;
                     default:
                         sb.Append('\\').Append(next);
                         break;
                 }
+
+                if (inCharClass)
+                {
+                    hasElement = true;
+                    if (inRange)
+                    {
+                        inRange = false;
+                        prevWasAtom = false;
+                    }
+                    else
+                    {
+                        prevWasAtom = !isMultiCharEscape;
+                    }
+                }
+                continue;
+            }
+
+            if (inCharClass)
+            {
+                if (c == '[')
+                {
+                    throw new XmlSchemaException(
+                        $"Unescaped '[' inside character class in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+
+                if (c == ']')
+                {
+                    if (!hasElement || inRange)
+                    {
+                        throw new XmlSchemaException(
+                            $"Invalid empty or incomplete character class in XSD xs:pattern '{xsdPattern}'.",
+                            XmlSchemaErrorCode.SchemaCompileError);
+                    }
+
+                    charClassDepth--;
+                    if (charClassDepth > 0)
+                    {
+                        expectingClosingBracket = true;
+                    }
+                    else
+                    {
+                        hasElement = false;
+                        prevWasAtom = false;
+                        inRange = false;
+                    }
+                    sb.Append(']');
+                    continue;
+                }
+
+                if (c == '-' && !inRange)
+                {
+                    if (hasElement && i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '[')
+                    {
+                        charClassDepth++;
+                        hasElement = false;
+                        prevWasAtom = false;
+                        inRange = false;
+                        sb.Append("-[");
+                        i++;
+                        if (i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '^')
+                        {
+                            sb.Append('^');
+                            i++;
+                        }
+                        continue;
+                    }
+
+                    if (prevWasAtom && i + 1 < xsdPattern.Length && xsdPattern[i + 1] != ']')
+                    {
+                        inRange = true;
+                        prevWasAtom = false;
+                        sb.Append('-');
+                        continue;
+                    }
+
+                    hasElement = true;
+                    prevWasAtom = true;
+                    sb.Append('-');
+                    continue;
+                }
+
+                hasElement = true;
+                if (inRange)
+                {
+                    inRange = false;
+                    prevWasAtom = false;
+                }
+                else
+                {
+                    prevWasAtom = true;
+                }
+                sb.Append(c);
                 continue;
             }
 
             if (c == '[')
             {
-                inCharClass = true;
-                charClassDepth++;
+                charClassDepth = 1;
+                hasElement = false;
+                prevWasAtom = false;
+                inRange = false;
+                expectingClosingBracket = false;
                 sb.Append('[');
-                continue;
-            }
-
-            if (c == ']' && inCharClass)
-            {
-                charClassDepth--;
-                if (charClassDepth <= 0)
+                if (i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '^')
                 {
-                    charClassDepth = 0;
-                    inCharClass = false;
+                    sb.Append('^');
+                    i++;
                 }
-                sb.Append(']');
                 continue;
             }
 
-            if (!inCharClass && c == '.')
+            if (c == '(' && i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '?')
+            {
+                throw new XmlSchemaException(
+                    $"Unsupported '(?' group construct in XSD xs:pattern '{xsdPattern}'.",
+                    XmlSchemaErrorCode.SchemaCompileError);
+            }
+
+            if (c == '.')
             {
                 // XSD '.' matches any char except \r and \n.
                 sb.Append(@"[^\r\n]");
                 continue;
             }
 
-            if (!inCharClass && c is '^' or '$')
+            if (c is '^' or '$')
             {
                 // In XSD 1.0 regex, ^ and $ outside [...] are literal characters (anchoring is always implicit).
                 sb.Append('\\').Append(c);
@@ -191,6 +327,13 @@ public static class XmlSchemaRegex
             }
 
             sb.Append(c);
+        }
+
+        if (charClassDepth != 0)
+        {
+            throw new XmlSchemaException(
+                $"Unterminated character class in XSD xs:pattern '{xsdPattern}'.",
+                XmlSchemaErrorCode.SchemaCompileError);
         }
 
         sb.Append(@")\z");
@@ -212,16 +355,55 @@ public static class XmlSchemaRegex
         }
     }
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    private struct RegexGroupFrame
+    {
+        public long BranchSum;
+        public long MaxBranch;
+        public long LastAtom;
+    }
+
     private static void ValidateUnsupportedConstructsAndQuantifiers(string xsdPattern)
     {
-        bool inCharClass = false;
         int charClassDepth = 0;
+        bool hasElement = false;
+        bool prevWasAtom = false;
+        bool inRange = false;
+        bool expectingClosingBracket = false;
+        var groupStack = new List<RegexGroupFrame>(4) { default };
 
         for (int i = 0; i < xsdPattern.Length; i++)
         {
             char c = xsdPattern[i];
-            if (c == '\\' && i + 1 < xsdPattern.Length)
+            bool inCharClass = charClassDepth > 0;
+
+            if (inCharClass && expectingClosingBracket)
             {
+                if (c != ']')
+                {
+                    throw new XmlSchemaException(
+                        $"Invalid character class subtraction in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+
+                charClassDepth--;
+                if (charClassDepth == 0)
+                {
+                    expectingClosingBracket = false;
+                    RecordSchemaRegexAtom(groupStack, 1L, xsdPattern);
+                }
+                continue;
+            }
+
+            if (c == '\\')
+            {
+                if (i + 1 >= xsdPattern.Length)
+                {
+                    throw new XmlSchemaException(
+                        $"Trailing escape in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+
                 char next = xsdPattern[++i];
                 if (!inCharClass && next is >= '1' and <= '9')
                 {
@@ -229,61 +411,188 @@ public static class XmlSchemaRegex
                         $"Backreferences are not supported in XSD xs:pattern '{xsdPattern}'.",
                         XmlSchemaErrorCode.SchemaCompileError);
                 }
-                continue;
-            }
 
-            if (c == '[')
-            {
-                inCharClass = true;
-                charClassDepth++;
-                continue;
-            }
-
-            if (c == ']' && inCharClass)
-            {
-                charClassDepth--;
-                if (charClassDepth <= 0)
+                bool isMultiCharEscape = next is 'i' or 'I' or 'c' or 'C' or 's' or 'S' or 'd' or 'D' or 'w' or 'W' or 'p' or 'P';
+                if (next is 'p' or 'P' && i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '{')
                 {
-                    charClassDepth = 0;
-                    inCharClass = false;
+                    int close = xsdPattern.AsSpan(i + 1).IndexOf('}');
+                    if (close < 0)
+                    {
+                        throw new XmlSchemaException(
+                            $"Unterminated Unicode property escape in xs:pattern '{xsdPattern}'.",
+                            XmlSchemaErrorCode.SchemaCompileError);
+                    }
+                    i += close + 1;
+                }
+
+                if (inCharClass)
+                {
+                    hasElement = true;
+                    if (inRange)
+                    {
+                        inRange = false;
+                        prevWasAtom = false;
+                    }
+                    else
+                    {
+                        prevWasAtom = !isMultiCharEscape;
+                    }
+                }
+                else
+                {
+                    RecordSchemaRegexAtom(groupStack, 1L, xsdPattern);
                 }
                 continue;
             }
 
             if (inCharClass)
+            {
+                if (c == '[')
+                {
+                    throw new XmlSchemaException(
+                        $"Unescaped '[' inside character class in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+
+                if (c == ']')
+                {
+                    if (!hasElement || inRange)
+                    {
+                        throw new XmlSchemaException(
+                            $"Invalid empty or incomplete character class in XSD xs:pattern '{xsdPattern}'.",
+                            XmlSchemaErrorCode.SchemaCompileError);
+                    }
+
+                    charClassDepth--;
+                    if (charClassDepth > 0)
+                    {
+                        expectingClosingBracket = true;
+                    }
+                    else
+                    {
+                        hasElement = false;
+                        prevWasAtom = false;
+                        inRange = false;
+                        RecordSchemaRegexAtom(groupStack, 1L, xsdPattern);
+                    }
+                    continue;
+                }
+
+                if (c == '-' && !inRange)
+                {
+                    if (hasElement && i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '[')
+                    {
+                        charClassDepth++;
+                        hasElement = false;
+                        prevWasAtom = false;
+                        inRange = false;
+                        i++;
+                        if (i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '^')
+                            i++;
+                        continue;
+                    }
+
+                    if (prevWasAtom && i + 1 < xsdPattern.Length && xsdPattern[i + 1] != ']')
+                    {
+                        inRange = true;
+                        prevWasAtom = false;
+                        continue;
+                    }
+
+                    hasElement = true;
+                    prevWasAtom = true;
+                    continue;
+                }
+
+                hasElement = true;
+                if (inRange)
+                {
+                    inRange = false;
+                    prevWasAtom = false;
+                }
+                else
+                {
+                    prevWasAtom = true;
+                }
+                continue;
+            }
+
+            if (c == '[')
+            {
+                charClassDepth = 1;
+                hasElement = false;
+                prevWasAtom = false;
+                inRange = false;
+                expectingClosingBracket = false;
+                if (i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '^')
+                    i++;
+                continue;
+            }
+
+            if (c == '(')
+            {
+                if (i + 1 < xsdPattern.Length && xsdPattern[i + 1] == '?')
+                {
+                    throw new XmlSchemaException(
+                        $"Unsupported '(?' group construct in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+
+                groupStack.Add(default);
+                continue;
+            }
+
+            if (c == ')')
+            {
+                if (groupStack.Count <= 1)
+                {
+                    throw new XmlSchemaException(
+                        $"Unbalanced ')' in XSD xs:pattern '{xsdPattern}'.",
+                        XmlSchemaErrorCode.SchemaCompileError);
+                }
+
+                RegexGroupFrame closed = groupStack[^1];
+                groupStack.RemoveAt(groupStack.Count - 1);
+                long groupCost = Math.Max(1L, Math.Max(closed.MaxBranch, closed.BranchSum));
+                RecordSchemaRegexAtom(groupStack, groupCost, xsdPattern);
+                continue;
+            }
+
+            if (c == '|')
+            {
+                RegexGroupFrame current = groupStack[^1];
+                if (current.BranchSum > current.MaxBranch)
+                    current.MaxBranch = current.BranchSum;
+                current.BranchSum = 0;
+                current.LastAtom = 0;
+                groupStack[^1] = current;
+                continue;
+            }
+
+            if (c is '?' or '*' or '+')
                 continue;
 
-            if (c == '(' && i + 2 < xsdPattern.Length && xsdPattern[i + 1] == '?')
-            {
-                char q1 = xsdPattern[i + 2];
-                if (q1 is '=' or '!' or '>')
-                {
-                    throw new XmlSchemaException(
-                        $"Unsupported regex group construct in XSD xs:pattern '{xsdPattern}'.",
-                        XmlSchemaErrorCode.SchemaCompileError);
-                }
-                if (q1 == '<' && i + 3 < xsdPattern.Length && xsdPattern[i + 3] is '=' or '!')
-                {
-                    throw new XmlSchemaException(
-                        $"Unsupported regex lookbehind construct in XSD xs:pattern '{xsdPattern}'.",
-                        XmlSchemaErrorCode.SchemaCompileError);
-                }
-            }
-            else if (c == '{')
+            if (c == '{')
             {
                 int pos = i + 1;
                 if (TryParseQuantifierBound(xsdPattern, ref pos, out long minBound))
                 {
                     bool exceeded = minBound > MaxQuantifierBound;
+                    long effectiveBound = minBound;
                     if (pos < xsdPattern.Length && xsdPattern[pos] == ',')
                     {
                         pos++;
                         if (pos < xsdPattern.Length && xsdPattern[pos] != '}')
                         {
                             if (!TryParseQuantifierBound(xsdPattern, ref pos, out long maxBound))
+                            {
+                                RecordSchemaRegexAtom(groupStack, 1L, xsdPattern);
                                 continue;
+                            }
                             if (maxBound > MaxQuantifierBound)
                                 exceeded = true;
+                            if (maxBound > effectiveBound)
+                                effectiveBound = maxBound;
                         }
                     }
 
@@ -295,11 +604,73 @@ public static class XmlSchemaRegex
                                 string.Create(CultureInfo.InvariantCulture, $"XSD xs:pattern quantifier bound exceeds maximum ({MaxQuantifierBound})."),
                                 XmlSchemaErrorCode.LimitExceeded);
                         }
+
+                        ApplySchemaRegexQuantifier(groupStack, Math.Max(1L, effectiveBound), xsdPattern);
                         i = pos;
+                        continue;
                     }
                 }
             }
+
+            RecordSchemaRegexAtom(groupStack, 1L, xsdPattern);
         }
+
+        if (charClassDepth != 0 || groupStack.Count != 1)
+        {
+            throw new XmlSchemaException(
+                $"Unterminated character class or group in XSD xs:pattern '{xsdPattern}'.",
+                XmlSchemaErrorCode.SchemaCompileError);
+        }
+    }
+
+    private static void RecordSchemaRegexAtom(List<RegexGroupFrame> groupStack, long atomCost, string xsdPattern)
+    {
+        RegexGroupFrame frame = groupStack[^1];
+        frame.LastAtom = atomCost;
+        frame.BranchSum = SaturatingAdd(frame.BranchSum, atomCost);
+        if (frame.BranchSum > MaxQuantifierBound)
+        {
+            throw new XmlSchemaException(
+                string.Create(CultureInfo.InvariantCulture, $"XSD xs:pattern effective repetition count exceeds maximum ({MaxQuantifierBound}) in '{xsdPattern}'."),
+                XmlSchemaErrorCode.SchemaCompileError);
+        }
+        groupStack[^1] = frame;
+    }
+
+    private static void ApplySchemaRegexQuantifier(List<RegexGroupFrame> groupStack, long bound, string xsdPattern)
+    {
+        RegexGroupFrame frame = groupStack[^1];
+        long prevAtom = frame.LastAtom > 0 ? frame.LastAtom : 1L;
+        long multiplied = SaturatingMultiply(prevAtom, bound);
+        long baseWithoutPrev = frame.LastAtom > 0 ? frame.BranchSum - frame.LastAtom : frame.BranchSum;
+        long newBranchSum = SaturatingAdd(baseWithoutPrev, multiplied);
+        if (multiplied > MaxQuantifierBound || newBranchSum > MaxQuantifierBound)
+        {
+            throw new XmlSchemaException(
+                string.Create(CultureInfo.InvariantCulture, $"XSD xs:pattern nested quantifier repetition count exceeds maximum ({MaxQuantifierBound}) in '{xsdPattern}'."),
+                XmlSchemaErrorCode.SchemaCompileError);
+        }
+
+        frame.LastAtom = multiplied;
+        frame.BranchSum = newBranchSum;
+        groupStack[^1] = frame;
+    }
+
+    private static long SaturatingAdd(long a, long b)
+    {
+        if (a > MaxQuantifierBound || b > MaxQuantifierBound)
+            return MaxQuantifierBound + 1L;
+        long sum = a + b;
+        return sum > MaxQuantifierBound ? MaxQuantifierBound + 1L : sum;
+    }
+
+    private static long SaturatingMultiply(long a, long b)
+    {
+        if (a <= 0 || b <= 0)
+            return 0;
+        if (a > MaxQuantifierBound || b > MaxQuantifierBound || a > MaxQuantifierBound / b)
+            return MaxQuantifierBound + 1L;
+        return a * b;
     }
 
     private static bool TryParseQuantifierBound(string pattern, ref int pos, out long value)

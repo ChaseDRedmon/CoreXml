@@ -99,6 +99,8 @@ internal static class ScalarCalendar
         DateTime value = Parse(s, out int zone, out TimeSpan offset);
         if (zone == 0) return value;
         if (zone == 1) return DateTime.SpecifyKind(value, DateTimeKind.Utc);
+        if (offset < TimeSpan.FromHours(-14) || offset > TimeSpan.FromHours(14))
+            ThrowBadFormat();
 
         long utcTicks = value.Ticks - offset.Ticks;
         if (utcTicks >= DateTime.MinValue.Ticks && utcTicks <= DateTime.MaxValue.Ticks)
@@ -128,12 +130,13 @@ internal static class ScalarCalendar
             text = text[..^1];
         }
         else if (text.Length >= 6 && (text[^6] == '+' || text[^6] == '-')
-            && text[^3] == ':' && Digits(text, text.Length - 5, 2) is >= 0
-            && Digits(text, text.Length - 2, 2) is >= 0)
+            && text[^3] == ':' && Digits(text, text.Length - 5, 2) is >= 0 and int zh
+            && Digits(text, text.Length - 2, 2) is >= 0 and int zm)
         {
+            if (zm > 59)
+                ThrowBadFormat();
             int sign = text[^6] == '-' ? -1 : 1;
-            // Do not impose XML-schema offset limits: the established constructors normalize fields.
-            offset = new TimeSpan(sign * Digits(text, text.Length - 5, 2), sign * Digits(text, text.Length - 2, 2), 0);
+            offset = new TimeSpan(sign * zh, sign * zm, 0);
             zone = 2;
             text = text[..^6];
         }

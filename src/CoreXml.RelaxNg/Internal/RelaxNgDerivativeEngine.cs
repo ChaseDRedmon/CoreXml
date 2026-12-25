@@ -1936,40 +1936,64 @@ internal static class RelaxNgStreamingRunner
                 break;
             }
             ReadOnlySequence<byte> buffer = result.Buffer;
-            bool isFinal = result.IsCompleted;
-
-            if (totalConsumed + buffer.Length > options.MaxDocumentBytes)
+            bool readActive = true;
+            try
             {
-                utf8Xml.AdvanceTo(buffer.End);
-                state.RecordFatalError(
-                    RelaxNgErrorCode.LimitExceeded,
-                    string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
-                    totalConsumed + buffer.Length,
-                    "stx-limit-max-document-bytes",
-                    ReadOnlySpan<byte>.Empty);
-                break;
-            }
+                if (result.IsCanceled)
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.Start);
+                    if (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
+                    {
+                        state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", ReadOnlySpan<byte>.Empty);
+                        break;
+                    }
+                    throw new OperationCanceledException(cancellationToken);
+                }
 
-            if (retryState.ShouldDefer(in buffer, isFinal))
+                bool isFinal = result.IsCompleted;
+
+                if (totalConsumed + buffer.Length > options.MaxDocumentBytes)
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.End);
+                    state.RecordFatalError(
+                        RelaxNgErrorCode.LimitExceeded,
+                        string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
+                        totalConsumed + buffer.Length,
+                        "stx-limit-max-document-bytes",
+                        ReadOnlySpan<byte>.Empty);
+                    break;
+                }
+
+                if (retryState.ShouldDefer(in buffer, isFinal))
+                {
+                    readActive = false;
+                    utf8Xml.AdvanceTo(buffer.Start, buffer.End);
+                    continue;
+                }
+
+                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
+                SequencePosition consumedPos = buffer.GetPosition(consumed);
+                if (consumed > 0)
+                {
+                    foreach (ReadOnlyMemory<byte> seg in buffer.Slice(0, consumedPos))
+                        state.AdvanceChunkLineInfo(seg.Span);
+                    totalConsumed += consumed;
+                }
+                ReadOnlySequence<byte> remaining = consumed > 0 ? buffer.Slice(consumedPos) : buffer;
+                retryState.UpdateAfterPass(in remaining, madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
+
+                readActive = false;
+                utf8Xml.AdvanceTo(consumedPos, buffer.End);
+                if (isFinal)
+                    break;
+            }
+            finally
             {
-                utf8Xml.AdvanceTo(buffer.Start, buffer.End);
-                continue;
+                if (readActive)
+                    utf8Xml.AdvanceTo(buffer.Start);
             }
-
-            long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
-            SequencePosition consumedPos = buffer.GetPosition(consumed);
-            if (consumed > 0)
-            {
-                foreach (ReadOnlyMemory<byte> seg in buffer.Slice(0, consumedPos))
-                    state.AdvanceChunkLineInfo(seg.Span);
-                totalConsumed += consumed;
-            }
-            ReadOnlySequence<byte> remaining = consumed > 0 ? buffer.Slice(consumedPos) : buffer;
-            retryState.UpdateAfterPass(in remaining, madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
-
-            utf8Xml.AdvanceTo(consumedPos, buffer.End);
-            if (isFinal)
-                break;
         }
 
         return state.Complete();

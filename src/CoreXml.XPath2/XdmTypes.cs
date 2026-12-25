@@ -129,6 +129,7 @@ internal static class XdmTemporalHelpers
 
         int pos = 8;
         decimal frac = 0m;
+        ReadOnlySpan<char> fracDigits = default;
         if (pos < span.Length && span[pos] == '.')
         {
             pos++;
@@ -137,13 +138,14 @@ internal static class XdmTemporalHelpers
                 pos++;
             if (pos == fracStart)
                 return false;
+            fracDigits = span.Slice(fracStart, pos - fracStart);
             if (!decimal.TryParse(span.Slice(fracStart - 1, pos - fracStart + 1), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out frac))
                 return false;
         }
 
         if (hour == 24)
         {
-            if (minute != 0 || wholeSec != 0 || frac != 0m)
+            if (minute != 0 || wholeSec != 0 || frac != 0m || fracDigits.ContainsAnyExcept('0'))
                 return false;
             is24Hour = true;
             hour = 0;
@@ -324,7 +326,7 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!TryParse(text, out XdmDuration result))
-            throw new FormatException($"Invalid XDM duration literal '{text}'.");
+            throw new FormatException("Invalid XDM duration literal.");
         return result;
     }
 
@@ -373,9 +375,12 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
                 int numStart = pos;
                 while (pos < s.Length && (uint)(s[pos] - '0') <= 9)
                     pos++;
+                int intEnd = pos;
                 bool hasDot = false;
                 if (pos < s.Length && s[pos] == '.')
                 {
+                    if (intEnd == numStart)
+                        return false;
                     hasDot = true;
                     pos++;
                     int fracStart = pos;
@@ -385,7 +390,7 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
                         return false;
                 }
 
-                if (pos == numStart || pos >= s.Length)
+                if (intEnd == numStart || pos >= s.Length)
                     return false;
 
                 ReadOnlySpan<char> numSpan = s.Slice(numStart, pos - numStart);
@@ -638,7 +643,7 @@ public readonly struct XdmDate : IEquatable<XdmDate>, IComparable<XdmDate>
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!TryParse(text, out XdmDate result))
-            throw new FormatException($"Invalid XDM date literal '{text}'.");
+            throw new FormatException("Invalid XDM date literal.");
         return result;
     }
 
@@ -798,7 +803,7 @@ public readonly struct XdmTime : IEquatable<XdmTime>, IComparable<XdmTime>
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!TryParse(text, out XdmTime result))
-            throw new FormatException($"Invalid XDM time literal '{text}'.");
+            throw new FormatException("Invalid XDM time literal.");
         return result;
     }
 
@@ -973,7 +978,7 @@ public readonly struct XdmDateTime : IEquatable<XdmDateTime>, IComparable<XdmDat
     {
         ArgumentNullException.ThrowIfNull(text);
         if (!TryParse(text, out XdmDateTime result))
-            throw new FormatException($"Invalid XDM dateTime literal '{text}'.");
+            throw new FormatException("Invalid XDM dateTime literal.");
         return result;
     }
 
@@ -995,6 +1000,8 @@ public readonly struct XdmDateTime : IEquatable<XdmDateTime>, IComparable<XdmDat
         if (is24Hour)
         {
             long nextDay = XdmTemporalHelpers.DaysSinceEpoch(year, month, day) + 1;
+            if (nextDay > XdmTemporalHelpers.MaxEpochDays)
+                return false;
             XdmTemporalHelpers.FromDaysSinceEpoch(nextDay, out year, out month, out day);
         }
 
