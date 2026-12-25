@@ -113,7 +113,7 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (var m in streamableList)
         {
-            EmitPipeModelHelpers(b, w, coreAssembly, module, m, writeModels, streamable, nsModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly);
+            EmitPipeModelHelpers(b, w, coreAssembly, module, m, writeModels, writeSet, streamable, nsModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly);
         }
 
         foreach (var m in flatModels)
@@ -143,7 +143,7 @@ public sealed partial class XmlSerializerGenerator
                 {
                     w.WriteLine($"var __v = value as {full};");
                     w.WriteLine($"if (__v is null || ((global::System.Object)__v).GetType() != typeof({full})) {{ task = null; return false; }}");
-                    if (CanEmitSmallPipeCheck(coreAssembly, module, m, streamable))
+                    if (CanEmitSmallPipeCheck(coreAssembly, module, m, writeSet, streamable))
                     {
                         using (w.If($"!Options.WriteIndented && Options.DefaultBufferSize >= 4096"))
                         {
@@ -292,9 +292,66 @@ public sealed partial class XmlSerializerGenerator
         if (t is not INamedTypeSymbol named)
             return false;
         if (named.TypeKind == TypeKind.Enum)
-            return true;
+            return IsSmallBoundedFastEnum(coreAssembly, named);
         var cache = CoreAssemblyCache.Get(coreAssembly);
         return cache.IsExtendedFastScalar(named) && !cache.IsVariableLengthExtendedFastScalar(named);
+    }
+
+    private static bool IsSmallBoundedFastEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol enumType) =>
+        TryAnalyzeFastEnum(coreAssembly, enumType, out var plan) &&
+        plan is not null &&
+        !plan.HasOversizedUlongMember &&
+        plan.MaxEscapedUtf8Bytes <= MaxSmallBoundedEnumUtf8Bytes;
+
+    private static bool ContainsLargeFastEnum(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        HashSet<INamedTypeSymbol> writeSet,
+        HashSet<INamedTypeSymbol> visiting)
+    {
+        if (!visiting.Add(model))
+            return false;
+        try
+        {
+            foreach (var p in Properties(model))
+            {
+                var kind = GetKind(coreAssembly, p);
+                if (kind is null)
+                    continue;
+                var t = UnwrapNullable(coreAssembly, p.Type);
+                if (t is INamedTypeSymbol enumNamed && enumNamed.TypeKind == TypeKind.Enum &&
+                    !IsSmallBoundedFastEnum(coreAssembly, enumNamed))
+                {
+                    return true;
+                }
+                if (IsPipeStreamableCollection(coreAssembly, module, p))
+                {
+                    ITypeSymbol itemType = t is IArrayTypeSymbol arr ? arr.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+                    var unwrappedItem = UnwrapNullable(coreAssembly, itemType);
+                    if (unwrappedItem is INamedTypeSymbol itemEnum && itemEnum.TypeKind == TypeKind.Enum &&
+                        !IsSmallBoundedFastEnum(coreAssembly, itemEnum))
+                    {
+                        return true;
+                    }
+                    if (unwrappedItem is INamedTypeSymbol itemModel && writeSet.Contains(itemModel) &&
+                        ContainsLargeFastEnum(coreAssembly, module, itemModel, writeSet, visiting))
+                    {
+                        return true;
+                    }
+                }
+                else if (t is INamedTypeSymbol nested && writeSet.Contains(nested) &&
+                         ContainsLargeFastEnum(coreAssembly, module, nested, writeSet, visiting))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            visiting.Remove(model);
+        }
     }
 
     private static void EmitPipeVariableLengthGuard(SourceWriter w, IAssemblySymbol coreAssembly, IPropertySymbol p, string propAccess, int idx)
@@ -420,9 +477,12 @@ public sealed partial class XmlSerializerGenerator
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol m,
+        HashSet<INamedTypeSymbol> writeSet,
         HashSet<INamedTypeSymbol> streamable)
     {
         if (GetTextMember(coreAssembly, m) is not null)
+            return false;
+        if (ContainsLargeFastEnum(coreAssembly, module, m, writeSet, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)))
             return false;
         foreach (var p in Properties(m))
         {
@@ -453,6 +513,7 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         INamedTypeSymbol m,
         List<INamedTypeSymbol> writeModels,
+        HashSet<INamedTypeSymbol> writeSet,
         HashSet<INamedTypeSymbol> streamable,
         HashSet<INamedTypeSymbol> nsModels,
         bool supportIndentation,
@@ -474,7 +535,7 @@ public sealed partial class XmlSerializerGenerator
             .ToArray();
 
         // 1. Small-payload synchronous fast path (avoids async state machine for tiny orders/DTOs).
-        if (CanEmitSmallPipeCheck(coreAssembly, module, m, streamable))
+        if (CanEmitSmallPipeCheck(coreAssembly, module, m, writeSet, streamable))
         {
             using (w.Method($"private static bool __IsSmallPipe_{simple}({full} o)"))
             {

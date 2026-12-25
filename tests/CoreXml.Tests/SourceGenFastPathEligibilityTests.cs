@@ -674,17 +674,18 @@ public sealed class SourceGenFastPathEligibilityTests
             Assert.IsType<XmlProcessingException>(coreReadEx.InnerException);
         }
 
-        // Unsupported constructs cleanly decline fast path and fall back with exact runtime semantics
+        // [Flags] enums and XML-escaped [XmlEnum] wire names now engage full SourceGen fast paths (#1348)
         var flags = new SgFlagsHolder { Mask = SgFlagsMask.Read | SgFlagsMask.Write };
-        Assert.False(ctx.TrySerialize(typeof(SgFlagsHolder), flags, out _));
-        Assert.False(ctx.TryDeserialize(typeof(SgFlagsHolder), Encoding.UTF8.GetBytes("<SgFlagsHolder><Mask>Read Write</Mask></SgFlagsHolder>"), out _));
-        string flagsXml = XmlSerializer.Serialize(flags, ctx);
-        Assert.Equal(XmlSerializer.Serialize(flags), flagsXml);
-        Assert.Equal(flags.Mask, XmlSerializer.Deserialize<SgFlagsHolder>(flagsXml, ctx)!.Mask);
+        var (flagsXml, flagsCopy) = VerifyFullFastPathRoundTrip(ctx, flags);
+        Assert.Equal("<SgFlagsHolder><Mask>Read Write</Mask></SgFlagsHolder>", flagsXml);
+        Assert.Equal(flags.Mask, flagsCopy.Mask);
 
         var unsafeEnum = new SgUnsafeEnumHolder { Value = SgUnsafeCharEnum.Amp };
-        Assert.False(ctx.TrySerialize(typeof(SgUnsafeEnumHolder), unsafeEnum, out _));
-        Assert.Equal(XmlSerializer.Serialize(unsafeEnum), XmlSerializer.Serialize(unsafeEnum, ctx));
+        var (unsafeXml, unsafeCopy) = VerifyFullFastPathRoundTrip(ctx, unsafeEnum);
+        Assert.Equal("<SgUnsafeEnumHolder><Value>a&amp;b</Value></SgUnsafeEnumHolder>", unsafeXml);
+        Assert.Equal(SgUnsafeCharEnum.Amp, unsafeCopy.Value);
+
+        // Remaining unsupported constructs cleanly decline fast path and fall back with exact runtime semantics
 
         var strict = new SgStrictUnmappedModel { Value = 5 };
         Assert.False(ctx.TrySerialize(typeof(SgStrictUnmappedModel), strict, out _));

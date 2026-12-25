@@ -7,10 +7,9 @@ namespace CoreXml.SourceGeneration;
 public sealed partial class XmlSerializerGenerator
 {
     private const int MaxClosedGenericNestingDepth = 16;
-    private const int MaxFastEnumMembers = 256;
+    private const int MaxSmallBoundedEnumUtf8Bytes = 256;
 
-    private static readonly System.Buffers.SearchValues<char> s_enumSafeAsciiChars = System.Buffers.SearchValues.Create(
-        " !#$%()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+    private static readonly System.Buffers.SearchValues<char> s_xmlTextEscapeChars = System.Buffers.SearchValues.Create("&<>\r");
 
     private enum FastReadConstructionKind
     {
@@ -43,12 +42,21 @@ public sealed partial class XmlSerializerGenerator
     private sealed class FastEnumMember
     {
         public string WireName { get; }
+        public string TextEscapedWireName { get; }
+        public string AttrEscapedWireName { get; }
         public long RawValue { get; }
         public bool IsPrimaryValue { get; }
 
-        public FastEnumMember(string wireName, long rawValue, bool isPrimaryValue)
+        public FastEnumMember(
+            string wireName,
+            string textEscapedWireName,
+            string attrEscapedWireName,
+            long rawValue,
+            bool isPrimaryValue)
         {
             WireName = wireName;
+            TextEscapedWireName = textEscapedWireName;
+            AttrEscapedWireName = attrEscapedWireName;
             RawValue = rawValue;
             IsPrimaryValue = isPrimaryValue;
         }
@@ -60,19 +68,43 @@ public sealed partial class XmlSerializerGenerator
         public SpecialType UnderlyingSpecialType { get; }
         public string WriteDisplay { get; }
         public string ShortName { get; }
+        public bool IsFlags { get; }
+        public bool HasOversizedUlongMember { get; }
+        public bool HasZeroMember { get; }
+        public bool HasEmptyWireName { get; }
+        public long? EmptyWireMemberValue { get; }
+        public bool HasAttrSpecificEscapes { get; }
+        public int MaxEscapedUtf8Bytes { get; }
         public FastEnumMember[] Members { get; }
+
+        public bool CanFormatEmpty => !HasOversizedUlongMember && ((IsFlags && !HasZeroMember) || HasEmptyWireName);
+        public bool AcceptsEmptyOnRead => !HasOversizedUlongMember && (IsFlags || HasEmptyWireName);
 
         public FastEnumPlan(
             INamedTypeSymbol enumType,
             SpecialType underlyingSpecialType,
             string writeDisplay,
             string shortName,
+            bool isFlags,
+            bool hasOversizedUlongMember,
+            bool hasZeroMember,
+            bool hasEmptyWireName,
+            long? emptyWireMemberValue,
+            bool hasAttrSpecificEscapes,
+            int maxEscapedUtf8Bytes,
             FastEnumMember[] members)
         {
             EnumType = enumType;
             UnderlyingSpecialType = underlyingSpecialType;
             WriteDisplay = writeDisplay;
             ShortName = shortName;
+            IsFlags = isFlags;
+            HasOversizedUlongMember = hasOversizedUlongMember;
+            HasZeroMember = hasZeroMember;
+            HasEmptyWireName = hasEmptyWireName;
+            EmptyWireMemberValue = emptyWireMemberValue;
+            HasAttrSpecificEscapes = hasAttrSpecificEscapes;
+            MaxEscapedUtf8Bytes = maxEscapedUtf8Bytes;
             Members = members;
         }
     }
@@ -443,6 +475,88 @@ public sealed partial class XmlSerializerGenerator
         return new FastReadConstructionPlan(FastReadConstructionKind.PreserveInitOnlyUnsafe, zero, [], useUnsafeCtor);
     }
 
+    private static string EscapeXmlText(string s)
+    {
+        int first = s.AsSpan().IndexOfAny(s_xmlTextEscapeChars);
+        if (first < 0)
+            return s;
+
+        ReadOnlySpan<char> src = s.AsSpan();
+        int extra = 0;
+        for (int i = first; i < src.Length; i++)
+        {
+            extra += src[i] switch
+            {
+                '&' or '\r' => 4,
+                '<' or '>' => 3,
+                _ => 0,
+            };
+        }
+
+        return string.Create(src.Length + extra, (s, first), static (dst, state) =>
+        {
+            ReadOnlySpan<char> input = state.s.AsSpan();
+            input[..state.first].CopyTo(dst);
+            int w = state.first;
+            for (int i = state.first; i < input.Length; i++)
+            {
+                switch (input[i])
+                {
+                    case '&': "&amp;".CopyTo(dst[w..]); w += 5; break;
+                    case '<': "&lt;".CopyTo(dst[w..]); w += 4; break;
+                    case '>': "&gt;".CopyTo(dst[w..]); w += 4; break;
+                    case '\r': "&#xD;".CopyTo(dst[w..]); w += 5; break;
+                    default: dst[w++] = input[i]; break;
+                }
+            }
+        });
+    }
+
+    private static string EnumUtf8BytesExpr(string value, bool supportsUtf8Literals)
+    {
+        if (value.Length == 0)
+            return "global::System.ReadOnlySpan<byte>.Empty";
+        if (!supportsUtf8Literals)
+        {
+            var bytes = Encoding.UTF8.GetBytes(value);
+            return "new byte[] { " + string.Join(", ", bytes) + " }";
+        }
+        var sb = new StringBuilder(value.Length + 4);
+        sb.Append('"');
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    if (c >= 0x20 && c <= 0x7E)
+                    {
+                        sb.Append(c);
+                    }
+                    else if (char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                    {
+                        int scalar = char.ConvertToUtf32(c, value[++i]);
+                        sb.Append("\\U").Append(scalar.ToString("X8", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        sb.Append("\\u").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+                    }
+                    break;
+            }
+        }
+        sb.Append("\"u8");
+        return sb.ToString();
+    }
+
+    private static string FormatInt64Literal(long rawValue) =>
+        rawValue == long.MinValue ? "long.MinValue" : rawValue.ToString(CultureInfo.InvariantCulture) + "L";
+
     private static bool TryAnalyzeFastEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol enumType, out FastEnumPlan? plan)
     {
         plan = null;
@@ -450,10 +564,14 @@ public sealed partial class XmlSerializerGenerator
             return false;
         if (FindDirectAttributeOrSubclass(coreAssembly, enumType, ConverterAttr) is not null)
             return false;
+        bool isFlags = false;
         foreach (var attr in enumType.GetAttributes())
         {
             if (BindingCache.HasMetadataName(attr.AttributeClass, "System", "FlagsAttribute"))
-                return false;
+            {
+                isFlags = true;
+                break;
+            }
         }
         if (enumType.EnumUnderlyingType is not { } underlying)
             return false;
@@ -470,6 +588,14 @@ public sealed partial class XmlSerializerGenerator
         var stxEnumAttr = CoreAssemblyCache.Get(coreAssembly).GetType("CoreXml.Serialization.XmlEnumAttribute");
         var members = new List<FastEnumMember>();
         var seenValues = new HashSet<long>();
+        bool hasOversizedUlong = false;
+        bool hasZeroMember = false;
+        bool hasEmptyWireName = false;
+        long? emptyWireMemberValue = null;
+        bool hasAttrSpecificEscapes = false;
+        long maxSingleAttrUtf8 = 0;
+        long sumNonZeroAttrUtf8 = 0;
+        int nonZeroCount = 0;
 
         foreach (var member in enumType.GetMembers())
         {
@@ -486,8 +612,14 @@ public sealed partial class XmlSerializerGenerator
             {
                 ulong ul = Convert.ToUInt64(rawObj, CultureInfo.InvariantCulture);
                 if (ul > long.MaxValue)
-                    return false;
-                rawInt64 = (long)ul;
+                {
+                    hasOversizedUlong = true;
+                    rawInt64 = 0;
+                }
+                else
+                {
+                    rawInt64 = (long)ul;
+                }
             }
             else
             {
@@ -524,20 +656,70 @@ public sealed partial class XmlSerializerGenerator
                     wireName = overrideName;
             }
 
-            if (wireName.Length is 0 or > 64 || wireName.AsSpan().ContainsAnyExcept(s_enumSafeAsciiChars))
-                return false;
+            if (hasOversizedUlong)
+                continue;
+
+            string textEscaped = EscapeXmlText(wireName);
+            string attrEscaped = EscapeXmlAttribute(wireName);
+            if (!string.Equals(textEscaped, attrEscaped, StringComparison.Ordinal))
+                hasAttrSpecificEscapes = true;
+
+            if (rawInt64 == 0)
+                hasZeroMember = true;
+            if (wireName.Length == 0)
+            {
+                hasEmptyWireName = true;
+                emptyWireMemberValue ??= rawInt64;
+            }
+
+            int attrUtf8Len = Encoding.UTF8.GetByteCount(attrEscaped);
+            if (attrUtf8Len > maxSingleAttrUtf8)
+                maxSingleAttrUtf8 = attrUtf8Len;
+            if (rawInt64 != 0)
+            {
+                sumNonZeroAttrUtf8 += attrUtf8Len + (nonZeroCount > 0 ? 1 : 0);
+                nonZeroCount++;
+            }
 
             bool isPrimary = seenValues.Add(rawInt64);
-            members.Add(new FastEnumMember(wireName, rawInt64, isPrimary));
-            if (members.Count > MaxFastEnumMembers)
-                return false;
+            members.Add(new FastEnumMember(wireName, textEscaped, attrEscaped, rawInt64, isPrimary));
         }
 
-        if (members.Count == 0)
-            return false;
-
         string writeDisplay = BuildClrEnumWriteDisplay(enumType);
-        plan = new FastEnumPlan(enumType, underlyingSpecial, writeDisplay, enumType.MetadataName, members.ToArray());
+        if (hasOversizedUlong)
+        {
+            plan = new FastEnumPlan(
+                enumType,
+                underlyingSpecial,
+                writeDisplay,
+                enumType.MetadataName,
+                isFlags,
+                hasOversizedUlongMember: true,
+                hasZeroMember: false,
+                hasEmptyWireName: false,
+                emptyWireMemberValue: null,
+                hasAttrSpecificEscapes: false,
+                maxEscapedUtf8Bytes: int.MaxValue,
+                members: []);
+            return true;
+        }
+
+        long worstCaseBytes = isFlags ? Math.Max(maxSingleAttrUtf8, sumNonZeroAttrUtf8) : maxSingleAttrUtf8;
+        int maxEscapedUtf8Bytes = (int)Math.Min(worstCaseBytes, int.MaxValue / 2);
+
+        plan = new FastEnumPlan(
+            enumType,
+            underlyingSpecial,
+            writeDisplay,
+            enumType.MetadataName,
+            isFlags,
+            hasOversizedUlongMember: false,
+            hasZeroMember,
+            hasEmptyWireName,
+            emptyWireMemberValue,
+            hasAttrSpecificEscapes,
+            maxEscapedUtf8Bytes,
+            members.ToArray());
         return true;
     }
 
@@ -623,29 +805,197 @@ public sealed partial class XmlSerializerGenerator
             string full = plan.EnumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             string simple = FastMethodName(plan.EnumType);
             string underlyingKw = FormatEnumUnderlyingKeyword(plan.UnderlyingSpecialType);
-            b.Append("private static void __WriteEnumUtf8_").Append(simple)
-                .Append("(ref global::CoreXml.Internal.FastUtf8Buffer sb, ").Append(full).AppendLine(" __v) {");
+
+            if (plan.HasOversizedUlongMember)
+            {
+                b.Append("private static void __WriteEnumUtf8_").Append(simple)
+                    .Append("(ref global::CoreXml.Internal.FastUtf8Buffer sb, ").Append(full)
+                    .AppendLine(" __v) => throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\");");
+                continue;
+            }
+
+            if (!plan.IsFlags)
+            {
+                EmitOrdinaryFastWriteEnumHelper(b, plan, full, simple, underlyingKw, "__WriteEnumUtf8_", isAttribute: false, supportsUtf8Literals);
+                if (plan.HasAttrSpecificEscapes)
+                    EmitOrdinaryFastWriteEnumHelper(b, plan, full, simple, underlyingKw, "__WriteEnumAttrUtf8_", isAttribute: true, supportsUtf8Literals);
+                continue;
+            }
+
+            var nonZero = new List<FastEnumMember>(plan.Members.Length);
+            for (int m = 0; m < plan.Members.Length; m++)
+            {
+                if (plan.Members[m].RawValue != 0)
+                    nonZero.Add(plan.Members[m]);
+            }
+
+            if (nonZero.Count > 0)
+            {
+                b.Append("private static readonly long[] __EnumFlagVals_").Append(simple).Append(" = new long[] { ");
+                for (int m = 0; m < nonZero.Count; m++)
+                {
+                    if (m > 0) b.Append(", ");
+                    b.Append(FormatInt64Literal(nonZero[m].RawValue));
+                }
+                b.AppendLine(" };");
+
+                EmitFlagsUtf8BlobTable(b, simple, "Text", nonZero, isAttribute: false, supportsUtf8Literals);
+                if (plan.HasAttrSpecificEscapes)
+                    EmitFlagsUtf8BlobTable(b, simple, "Attr", nonZero, isAttribute: true, supportsUtf8Literals);
+            }
+
+            EmitFlagsFastWriteEnumHelper(b, plan, full, simple, underlyingKw, "__WriteEnumUtf8_", "Text", nonZero.Count, isAttribute: false, supportsUtf8Literals);
+            if (plan.HasAttrSpecificEscapes)
+                EmitFlagsFastWriteEnumHelper(b, plan, full, simple, underlyingKw, "__WriteEnumAttrUtf8_", "Attr", nonZero.Count, isAttribute: true, supportsUtf8Literals);
+        }
+    }
+
+    private static void EmitOrdinaryFastWriteEnumHelper(
+        StringBuilder b,
+        FastEnumPlan plan,
+        string full,
+        string simple,
+        string underlyingKw,
+        string methodPrefix,
+        bool isAttribute,
+        bool supportsUtf8Literals)
+    {
+        b.Append("private static void ").Append(methodPrefix).Append(simple)
+            .Append("(ref global::CoreXml.Internal.FastUtf8Buffer sb, ").Append(full).AppendLine(" __v) {");
+        if (plan.Members.Length > 0)
+        {
             b.AppendLine("switch (__v) {");
             for (int m = 0; m < plan.Members.Length; m++)
             {
                 var mem = plan.Members[m];
                 if (!mem.IsPrimaryValue)
                     continue;
-                b.Append("case ").Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue))
-                    .Append(": sb.Write(").Append(Utf8BytesExpr(mem.WireName, supportsUtf8Literals)).AppendLine("); return;");
+                string escaped = isAttribute ? mem.AttrEscapedWireName : mem.TextEscapedWireName;
+                b.Append("case ").Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue)).Append(": ");
+                if (escaped.Length > 0)
+                    b.Append("sb.Write(").Append(EnumUtf8BytesExpr(escaped, supportsUtf8Literals)).Append("); ");
+                b.AppendLine("return;");
             }
-            if (plan.UnderlyingSpecialType == SpecialType.System_UInt64)
-            {
-                b.Append("default: if ((ulong)__v > (ulong)long.MaxValue) throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\"); throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((ulong)__v).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"' is not a valid value for ")
-                    .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\");");
-            }
-            else
-                b.Append("default: throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((")
-                    .Append(underlyingKw).Append(")__v).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"' is not a valid value for ")
-                    .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\");");
-            b.AppendLine("}");
             b.AppendLine("}");
         }
+        if (plan.UnderlyingSpecialType == SpecialType.System_UInt64)
+            b.AppendLine("if ((ulong)__v > (ulong)long.MaxValue) throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\");");
+        b.Append("throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((")
+            .Append(underlyingKw).Append(")__v).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"' is not a valid value for ")
+            .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\");");
+        b.AppendLine("}");
+    }
+
+    private static void EmitFlagsUtf8BlobTable(
+        StringBuilder b,
+        string simple,
+        string kindTag,
+        List<FastEnumMember> nonZero,
+        bool isAttribute,
+        bool supportsUtf8Literals)
+    {
+        var concat = new StringBuilder();
+        var offsets = new int[nonZero.Count + 1];
+        int bytePos = 0;
+        for (int m = 0; m < nonZero.Count; m++)
+        {
+            offsets[m] = bytePos;
+            string escaped = isAttribute ? nonZero[m].AttrEscapedWireName : nonZero[m].TextEscapedWireName;
+            concat.Append(escaped);
+            bytePos += Encoding.UTF8.GetByteCount(escaped);
+        }
+        offsets[nonZero.Count] = bytePos;
+
+        if (supportsUtf8Literals)
+        {
+            b.Append("private static global::System.ReadOnlySpan<byte> __EnumFlag").Append(kindTag).Append("Blob_").Append(simple)
+                .Append(" => ").Append(EnumUtf8BytesExpr(concat.ToString(), supportsUtf8Literals: true)).AppendLine(";");
+        }
+        else
+        {
+            byte[] raw = Encoding.UTF8.GetBytes(concat.ToString());
+            b.Append("private static readonly byte[] __EnumFlag").Append(kindTag).Append("Blob_").Append(simple)
+                .Append(" = ");
+            if (raw.Length == 0)
+                b.AppendLine("global::System.Array.Empty<byte>();");
+            else
+                b.Append("new byte[] { ").AppendJoin(", ", raw).AppendLine(" };");
+        }
+
+        b.Append("private static readonly int[] __EnumFlag").Append(kindTag).Append("Off_").Append(simple)
+            .Append(" = new int[] { ");
+        for (int m = 0; m < offsets.Length; m++)
+        {
+            if (m > 0) b.Append(", ");
+            b.Append(offsets[m].ToString(CultureInfo.InvariantCulture));
+        }
+        b.AppendLine(" };");
+    }
+
+    private static void EmitFlagsFastWriteEnumHelper(
+        StringBuilder b,
+        FastEnumPlan plan,
+        string full,
+        string simple,
+        string underlyingKw,
+        string methodPrefix,
+        string kindTag,
+        int nonZeroCount,
+        bool isAttribute,
+        bool supportsUtf8Literals)
+    {
+        b.Append("private static void ").Append(methodPrefix).Append(simple)
+            .Append("(ref global::CoreXml.Internal.FastUtf8Buffer sb, ").Append(full).AppendLine(" __v) {");
+        if (plan.Members.Length > 0)
+        {
+            b.AppendLine("switch (__v) {");
+            for (int m = 0; m < plan.Members.Length; m++)
+            {
+                var mem = plan.Members[m];
+                if (!mem.IsPrimaryValue)
+                    continue;
+                string escaped = isAttribute ? mem.AttrEscapedWireName : mem.TextEscapedWireName;
+                b.Append("case ").Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue)).Append(": ");
+                if (escaped.Length > 0)
+                    b.Append("sb.Write(").Append(EnumUtf8BytesExpr(escaped, supportsUtf8Literals)).Append("); ");
+                b.AppendLine("return;");
+            }
+            b.AppendLine("}");
+        }
+        if (plan.UnderlyingSpecialType == SpecialType.System_UInt64)
+            b.AppendLine("if ((ulong)__v > (ulong)long.MaxValue) throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\");");
+        b.Append("long __bits = ");
+        if (plan.UnderlyingSpecialType == SpecialType.System_Int64)
+            b.AppendLine("(long)__v;");
+        else
+            b.Append("(long)(").Append(underlyingKw).AppendLine(")__v;");
+        b.AppendLine("if (__bits == 0L) return;");
+        if (nonZeroCount == 0)
+        {
+            b.Append("throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((")
+                .Append(underlyingKw).Append(")__v).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"' is not a valid value for ")
+                .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\");");
+            b.AppendLine("}");
+            return;
+        }
+        b.Append("long[] __vals = __EnumFlagVals_").Append(simple).AppendLine(";");
+        b.AppendLine("long __covered = 0L;");
+        b.AppendLine("for (int __i = 0; __i < __vals.Length; __i++) { long __bit = __vals[__i]; if ((__bits & __bit) == __bit) __covered |= __bit; }");
+        b.Append("if (__covered != __bits) throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((")
+            .Append(underlyingKw).Append(")__v).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"' is not a valid value for ")
+            .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\");");
+        b.Append("global::System.ReadOnlySpan<byte> __blob = __EnumFlag").Append(kindTag).Append("Blob_").Append(simple).AppendLine(";");
+        b.Append("int[] __off = __EnumFlag").Append(kindTag).Append("Off_").Append(simple).AppendLine(";");
+        b.AppendLine("bool __any = false;");
+        b.AppendLine("for (int __i = 0; __i < __vals.Length; __i++) {");
+        b.AppendLine("long __bit = __vals[__i];");
+        b.AppendLine("if ((__bits & __bit) == __bit) {");
+        b.AppendLine("if (__any) sb.WriteByte((byte)' ');");
+        b.AppendLine("__any = true;");
+        b.AppendLine("sb.Write(__blob.Slice(__off[__i], __off[__i + 1] - __off[__i]));");
+        b.AppendLine("}");
+        b.AppendLine("}");
+        b.AppendLine("}");
     }
 
     private static void EmitCoreWriteEnumHelpers(StringBuilder b, IReadOnlyList<FastEnumPlan> enums)
@@ -656,43 +1006,192 @@ public sealed partial class XmlSerializerGenerator
             string full = plan.EnumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             string simple = FastMethodName(plan.EnumType);
             string underlyingKw = FormatEnumUnderlyingKeyword(plan.UnderlyingSpecialType);
-            b.Append("private static string __FormatEnum_").Append(simple).Append('(').Append(full).AppendLine(" __v) => __v switch {");
+
+            if (plan.HasOversizedUlongMember)
+            {
+                b.Append("private static string __FormatEnum_").Append(simple).Append('(').Append(full)
+                    .AppendLine(" __v) => throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\");");
+                continue;
+            }
+
+            if (!plan.IsFlags)
+            {
+                if (plan.Members.Length == 0)
+                {
+                    b.Append("private static string __FormatEnum_").Append(simple).Append('(').Append(full).AppendLine(" __v) {");
+                    if (plan.UnderlyingSpecialType == SpecialType.System_UInt64)
+                        b.AppendLine("if ((ulong)__v > (ulong)long.MaxValue) throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\");");
+                    b.Append("throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((")
+                        .Append(underlyingKw).Append(")__v).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"' is not a valid value for ")
+                        .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\");");
+                    b.AppendLine("}");
+                    continue;
+                }
+                b.Append("private static string __FormatEnum_").Append(simple).Append('(').Append(full).AppendLine(" __v) => __v switch {");
+                for (int m = 0; m < plan.Members.Length; m++)
+                {
+                    var mem = plan.Members[m];
+                    if (!mem.IsPrimaryValue)
+                        continue;
+                    b.Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue))
+                        .Append(" => ").Append(Literal(mem.WireName)).AppendLine(",");
+                }
+                if (plan.UnderlyingSpecialType == SpecialType.System_UInt64)
+                    b.AppendLine("_ when (ulong)__v > (ulong)long.MaxValue => throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\"),");
+                b.Append("_ => throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((")
+                    .Append(underlyingKw).Append(")__v).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"' is not a valid value for ")
+                    .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\")");
+                b.AppendLine("};");
+                continue;
+            }
+
+            var nonZero = new List<FastEnumMember>(plan.Members.Length);
             for (int m = 0; m < plan.Members.Length; m++)
             {
-                var mem = plan.Members[m];
-                if (!mem.IsPrimaryValue)
-                    continue;
-                b.Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue))
-                    .Append(" => ").Append(Literal(mem.WireName)).AppendLine(",");
+                if (plan.Members[m].RawValue != 0)
+                    nonZero.Add(plan.Members[m]);
+            }
+
+            if (nonZero.Count > 0)
+            {
+                b.Append("private static readonly string[] __EnumFlagNames_").Append(simple).Append(" = new string[] { ");
+                for (int m = 0; m < nonZero.Count; m++)
+                {
+                    if (m > 0) b.Append(", ");
+                    b.Append(Literal(nonZero[m].WireName));
+                }
+                b.AppendLine(" };");
+            }
+
+            b.Append("private static string __FormatEnum_").Append(simple).Append('(').Append(full).AppendLine(" __v) {");
+            if (plan.Members.Length > 0)
+            {
+                b.AppendLine("switch (__v) {");
+                for (int m = 0; m < plan.Members.Length; m++)
+                {
+                    var mem = plan.Members[m];
+                    if (!mem.IsPrimaryValue)
+                        continue;
+                    b.Append("case ").Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue))
+                        .Append(": return ").Append(Literal(mem.WireName)).AppendLine(";");
+                }
+                b.AppendLine("}");
             }
             if (plan.UnderlyingSpecialType == SpecialType.System_UInt64)
-                b.AppendLine("_ when (ulong)__v > (ulong)long.MaxValue => throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\"),");
-            b.Append("_ => throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((")
+                b.AppendLine("if ((ulong)__v > (ulong)long.MaxValue) throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\");");
+            b.Append("long __bits = ");
+            if (plan.UnderlyingSpecialType == SpecialType.System_Int64)
+                b.AppendLine("(long)__v;");
+            else
+                b.Append("(long)(").Append(underlyingKw).AppendLine(")__v;");
+            b.AppendLine("if (__bits == 0L) return string.Empty;");
+            if (nonZero.Count == 0)
+            {
+                b.Append("throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((")
+                    .Append(underlyingKw).Append(")__v).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"' is not a valid value for ")
+                    .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\");");
+                b.AppendLine("}");
+                continue;
+            }
+            b.Append("long[] __vals = __EnumFlagVals_").Append(simple).AppendLine(";");
+            b.AppendLine("long __covered = 0L;");
+            b.AppendLine("for (int __i = 0; __i < __vals.Length; __i++) { long __bit = __vals[__i]; if ((__bits & __bit) == __bit) __covered |= __bit; }");
+            b.Append("if (__covered != __bits) throw new global::System.InvalidOperationException(\"Instance validation error: '\" + ((")
                 .Append(underlyingKw).Append(")__v).ToString(global::System.Globalization.CultureInfo.InvariantCulture) + \"' is not a valid value for ")
-                .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\")");
-            b.AppendLine("};");
+                .Append(EscapeForDoubleQuotedString(plan.WriteDisplay)).AppendLine(".\");");
+            b.Append("string[] __names = __EnumFlagNames_").Append(simple).AppendLine(";");
+            b.AppendLine("var __sb = new global::System.Text.StringBuilder();");
+            b.AppendLine("bool __any = false;");
+            b.AppendLine("for (int __i = 0; __i < __vals.Length; __i++) {");
+            b.AppendLine("long __bit = __vals[__i];");
+            b.AppendLine("if ((__bits & __bit) == __bit) {");
+            b.AppendLine("if (__any) __sb.Append(' ');");
+            b.AppendLine("__any = true;");
+            b.AppendLine("__sb.Append(__names[__i]);");
+            b.AppendLine("}");
+            b.AppendLine("}");
+            b.AppendLine("return __sb.ToString();");
+            b.AppendLine("}");
         }
     }
 
-    private static void EmitFastReadEnumHelpers(StringBuilder b, IReadOnlyList<FastEnumPlan> enums)
+    private static void EmitFastReadEnumHelpers(StringBuilder b, IReadOnlyList<FastEnumPlan> enums, bool supportsUtf8Literals)
     {
         for (int i = 0; i < enums.Count; i++)
         {
             var plan = enums[i];
             string full = plan.EnumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             string simple = FastMethodName(plan.EnumType);
+            string underlyingKw = FormatEnumUnderlyingKeyword(plan.UnderlyingSpecialType);
+
             b.Append("private static bool __TryParseEnum_").Append(simple)
                 .Append("(string __s, out ").Append(full).AppendLine(" __v) {");
-            b.AppendLine("switch (__s) {");
+            if (plan.HasOversizedUlongMember)
+            {
+                b.AppendLine("__v = default; return false;");
+                b.AppendLine("}");
+                continue;
+            }
+            if (!plan.IsFlags)
+            {
+                if (plan.Members.Length == 0)
+                {
+                    b.AppendLine("__v = default; return false;");
+                    b.AppendLine("}");
+                    continue;
+                }
+                b.AppendLine("switch (__s) {");
+                for (int m = 0; m < plan.Members.Length; m++)
+                {
+                    var mem = plan.Members[m];
+                    b.Append("case ").Append(Literal(mem.WireName)).Append(": __v = ")
+                        .Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue))
+                        .AppendLine("; return true;");
+                }
+                b.AppendLine("default: __v = default; return false;");
+                b.AppendLine("}");
+                b.AppendLine("}");
+                continue;
+            }
+
+            b.AppendLine("global::System.ReadOnlySpan<char> __input = global::System.MemoryExtensions.TrimStart(global::System.MemoryExtensions.AsSpan(__s));");
+            bool hasNonEmptyTokenMember = false;
+            for (int m = 0; m < plan.Members.Length; m++)
+            {
+                if (plan.Members[m].WireName.Length > 0)
+                {
+                    hasNonEmptyTokenMember = true;
+                    break;
+                }
+            }
+            if (!hasNonEmptyTokenMember)
+            {
+                b.AppendLine("if (!__input.IsEmpty) { __v = default; return false; }");
+                b.AppendLine("__v = default; return true;");
+                b.AppendLine("}");
+                continue;
+            }
+            b.AppendLine("long __bits = 0L;");
+            b.AppendLine("while (!__input.IsEmpty) {");
+            b.AppendLine("int __end = global::System.MemoryExtensions.IndexOfAnyExceptInRange(__input, '!', '~');");
+            b.AppendLine("if (__end < 0) __end = __input.Length;");
+            b.AppendLine("else { while (__end < __input.Length && !char.IsWhiteSpace(__input[__end])) __end++; }");
+            b.AppendLine("global::System.ReadOnlySpan<char> __tok = __input.Slice(0, __end);");
+            b.AppendLine(supportsUtf8Literals ? "switch (__tok) {" : "switch (__tok.ToString()) {");
             for (int m = 0; m < plan.Members.Length; m++)
             {
                 var mem = plan.Members[m];
-                b.Append("case ").Append(Literal(mem.WireName)).Append(": __v = ")
-                    .Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue))
-                    .AppendLine("; return true;");
+                if (mem.WireName.Length == 0)
+                    continue;
+                b.Append("case ").Append(Literal(mem.WireName)).Append(": __bits |= ")
+                    .Append(FormatInt64Literal(mem.RawValue)).AppendLine("; break;");
             }
             b.AppendLine("default: __v = default; return false;");
             b.AppendLine("}");
+            b.AppendLine("__input = global::System.MemoryExtensions.TrimStart(__input.Slice(__end));");
+            b.AppendLine("}");
+            b.Append("__v = (").Append(full).Append(")unchecked((").Append(underlyingKw).AppendLine(")__bits);");
+            b.AppendLine("return true;");
             b.AppendLine("}");
         }
     }
@@ -704,18 +1203,18 @@ public sealed partial class XmlSerializerGenerator
             var plan = enums[i];
             string full = plan.EnumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             string simple = FastMethodName(plan.EnumType);
-            b.Append("private static ").Append(full).Append(" __ParseEnum_").Append(simple).AppendLine("(string __s) => __s switch {");
-            for (int m = 0; m < plan.Members.Length; m++)
+            if (plan.HasOversizedUlongMember)
             {
-                var mem = plan.Members[m];
-                b.Append(Literal(mem.WireName)).Append(" => ")
-                    .Append(FormatEnumCaseConstant(plan.EnumType, plan.UnderlyingSpecialType, mem.RawValue))
-                    .AppendLine(",");
+                b.Append("private static ").Append(full).Append(" __ParseEnum_").Append(simple)
+                    .AppendLine("(string __s) => throw new global::System.OverflowException(\"Value was either too large or too small for an Int64.\");");
+                continue;
             }
-            b.Append("_ => throw new global::System.InvalidOperationException(\"Instance validation error: XML value is not a valid value for ")
-                .Append(EscapeForDoubleQuotedString(plan.ShortName))
-                .AppendLine(".\", new global::CoreXml.XmlProcessingException(\"Invalid XML enumeration value.\"))");
-            b.AppendLine("};");
+            string errorTypeDisplay = plan.IsFlags ? "global::" + plan.WriteDisplay : plan.ShortName;
+            b.Append("private static ").Append(full).Append(" __ParseEnum_").Append(simple)
+                .Append("(string __s) => __TryParseEnum_").Append(simple)
+                .Append("(__s, out var __v) ? __v : throw new global::System.InvalidOperationException(\"Instance validation error: XML value is not a valid value for ")
+                .Append(EscapeForDoubleQuotedString(errorTypeDisplay))
+                .AppendLine(".\", new global::CoreXml.XmlProcessingException(\"Invalid XML enumeration value.\"));");
         }
     }
 

@@ -190,7 +190,7 @@ public sealed partial class XmlSerializerGenerator
             var hasBuffers = ComputeModelsWithBuffers(coreAssembly, module, readModels, structModels, canPendingBuffer);
             var nsModels = ComputeNamespaceModels(coreAssembly, module, readModels);
             var readEnums = CollectFastEnums(coreAssembly, module, readModels);
-            EmitFastReadEnumHelpers(b, readEnums);
+            EmitFastReadEnumHelpers(b, readEnums, supportsUtf8Literals);
             var modelIndexMap = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
             for (int mi = 0; mi < models.Count; mi++)
                 modelIndexMap[models[mi]] = mi;
