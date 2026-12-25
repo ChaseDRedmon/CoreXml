@@ -288,7 +288,16 @@ public static partial class XmlSerializer
         {
             if (converter is Nodes.XmlElementNodeConverter)
                 ThrowHelper.ThrowNotSupportedException("A detached element cannot share a union wrapper. Map an element member on a case DTO.");
-            converter.WriteCore(writer, caseValue, options);
+            var prevWriteCtx = s_converterWriteContext;
+            s_converterWriteContext = new ConverterWriteContext(active, depth, refResolver);
+            try
+            {
+                converter.WriteCore(writer, caseValue, options);
+            }
+            finally
+            {
+                s_converterWriteContext = prevWriteCtx;
+            }
             return;
         }
 
@@ -716,7 +725,7 @@ public static partial class XmlSerializer
         var copyOptions = new XmlSerializerOptions { XmlEdition = options.XmlEdition, XmlVersion = options.XmlVersion, MaxDepth = remainingDepth };
         copyOptions.MakeReadOnly();
         using (var writer = CoreUtf8XmlWriter.Create(destination, copyOptions))
-        using (var subtree = reader.ReadSubtree())
+        using (var subtree = new CoreXmlSubtreeReader(reader, remainingDepth))
         {
             if (options.IsXml11)
                 writer.WriteStartDocument();
@@ -821,9 +830,12 @@ public static partial class XmlSerializer
             object? result;
             var prevReadCtx = s_converterReadContext;
             s_converterReadContext = new ConverterReadContext(refResolver, namespaceBudget, currentDepth, active: true);
+            int remainingDepth = options.MaxDepth - currentDepth;
+            if (remainingDepth <= 0)
+                ThrowDepthExceeded(reader, options.MaxDepth);
             try
             {
-                using (var subtree = reader.ReadSubtree())
+                using (var subtree = new CoreXmlSubtreeReader(reader, remainingDepth))
                 {
                     subtree.Read();
                     result = converter.ReadCore(subtree, options);
@@ -973,6 +985,7 @@ public static partial class XmlSerializer
         if (currentDepth >= options.MaxDepth)
             ThrowDepthExceeded(reader, options.MaxDepth);
         object?[] fieldValues = casePlan.Fields.Length == 0 ? [] : new object?[casePlan.Fields.Length];
+        var seenFields = new MemberPresence(casePlan.Fields.Length);
         StringComparison nameComp = options.PropertyNameCaseInsensitive ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
         if (reader.HasAttributes)
@@ -1012,7 +1025,12 @@ public static partial class XmlSerializer
                 }
 
                 if (matchedIdx >= 0)
+                {
+                    if (seenFields[matchedIdx])
+                        ThrowError(reader, $"Duplicate field '{casePlan.Fields[matchedIdx].XmlName}' in F# union case '{casePlan.ClrName}'.");
+                    seenFields.Mark(matchedIdx);
                     fieldValues[matchedIdx] = Scalar.Parse(reader.Value, casePlan.Fields[matchedIdx].FieldType);
+                }
                 else if (options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
                     ThrowError(reader, $"Unmapped attribute '{{{reader.NamespaceURI}}}{reader.LocalName}' on F# union case '{casePlan.ClrName}'.");
             }
@@ -1058,6 +1076,9 @@ public static partial class XmlSerializer
 
             if (matchedIdx >= 0)
             {
+                if (seenFields[matchedIdx])
+                    ThrowError(reader, $"Duplicate field '{casePlan.Fields[matchedIdx].XmlName}' in F# union case '{casePlan.ClrName}'.");
+                seenFields.Mark(matchedIdx);
                 fieldValues[matchedIdx] = ReadElement(reader, ref namespaceBudget, casePlan.Fields[matchedIdx].FieldType, options, rootInfo: null, isOperationRoot: true, defaultElementNamespace: defaultElementNamespace, refResolver: refResolver, allowAsyncEnumerable: allowAsyncEnumerable, currentDepth: currentDepth + 1);
             }
             else if (options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)

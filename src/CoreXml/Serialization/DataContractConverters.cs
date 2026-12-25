@@ -365,6 +365,8 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
                 {
                     if (string.Equals(reader.LocalName, "DateTime", StringComparison.Ordinal))
                     {
+                        if (utcDateTime.HasValue)
+                            throw new XmlProcessingException("Duplicate 'DateTime' element in DataContract DateTimeOffset.");
                         string text = reader.ReadElementContentAsString();
                         DateTime parsed = ScalarCalendar.ParseDateTime(text);
                         utcDateTime = parsed.Kind == DateTimeKind.Local
@@ -374,6 +376,8 @@ public sealed class DataContractDateTimeOffsetConverter : XmlConverter<DateTimeO
                     }
                     if (string.Equals(reader.LocalName, "OffsetMinutes", StringComparison.Ordinal))
                     {
+                        if (offsetMinutes.HasValue)
+                            throw new XmlProcessingException("Duplicate 'OffsetMinutes' element in DataContract DateTimeOffset.");
                         string text = reader.ReadElementContentAsString();
                         offsetMinutes = Scalar.ParseInt32(text);
                         continue;
@@ -654,6 +658,7 @@ public sealed class DataContractDictionaryConverter<TDict, TKey, TValue> : XmlCo
             }
 
             bool requiresComparison = XmlSerializer.IsOrderedDictionaryType(dict.GetType());
+            HashSet<TKey>? fallbackSeenKeys = null;
             reader.ReadStartElement();
             while (reader.NodeType != CoreXmlNodeType.EndElement)
             {
@@ -694,6 +699,8 @@ public sealed class DataContractDictionaryConverter<TDict, TKey, TValue> : XmlCo
                         {
                             if (string.Equals(reader.LocalName, _keyName, StringComparison.Ordinal))
                             {
+                                if (hasKey)
+                                    throw new XmlProcessingException($"Duplicate dictionary key element '{_keyName}' in '{_entryName}'.");
                                 object? kObj = XmlSerializer.ReadNestedElement(reader, typeof(TKey), options);
                                 if (kObj is null)
                                     throw new XmlProcessingException($"Dictionary key '{_keyName}' cannot be null.");
@@ -703,6 +710,8 @@ public sealed class DataContractDictionaryConverter<TDict, TKey, TValue> : XmlCo
                             }
                             if (string.Equals(reader.LocalName, _valueName, StringComparison.Ordinal))
                             {
+                                if (hasValue)
+                                    throw new XmlProcessingException($"Duplicate dictionary value element '{_valueName}' in '{_entryName}'.");
                                 object? vObj = XmlSerializer.ReadNestedElement(reader, typeof(TValue), options);
                                 value = vObj is null ? default : (TValue)vObj;
                                 hasValue = true;
@@ -715,6 +724,20 @@ public sealed class DataContractDictionaryConverter<TDict, TKey, TValue> : XmlCo
                     if (!hasKey || !hasValue)
                         throw new XmlProcessingException($"Dictionary entry '{_entryName}' requires both '{_keyName}' and '{_valueName}'.");
                     XmlSerializer.ValidateConverterHashedOrOrderedKey(reader, key!, requiresComparison, options);
+                    bool duplicateKey;
+                    if (dict is IDictionary<TKey, TValue> genericDict)
+                        duplicateKey = genericDict.ContainsKey(key!);
+                    else if (dict is IReadOnlyDictionary<TKey, TValue> readOnlyDict)
+                        duplicateKey = readOnlyDict.ContainsKey(key!);
+                    else if (dict is System.Collections.IDictionary nonGenericDict)
+                        duplicateKey = nonGenericDict.Contains(key!);
+                    else
+                    {
+                        fallbackSeenKeys ??= new HashSet<TKey>();
+                        duplicateKey = !fallbackSeenKeys.Add(key!);
+                    }
+                    if (duplicateKey)
+                        throw new XmlProcessingException("Duplicate dictionary key.");
                     _add(dict, key!, value!);
                 }
                 else if (reader.NodeType == CoreXmlNodeType.Element)
@@ -848,6 +871,12 @@ internal sealed class DataContractDictionaryConverterFactory : XmlConverterFacto
             valueName,
             ns,
             static () => new TConcrete(),
-            static (dict, key, val) => ((IDictionary<TKey, TValue>)dict)[key] = val);
+            static (dict, key, val) =>
+            {
+                var map = (IDictionary<TKey, TValue>)dict;
+                if (map.ContainsKey(key))
+                    throw new XmlProcessingException("Duplicate dictionary key.");
+                map.Add(key, val);
+            });
     }
 }

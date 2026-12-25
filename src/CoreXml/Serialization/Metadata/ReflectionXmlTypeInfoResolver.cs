@@ -290,8 +290,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             bool hasWritableSet = HasWritableSetter(p);
             if (!bound && isInitOnly && !(preserveInitOnlyPropertyDefaults && hasWritableSet))
                 throw new NotSupportedException($"Init-only property '{p.Name}' needs constructor binding (not yet supported).");
-            // ponytail: generic declaring contracts keep type-only nullability until that annotation profile is admitted.
-            var nullable = p.DeclaringType!.IsGenericType ? null : nullableContext.Create(p);
+            var nullable = nullableContext.Create(p);
             var parameter = constructorParameters.FirstOrDefault(a => GetParameterElementType(a) == p.PropertyType &&
                 string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase));
             var getInvoker = MethodInvoker.Create(p.GetMethod!);
@@ -407,7 +406,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 name = explicitName;
                 ns = mappings[0].NamedArguments.Count == 0 ? "" : (string)mappings[0].NamedArguments[0].TypedValue.Value!;
             }
-            var nullable = field.DeclaringType!.IsGenericType ? null : nullableContext.Create(field);
+            var nullable = nullableContext.Create(field);
             Func<object, object?> fieldGet;
             Action<object, object?>? fieldSet = null;
             if (RuntimeFeature.IsDynamicCodeSupported)

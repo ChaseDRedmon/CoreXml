@@ -160,6 +160,8 @@ public sealed partial class XmlSerializerGenerator
         bool canGuardRefHandler = CanEmitReferenceHandlerOptionGuard(coreAssembly);
         bool canGuardXopResolver = CanEmitXopResolverOptionGuard(coreAssembly);
         bool canGuardXmlVersion = CanEmitXmlVersionOptionGuard(coreAssembly);
+        readModels = FilterAnnotatedGenericFastModels(coreAssembly, module, readModels);
+        writeModels = FilterAnnotatedGenericFastModels(coreAssembly, module, writeModels);
         bool readXsiSensitive = HasFastXsiTypeSensitiveModel(coreAssembly, module, readModels);
         bool writeXsiSensitive = HasFastXsiTypeSensitiveModel(coreAssembly, module, writeModels);
         string readInteropCheck =
@@ -666,7 +668,7 @@ public sealed partial class XmlSerializerGenerator
             var declaringType = p.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var parameter = ctorInputParams.FirstOrDefault(a => string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase) &&
                 SymbolEqualityComparer.Default.Equals(a.Type, p.Type));
-            bool inputNullable = parameter is null ? MemberNullable(p, p.Type, output: false) : MemberNullable(parameter, parameter.Type, output: false);
+            bool inputNullable = parameter is null ? MemberNullable(p, p.Type, output: false, model) : MemberNullable(parameter, parameter.Type, output: false, model);
             string receiverExpr = structural ? StructReceiver(model, "o") : "((" + declaringType + ")o)";
             string access = receiverExpr + "." + prop;
             bool unsafeGet = NeedsUnsafeGetter(p);
@@ -695,7 +697,7 @@ public sealed partial class XmlSerializerGenerator
             b.Append(setExpr);
             b.Append(", global::CoreXml.Serialization.Metadata.XmlMemberKind.").Append(kind).Append(", ").Append(Literal(nsValue)).Append(", ").Append(propRequired ? "true" : "false").Append(", ")
                 .Append((Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))
-                .Append(", null, ").Append(MemberNullable(p, p.Type, output: true) ? "true" : "false").Append(", ").Append(inputNullable ? "true" : "false");
+                .Append(", null, ").Append(MemberNullable(p, p.Type, output: true, model) ? "true" : "false").Append(", ").Append(inputNullable ? "true" : "false");
             int? effCond = GetEffectivePropertyIgnoreCondition(coreAssembly, model, p, string.Equals(kind, "Text", StringComparison.Ordinal), propRequired, typeIgnoreCondition);
             if (effCond is { } condition) b.Append(", ").Append(ConditionLiteral(condition));
             else if (GetCreationHandling(coreAssembly, p) is not null) b.Append(", null");
@@ -745,8 +747,8 @@ public sealed partial class XmlSerializerGenerator
                 .Append(", typeof(").Append(field.Type.ToDisplayString(format)).Append("), static o => ").Append(fieldAccess)
                 .Append(", ").Append(fieldSetExpr)
                 .Append(", global::CoreXml.Serialization.Metadata.XmlMemberKind.Element, ").Append(Literal(fieldXmlNs))
-                .Append(", false, 0, null, ").Append(MemberNullable(field, field.Type, output: true) ? "true" : "false")
-                .Append(", ").Append(MemberNullable(field, field.Type, output: false) ? "true" : "false");
+                .Append(", false, 0, null, ").Append(MemberNullable(field, field.Type, output: true, model) ? "true" : "false")
+                .Append(", ").Append(MemberNullable(field, field.Type, output: false, model) ? "true" : "false");
             if (fieldIgnoreCond is { } fCond) b.Append(", ").Append(ConditionLiteral(fCond));
             b.Append(')');
             if (fieldChoicePlan is not null && CanEmitChoiceMetadata(coreAssembly))
@@ -820,11 +822,9 @@ public sealed partial class XmlSerializerGenerator
         if (constructor is not null) b.Append("; }");
     }
 
-    private static bool MemberNullable(ISymbol member, ITypeSymbol type, bool output)
+    private static bool MemberNullable(ISymbol member, ITypeSymbol type, bool output, INamedTypeSymbol? ownerType = null)
     {
         if (!type.IsReferenceType && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T) return false;
-        // ponytail: generic declaring contracts keep type-only nullability until that annotation profile is admitted.
-        if (member.ContainingType?.IsGenericType == true) return true;
         IEnumerable<AttributeData> attributes = member.GetAttributes();
         if (member is IPropertySymbol property)
         {
@@ -841,7 +841,186 @@ public sealed partial class XmlSerializerGenerator
             if (BindingCache.HasMetadataName(a.AttributeClass, "System.Diagnostics.CodeAnalysis", maybeNullName)) sawMaybeNull = true;
         }
         if (sawMaybeNull) return true;
-        return type.NullableAnnotation != NullableAnnotation.NotAnnotated;
+
+        // Closed generic models share one XmlTypeInfo<Box<T>> across Box<string> and Box<string?> call sites.
+        // Inspect the member's uninstantiated type on ownerType.OriginalDefinition so call-site type-argument
+        // nullability never leaks into the shared type metadata, matching CLR/Reflection deterministically.
+        if (ownerType is { IsGenericType: true })
+        {
+            ITypeSymbol? uninstantiated = TryGetUninstantiatedMemberType(ownerType, member);
+            if (uninstantiated is not null)
+            {
+                if (uninstantiated is ITypeParameterSymbol uninstTp)
+                {
+                    if (uninstantiated.NullableAnnotation == NullableAnnotation.Annotated)
+                        return true;
+                    return !IsNonNullableTypeParameter(uninstTp);
+                }
+                return uninstantiated.NullableAnnotation != NullableAnnotation.NotAnnotated;
+            }
+        }
+
+        if (type.NullableAnnotation == NullableAnnotation.NotAnnotated) return false;
+        if (type.NullableAnnotation == NullableAnnotation.Annotated) return true;
+        ITypeSymbol? originalType = member.OriginalDefinition switch
+        {
+            IPropertySymbol origProp => origProp.Type,
+            IFieldSymbol origField => origField.Type,
+            IParameterSymbol origParam => origParam.Type,
+            _ => null
+        };
+        if (originalType is ITypeParameterSymbol tp)
+        {
+            if (originalType.NullableAnnotation == NullableAnnotation.Annotated)
+                return true;
+            if (IsNonNullableTypeParameter(tp))
+                return false;
+        }
+        return true;
+    }
+
+    private static ITypeSymbol? TryGetUninstantiatedMemberType(INamedTypeSymbol ownerType, ISymbol member)
+    {
+        if (member is IParameterSymbol)
+            return ((IParameterSymbol)member.OriginalDefinition).Type;
+
+        INamedTypeSymbol? memberDeclOrig = member.ContainingType?.OriginalDefinition;
+        if (memberDeclOrig is null)
+            return null;
+
+        for (INamedTypeSymbol? cur = ownerType.OriginalDefinition; cur is not null; cur = cur.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(cur.OriginalDefinition, memberDeclOrig))
+            {
+                foreach (ISymbol candidate in cur.GetMembers(member.Name))
+                {
+                    if (SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, member.OriginalDefinition))
+                    {
+                        return candidate switch
+                        {
+                            IPropertySymbol prop => prop.Type,
+                            IFieldSymbol field => field.Type,
+                            _ => null
+                        };
+                    }
+                }
+                break;
+            }
+        }
+        return null;
+    }
+
+    private static bool IsNonNullableTypeParameter(ITypeParameterSymbol tp) =>
+        IsNonNullableTypeParameterCore(tp, visited: null);
+
+    private static List<INamedTypeSymbol> FilterAnnotatedGenericFastModels(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> models)
+    {
+        if (models.Count == 0)
+            return models;
+        var allowed = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
+        bool changed = false;
+        foreach (var model in models)
+        {
+            foreach (var p in Properties(model))
+            {
+                if (GetKind(coreAssembly, p) is null)
+                    continue;
+                if (HasAnnotatedGenericModelType(module, p.Type))
+                {
+                    allowed.Remove(model);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (!changed)
+            return models;
+
+        while (changed)
+        {
+            changed = false;
+            foreach (var model in allowed.ToArray())
+            {
+                foreach (var p in Properties(model))
+                {
+                    if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
+                        continue;
+                    var t = UnwrapNullable(coreAssembly, p.Type);
+                    ITypeSymbol? nested = t is IArrayTypeSymbol arr && !IsByteArray(arr)
+                        ? UnwrapNullable(coreAssembly, arr.ElementType)
+                        : t is INamedTypeSymbol col && IsSupportedCollectionType(module, col)
+                            ? UnwrapNullable(coreAssembly, col.TypeArguments[0])
+                            : t;
+                    if (nested is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class &&
+                        !IsReadSupportedScalarOrEnum(coreAssembly, nm) && !allowed.Contains(nm))
+                    {
+                        allowed.Remove(model);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return models.Where(m => allowed.Contains(m)).ToList();
+    }
+
+    private static bool HasAnnotatedGenericModelType(IModuleSymbol module, ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol arr)
+            return HasAnnotatedGenericModelType(module, arr.ElementType);
+        if (type is INamedTypeSymbol named && named.IsGenericType)
+        {
+            bool isCollection = IsSupportedCollectionType(module, named);
+            var typeArgs = named.TypeArguments;
+            var anns = named.TypeArgumentNullableAnnotations;
+            for (int i = 0; i < typeArgs.Length; i++)
+            {
+                ITypeSymbol arg = typeArgs[i];
+                NullableAnnotation ann = i < anns.Length ? anns[i] : arg.NullableAnnotation;
+                if (!isCollection && arg.IsReferenceType && ann == NullableAnnotation.Annotated)
+                    return true;
+                if (HasAnnotatedGenericModelType(module, arg))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsNonNullableTypeParameterCore(ITypeParameterSymbol tp, HashSet<ITypeParameterSymbol>? visited)
+    {
+        if (tp.HasNotNullConstraint || tp.HasValueTypeConstraint)
+            return true;
+        if (tp.HasReferenceTypeConstraint && tp.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.NotAnnotated)
+            return true;
+
+        var constraints = tp.ConstraintTypes;
+        if (constraints.Length == 0)
+            return false;
+
+        visited ??= new HashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default);
+        if (!visited.Add(tp))
+            return false;
+
+        var annotations = tp.ConstraintNullableAnnotations;
+        for (int i = 0; i < constraints.Length; i++)
+        {
+            ITypeSymbol constraint = constraints[i];
+            NullableAnnotation ann = i < annotations.Length ? annotations[i] : constraint.NullableAnnotation;
+            if (constraint is ITypeParameterSymbol constraintTp)
+            {
+                if (ann != NullableAnnotation.Annotated && IsNonNullableTypeParameterCore(constraintTp, visited))
+                    return true;
+            }
+            else if (constraint.IsValueType || ann == NullableAnnotation.NotAnnotated)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? ConstructorDefault(IParameterSymbol parameter)

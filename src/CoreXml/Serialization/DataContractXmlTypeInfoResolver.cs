@@ -279,6 +279,7 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
         hierarchy.Reverse();
 
         var result = new List<XmlPropertyInfo>();
+        var nullableContext = new NullabilityInfoContext();
         int globalOrder = 0;
 
         foreach (Type declaring in hierarchy)
@@ -322,7 +323,7 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
                     : Internal.XmlNameCharacters.EncodeLocalName(prop.Name);
                 int dcOrder = dm?.Order ?? -1;
                 bool emitDefault = dm?.EmitDefaultValue ?? true;
-                bool isRequired = dm?.IsRequired ?? false;
+                bool isRequired = (dm?.IsRequired ?? false) || prop.IsDefined(typeof(RequiredMemberAttribute), inherit: false);
 
                 var getInvoker = MethodInvoker.Create(prop.GetMethod);
                 Func<object, object?> getter = obj =>
@@ -341,8 +342,11 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
                     };
                 }
 
+                PropertyInfo nullabilityProp = declaring != type && declaring.IsGenericType
+                    ? FindReflectedProperty(type, prop)
+                    : prop;
                 XmlPropertyInfo xmlProp = CreateDataContractProperty(
-                    wireName, prop.PropertyType, getter, setter, declaringNs, isRequired, emitDefault, prop);
+                    wireName, prop.PropertyType, getter, setter, declaringNs, isRequired, emitDefault, nullableContext, prop, nullabilityProp);
                 levelMembers.Add((dcOrder, wireName, xmlProp));
             }
 
@@ -373,7 +377,7 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
                     : Internal.XmlNameCharacters.EncodeLocalName(field.Name);
                 int dcOrder = dm?.Order ?? -1;
                 bool emitDefault = dm?.EmitDefaultValue ?? true;
-                bool isRequired = dm?.IsRequired ?? false;
+                bool isRequired = (dm?.IsRequired ?? false) || field.IsDefined(typeof(RequiredMemberAttribute), inherit: false);
 
                 Func<object, object?> getter;
                 Action<object, object?> setter;
@@ -401,8 +405,11 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
                     setter = (obj, val) => field.SetValue(obj, val);
                 }
 
+                FieldInfo nullabilityField = declaring != type && declaring.IsGenericType
+                    ? FindReflectedField(type, field)
+                    : field;
                 XmlPropertyInfo xmlProp = CreateDataContractProperty(
-                    wireName, field.FieldType, getter, setter, declaringNs, isRequired, emitDefault, clrProperty: null, clrField: field);
+                    wireName, field.FieldType, getter, setter, declaringNs, isRequired, emitDefault, nullableContext, clrProperty: null, nullabilityProperty: null, clrField: field, nullabilityField: nullabilityField);
                 levelMembers.Add((dcOrder, wireName, xmlProp));
             }
 
@@ -421,6 +428,28 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
         return result;
     }
 
+    [RequiresUnreferencedCode("Reflection-based DataContract discovery inspects inherited generic member nullability.")]
+    private static PropertyInfo FindReflectedProperty(Type derivedType, PropertyInfo declaredProperty)
+    {
+        foreach (PropertyInfo candidate in derivedType.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        {
+            if (candidate.MetadataToken == declaredProperty.MetadataToken && candidate.Module == declaredProperty.Module)
+                return candidate;
+        }
+        return declaredProperty;
+    }
+
+    [RequiresUnreferencedCode("Reflection-based DataContract discovery inspects inherited generic member nullability.")]
+    private static FieldInfo FindReflectedField(Type derivedType, FieldInfo declaredField)
+    {
+        foreach (FieldInfo candidate in derivedType.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        {
+            if (candidate.MetadataToken == declaredField.MetadataToken && candidate.Module == declaredField.Module)
+                return candidate;
+        }
+        return declaredField;
+    }
+
     [RequiresUnreferencedCode("Reflection-based DataContract discovery inspects member types.")]
     private static XmlPropertyInfo CreateDataContractProperty(
         string wireName,
@@ -430,8 +459,11 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
         string namespaceUri,
         bool isRequired,
         bool emitDefaultValue,
+        NullabilityInfoContext nullableContext,
         PropertyInfo? clrProperty,
-        FieldInfo? clrField = null)
+        PropertyInfo? nullabilityProperty = null,
+        FieldInfo? clrField = null,
+        FieldInfo? nullabilityField = null)
     {
         bool isNonScalarStruct = memberType.IsValueType &&
                                  Nullable.GetUnderlyingType(memberType) is null &&
@@ -451,6 +483,13 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
         }
 
         bool canBeNull = !memberType.IsValueType || Nullable.GetUnderlyingType(memberType) is not null;
+        NullabilityInfo? nullable = (nullabilityProperty ?? clrProperty) is { } targetProp
+            ? nullableContext.Create(targetProp)
+            : (nullabilityField ?? clrField) is { } targetField
+                ? nullableContext.Create(targetField)
+                : null;
+        bool isGetNullable = canBeNull && nullable?.ReadState != NullabilityState.NotNull;
+        bool isSetNullable = canBeNull && nullable?.WriteState != NullabilityState.NotNull;
         var xmlProp = new XmlPropertyInfo(
             wireName,
             memberType,
@@ -461,8 +500,8 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
             isRequired,
             order: 0,
             shouldSerialize,
-            isGetNullable: canBeNull,
-            isSetNullable: canBeNull,
+            isGetNullable: isGetNullable,
+            isSetNullable: isSetNullable,
             ignoreCondition: ignoreCondition);
         xmlProp.ClrProperty = clrProperty;
         xmlProp.ClrField = clrField;
