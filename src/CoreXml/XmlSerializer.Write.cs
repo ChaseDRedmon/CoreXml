@@ -802,6 +802,12 @@ public static partial class XmlSerializer
                 WriteBase64Memory(writer, mem);
             return;
         }
+        if (value is ArraySegment<byte> seg)
+        {
+            if (seg.Count > 0)
+                writer.WriteBase64(seg.Array!, seg.Offset, seg.Count);
+            return;
+        }
         if (writer is Internal.Writer.CoreUtf8XmlWriter feWriter)
         {
             StackBuffer64<byte> bufStorage = default;
