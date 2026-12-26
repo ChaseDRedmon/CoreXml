@@ -100,7 +100,6 @@ public sealed class ZeroPrefixInitGenerationTests
             "public class Model{public int Value{get;init;}public int Extra{get;private set;}}",
             "internal class Model{public int Value{get;init;}}",
             "public abstract class Model{public int Value{get;init;}}",
-            "public struct Model{public int Value{get;init;}}",
             "public class Model{[XmlConstructor]public Model(){}public int Value{get;init;}}",
             "public class Model{public required int Value=23;public int Extra{get;init;}}",
             "public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Value{get;init;}}",
@@ -120,7 +119,8 @@ public sealed class ZeroPrefixInitGenerationTests
             "public class B<T>{}public class Model:B<int>{public int Value{get;init;}}",
             "public class Model<T>{public int Value{get;init;}}",
             "public class Outer{public class Model{public int Value{get;init;}}}",
-            "public class Child{public int Value{get;init;}}public class Model{public Child? Child{get;set;}}"
+            "public class Child{public int Value{get;init;}}public class Model{public Child? Child{get;set;}}",
+            "public struct Model{public int Value{get;init;}}"
         ];
         foreach (string body in newlySupported)
         {
@@ -806,7 +806,12 @@ public sealed class ZeroPrefixInitGenerationTests
     {
         foreach (string mode in new[] { "Default", "Metadata" })
         {
-            Reject("public struct Model{public int Value{get;set;}}", mode);
+            // First-class property-bearing structs no longer require StructuralStruct=true.
+            {
+                var (structOut, structRun) = Generate(Input(["public struct Model{public int Value{get;set;}}", Registration(mode)]));
+                Assert.Empty(structRun.Diagnostics);
+                Emit(structOut);
+            }
             foreach (string body in new[] {
                 "public readonly struct Model{public int Value{get;}}",
                 "public struct Model{public Model(){}public int Value{get;set;}}",
@@ -828,24 +833,44 @@ public sealed class ZeroPrefixInitGenerationTests
                     Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => string.Equals(t.ToString(), registration, StringComparison.Ordinal))));
                 }
             }
-            // A parent-only context preserves the legacy opaque leaf, without creating structural Child metadata.
-            const string nested = "public struct Child{public int Value{get;set;}}public class Model{public Child Child{get;set;}}";
-            string nestedImage = Emit(Input([nested]));
+            // A parent-only context preserves the legacy opaque leaf for field-only structs, without creating Child metadata.
+            const string opaqueNested = "public struct OpaqueChild{public int Value;}public class Model{public OpaqueChild Child{get;set;}}";
+            string opaqueImage = Emit(Input([opaqueNested]));
             foreach (bool imported in new[] { false, true })
             {
-                var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(MetadataReference.CreateFromFile(nestedImage))) : Input([nested, Registration(mode)]));
+                var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(MetadataReference.CreateFromFile(opaqueImage))) : Input([opaqueNested, Registration(mode)]));
                 Assert.Empty(run.Diagnostics);
                 string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
-                Assert.DoesNotContain("XmlTypeInfo<global::Child>", source);
+                Assert.DoesNotContain("XmlTypeInfo<global::OpaqueChild>", source);
                 Assert.DoesNotContain("Unsafe.Unbox", source);
                 string image = Emit(output); var load = new AssemblyLoadContext("opaque-child-" + Guid.NewGuid(), true);
                 try
                 {
-                    var component = imported ? Load(load, nestedImage) : null; var assembly = Load(load, image);
-                    var model = (component ?? assembly).GetType("Model", true)!; var child = (component ?? assembly).GetType("Child", true)!;
+                    var component = imported ? Load(load, opaqueImage) : null; var assembly = Load(load, image);
+                    var model = (component ?? assembly).GetType("Model", true)!; var child = (component ?? assembly).GetType("OpaqueChild", true)!;
                     var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!;
                     var property = Assert.Single(context.GetTypeInfo(model)!.Properties);
                     Assert.Equal(child, property.PropertyType); Assert.Null(context.GetTypeInfo(child));
+                }
+                finally { load.Unload(); }
+            }
+            // Property-bearing nested structs now receive first-class XmlTypeInfo metadata and fast-path support.
+            const string firstClassNested = "public struct Child{public int Value{get;set;}}public class Model{public Child Child{get;set;}}";
+            string firstClassImage = Emit(Input([firstClassNested]));
+            foreach (bool imported in new[] { false, true })
+            {
+                var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(MetadataReference.CreateFromFile(firstClassImage))) : Input([firstClassNested, Registration(mode)]));
+                Assert.Empty(run.Diagnostics);
+                string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+                Assert.Contains("XmlTypeInfo<global::Child>", source);
+                string image = Emit(output); var load = new AssemblyLoadContext("struct-child-" + Guid.NewGuid(), true);
+                try
+                {
+                    var component = imported ? Load(load, firstClassImage) : null; var assembly = Load(load, image);
+                    var model = (component ?? assembly).GetType("Model", true)!; var child = (component ?? assembly).GetType("Child", true)!;
+                    var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!;
+                    var property = Assert.Single(context.GetTypeInfo(model)!.Properties);
+                    Assert.Equal(child, property.PropertyType); Assert.NotNull(context.GetTypeInfo(child));
                 }
                 finally { load.Unload(); }
             }

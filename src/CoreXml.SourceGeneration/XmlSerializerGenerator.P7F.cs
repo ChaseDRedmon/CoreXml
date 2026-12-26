@@ -697,34 +697,45 @@ public sealed partial class XmlSerializerGenerator
 
     private static void AppendWithExtensionData(StringBuilder b, int modelIndex, ISymbol extMember)
     {
-        var format = SymbolDisplayFormat.FullyQualifiedFormat;
-        var castFormat = format.WithMiscellaneousOptions(format.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
         if (extMember is IPropertySymbol prop)
         {
-            string declaring = prop.ContainingType.ToDisplayString(format);
-            string receiver = "((" + declaring + ")o)";
+            string declaring = FormatTypeNoTupleNames(prop.ContainingType);
+            bool isValueType = prop.ContainingType.IsValueType;
+            string receiver = isValueType && prop.GetMethod is { IsReadOnly: false }
+                ? StructReceiver(prop.ContainingType, "o")
+                : "((" + declaring + ")o)";
+            string unsafeTarget = isValueType ? "ref " + StructReceiver(prop.ContainingType, "o") : "((" + declaring + ")o)";
+            string propTypeFull = FormatTypeNoTupleNames(prop.Type, includeNullable: false);
+            string propCastType = FormatTypeForNonNullableGenericOwner(prop.OriginalDefinition.Type, prop.Type, prop.ContainingType);
             string getExpr = NeedsUnsafeExtensionDataGetter(prop)
-                ? FormatUnsafeAccessorCallTarget(modelIndex, "Get", 999990, prop.ContainingType) + "(" + receiver + ")"
+                ? FormatUnsafeAccessorCallTarget(modelIndex, "Get", 999990, prop.ContainingType) + "(" + unsafeTarget + ")"
                 : receiver + "." + Escape(prop.Name);
             string setExpr = prop.SetMethod is null || IsErrorObsolete(prop.SetMethod)
                 ? "null"
                 : NeedsUnsafeExtensionDataSetter(prop)
-                    ? "static (o,v) => " + FormatUnsafeAccessorCallTarget(modelIndex, "Set", 999990, prop.ContainingType) + "(" + receiver + ", (" + prop.Type.ToDisplayString(castFormat) + ")v!)"
-                    : "static (o,v) => " + receiver + "." + Escape(prop.Name) + " = (" + prop.Type.ToDisplayString(castFormat) + ")v!";
-            b.Append(".WithExtensionData(typeof(").Append(prop.Type.ToDisplayString(format))
+                    ? "static (o,v) => " + FormatUnsafeAccessorCallTarget(modelIndex, "Set", 999990, prop.ContainingType) + "(" + unsafeTarget + ", (" + propCastType + ")v!)"
+                    : "static (o,v) => " + (isValueType ? StructReceiver(prop.ContainingType, "o") : "((" + declaring + ")o)") + "." + Escape(prop.Name) + " = (" + propCastType + ")v!";
+            b.Append(".WithExtensionData(typeof(").Append(propTypeFull)
                 .Append("), static o => ").Append(getExpr).Append(", ").Append(setExpr).Append(')');
         }
         else if (extMember is IFieldSymbol field)
         {
-            string declaring = field.ContainingType.ToDisplayString(format);
+            string declaring = FormatTypeNoTupleNames(field.ContainingType);
+            bool isValueType = field.ContainingType.IsValueType;
             string receiver = "((" + declaring + ")o)";
+            string unsafeTarget = isValueType ? "ref " + StructReceiver(field.ContainingType, "o") : receiver;
+            string fieldTypeFull = FormatTypeNoTupleNames(field.Type, includeNullable: false);
+            string fieldCastType = FormatTypeForNonNullableGenericOwner(field.OriginalDefinition.Type, field.Type, field.ContainingType);
             string fieldAccess = NeedsUnsafeExtensionDataField(field)
-                ? FormatUnsafeAccessorCallTarget(modelIndex, "Field", 999990, field.ContainingType) + "(" + receiver + ")"
+                ? FormatUnsafeAccessorCallTarget(modelIndex, "Field", 999990, field.ContainingType) + "(" + unsafeTarget + ")"
                 : receiver + "." + Escape(field.Name);
+            string fieldSetAccess = NeedsUnsafeExtensionDataField(field)
+                ? fieldAccess
+                : (isValueType ? StructReceiver(field.ContainingType, "o") + "." + Escape(field.Name) : fieldAccess);
             string setExpr = field.IsReadOnly
                 ? "null"
-                : "static (o,v) => " + fieldAccess + " = (" + field.Type.ToDisplayString(castFormat) + ")v!";
-            b.Append(".WithExtensionData(typeof(").Append(field.Type.ToDisplayString(format))
+                : "static (o,v) => " + fieldSetAccess + " = (" + fieldCastType + ")v!";
+            b.Append(".WithExtensionData(typeof(").Append(fieldTypeFull)
                 .Append("), static o => ").Append(fieldAccess).Append(", ").Append(setExpr).Append(')');
         }
     }

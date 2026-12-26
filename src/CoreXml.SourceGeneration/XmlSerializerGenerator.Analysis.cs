@@ -18,6 +18,7 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> closedGenericAllowed,
         INamedTypeSymbol? contextType = null)
     {
+        model = NormalizeTupleNamedType(model);
         if (collections.ContainsKey(model)) return;
         models.Add(model);
         collections[model] = new(StringComparer.Ordinal);
@@ -31,6 +32,19 @@ public sealed partial class XmlSerializerGenerator
         {
             if (model.IsGenericType && !IsOpenGeneric(model))
                 closedGenericAllowed.Add(model);
+            return;
+        }
+        if (IsGenericValueTupleType(module, model))
+        {
+            if (!IsValidGenericValueTupleType(module, model) || IsOpenGeneric(model) ||
+                !IsAccessibleTypeTree(model, contextType) || IsNonRegularGeneric(coreAssembly, module, model))
+                return;
+            closedGenericAllowed.Add(model);
+            foreach (var vtField in GetValueTupleFields(model))
+            {
+                foreach (var nested in ObjectTypes(coreAssembly, module, vtField.Type, collections[model], contextInferClosed))
+                    AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
+            }
             return;
         }
         bool isEnumerableModel = model.SpecialType == SpecialType.System_Collections_IEnumerable ||
@@ -221,6 +235,64 @@ public sealed partial class XmlSerializerGenerator
             !IsNonRegularGeneric(coreAssembly, module, model) &&
             (isPoly || (closedGenericAllowed?.Contains(model) ?? false));
         bool allowAbstractOrInterface = isPoly && (model.IsAbstract || model.TypeKind == TypeKind.Interface);
+        bool isSupportedStruct = !structural && IsSupportedStructModel(coreAssembly, module, model);
+        if (isSupportedStruct)
+        {
+            var structFacts = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly);
+            if (structFacts.HasXmlOnCallback)
+            {
+                diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                    "lifecycle callbacks are not supported on struct contracts", model);
+                return false;
+            }
+            if (structFacts.WildcardMembers.Length != 0)
+            {
+                diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                    "XML wildcards are not supported on struct contracts", model);
+                return false;
+            }
+        }
+        if (!structural && IsGenericValueTupleType(module, model))
+        {
+            if (!IsValidGenericValueTupleType(module, model) || !allowClosedGeneric || !IsAccessibleTypeTree(model, contextType))
+            {
+                diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                    "ValueTuple requires a valid closed generic ValueTuple with accessible type arguments", model);
+                return false;
+            }
+            var vtCtor = ScalarConstructor(coreAssembly, module, model, out string? vtCtorReason, preserveInitOnly);
+            if (vtCtorReason is not null || vtCtor is null ||
+                !CanEmitConstructor(coreAssembly, module, binding, model, vtCtor, preserveInitOnly))
+            {
+                diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                    vtCtorReason ?? "ValueTuple constructor cannot be emitted with the expected globally bound identity", model);
+                return false;
+            }
+            bool vtFifth = SupportsFifthEditionNames(coreAssembly, binding);
+            foreach (var vtField in GetValueTupleFields(model))
+            {
+                if (!CanEmitType(binding, vtField.Type))
+                {
+                    diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                        $"field '{vtField.Name}' type cannot be emitted with the expected globally bound identity", model);
+                    return false;
+                }
+                string vtWireName = ResolveGeneratedFieldName(coreAssembly, model, vtField, isIncluded: true, contextPropertyNamingPolicy);
+                if (ValidateXmlName(vtWireName, "field", vtField.Name, vtFifth) is { } vtNameErr)
+                {
+                    diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), vtNameErr, model);
+                    return false;
+                }
+                if (!ValidateType(coreAssembly, module, binding, vtField.Type, diagnostics, validated, out string? vtFieldErr,
+                    contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
+                {
+                    diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
+                        $"field '{vtField.Name}': {vtFieldErr}", model);
+                    return false;
+                }
+            }
+            return true;
+        }
         string? reason = structural ? ValidateStructuralStruct(coreAssembly, module, binding, model) : null;
         var parameterized = structural || allowAbstractOrInterface ? null : ScalarConstructor(coreAssembly, module, model, out reason, preserveInitOnly);
         if (parameterized is not null && ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).WildcardMembers.Length != 0)
@@ -235,7 +307,7 @@ public sealed partial class XmlSerializerGenerator
         var directCtor = structural || allowAbstractOrInterface || parameterized is not null ? null : GetDirectZeroOrOutConstructor(coreAssembly, model);
         if (isPoly && ValidatePolymorphicContractSymbol(coreAssembly, module, model, derived: false, parameterized) is { } basePolyReason)
             reason = basePolyReason;
-        else if (!structural && ((model.TypeKind != TypeKind.Class && !allowAbstractOrInterface) ||
+        else if (!structural && ((model.TypeKind != TypeKind.Class && !isSupportedStruct && !allowAbstractOrInterface) ||
             (model.IsAbstract && !allowAbstractOrInterface) ||
             (model.IsGenericType && !allowClosedGeneric) ||
             !IsAccessibleTypeTree(model, contextType)))
@@ -296,6 +368,8 @@ public sealed partial class XmlSerializerGenerator
                         if (Find(coreAssembly, property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
                         continue;
                     }
+                    if (model.TypeKind == TypeKind.Struct && (property.ReturnsByRef || property.ReturnsByRefReadonly))
+                    { reason = $"property '{property.Name}' returns by reference"; break; }
                     if (string.Equals(GetKind(coreAssembly, property), "Text", StringComparison.Ordinal) && condition is 2 or 3 or 4 or 5 ||
                         condition == 3 && !property.Type.IsReferenceType && property.Type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
                     { reason = $"property '{property.Name}' does not support this XmlIgnore write condition"; break; }
@@ -480,7 +554,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static string StructReceiver(INamedTypeSymbol model, string box) =>
-        "global::System.Runtime.CompilerServices.Unsafe.Unbox<" + model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + box + ")";
+        "global::System.Runtime.CompilerServices.Unsafe.Unbox<" + FormatTypeNoTupleNames(model) + ">(" + box + ")";
 
     private static string? ValidateStructuralStruct(IAssemblySymbol coreAssembly, IModuleSymbol module,
         (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
@@ -571,6 +645,11 @@ public sealed partial class XmlSerializerGenerator
         var leaf = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable &&
                         IsFrameworkType(module, nullable.OriginalDefinition, "System.Nullable`1") ? nullable.TypeArguments[0] : type;
         if (leaf is INamedTypeSymbol leafUnion && IsCSharpUnion(module, leafUnion))
+            return false;
+        if (leaf is INamedTypeSymbol leafStruct &&
+            (IsSupportedStructModel(coreAssembly, module, leafStruct) ||
+             IsGenericValueTupleType(module, leafStruct) ||
+             IsExcludedBclStruct(module, leafStruct)))
             return false;
         return leaf is INamedTypeSymbol
                         { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnboundGenericType: false, DeclaredAccessibility: Accessibility.Public, SpecialType: SpecialType.None } opaque &&
@@ -771,6 +850,14 @@ public sealed partial class XmlSerializerGenerator
             return true;
         }
 
+        if (IsSupportedRootNullableStruct(coreAssembly, module, rootType, contextType, out var underlyingStruct) && underlyingStruct is not null)
+        {
+            if (!Validate(coreAssembly, module, binding, underlyingStruct, diagnostics, validated, structural: false,
+                contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
+                return false;
+            return true;
+        }
+
         if (TryClassifyFastCollection(coreAssembly, module, rootType, out _, out var itemType))
         {
             if (rootType is INamedTypeSymbol namedCol && !CanEmitCollection(binding, namedCol, itemType))
@@ -874,6 +961,12 @@ public sealed partial class XmlSerializerGenerator
         if (type is INamedTypeSymbol polyNamed && IsAccessibleTypeTree(polyNamed, contextType) &&
             IsPolymorphicCandidate(coreAssembly, module, polyNamed, contextInferClosed))
             return Validate(coreAssembly, module, binding, polyNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
+        if (unwrappedType is INamedTypeSymbol structNamed && structNamed.TypeKind == TypeKind.Struct)
+        {
+            structNamed = NormalizeTupleNamedType(structNamed);
+            if (IsSupportedStructModel(coreAssembly, module, structNamed) && IsAccessibleTypeTree(structNamed, contextType))
+                return Validate(coreAssembly, module, binding, structNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
+        }
         if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class } named || !IsAccessibleTypeTree(named, contextType))
         { reason = $"unsupported type '{type}'"; return false; }
         return Validate(coreAssembly, module, binding, named, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
@@ -911,15 +1004,15 @@ public sealed partial class XmlSerializerGenerator
             return itemType is not null && IsSupportedParameterizedElementType(coreAssembly, module, itemType, depth + 1);
         if (unwrapped is INamedTypeSymbol unionNamed && IsCSharpUnion(module, unionNamed))
             return true;
-        if (unwrapped is INamedTypeSymbol { TypeKind: TypeKind.Struct })
-            return false;
+        if (unwrapped is INamedTypeSymbol structArg && structArg.TypeKind == TypeKind.Struct)
+            return IsSupportedStructModel(coreAssembly, module, NormalizeTupleNamedType(structArg));
         return true;
     }
 
     private static bool ScalarHierarchy(INamedTypeSymbol model)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        for (INamedTypeSymbol? current = model; current?.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        for (INamedTypeSymbol? current = model; current?.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType); current = current.BaseType)
         {
             // ponytail: PE symbols can omit private hiders; imported hierarchies need complete declaration facts first.
             if (current is null || IsOpenGeneric(current) || !IsPubliclyVisibleTypeTree(current) ||
@@ -961,9 +1054,31 @@ public sealed partial class XmlSerializerGenerator
     private static IMethodSymbol? ComputeScalarConstructor(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, bool preserveInitOnly, out string? reason)
     {
         reason = null;
+        model = NormalizeTupleNamedType(model);
+        if (IsGenericValueTupleType(module, model))
+        {
+            if (!IsValidGenericValueTupleType(module, model) || IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model))
+                return null;
+            var vtCtors = model.InstanceConstructors.Where(c => !c.IsImplicitlyDeclared && c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray();
+            if (vtCtors.Length != 1 || vtCtors[0].IsVararg || IsErrorObsolete(vtCtors[0]))
+                return null;
+            var vtFields = GetValueTupleFields(model);
+            var vtParams = vtCtors[0].Parameters;
+            if (vtFields.Length == 0 || vtFields.Length != vtParams.Length)
+                return null;
+            for (int i = 0; i < vtFields.Length; i++)
+            {
+                if (!SymbolEqualityComparer.Default.Equals(vtFields[i].Type, vtParams[i].Type) ||
+                    !IsSupportedParameterizedElementType(coreAssembly, module, vtFields[i].Type, depth: 0))
+                    return null;
+            }
+            return vtCtors[0];
+        }
+        bool isStruct = model.TypeKind == TypeKind.Struct;
         IMethodSymbol? markedFirst = null;
         int markedCount = 0;
         IMethodSymbol? publicZero = null;
+        IMethodSymbol? implicitStructZero = null;
         IMethodSymbol? singlePublicCtor = null;
         int publicCtorCount = 0;
         foreach (var c in model.InstanceConstructors)
@@ -975,6 +1090,11 @@ public sealed partial class XmlSerializerGenerator
             }
             if (c.DeclaredAccessibility == Accessibility.Public)
             {
+                if (isStruct && c.IsImplicitlyDeclared)
+                {
+                    if (c.Parameters.Length == 0 && implicitStructZero is null) implicitStructZero = c;
+                    continue;
+                }
                 if (c.Parameters.Length == 0 && publicZero is null) publicZero = c;
                 if (publicCtorCount == 0) singlePublicCtor = c;
                 publicCtorCount++;
@@ -985,7 +1105,9 @@ public sealed partial class XmlSerializerGenerator
         { reason = "XmlConstructor requires a supported constructor"; return null; }
         if (markedCount == 1 && markedFirst!.Parameters.All(IsOutParameter)) return null;
         if (markedCount != 0) reason = "the XmlConstructor argument plan is not a supported constructor contract";
-        var zero = markedCount == 0 ? publicZero : null;
+        var zero = markedCount == 0
+            ? (publicZero ?? (isStruct && publicCtorCount == 0 && !HasNonPublicParameterlessStructCtor(model) ? implicitStructZero : null))
+            : null;
         var readableProps = ReadableProperties(coreAssembly, model);
         int propCount = 0;
         bool hasInitOnlyProp = false;
@@ -999,7 +1121,8 @@ public sealed partial class XmlSerializerGenerator
         }
         // Public zero without mapped INIT (or when PreserveInitOnlyPropertyDefaults is true) stays on the direct factory path.
         if (zero is not null && (preserveInitOnly || !hasInitOnlyProp)) return null;
-        if (model.TypeKind != TypeKind.Class || model.IsAbstract ||
+        bool isSupportedStruct = isStruct && IsSupportedStructModel(coreAssembly, module, model);
+        if ((model.TypeKind != TypeKind.Class && !isSupportedStruct) || model.IsAbstract ||
             IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model) ||
             IsScalar(coreAssembly, model) ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
@@ -1035,7 +1158,7 @@ public sealed partial class XmlSerializerGenerator
         if (includedFields.Any(f => f.IsReadOnly || !IsSupportedParameterizedMemberType(coreAssembly, module, f, f.Type) ||
                 (TryAnalyzeChoice(coreAssembly, module, model, f, f.Type, out var fieldChoice, out var fieldChoiceErr) && fieldChoice is not null || fieldChoiceErr is not null)) ||
             allRawParams.Any(p => p.IsParams || (!IsOutParameter(p) && (p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)))) return null;
-        if (model.BaseType?.SpecialType != SpecialType.System_Object && !ScalarHierarchy(model)) return null;
+        if (model.BaseType?.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType) && !ScalarHierarchy(model)) return null;
         var allModelProps = AllProperties(model);
         bool hasRequired = false;
         bool allRequiredNotBound = true;
@@ -1046,7 +1169,7 @@ public sealed partial class XmlSerializerGenerator
             if (ConstructorBound(candidateCtor, allModelProps[i])) allRequiredNotBound = false;
         }
         // Hierarchy zero-INIT does not extend the flat source-only required-zero profile.
-        if (!preserveInitOnly && parameters.Length == 0 && model.BaseType?.SpecialType != SpecialType.System_Object && hasRequired) return null;
+        if (!preserveInitOnly && parameters.Length == 0 && model.BaseType?.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType) && hasRequired) return null;
         const string languageRequired = "System.Runtime.CompilerServices.RequiredMemberAttribute";
         bool setsRequired = candidateCtor.GetAttributes().Any(a => a.AttributeClass is { } attribute &&
             IsFrameworkType(module, attribute, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"));
@@ -1095,9 +1218,11 @@ public sealed partial class XmlSerializerGenerator
         (SemanticModel Model, int Position) binding, INamedTypeSymbol model, IMethodSymbol constructor, bool preserveInitOnly = false)
     {
         var compilation = binding.Model.Compilation;
-        if (!CanEmitType(binding, model) || ReadableProperties(coreAssembly, model).Any(p => GetKind(coreAssembly, p) is not null && !CanEmitType(binding, p.ContainingType))) return false;
-        string full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var initializers = Initializers(coreAssembly, model, constructor, preserveInitOnly);
+        model = NormalizeTupleNamedType(model);
+        bool isValueTuple = IsGenericValueTupleType(module, model);
+        if (!CanEmitType(binding, model) || (!isValueTuple && ReadableProperties(coreAssembly, model).Any(p => GetKind(coreAssembly, p) is not null && !CanEmitType(binding, p.ContainingType)))) return false;
+        string full = FormatTypeNoTupleNames(model);
+        var initializers = isValueTuple ? [] : Initializers(coreAssembly, model, constructor, preserveInitOnly);
         bool useUnsafeCtor = NeedsUnsafeConstructorAccessor(model, constructor, preserveInitOnly);
         bool hasByRef = constructor.Parameters.Any(IsByRefParameter);
         bool hasUnsafeInit = initializers.Any(NeedsUnsafeInitializerSetter);
@@ -1110,9 +1235,9 @@ public sealed partial class XmlSerializerGenerator
                     binding.Model.GetSpeculativeSymbolInfo(binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
             }
             var call = SyntaxFactory.ParseExpression("new " + full + "(" +
-                string.Join(", ", constructor.Parameters.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + ")" +
+                string.Join(", ", constructor.Parameters.Select(p => "default(" + FormatTypeNoTupleNames(p.Type) + ")")) + ")" +
                 (initializers.Length == 0 ? "" : " { " + string.Join(", ", initializers.Select(p => Escape(p.Name) + " = default(" +
-                    p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + " }"));
+                    FormatTypeNoTupleNames(p.Type) + ")")) + " }"));
             if (!SymbolEqualityComparer.Default.Equals(constructor,
                 binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
         }
@@ -1213,8 +1338,8 @@ public sealed partial class XmlSerializerGenerator
                 .Take(2).ToArray();
             if (factories.Length != 1) return false;
             var call = SyntaxFactory.ParseExpression("global::" + factoryName + ".CreateRange<" +
-                item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(new " +
-                concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "())");
+                FormatTypeNoTupleNames(item) + ">(new " +
+                FormatTypeNoTupleNames(concrete) + "())");
             var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
             if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(item))) return false;
         }
@@ -1238,12 +1363,12 @@ public sealed partial class XmlSerializerGenerator
                     SymbolEqualityComparer.Default.Equals(m.ReturnType, type.OriginalDefinition.Construct(m.TypeParameters[0], m.TypeParameters[1])))
                 .Take(2).ToArray();
             if (factories.Length != 1) return false;
-            var builder = SyntaxFactory.ParseExpression("new " + concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "()");
+            var builder = SyntaxFactory.ParseExpression("new " + FormatTypeNoTupleNames(concrete) + "()");
             if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, builder, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol
                 { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 0 } constructor ||
                 !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, concrete)) return false;
             var call = SyntaxFactory.ParseExpression("global::" + factoryName + ".CreateRange<" +
-                string.Join(", ", type.TypeArguments.Select(t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))) + ">(" + builder.ToFullString() + ")");
+                string.Join(", ", type.TypeArguments.Select(t => FormatTypeNoTupleNames(t))) + ">(" + builder.ToFullString() + ")");
             var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
             if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(type.TypeArguments.ToArray()))) return false;
         }
@@ -1267,13 +1392,13 @@ public sealed partial class XmlSerializerGenerator
                     SymbolEqualityComparer.Default.Equals(m.ReturnType, type.OriginalDefinition.Construct(m.TypeParameters[0])))
                 .Take(2).ToArray();
             if (factories.Length != 1) return false;
-            string itemFqn = item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string itemFqn = FormatTypeNoTupleNames(item);
             var call = SyntaxFactory.ParseExpression("global::" + factoryName + ".ToFrozenSet<" + itemFqn +
-                ">(new " + concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) +
+                ">(new " + FormatTypeNoTupleNames(concrete) +
                 "(), default(global::System.Collections.Generic.IEqualityComparer<" + itemFqn + ">))");
             var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
             if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(item))) return false;
-            var emptyExpr = SyntaxFactory.ParseExpression(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ".Empty");
+            var emptyExpr = SyntaxFactory.ParseExpression(FormatTypeNoTupleNames(type) + ".Empty");
             if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, emptyExpr, SpeculativeBindingOption.BindAsExpression).Symbol is not IPropertySymbol emptyProp ||
                 !emptyProp.IsStatic || emptyProp.DeclaredAccessibility != Accessibility.Public ||
                 !SymbolEqualityComparer.Default.Equals(emptyProp.ContainingType, type)) return false;
@@ -1302,29 +1427,29 @@ public sealed partial class XmlSerializerGenerator
                     SymbolEqualityComparer.Default.Equals(m.ReturnType, type.OriginalDefinition.Construct(m.TypeParameters[0], m.TypeParameters[1])))
                 .Take(2).ToArray();
             if (factories.Length != 1) return false;
-            var builder = SyntaxFactory.ParseExpression("new " + concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "()");
+            var builder = SyntaxFactory.ParseExpression("new " + FormatTypeNoTupleNames(concrete) + "()");
             if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, builder, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol
                 { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 0 } constructor ||
                 !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, concrete)) return false;
-            string keyFqn = type.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            string typeArgs = string.Join(", ", type.TypeArguments.Select(t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+            string keyFqn = FormatTypeNoTupleNames(type.TypeArguments[0]);
+            string typeArgs = string.Join(", ", type.TypeArguments.Select(t => FormatTypeNoTupleNames(t)));
             var call = SyntaxFactory.ParseExpression("global::" + factoryName + ".ToFrozenDictionary<" + typeArgs +
                 ">(" + builder.ToFullString() + ", default(global::System.Collections.Generic.IEqualityComparer<" + keyFqn + ">))");
             var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
             if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(type.TypeArguments.ToArray()))) return false;
-            var emptyExpr = SyntaxFactory.ParseExpression(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ".Empty");
+            var emptyExpr = SyntaxFactory.ParseExpression(FormatTypeNoTupleNames(type) + ".Empty");
             if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, emptyExpr, SpeculativeBindingOption.BindAsExpression).Symbol is not IPropertySymbol emptyProp ||
                 !emptyProp.IsStatic || emptyProp.DeclaredAccessibility != Accessibility.Public ||
                 !SymbolEqualityComparer.Default.Equals(emptyProp.ContainingType, type)) return false;
         }
         if (IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.ObjectModel.ReadOnlyCollection`1"))
         {
-            var ctorExpr = SyntaxFactory.ParseExpression("new " + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) +
-                "(new " + concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "())");
+            var ctorExpr = SyntaxFactory.ParseExpression("new " + FormatTypeNoTupleNames(type) +
+                "(new " + FormatTypeNoTupleNames(concrete) + "())");
             if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, ctorExpr, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol
                 { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 1 } roCtor ||
                 !SymbolEqualityComparer.Default.Equals(roCtor.ContainingType, type)) return false;
-            var emptyExpr = SyntaxFactory.ParseExpression(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ".Empty");
+            var emptyExpr = SyntaxFactory.ParseExpression(FormatTypeNoTupleNames(type) + ".Empty");
             if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, emptyExpr, SpeculativeBindingOption.BindAsExpression).Symbol is not IPropertySymbol emptyProp ||
                 !emptyProp.IsStatic || emptyProp.DeclaredAccessibility != Accessibility.Public ||
                 !SymbolEqualityComparer.Default.Equals(emptyProp.ContainingType, type)) return false;
@@ -1348,8 +1473,13 @@ public sealed partial class XmlSerializerGenerator
             info is null || !CanEmitType(binding, info.Construct(model)) ||
             !CanEmitCoreType(coreAssembly, binding, "CoreXml.Serialization.Metadata.XmlTypeInfo") ||
             !CanEmitCoreType(coreAssembly, binding, "CoreXml.Serialization.Metadata.XmlPropertyInfo") ||
-            (properties.Length != 0 || AllMappedFields(coreAssembly, model).Length != 0) && !CanEmitCoreType(coreAssembly, binding, "CoreXml.Serialization.Metadata.XmlMemberKind") ||
+            (properties.Length != 0 || AllMappedFields(coreAssembly, model).Length != 0 || IsGenericValueTupleType(module, model)) && !CanEmitCoreType(coreAssembly, binding, "CoreXml.Serialization.Metadata.XmlMemberKind") ||
             UnmappedAttribute(model, coreAssembly) is not null && !CanEmitCoreType(coreAssembly, binding, "CoreXml.XmlUnmappedMemberHandling")) return false;
+        if (StructNeedsUnsafeUnboxForMetadata(coreAssembly, module, model, structural, contextPreserveInitOnly) &&
+            !CanBindFrameworkUnsafeUnbox(module, binding, model))
+        {
+            return false;
+        }
         if (ModelNeedsAnyUnsafeAccessor(coreAssembly, module, model, structural, contextPreserveInitOnly) &&
             !CanEmitUnsafeAccessors(module, binding))
         {
@@ -1432,15 +1562,18 @@ public sealed partial class XmlSerializerGenerator
         if (constructors.Length != 1) return false;
         var format = SymbolDisplayFormat.FullyQualifiedFormat;
         var castFormat = format.WithMiscellaneousOptions(format.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
-        var declaring = property.ContainingType.ToDisplayString(format);
+        var declaring = FormatTypeNoTupleNames(property.ContainingType);
         var access = "((" + declaring + ")o)." + Escape(property.Name);
+        var setAccess = property.ContainingType.IsValueType
+            ? StructReceiver(property.ContainingType, "o") + "." + Escape(property.Name)
+            : access;
         var constructor = ScalarConstructor(coreAssembly, module, model, out _, preserveInitOnly);
         string getter = NeedsUnsafeGetter(property) ? "static o => null" : "static o => " + access;
         string setter = GetCreationHandling(coreAssembly, property) != 1 && !ConstructorBound(constructor, property) &&
             property.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false }
-            ? "static (o,v) => " + access + " = (" + property.Type.ToDisplayString(castFormat) + ")v!" : "null";
+            ? "static (o,v) => " + setAccess + " = (" + FormatTypeNoTupleNames(property.Type, includeNullable: true) + ")v!" : "null";
         var call = SyntaxFactory.ParseExpression("new global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"v\", typeof(" +
-            property.Type.ToDisplayString(format) + "), " + getter + ", " + setter +
+            FormatTypeNoTupleNames(property.Type) + "), " + getter + ", " + setter +
             ", global::CoreXml.Serialization.Metadata.XmlMemberKind." + GetKind(coreAssembly, property) +
             ", \"\", false, 0, null, false, false, " + (GetIgnoreCondition(coreAssembly, property) is { } ignore ? ConditionLiteral(ignore) : "null") +
             (creation ? ", " + CreationLiteral(GetCreationHandling(coreAssembly, property)!.Value) : "") + ")");
@@ -1635,7 +1768,7 @@ public sealed partial class XmlSerializerGenerator
     private static bool CanEmitType((SemanticModel Model, int Position) binding, ITypeSymbol expected) =>
         BindingCache.Get(binding).GetOrAddCanEmitType(expected, exp =>
         {
-            var spelling = SyntaxFactory.ParseTypeName(exp.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+            var spelling = SyntaxFactory.ParseTypeName(FormatTypeNoTupleNames(exp));
             var actual = binding.Model.GetSpeculativeTypeInfo(binding.Position, spelling, SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
             return actual is not null && actual.TypeKind != TypeKind.Error && SymbolEqualityComparer.Default.Equals(exp, actual);
         });
@@ -1789,28 +1922,29 @@ public sealed partial class XmlSerializerGenerator
                     ? "global::System.Collections.ObjectModel.Collection<"
                 : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.HashSet`1") || IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.ISet`1") || IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.IReadOnlySet`1")
                     ? "global::System.Collections.Generic.HashSet<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.SortedSet`1") ? "global::System.Collections.Generic.SortedSet<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.LinkedList`1") ? "global::System.Collections.Generic.LinkedList<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Queue`1") ? "global::System.Collections.Generic.Queue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Stack`1") ? "global::System.Collections.Generic.Stack<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentQueue`1") ? "global::System.Collections.Concurrent.ConcurrentQueue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentStack`1") ? "global::System.Collections.Concurrent.ConcurrentStack<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.ObjectModel.ObservableCollection`1") ? "global::System.Collections.ObjectModel.ObservableCollection<" : "global::System.Collections.Generic.List<";
-            collections.Add(concrete + item!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            string itemFqn = FormatTypeNoTupleNames(item!);
+            collections.Add(concrete + itemFqn + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedSet`1"))
-                collections.Add(ImmutableSortedSetPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+                collections.Add(ImmutableSortedSetPrefix + itemFqn + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableArray`1"))
-                collections.Add(ImmutableArrayPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+                collections.Add(ImmutableArrayPrefix + itemFqn + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableList`1"))
-                collections.Add(ImmutableListPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+                collections.Add(ImmutableListPrefix + itemFqn + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableHashSet`1"))
-                collections.Add(ImmutableHashSetPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+                collections.Add(ImmutableHashSetPrefix + itemFqn + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableQueue`1"))
-                collections.Add(ImmutableQueuePrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+                collections.Add(ImmutableQueuePrefix + itemFqn + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableStack`1"))
-                collections.Add(ImmutableStackPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+                collections.Add(ImmutableStackPrefix + itemFqn + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2") ||
                 IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2") ||
                 IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Frozen.FrozenDictionary`2"))
-                collections.Add(collectionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+                collections.Add(FormatTypeNoTupleNames(collectionType));
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Frozen.FrozenSet`1"))
-                collections.Add(FrozenSetPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+                collections.Add(FrozenSetPrefix + itemFqn + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.ObjectModel.ReadOnlyCollection`1"))
-                collections.Add(ReadOnlyCollectionPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
-            foreach (var nested in ObjectTypes(coreAssembly, module, item, collections, contextInferClosed)) yield return nested;
+                collections.Add(ReadOnlyCollectionPrefix + itemFqn + ">");
+            foreach (var nested in ObjectTypes(coreAssembly, module, item!, collections, contextInferClosed)) yield return nested;
             yield break;
         }
         if (TryAsyncEnumerable(module, type, out var asyncItem))
@@ -1830,7 +1964,14 @@ public sealed partial class XmlSerializerGenerator
             yield return ifaceNamed;
             yield break;
         }
-        if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named) yield return named;
+        if (unwrapped is INamedTypeSymbol structNamed && structNamed.TypeKind == TypeKind.Struct)
+        {
+            structNamed = NormalizeTupleNamedType(structNamed);
+            if (IsSupportedStructModel(coreAssembly, module, structNamed))
+                yield return structNamed;
+            yield break;
+        }
+        if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named) yield return NormalizeTupleNamedType(named);
     }
 
     private static string? ValidateXmlName(string name, string kind, string? member = null, bool useFifthEditionNames = false)

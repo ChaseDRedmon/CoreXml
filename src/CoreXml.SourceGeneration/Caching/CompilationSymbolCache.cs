@@ -816,6 +816,35 @@ internal sealed class CoreAssemblyCache
             return hasConvert && hasProp;
         });
 
+    public bool CanEmitTypedFastPathInterface =>
+        GetCapability("CanEmitTypedFastPathInterface", static asm =>
+        {
+            var iface = Get(asm).GetType("CoreXml.Internal.IXmlTypedFastPath`1");
+            if (iface is not { TypeKind: TypeKind.Interface, DeclaredAccessibility: Accessibility.Public, Arity: 1 })
+                return false;
+            var methods = iface.GetMembers().OfType<IMethodSymbol>().ToArray();
+            int trySerializeCount = 0;
+            int trySerializeToStringCount = 0;
+            int tryDeserializeCount = 0;
+            for (int i = 0; i < methods.Length; i++)
+            {
+                IMethodSymbol m = methods[i];
+                if (m.IsStatic || m.IsGenericMethod || m.ReturnType.SpecialType != SpecialType.System_Boolean || m.Parameters.Length != 2)
+                    continue;
+                if (string.Equals(m.Name, "TrySerialize", StringComparison.Ordinal) && m.Parameters[0].RefKind == RefKind.In)
+                    trySerializeCount++;
+                else if (string.Equals(m.Name, "TrySerializeToString", StringComparison.Ordinal) &&
+                         m.Parameters[0].RefKind == RefKind.In && m.Parameters[1].RefKind == RefKind.Out &&
+                         m.Parameters[1].Type.SpecialType == SpecialType.System_String)
+                    trySerializeToStringCount++;
+                else if (string.Equals(m.Name, "TryDeserialize", StringComparison.Ordinal) && m.Parameters[1].RefKind == RefKind.Out)
+                    tryDeserializeCount++;
+            }
+            bool hasSupportsFastDeserialize = iface.GetMembers("SupportsFastDeserialize").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic && p.Type.SpecialType == SpecialType.System_Boolean && p.GetMethod is not null);
+            return hasSupportsFastDeserialize && trySerializeCount == 4 && trySerializeToStringCount == 1 && tryDeserializeCount == 2;
+        });
+
     public bool CanEmitCaseInsensitiveFastRead =>
         GetCapability("CanEmitCaseInsensitiveFastRead", static asm =>
         {
