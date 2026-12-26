@@ -165,7 +165,7 @@ public static partial class XmlSerializer
     private static object? ReadRootCore(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null, XmlRootOverride rootOverride = default, bool allowAsyncEnumerable = false)
     {
         ValidateRootContract(options, rootInfo);
-        if (options.GetCollection(type).IsAsyncEnumerable)
+        if (XmlTypeInfo.IsAsyncEnumerableType(type) && options.FindConverter(type, rootInfo) is null && options.GetCollection(type).IsAsyncEnumerable)
             ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root sequences or deserialize into a collection.");
         var root = ResolveRootName(type, options, ref rootInfo, rootOverride);
         ThrowIfReaderFailed(reader);

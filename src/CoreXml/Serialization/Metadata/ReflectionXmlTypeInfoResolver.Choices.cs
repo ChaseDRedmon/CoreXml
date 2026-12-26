@@ -271,7 +271,10 @@ public sealed partial class ReflectionXmlTypeInfoResolver
             if (RuntimeFeature.IsDynamicCodeSupported)
             {
                 var objParam = Expression.Parameter(typeof(object), "o");
-                var fieldExpr = Expression.Field(Expression.Convert(objParam, field.DeclaringType!), field);
+                Expression instanceExpr = field.DeclaringType!.IsValueType
+                    ? Expression.Unbox(objParam, field.DeclaringType!)
+                    : Expression.Convert(objParam, field.DeclaringType!);
+                var fieldExpr = Expression.Field(instanceExpr, field);
                 get = Expression.Lambda<Func<object, object?>>(Expression.Convert(fieldExpr, typeof(object)), objParam).Compile();
                 if (!field.IsInitOnly)
                 {
