@@ -1,7 +1,7 @@
 using System.Text;
 using CoreXml;
 using Xunit;
-using static CoreXml.Tests.P3InternalDtdValidationTests;
+using static CoreXml.Tests.DtdVerdictAssertions;
 
 namespace CoreXml.Tests;
 

@@ -3,7 +3,7 @@ using CoreXml;
 using CoreXml.Serialization;
 using Xunit;
 using XmlTools.Shared.HistoricalNativeReader;
-using static CoreXml.Tests.P3InternalDtdValidationTests;
+using static CoreXml.Tests.DtdVerdictAssertions;
 using Serializer = CoreXml.XmlSerializer;
 
 namespace CoreXml.Tests;

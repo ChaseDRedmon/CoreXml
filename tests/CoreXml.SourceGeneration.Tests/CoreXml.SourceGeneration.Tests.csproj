@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.TestSupport/CoreXml.TestSupport.csproj" />
+    <ProjectReference Include="../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
+    <Compile Include="../../src/CoreXml.SourceGeneration/Emitter/SourceWriter.cs" Link="SourceGeneration/SourceWriter.cs" />
+    <Compile Include="../CoreXml.Tests/AsyncMetadataInspector.cs" Link="Shared/AsyncMetadataInspector.cs" />
+    <Compile Include="../CoreXml.Tests/Models.cs" Link="Shared/Models.cs" />
+    <Compile Include="../CoreXml.Tests/OwnedReaderFailureAssertions.cs" Link="Shared/OwnedReaderFailureAssertions.cs" />
+    <EmbeddedResource Include="../CoreXml.WarningConsumers/NegativeConsumer.cs" LogicalName="WarningConsumers.Negative.cs" />
+    <EmbeddedResource Include="../CoreXml.WarningConsumers/expected.json" LogicalName="WarningConsumers.expected.json" />
+    <EmbeddedResource Include="../CoreXml.WarningConsumers/route-policy.json" LogicalName="WarningConsumers.route-policy.json" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.cs" LogicalName="WarningConsumers.XmlSerializer.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncRead.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncRead.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncEnumerable.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncEnumerable.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncWrite.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncStreamWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncStreamWrite.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncStreamRead.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncStreamRead.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncSequenceWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncSequenceWrite.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.AsyncSequenceRead.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncSequenceRead.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Capabilities.cs" LogicalName="WarningConsumers.XmlSerializer.Capabilities.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Nodes.cs" LogicalName="WarningConsumers.XmlSerializer.Nodes.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Read.cs" LogicalName="WarningConsumers.XmlSerializer.Read.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.RootOverride.cs" LogicalName="WarningConsumers.XmlSerializer.RootOverride.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/XmlSerializer.Sequence.cs" LogicalName="WarningConsumers.XmlSerializer.Sequence.cs" />
+    <EmbeddedResource Include="../../src/CoreXml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs" LogicalName="WarningConsumers.ReflectionXmlTypeInfoResolver.cs" />
+    <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/Consumer.cs" Link="EntryIdentity.Consumer.cs" LogicalName="EntryIdentity.Consumer.cs" />
+    <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/Lookalikes.cs" Link="EntryIdentity.Lookalikes.cs" LogicalName="EntryIdentity.Lookalikes.cs" />
+    <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/expected.json" Link="EntryIdentity.expected.json" LogicalName="EntryIdentity.expected.json" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

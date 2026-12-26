@@ -14,6 +14,8 @@
   </Target>
   <ItemGroup>
     <InternalsVisibleTo Include="CoreXml.Tests" />
+    <InternalsVisibleTo Include="CoreXml.Serialization.Tests" />
+    <InternalsVisibleTo Include="CoreXml.Corpus.Tests" />
     <EmbeddedResource Include="schema-suite-provenance.json" LogicalName="XmlConformance.schema-suite-provenance.json" />
     <EmbeddedResource Include="overlays/w3c-20130923-paths.json" LogicalName="XmlConformance.overlays.w3c-20130923-paths.json" />
     <Compile Include="../Shared/CoreXmlFrameworkReader.cs" Link="Shared/CoreXmlFrameworkReader.cs" />

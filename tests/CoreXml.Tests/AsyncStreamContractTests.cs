@@ -50,7 +50,7 @@ public sealed class AsyncStreamContractTests
 
         foreach (bool events in new[] { false, true })
         {
-            using var input = new P3InternalDtdValidationTests.BorrowedStream(bytes, 1, seekable: false);
+            using var input = new BorrowedStream(bytes, 1, seekable: false);
             using var reader = events ? copy.CreateEventReader(input) : copy.CreateReader(input);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("String", reader.Name);
@@ -61,7 +61,7 @@ public sealed class AsyncStreamContractTests
         }
         Assert.True(copy.IsReadOnly);
         Assert.Throws<InvalidOperationException>(() => copy.AllowLatin1AndWindows1252 = false);
-        using var sync = new P3InternalDtdValidationTests.BorrowedStream(bytes);
+        using var sync = new BorrowedStream(bytes);
         Assert.Equal(expected, XmlSerializer.Deserialize<string>(sync, copy));
         Assert.Equal(0, sync.Disposals);
         Assert.Equal(expected, XmlSerializer.Deserialize<string>(bytes.AsSpan(), copy));

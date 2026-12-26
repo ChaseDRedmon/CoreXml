@@ -222,8 +222,8 @@ public sealed class P3PublicReaderRemainingTests
             }
             foreach (int chunk in new[] { int.MaxValue, 1 })
             {
-                using var text = new P3InternalDtdValidationTests.BorrowedText(xml, chunk);
-                using var stream = new P3InternalDtdValidationTests.BorrowedStream(Encoding.UTF8.GetBytes(xml), chunk);
+                using var text = new BorrowedText(xml, chunk);
+                using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), chunk);
                 var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
                 var error = Assert.Throws<XmlProcessingException>(() =>
                     bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text));
