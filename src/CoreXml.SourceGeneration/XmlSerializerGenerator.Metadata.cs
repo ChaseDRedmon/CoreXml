@@ -65,6 +65,7 @@ public sealed partial class XmlSerializerGenerator
         writeModels = FilterAnnotatedGenericFastModels(coreAssembly, module, writeModels);
         readModels = FilterLeafConverterFastModels(coreAssembly, module, binding, readModels, isRead: true, contextPreserveInitOnly, contextPropertyNamingPolicy);
         writeModels = FilterLeafConverterFastModels(coreAssembly, module, binding, writeModels, isRead: false, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        writeModels = FilterQNameCollisionWriteModels(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var leafConverters = new LeafConverterRegistry(coreAssembly);
         leafConverters.RegisterModels(module, binding, readModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
         leafConverters.RegisterModels(module, binding, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
@@ -451,13 +452,18 @@ public sealed partial class XmlSerializerGenerator
                 b.AppendLine();
             }
             var nsModels = ComputeNamespaceModels(coreAssembly, module, writeModels);
+            var qNameScopeModels = ComputeQNameScopeModels(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
             var modelsWithNonNullableImmutableArray = ComputeModelsWithNonNullableImmutableArray(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
             var writeEnums = CollectFastEnums(coreAssembly, module, writeModels, contextType, fastWriteRoots);
             EmitFastWriteEnumHelpers(b, writeEnums, supportsUtf8Literals);
+            if (qNameScopeModels.Count > 0)
+            {
+                EmitQNameWriteScopeHelpers(b, supportsUtf8Literals);
+            }
             foreach (var m in writeModels)
             {
                 EmitWriteAttributes(b, coreAssembly, module, m, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
-                EmitWriteMethod(b, m, coreAssembly, module, writeModels, nsModels, leafConverters, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitWriteMethod(b, m, coreAssembly, module, writeModels, nsModels, qNameScopeModels, leafConverters, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             }
             bool canBufferWriter = CanEmitTrySerializeBufferWriter(coreAssembly);
             bool canStream = CanEmitTrySerializeStream(coreAssembly);
@@ -508,12 +514,36 @@ public sealed partial class XmlSerializerGenerator
                 var rootNsSuffix = rootNs.Length == 0 ? "" : " xmlns=\"" + EscapeXmlAttribute(rootNs) + "\"";
                 var rootTextFastMember = GetFastTextMember(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
                 var rootTextMember = rootTextFastMember?.Property;
-                if (rootTextFastMember is { } rtm && rootTextMember is not null && IsNullableValueType(rootTextMember.Type) && !rtm.IsRequired)
+                bool hasQNameAttrs = HasQNameAttribute(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                bool hasQNameText = HasQNameTextMember(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                bool inQNameScope = qNameScopeModels.Contains(m);
+                string qScopeArg = inQNameScope ? ", ref __qScope" : "";
+                if (inQNameScope)
+                {
+                    b.AppendLine("var __qScope = new __QNameScope(Options.XmlEdition);");
+                    if (hasQNameAttrs || hasQNameText)
+                        b.AppendLine("int __qSyn = 0;");
+                }
+                if (hasQNameText)
+                {
+                    b.Append("sb.Write(").Append(Utf8BytesExpr("<" + rootName, supportsUtf8Literals)).AppendLine(");");
+                    if (HasAttributeProperties(coreAssembly, m))
+                    {
+                        if (hasQNameAttrs)
+                            b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(ref sb, __v, ").Append(Literal(rootNs)).AppendLine(", __ignoreDefault, ref __qScope, ref __qSyn);");
+                        else
+                            b.Append("AppendAttributes").Append(FastMethodName(m)).AppendLine("(ref sb, __v, __ignoreDefault);");
+                    }
+                    string nsSuffixSpan = rootNsSuffix.Length == 0 ? "global::System.ReadOnlySpan<byte>.Empty" : Utf8BytesExpr(rootNsSuffix, supportsUtf8Literals);
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v, ").Append(nsSuffixSpan).Append(", ").Append(Literal(rootNs)).AppendLine(", ref __qScope, ref __qSyn);");
+                    b.Append("sb.Write(").Append(Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)).AppendLine(");");
+                }
+                else if (rootTextFastMember is { } rtm && rootTextMember is not null && IsNullableValueType(rootTextMember.Type) && !rtm.IsRequired)
                 {
                     b.Append("if (").Append(FormatFastPropertyAccess(m, rootTextMember, "__v")).Append(" is not null) {");
                     b.AppendLine();
-                    EmitRootOpenTag(b, coreAssembly, m, supportsUtf8Literals, "__ignoreDefault");
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
+                    EmitRootOpenTag(b, coreAssembly, m, supportsUtf8Literals, "__ignoreDefault", hasQNameAttrs);
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault").Append(qScopeArg).Append(");");
                     b.AppendLine();
                     EmitRootCloseTag(b, coreAssembly, m, supportsUtf8Literals);
                     b.Append("} else {");
@@ -523,7 +553,7 @@ public sealed partial class XmlSerializerGenerator
                         b.Append("if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(").Append(Literal($"Member '{rtm.XmlName}' does not allow a null getter result.")).Append(");");
                         b.AppendLine();
                     }
-                    EmitRootSelfCloseTag(b, coreAssembly, m, supportsUtf8Literals, "__ignoreDefault");
+                    EmitRootSelfCloseTag(b, coreAssembly, m, supportsUtf8Literals, "__ignoreDefault", hasQNameAttrs);
                     b.Append('}');
                     b.AppendLine();
                 }
@@ -531,7 +561,10 @@ public sealed partial class XmlSerializerGenerator
                 {
                     b.Append("sb.Write(").Append(Utf8BytesExpr("<" + rootName, supportsUtf8Literals)).Append(");");
                     b.AppendLine();
-                    b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(ref sb, __v, __ignoreDefault);");
+                    if (hasQNameAttrs)
+                        b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(ref sb, __v, ").Append(Literal(rootNs)).Append(", __ignoreDefault, ref __qScope, ref __qSyn);");
+                    else
+                        b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(ref sb, __v, __ignoreDefault);");
                     b.AppendLine();
                     if (rootNsSuffix.Length != 0)
                     {
@@ -542,7 +575,7 @@ public sealed partial class XmlSerializerGenerator
                     {
                         b.Append("sb.WriteByte((byte)'>');");
                         b.AppendLine();
-                        b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
+                        b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault").Append(qScopeArg).Append(");");
                         b.AppendLine();
                         b.Append("sb.Write(").Append(Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)).Append(");");
                         b.AppendLine();
@@ -553,7 +586,7 @@ public sealed partial class XmlSerializerGenerator
                         b.AppendLine();
                         b.Append("sb.WriteByte((byte)'>');");
                         b.AppendLine();
-                        b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
+                        b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault").Append(qScopeArg).Append(");");
                         b.AppendLine();
                         b.Append("if (sb.Length > __tagEnd + 1) sb.Write(").Append(Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)).Append(");");
                         b.AppendLine();
@@ -564,7 +597,7 @@ public sealed partial class XmlSerializerGenerator
                 else if (GetTextMember(coreAssembly, m) is not null)
                 {
                     EmitRootOpenTag(b, coreAssembly, m, supportsUtf8Literals, "__ignoreDefault");
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault").Append(qScopeArg).Append(");");
                     b.AppendLine();
                     EmitRootCloseTag(b, coreAssembly, m, supportsUtf8Literals);
                 }
@@ -573,7 +606,7 @@ public sealed partial class XmlSerializerGenerator
                     EmitRootOpenTag(b, coreAssembly, m, supportsUtf8Literals, "__ignoreDefault");
                     b.Append("int __bodyC = sb.Length;");
                     b.AppendLine();
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault").Append(qScopeArg).Append(");");
                     b.AppendLine();
                     b.Append("if (sb.Length > __bodyC) sb.Write(").Append(Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)).Append(");");
                     b.AppendLine();
@@ -599,7 +632,7 @@ public sealed partial class XmlSerializerGenerator
             }
             foreach (var rootType in fastWriteRoots)
             {
-                EmitFastWriteRootEntryDispatch(b, coreAssembly, module, rootType, writeModels, modelsWithNonNullableImmutableArray, nsModels, supportIndentation, supportsUtf8Literals, emitStreamingOverloads, contextType);
+                EmitFastWriteRootEntryDispatch(b, coreAssembly, module, rootType, writeModels, modelsWithNonNullableImmutableArray, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, emitStreamingOverloads, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             }
             if (emitStreamingOverloads)
             {
@@ -654,7 +687,7 @@ public sealed partial class XmlSerializerGenerator
                 }
                 if (CanEmitTrySerializeAsyncPipe(coreAssembly))
                 {
-                    EmitPipeStreamSerializer(b, coreAssembly, module, writeModels, modelsWithNonNullableImmutableArray, nsModels, leafConverters, supportIndentation, supportsUtf8Literals, canUsePropItem, editionCheck, writeInteropCheck, canBufferWriter, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitPipeStreamSerializer(b, coreAssembly, module, writeModels, modelsWithNonNullableImmutableArray, nsModels, qNameScopeModels, leafConverters, supportIndentation, supportsUtf8Literals, canUsePropItem, editionCheck, writeInteropCheck, canBufferWriter, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
             }
             else

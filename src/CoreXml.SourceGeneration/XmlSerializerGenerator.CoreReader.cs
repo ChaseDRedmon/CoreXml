@@ -310,6 +310,8 @@ public sealed partial class XmlSerializerGenerator
             if ((tt is IArrayTypeSymbol arr && IsByteArray(arr)) ||
                 (!nullableVal && tt is INamedTypeSymbol nm && (cache.IsMemoryByteType(nm) || cache.IsReadOnlyMemoryByteType(nm))))
                 needStrictTextBase64 = true;
+            else if (tt is INamedTypeSymbol qn && cache.IsQualifiedNameType(qn))
+                continue;
             else
                 needStrictTextString = true;
         }
@@ -335,6 +337,172 @@ public sealed partial class XmlSerializerGenerator
             b.AppendLine("private static byte[] __ReadStrictTextElementBase64Core(global::CoreXml.CoreXmlReader r) {");
             b.AppendLine("string __s = __ReadStrictTextElementStringCore(r);");
             b.AppendLine("return __s.Length == 0 ? global::System.Array.Empty<byte>() : global::System.Convert.FromBase64String(__s);");
+            b.AppendLine("}");
+        }
+
+        var qCache = CoreAssemblyCache.Get(coreAssembly);
+        bool needQNameParse = false, needQNameElem = false, needQNameText = false;
+        bool needExpNameParse = false, needExpNameElem = false, needExpNameText = false;
+        foreach (var m in coreReadModels)
+        {
+            foreach (var attr in GetFastAttributeMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (attr.IsIgnoredWhenReading) continue;
+                var at = UnwrapNullable(coreAssembly, attr.Type);
+                if (at is INamedTypeSymbol an)
+                {
+                    if (qCache.IsXmlQualifiedNameType(an)) needQNameParse = true;
+                    else if (qCache.IsXmlExpandedNameType(an)) needExpNameParse = true;
+                }
+            }
+            var tm = GetFastTextMember(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+            if (tm is { } qtm)
+            {
+                var tt = UnwrapNullable(coreAssembly, qtm.Type);
+                if (tt is INamedTypeSymbol tn)
+                {
+                    if (qCache.IsXmlQualifiedNameType(tn)) needQNameText = true;
+                    else if (qCache.IsXmlExpandedNameType(tn)) needExpNameText = true;
+                }
+                continue;
+            }
+            foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
+                var et = TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var it)
+                    ? UnwrapNullable(coreAssembly, it)
+                    : UnwrapNullable(coreAssembly, elem.Type);
+                if (et is INamedTypeSymbol en)
+                {
+                    if (qCache.IsXmlQualifiedNameType(en)) needQNameElem = true;
+                    else if (qCache.IsXmlExpandedNameType(en)) needExpNameElem = true;
+                }
+            }
+        }
+        foreach (var rt in coreReadRoots)
+        {
+            var et = TryClassifyFastCollection(coreAssembly, module, rt, out _, out var it)
+                ? UnwrapNullable(coreAssembly, it)
+                : UnwrapNullable(coreAssembly, rt);
+            if (et is INamedTypeSymbol en)
+            {
+                if (qCache.IsXmlQualifiedNameType(en)) needQNameElem = true;
+                else if (qCache.IsXmlExpandedNameType(en)) needExpNameElem = true;
+            }
+        }
+        bool needAnyQNameCore = needQNameParse || needQNameElem || needQNameText || needExpNameParse || needExpNameElem || needExpNameText;
+        if (needAnyQNameCore)
+        {
+            b.AppendLine("private void __ParseCoreQNameParts(global::CoreXml.CoreXmlReader r, string lexical, out string local, out string ns, out bool isEmpty) {");
+            b.AppendLine("global::System.ReadOnlySpan<char> __tr = global::System.MemoryExtensions.Trim(global::System.MemoryExtensions.AsSpan(lexical), global::System.MemoryExtensions.AsSpan(\" \\t\\r\\n\"));");
+            b.AppendLine("if (__tr.IsEmpty) { local = string.Empty; ns = string.Empty; isEmpty = true; return; }");
+            b.AppendLine("isEmpty = false;");
+            b.AppendLine("int __col = global::System.MemoryExtensions.IndexOf(__tr, ':');");
+            b.AppendLine("if (__col >= 0) {");
+            b.AppendLine("var __pfx = __tr[..__col];");
+            b.AppendLine("var __loc = __tr[(__col + 1)..];");
+            b.AppendLine("if (!global::CoreXml.XmlName.IsValidNCName(__pfx, Options.XmlEdition) || !global::CoreXml.XmlName.IsValidNCName(__loc, Options.XmlEdition)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The XML value is not a valid XML qualified name.\");");
+            b.AppendLine("string __pfxStr = __pfx.ToString();");
+            b.AppendLine("if (string.Equals(__pfxStr, \"xmlns\", global::System.StringComparison.Ordinal)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The reserved 'xmlns' prefix cannot be used in an XML qualified name.\");");
+            b.AppendLine("string? __res = r.LookupNamespace(__pfxStr);");
+            b.AppendLine("if (string.IsNullOrEmpty(__res)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Undeclared XML namespace prefix in qualified name.\");");
+            b.AppendLine("ns = __res!;");
+            b.AppendLine("local = __loc.ToString();");
+            b.AppendLine("} else {");
+            b.AppendLine("if (!global::CoreXml.XmlName.IsValidNCName(__tr, Options.XmlEdition)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The XML value is not a valid XML qualified name.\");");
+            b.AppendLine("ns = r.LookupNamespace(string.Empty) ?? string.Empty;");
+            b.AppendLine("local = __tr.Length == lexical.Length ? lexical : __tr.ToString();");
+            b.AppendLine("}");
+            b.AppendLine("}");
+        }
+        if (needQNameElem || needExpNameElem)
+        {
+            b.AppendLine("private void __ReadCoreQNameElemParts(global::CoreXml.CoreXmlReader r, out string local, out string ns, out bool isEmpty) {");
+            b.AppendLine("global::CoreXml.Internal.CoreXmlFastHelper.ValidateScalarAttributes(r);");
+            b.AppendLine("bool __empty = r.IsEmptyElement;");
+            b.AppendLine("r.ReadStartElement();");
+            b.AppendLine("if (__empty) { local = string.Empty; ns = string.Empty; isEmpty = true; return; }");
+            b.AppendLine("string? __first = null;");
+            b.AppendLine("global::System.Text.StringBuilder? __sb = null;");
+            b.AppendLine("while (r.NodeType != global::CoreXml.CoreXmlNodeType.EndElement) {");
+            b.AppendLine("if (r.EOF || r.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
+            b.AppendLine("if (r.NodeType is global::CoreXml.CoreXmlNodeType.Text or global::CoreXml.CoreXmlNodeType.CDATA or global::CoreXml.CoreXmlNodeType.Whitespace or global::CoreXml.CoreXmlNodeType.SignificantWhitespace) {");
+            b.AppendLine("string __part = r.Value; if (__first is null) __first = __part; else (__sb ??= new global::System.Text.StringBuilder(__first)).Append(__part);");
+            b.AppendLine("} else if (r.NodeType is not (global::CoreXml.CoreXmlNodeType.Comment or global::CoreXml.CoreXmlNodeType.ProcessingInstruction)) {");
+            b.AppendLine("global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"A scalar element cannot contain child elements.\");");
+            b.AppendLine("}");
+            b.AppendLine("if (!r.Read()) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
+            b.AppendLine("}");
+            b.AppendLine("__ParseCoreQNameParts(r, __sb is not null ? __sb.ToString() : (__first ?? string.Empty), out local, out ns, out isEmpty);");
+            b.AppendLine("r.ReadEndElement();");
+            b.AppendLine("}");
+        }
+        if (needQNameText || needExpNameText)
+        {
+            string skipQTextChild = CanEmitCoreReaderSkipBounded(coreAssembly)
+                ? "global::CoreXml.Internal.CoreXmlFastHelper.SkipBounded(r, depth + 1, 64);"
+                : "r.Skip();";
+            b.AppendLine("private void __ReadCoreQNameTextParts(global::CoreXml.CoreXmlReader r, int depth, bool disallowUnmapped, out string local, out string ns, out bool isEmpty) {");
+            b.AppendLine("bool __empty = r.IsEmptyElement;");
+            b.AppendLine("r.ReadStartElement();");
+            b.AppendLine("if (__empty) { local = string.Empty; ns = string.Empty; isEmpty = true; return; }");
+            b.AppendLine("string? __first = null;");
+            b.AppendLine("global::System.Text.StringBuilder? __sb = null;");
+            b.AppendLine("while (r.NodeType != global::CoreXml.CoreXmlNodeType.EndElement) {");
+            b.AppendLine("if (r.EOF || r.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
+            b.AppendLine("if (r.NodeType == global::CoreXml.CoreXmlNodeType.Element) {");
+            b.AppendLine("if (disallowUnmapped) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\");");
+            b.Append(skipQTextChild).AppendLine(" continue;");
+            b.AppendLine("}");
+            b.AppendLine("if (r.NodeType is global::CoreXml.CoreXmlNodeType.Text or global::CoreXml.CoreXmlNodeType.CDATA or global::CoreXml.CoreXmlNodeType.Whitespace or global::CoreXml.CoreXmlNodeType.SignificantWhitespace) {");
+            b.AppendLine("string __part = r.Value; if (__first is null) __first = __part; else (__sb ??= new global::System.Text.StringBuilder(__first)).Append(__part);");
+            b.AppendLine("}");
+            b.AppendLine("if (!r.Read()) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
+            b.AppendLine("}");
+            b.AppendLine("__ParseCoreQNameParts(r, __sb is not null ? __sb.ToString() : (__first ?? string.Empty), out local, out ns, out isEmpty);");
+            b.AppendLine("r.ReadEndElement();");
+            b.AppendLine("}");
+        }
+        if (needQNameParse)
+        {
+            b.AppendLine("private global::System.Xml.XmlQualifiedName __ParseCoreQualifiedName(global::CoreXml.CoreXmlReader r, string lexical) {");
+            b.AppendLine("__ParseCoreQNameParts(r, lexical, out string __loc, out string __ns, out bool __empty);");
+            b.AppendLine("return __empty ? global::System.Xml.XmlQualifiedName.Empty : new global::System.Xml.XmlQualifiedName(__loc, __ns);");
+            b.AppendLine("}");
+        }
+        if (needExpNameParse)
+        {
+            b.AppendLine("private global::CoreXml.XmlExpandedName __ParseCoreExpandedName(global::CoreXml.CoreXmlReader r, string lexical) {");
+            b.AppendLine("__ParseCoreQNameParts(r, lexical, out string __loc, out string __ns, out bool __empty);");
+            b.AppendLine("return __empty ? new global::CoreXml.XmlExpandedName(string.Empty, string.Empty) : new global::CoreXml.XmlExpandedName(__loc, __ns);");
+            b.AppendLine("}");
+        }
+        if (needQNameElem)
+        {
+            b.AppendLine("private global::System.Xml.XmlQualifiedName __ReadCoreQualifiedNameElem(global::CoreXml.CoreXmlReader r) {");
+            b.AppendLine("__ReadCoreQNameElemParts(r, out string __loc, out string __ns, out bool __empty);");
+            b.AppendLine("return __empty ? global::System.Xml.XmlQualifiedName.Empty : new global::System.Xml.XmlQualifiedName(__loc, __ns);");
+            b.AppendLine("}");
+        }
+        if (needExpNameElem)
+        {
+            b.AppendLine("private global::CoreXml.XmlExpandedName __ReadCoreExpandedNameElem(global::CoreXml.CoreXmlReader r) {");
+            b.AppendLine("__ReadCoreQNameElemParts(r, out string __loc, out string __ns, out bool __empty);");
+            b.AppendLine("return __empty ? new global::CoreXml.XmlExpandedName(string.Empty, string.Empty) : new global::CoreXml.XmlExpandedName(__loc, __ns);");
+            b.AppendLine("}");
+        }
+        if (needQNameText)
+        {
+            b.AppendLine("private global::System.Xml.XmlQualifiedName __ReadCoreQualifiedNameText(global::CoreXml.CoreXmlReader r, int depth, bool disallowUnmapped) {");
+            b.AppendLine("__ReadCoreQNameTextParts(r, depth, disallowUnmapped, out string __loc, out string __ns, out bool __empty);");
+            b.AppendLine("return __empty ? global::System.Xml.XmlQualifiedName.Empty : new global::System.Xml.XmlQualifiedName(__loc, __ns);");
+            b.AppendLine("}");
+        }
+        if (needExpNameText)
+        {
+            b.AppendLine("private global::CoreXml.XmlExpandedName __ReadCoreExpandedNameText(global::CoreXml.CoreXmlReader r, int depth, bool disallowUnmapped) {");
+            b.AppendLine("__ReadCoreQNameTextParts(r, depth, disallowUnmapped, out string __loc, out string __ns, out bool __empty);");
+            b.AppendLine("return __empty ? new global::CoreXml.XmlExpandedName(string.Empty, string.Empty) : new global::CoreXml.XmlExpandedName(__loc, __ns);");
             b.AppendLine("}");
         }
     }
@@ -611,7 +779,21 @@ public sealed partial class XmlSerializerGenerator
             };
 
             var textCache = CoreAssemblyCache.Get(coreAssembly);
-            if (tt is IArrayTypeSymbol textArr && IsByteArray(textArr))
+            string disallowQTextArg = modelUnmapped switch
+            {
+                1 => "true",
+                0 => "false",
+                _ => "__disallowOpt",
+            };
+            if (tt is INamedTypeSymbol qTextNamed && textCache.IsXmlQualifiedNameType(qTextNamed))
+            {
+                b.Append(assignPrefix).Append("__ReadCoreQualifiedNameText(r, __depth, ").Append(disallowQTextArg).Append(')').AppendLine(assignSuffix);
+            }
+            else if (tt is INamedTypeSymbol eTextNamed && textCache.IsXmlExpandedNameType(eTextNamed))
+            {
+                b.Append(assignPrefix).Append("__ReadCoreExpandedNameText(r, __depth, ").Append(disallowQTextArg).Append(')').AppendLine(assignSuffix);
+            }
+            else if (tt is IArrayTypeSymbol textArr && IsByteArray(textArr))
             {
                 b.Append(assignPrefix).Append(readBase64Expr).AppendLine(assignSuffix);
             }
@@ -834,6 +1016,20 @@ public sealed partial class XmlSerializerGenerator
             b.Append(assignPrefix).Append("r.Value").AppendLine(assignSuffix);
             return;
         }
+        if (t is INamedTypeSymbol qAttr)
+        {
+            var cache = CoreAssemblyCache.Get(coreAssembly);
+            if (cache.IsXmlQualifiedNameType(qAttr))
+            {
+                b.Append(assignPrefix).Append("__ParseCoreQualifiedName(r, r.Value)").AppendLine(assignSuffix);
+                return;
+            }
+            if (cache.IsXmlExpandedNameType(qAttr))
+            {
+                b.Append(assignPrefix).Append("__ParseCoreExpandedName(r, r.Value)").AppendLine(assignSuffix);
+                return;
+            }
+        }
         b.Append(assignPrefix);
         EmitCoreParseScalarExpr(b, coreAssembly, t, "r.Value");
         b.AppendLine(assignSuffix);
@@ -949,6 +1145,24 @@ public sealed partial class XmlSerializerGenerator
                 if (extMethodName is not null)
                 {
                     b.Append("global::CoreXml.Internal.FastScalar.").Append(extMethodName).Append('(').Append(textExpr).Append(')');
+                    return;
+                }
+            }
+            if (cache.CanEmitModernBclFastReadScalars && cache.IsModernBclScalar(named))
+            {
+                string? modernMethod =
+                    cache.IsBigIntegerType(named) ? "ParseBigInteger" :
+                    cache.IsRuneType(named) ? "ParseRune" :
+                    cache.IsIPAddressType(named) ? "ParseIPAddress" :
+                    cache.IsIPNetworkType(named) ? "ParseIPNetwork" :
+                    cache.IsIPEndPointType(named) ? "ParseIPEndPoint" :
+                    cache.IsTimeZoneInfoType(named) ? "ParseTimeZoneInfo" :
+                    cache.IsCultureInfoType(named) ? "ParseCultureInfo" :
+                    cache.IsComplexType(named) ? "ParseComplex" :
+                    cache.IsArraySegmentByteType(named) ? "ParseArraySegmentByte" : null;
+                if (modernMethod is not null)
+                {
+                    b.Append("global::CoreXml.Internal.FastScalar.").Append(modernMethod).Append('(').Append(textExpr).Append(')');
                     return;
                 }
             }
@@ -1184,6 +1398,16 @@ public sealed partial class XmlSerializerGenerator
         if (cache.IsReadOnlyMemoryByteType(namedScalar))
         {
             b.Append("new global::System.ReadOnlyMemory<byte>(global::CoreXml.Internal.CoreXmlFastHelper.ReadElementBase64(").Append(readerVar).Append("))");
+            return;
+        }
+        if (cache.IsXmlQualifiedNameType(namedScalar))
+        {
+            b.Append("__ReadCoreQualifiedNameElem(").Append(readerVar).Append(')');
+            return;
+        }
+        if (cache.IsXmlExpandedNameType(namedScalar))
+        {
+            b.Append("__ReadCoreExpandedNameElem(").Append(readerVar).Append(')');
             return;
         }
         EmitCoreParseScalarExpr(b, coreAssembly, namedScalar, "global::CoreXml.Internal.CoreXmlFastHelper.ReadElementString(" + readerVar + ")");

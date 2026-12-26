@@ -114,6 +114,7 @@ internal static partial class AotGateProgram
             await VerifySourceGeneratedCoreRoundTripsAsync();
             VerifyMetadataAotFastRead();
             await VerifyExtendedScalarsFastPathAsync();
+            await VerifyModernScalarsAndQNameFastPathAsync();
             await VerifyPolymorphismAndConverterAsync();
             await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
@@ -372,6 +373,90 @@ internal static partial class AotGateProgram
             actual.Halfs is { Length: 3 } && Half.IsPositiveInfinity(actual.Halfs[1]) && Half.IsNegativeInfinity(actual.Halfs[2]) &&
             actual.Uris is { Length: 3 } && actual.Uris[0] == expected.Uris![0] && actual.Uris[1] is null && actual.Uris[2] == expected.Uris[2],
             $"{stage}: extended scalar value mismatch");
+    }
+
+    private static async Task VerifyModernScalarsAndQNameFastPathAsync()
+    {
+        var ctx = ModernScalarsGateContext.Default;
+        var sample = new GateModernScalarsAndQName
+        {
+            AttrBigInt = BigInteger.Parse("-987654321098765432109876543210", CultureInfo.InvariantCulture),
+            AttrRune = new Rune(0x1F600),
+            AttrQName = new System.Xml.XmlQualifiedName("GateAttr", "urn:aot-q1"),
+            Big = BigInteger.Pow(10, 40) + 123,
+            Symbol = new Rune('Ω'),
+            Ip = IPAddress.Loopback,
+            Net = new IPNetwork(IPAddress.Parse("10.0.0.0"), 8),
+            Ep = new IPEndPoint(IPAddress.IPv6Loopback, 8443),
+            Tz = TimeZoneInfo.Utc,
+            Ci = CultureInfo.InvariantCulture,
+            Cx = new Complex(1.5, -2.25),
+            Seg = new ArraySegment<byte>([0, 10, 20, 30, 99], 1, 3),
+            QName = new System.Xml.XmlQualifiedName("GateElem", "urn:aot-q1"),
+            EName = new XmlExpandedName("GateExp", "urn:aot-q2"),
+            BigList = [BigInteger.Zero, BigInteger.MinusOne],
+            IpArray = [IPAddress.Loopback, null, IPAddress.Parse("2001:db8::1")],
+        };
+
+        Require(ctx.TrySerialize(typeof(GateModernScalarsAndQName), sample, out byte[]? utf8) && utf8 is not null,
+            "Modern scalars & QName TrySerialize(byte[]) did not engage fast path");
+        var abw = new ArrayBufferWriter<byte>();
+        Require(ctx.TrySerialize(typeof(GateModernScalarsAndQName), sample, abw) && abw.WrittenSpan.SequenceEqual(utf8!),
+            "Modern scalars & QName TrySerialize(IBufferWriter<byte>) mismatch");
+        using (var syncMs = new MemoryStream())
+        {
+            Require(ctx.TrySerialize(typeof(GateModernScalarsAndQName), sample, syncMs) && syncMs.ToArray().AsSpan().SequenceEqual(utf8!),
+                "Modern scalars & QName TrySerialize(Stream) mismatch");
+        }
+        Require(ctx.TrySerializeToString(typeof(GateModernScalarsAndQName), sample, out string? xmlStr) &&
+            string.Equals(xmlStr, Encoding.UTF8.GetString(utf8!), StringComparison.Ordinal),
+            "Modern scalars & QName TrySerializeToString mismatch");
+
+        var cwBuf = new ArrayBufferWriter<byte>();
+        using (var coreWriter = new GateUtf8CoreXmlWriter(cwBuf))
+        {
+            Require(ctx.TrySerialize(typeof(GateModernScalarsAndQName), sample, coreWriter),
+                "Modern scalars & QName CoreXmlWriter TrySerialize did not engage fast path");
+            coreWriter.Flush();
+        }
+        GateModernScalarsAndQName? cwBack = Serializer.Deserialize<GateModernScalarsAndQName>(cwBuf.WrittenSpan, ctx);
+        Require(cwBack is not null, "Modern scalars & QName CoreXmlWriter output failed to deserialize");
+        AssertGateModernScalarsEqual(sample, cwBack!, "core-writer");
+
+        Require(ctx.TryDeserialize(typeof(GateModernScalarsAndQName), utf8!, out object? backObj) && backObj is GateModernScalarsAndQName,
+            "Modern scalars & QName TryDeserialize(span) did not engage fast path");
+        AssertGateModernScalarsEqual(sample, (GateModernScalarsAndQName)backObj!, "utf8-span");
+
+        using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(xmlStr!)))
+        {
+            cr.MoveToContent();
+            Require(ctx.TryDeserialize(typeof(GateModernScalarsAndQName), cr, out object? crObj) && crObj is GateModernScalarsAndQName,
+                "Modern scalars & QName CoreXmlReader fast path declined");
+            AssertGateModernScalarsEqual(sample, (GateModernScalarsAndQName)crObj!, "core-reader");
+        }
+
+        var pipe = new Pipe();
+        await Serializer.SerializeAsync(pipe.Writer, sample, ctx);
+        await pipe.Writer.CompleteAsync();
+        GateModernScalarsAndQName? pipeBack = await Serializer.DeserializeAsync<GateModernScalarsAndQName>(pipe.Reader, ctx);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeBack is not null, "Modern scalars & QName async pipe returned null");
+        AssertGateModernScalarsEqual(sample, pipeBack!, "async-pipe");
+
+        Console.WriteLine("  OK modern BCL scalars & prefix-aware QName direct UTF-8 fast path");
+    }
+
+    private static void AssertGateModernScalarsEqual(GateModernScalarsAndQName expected, GateModernScalarsAndQName actual, string stage)
+    {
+        Require(actual.AttrBigInt == expected.AttrBigInt && actual.AttrRune == expected.AttrRune && actual.AttrQName == expected.AttrQName &&
+            actual.Big == expected.Big && actual.Symbol == expected.Symbol && Equals(actual.Ip, expected.Ip) &&
+            actual.Net == expected.Net && Equals(actual.Ep, expected.Ep) && string.Equals(actual.Tz?.Id, expected.Tz?.Id, StringComparison.Ordinal) &&
+            Equals(actual.Ci, CultureInfo.InvariantCulture) && actual.Cx == expected.Cx &&
+            actual.Seg.AsSpan().SequenceEqual(expected.Seg.AsSpan()) &&
+            actual.QName == expected.QName && actual.EName == expected.EName &&
+            actual.BigList is { Count: 2 } && actual.BigList[1] == BigInteger.MinusOne &&
+            actual.IpArray is { Length: 3 } && Equals(actual.IpArray[0], IPAddress.Loopback) && actual.IpArray[1] is null,
+            $"{stage}: modern scalars & QName value mismatch");
     }
 
     private static async Task VerifyPolymorphismAndConverterAsync()
@@ -2012,6 +2097,30 @@ public sealed class GateExtendedScalars
 [XmlSerializable(typeof(GateExtendedScalars))]
 public partial class ExtendedScalarsGateContext : XmlSerializerContext;
 
+[XmlRoot("GateModernScalars", Namespace = "urn:aot-modern")]
+public sealed class GateModernScalarsAndQName
+{
+    [XmlAttribute("bi")] public BigInteger AttrBigInt { get; set; }
+    [XmlAttribute("rn")] public Rune AttrRune { get; set; }
+    [XmlAttribute("qn")] public System.Xml.XmlQualifiedName? AttrQName { get; set; }
+    public BigInteger Big { get; set; }
+    public Rune Symbol { get; set; }
+    public IPAddress? Ip { get; set; }
+    public IPNetwork Net { get; set; }
+    public IPEndPoint? Ep { get; set; }
+    public TimeZoneInfo? Tz { get; set; }
+    public CultureInfo? Ci { get; set; }
+    public Complex Cx { get; set; }
+    public ArraySegment<byte> Seg { get; set; }
+    public System.Xml.XmlQualifiedName? QName { get; set; }
+    public XmlExpandedName? EName { get; set; }
+    public List<BigInteger>? BigList { get; set; }
+    public IPAddress?[]? IpArray { get; set; }
+}
+
+[XmlSerializable(typeof(GateModernScalarsAndQName))]
+public partial class ModernScalarsGateContext : XmlSerializerContext;
+
 [Flags]
 [DataContract(Namespace = "urn:stx:aot-dc-parity")]
 public enum GateDcFlags
@@ -2151,3 +2260,206 @@ public sealed class GateMetadataSideEffectModel
 [XmlSerializable(typeof(GateMetadataSideEffectModel))]
 public partial class MetadataFastReadGateContext : XmlSerializerContext;
 #pragma warning restore CXML2051
+
+internal sealed class GateUtf8CoreXmlWriter(IBufferWriter<byte> sink) : CoreXmlWriter
+{
+    private const string XmlnsUri = "http://www.w3.org/2000/xmlns/";
+    private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
+
+    private readonly Utf8XmlWriter _writer = new(sink, maxDepth: 64, maxNameLength: 1024, maxAttributes: 256, maxDocumentBytes: 1_000_000, namespaceMode: true);
+    private readonly List<List<(string Prefix, string Ns)>> _scopes = [];
+    private readonly StringBuilder _attrValue = new();
+    private CoreXmlWriteState _state = CoreXmlWriteState.Start;
+    private bool _inAttr;
+    private string? _attrPrefix;
+    private string? _attrLocal;
+    private string? _attrNs;
+
+    public override CoreXmlWriteState WriteState => _state;
+
+    public override void WriteStartDocument() => _writer.XmlDeclaration(includeEncoding: false, standalone: null);
+    public override void WriteStartDocument(bool standalone) => _writer.XmlDeclaration(includeEncoding: false, standalone: standalone);
+    public override void WriteEndDocument() => _writer.Complete();
+    public override void WriteDocType(string name, string? pubid, string? sysid, string? subset) => throw new NotSupportedException();
+
+    public override void WriteStartElement(string? prefix, string localName, string? ns)
+    {
+        _scopes.Add([]);
+        string qname = string.IsNullOrEmpty(prefix) ? localName : prefix + ":" + localName;
+        _writer.StartElement(qname);
+        if (!string.IsNullOrEmpty(ns))
+        {
+            string pfx = prefix ?? string.Empty;
+            if (!string.Equals(LookupNamespace(pfx), ns, StringComparison.Ordinal))
+            {
+                _scopes[^1].Add((pfx, ns));
+                _writer.Attribute(pfx.Length == 0 ? "xmlns" : "xmlns:" + pfx, ns);
+            }
+        }
+        else if (string.IsNullOrEmpty(prefix) && !string.IsNullOrEmpty(LookupNamespace(string.Empty)))
+        {
+            _scopes[^1].Add((string.Empty, string.Empty));
+            _writer.Attribute("xmlns", string.Empty);
+        }
+        _state = CoreXmlWriteState.Element;
+    }
+
+    public override void WriteEndElement()
+    {
+        _writer.EndElement();
+        _scopes.RemoveAt(_scopes.Count - 1);
+        _state = _scopes.Count == 0 ? CoreXmlWriteState.Prolog : CoreXmlWriteState.Content;
+    }
+
+    public override void WriteFullEndElement()
+    {
+        _writer.FullEndElement();
+        _scopes.RemoveAt(_scopes.Count - 1);
+        _state = _scopes.Count == 0 ? CoreXmlWriteState.Prolog : CoreXmlWriteState.Content;
+    }
+
+    public override void WriteStartAttribute(string? prefix, string localName, string? ns)
+    {
+        _attrPrefix = prefix;
+        _attrLocal = localName;
+        _attrNs = ns;
+        _attrValue.Clear();
+        _inAttr = true;
+        _state = CoreXmlWriteState.Attribute;
+    }
+
+    public override void WriteEndAttribute()
+    {
+        string value = _attrValue.ToString();
+        _inAttr = false;
+        _state = CoreXmlWriteState.Element;
+        if (string.Equals(_attrNs, XmlnsUri, StringComparison.Ordinal))
+        {
+            if (string.Equals(_attrPrefix, "xmlns", StringComparison.Ordinal))
+            {
+                _scopes[^1].Add((_attrLocal!, value));
+                _writer.Attribute("xmlns:" + _attrLocal, value);
+            }
+            else
+            {
+                _scopes[^1].Add((string.Empty, value));
+                _writer.Attribute("xmlns", value);
+            }
+        }
+        else if (!string.IsNullOrEmpty(_attrNs))
+        {
+            string pfx = !string.IsNullOrEmpty(_attrPrefix) ? _attrPrefix : (LookupPrefix(_attrNs) ?? "p1");
+            if (!string.Equals(LookupNamespace(pfx), _attrNs, StringComparison.Ordinal))
+            {
+                _scopes[^1].Add((pfx, _attrNs));
+                _writer.Attribute("xmlns:" + pfx, _attrNs);
+            }
+            _writer.Attribute(pfx + ":" + _attrLocal, value);
+        }
+        else
+        {
+            _writer.Attribute(_attrLocal!, value);
+        }
+    }
+
+    public override void WriteCData(string? text) { _writer.CData(text ?? string.Empty); _state = CoreXmlWriteState.Content; }
+    public override void WriteComment(string? text) { _writer.Comment(text ?? string.Empty); _state = CoreXmlWriteState.Content; }
+    public override void WriteProcessingInstruction(string name, string? text) { _writer.ProcessingInstruction(name, text ?? string.Empty); _state = CoreXmlWriteState.Content; }
+    public override void WriteEntityRef(string name) => throw new NotSupportedException();
+    public override void WriteCharEntity(char ch) => WriteString(ch.ToString());
+    public override void WriteWhitespace(string? ws) => WriteString(ws);
+
+    public override void WriteString(string? text)
+    {
+        if (text is null) return;
+        if (_inAttr)
+        {
+            _attrValue.Append(text);
+        }
+        else
+        {
+            _writer.Text(text);
+            _state = CoreXmlWriteState.Content;
+        }
+    }
+
+    public override void WriteSurrogateCharEntity(char lowChar, char highChar) => WriteString(new string([highChar, lowChar]));
+    public override void WriteChars(char[] buffer, int index, int count) => WriteString(new string(buffer, index, count));
+    public override void WriteRaw(char[] buffer, int index, int count) => _writer.WriteRawUtf8(Encoding.UTF8.GetBytes(buffer, index, count));
+    public override void WriteRaw(string data) => _writer.WriteRawUtf8(Encoding.UTF8.GetBytes(data));
+
+    public override void WriteBase64(byte[] buffer, int index, int count)
+    {
+        _writer.Base64Value(buffer.AsSpan(index, count));
+        _state = CoreXmlWriteState.Content;
+    }
+
+    public override void WriteBinHex(byte[] buffer, int index, int count)
+    {
+        _writer.BinHex(buffer.AsSpan(index, count));
+        _state = CoreXmlWriteState.Content;
+    }
+
+    public override void WriteNmToken(string name) => WriteString(name);
+    public override void WriteName(string name) => WriteString(name);
+
+    public override void WriteQualifiedName(string localName, string? ns)
+    {
+        if (string.IsNullOrEmpty(ns))
+        {
+            WriteString(localName);
+            return;
+        }
+        string? pfx = LookupPrefix(ns);
+        if (string.IsNullOrEmpty(pfx))
+            throw new InvalidOperationException($"Namespace '{ns}' is not bound in scope.");
+        WriteString(pfx + ":" + localName);
+    }
+
+    public override void Flush() => _writer.Flush();
+
+    public override string? LookupPrefix(string ns)
+    {
+        if (string.Equals(ns, XmlUri, StringComparison.Ordinal)) return "xml";
+        if (string.Equals(ns, XmlnsUri, StringComparison.Ordinal)) return "xmlns";
+        for (int i = _scopes.Count - 1; i >= 0; i--)
+        {
+            var frame = _scopes[i];
+            for (int j = frame.Count - 1; j >= 0; j--)
+            {
+                if (string.Equals(frame[j].Ns, ns, StringComparison.Ordinal) &&
+                    string.Equals(LookupNamespace(frame[j].Prefix), ns, StringComparison.Ordinal))
+                {
+                    return frame[j].Prefix;
+                }
+            }
+        }
+        return null;
+    }
+
+    private string? LookupNamespace(string prefix)
+    {
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return XmlUri;
+        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal)) return XmlnsUri;
+        for (int i = _scopes.Count - 1; i >= 0; i--)
+        {
+            var frame = _scopes[i];
+            for (int j = frame.Count - 1; j >= 0; j--)
+            {
+                if (string.Equals(frame[j].Prefix, prefix, StringComparison.Ordinal))
+                    return frame[j].Ns;
+            }
+        }
+        return null;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _writer.Dispose();
+            _state = CoreXmlWriteState.Closed;
+        }
+        base.Dispose(disposing);
+    }
+}

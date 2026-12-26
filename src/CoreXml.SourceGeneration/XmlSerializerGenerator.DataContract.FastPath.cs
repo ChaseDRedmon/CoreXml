@@ -1119,14 +1119,16 @@ public sealed partial class XmlSerializerGenerator
         if (IsByteArray(unwrapped)) return true;
         if (unwrapped is not INamedTypeSymbol named) return false;
         var core = CoreAssemblyCache.Get(coreAssembly);
-        return core.IsXmlHexBinaryType(named) || core.IsMemoryByteType(named) || core.IsReadOnlyMemoryByteType(named);
+        return core.IsXmlHexBinaryType(named) || core.IsMemoryByteType(named) || core.IsReadOnlyMemoryByteType(named) || core.IsArraySegmentByteType(named);
     }
 
     private static bool IsDcPipeVariableLengthScalar(IAssemblySymbol coreAssembly, ITypeSymbol unwrapped)
     {
         if (unwrapped.SpecialType == SpecialType.System_String || IsByteArray(unwrapped))
             return true;
-        return unwrapped is INamedTypeSymbol named && CoreAssemblyCache.Get(coreAssembly).IsVariableLengthExtendedFastScalar(named);
+        if (unwrapped is not INamedTypeSymbol named) return false;
+        var core = CoreAssemblyCache.Get(coreAssembly);
+        return core.IsVariableLengthExtendedFastScalar(named) || core.IsVariableLengthModernOrQNameScalar(named);
     }
 
     private static HashSet<int> ComputeDcModelsWithCollectionsOrBytes(
@@ -1137,6 +1139,7 @@ public sealed partial class XmlSerializerGenerator
         HashSet<int> writeSet,
         Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans)
     {
+        var core = CoreAssemblyCache.Get(coreAssembly);
         var result = new HashSet<int>();
         foreach (int idx in fastWriteIndices)
         {
@@ -1144,7 +1147,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 ITypeSymbol u = UnwrapDcNullable(member.MemberType);
                 if (IsDcPipeBinaryScalar(coreAssembly, u) ||
-                    (u is INamedTypeSymbol uriNamed && CoreAssemblyCache.Get(coreAssembly).IsUriType(uriNamed)) ||
+                    (u is INamedTypeSymbol uriNamed && (core.IsUriType(uriNamed) || core.IsVariableLengthModernOrQNameScalar(uriNamed))) ||
                     (u is INamedTypeSymbol enumSym && dcEnumPlans.TryGetValue(enumSym, out DcFastEnumPlan? ep) && ep.MaxFormattedUtf8Bytes > 2048) ||
                     TryGetDcCollectionItemType(u, out _))
                 {
@@ -1250,6 +1253,32 @@ public sealed partial class XmlSerializerGenerator
                     b.Append("        if (").Append(getExpr).Append(" is { } __pm").Append(m).Append(" && __pm").Append(m).AppendLine(".Length > 2048) { task = null; return false; }");
                 else
                     b.Append("        if (").Append(getExpr).AppendLine(".Length > 2048) { task = null; return false; }");
+            }
+            else if (u is INamedTypeSymbol namedSeg && core.IsArraySegmentByteType(namedSeg))
+            {
+                if (isNullableVal)
+                    b.Append("        if (").Append(getExpr).Append(" is { } __pas").Append(m).Append(" && __pas").Append(m).AppendLine(".Count > 2048) { task = null; return false; }");
+                else
+                    b.Append("        if (").Append(getExpr).AppendLine(".Count > 2048) { task = null; return false; }");
+            }
+            else if (u is INamedTypeSymbol namedBigInt && core.IsBigIntegerType(namedBigInt))
+            {
+                if (isNullableVal)
+                    b.Append("        if (").Append(getExpr).Append(" is { } __pbi").Append(m).Append(" && __pbi").Append(m).AppendLine(".GetBitLength() > 12000) { task = null; return false; }");
+                else
+                    b.Append("        if (").Append(getExpr).AppendLine(".GetBitLength() > 12000) { task = null; return false; }");
+            }
+            else if (u is INamedTypeSymbol namedTz && core.IsTimeZoneInfoType(namedTz))
+            {
+                b.Append("        if (").Append(getExpr).Append(" is { } __ptz").Append(m).Append(" && __ptz").Append(m).AppendLine(".Id.Length > 128) { task = null; return false; }");
+            }
+            else if (u is INamedTypeSymbol namedCi && core.IsCultureInfoType(namedCi))
+            {
+                b.Append("        if (").Append(getExpr).Append(" is { } __pci").Append(m).Append(" && __pci").Append(m).AppendLine(".Name.Length > 128) { task = null; return false; }");
+            }
+            else if (u is INamedTypeSymbol namedQn && core.IsQualifiedNameType(namedQn))
+            {
+                b.Append("        if (").Append(getExpr).Append(" is { } __pqn").Append(m).Append(" && (__pqn").Append(m).Append(".Name.Length > 1024 || __pqn").Append(m).AppendLine(".Namespace.Length > 2048)) { task = null; return false; }");
             }
             else if (TryGetDcCollectionItemType(u, out ITypeSymbol? colItem))
             {
@@ -1405,7 +1434,7 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (unwrapped is INamedTypeSymbol namedScalar && IsDcFastWriteScalar(coreAssembly, namedScalar, extendedWriteScalars: true))
             {
-                EmitDcWriteScalarMember(b, coreAssembly, core, member.MemberType, namedScalar, local, xmlName, nsCond, nsAttrLiteral, isNullableVal, emitDefault, supportIndentation, supportsUtf8Literals);
+                EmitDcWriteScalarMember(b, coreAssembly, core, member.MemberType, namedScalar, local, xmlName, childNs, nsCond, nsAttrLiteral, isNullableVal, emitDefault, supportIndentation, supportsUtf8Literals);
             }
             else if (IsByteArray(unwrapped))
             {
@@ -1535,6 +1564,7 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol namedScalar,
         string local,
         string xmlName,
+        string childNs,
         string nsCond,
         string nsAttrLiteral,
         bool isNullableVal,
@@ -1582,7 +1612,46 @@ public sealed partial class XmlSerializerGenerator
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    }");
         }
-        else if (core.IsVersionType(namedScalar))
+        else if (core.IsCultureInfoType(namedScalar) || core.IsTimeZoneInfoType(namedScalar))
+        {
+            string strProp = core.IsCultureInfoType(namedScalar) ? ".Name" : ".Id";
+            b.Append("    if (").Append(local).AppendLine(" is null) {");
+            if (emitDefault)
+                EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+            b.Append("    } else if (").Append(local).Append(strProp).AppendLine(".Length == 0) {");
+            if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
+            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
+                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).Append("); sb.Write(")
+                .Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
+            if (supportIndentation) b.AppendLine("        __wrote = true;");
+            b.AppendLine("    } else {");
+            if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
+            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
+                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+            b.Append("        sb.WriteFormat(").Append(local).AppendLine(");");
+            b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+            if (supportIndentation) b.AppendLine("        __wrote = true;");
+            b.AppendLine("    }");
+        }
+        else if (core.IsQualifiedNameType(namedScalar))
+        {
+            string writeMethod = core.IsXmlQualifiedNameType(namedScalar) ? "WriteQualifiedNameElement" : "WriteExpandedNameElement";
+            string openPrefix = Utf8BytesExpr("<" + xmlName, supportsUtf8Literals);
+            string nsDeclExpr = "(" + nsCond + " ? " + Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals) + " : global::System.ReadOnlySpan<byte>.Empty)";
+            string closeTag = Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals);
+            string emptyTag = "(" + nsCond + " ? " + Utf8BytesExpr("<" + xmlName + nsAttrLiteral + " />", supportsUtf8Literals) + " : " + Utf8BytesExpr("<" + xmlName + " />", supportsUtf8Literals) + ")";
+            b.Append("    if (").Append(local).AppendLine(" is null) {");
+            if (emitDefault)
+                EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+            b.AppendLine("    } else {");
+            if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
+            b.Append("        sb.").Append(writeMethod).Append('(').Append(openPrefix).Append(", ").Append(nsDeclExpr).Append(", ")
+                .Append(closeTag).Append(", ").Append(emptyTag).Append(", ").Append(local).Append(", ")
+                .Append(Literal(childNs)).AppendLine(", null, Options.XmlEdition);");
+            if (supportIndentation) b.AppendLine("        __wrote = true;");
+            b.AppendLine("    }");
+        }
+        else if (core.IsVersionType(namedScalar) || core.IsIPAddressType(namedScalar) || core.IsIPEndPointType(namedScalar))
         {
             b.Append("    if (").Append(local).AppendLine(" is null) {");
             if (emitDefault)
@@ -1596,9 +1665,9 @@ public sealed partial class XmlSerializerGenerator
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    }");
         }
-        else if (core.IsXmlHexBinaryType(namedScalar) || core.IsMemoryByteType(namedScalar) || core.IsReadOnlyMemoryByteType(namedScalar))
+        else if (core.IsXmlHexBinaryType(namedScalar) || core.IsMemoryByteType(namedScalar) || core.IsReadOnlyMemoryByteType(namedScalar) || core.IsArraySegmentByteType(namedScalar))
         {
-            string emptyCond(string expr) => core.IsXmlHexBinaryType(namedScalar) ? expr + ".Bytes.IsEmpty" : expr + ".IsEmpty";
+            string emptyCond(string expr) => core.IsXmlHexBinaryType(namedScalar) ? expr + ".Bytes.IsEmpty" : core.IsArraySegmentByteType(namedScalar) ? expr + ".Count == 0" : expr + ".IsEmpty";
             void WritePayload(string expr)
             {
                 if (core.IsXmlHexBinaryType(namedScalar))
@@ -1758,10 +1827,41 @@ public sealed partial class XmlSerializerGenerator
                 b.Append(indent).Append("else if (__it.OriginalString.Length == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
                 b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); __xmlDcAppendEscaped(ref sb, __it.OriginalString); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
             }
-            else if (core.IsVersionType(itemScalar))
+            else if (core.IsCultureInfoType(itemScalar) || core.IsTimeZoneInfoType(itemScalar))
+            {
+                string strProp = core.IsCultureInfoType(itemScalar) ? ".Name" : ".Id";
+                b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
+                b.Append(indent).Append("else if (__it").Append(strProp).Append(".Length == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
+                b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteFormat(__it); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+            }
+            else if (core.IsQualifiedNameType(itemScalar))
+            {
+                string writeMethod = core.IsXmlQualifiedNameType(itemScalar) ? "WriteQualifiedNameElement" : "WriteExpandedNameElement";
+                string nsDeclExpr = itemNsAttr.Length == 0 ? "global::System.ReadOnlySpan<byte>.Empty" : Utf8BytesExpr(itemNsAttr, supportsUtf8Literals);
+                b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
+                b.Append(indent).Append("else sb.").Append(writeMethod).Append('(')
+                    .Append(Utf8BytesExpr("<" + itemName, supportsUtf8Literals)).Append(", ").Append(nsDeclExpr).Append(", ")
+                    .Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).Append(", ").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals))
+                    .Append(", __it, ").Append(Literal(itemNs)).AppendLine(", null, Options.XmlEdition);");
+            }
+            else if (core.IsVersionType(itemScalar) || core.IsIPAddressType(itemScalar) || core.IsIPEndPointType(itemScalar))
             {
                 b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
                 b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteFormat(__it); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+            }
+            else if (core.IsArraySegmentByteType(itemScalar))
+            {
+                if (itemNullableVal)
+                {
+                    b.Append(indent).Append("if (!__it.HasValue) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
+                    b.Append(indent).Append("else if (__it.Value.Count == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
+                    b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteBase64(__it.Value); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                }
+                else
+                {
+                    b.Append(indent).Append("if (__it.Count == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
+                    b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteBase64(__it); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                }
             }
             else if (core.IsXmlHexBinaryType(itemScalar))
             {
